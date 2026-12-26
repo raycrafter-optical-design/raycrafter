@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import MISSING, asdict, dataclass, fields, replace
 from typing import Any
 
 import numpy as np
@@ -29,6 +29,7 @@ from raycrafter.core import cage_cubes
 from raycrafter.core.detector_parts import find_part
 from raycrafter.core.glass_path import AIR
 from raycrafter.core.light_guide import check_settings
+from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part, part_numbers
 
 ANY_CUBE = "any"  # in place of a cage cube's part number: whichever of them does best
@@ -42,6 +43,7 @@ DEFAULT_FOCAL_LENGTHS_MM = (8.0, 80.0)
 DEFAULT_MARGIN_POINTS = 5.0
 MOST_LENS_SLOTS = 3
 CEILING_SAMPLES = 2**16
+MOST_SINE_SQUARED = 0.9999
 # The widest lens a cage takes, by the cage's name in ``optomech`` (a mounted lens of the cage's
 # nominal size, with the makers' tolerance), and the narrowest worth trying in it
 CAGE_LENS_MM = {"16 mm cage": 12.8, "30 mm cage": 25.6, "60 mm cage": 50.9}
@@ -138,26 +140,6 @@ class DetectorChoice:
 
 
 @dataclass(frozen=True)
-class Makers:
-    """Whose lenses may be used.
-
-    Attributes
-    ----------
-    allowed : tuple of str or None
-        The makers' full names (``CatalogEntry.vendor``); None for all.
-    preferred : str or None
-        A maker whose lenses are taken unless a design with another's is better by more than
-        ``margin_points``.
-    margin_points : float
-        In points of the share of light (5 means 0.05).
-    """
-
-    allowed: tuple[str, ...] | None = None
-    preferred: str | None = None
-    margin_points: float = DEFAULT_MARGIN_POINTS
-
-
-@dataclass(frozen=True)
 class CollectionScene:
     """A light collection task (see the module docstring).
 
@@ -172,7 +154,13 @@ class CollectionScene:
         detector's housing or another lens. It stands for the lens mounts, which are not known.
     wavelengths_nm : tuple of float
         The score is the mean over them.
-    makers : Makers
+    suppliers : tuple of str or None
+        Whose lenses are taken, by their full names (``CatalogEntry.vendor``); None for all.
+    preferred_supplier : str or None
+        A supplier whose lenses are taken unless a design with another's is better by more than
+        ``preference_margin_points``.
+    preference_margin_points : float
+        In points of the share of light (5 means 0.05), for each such lens.
     longest_mm : float or None
         The longest the design may be, from the guide's end to the detector's active area.
     """
@@ -182,7 +170,9 @@ class CollectionScene:
     detector: DetectorChoice
     clearance_mm: float = DEFAULT_CLEARANCE_MM
     wavelengths_nm: tuple[float, ...] = (555.0,)
-    makers: Makers = field(default_factory=Makers)
+    suppliers: tuple[str, ...] | None = None
+    preferred_supplier: str | None = None
+    preference_margin_points: float = DEFAULT_MARGIN_POINTS
     longest_mm: float | None = None
 
     @property
@@ -211,14 +201,17 @@ def check_scene(scene: CollectionScene) -> None:
     ValueError
         With the reason, in words for the user.
     """
+    _check_numbers(scene)
     source = scene.source
     check_settings(source.diameter_mm, source.numerical_aperture)
+    if source.numerical_aperture >= 1.0:
+        raise ValueError(f"In air a guide's NA is below 1, not {source.numerical_aperture:g}")
     if source.medium != AIR:
         raise ValueError(f"The search works in air only, not with the guide in {source.medium}")
     if not scene.wavelengths_nm:
         raise ValueError("A search needs at least one wavelength")
-    if scene.clearance_mm < 0.0:
-        raise ValueError("The clearance cannot be negative")
+    if len(set(scene.wavelengths_nm)) < len(scene.wavelengths_nm):
+        raise ValueError("Give each wavelength once")
     slots = scene.slots
     if not 2 <= len(slots) <= MOST_LENS_SLOTS:
         raise ValueError(
@@ -235,20 +228,70 @@ def check_scene(scene: CollectionScene) -> None:
             raise ValueError("A cube of glass on the way is not served yet: only cage cubes are")
         if isinstance(part, CageCube):
             _check_cube(part)
-        if isinstance(part, LensSlot) and part.focal_length_range_mm[0] <= 0.0:
-            raise ValueError("Only lenses with a positive focal length are searched")
+        if isinstance(part, LensSlot):
+            _check_slot(part)
     detector = scene.detector
     if detector.part_number is not None:
         find_part(detector.part_number)  # ValueError for a name that is not known
     elif detector.shape not in (ROUND, SQUARE) or not detector.size_mm > 0.0:
         raise ValueError("A detector needs a part number, or a shape (round, square) and a size")
-    makers = scene.makers
-    if makers.preferred and makers.allowed and makers.preferred not in makers.allowed:
-        raise ValueError(f"The preferred maker {makers.preferred} is not among those allowed")
-    if scene.longest_mm is not None and scene.longest_mm <= 0.0:
-        raise ValueError("The longest length must be positive")
+    known = sorted({entry.vendor for entry in load_catalog().values()})
+    preferred = scene.preferred_supplier
+    named = [*(scene.suppliers or ()), *([preferred] if preferred else [])]
+    unknown = [supplier for supplier in named if supplier not in known]
+    if unknown:
+        raise ValueError(
+            f"There is no supplier {unknown[0]!r} in the catalogue: {', '.join(known)}"
+        )
+    if preferred and scene.suppliers and preferred not in scene.suppliers:
+        raise ValueError(f"The preferred supplier {preferred} is not among the suppliers")
     if not cube_choices(scene):
         raise ValueError("None of the cage cubes can take the light the way that is asked for")
+
+
+def _check_numbers(scene: CollectionScene) -> None:
+    """Refuse a value that is no number, or one that makes no sense (some come from JSON)."""
+    positive: list[tuple[str, Any]] = [
+        ("guide's diameter", scene.source.diameter_mm),
+        ("guide's NA", scene.source.numerical_aperture),
+        ("detector's size", scene.detector.size_mm),
+        *(("wavelength", each) for each in scene.wavelengths_nm),
+    ]
+    zero_too: list[tuple[str, Any]] = [
+        ("clearance", scene.clearance_mm),
+        ("margin for the preferred supplier", scene.preference_margin_points),
+    ]
+    if scene.longest_mm is not None:
+        positive.append(("longest length", scene.longest_mm))
+    for part in scene.parts:
+        if isinstance(part, LensSlot):
+            for name, limits in (
+                ("focal length", part.focal_length_range_mm),
+                ("lens diameter", part.diameter_range_mm),
+            ):
+                if limits is None:
+                    continue
+                if not isinstance(limits, tuple) or len(limits) != 2:
+                    raise ValueError(f"The range of the {name} needs two values, not {limits!r}")
+                positive += [(name, each) for each in limits]
+        elif isinstance(part, CageCube):
+            zero_too.append(("gap behind a cube", part.gap_after_mm))
+    for name, value in positive + zero_too:
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if not is_number or not math.isfinite(value) or value < 0.0:
+            raise ValueError(f"The {name} must be a number and not negative, not {value!r}")
+    for name, value in positive:
+        if value == 0.0:
+            raise ValueError(f"The {name} must be more than 0")
+
+
+def _check_slot(slot: LensSlot) -> None:
+    for name, limits in (
+        ("focal length", slot.focal_length_range_mm),
+        ("lens diameter", slot.diameter_range_mm),
+    ):
+        if limits is not None and limits[0] > limits[1]:
+            raise ValueError(f"The range of the {name} runs from {limits[0]:g} to {limits[1]:g} mm")
 
 
 def _check_cube(cube: CageCube) -> None:
@@ -267,8 +310,6 @@ def _check_cube(cube: CageCube) -> None:
             raise ValueError(f"There is no cage cube {cube.part!r}: {', '.join(part_numbers())}")
         if not cage_cubes.usable_entry_faces(cube.part, cube.insert):
             raise ValueError(f"The light cannot go {cube.way} through a {cube.part}")
-    if cube.gap_after_mm < 0.0:
-        raise ValueError("The gap behind a cube cannot be negative")
 
 
 def cube_choices(scene: CollectionScene) -> list[CollectionScene]:
@@ -322,8 +363,8 @@ def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
 
 
 def detector_samples(
-    detector: np.ndarray, soft_mm: float = 0.0, count: int = CEILING_SAMPLES
-) -> tuple[np.ndarray, np.ndarray, float]:
+    detector: np.ndarray, count: int = CEILING_SAMPLES, seed: int = 593
+) -> tuple[np.ndarray, float]:
     """Rays leaving the detector backwards, even over its active area and in the sine of the
     angle, that get out through its housing: what it can take, turned round.
 
@@ -331,37 +372,36 @@ def detector_samples(
     ----------
     detector : numpy.ndarray
         ``detector_array``'s.
-    soft_mm : float
-        Counts the area with the ramp ``collection_trace`` puts at its edge.
+    count : int
+        A power of two; those that the housing stops are left out of the answer.
 
     Returns
     -------
-    (start, weight, etendue) : the rays as ``collection_trace.Rays.start`` on the active area's
-    plane, travelling to +z (the housing mirrored), their weights, which add up to 1, and the
-    size x NA they stand for together, in mm^2 (an area times the square of the NA; pi is left
-    out, as in ``source_etendue_mm2``).
+    (start, etendue) : the rays as ``collection_trace.Rays.start`` on the active area's plane,
+    travelling to +z (the housing mirrored), which all count alike, and the size x NA they stand
+    for together, in mm^2 (an area times the square of the NA; pi is left out, as in
+    ``source_etendue_mm2``).
     """
-    numbers = qmc.Sobol(4, seed=593).random(count)
-    half_x, half_y, is_rectangle = detector[0] + soft_mm, detector[1] + soft_mm, detector[2] > 0
-    x, y = (2.0 * numbers[:, 0] - 1.0) * half_x, (2.0 * numbers[:, 1] - 1.0) * half_y
+    numbers = qmc.Sobol(4, seed=seed).random(count)
+    half_x, half_y, is_rectangle = detector[0], detector[1], detector[2] > 0
     if is_rectangle:
-        outside = np.maximum(np.abs(x) - detector[0], np.abs(y) - detector[1])
+        x, y = (2.0 * numbers[:, 0] - 1.0) * half_x, (2.0 * numbers[:, 1] - 1.0) * half_y
+        area = 4.0 * half_x * half_y / math.pi
     else:
-        outside = np.hypot(x, y) - detector[0]
-    counts = np.clip(0.5 - outside / (2.0 * soft_mm), 0.0, 1.0) if soft_mm else outside <= 0.0
-    sine = np.sqrt(numbers[:, 2] * 0.9999)
-    turn = 2.0 * np.pi * numbers[:, 3]
+        radius, around = half_x * np.sqrt(numbers[:, 0]), 2.0 * math.pi * numbers[:, 1]
+        x, y = radius * np.cos(around), radius * np.sin(around)
+        area = half_x * half_y
+    # The largest sine sampled is just below 1: a ray along the detector's plane meets nothing
+    sine = np.sqrt(numbers[:, 2] * MOST_SINE_SQUARED)
+    turn = 2.0 * math.pi * numbers[:, 3]
     L, M = sine * np.cos(turn), sine * np.sin(turn)  # noqa: N806
     N = np.sqrt(1.0 - sine**2)  # noqa: N806
-    weight = np.asarray(counts, dtype=float)
+    gets_out = np.ones(count, dtype=bool)
     for rim in range(4, len(detector), 2):
         rim_x, rim_y = x + L / N * detector[rim], y + M / N * detector[rim]
-        weight = weight * (np.hypot(rim_x, rim_y) <= detector[rim + 1])
-    # 0.9999: the largest sine sampled, squared
-    etendue = 0.9999 * 4.0 * half_x * half_y * weight.mean() / math.pi
-    kept = weight > 0.0
-    start = np.array([x[kept], y[kept], L[kept], M[kept], N[kept]])
-    return start, weight[kept] / weight[kept].sum(), etendue
+        gets_out &= np.hypot(rim_x, rim_y) <= detector[rim + 1]
+    start = np.array([x, y, L, M, N])[:, gets_out]
+    return start, MOST_SINE_SQUARED * area * float(gets_out.mean())
 
 
 def source_etendue_mm2(source: GuideSource) -> float:
@@ -374,7 +414,7 @@ def ceiling(scene: CollectionScene) -> float:
     size x NA the detector takes through its housing, at any angle, over the guide's; at most 1.
     Glass, coatings and the cubes are left out, so real designs stay below it."""
     detector, _depth = detector_array(scene.detector)
-    etendue = detector_samples(detector)[2]
+    _start, etendue = detector_samples(detector)
     return min(1.0, etendue / source_etendue_mm2(scene.source))
 
 
@@ -399,7 +439,13 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     kinds = {"lens": LensSlot, "cage_cube": CageCube, "glass_cube": GlassCube}
 
     def made(kind: type, values: dict, what: str) -> Any:
+        if not isinstance(values, dict):
+            raise ValueError(f"{what} needs named values ({{...}}), not {values!r}")
         known = [each.name for each in fields(kind)]
+        needed = [each.name for each in fields(kind) if each.default is MISSING]
+        missing = [name for name in needed if name not in values]
+        if missing:
+            raise ValueError(f"{what} needs {' and '.join(missing)}")
         unknown = sorted(set(values) - set(known))
         if unknown:
             raise ValueError(f"{what} has no {', '.join(unknown)}; it has {', '.join(known)}")
@@ -411,6 +457,8 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
 
     parts = []
     for each in plain.get("parts", ()):
+        if not isinstance(each, dict):
+            raise ValueError(f"A part needs named values ({{...}}), not {each!r}")
         each = dict(each)
         kind = each.pop("kind", None)
         if kind not in kinds:
@@ -419,17 +467,14 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     if "source" not in plain or "detector" not in plain:
         raise ValueError("A scene needs a source and a detector")
     rest = {
-        name: value
-        for name, value in plain.items()
-        if name not in ("source", "parts", "detector", "makers")
+        name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
     return made(
         CollectionScene,
         {
-            "source": made(GuideSource, dict(plain["source"]), "The source"),
+            "source": made(GuideSource, plain["source"], "The source"),
             "parts": tuple(parts),
-            "detector": made(DetectorChoice, dict(plain["detector"]), "The detector"),
-            "makers": made(Makers, dict(plain.get("makers") or {}), "The makers"),
+            "detector": made(DetectorChoice, plain["detector"], "The detector"),
             **rest,
         },
         "A scene",
@@ -450,7 +495,7 @@ def recipe_a(
     The first cube turns the light by 90 degrees (a dichroic), a second one is empty and passed
     straight. With two lenses they stand before and behind the cubes; a third stands between
     two cubes, or behind the first lens where there is one cube. ``settings`` are
-    ``CollectionScene``'s others (``clearance_mm``, ``wavelengths_nm``, ``makers``, ``longest_mm``).
+    ``CollectionScene``'s others (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``).
     """
     cube_parts = [CageCube(cube, REFLECTED), CageCube(cube, STRAIGHT)][:cubes]
     parts: list = [LensSlot()]

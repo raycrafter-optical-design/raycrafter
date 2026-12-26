@@ -2,7 +2,7 @@
 each slot, the cubes' openings, the detector and the guide's rays, all as arrays
 (``prepare``), and the score of a batch of designs with their gaps found (``evaluate``).
 
-``Prepared`` is plain arrays and small records, so it can be sent to other processes as it is.
+``Prepared`` is plain arrays and small records, and is never changed: several threads share it.
 Every lens comes once for each way round (a *row*), as the shape table has it
 (``lens_shapes``): one row per optical shape, with the part to buy that passes most.
 
@@ -37,24 +37,26 @@ from raycrafter.core.collection_trace import (
     LensData,
     PathData,
     Rays,
+    colours_in_turn,
     gap_moves,
     refine,
     scores,
 )
 from raycrafter.core.face_reflection import ASSUMED, VARIANTS, face_reflectance
+from raycrafter.core.glass_path import AIR, dispersion_range_nm
 from raycrafter.core.lens_shape_arrays import lens_faces, surface_arrays
 from raycrafter.core.lens_shapes import (
     LensChoice,
     LensShape,
-    has_unknown_coating,
     lens_shape_table,
 )
 from raycrafter.core.state import PlacedCubeSection
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
 from raycrafter.lenscatalog.vendors import load_catalog
 
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
+RANKING_RAYS, RANKING_SEED = 4096, 12
 SOFT_EDGE_MM = 0.3  # the ramp at the detector's edge while gaps are searched
 FURTHEST_MM = 60.0  # how far beyond its least a gap is searched
 FURTHEST_TO_DETECTOR_MM = 120.0
@@ -67,6 +69,7 @@ START_MAGNIFICATIONS = (
     (-1.6, 6.0), (1.2, 6.0), (-1.2, 15.0), (-1.6, 15.0), (1.2, 15.0),
 )  # fmt: skip
 CUBE_ROLL = "90"
+NO_LONGER_SOLD = "no longer sold"
 
 
 @dataclass(frozen=True)
@@ -82,8 +85,8 @@ class LensRow:
     turned : bool
         True if it stands turned round from how the catalogue has it.
     focal_length_mm, diameter_mm : float
-    coating_unknown : bool
-        True if the part's coating has no known range, and it is taken as uncoated.
+    coating_note : str
+        Why the part is taken as uncoated though it is coated; empty if it is not.
     glasses_without_absorption : tuple of str
         Its glasses that are taken as clear because their absorption is not known.
     """
@@ -94,7 +97,7 @@ class LensRow:
     turned: bool
     focal_length_mm: float
     diameter_mm: float
-    coating_unknown: bool
+    coating_note: str
     glasses_without_absorption: tuple[str, ...]
 
 
@@ -109,6 +112,8 @@ class Prepared:
     rows : tuple of LensRow
     lenses, path, rays
         For ``collection_trace``.
+    ranking_rays : Rays
+        Many more than ``rays``, and others: designs are ranked by them (``true_scores``).
     back_path : PathData
         The last spacer turned round, as light going back from the detector meets it.
     slot_rows : tuple of numpy.ndarray
@@ -122,7 +127,7 @@ class Prepared:
     matrix : (R, 2, 2)
         The lens's first-order ray matrix, from its first vertex to its last.
     penalty : (R,)
-        What a design with this lens loses in the ranking: the margin of a maker who is not
+        What a design with this lens loses in the ranking: the margin of a supplier who is not
         the preferred one, as a share.
     head_on, most_passed : (R,)
         What the lens passes of a ray along its axis, and the most it can pass of any ray (each
@@ -139,6 +144,7 @@ class Prepared:
     path: PathData
     back_path: PathData
     rays: Rays
+    ranking_rays: Rays
     slot_rows: tuple[np.ndarray, ...]
     opposite: np.ndarray
     front_mm: np.ndarray
@@ -170,7 +176,7 @@ class Prepared:
 
 def guide_rays(source: GuideSource, wavelength_count: int, count: int, seed: int) -> Rays:
     """Rays from a guide's end: even over its core and in the sine of the angle within its NA
-    (a scrambled Sobol set; ``count`` a power of two), the wavelengths taken in turn."""
+    (a scrambled Sobol set; ``count`` a power of two), the same number at each wavelength."""
     numbers = qmc.Sobol(4, seed=seed).random(count)
     radius_mm = 0.5 * source.diameter_mm * np.sqrt(numbers[:, 0])
     around = 2.0 * np.pi * numbers[:, 1]
@@ -180,7 +186,7 @@ def guide_rays(source: GuideSource, wavelength_count: int, count: int, seed: int
     start = np.array(
         [radius_mm * np.cos(around), radius_mm * np.sin(around), L, M, np.sqrt(1.0 - sine**2)]
     )
-    return Rays(start, np.full(count, 1.0 / count), np.arange(count) % wavelength_count)
+    return Rays(start, np.full(count, 1.0 / count), colours_in_turn(count, wavelength_count))
 
 
 def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
@@ -199,18 +205,20 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     turned: list[bool] = []
     rows: list[LensRow] = []
     penalties: list[float] = []
-    row_of: dict[tuple[int, str, bool], int] = {}
+    row_of: dict[tuple, int] = {}
     slot_rows, left_out = [], []
 
     def row_for(shape_number: int, part: CatalogEntry, is_turned: bool, slot: _SlotLenses) -> int:
-        key = (shape_number, part.part_number, is_turned)
+        # A lens the user keeps costs no margin, the same lens tried in another slot may
+        penalty = slot.penalty_of(part)
+        key = (shape_number, part.part_number, is_turned, penalty)
         if key not in row_of:
             shape = table.shapes[shape_number]
             row_of[key] = len(rows)
             shapes.append(shape)
             parts.append(part)
             turned.append(is_turned)
-            penalties.append(slot.penalty_of(part))
+            penalties.append(penalty)
             rows.append(
                 LensRow(
                     shape_number,
@@ -219,7 +227,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
                     is_turned,
                     part.focal_length,
                     part.outer_diameter_mm,
-                    has_unknown_coating(part),
+                    _coating_note(part, wavelengths),
                     shape.glasses_without_absorption(wavelengths),
                 )
             )
@@ -244,8 +252,8 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         raise ValueError(f"A lens of the scene cannot be searched: {error}") from None
     opposite = np.array(
         [
-            row_of.get((row.shape_number, row.part_number, not row.turned), number)
-            for number, row in enumerate(rows)
+            row_of.get((row.shape_number, row.part_number, not row.turned, penalty), number)
+            for number, (row, penalty) in enumerate(zip(rows, penalties))
         ]
     )
     lenses, head_on, most_passed = _lens_data(arrays, shapes, parts, turned, wavelengths)
@@ -263,6 +271,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         path=_path_data(spacers, detector),
         back_path=_path_data([_turned_round(spacers[-1])], detector),
         rays=guide_rays(scene.source, len(wavelengths), ray_count, SEARCH_SEED),
+        ranking_rays=guide_rays(scene.source, len(wavelengths), RANKING_RAYS, RANKING_SEED),
         slot_rows=tuple(slot_rows),
         opposite=opposite,
         front_mm=np.maximum(0.0, -front_sag[0]),
@@ -281,7 +290,7 @@ class _SlotLenses:
     """The lenses that may stand in one slot: (shape number, part) of each."""
 
     def __init__(self, scene: CollectionScene, slot: LensSlot, number: int) -> None:
-        self._makers = scene.makers
+        self._scene = scene
         self._is_kept = slot.part_number is not None
         table = lens_shape_table()
         wavelengths = list(scene.wavelengths_nm)
@@ -292,10 +301,11 @@ class _SlotLenses:
                 self.lenses = [(table.number_of(part), part)]
             except KeyError:
                 raise ValueError(f"There is no catalogue lens {slot.part_number!r}") from None
+            _check_glasses(part, table.shapes[self.lenses[0][0]], wavelengths)
             return
         focal_lengths_mm = [slot.focal_length_range_mm]
         diameters_mm = lens_diameter_range_mm(scene, slot)
-        allowed = self._makers.allowed
+        allowed, preferred = scene.suppliers, scene.preferred_supplier
 
         def choose(vendors: Collection[str] | None) -> LensChoice:
             return table.choose(
@@ -307,11 +317,13 @@ class _SlotLenses:
 
         choice = choose(allowed)
         part_of = dict(zip(choice.shapes.tolist(), choice.parts))
-        if self._makers.preferred:  # its part of a shape that others sell too
-            preferred = choose([self._makers.preferred])
-            part_of.update(zip(preferred.shapes.tolist(), preferred.parts))
-        self.lenses = list(part_of.items())
+        if preferred:  # its part of a shape that others sell too
+            theirs = choose([preferred])
+            part_of.update(zip(theirs.shapes.tolist(), theirs.parts))
+        self.lenses = [(number, part) for number, part in part_of.items() if not part.discontinued]
         self.left_out = {reason: len(each) for reason, each in choice.left_out.items()}
+        if len(self.lenses) < len(part_of):
+            self.left_out[NO_LONGER_SOLD] = len(part_of) - len(self.lenses)
         if not self.lenses:
             raise ValueError(
                 f"No catalogue lens suits lens slot {number + 1}: focal length "
@@ -322,10 +334,35 @@ class _SlotLenses:
 
     def penalty_of(self, part: CatalogEntry) -> float:
         """The margin a design loses in the ranking for this part, as a share."""
-        preferred = self._makers.preferred
+        preferred = self._scene.preferred_supplier
         if self._is_kept or not preferred or part.vendor == preferred:
             return 0.0
-        return self._makers.margin_points / 100.0
+        return self._scene.preference_margin_points / 100.0
+
+
+def _coating_note(part: CatalogEntry, wavelengths_nm: list[float]) -> str:
+    """Why a coated part is taken as uncoated at some of the wavelengths; empty if it is not."""
+    without = [each for each in wavelengths_nm if part.coating_reflectance(each) is None]
+    if part.coating == UNCOATED or not without:
+        return ""
+    if part.coating_range_nm is None:
+        return "the coating's range is not known; taken as uncoated"
+    where = ", ".join(f"{each:g}" for each in without)
+    if part.suits_wavelengths(without):
+        return f"what the coating reflects at {where} nm is not known; taken as uncoated there"
+    return f"the coating is not made for {where} nm; taken as uncoated there"
+
+
+def _check_glasses(part: CatalogEntry, shape: LensShape, wavelengths_nm: list[float]) -> None:
+    """ValueError if a kept lens has a glass with no refractive index at a wavelength."""
+    for glass in shape.glasses:
+        limits = None if glass == AIR else dispersion_range_nm(glass)
+        for wavelength_nm in wavelengths_nm:
+            if limits is not None and not limits[0] <= wavelength_nm <= limits[1]:
+                raise ValueError(
+                    f"{part.part_number} cannot be used at {wavelength_nm:g} nm: the refractive "
+                    f"index of its glass ({glass}) is known from {limits[0]:g} to {limits[1]:g} nm"
+                )
 
 
 def _lens_data(
@@ -618,6 +655,16 @@ def evaluate(
     each = np.arange(designs)
     found = found.reshape(designs, kept, gap_count)[each, winner]
     return score[each, winner], found, trials.reshape(designs, kept).sum(axis=1) + start_count
+
+
+def true_scores(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
+    """What designs are ranked by: the share of the light on the detector with its true, sharp
+    edge, for ``Prepared.ranking_rays``. The score that ``evaluate`` returns is 1 to 5 points
+    too high, and more for one design than for another, as the gaps have been fitted to its few
+    rays. A design that must be longer than the scene allows scores 0."""
+    score = scores(prepared.lenses, prepared.path, prepared.ranking_rays, chosen, gaps, ASSUMED)
+    score[is_too_long(prepared, chosen)] = 0.0
+    return score
 
 
 def is_too_long(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:

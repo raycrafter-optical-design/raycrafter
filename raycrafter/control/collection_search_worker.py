@@ -1,7 +1,7 @@
 """The worker process of one background light collection search (#593): ``python -m`` runs it.
 
 Used by ``raycrafter.control.collection_search_jobs``. It is fed one line of JSON (the scene, how
-many processes may trace, a time limit, the file whose appearance stops the search, and a folder
+many threads may trace, a time limit, the file whose appearance stops the search, and a folder
 for the designs) and answers with progress lines (``worker_process.progress_line``) and then the
 result (``collection_results.result_to_plain``), each design saved as a project file.
 """
@@ -47,12 +47,16 @@ def _answer(request: dict, replies: TextIO) -> dict:
             scene_from_plain(request["scene"]),
             lambda fraction, text: progress(SEARCH_SHARE * fraction, text),
             Path(request["stop_file"]).exists,
-            int(request.get("processes") or 1),
+            int(request.get("threads") or 1),
             request.get("time_limit_s"),
         )
     except ValueError as error:  # it cannot be served; the message says why
         return {"refused": str(error)}
-    result = finish(outcome, lambda fraction, text: progress(SEARCH_SHARE + 0.1 * fraction, text))
+    result = finish(
+        outcome,
+        lambda fraction, text: progress(SEARCH_SHARE + 0.1 * fraction, text),
+        threads=int(request.get("threads") or 1),
+    )
     return {"result": result_with_files(result, Path(request["designs_folder"]))}
 
 

@@ -5,15 +5,23 @@ The catalogue here is small (a narrow range of focal lengths and diameters) so t
 take seconds; the full catalogue is checked by scripts (``agent_docs/collection.md``)."""
 
 import json
+import subprocess
+import sys
 import time
 from dataclasses import replace
 
 import anyio
 import numpy as np
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter import Bench
-from raycrafter.core import collection_bounds, collection_problem, collection_results
+from raycrafter.core import (
+    collection_bounds,
+    collection_problem,
+    collection_results,
+    collection_triples,
+)
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
@@ -23,7 +31,6 @@ from raycrafter.core.collection_scene import (
     GlassCube,
     GuideSource,
     LensSlot,
-    Makers,
     ceiling,
     check_scene,
     cube_choices,
@@ -32,17 +39,17 @@ from raycrafter.core.collection_scene import (
     scene_to_plain,
 )
 from raycrafter.core.collection_search import search_collection
-from raycrafter.core.collection_trace import scores
+from raycrafter.core.collection_trace import light_past, most_light_past, scores
 from raycrafter.core.instruments import instrument_id
 from raycrafter.mcp_server.server import build_server
 
 FEW = LensSlot(focal_length_range_mm=(15.0, 21.0), diameter_range_mm=(24.0, 25.6))
-THORLABS = Makers(allowed=("Thorlabs",))
+THORLABS = ("Thorlabs",)
 
 
 def small_scene(cubes: int = 1, lenses: int = 2, **settings) -> CollectionScene:
     """Recipe A with a handful of lenses for each slot."""
-    scene = recipe_a(cubes=cubes, lenses=lenses, cube="C4W", **{"makers": THORLABS, **settings})
+    scene = recipe_a(cubes=cubes, lenses=lenses, cube="C4W", **{"suppliers": THORLABS, **settings})
     parts = tuple(FEW if isinstance(part, LensSlot) else part for part in scene.parts)
     return replace(scene, parts=parts)
 
@@ -127,6 +134,16 @@ def test_the_ceiling_is_size_times_na_through_the_housing():
             "does not take",
         ),
         (replace(recipe_a(), wavelengths_nm=()), "wavelength"),
+        (replace(recipe_a(), wavelengths_nm=(555.0, 555.0)), "each wavelength once"),
+        (replace(recipe_a(), wavelengths_nm=(float("nan"),)), "wavelength must be a number"),
+        (replace(recipe_a(), clearance_mm="2"), "clearance must be a number"),
+        (replace(recipe_a(), source=GuideSource(3.0, 1.2)), "NA is below 1"),
+        (replace(recipe_a(), suppliers=("thorlabs",)), "no supplier 'thorlabs'"),
+        (replace(recipe_a(), preferred_supplier="Nobody"), "no supplier 'Nobody'"),
+        (
+            replace(recipe_a(), parts=(LensSlot(focal_length_range_mm=(80.0, 8.0)), LensSlot())),
+            "from 80 to 8 mm",
+        ),
     ],
 )
 def test_a_scene_that_cannot_be_served_is_refused_with_the_reason(scene, reason):
@@ -146,10 +163,15 @@ def test_a_lens_that_does_not_exist_or_a_slot_with_no_lens_is_refused():
 def test_a_scene_survives_json_and_unknown_names_are_refused():
     scene = small_scene(cubes=2, lenses=3, longest_mm=250.0)
     assert scene_from_plain(json.loads(json.dumps(scene_to_plain(scene)))) == scene
+    guide = {"diameter_mm": 3, "numerical_aperture": 0.59}
     with pytest.raises(ValueError, match="has no diameter"):
-        scene_from_plain({"source": {"diameter": 3}, "detector": {}, "parts": []})
+        scene_from_plain({"source": {**guide, "diameter": 3}, "detector": {}, "parts": []})
+    with pytest.raises(ValueError, match="source needs numerical_aperture"):
+        scene_from_plain({"source": {"diameter_mm": 3}, "detector": {}, "parts": []})
+    with pytest.raises(ValueError, match="needs named values"):
+        scene_from_plain({"source": guide, "detector": "PDA45", "parts": []})
     with pytest.raises(ValueError, match="kind is one of"):
-        scene_from_plain({"source": {}, "detector": {}, "parts": [{"kind": "prism"}]})
+        scene_from_plain({"source": guide, "detector": {}, "parts": [{"kind": "prism"}]})
 
 
 def test_any_cube_means_every_cube_that_takes_the_light_that_way_all_of_one_cage():
@@ -160,6 +182,50 @@ def test_any_cube_means_every_cube_that_takes_the_light_that_way_all_of_one_cage
     }
     assert ("C4W", "C4W") in names and ("DFM1/M", "C4W") in names
     assert ("DFM2", "C4W") not in names  # a 60 mm cage cube beside a 30 mm one
+
+
+def test_a_kept_lens_says_what_its_coating_and_its_glass_do_not_cover():
+    def with_kept(part_number: str) -> CollectionScene:
+        return replace(KEPT, parts=(LensSlot(part_number=part_number), *KEPT.parts[1:]))
+
+    infrared = collection_problem.prepare(with_kept("AL2520-C"))
+    assert "not made for 555 nm" in infrared.rows[0].coating_note
+    assert not collection_problem.prepare(KEPT).rows[0].coating_note
+    with pytest.raises(ValueError, match="cannot be used at 555 nm"):  # silicon
+        collection_problem.prepare(with_kept("LA8281-E"))
+
+
+def test_the_same_lens_kept_in_one_slot_and_tried_in_the_other_costs_the_margin_once():
+    edmund = LensSlot(part_number="33961")
+    tried = LensSlot(focal_length_range_mm=(15.0, 21.0), diameter_range_mm=(24.0, 25.6))
+    scene = replace(
+        small_scene(suppliers=None, preferred_supplier="Thorlabs"),
+        parts=(edmund, CageCube("C4W"), tried),
+    )
+    prepared = collection_problem.prepare(scene)
+    front, back = prepared.slot_rows
+    assert (prepared.penalty[front] == 0.0).all()
+    others = [row for row in back if prepared.rows[row].vendor != "Thorlabs"]
+    assert any(prepared.rows[row].part_number == "33961" for row in others)
+    assert (prepared.penalty[others] == 0.05).all()
+
+
+def test_lenses_no_longer_sold_are_left_out_and_counted():
+    slot = LensSlot(focal_length_range_mm=(195.0, 205.0), diameter_range_mm=(50.0, 51.0))
+    prepared = collection_problem.prepare(
+        replace(small_scene(), parts=(slot, CageCube("C4W"), slot))
+    )
+    assert "AC508-200-A" not in {row.part_number for row in prepared.rows}
+    assert prepared.left_out[0][collection_problem.NO_LONGER_SOLD] == 1
+
+
+@pytest.mark.parametrize("wavelengths", [2, 3, 4])
+def test_every_wavelength_gets_rays_from_the_whole_guide(wavelengths):
+    """Taken simply in turn, the first of four got none from the core's outer half (Job 27)."""
+    rays = collection_problem.guide_rays(GuideSource(3.0, 0.59), wavelengths, 1024, 7)
+    area = np.hypot(rays.start[0], rays.start[1]) ** 2 / 1.5**2
+    for colour in range(wavelengths):
+        assert area[rays.colour == colour].mean() == pytest.approx(0.5, abs=0.06)
 
 
 # --- the fast trace ---
@@ -193,37 +259,63 @@ def test_a_gap_below_its_least_is_never_returned_and_a_longest_length_is_kept():
 # --- the bounds ---
 
 
-def violations(prepared, first: np.ndarray, last: np.ndarray) -> int:
-    """How many of 60 random pairs score more than their bound, their gaps searched."""
-    front, back = prepared.slot_rows
-    random = np.random.default_rng(26)
-    places = random.integers(0, len(front), 60), random.integers(0, len(back), 60)
-    chosen = np.stack([front[places[0]], back[places[1]]], axis=1)
-    score, _gaps, _trials = collection_problem.evaluate(
-        prepared, chosen, collection_problem.pair_starts(prepared, chosen, 2, 1), refined=2
-    )
-    bound = collection_bounds.pair_bounds(prepared, first, last)[places]
-    return int((score > bound).sum())
+def bounds_of(prepared) -> tuple[np.ndarray, np.ndarray]:
+    """The bounds of the first and of the last lenses."""
+    both = []
+    for is_last, rows in enumerate((prepared.slot_rows[0], prepared.slot_rows[-1])):
+        look = collection_bounds.first_look(prepared, rows, bool(is_last))
+        both.append(collection_bounds.slot_bounds(prepared, rows, bool(is_last), look, look.max()))
+    return both[0], both[1]
 
 
 @pytest.mark.parametrize("cubes", [1, 2])
-def test_no_pair_scores_more_than_its_bound(cubes):
-    """Also with two cubes, where a bound taken at coarse distances only was broken (Job 26)."""
+def test_no_pair_delivers_more_than_its_bound(cubes, monkeypatch):
+    """Random pairs, and the pairs that matter: those of the best bounds, their gaps searched hard.
+    Two cubes too, where a bound taken at coarse distances only was broken (Job 26)."""
     more = replace(FEW, focal_length_range_mm=(14.0, 24.0), diameter_range_mm=(20.0, 25.6))
     scene = small_scene(cubes=cubes)
     parts = tuple(more if isinstance(part, LensSlot) else part for part in scene.parts)
     prepared = collection_problem.prepare(replace(scene, parts=parts))
-    first = collection_bounds.first_slot_bounds(prepared, prepared.slot_rows[0])
-    last = collection_bounds.last_slot_bounds(prepared, prepared.slot_rows[1])
-    assert violations(prepared, first, last) == 0
+    chosen = every_pair(prepared)
+    first, last = bounds_of(prepared)
+    bound = collection_bounds.pair_bounds(prepared, first, last).ravel()
+    random = np.random.default_rng(26).choice(len(chosen), 40, replace=False)
+    places = np.concatenate([random, np.argsort(-bound)[:40]])
+    score, gaps, _trials = collection_problem.evaluate(
+        prepared, chosen[places], collection_problem.pair_starts(prepared, chosen[places], 4, 1), 3
+    )
+    delivered = collection_problem.true_scores(prepared, chosen[places], gaps)
+    assert (delivered <= bound[places]).all()
+    # The few rays that the gaps are fitted to say more than the design delivers (Job 27)
+    assert (score - delivered).mean() > 0.002
     # The check has teeth: bounds that are too low by a tenth are caught
-    assert violations(prepared, 0.9 * first - 0.01, 0.9 * last - 0.03) > 0
+    low = collection_bounds.pair_bounds(prepared, 0.9 * first, 0.9 * last).ravel()
+    assert (delivered > low[places]).any()
+
+
+def test_the_most_light_past_a_lens_covers_the_distances_between_those_tried(prepared):
+    """At the best of 2400 distances, with the cubes at any of 5, no lens passes more (Job 27)."""
+    rows = prepared.slot_rows[0]
+    least = prepared.front_mm[rows] + 2.0, prepared.back_mm[rows] + 2.0
+    tolerance = np.full(len(rows), 0.001)
+    bound = most_light_past(
+        prepared.lenses, prepared.path, prepared.rays, 0, rows, least[0], 60.0, least[1], 60.0,
+        tolerance,
+    )  # fmt: skip
+    for row, least_mm, to_cube_mm, most in zip(rows, *least, bound):
+        distance, further = np.meshgrid(np.linspace(0.0, 60.0, 2400), [0.0, 1.0, 5.0, 20.0, 60.0])
+        light = light_past(
+            prepared.lenses, prepared.path, prepared.rays, 0, np.full(distance.size, row),
+            least_mm + distance.ravel(), to_cube_mm + further.ravel(),
+        )  # fmt: skip
+        # 0.0003: what a ray loses changes a little between two places too
+        assert light.max() - 0.0003 <= most <= light.max() + 0.02
 
 
 # --- the search ---
 
 
-def test_the_search_finds_the_best_pair_and_says_what_it_proved(found, prepared):
+def test_the_search_finds_the_best_pair_and_claims_no_proof(found, prepared):
     chosen = every_pair(prepared)
     score, _gaps, _trials = collection_problem.evaluate(
         prepared, chosen, collection_problem.pair_starts(prepared, chosen, 8, 0), refined=4
@@ -231,11 +323,8 @@ def test_the_search_finds_the_best_pair_and_says_what_it_proved(found, prepared)
     best = prepared.rows[chosen[score.argmax()][0]], prepared.rows[chosen[score.argmax()][1]]
     shown = {design.lenses for design in found.designs if design.tie_group == 1}
     assert tuple(row.part_number for row in best) in shown
-    assert found.proven and found.margin_points >= 0.0
-    assert (
-        found.statement.startswith("Proven") and "gaps are searched, not proven" in found.statement
-    )
-    assert found.outcome.tried < found.outcome.combinations == len(chosen)
+    assert found.complete and found.outcome.tried <= found.outcome.combinations == len(chosen)
+    assert "prove" not in found.statement and "may do better at gaps" in found.statement
     assert max(design.score for design in found.designs) <= found.ceiling
 
 
@@ -263,7 +352,7 @@ def test_several_wavelengths_are_searched_together_and_agree_with_collection():
 def test_ties_are_one_group_ordered_by_room_for_error():
     def design(score, low, high, room):
         return collection_results.FoundDesign(
-            ("a",), (False,), (), (), 0.0, score, (low, high), score, room
+            ("a",), (False,), (), (), (), 0.0, score, (low, high), score, room
         )
 
     ordered = collection_results.in_tie_groups(
@@ -282,44 +371,57 @@ def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing():
 
     def stop() -> bool:
         calls.append(1)
-        return len(calls) > 9  # past the bounds, after the first batch of pairs
+        return len(calls) > 17  # past the bounds, after the first batch of pairs
 
-    more = small_scene(makers=Makers())  # every maker's lenses: too many pairs for one batch
+    more = small_scene(suppliers=None)  # every supplier's lenses: too many pairs for one batch
     result = collection_results.finish(search_collection(more, stop=stop), check=False)
-    assert result.outcome.stopped and not result.proven and np.isnan(result.margin_points)
-    assert result.designs and result.statement.startswith("Not proven")
+    assert result.outcome.stopped and not result.complete
+    assert result.designs and "search was stopped" in result.statement
+    assert result.untried_at_most > result.designs[0].score  # so a better pair may exist
     at_once = collection_results.finish(
         search_collection(small_scene(), stop=lambda: True), check=False
     )
     assert at_once.designs == [] and "Nothing was found" in at_once.statement
 
 
-def test_a_kept_lens_stays_and_a_preferred_maker_costs_the_others_its_margin():
+def test_a_kept_lens_stays_and_a_preferred_supplier_costs_the_others_its_margin():
     kept = LensSlot(part_number="ACL25416U-A", turned=True)
     scene = replace(small_scene(), parts=(kept, CageCube("C4W"), FEW))
     result = collection_results.finish(search_collection(scene), check=False)
     assert {design.lenses[0] for design in result.designs} == {"ACL25416U-A"}
     assert all(design.turned[0] for design in result.designs)
 
-    makers = Makers(preferred="Thorlabs", margin_points=5.0)
-    result = collection_results.finish(
-        search_collection(replace(scene, makers=makers)), check=False
+    preferring = replace(
+        scene, suppliers=None, preferred_supplier="Thorlabs", preference_margin_points=5.0
     )
+    result = collection_results.finish(search_collection(preferring), check=False)
     catalog = Bench(empty=True)._catalog
     for design in result.designs:
         others = sum(catalog[part].vendor != "Thorlabs" for part in design.lenses)
         assert design.ranking == pytest.approx(design.score - 0.05 * others)
 
 
-def test_three_lenses_are_searched_and_never_called_proven():
+def test_three_lenses_are_searched_and_never_called_complete():
     scene = small_scene(cubes=2, lenses=3)
     outcome = search_collection(scene, outer_lenses=(1, 2), time_limit_s=60.0)
     result = collection_results.finish(outcome, check=False)
-    assert not result.proven and result.statement.startswith("Not proven")
+    assert not result.complete and result.statement.startswith("A better design may exist")
     assert result.designs and len(result.designs[0].lenses) == 3
     assert result.designs[0].score > 0.5 and result.outcome.looked_up > 0
     # three lenses, a cube with a dichroic (two sections and the optic) and an empty one
     assert len(result.designs[0].state.elements) == 3 + 3 + 2
+
+
+def test_three_lenses_are_sifted_at_every_wavelength():
+    """A last lens's table differs from colour to colour; once only the first was looked at."""
+    scene = replace(small_scene(cubes=2, lenses=3), wavelengths_nm=(450.0, 650.0))
+    prepared = collection_problem.prepare(scene)
+    first, last = prepared.slot_rows[0][:1], prepared.slot_rows[2][:1]
+    light = collection_bounds.first_slot_light(prepared, first)
+    plan = collection_triples._Plan(prepared, first, last, light)
+    collection_triples._tables_task(prepared, plan, np.array([0]))
+    blue, red = plan.tables[0]
+    assert np.nanmax(np.abs(blue - red)) > 0.01
 
 
 # --- scripts and MCP ---
@@ -327,12 +429,38 @@ def test_three_lenses_are_searched_and_never_called_proven():
 
 def test_a_script_searches_and_opens_a_design():
     bench = Bench(empty=True)
-    result = bench.search_light_collection(scene_to_plain(KEPT), processes=1)
+    result = bench.find_collection_lenses(scene_to_plain(KEPT), threads=1)
     bench.open_collection_design(result.designs[0])
     assert [element.part_number for element in bench.elements if element.part_number][
         0
     ] == result.designs[0].lenses[0]
     assert bench.light_delivered().delivered == pytest.approx(result.designs[0].checked, abs=1e-6)
+
+
+def test_a_script_with_no_main_guard_can_search_with_several_threads(tmp_path):
+    """Worker processes ran the user's script again, and the search broke (Job 27)."""
+    script = tmp_path / "search.py"
+    script.write_text(
+        "import json, sys\n"
+        "from raycrafter import Bench\n"
+        "scene = json.loads(sys.argv[1])\n"
+        "result = Bench(empty=True).find_collection_lenses(scene, threads=2, time_limit_s=0)\n"
+        "print(result.statement)\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, str(script), json.dumps(scene_to_plain(KEPT))],
+        capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    assert "Nothing was found" in ran.stdout, ran.stderr
+
+
+def test_opening_a_design_keeps_unsaved_work_unless_told_otherwise(found):
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    with pytest.raises(ValueError, match="unsaved"):
+        bench.open_collection_design(found.designs[0])
+    bench.open_collection_design(found.designs[0], discard_unsaved=True)
+    assert len(bench.elements) == 5
 
 
 def call(server, name: str, arguments: dict) -> dict:
@@ -346,7 +474,7 @@ def test_an_agent_starts_follows_and_opens_over_mcp():
         started = call(
             server,
             "start_collection_search",
-            {"scene": scene_to_plain(KEPT), "processes": 1},
+            {"scene": scene_to_plain(KEPT), "threads": 1},
         )
         deadline = time.monotonic() + 180
         while (
@@ -356,9 +484,11 @@ def test_an_agent_starts_follows_and_opens_over_mcp():
             assert time.monotonic() < deadline
             time.sleep(0.3)
         result = call(server, "collection_search_result", {"job_id": started["job_id"]})
-        assert result["proven"] and result["designs"][0]["number"] == 1
+        assert result["complete"] and result["designs"][0]["number"] == 1
         opened = call(server, "open_collection_design", {"job_id": started["job_id"], "number": 1})
         assert opened["connected_to"] == "headless" and len(opened["elements"]) == 5
+        with pytest.raises(ToolError, match="it has 1 to"):
+            call(server, "open_collection_design", {"job_id": started["job_id"], "number": 99})
     finally:
         server.collection_search_jobs.close()
         server.gap_search_jobs.close()

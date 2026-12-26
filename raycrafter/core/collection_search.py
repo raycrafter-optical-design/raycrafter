@@ -15,20 +15,21 @@ look-up tables and the search refines the best of what it sifted: never proven.
 **The score is a part of its own.** What this module needs of a task is a ``Prepared`` scene, an
 upper bound for each pair and a function that scores a batch of designs. Another task (the
 phantom's rays, spots instead of light) brings other ones; the order, the dropping, the
-processes, the stop and the statement stay.
+threads, the stop and the statement stay.
 
-**Several processes.** Bounds and batches of designs go to worker processes, each with its own
-copy of the prepared scene. A stop is looked for between batches, under a second apart.
+**Several threads.** Bounds and batches of designs go to a pool of threads: the kernels let go of
+Python's lock, so these trace at the same time. (Processes would each need a copy of everything,
+would run a user's script again unless it is guarded, and would be left behind when the search is
+killed.) A stop is looked for between batches, about a second apart.
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -37,9 +38,9 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     Prepared,
     evaluate,
-    is_too_long,
     pair_starts,
     prepare,
+    true_scores,
 )
 from raycrafter.core.collection_scene import (
     CageCube,
@@ -51,15 +52,13 @@ from raycrafter.core.collection_scene import (
 
 DESIGNS_WANTED = 10
 LEADERS_KEPT = 30  # handed on to be refined and ranked with many rays
-BATCH = 48  # pairs tried between two looks at the bounds, for each process
+BATCH = 48  # pairs tried between two looks at the bounds, for each thread
 WORTH_MORE_STARTS = 0.9  # of the tenth best score: such a pair is tried again from more starts
 MORE_STARTS = 8
 MORE_REFINED = 4
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
 Progress = Callable[[float, str], None]
-
-_prepared: Prepared | None = None  # a worker process's own copy
 
 
 @dataclass
@@ -75,9 +74,9 @@ class Candidate:
     gaps : tuple of float
         As ``collection_trace`` has them.
     score : float
-        With the search's few rays and soft detector edge.
+        ``collection_problem.true_scores``.
     ranking : float
-        The score less the makers' margins: what the search orders by.
+        The score less the suppliers' margins: what the search orders by.
     """
 
     choice: int
@@ -151,7 +150,7 @@ def search_collection(
     scene: CollectionScene,
     progress: Progress | None = None,
     stop: Callable[[], bool] | None = None,
-    processes: int = 1,
+    threads: int = 1,
     time_limit_s: float | None = None,
     outer_lenses: tuple[int, int] | None = None,
 ) -> SearchOutcome:
@@ -164,8 +163,8 @@ def search_collection(
         Called with the fraction done (0 to 1; a guess) and what is being done.
     stop : callable, optional
         Asked between batches; once it returns True the search ends with the best so far.
-    processes : int
-        How many processes trace.
+    threads : int
+        How many threads trace at the same time.
     time_limit_s : float, optional
         The search ends as if stopped after this long.
     outer_lenses : (int, int), optional
@@ -197,7 +196,7 @@ def search_collection(
         report(0.0, "Reading the lenses")
         prepared = prepare(choice)
         outcome.prepared.append(prepared)
-        with _Workers(prepared, processes) as workers:
+        with Workers(prepared, threads) as workers:
             if prepared.slot_count == 2:
                 _search_pairs(outcome, number, workers, report, must_stop)
             else:
@@ -216,96 +215,68 @@ def search_collection(
     return outcome
 
 
-class _Workers:
-    """The processes that trace for one prepared scene; with one process, this one does."""
+class Workers:
+    """The threads that trace for one prepared scene."""
 
-    def __init__(self, prepared: Prepared, processes: int) -> None:
+    def __init__(self, prepared: Prepared, threads: int) -> None:
         self.prepared = prepared
-        self.count = max(1, processes)
-        self._pool: Executor | None = None
+        self.count = max(1, threads)
+        self._pool = ThreadPoolExecutor(self.count, thread_name_prefix="collection-search")
 
-    def __enter__(self) -> _Workers:
-        _set_prepared(self.prepared)
-        if self.count > 1:
-            self._pool = ProcessPoolExecutor(
-                self.count, initializer=_set_prepared, initargs=(self.prepared,)
-            )
+    def __enter__(self) -> Workers:
         return self
 
     def __exit__(self, *error: object) -> None:
-        if self._pool is not None:
-            self._pool.shutdown(wait=True, cancel_futures=True)
+        self._pool.shutdown(wait=True, cancel_futures=True)
 
     def run(self, task: Callable, pieces: Sequence[tuple]) -> list:
-        """``task(*piece)`` of every piece, in order."""
-        if self._pool is None:
-            return [task(*piece) for piece in pieces]
-        return [future.result() for future in [self._pool.submit(task, *piece) for piece in pieces]]
+        """``task(prepared, *piece)`` of every piece, in order."""
+        futures = [self._pool.submit(task, self.prepared, *piece) for piece in pieces]
+        return [future.result() for future in futures]
 
     def split(self, items: np.ndarray, pieces_each: int = 1) -> list[np.ndarray]:
-        """An array in pieces for the processes."""
+        """An array in pieces for the threads."""
         return [piece for piece in np.array_split(items, self.count * pieces_each) if len(piece)]
 
 
-def _set_prepared(prepared: Prepared) -> None:
-    global _prepared
-    _prepared = prepared
-
-
-def prepared_here() -> Prepared:
-    """The prepared scene of this process's tasks."""
-    assert _prepared is not None
-    return _prepared
-
-
-def _first_bounds_task(rows: np.ndarray) -> np.ndarray:
-    return collection_bounds.first_slot_bounds(prepared_here(), rows)
-
-
-def _last_bounds_task(rows: np.ndarray) -> np.ndarray:
-    return collection_bounds.last_slot_bounds(prepared_here(), rows)
-
-
-def slot_bounds(workers: _Workers, report: Progress, must_stop: Callable[[], bool]) -> tuple | None:
+def slot_bounds(workers: Workers, report: Progress, must_stop: Callable[[], bool]) -> tuple | None:
     """The bounds of the first slot's and the last slot's rows; None if stopped meanwhile."""
-    prepared = workers.prepared
-    report(0.0, "Working out what each lens can do at best")
-    first = np.concatenate(
-        workers.run(
-            _first_bounds_task, [(piece,) for piece in workers.split(prepared.slot_rows[0])]
-        )
-    )
-    last = []
-    pieces = workers.split(prepared.slot_rows[-1], 8)
-    for start in range(0, len(pieces), workers.count):
-        if must_stop():
-            return None
-        last += workers.run(
-            _last_bounds_task, [(piece,) for piece in pieces[start : start + workers.count]]
-        )
-        report(
-            BOUNDS_SHARE * (start + workers.count) / len(pieces),
-            "Working out what each lens can do at best",
-        )
-    return first, np.concatenate(last)
+    slots = workers.prepared.slot_rows[0], workers.prepared.slot_rows[-1]
+    done, whole = 0, sum(len(rows) for rows in slots)
+    both = []
+    for is_last, rows in enumerate(slots):
+        report(BOUNDS_SHARE * done / whole, "Working out what each lens can do at best")
+        looks = [(piece, bool(is_last)) for piece in workers.split(rows)]
+        look = np.concatenate(workers.run(collection_bounds.first_look, looks))
+        bounds = np.zeros(len(rows))
+        places = workers.split(np.arange(len(rows)), 8)
+        for start in range(0, len(places), workers.count):
+            if must_stop():
+                return None
+            now = places[start : start + workers.count]
+            pieces = [(rows[each], bool(is_last), look[each], look.max()) for each in now]
+            for each, found in zip(now, workers.run(collection_bounds.slot_bounds, pieces)):
+                bounds[each] = found
+                done += len(each)
+            report(BOUNDS_SHARE * done / whole, "Working out what each lens can do at best")
+        both.append(bounds)
+    return tuple(both)
 
 
-def _pairs_task(chosen: np.ndarray, worth: float, seed: int) -> tuple[np.ndarray, np.ndarray, int]:
-    """Score pairs with their gaps found; those near the ten best again from more starts."""
-    prepared = prepared_here()
+def _pairs_task(
+    prepared: Prepared, chosen: np.ndarray, worth: float, seed: int
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Search the gaps of pairs, those near the ten best again from more starts; then their
+    true scores."""
     score, gaps, trials = evaluate(prepared, chosen, pair_starts(prepared, chosen, 0, seed))
-    score[is_too_long(prepared, chosen)] = 0.0
-    ranking = score - prepared.penalty[chosen].sum(axis=1)
-    again = np.flatnonzero((ranking >= worth) & (score > 0.0))
+    again = np.flatnonzero(score - prepared.penalty[chosen].sum(axis=1) >= worth)
     if len(again):
         more = pair_starts(prepared, chosen[again], MORE_STARTS, seed)
         score2, gaps2, trials2 = evaluate(prepared, chosen[again], more, MORE_REFINED)
-        better = score2 > score[again]
-        score[again] = np.where(better, score2, score[again])
-        gaps[again] = np.where(better[:, None], gaps2, gaps[again])
+        gaps[again] = np.where((score2 > score[again])[:, None], gaps2, gaps[again])
         trials = trials.copy()
         trials[again] += trials2
-    return score, gaps, int(trials.sum())
+    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum())
 
 
 def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
@@ -332,7 +303,7 @@ def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
 def _search_pairs(
     outcome: SearchOutcome,
     choice: int,
-    workers: _Workers,
+    workers: Workers,
     report: Progress,
     must_stop: Callable[[], bool],
 ) -> None:
@@ -349,6 +320,7 @@ def _search_pairs(
     flat_bound = bound.ravel()
     order = trial_order(prepared, bound)
     at_first = max(len(order), 1)
+    is_tried = np.zeros(len(flat_bound), dtype=bool)
     batch = 0
     while True:
         order = order[flat_bound[order] >= outcome.tenth_ranking]
@@ -372,21 +344,12 @@ def _search_pairs(
                     )
                 )
         outcome.tried += len(now)
+        is_tried[now] = True
         outcome.add(found)
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
         report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} %")
-    left = (
-        flat_bound[order[flat_bound[order] >= outcome.tenth_ranking]] if len(order) else np.empty(0)
-    )
-    untried_bound = (
-        float(left.max()) if len(left) else _highest_untried(flat_bound, outcome.tenth_ranking)
-    )
-    outcome.highest_bound_left = max(outcome.highest_bound_left, untried_bound)
-
-
-def _highest_untried(flat_bound: np.ndarray, tenth: float) -> float:
-    """With every pair that could reach the ten tried: the highest bound of those dropped."""
-    dropped = flat_bound[flat_bound < tenth]
-    return float(dropped.max()) if len(dropped) and math.isfinite(tenth) else 0.0
+    if not is_tried.all():
+        left = float(flat_bound[~is_tried].max())
+        outcome.highest_bound_left = max(outcome.highest_bound_left, left)

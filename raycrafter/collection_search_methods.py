@@ -27,32 +27,35 @@ class CollectionSearchMethods:
 
         def _call(self, tool_name: str, **arguments) -> dict: ...
 
-    def search_light_collection(
+    def find_collection_lenses(
         self,
         scene: CollectionScene | dict,
-        processes: int | None = None,
+        threads: int | None = None,
         time_limit_s: float | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
     ) -> CollectionSearchResult:
-        """Search the catalogue for the lenses that put most of a light guide's light on a
-        detector. Two lenses take a minute or two; three take several, and prove nothing.
+        """Find the catalogue lenses that put most of a light guide's light on a detector. Two
+        lenses take a minute or two; three take a few minutes, and only a part of the combinations
+        can be tried. The bench is neither used nor changed.
 
         Parameters
         ----------
         scene : CollectionScene or dict
             What is asked for (``raycrafter.core.collection_scene``): the guide, lens slots and
-            cubes in order, the detector, clearance, wavelengths, makers, lenses to keep.
+            cubes in order, the detector, clearance, wavelengths, suppliers, lenses to keep.
             ``collection_scene.recipe_a`` makes the usual ones. A dict is read as
             ``scene_from_plain`` reads it.
-        processes : int, optional
-            How many processes trace; by default up to four, leaving one core free.
+        threads : int, optional
+            How many threads trace at once; by default up to four, leaving one core free.
         time_limit_s : float, optional
-            The search ends with the best so far after this long.
+            The search ends with the best so far after this long; tuning and checking the
+            designs then takes up to half a minute more.
         progress : callable, optional
             Called with the fraction done (0 to 1; a guess) and what is being done.
         stop : callable, optional
-            Asked about once a second; once it returns True the search ends with the best so far.
+            Asked about once a second; once it returns True the search ends with the best so
+            far (as after ``time_limit_s``).
 
         Returns
         -------
@@ -60,7 +63,7 @@ class CollectionSearchMethods:
             ``ceiling`` is the most any lenses could deliver; ``designs`` the ten best, each
             with its parts, gaps, the share delivered (``score``), its coating range, its room
             for error and ``collection``'s own check; ``first_try`` what a person would try;
-            ``statement`` what was proven. ``open_collection_design`` opens one.
+            ``statement`` what was searched and what was not. ``open_collection_design`` opens one.
 
         Raises
         ------
@@ -72,19 +75,19 @@ class CollectionSearchMethods:
         >>> from raycrafter import Bench
         >>> from raycrafter.core.collection_scene import recipe_a
         >>> bench = Bench(empty=True)
-        >>> result = bench.search_light_collection(recipe_a(cube="C4W"))  # doctest: +SKIP
+        >>> result = bench.find_collection_lenses(recipe_a(cube="C4W"))  # doctest: +SKIP
         >>> bench.open_collection_design(result.designs[0])  # doctest: +SKIP
         """
         if isinstance(scene, dict):
             scene = scene_from_plain(scene)
-        if processes is None:
-            processes = max(1, min(4, (os.cpu_count() or 2) - 1))
+        if threads is None:
+            threads = max(1, min(4, (os.cpu_count() or 2) - 1))
         share = 0.9  # of the progress bar; the rest is tuning and checking the leaders
         outcome = search_collection(
             scene,
             None if progress is None else lambda fraction, text: progress(share * fraction, text),
             stop,
-            processes,
+            threads,
             time_limit_s,
         )
         return finish(
@@ -92,14 +95,20 @@ class CollectionSearchMethods:
             None
             if progress is None
             else lambda fraction, text: progress(share + 0.1 * fraction, text),
+            threads=threads,
         )
 
-    def open_collection_design(self, design: FoundDesign, discard_unsaved: bool = True) -> dict:
+    def open_collection_design(self, design: FoundDesign, discard_unsaved: bool = False) -> dict:
         """Replace the bench's design with one a light collection search found: the guide, the
         lenses, the cage cubes and the detector, as an ordinary design. Returns the design.
 
         It is read from a temporary project file, which is then removed: save it under a name
         of your own (``save_project``) to keep it.
+
+        Raises
+        ------
+        ValueError
+            If the bench has unsaved changes and ``discard_unsaved`` is False.
         """
         assert design.state is not None
         with tempfile.TemporaryDirectory(prefix="raycrafter_collection_") as folder:

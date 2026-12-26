@@ -17,7 +17,7 @@ bounds of ``collection_bounds`` say too little of a middle lens to drop any. So:
 
 In Job 26's tests the tables were good to 0.005 (0.023 at worst), and refining the best 200 found
 all of the true ten of a small catalogue. **Nothing is proven for three lenses**, and the result
-says so. With several wavelengths the sift uses the first. It has no Qt code.
+says so. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -32,17 +32,17 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     SOFT_EDGE_MM,
     Prepared,
-    is_too_long,
     least_gaps,
     most_gaps,
+    true_scores,
     within_length,
 )
 from raycrafter.core.collection_search import (
+    BOUNDS_SHARE,
     Candidate,
     Progress,
     SearchOutcome,
-    _Workers,
-    prepared_here,
+    Workers,
     slot_bounds,
     trial_order,
 )
@@ -71,11 +71,13 @@ MOST_TRIALS = 700
 SIFT_SHARE = 0.6  # of the progress bar
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _last_lens_tables(lenses, rows, to_lens_mm, largest_radius_mm, out):
-    """``out[lens, radius, along, across]`` = x, y and the two slopes behind each last lens of a
-    ray that starts ``to_lens_mm`` in front of it, on the x axis; NaN if the lens stops it."""
-    for number in range(len(rows)):
+    """``out[lens, wavelength, radius, along, across]`` = x, y and the two slopes behind each last
+    lens of a ray that starts ``to_lens_mm`` in front of it, on the x axis; NaN if the lens stops
+    it."""
+    for place in range(len(rows) * out.shape[1]):
+        number, colour = place // out.shape[1], place % out.shape[1]
         for i in range(RADIUS_STEPS):
             radius = (i + 0.5) * largest_radius_mm / RADIUS_STEPS
             for j in range(ALONG_STEPS):
@@ -84,19 +86,19 @@ def _last_lens_tables(lenses, rows, to_lens_mm, largest_radius_mm, out):
                     across = (m + 0.5) * LARGEST_ACROSS / ACROSS_STEPS
                     N = 1.0 / math.sqrt(1.0 + along * along + across * across)  # noqa: N806
                     going, x, y, L, M, N, _weight = _through_lens(  # noqa: N806
-                        lenses, rows[number], 0, NO_LOSSES, to_lens_mm[number],
+                        lenses, rows[number], colour, NO_LOSSES, to_lens_mm[number],
                         radius, 0.0, along * N, across * N, N, 1.0,
                     )  # fmt: skip
                     if going:
-                        out[number, i, j, m, 0] = x
-                        out[number, i, j, m, 1] = y
-                        out[number, i, j, m, 2] = L / N
-                        out[number, i, j, m, 3] = M / N
+                        out[number, colour, i, j, m, 0] = x
+                        out[number, colour, i, j, m, 1] = y
+                        out[number, colour, i, j, m, 2] = L / N
+                        out[number, colour, i, j, m, 3] = M / N
                     else:
-                        out[number, i, j, m, 0] = np.nan
+                        out[number, colour, i, j, m, 0] = np.nan
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _sift(
     lenses, path, rays, soft_mm, first, first_number, to_first_mm, first_to_spacer_mm,
     middle, spacer_to_middle_mm, middle_to_spacer_mm, tables, largest_radius_mm,
@@ -107,7 +109,8 @@ def _sift(
     the detector's distances; ``where`` says which of each gave it."""
     count = rays.start.shape[1]
     kept = np.zeros((5, count))
-    cell = np.zeros((count, 3), dtype=np.int64)
+    kept_colour = np.zeros(count, dtype=np.int64)
+    cell = np.zeros((count, 4), dtype=np.int64)
     turn = np.zeros((count, 4))
     landed = np.zeros(to_detector_mm.shape[1])
     spacer_mm = path.spacer_length_mm
@@ -115,7 +118,7 @@ def _sift(
         through = 0
         for ray in range(count):
             going, x, y, L, M, N, _weight = _through_lens(  # noqa: N806
-                lenses, first[state], 0, NO_LOSSES, to_first_mm[state],
+                lenses, first[state], rays.colour[ray], NO_LOSSES, to_first_mm[state],
                 rays.start[0, ray], rays.start[1, ray],
                 rays.start[2, ray], rays.start[3, ray], rays.start[4, ray], 1.0,
             )  # fmt: skip
@@ -126,6 +129,7 @@ def _sift(
                 kept[2, through] = L
                 kept[3, through] = M
                 kept[4, through] = N
+                kept_colour[through] = rays.colour[ray]
                 through += 1
         if through < needed * count:
             continue
@@ -135,7 +139,8 @@ def _sift(
                     arrived = 0
                     for ray in range(through):
                         going, x, y, L, M, N, _weight = _through_lens(  # noqa: N806
-                            lenses, middle[second], 0, NO_LOSSES, spacer_to_middle_mm[second, before],
+                            lenses, middle[second], kept_colour[ray], NO_LOSSES,
+                            spacer_to_middle_mm[second, before],
                             kept[0, ray], kept[1, ray], kept[2, ray], kept[3, ray], kept[4, ray], 1.0,
                         )  # fmt: skip
                         gap = middle_to_spacer_mm[second, behind]
@@ -156,6 +161,7 @@ def _sift(
                         m = int(abs(across) / radius / LARGEST_ACROSS * ACROSS_STEPS)
                         if i < RADIUS_STEPS and 0 <= j < ALONG_STEPS and m < ACROSS_STEPS:
                             cell[arrived, 0], cell[arrived, 1], cell[arrived, 2] = i, j, m
+                            cell[arrived, 3] = kept_colour[ray]
                             side = 1.0 if across >= 0.0 else -1.0
                             # the table's axes turned to where this ray is
                             turn[arrived, 0], turn[arrived, 1] = x / radius, y / radius
@@ -169,7 +175,9 @@ def _sift(
                     for last in range(tables.shape[0]):
                         landed[:] = 0.0
                         for ray in range(arrived):
-                            entry = tables[last, cell[ray, 0], cell[ray, 1], cell[ray, 2]]
+                            entry = tables[
+                                last, cell[ray, 3], cell[ray, 0], cell[ray, 1], cell[ray, 2]
+                            ]
                             if entry[0] != entry[0]:
                                 continue
                             x = entry[0] * turn[ray, 0] + entry[1] * turn[ray, 2]
@@ -197,8 +205,8 @@ def _sift(
 
 
 class _Plan:
-    """What the sift of one prepared scene tries: the outer lenses, the first lens's states and
-    the distances of everything else. The same in every process."""
+    """What the sift of one prepared scene tries: the outer lenses, the first lens's states, the
+    distances of everything else, and the last lenses' tables."""
 
     def __init__(
         self, prepared: Prepared, first: np.ndarray, last: np.ndarray, light: tuple
@@ -243,6 +251,8 @@ class _Plan:
         self.to_detector_mm = least_mm[:, None] + steps[None, :]
         widest = prepared.lenses.semi_diameter_mm[last]
         self.largest_radius_mm = 1.05 * float(widest[widest < 1e8].max())
+        size = len(last), len(scene.wavelengths_nm), RADIUS_STEPS, ALONG_STEPS, ACROSS_STEPS, 4
+        self.tables = np.zeros(size, dtype=np.float32)
 
     def gaps_of(self, state: int, middle: int, last: int, where: np.ndarray) -> list[float]:
         """The six gaps of a looked-up triple."""
@@ -256,64 +266,53 @@ class _Plan:
         ]
 
 
-_plan: _Plan | None = None  # a worker process's own
-_tables: np.ndarray | None = None
+def _tables_task(prepared: Prepared, plan: _Plan, lenses: np.ndarray) -> None:
+    """Fill in the tables of the last lenses ``lenses`` (places in ``plan.last``)."""
+    tables = plan.tables[lenses]
+    _last_lens_tables(
+        prepared.lenses, plan.last[lenses], plan.spacer_to_last_mm[lenses], plan.largest_radius_mm,
+        tables,
+    )  # fmt: skip
+    plan.tables[lenses] = tables
 
 
-def _sift_task(
-    first: np.ndarray, last: np.ndarray, light: tuple, numbers: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Sift the first lenses ``numbers`` (places in ``first``) against all the others."""
-    global _plan, _tables
-    prepared = prepared_here()
-    plan = _plan
-    if (
-        plan is None
-        or plan.prepared is not prepared
-        or not np.array_equal(plan.first, first)
-        or not np.array_equal(plan.last, last)
-    ):
-        plan = _plan = _Plan(prepared, first, last, light)
-        _tables = np.zeros(
-            (len(last), RADIUS_STEPS, ALONG_STEPS, ACROSS_STEPS, 4), dtype=np.float32
-        )
-        _last_lens_tables(
-            prepared.lenses, last, plan.spacer_to_last_mm, plan.largest_radius_mm, _tables
-        )
-    mine = np.flatnonzero(np.isin(plan.state_number, numbers))
-    best = np.zeros((len(first), len(plan.middle), len(last)), dtype=np.float32)
+def _sift_task(prepared: Prepared, plan: _Plan, number: int) -> tuple[np.ndarray, np.ndarray]:
+    """Sift the first lens ``number`` (its place in ``plan.first``) against all the others:
+    ``_sift``'s (best, where) for it."""
+    mine = np.flatnonzero(np.array(plan.state_number) == number)
+    best = np.zeros((1, len(plan.middle), len(plan.last)), dtype=np.float32)
     where = np.zeros((*best.shape, 4), dtype=np.int32)
     _sift(
         prepared.lenses, prepared.path, prepared.rays, SOFT_EDGE_MM,
-        np.array(plan.state_lens, dtype=np.int64)[mine], np.array(plan.state_number, dtype=np.int64)[mine],
+        np.array(plan.state_lens, dtype=np.int64)[mine], np.zeros(len(mine), dtype=np.int64),
         np.array(plan.to_first_mm)[mine], np.array(plan.first_to_spacer_mm)[mine],
-        plan.middle, plan.spacer_to_middle_mm, plan.middle_to_spacer_mm, _tables,
+        plan.middle, plan.spacer_to_middle_mm, plan.middle_to_spacer_mm, plan.tables,
         plan.largest_radius_mm, plan.to_detector_mm, NEEDED_SHARE, best, where,
     )  # fmt: skip
     where[..., 0] = mine[where[..., 0]] if len(mine) else 0
-    return best[numbers], where[numbers]
+    return best[0], where[0]
 
 
-def _refine_task(chosen: np.ndarray, gaps: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
-    """Search the gaps of triples from where the sift found them, with the true score."""
-    prepared = prepared_here()
+def _refine_task(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Search the gaps of triples from where the sift found them, and their true scores."""
     least = least_gaps(prepared, chosen)
     most = most_gaps(prepared, least)
     longest = prepared.longest_gap_sum_mm(chosen)
     gaps = within_length(np.clip(gaps, least, most)[:, None, :], least, longest)[:, 0, :]
-    score, gaps, trials = refine(
+    _score, gaps, trials = refine(
         prepared.lenses, prepared.path, prepared.rays, chosen, gaps, least, most, gap_moves(3),
         longest_sum_mm=longest, variant=ASSUMED, soft_mm=SOFT_EDGE_MM, step_mm=2.5, stop_mm=0.1,
         most_trials=MOST_TRIALS,
     )  # fmt: skip
-    score[is_too_long(prepared, chosen)] = 0.0
-    return score, gaps, int(trials.sum())
+    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum())
 
 
 def search_triples(
     outcome: SearchOutcome,
     choice: int,
-    workers: _Workers,
+    workers: Workers,
     report: Progress,
     must_stop: Callable[[], bool],
     outer_lenses: tuple[int, int] = (FIRST_LENSES, LAST_LENSES),
@@ -334,20 +333,21 @@ def search_triples(
     last = back[_first_few(order % len(back), outer_lenses[1])]
     light = collection_bounds.first_slot_light(prepared, first)
     plan = _Plan(prepared, first, last, light)
-    report(0.25, "Looking up every middle lens")
+    report(BOUNDS_SHARE, "Looking up every middle lens")
+    workers.run(_tables_task, [(plan, piece) for piece in workers.split(np.arange(len(last)))])
     best = np.zeros((len(first), len(plan.middle), len(last)), dtype=np.float32)
     where = np.zeros((*best.shape, 4), dtype=np.int32)
     for start in range(0, len(first), workers.count):
         if must_stop():
             outcome.stopped = True
             break
-        numbers = np.arange(start, min(start + workers.count, len(first)))
-        pieces = [(first, last, light, numbers[each : each + 1]) for each in range(len(numbers))]
-        for each, (found, found_where) in zip(numbers, workers.run(_sift_task, pieces)):
-            best[each], where[each] = found[0], found_where[0]
+        numbers = range(start, min(start + workers.count, len(first)))
+        found = workers.run(_sift_task, [(plan, each) for each in numbers])
+        for each, (found_best, found_where) in zip(numbers, found):
+            best[each], where[each] = found_best, found_where
         outcome.looked_up += len(numbers) * len(plan.middle) * len(last)
         report(
-            0.25 + (SIFT_SHARE - 0.25) * (start + workers.count) / len(first),
+            BOUNDS_SHARE + (SIFT_SHARE - BOUNDS_SHARE) * (start + workers.count) / len(first),
             "Looking up every middle lens",
         )
     head_on = prepared.head_on
@@ -380,20 +380,20 @@ def search_triples(
         gaps = _as_scene_gaps(prepared, gaps)
         batches = list(zip(workers.split(chosen), workers.split(gaps)))
         before = outcome.tenth_ranking
-        found = []
+        tried = []
         for (lenses, _gaps), (score, tuned, trials) in zip(
             batches, workers.run(_refine_task, batches)
         ):
             outcome.trials += trials
             for rows, value, gap in zip(lenses, score, tuned):
                 ranking = float(value - prepared.penalty[rows].sum())
-                found.append(
+                tried.append(
                     Candidate(
                         choice, tuple(rows.tolist()), tuple(gap.tolist()), float(value), ranking
                     )
                 )
         outcome.tried += len(chosen)
-        outcome.add(found)
+        outcome.add(tried)
         if outcome.tenth_ranking > before + 0.0005:
             last_change = start
         done = SIFT_SHARE + (1.0 - SIFT_SHARE) * min(1.0, (start - last_change) / QUIET_TRIPLES)

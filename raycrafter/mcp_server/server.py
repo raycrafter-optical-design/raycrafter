@@ -72,9 +72,9 @@ GAP_SEARCH_TOOL_NAMES = [
 COLLECTION_SEARCH_TOOL_NAMES = [
     "start_collection_search",
     "collection_search_status",
-    "stop_collection_search",
     "collection_search_result",
     "open_collection_design",
+    "finish_collection_search",
     "cancel_collection_search",
 ]
 
@@ -446,18 +446,19 @@ def _collection_search_job_tools(
     jobs: CollectionSearchJobs,
     model_lock: threading.RLock,
 ) -> list[Callable]:
-    """The tools of the light collection search (#593), a background job: start, follow, stop,
-    fetch, open one of its designs, and cancel."""
+    """The tools of the light collection search (#593), a background job: start, follow, fetch,
+    open one of its designs, end early, and cancel."""
     load_project = _through_window_if_open(
         "load_project", _headless_tool(tools, "load_project", model_lock), link_client
     )
 
     def start_collection_search(
-        scene: dict, processes: int = 2, time_limit_s: float | None = None
+        scene: dict, threads: int = 2, time_limit_s: float | None = None
     ) -> dict:
-        """Search the lens catalogue for the lenses that put most of a light guide's light on a
-        detector. Runs in the background: two lenses take a minute or two, three take several
-        minutes and prove nothing. Returns a job_id at once; the design is not looked at or changed.
+        """Find the catalogue lenses that put most of a light guide's light on a detector. Runs in
+        the background: two lenses take two or three minutes, three some minutes more, and only a
+        part of their combinations can be tried. Returns a job_id at once; it does not use or
+        change the design on the bench.
 
         scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
         "parts": [...in the order the light meets them...],
@@ -470,35 +471,29 @@ def _collection_search_job_tools(
         "nothing"; gap_after_mm to a cube that follows at once). The first and the last part are
         lens slots; two or three slots. Optional: clearance_mm (2: the least air between glass
         and the guide, a cube, the detector's housing or another lens), wavelengths_nm ([555]),
-        longest_mm (guide to detector), makers {"allowed": ["Thorlabs"]} or {"preferred":
-        "Thorlabs", "margin_points": 5} (another maker's lens only if the design is better by more).
+        longest_mm (guide to detector), suppliers (["Thorlabs"], ["Edmund Optics"]; default all),
+        preferred_supplier with preference_margin_points (5): another supplier's lens only if the
+        design is better by more.
 
         A scene that cannot be served is refused with the reason. Then
         collection_search_status(job_id) now and then, and collection_search_result(job_id) once
-        it is done. stop_collection_search(job_id) ends it early with the best so far;
-        cancel_collection_search(job_id) ends it with no result. processes: how many trace at once.
+        it is done. finish_collection_search(job_id) ends it early with the best so far;
+        cancel_collection_search(job_id) stops it with no result. threads: how many trace at once.
         """
         check_scene(scene_from_plain(scene))  # what cannot be served is refused at once
-        job_id = jobs.start(scene, processes, time_limit_s)
-        return jobs.status(job_id)
+        return jobs.status(jobs.start(scene, threads, time_limit_s))
 
     def collection_search_status(job_id: str) -> dict:
         """How a light collection search stands: state (running, done, failed or cancelled),
         progress_percent (a guess), what it is doing with the best share so far, elapsed_s."""
         return jobs.status(job_id)
 
-    def stop_collection_search(job_id: str) -> dict:
-        """Have a running light collection search end now with the best designs so far: its
-        result follows within some seconds (collection_search_status, then collection_search_result),
-        and says that it was stopped and what is therefore not proven."""
-        jobs.finish_early(job_id)
-        return jobs.status(job_id)
-
     def collection_search_result(job_id: str) -> dict:
         """The result of a finished light collection search. ceiling: the most any lenses could
-        deliver (size x NA through the detector's housing). statement: what was proven, or how
-        much was searched; pass it on as it is. designs: about ten, each with number, lenses
-        (part_number, turned_round), cubes, gaps_mm, length_mm, delivered (the share of all the
+        deliver (size x NA through the detector's housing). statement: what was searched and what
+        was not; pass it on as it is. designs: about ten, each with number, parts (vendor,
+        part_number, reversed: turned round from the catalogue's orientation), cubes, gaps_mm,
+        length_mm, delivered (the share of all the
         guide's light on the detector, with glass and coating losses at each ray's own angle),
         delivered_range (by what the coatings may lose at an angle), checked_by_collection (the
         full calculation of the same), room_for_error and tie_group: designs of one tie_group
@@ -517,6 +512,13 @@ def _collection_search_job_tools(
         file_path = jobs.project_file(job_id, number)
         return load_project(file_path=file_path, discard_unsaved=discard_unsaved)
 
+    def finish_collection_search(job_id: str) -> dict:
+        """End a running light collection search early, keeping the best designs so far; returns
+        its status. The result follows within about half a minute, in which the gaps are tuned and
+        the designs checked (ask collection_search_status until done), and its statement says what
+        was not searched."""
+        return jobs.finish_early(job_id)
+
     def cancel_collection_search(job_id: str) -> dict:
         """Stop a running light collection search, with no result; returns its status."""
         return jobs.cancel(job_id)
@@ -524,9 +526,9 @@ def _collection_search_job_tools(
     return [
         start_collection_search,
         collection_search_status,
-        stop_collection_search,
         collection_search_result,
         open_collection_design,
+        finish_collection_search,
         cancel_collection_search,
     ]
 

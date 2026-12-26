@@ -16,7 +16,8 @@ variants) and the glass what it absorbs along the ray's own path, as ``ray_losse
 the source's light.
 
 The kernels are compiled by numba the first time they run (some seconds; kept on disk after
-that). They trace one ray at a time and drop it at its first loss. It has no Qt code.
+that) and let go of Python's lock while they run, so that several threads can trace at once. They
+trace one ray at a time and drop it at its first loss. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -33,6 +34,12 @@ OUTLINE_ANGLES = 360  # an opening's outline has a radius at each degree about t
 ASPHERE_ITERATIONS = 12
 ASPHERE_TOLERANCE_MM = 1e-7
 RIM_TOLERANCE_MM2 = 1e-9
+# How ``most_light_past`` looks along a lens's distance: this many steps, then those stretches
+# that matter in closer ones, for this many levels
+FIRST_STEPS, CLOSER_STEPS, LEVELS = 48, 6, 4
+MOST_STRETCHES = 6000
+SPACER_STEP_MM = 1.0
+COLOUR_SEED = 5
 
 
 class LensData(NamedTuple):
@@ -112,7 +119,7 @@ class Rays(NamedTuple):
     colour: np.ndarray
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _through_lens(lenses, lens, colour, variant, distance_mm, x, y, L, M, N, weight):  # noqa: N803
     """One ray through one lens: from a plane ``distance_mm`` in front of its first vertex to
     the plane of its last vertex. Returns (still going, x, y, L, M, N, weight)."""
@@ -199,7 +206,7 @@ def _through_lens(lenses, lens, colour, variant, distance_mm, x, y, L, M, N, wei
     return True, x, y, L, M, N, weight
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _through_spacer(path, spacer, distance_mm, x, y, L, M, N):  # noqa: N803
     """True if a ray, on a plane ``distance_mm`` in front of a spacer, clears all its openings."""
     for plane in range(path.first_plane[spacer], path.first_plane[spacer + 1]):
@@ -220,7 +227,7 @@ def _through_spacer(path, spacer, distance_mm, x, y, L, M, N):  # noqa: N803
     return True
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _on_detector(detector, soft_mm, x, y, slope_x, slope_y):
     """What a ray counts that meets the detector's plane at x, y: 1 on the active area and 0
     beside it or where the housing stops it. With ``soft_mm`` the area's edge is a ramp that
@@ -239,7 +246,7 @@ def _on_detector(detector, soft_mm, x, y, slope_x, slope_y):
     return 1.0 if outside <= 0.0 else 0.0
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _design_score(lenses, path, rays, variant, soft_mm, chosen, gaps):
     """The score of one design: ``chosen`` has a lens for each slot, ``gaps`` its gaps."""
     slots = len(chosen)
@@ -269,7 +276,7 @@ def _design_score(lenses, path, rays, variant, soft_mm, chosen, gaps):
     return total
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _scores(lenses, path, rays, variant, soft_mm, chosen, gaps, out):
     for design in range(len(chosen)):
         out[design] = _design_score(
@@ -277,7 +284,7 @@ def _scores(lenses, path, rays, variant, soft_mm, chosen, gaps, out):
         )
 
 
-@numba.njit(cache=True, error_model="numpy")
+@numba.njit(cache=True, error_model="numpy", nogil=True)
 def _refine(
     lenses, path, rays, variant, soft_mm, chosen, gaps, least, most, longest_sum_mm,
     moves, step_mm, stop_mm, most_trials, out, trials,
@@ -319,27 +326,107 @@ def _refine(
         trials[design] = used
 
 
-@numba.njit(cache=True, error_model="numpy")
-def _past_first_spacer(lenses, path, rays, variant, spacer, lens, to_lens_mm, to_spacer_mm):
-    """The light of ``rays`` that is left behind one lens and the spacer after it."""
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def _light_past(lenses, path, rays, variant, spacer, lens, to_lens_mm, to_spacer_mm, out):
+    for each in range(len(lens)):
+        for ray in range(rays.start.shape[1]):
+            going, x, y, L, M, N, weight = _through_lens(  # noqa: N806
+                lenses, lens[each], rays.colour[ray], variant, to_lens_mm[each],
+                rays.start[0, ray], rays.start[1, ray],
+                rays.start[2, ray], rays.start[3, ray], rays.start[4, ray], rays.weight[ray],
+            )  # fmt: skip
+            if going and _through_spacer(path, spacer, to_spacer_mm[each], x, y, L, M, N):
+                out[each] += weight
+
+
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def _weights_past(
+    lenses, path, rays, variant, spacer, lens, to_lens_mm, to_spacer_mm, reach_mm, out
+):
+    """What each ray has left behind one lens and one spacer that may stand anywhere from
+    ``to_spacer_mm`` to ``reach_mm`` further: 0 for a ray that no such place lets through.
+    Returns the sum."""
     total = 0.0
     for ray in range(rays.start.shape[1]):
+        out[ray] = 0.0
         going, x, y, L, M, N, weight = _through_lens(  # noqa: N806
             lenses, lens, rays.colour[ray], variant, to_lens_mm,
             rays.start[0, ray], rays.start[1, ray],
             rays.start[2, ray], rays.start[3, ray], rays.start[4, ray], rays.weight[ray],
         )  # fmt: skip
-        if going and _through_spacer(path, spacer, to_spacer_mm, x, y, L, M, N):
+        if not going:
+            continue
+        passes = _through_spacer(path, spacer, to_spacer_mm, x, y, L, M, N)
+        if not passes and x * L + y * M < 0.0:  # it runs towards the axis: further off it may
+            further_mm = SPACER_STEP_MM
+            while not passes and further_mm <= reach_mm:
+                passes = _through_spacer(path, spacer, to_spacer_mm + further_mm, x, y, L, M, N)
+                further_mm += SPACER_STEP_MM
+        if passes:
+            out[ray] = weight
             total += weight
     return total
 
 
-@numba.njit(cache=True, error_model="numpy")
-def _light_past(lenses, path, rays, variant, spacer, lens, to_lens_mm, to_spacer_mm, out):
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def _most_light_past(
+    lenses, path, rays, variant, spacer, lens, least_mm, reach_mm, to_spacer_mm,
+    spacer_reach_mm, tolerance, enough, out,
+):  # fmt: skip
+    """``out[each]``: see ``most_light_past``."""
+    before, behind = np.zeros(rays.start.shape[1]), np.zeros(rays.start.shape[1])
+    # The stretches of distance looked at: at first the whole reach, then those left
+    low, high = np.zeros(MOST_STRETCHES), np.zeros(MOST_STRETCHES)
+    next_low, next_high = np.zeros(MOST_STRETCHES), np.zeros(MOST_STRETCHES)
+    union = np.zeros(MOST_STRETCHES)
     for each in range(len(lens)):
-        out[each] = _past_first_spacer(
-            lenses, path, rays, variant, spacer, lens[each], to_lens_mm[each], to_spacer_mm[each]
-        )
+        low[0], high[0], stretches = 0.0, 1.0, 1
+        best = 0.0
+        left = 0.0
+        for level in range(LEVELS):
+            steps = FIRST_STEPS if level == 0 else CLOSER_STEPS
+            count = 0
+            for stretch in range(stretches):
+                for step in range(steps + 1):
+                    place = low[stretch] + (high[stretch] - low[stretch]) * step / steps
+                    total = _weights_past(
+                        lenses, path, rays, variant, spacer, lens[each],
+                        least_mm[each] + place * place * reach_mm,  # closer steps near the least
+                        to_spacer_mm[each], spacer_reach_mm, behind,
+                    )  # fmt: skip
+                    best = max(best, total)
+                    if step > 0 and count < MOST_STRETCHES:
+                        # A ray that passes somewhere between two places passes at one of them
+                        both = 0.0
+                        for ray in range(len(behind)):
+                            both += max(before[ray], behind[ray])
+                        next_low[count] = low[stretch] + (high[stretch] - low[stretch]) * (
+                            (step - 1) / steps
+                        )
+                        next_high[count] = place
+                        union[count] = both
+                        count += 1
+                    before, behind = behind, before
+            # Only the stretches that may hold more than the best place found are looked at closer
+            stretches = 0
+            left = 0.0
+            if best >= enough:
+                break
+            for stretch in range(count):
+                if union[stretch] > best + tolerance[each]:
+                    low[stretches], high[stretches] = next_low[stretch], next_high[stretch]
+                    left = max(left, union[stretch])
+                    stretches += 1
+            if stretches == 0 or stretches * CLOSER_STEPS > MOST_STRETCHES:
+                break
+        out[each] = max(best + tolerance[each], left)
+
+
+def colours_in_turn(ray_count: int, wavelength_count: int) -> np.ndarray:
+    """Which wavelength each ray of a set gets: the same number of rays for each, in a random
+    order. Simply in turn would not do for a Sobol set, whose points follow a pattern: of four
+    wavelengths the first would only get rays from the inner half of the guide's core."""
+    return np.random.default_rng(COLOUR_SEED).permutation(ray_count) % wavelength_count
 
 
 def scores(
@@ -436,6 +523,48 @@ def light_past(
     _light_past(
         lenses, path, rays, variant, spacer, lens,
         np.ascontiguousarray(to_lens_mm, float), np.ascontiguousarray(to_spacer_mm, float), out,
+    )  # fmt: skip
+    return out
+
+
+def most_light_past(
+    lenses: LensData,
+    path: PathData,
+    rays: Rays,
+    spacer: int,
+    lens: np.ndarray,
+    least_mm: np.ndarray,
+    reach_mm: float,
+    to_spacer_mm: np.ndarray,
+    spacer_reach_mm: float,
+    tolerance: np.ndarray,
+    enough: float = np.inf,
+    variant: int = 0,
+) -> np.ndarray:
+    """For each lens, an upper bound of the share of these rays' light left behind it and one
+    spacer, wherever between ``least_mm`` and ``reach_mm`` further the lens stands behind the
+    rays' plane, and wherever between ``to_spacer_mm`` and ``spacer_reach_mm`` further the
+    spacer stands behind the lens.
+
+    **Why it bounds every distance, not only those tried.** Moved along the axis, a ray of fixed
+    direction meets each rim along a straight line (to first order, where a lens acts on heights
+    and slopes linearly). A rim is round, so the places where the ray clears it are one
+    stretch, and those where it clears all of them are one too. A ray that passes somewhere
+    between two places tried therefore passes at one of the two, unless it only grazes a rim in
+    between; so all rays that pass at either end, added up, are at least what passes at any place
+    between. Stretches where that sum is more than ``tolerance`` (one for each lens) above the best place found are
+    divided again, down to hundredths of a millimetre, where the grazing rays are too few to
+    matter (and so is the change of each ray's losses in between: some 0.00003 in all). The
+    same holds for the spacer, tried at every ``SPACER_STEP_MM`` for each ray alone.
+
+    A lens that passes ``enough`` at some place is not looked at closer: its answer is above that.
+    """
+    lens = np.ascontiguousarray(lens, dtype=np.int64)
+    out = np.zeros(len(lens))
+    _most_light_past(
+        lenses, path, rays, variant, spacer, lens, np.ascontiguousarray(least_mm, float),
+        float(reach_mm), np.ascontiguousarray(to_spacer_mm, float), float(spacer_reach_mm),
+        np.ascontiguousarray(tolerance, float), float(enough), out,
     )  # fmt: skip
     return out
 

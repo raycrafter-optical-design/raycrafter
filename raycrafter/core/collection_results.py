@@ -1,5 +1,5 @@
 """What a light collection search hands back (#593): about ten designs, checked and ordered,
-with a statement of what the search proved.
+with a statement of what the search covered.
 
 ``finish`` takes the search's leaders (``collection_search.SearchOutcome``) and
 
@@ -17,7 +17,9 @@ with a statement of what the search proved.
   diameter and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
   the last millimetre of a lens or of the detector has little room for a lens off centre or a
   gap set wrongly;
-- says what was proven (``statement``).
+- says what was searched and what was not (``statement``). Nothing is called proven: the bounds
+  that spare the search most pairs are worked out with traced rays (``collection_bounds``), and
+  gaps are searched, so a better arrangement of a pair may be missed.
 
 It has no Qt code.
 """
@@ -33,8 +35,8 @@ import numpy as np
 
 from raycrafter.core import instruments, light_guide
 from raycrafter.core.assemblies import flip_lens
+from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collection import compute_collection
-from raycrafter.core.collection_bounds import FIRST_MARGIN, LAST_MARGIN
 from raycrafter.core.collection_problem import (
     Prepared,
     cube_inputs,
@@ -46,8 +48,8 @@ from raycrafter.core.collection_problem import (
     random_starts,
 )
 from raycrafter.core.collection_scene import SQUARE, CageCube, CollectionScene, LensSlot
-from raycrafter.core.collection_search import DESIGNS_WANTED, SearchOutcome
-from raycrafter.core.collection_trace import gap_moves, refine, scores
+from raycrafter.core.collection_search import DESIGNS_WANTED, SearchOutcome, Workers
+from raycrafter.core.collection_trace import Rays, gap_moves, refine, scores
 from raycrafter.core.detector import set_detector
 from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
 from raycrafter.core.placement import make_lens
@@ -66,6 +68,9 @@ TUNING: tuple[dict[str, Any], ...] = (
 )
 ROOM_LENS_SHARE = 0.9
 ROOM_DETECTOR_SHARE = 0.8
+BOUND_CHECKS = (
+    120_000  # pairs searched all the same and compared with their bound (log/collection.md)
+)
 TIE_NOISE = 0.002  # two scores this near are not told apart by the rays used
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
@@ -90,6 +95,8 @@ class FoundDesign:
         The part in each slot.
     turned : tuple of bool
         True where it stands turned round from how the catalogue has it.
+    suppliers : tuple of str
+        Of each lens.
     cubes : tuple of str
         The cage cubes' part numbers, in order.
     gaps_mm : tuple of float
@@ -102,7 +109,7 @@ class FoundDesign:
     score_range : (float, float)
         With the most and the least that the coatings may lose at an angle.
     ranking : float
-        The score less the margins of makers who are not the preferred one.
+        The score less the margins of suppliers who are not the preferred one.
     room_for_error : float
         See the module docstring.
     tie_group : int
@@ -117,6 +124,7 @@ class FoundDesign:
 
     lenses: tuple[str, ...]
     turned: tuple[bool, ...]
+    suppliers: tuple[str, ...]
     cubes: tuple[str, ...]
     gaps_mm: tuple[float, ...]
     length_mm: float
@@ -148,13 +156,14 @@ class CollectionSearchResult:
         include it.
     first_try_text : str
         What that first try is.
-    proven : bool
-        True if the search was complete (two lenses, not stopped).
-    margin_points : float
-        Where proven: no pair of the lenses can beat the best design shown by more than this
-        many points (0: none can beat it). NaN otherwise.
+    complete : bool
+        True if every pair of lenses was considered: its gaps searched, or its upper bound below
+        the ten best. False for three lenses, and for a search that was stopped.
+    untried_at_most : float
+        The highest upper bound among the pairs whose gaps were not searched, as a share of the
+        light, with the suppliers' margins taken off; 0 if there is none. NaN for three lenses.
     statement : str
-        What was proven or how much was searched, in plain words.
+        What was searched and what was not, in plain words.
     notes : list of str
         What else to know: the clearance, lenses left out, guessed data.
     outcome : SearchOutcome
@@ -166,8 +175,8 @@ class CollectionSearchResult:
     designs: list[FoundDesign]
     first_try: FoundDesign | None
     first_try_text: str
-    proven: bool
-    margin_points: float
+    complete: bool
+    untried_at_most: float
     statement: str
     notes: list[str]
     outcome: SearchOutcome
@@ -177,6 +186,7 @@ def finish(
     outcome: SearchOutcome,
     progress: Callable[[float, str], None] | None = None,
     check: bool = True,
+    threads: int = 1,
 ) -> CollectionSearchResult:
     """Refine, check and order a search's leaders (see the module docstring).
 
@@ -186,80 +196,96 @@ def finish(
     progress : callable, optional
     check : bool
         False to leave out ``collection``'s check of each design (a second or so each).
+    threads : int
+        How many threads trace at the same time.
     """
     progress = progress or (lambda fraction, text: None)
     progress(0.0, "Tuning the gaps of the best designs")
     designs: list[FoundDesign] = []
+    tried, first_try_text = None, ""
     for choice, prepared in enumerate(outcome.prepared):
         mine = [each for each in outcome.leaders if each.choice == choice]
-        if mine:
-            chosen = np.array([each.chosen for each in mine])
-            gaps = np.array([each.gaps for each in mine])
-            found = [gaps]
-            if prepared.slot_count == 2:
-                rays = guide_rays(
-                    prepared.scene.source,
-                    len(prepared.scene.wavelengths_nm),
-                    FIRST_TUNING_RAYS,
-                    TUNING_SEED,
+        with Workers(prepared, threads) as workers:
+            if mine:
+                chosen = np.array([each.chosen for each in mine])
+                found = [np.array([each.gaps for each in mine])]
+                if prepared.slot_count == 2:
+                    pieces = workers.split(np.arange(len(mine)))
+                    for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
+                        again = [(chosen[each], seed + 1, reach_mm) for each in pieces]
+                        found.append(np.concatenate(workers.run(_leaders_task, again)))
+                # every arrangement of each goes on; the tuning keeps the best
+                designs += scored_designs(
+                    workers, np.concatenate([chosen] * len(found)), np.concatenate(found)
                 )
-                for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
-                    starts = pair_starts(prepared, chosen, LEADER_STARTS, seed + 1, reach_mm)
-                    found.append(evaluate(prepared, chosen, starts, LEADER_REFINED, rays)[1])
-            # every arrangement of each goes on; the tuning keeps the best
-            designs += scored_designs(
-                prepared, np.concatenate([chosen] * len(found)), np.concatenate(found)
-            )
+            if choice == 0:
+                tried, first_try_text = first_try(workers)
     designs.sort(key=lambda design: -design.ranking)
     designs = designs[:DESIGNS_WANTED]
-    tried, first_try_text = first_try(outcome.prepared[0]) if outcome.prepared else (None, "")
     everyone = designs + ([tried] if tried is not None else [])
     for number, design in enumerate(everyone):
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
             _check(design)
     designs = in_tie_groups(designs)
-    proven = outcome.complete and bool(designs)
-    margin = float("nan")
-    if proven:
-        margin = max(
-            0.0, 100.0 * (outcome.highest_bound_left - max(each.ranking for each in designs))
-        )
     return CollectionSearchResult(
         scene=outcome.scene,
         ceiling=outcome.ceiling,
         designs=designs,
         first_try=tried,
         first_try_text=first_try_text,
-        proven=proven,
-        margin_points=margin,
-        statement=statement(outcome, designs, proven, margin),
+        complete=outcome.complete and bool(designs),
+        untried_at_most=outcome.highest_bound_left,
+        statement=statement(outcome, designs),
         notes=_notes(outcome, everyone),
         outcome=outcome,
     )
 
 
-def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
+def _leaders_task(
+    prepared: Prepared, chosen: np.ndarray, seed: int, reach_mm: tuple[float, float, float, float]
+) -> np.ndarray:
+    """The best gaps found for these pairs from ``LEADER_STARTS`` random starts."""
+    colours = len(prepared.scene.wavelengths_nm)
+    rays = guide_rays(prepared.scene.source, colours, FIRST_TUNING_RAYS, TUNING_SEED)
+    starts = pair_starts(prepared, chosen, LEADER_STARTS, seed, reach_mm)
+    return evaluate(prepared, chosen, starts, LEADER_REFINED, rays)[1]
+
+
+def _tuning_task(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays, settings: dict
+) -> tuple[np.ndarray, np.ndarray]:
+    """One stage of the last tuning (``TUNING``): (scores, gaps)."""
+    least = least_gaps(prepared, chosen)
+    score, gaps, _trials = refine(
+        prepared.lenses, prepared.path, rays, chosen, gaps, least, most_gaps(prepared, least),
+        gap_moves(prepared.slot_count), longest_sum_mm=prepared.longest_gap_sum_mm(chosen),
+        variant=ASSUMED, **settings,
+    )  # fmt: skip
+    return score, gaps
+
+
+def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
     """The best ``TUNED_FULLY`` of these designs, their gaps tuned on many rays, and scored (not
     yet checked). A design that comes twice, with other gaps, is kept once with the better."""
+    prepared = workers.prepared
     scene = prepared.scene
     colours = len(scene.wavelengths_nm)
-    least = least_gaps(prepared, chosen)
-    most = most_gaps(prepared, least)
     for stage, settings in enumerate(TUNING):
         tuning_rays = guide_rays(
             scene.source, colours, TUNING_RAYS if stage else FIRST_TUNING_RAYS, TUNING_SEED
         )
-        score, gaps, _trials = refine(
-            prepared.lenses, prepared.path, tuning_rays, chosen, gaps, least, most,
-            gap_moves(prepared.slot_count), longest_sum_mm=prepared.longest_gap_sum_mm(chosen),
-            variant=ASSUMED, **settings,
-        )  # fmt: skip
+        pieces = [
+            (chosen[each], gaps[each], tuning_rays, settings)
+            for each in workers.split(np.arange(len(chosen)))
+        ]
+        tuned = workers.run(_tuning_task, pieces)
+        score, gaps = (np.concatenate(each) for each in zip(*tuned))
         if stage == 0:  # each design once, with its better gaps; then the best of them
             order = np.argsort(-(score - prepared.penalty[chosen].sum(axis=1)), kind="stable")
             _lenses, first_of_each = np.unique(chosen[order], axis=0, return_index=True)
             best = order[np.sort(first_of_each)[:TUNED_FULLY]]
-            chosen, gaps, least, most = chosen[best], gaps[best], least[best], most[best]
+            chosen, gaps = chosen[best], gaps[best]
     rays = guide_rays(scene.source, colours, SCORING_RAYS, SCORING_SEED)
     by_variant = [
         scores(prepared.lenses, prepared.path, rays, chosen, gaps, variant)
@@ -276,11 +302,7 @@ def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> 
     designs = []
     for number, lenses in enumerate(chosen):
         rows = [prepared.rows[row] for row in lenses]
-        notes = [
-            f"{row.part_number}: the coating's range is not known; taken as uncoated"
-            for row in rows
-            if row.coating_unknown
-        ]
+        notes = [f"{row.part_number}: {row.coating_note}" for row in rows if row.coating_note]
         notes += [
             f"{row.part_number}: no absorption data for {', '.join(row.glasses_without_absorption)}; taken as clear"
             for row in rows
@@ -291,6 +313,7 @@ def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> 
             FoundDesign(
                 lenses=tuple(row.part_number for row in rows),
                 turned=tuple(row.turned for row in rows),
+                suppliers=tuple(row.vendor for row in rows),
                 cubes=cubes,
                 gaps_mm=tuple(float(gap) for gap in gaps[number]),
                 length_mm=float(lengths[number]),
@@ -368,6 +391,7 @@ def _check(design: FoundDesign) -> None:
     if result.unavailable_reason:
         design.notes.append(f"Not checked in full: {result.unavailable_reason}")
         return
+    design.notes += [each.text() for each in light_outside(design.state)]
     design.checked = float(result.delivered)
     design.checked_range = tuple(float(each) for each in result.delivered_range)  # type: ignore[assignment]
     design.checked_error = float(result.standard_error * result.collected_of_all)
@@ -385,7 +409,7 @@ def in_tie_groups(designs: list[FoundDesign]) -> list[FoundDesign]:
     while left:
         group += 1
         leader = left[0]
-        margin = leader.score - leader.ranking  # a maker's margin moves the whole range
+        margin = leader.score - leader.ranking  # a supplier's margin moves the whole range
         floor = leader.score_range[0] - margin - TIE_NOISE
         ties = [
             each
@@ -399,7 +423,7 @@ def in_tie_groups(designs: list[FoundDesign]) -> list[FoundDesign]:
     return ordered
 
 
-def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
+def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     """What a person would try first, and what that is in words.
 
     The same aspheric condenser before and behind the cubes, steep sides facing each other: the
@@ -408,6 +432,7 @@ def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
     ``RELAY_FOCAL_LENGTHS_MM`` stands between them. A slot whose lens the user keeps holds
     that lens. The gaps are searched from many starts (fewer of them refined with three lenses).
     """
+    prepared = workers.prepared
     lenses = prepared.lenses
     front_curve = np.abs(lenses.curvature_per_mm[:, 0])
     back_curve = np.abs(
@@ -464,7 +489,7 @@ def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
     score, gaps, _trials = evaluate(
         prepared, chosen, starts, FIRST_TRY_REFINED if prepared.slot_count == 2 else 4
     )
-    designs = scored_designs(prepared, chosen, gaps)
+    designs = scored_designs(workers, chosen, gaps)
     best = max(designs, key=lambda design: design.score)
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"
     if len(best.lenses) == 3:
@@ -472,40 +497,40 @@ def first_try(prepared: Prepared) -> tuple[FoundDesign | None, str]:
     return best, text
 
 
-def statement(
-    outcome: SearchOutcome, designs: list[FoundDesign], proven: bool, margin_points: float
-) -> str:
-    """What the search proved, or how much it searched, in plain words that are true."""
-    score = (
-        "the share of the guide's light on the detector, with what glass and coatings pass at "
-        "each ray's own angle, the coatings as assumed"
-    )
+def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
+    """What was searched and what was not, in plain words that are true."""
     if not designs:
         return "Nothing was found: the search was stopped before it had tried a design."
     if len(outcome.scene.slots) > 2:
+        early = " before it was stopped" if outcome.stopped else ""
         return (
-            f"Not proven. Of {outcome.combinations:,} ways to fill the three slots, "
-            f"{outcome.looked_up:,} were sifted with look-up tables and the best {outcome.tried:,} "
-            "had their gaps searched. Three lenses are too many to bound: a better design may exist."
+            f"A better design may exist. Of {outcome.combinations:,} ways to fill the three slots, "
+            f"{outcome.looked_up:,} were sifted with look-up tables, and the best {outcome.tried:,} "
+            f"had their gaps searched{early}: three lenses are too many to consider every combination."
         )
-    if proven:
-        bound = 100.0 * outcome.highest_bound_left
-        best = (
-            "none can beat the best shown"
-            if margin_points == 0.0
-            else f"none can beat the best shown by more than {margin_points:.1f} points"
-        )
+    preferred = outcome.scene.preferred_supplier
+    counted = f" (after the margin for lenses not from {preferred})" if preferred else ""
+    left = 100.0 * min(outcome.highest_bound_left, 1.0)
+    if not outcome.complete:
         return (
-            f"Proven: of the {outcome.combinations:,} pairs of these lenses, each way round, no pair "
-            f"that was not tried can score more than {bound:.1f} %, so {best}. This holds for the score "
-            f"used here ({score}), and as far as each pair's gaps could be tuned: gaps are searched, "
-            f"not proven. {outcome.tried:,} pairs were tried. The bound has a safety margin of "
-            f"{100 * FIRST_MARGIN:.0f} to {100 * LAST_MARGIN:.0f} points for its sampling."
+            f"The search was stopped after {outcome.seconds:.0f} s, so a better pair may exist. "
+            f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched; one of "
+            f"the others could deliver up to {left:.1f} %{counted}."
         )
+    searched = "A pair whose gaps were searched may do better at gaps that the search did not find."
+    if outcome.tried == outcome.combinations:
+        return f"All {outcome.combinations:,} pairs of these lenses had their gaps searched. {searched}"
+    best = 100.0 * max(design.ranking for design in designs)
+    compared = (
+        "less than the best shown"
+        if left <= best
+        else f"at most {left - best:.1f} points more than the best shown"
+    )
     return (
-        f"Not proven: the search was stopped after {outcome.seconds:.0f} s. {outcome.tried:,} of "
-        f"{outcome.combinations:,} pairs had their gaps searched ({outcome.trials:,} designs traced). "
-        f"A pair that was not tried could score up to {100 * min(outcome.highest_bound_left, 1.0):.1f} %."
+        f"Every one of the {outcome.combinations:,} pairs of these lenses was considered. "
+        f"{outcome.tried:,} had their gaps searched. By our upper bound each of the others delivers "
+        f"at most {left:.1f} %{counted}, {compared}. The bound is not a mathematical proof; it held "
+        f"in {BOUND_CHECKS:,} checks. {searched}"
     )
 
 
@@ -520,9 +545,9 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
         for slot, left_out in enumerate(prepared.left_out):
             if left_out:
                 reasons = "; ".join(f"{count} {reason}" for reason, count in left_out.items())
-                tried = len(prepared.slot_rows[slot])
+                considered = len(prepared.slot_rows[slot])
                 notes.append(
-                    f"Lens slot {slot + 1}: {tried} lenses tried (each way round). "
+                    f"Lens slot {slot + 1}: {considered} lenses considered, counting each way round. "
                     f"Shapes left out: {reasons}."
                 )
     guessed = list(dict.fromkeys(note for design in designs for note in design.notes))
@@ -536,8 +561,9 @@ def design_to_plain(design: FoundDesign) -> dict:
         return None if np.isnan(value) else round(float(value), 4)
 
     return {
-        "lenses": [
-            describe_lens_plain(part, turned) for part, turned in zip(design.lenses, design.turned)
+        "parts": [
+            {"vendor": vendor, "part_number": part, "reversed": turned}
+            for vendor, part, turned in zip(design.suppliers, design.lenses, design.turned)
         ],
         "cubes": list(design.cubes),
         "gaps_mm": [round(gap, 2) for gap in design.gaps_mm],
@@ -554,11 +580,6 @@ def design_to_plain(design: FoundDesign) -> dict:
     }
 
 
-def describe_lens_plain(part_number: str, turned: bool) -> dict:
-    """A lens of a design as plain data."""
-    return {"part_number": part_number, "turned_round": turned}
-
-
 def result_to_plain(result: CollectionSearchResult) -> dict:
     """A result as plain data, for JSON; the designs carry a ``number`` from 1 (0 is the
     first try) by which one is opened."""
@@ -571,8 +592,10 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
     return {
         "ceiling": round(result.ceiling, 4),
         "statement": result.statement,
-        "proven": result.proven,
-        "margin_points": None if np.isnan(result.margin_points) else round(result.margin_points, 2),
+        "complete": result.complete,
+        "untried_at_most": (
+            None if np.isnan(result.untried_at_most) else round(min(result.untried_at_most, 1.0), 4)
+        ),
         "designs": designs,
         "first_try": first,
         "first_try_text": result.first_try_text,

@@ -1,10 +1,9 @@
 """Upper bounds for the light collection search (#593): what a lens in the first or the last
 slot can deliver at best, whatever stands in the other slots.
 
-- **The first lens** (``first_slot_bounds``): no design delivers more than the light that is
-  left behind its first lens and the cubes after it. That light is traced for a row of distances
-  from the guide, with the cubes as near as the clearance allows, and the best is taken.
-- **The last lens** (``last_slot_bounds``): size x NA is kept, so the detector receives no more
+- **The first lens** (``slot_bounds``): no design delivers more than the light that is
+  left behind its first lens and the cubes after it, wherever they stand.
+- **The last lens** (``is_last``): size x NA is kept, so the detector receives no more
   than it could send back out, through its housing, the last lens and the cubes in front of it,
   as a share of the guide's size x NA. The same trace, backwards.
 
@@ -12,134 +11,151 @@ Both count each ray's own losses in that lens (``collection_trace``), so they bo
 that designs are ranked by. A pair's bound takes the other lens at the most it can pass
 (``Prepared.most_passed``): ``pair_bounds``.
 
-**What is not proven.** The distances are sampled (40 steps, then twice refined about the best)
-and the cubes are taken at their nearest, so each bound gets a margin (``FIRST_MARGIN``,
-``LAST_MARGIN``), which also covers the noise of a few hundred rays. An earlier version without
-the refinement was broken twice in 128,000 pairs (two cubes, by 0.002), this one never: a test
-repeats that check (``test_collection_bounds``). It has no Qt code.
+**What the bounds rest on.**
+
+- *Every distance is covered*, not only those tried (``collection_trace.most_light_past`` says
+  how), but for rays that just graze a rim, and as far as a lens acts to first order.
+- *The integrals are sums over rays*, so each bound gets ``RAY_ERROR``, for their sampling error:
+  measured against 8 to 16 times as many rays, for a third of the lenses of a scene.
+
+So they are not a proof in the mathematical sense, and the user is told so
+(``collection_results.statement``). What they bound is the share with *many* rays and the
+detector's true edge (``collection_problem.true_scores``). The few rays with which gaps are
+searched say 1 to 5 points too much, as the gaps are fitted to those very rays; an earlier version
+compared the two, and needed margins of 1 and 3 points for it (evaluation#318, Job 27). It has
+no Qt code.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 
 from raycrafter.core.collection_problem import (
     FURTHEST_MM,
     FURTHEST_TO_DETECTOR_MM,
-    SOFT_EDGE_MM,
     Prepared,
+    guide_rays,
 )
 from raycrafter.core.collection_scene import detector_samples, source_etendue_mm2
-from raycrafter.core.collection_trace import PathData, Rays, light_past
+from raycrafter.core.collection_trace import (
+    PathData,
+    Rays,
+    colours_in_turn,
+    light_past,
+    most_light_past,
+)
 from raycrafter.core.face_reflection import ASSUMED
 
-FIRST_MARGIN = 0.01
-LAST_MARGIN = 0.03
-DISTANCES = 40  # coarse steps, closer together near the least distance
-CLOSER_STEPS = 13  # between the neighbours of the best, in each of
-CLOSER_ROUNDS = 2
-BACKWARD_RAYS = 8192
+RAY_ERROR = 0.005
+FORWARD_RAYS, BACKWARD_RAYS = 1024, 16384
+FORWARD_SEED = 11
+LOOK_RAYS = 256
+DISTANCES = 40  # of the first look, closer together near the least distance
+# How far a bound may lie above the best place found: this much for the best lenses of a slot,
+# and this share more of what a lens falls short of them, which saves time where it matters little
+TOLERANCE, LOOSER = 0.003, 0.15
 
 
-def first_slot_bounds(
-    prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS
-) -> np.ndarray:
-    """For each of these rows in the first slot: the largest share of the guide's light left
-    behind it and the first spacer, without the margin."""
-    least_mm = prepared.front_mm[rows] + prepared.scene.clearance_mm
-    to_spacer_mm = prepared.back_mm[rows] + prepared.scene.clearance_mm
-    return _best_over_distance(
-        prepared,
+@dataclass(frozen=True)
+class _Way:
+    """The light on its way through the lenses of the first or the last slot: rays from the
+    guide forwards, or from the detector backwards."""
+
+    path: PathData
+    rays: Rays
+    share: float  # what all the rays stand for, of the guide's light
+    lens: np.ndarray  # as the rays meet them
+    least_mm: np.ndarray  # from the rays' plane to each lens
+    reach_mm: float
+    to_spacer_mm: np.ndarray
+
+    def look(self, prepared: Prepared) -> tuple[np.ndarray, np.ndarray]:
+        """At ``DISTANCES`` distances of each lens, with the cubes at their nearest: (the
+        distances in mm, the share of the guide's light left behind it)."""
+        steps = np.linspace(0.0, 1.0, DISTANCES) ** 2 * self.reach_mm
+        distance = self.least_mm[:, None] + steps[None, :]
+        light = light_past(
+            prepared.lenses, self.path, self.rays, 0, np.repeat(self.lens, DISTANCES),
+            distance.ravel(), np.repeat(self.to_spacer_mm, DISTANCES), ASSUMED,
+        )  # fmt: skip
+        return distance, self.share * light.reshape(distance.shape)
+
+    def bounds(self, prepared: Prepared, tolerance: np.ndarray) -> np.ndarray:
+        """The most of the guide's light left behind each lens, wherever it and the cubes stand."""
+        return self.share * most_light_past(
+            prepared.lenses, self.path, self.rays, 0, self.lens, self.least_mm, self.reach_mm,
+            self.to_spacer_mm, FURTHEST_MM, tolerance / self.share, 1.0 / self.share, ASSUMED,
+        )  # fmt: skip
+
+
+def _forwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
+    scene = prepared.scene
+    clearance_mm = scene.clearance_mm
+    return _Way(
         prepared.path,
-        prepared.rays,
+        guide_rays(scene.source, len(scene.wavelengths_nm), ray_count, FORWARD_SEED),
+        1.0,
         rows,
-        least_mm,
+        prepared.front_mm[rows] + clearance_mm,
         FURTHEST_MM,
-        to_spacer_mm,
-        closer_rounds,
-    )[0]
+        prepared.back_mm[rows] + clearance_mm,
+    )
+
+
+def _backwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
+    scene = prepared.scene
+    clearance_mm = scene.clearance_mm
+    start, etendue = detector_samples(prepared.path.detector, ray_count)
+    count = start.shape[1]
+    return _Way(
+        prepared.back_path,
+        Rays(start, np.full(count, 1.0 / count), colours_in_turn(count, len(scene.wavelengths_nm))),
+        etendue / source_etendue_mm2(scene.source),
+        prepared.opposite[rows],
+        prepared.back_mm[rows] + prepared.detector_depth_mm + clearance_mm,
+        FURTHEST_TO_DETECTOR_MM,
+        prepared.front_mm[rows] + (clearance_mm if scene.spacers[-1] else 0.0),
+    )
+
+
+def first_look(prepared: Prepared, rows: np.ndarray, is_last: bool) -> np.ndarray:
+    """About the most each of these rows can deliver in the first or the last slot: a few rays,
+    at some distances. ``slot_bounds`` needs to know the best."""
+    way = (_backwards if is_last else _forwards)(prepared, rows, LOOK_RAYS)
+    return way.look(prepared)[1].max(axis=1)
+
+
+def slot_bounds(
+    prepared: Prepared, rows: np.ndarray, is_last: bool, look: np.ndarray, best: float
+) -> np.ndarray:
+    """For each of these rows in the first or the last slot: the most of the guide's light that
+    any design with it there can deliver, without ``RAY_ERROR`` (from the detector's side it may
+    exceed 1). ``look`` is ``first_look`` of the rows, and ``best`` the best of the slot."""
+    way = (_backwards if is_last else _forwards)(
+        prepared, rows, BACKWARD_RAYS if is_last else FORWARD_RAYS
+    )
+    return way.bounds(prepared, TOLERANCE + LOOSER * np.maximum(min(best, 1.0) - look, 0.0))
 
 
 def first_slot_light(prepared: Prepared, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """For each of these rows in the first slot, at ``DISTANCES`` distances from the guide:
     (the distances in mm, the share of the light left behind it and the first spacer)."""
-    least_mm = prepared.front_mm[rows] + prepared.scene.clearance_mm
-    to_spacer_mm = prepared.back_mm[rows] + prepared.scene.clearance_mm
-    return _best_over_distance(
-        prepared, prepared.path, prepared.rays, rows, least_mm, FURTHEST_MM, to_spacer_mm, 0
-    )[1:]
-
-
-def last_slot_bounds(
-    prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS
-) -> np.ndarray:
-    """For each of these rows in the last slot: the largest share of the guide's light that the
-    detector can take through it and the last spacer, without the margin (it may exceed 1)."""
-    scene = prepared.scene
-    start, weight, etendue = detector_samples(prepared.path.detector, SOFT_EDGE_MM, BACKWARD_RAYS)
-    colours = np.arange(len(weight)) % len(scene.wavelengths_nm)
-    least_mm = prepared.back_mm[rows] + prepared.detector_depth_mm + scene.clearance_mm
-    to_spacer_mm = prepared.front_mm[rows] + (scene.clearance_mm if scene.spacers[-1] else 0.0)
-    passed = _best_over_distance(
-        prepared, prepared.back_path, Rays(start, weight, colours), prepared.opposite[rows],
-        least_mm, FURTHEST_TO_DETECTOR_MM, to_spacer_mm, closer_rounds,
-    )  # fmt: skip
-    return passed[0] * etendue / source_etendue_mm2(scene.source)
-
-
-def _best_over_distance(
-    prepared: Prepared,
-    path: PathData,
-    rays: Rays,
-    rows: np.ndarray,
-    least_mm: np.ndarray,
-    reach_mm: float,
-    to_spacer_mm: np.ndarray,
-    closer_rounds: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The most light left behind each lens and the first spacer of ``path``, over the lens's
-    distance from the rays' plane; then the coarse distances tried and the light at each."""
-    count = len(rows)
-    each = np.arange(count)
-
-    def passed(distance_mm: np.ndarray) -> np.ndarray:
-        steps = distance_mm.shape[1]
-        return light_past(
-            prepared.lenses, path, rays, 0, np.repeat(rows, steps),
-            distance_mm.ravel(), np.repeat(to_spacer_mm, steps), ASSUMED,
-        ).reshape(count, steps)  # fmt: skip
-
-    distance = least_mm[:, None] + np.linspace(0.0, 1.0, DISTANCES)[None, :] ** 2 * reach_mm
-    light = passed(distance)
-    coarse = distance, light
-    top = light.argmax(axis=1)
-    best = light.max(axis=1)
-    low = distance[each, np.maximum(top - 1, 0)]
-    high = distance[each, np.minimum(top + 1, DISTANCES - 1)]
-    # The best distance lies between two of the coarse ones: look closer there
-    for _ in range(closer_rounds):
-        distance = (
-            low[:, None] + np.linspace(0.0, 1.0, CLOSER_STEPS)[None, :] * (high - low)[:, None]
-        )
-        light = passed(distance)
-        top = light.argmax(axis=1)
-        best = np.maximum(best, light.max(axis=1))
-        low = distance[each, np.maximum(top - 1, 0)]
-        high = distance[each, np.minimum(top + 1, CLOSER_STEPS - 1)]
-    return best, *coarse
+    return _forwards(prepared, rows, LOOK_RAYS).look(prepared)
 
 
 def pair_bounds(prepared: Prepared, first: np.ndarray, last: np.ndarray) -> np.ndarray:
     """(first slot's rows, last slot's rows): no design with that first and that last lens
-    scores more, in the ranking (the makers' margins taken off), than this. ``first`` and
-    ``last`` are ``first_slot_bounds`` and ``last_slot_bounds`` of ``prepared.slot_rows[0]``
-    and ``[-1]``. A lens between them is taken to pass everything."""
+    scores more, in the ranking (the suppliers' margins taken off), than this. ``first`` and
+    ``last`` are the ``slot_bounds`` of ``prepared.slot_rows[0]`` and ``[-1]``. A lens between
+    them is taken to pass everything."""
     front, back = prepared.slot_rows[0], prepared.slot_rows[-1]
     most_front, most_back = (
         prepared.most_passed[front][:, None],
         prepared.most_passed[back][None, :],
     )
-    by_first = np.minimum(first + FIRST_MARGIN, 1.0)[:, None] * most_back
-    by_last = np.minimum(last + LAST_MARGIN, 1.0)[None, :] * most_front
+    by_first = np.minimum(first + RAY_ERROR, 1.0)[:, None] * most_back
+    by_last = np.minimum(last + RAY_ERROR, 1.0)[None, :] * most_front
     bound = np.minimum(np.minimum(by_first, by_last), most_front * most_back)
     return bound - prepared.penalty[front][:, None] - prepared.penalty[back][None, :]
