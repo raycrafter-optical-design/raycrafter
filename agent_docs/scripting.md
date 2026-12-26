@@ -106,7 +106,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
   A material or medium is a name (a medium: any catalogue glass's too, #200), a label, or a custom model glass from `refractive_index` +
   `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
-  the coating; the tools only pass the arguments.
+  the coating; the tools only pass the arguments. `says_where_medium_ends`: decorator of every tool that
+  puts an element on the bench (a new one needs it: `test_medium_on_empty_bench` checks the names).
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors and curved ones: `radius_mm` + concave, `conic`; in `set_mirror` a radius of 0 makes it

@@ -6,7 +6,7 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -160,11 +160,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
+  A medium that fills the whole bench (`medium_filling_bench`: empty, or nothing on it with a surface) is the source's: `medium_behind_added`
+  leaves it in front of the first element with a surface, air behind (`added_medium_note`: the tools' `notes`). Tests `test_medium_on_empty_bench`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
   `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
   (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
   (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
-  another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
+  another medium, or (`_medium_behind_too_warning`) the gap on its back while both hold the same medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
   part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face, and `acceptance_half_angle_deg`, a recessed photocathode's angle to the axis, #27: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and

@@ -835,14 +835,19 @@ class OpticalState:
         return self.elements[element_index].medium_after
 
     def medium_at_source(self) -> str:
-        """What the source plane is in: the medium of the gap it lies in. With beams an
-        aperture may stand in front of it; the gap behind that aperture is then the one."""
+        """What the source plane is in: the medium of the gap it lies in (``gap_at_source``)."""
+        return self.medium_behind(self.gap_at_source())
+
+    def gap_at_source(self) -> int:
+        """The gap the source plane lies in, by the element in front of it: -1
+        (``gaps.SOURCE_GAP_INDEX``) if there is none. With beams an aperture may stand in front
+        of it; the gap behind that aperture is then the one."""
         in_front = [
             index
             for index, element in enumerate(self.elements)
             if self.is_in_front_of_source(element)
         ]
-        return self.medium_behind(in_front[-1] if in_front else -1)
+        return in_front[-1] if in_front else -1
 
     def is_in_front_of_source(self, element: AnyElement) -> bool:
         """True if the light starts behind an element: the element ends at or in front of the

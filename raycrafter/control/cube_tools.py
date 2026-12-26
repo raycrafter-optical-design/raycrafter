@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import windows
 from raycrafter.core.beam_splitter_cube import shares_from_extinction, sharing_of
 from raycrafter.core.beam_splitter_cube import side_deg as side_of
@@ -113,6 +114,7 @@ class CubeTools:
 
         def _append(self, new_element) -> dict: ...
 
+    @says_where_medium_ends
     def add_beam_splitter_cube(
         self,
         front_z_mm: float | None = None,

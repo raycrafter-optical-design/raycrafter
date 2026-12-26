@@ -15,6 +15,9 @@ that a medium belongs to the gap:
 - an element put into a gap fills it on both sides: it takes the gap's medium behind it
   (``placement.insert_elements``; a run of elements, such as a user part, keeps its own
   inner gaps);
+- but a medium that fills the whole bench, as nothing on it could end it (an empty bench, or
+  one of open apertures only), was set for the source: it stays in front of the first
+  element put there that has a surface, and behind that is air (``medium_behind_added``);
 - deleting an element keeps the medium of the gap in front of it;
 - swapping two blocks, or turning an assembly round, takes each gap's medium with it
   (``moving``'s swaps, ``assemblies``);
@@ -103,6 +106,73 @@ def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
     while last + 1 < len(state.elements) and _joins_gaps(state, last + 1):
         last += 1
     return list(range(first, last + 1))
+
+
+def medium_filling_bench(state: OpticalState) -> str | None:
+    """The medium that fills the bench from the source plane to the image plane, as no element
+    between them could end it (an empty bench, or one of open apertures, obstructions and
+    mirrors only); None if one could, or if there is only air."""
+    medium = state.medium_at_source()
+    reaches_image = joined_gaps(state, state.gap_at_source())[-1] == len(state.elements) - 1
+    return medium if medium != AIR and reaches_image else None
+
+
+def medium_behind_added(
+    state: OpticalState, with_new: OpticalState, first_new: int, last_new: int
+) -> str:
+    """What fills the gap behind elements put on the bench: the medium of the gap they go
+    into, on both sides of them, except where that medium fills the whole bench
+    (``medium_filling_bench``). It was then set for the source (an object in water), so behind
+    the first element that could end it is air, as behind one added after it.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench without the new elements.
+    with_new : OpticalState
+        The bench with them, and the source plane where it will then be.
+    first_new, last_new : int
+        Their indices on ``with_new``.
+    """
+    medium = state.medium_behind(first_new - 1)
+    if medium_filling_bench(state) is None:
+        return medium
+    if with_new.is_in_front_of_source(with_new.elements[last_new]):
+        return medium  # the light starts behind them, in the medium
+    if all(_joins_gaps(with_new, index) for index in range(first_new, last_new + 1)):
+        return medium
+    return AIR
+
+
+def added_medium_note(medium: str | None, state: OpticalState) -> str | None:
+    """What to say of the medium once elements were put on a bench that it filled: where it
+    now ends, or that it still does not. None if there is nothing to say.
+
+    Parameters
+    ----------
+    medium : str or None
+        ``medium_filling_bench`` before they were added.
+    state : OpticalState
+        The bench with them.
+    """
+    if medium is None or not state.elements:
+        return None
+    label = material_label(medium)
+    if all(_joins_gaps(state, index) for index in range(len(state.elements))):
+        return (
+            f"{label} is still everywhere on the bench: an open aperture, an obstruction or a "
+            "mirror has no surface that could end it. It will end at the first lens, window or "
+            "closed aperture; behind that is air"
+        )
+    first_index = joined_gaps(state, state.gap_at_source())[-1] + 1
+    if first_index == len(state.elements):
+        return None  # they stand in front of the source, which is still in it
+    first, last = state.elements[first_index], state.elements[-1]
+    if first.medium_after == AIR:
+        return f"{label} stays in front of {first.name}; behind it is air"
+    if last.medium_after == AIR:  # a part with a medium of its own inside
+        return f"{label} stays in front of {first.name}; behind {last.name} is air"
+    return None
 
 
 def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:

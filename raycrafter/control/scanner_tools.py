@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import scanner_parts
 from raycrafter.core.element_drawing import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.model import OpticalModel
@@ -49,6 +50,7 @@ class ScannerTools:
             entries = [entry for entry in entries if maker.lower() in entry.maker.lower()]
         return {"scanners": [_scanner_summary(entry) for entry in entries]}
 
+    @says_where_medium_ends
     def add_scanner(
         self,
         part_number: str,
@@ -64,6 +66,7 @@ class ScannerTools:
         new_indices = self.model.add_scanner(part_number, _rotation_deg(light_to), mirror_index)
         return {**self.get_design(), "new_element_indices": new_indices}
 
+    @says_where_medium_ends
     def insert_scanner(
         self,
         part_number: str,

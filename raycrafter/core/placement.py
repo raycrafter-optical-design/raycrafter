@@ -47,7 +47,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import assemblies, diode_windows, gaps, scanners
+from raycrafter.core import assemblies, diode_windows, gaps, media, scanners
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
@@ -868,10 +868,13 @@ def _insert_elements(
     if problem is not None:
         raise ValueError(problem)
 
-    # It fills the gap it lands in on both sides (``media``): its own inner gaps are its own.
+    # It fills the gap it lands in on both sides (``media``), unless the medium there is the
+    # source's and nothing on the bench ended it yet. Its own inner gaps are its own.
     # A black box needs air on both sides (#270): refuse before anything is changed.
     medium_before = new_elements[-1].medium_after
-    new_elements[-1].medium_after = state.medium_behind(new_index - 1)
+    new_elements[-1].medium_after = media.medium_behind_added(
+        state, widened, new_index, new_index + len(new_elements) - 1
+    )
     try:
         check_black_box_media(replace(widened, source_medium=state.source_medium))
     except ValueError:
