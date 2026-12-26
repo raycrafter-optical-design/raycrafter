@@ -69,7 +69,6 @@ START_MAGNIFICATIONS = (
     (-1.6, 6.0), (1.2, 6.0), (-1.2, 15.0), (-1.6, 15.0), (1.2, 15.0),
 )  # fmt: skip
 CUBE_ROLL = "90"
-NO_LONGER_SOLD = "no longer sold"
 
 
 @dataclass(frozen=True)
@@ -320,10 +319,8 @@ class _SlotLenses:
         if preferred:  # its part of a shape that others sell too
             theirs = choose([preferred])
             part_of.update(zip(theirs.shapes.tolist(), theirs.parts))
-        self.lenses = [(number, part) for number, part in part_of.items() if not part.discontinued]
+        self.lenses = list(part_of.items())
         self.left_out = {reason: len(each) for reason, each in choice.left_out.items()}
-        if len(self.lenses) < len(part_of):
-            self.left_out[NO_LONGER_SOLD] = len(part_of) - len(self.lenses)
         if not self.lenses:
             raise ValueError(
                 f"No catalogue lens suits lens slot {number + 1}: focal length "

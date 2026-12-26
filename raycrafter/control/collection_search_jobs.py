@@ -9,13 +9,14 @@ import uuid
 from pathlib import Path
 
 from raycrafter.control.background_jobs import BackgroundJobs
+from raycrafter.control.tube_lens_jobs import TEMPORARY_FILES_NOTE, remove_unless_saved_again
 
 
 class CollectionSearchJobs(BackgroundJobs):
     """Starts, follows and stops light collection searches. Thread-safe.
 
-    A job's ``result`` is ``core.collection_results.result_to_plain``'s, each design with the
-    ``project_file`` it was saved as (in a folder that lasts as long as this object).
+    A job's ``result`` is ``core.collection_results.result_to_plain``'s, each design saved as a
+    project file in a temporary folder that ``close`` removes.
     """
 
     def __init__(self) -> None:
@@ -26,7 +27,7 @@ class CollectionSearchJobs(BackgroundJobs):
             "collection_search_status",
             "cancel_collection_search",
         )
-        self._folder = tempfile.TemporaryDirectory(prefix="raycrafter_collection_search_")
+        self._temporary: Path | None = None  # made for the first search, removed by ``close``
         self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
 
     def start(self, scene: dict, threads: int = 1, time_limit_s: float | None = None) -> str:
@@ -38,18 +39,37 @@ class CollectionSearchJobs(BackgroundJobs):
         ValueError
             If ``background_jobs.MAX_RUNNING_JOBS`` are running already.
         """
-        name = uuid.uuid4().hex
-        stop_file = Path(self._folder.name) / f"{name}.stop"
+        name = uuid.uuid4().hex[:8]
+        temporary = self._temporary_folder()
+        stop_file = temporary / f"{name}.stop"
         asked = {
             "scene": scene,
             "threads": threads,
             "time_limit_s": time_limit_s,
             "stop_file": str(stop_file),
-            "designs_folder": str(Path(self._folder.name) / name),
+            "designs_folder": str(temporary / name),
         }
         job_id = self.start_job(asked, {})
         self._stop_files[job_id] = stop_file
         return job_id
+
+    def result(self, job_id: str) -> dict:
+        """As ``BackgroundJobs.result``, with a note on how long the project files last."""
+        return {**super().result(job_id), "save_note": TEMPORARY_FILES_NOTE}
+
+    def close(self) -> None:
+        """Cancel every running search and remove the temporary folder, but for any design in it
+        that was saved again since."""
+        super().close()
+        folder, self._temporary = self._temporary, None
+        if folder is not None and folder.exists():
+            remove_unless_saved_again(folder)
+
+    def _temporary_folder(self) -> Path:
+        with self._lock:
+            if self._temporary is None or not self._temporary.exists():  # cleared by the system
+                self._temporary = Path(tempfile.mkdtemp(prefix="raycrafter_collection_search_"))
+            return self._temporary
 
     def finish_early(self, job_id: str) -> dict:
         """Have a running search end soon with the best designs so far (its ``result`` follows
@@ -65,19 +85,3 @@ class CollectionSearchJobs(BackgroundJobs):
         if status["state"] == "running":
             self._stop_files[job_id].touch()
         return status
-
-    def project_file(self, job_id: str, number: int) -> str:
-        """The project file of one design of a finished search: ``number`` from 1, in the
-        result's order; 0 is the person's first try.
-
-        Raises
-        ------
-        ValueError
-            If the job has no result, or no design of that number.
-        """
-        result = self.result(job_id)
-        designs = [result["first_try"], *result["designs"]]
-        if not 0 <= number < len(designs) or designs[number] is None:
-            there = f"it has 1 to {len(designs) - 1}" if result["designs"] else "it found none"
-            raise ValueError(f"The search has no design {number}: {there}")
-        return designs[number]["project_file"]

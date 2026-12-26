@@ -11,28 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TextIO
 
-from raycrafter.core import project_file
-from raycrafter.core.collection_results import CollectionSearchResult, finish, result_to_plain
+from raycrafter.control.tube_lens_jobs import note_times_when_found
+from raycrafter.core.collection_results import finish, result_to_plain, save_projects
 from raycrafter.core.collection_scene import scene_from_plain
 from raycrafter.core.collection_search import search_collection
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
 SEARCH_SHARE = 0.9  # of the progress bar; the rest is tuning and checking the leaders
-
-
-def result_with_files(result: CollectionSearchResult, folder: Path) -> dict:
-    """A result as plain data, each design saved in ``folder`` and named as ``project_file``."""
-    folder.mkdir(parents=True, exist_ok=True)
-    plain = result_to_plain(result)
-    pairs = list(zip(plain["designs"], result.designs))
-    if result.first_try is not None:
-        pairs.append((plain["first_try"], result.first_try))
-    for entry, design in pairs:
-        assert design.state is not None
-        target = folder / f"design_{entry['number']}{project_file.FILE_EXTENSION}"
-        project_file.save_project(design.state, target)
-        entry["project_file"] = str(target)
-    return plain
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
@@ -57,7 +42,9 @@ def _answer(request: dict, replies: TextIO) -> dict:
         lambda fraction, text: progress(SEARCH_SHARE + 0.1 * fraction, text),
         threads=int(request.get("threads") or 1),
     )
-    return {"result": result_with_files(result, Path(request["designs_folder"]))}
+    folder = Path(request["designs_folder"])
+    note_times_when_found(folder, save_projects(result, folder))
+    return {"result": result_to_plain(result)}
 
 
 def serve(requests: TextIO, replies: TextIO) -> None:

@@ -35,11 +35,11 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   (`phantom_unavailable_reason` starts from it). Front ends: `r.collection_report`, `g.collection_readout`,
   `r.comparison_metrics` row, `get_light_delivered`, `Bench.light_delivered`.
 - **The light collection search** (#593 recipe A; no window yet): which catalogue lenses put most of a light guide's light on a
-  detector, through cage cubes. Front ends: `Bench.find_collection_lenses` / `open_collection_design`
-  (`raycrafter.collection_search_methods`), MCP `start_collection_search` `collection_search_status`
-  `collection_search_result` `open_collection_design` `finish_collection_search` `cancel_collection_search` (`m.server._collection_search_job_tools`,
-  `ct.collection_search_jobs` + `ct.collection_search_worker`: a `BackgroundJobs` kind; stop = a file, as the gap search; the worker
-  saves each design as a project file and `open_collection_design` is `load_project` of it). Pipeline:
+  detector, through cage cubes. Front ends: `Bench.find_collection_lenses` (`raycrafter.collection_search_methods`; a design is opened with
+  `Bench.open_found_design`, as a tube lens), MCP `start_collection_search` `collection_search_status` `collection_search_result`
+  `finish_collection_search` `cancel_collection_search` (`m.collection_search_tools`, `ct.collection_search_jobs` +
+  `ct.collection_search_worker`: a `BackgroundJobs` kind; stop = a file, as the gap search; every design saved as a project, opened with
+  `load_project`). Pipeline:
   - `c.collection_scene`: `CollectionScene` (plain frozen dataclasses: `GuideSource`, parts = `LensSlot` | `CageCube` | `GlassCube` in
     order, `DetectorChoice` by part or size, `clearance_mm` 2, `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
     `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 4+ slots, a cube first or
@@ -75,7 +75,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
     on 16384 with the 3 coating variants (`score`, `score_range`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
-    (`checked`), `in_tie_groups` (overlapping coating ranges = one group, ordered by `room_for_error`: the share kept with lenses at
+    (`checked`), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
+    overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
     90 % of their clear diameter and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
     `untried_at_most`), `result_to_plain`.
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared

@@ -11,8 +11,8 @@ with a statement of what the search covered.
 - makes each an ordinary RayCrafter design (``design_state``: the guide, the lenses, the cage
   cubes as live instruments, the detector) and has ``collection`` check it: the full
   calculation, which the fast score must agree with;
-- calls **near ties ties**: designs whose coating ranges overlap are of one group, as nobody can
-  say which is better. Within a group they are ordered by **room for error**: the share they
+- gives **ties** one rank: designs that deliver within ``SAME_SHARE`` of the best of them, with the
+  same assumption about the coatings. Within a tie they are ordered by **room for error**: the share they
   keep, at the same gaps, if every lens passes light only over ``ROOM_LENS_SHARE`` of its clear
   diameter and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
   the last millimetre of a lens or of the detector has little room for a lens off centre or a
@@ -29,11 +29,12 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from raycrafter.core import instruments, light_guide
+from raycrafter.core import instruments, light_guide, project_file
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collection import compute_collection
@@ -71,7 +72,7 @@ ROOM_DETECTOR_SHARE = 0.8
 BOUND_CHECKS = (
     120_000  # pairs searched all the same and compared with their bound (log/collection.md)
 )
-TIE_NOISE = 0.002  # two scores this near are not told apart by the rays used
+SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
 # and spread out, a point or more apart (5 mm guide on the PDA45: 63.7 and 65.0 %)
@@ -112,14 +113,17 @@ class FoundDesign:
         The score less the margins of suppliers who are not the preferred one.
     room_for_error : float
         See the module docstring.
-    tie_group : int
-        Designs of one group cannot be told apart; 1 is the best group.
+    rank : int
+        Its place in the result, from 1. Designs too close to call share one (``in_order``); 0
+        for the person's first try.
     checked, checked_range, checked_error : float, (float, float), float
         What ``collection`` gives for the design, and its sampling error; NaN if not checked.
     notes : list of str
         Parts whose coating or glass data are guessed, and light outside a stated clear aperture.
     state : OpticalState
         The design itself.
+    project_file : str
+        Where it has been saved (``save_project``); empty if it has not.
     """
 
     lenses: tuple[str, ...]
@@ -132,12 +136,29 @@ class FoundDesign:
     score_range: tuple[float, float]
     ranking: float
     room_for_error: float
-    tie_group: int = 0
+    rank: int = 0
     checked: float = float("nan")
     checked_range: tuple[float, float] = (float("nan"), float("nan"))
     checked_error: float = float("nan")
     notes: list[str] = field(default_factory=list)
-    state: OpticalState | None = None
+    state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
+    project_file: str = ""
+
+    @property
+    def safe_name(self) -> str:
+        """Its lenses, with only what a file name may have."""
+        name = " + ".join(self.lenses)
+        return "".join(each if each.isalnum() or each in "-+ ()" else "_" for each in name)
+
+    def save_project(self, file_path: str | Path) -> Path:
+        """Save the design as a RayCrafter project, which opens like any other."""
+        assert self.state is not None
+        target = Path(file_path).expanduser()
+        if not target.suffix:
+            target = target.with_name(target.name + project_file.FILE_EXTENSION)
+        project_file.save_project(self.state, target)
+        self.project_file = str(target)
+        return target
 
 
 @dataclass
@@ -228,7 +249,7 @@ def finish(
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
             _check(design)
-    designs = in_tie_groups(designs)
+    designs = in_order(designs)
     return CollectionSearchResult(
         scene=outcome.scene,
         ceiling=outcome.ceiling,
@@ -303,7 +324,13 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
     designs = []
     for number, lenses in enumerate(chosen):
         rows = [prepared.rows[row] for row in lenses]
-        notes = [f"{row.part_number}: {row.coating_note}" for row in rows if row.coating_note]
+        catalog = load_catalog()
+        notes = [
+            f"{row.part_number}: no longer sold"  # only a lens the user keeps can be one
+            for row in rows
+            if catalog[row.part_number].discontinued
+        ]
+        notes += [f"{row.part_number}: {row.coating_note}" for row in rows if row.coating_note]
         notes += [
             f"{row.part_number}: no absorption data for {', '.join(row.glasses_without_absorption)}; taken as clear"
             for row in rows
@@ -398,29 +425,25 @@ def _check(design: FoundDesign) -> None:
     design.checked_error = float(result.standard_error * result.collected_of_all)
 
 
-def in_tie_groups(designs: list[FoundDesign]) -> list[FoundDesign]:
-    """The designs in groups of ties, best group first and each group by room for error.
+def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
+    """True if two designs are too close to say which is better: within ``SAME_SHARE``, both with
+    the same assumption about the coatings (what a coating loses at an angle is unknown, but it
+    is nearly the same for both, so their coating ranges do not count here)."""
+    return abs(one.ranking - other.ranking) <= SAME_SHARE
 
-    A group is the best design not yet in one and every other whose coating range, widened by
-    ``TIE_NOISE``, reaches into its own.
-    """
+
+def in_order(designs: list[FoundDesign]) -> list[FoundDesign]:
+    """The designs best first, with their ranks: those tied with the best of a group get its
+    number, and the count goes on behind them (1, 1, 1, 4). Within a tie they are ordered by
+    room for error."""
     left = sorted(designs, key=lambda design: -design.ranking)
     ordered: list[FoundDesign] = []
-    group = 0
     while left:
-        group += 1
-        leader = left[0]
-        margin = leader.score - leader.ranking  # a supplier's margin moves the whole range
-        floor = leader.score_range[0] - margin - TIE_NOISE
-        ties = [
-            each
-            for each in left
-            if each.score_range[1] - (each.score - each.ranking) + TIE_NOISE >= floor
-        ]
+        ties = [each for each in left if are_tied(left[0], each)]
         for each in ties:
-            each.tie_group = group
+            each.rank = len(ordered) + 1
+        left = left[len(ties) :]
         ordered += sorted(ties, key=lambda design: -design.room_for_error)
-        left = [each for each in left if each.tie_group != group]
     return ordered
 
 
@@ -555,6 +578,8 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
         "Light may use a lens out to its edge, as the vendor's file has it: each design says how much "
         "passes outside the stated clear aperture, where a mount may block it.",
         "Lenses are taken as perfectly centred, the guide as even over its core and within its NA.",
+        f"Designs with the same rank deliver within {100 * SAME_SHARE:g} point of each other: choose "
+        "among them by room for error (they are in that order), length or lenses to buy.",
     ]
     for prepared in outcome.prepared[:1]:
         for slot, left_out in enumerate(prepared.left_out):
@@ -569,6 +594,20 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
     return notes + guessed
 
 
+def save_projects(result: CollectionSearchResult, folder: str | Path) -> list[Path]:
+    """Save every design and the person's first try as projects in a folder (made if need be),
+    named by their place and lenses, and return the files."""
+    target = Path(folder)
+    target.mkdir(parents=True, exist_ok=True)
+    named = [(str(place), design) for place, design in enumerate(result.designs, start=1)]
+    if result.first_try is not None:
+        named.append(("first try", result.first_try))
+    return [
+        design.save_project(target / f"{label} {design.safe_name}{project_file.FILE_EXTENSION}")
+        for label, design in named
+    ]
+
+
 def design_to_plain(design: FoundDesign) -> dict:
     """A design as plain data, for JSON (without its state)."""
 
@@ -576,6 +615,7 @@ def design_to_plain(design: FoundDesign) -> dict:
         return None if np.isnan(value) else round(float(value), 4)
 
     return {
+        "rank": design.rank,
         "parts": [
             {"vendor": vendor, "part_number": part, "reversed": turned}
             for vendor, part, turned in zip(design.suppliers, design.lenses, design.turned)
@@ -587,23 +627,18 @@ def design_to_plain(design: FoundDesign) -> dict:
         "delivered_range": [number(each) for each in design.score_range],
         "ranking": number(design.ranking),
         "room_for_error": number(design.room_for_error),
-        "tie_group": design.tie_group,
         "checked_by_collection": number(design.checked),
         "checked_range": [number(each) for each in design.checked_range],
         "checked_error": number(design.checked_error),
         "notes": design.notes,
+        "project_file": design.project_file,
     }
 
 
 def result_to_plain(result: CollectionSearchResult) -> dict:
-    """A result as plain data, for JSON; the designs carry a ``number`` from 1 (0 is the
-    first try) by which one is opened."""
+    """A result as plain data, for JSON."""
     outcome = result.outcome
-    designs = [
-        {"number": number + 1, **design_to_plain(design)}
-        for number, design in enumerate(result.designs)
-    ]
-    first = None if result.first_try is None else {"number": 0, **design_to_plain(result.first_try)}
+    first = None if result.first_try is None else design_to_plain(result.first_try)
     return {
         "ceiling": round(result.ceiling, 4),
         "statement": result.statement,
@@ -611,7 +646,7 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "untried_at_most": (
             None if np.isnan(result.untried_at_most) else round(min(result.untried_at_most, 1.0), 4)
         ),
-        "designs": designs,
+        "designs": [design_to_plain(design) for design in result.designs],
         "first_try": first,
         "first_try_text": result.first_try_text,
         "notes": result.notes,
@@ -628,7 +663,6 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "room_for_error_explained": (
             f"the share delivered at the same gaps if each lens passes light over only "
             f"{100 * ROOM_LENS_SHARE:.0f} % of its clear diameter and the detector is "
-            f"{100 * ROOM_DETECTOR_SHARE:.0f} % of its size; designs of one tie_group have "
-            "overlapping coating ranges and are ordered by it"
+            f"{100 * ROOM_DETECTOR_SHARE:.0f} % of its size"
         ),
     }

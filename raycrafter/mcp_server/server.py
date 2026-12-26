@@ -29,7 +29,7 @@ from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
-from raycrafter.core.collection_scene import check_scene, scene_from_plain
+from raycrafter.control.tube_lens_jobs import TubeLensJobs
 from raycrafter.core.design_request import (
     MAGNIFICATION_TOLERANCE_PERCENT,
     SMALLEST_GAP_MM,
@@ -38,6 +38,8 @@ from raycrafter.core.design_request import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
+from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
 
 SERVER_INSTRUCTIONS = (
@@ -68,14 +70,6 @@ GAP_SEARCH_TOOL_NAMES = [
     "gap_search_status",
     "gap_search_result",
     "cancel_gap_search",
-]
-COLLECTION_SEARCH_TOOL_NAMES = [
-    "start_collection_search",
-    "collection_search_status",
-    "collection_search_result",
-    "open_collection_design",
-    "finish_collection_search",
-    "cancel_collection_search",
 ]
 
 
@@ -440,99 +434,6 @@ def _gap_search_job_tools(
     return [start_gap_search, gap_search_status, gap_search_result, cancel_gap_search]
 
 
-def _collection_search_job_tools(
-    tools: DesignTools,
-    link_client: LinkClient,
-    jobs: CollectionSearchJobs,
-    model_lock: threading.RLock,
-) -> list[Callable]:
-    """The tools of the light collection search (#593), a background job: start, follow, fetch,
-    open one of its designs, end early, and cancel."""
-    load_project = _through_window_if_open(
-        "load_project", _headless_tool(tools, "load_project", model_lock), link_client
-    )
-
-    def start_collection_search(
-        scene: dict, threads: int = 2, time_limit_s: float | None = None
-    ) -> dict:
-        """Find the catalogue lenses that put most of a light guide's light on a detector. Runs in
-        the background: two lenses take two or three minutes, three some minutes more, and only a
-        part of their combinations can be tried. Returns a job_id at once; it does not use or
-        change the design on the bench.
-
-        scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
-        "parts": [...in the order the light meets them...],
-        "detector": {"part_number": "PMT5101/M"} or {"shape": "round" or "square", "size_mm": 5}}.
-        A part is {"kind": "lens"} (a slot the search fills; optional focal_length_range_mm
-        [8, 80], diameter_range_mm (default: what fits the cubes' cage), or part_number to keep a
-        lens there, with turned true/false or left out to try both ways round) or
-        {"kind": "cage_cube", "part": "C4W" or another cage cube or "any" (the search picks),
-        "way": "reflected" or "straight"} (optional holds: "mirror", "dichroic_reflects" or
-        "nothing"; gap_after_mm to a cube that follows at once). The first and the last part are
-        lens slots; two or three slots. Optional: clearance_mm (2: the least air between glass
-        and the guide, a cube, the detector's housing or another lens), wavelengths_nm ([555]),
-        longest_mm (guide to detector), suppliers (["Thorlabs"], ["Edmund Optics"]; default all),
-        preferred_supplier with preference_margin_points (5): another supplier's lens only if the
-        design is better by more.
-
-        A scene that cannot be served is refused with the reason. Then
-        collection_search_status(job_id) now and then, and collection_search_result(job_id) once
-        it is done. finish_collection_search(job_id) ends it early with the best so far;
-        cancel_collection_search(job_id) stops it with no result. threads: how many trace at once.
-        """
-        check_scene(scene_from_plain(scene))  # what cannot be served is refused at once
-        return jobs.status(jobs.start(scene, threads, time_limit_s))
-
-    def collection_search_status(job_id: str) -> dict:
-        """How a light collection search stands: state (running, done, failed or cancelled),
-        progress_percent (a guess), what it is doing with the best share so far, elapsed_s."""
-        return jobs.status(job_id)
-
-    def collection_search_result(job_id: str) -> dict:
-        """The result of a finished light collection search. ceiling: the most any lenses could
-        deliver (size x NA through the detector's housing). statement: what was searched and what
-        was not; pass it on as it is. designs: about ten, each with number, parts (vendor,
-        part_number, reversed: turned round from the catalogue's orientation), cubes, gaps_mm,
-        length_mm, delivered (the share of all the
-        guide's light on the detector, with glass and coating losses at each ray's own angle),
-        delivered_range (by what the coatings may lose at an angle), checked_by_collection (the
-        full calculation of the same), room_for_error and tie_group: designs of one tie_group
-        have overlapping ranges and count as equal, ordered by room for error. first_try: what
-        a person would try first, for comparison. notes: what was guessed or left out.
-        open_collection_design(job_id, number) opens one. An error says so if the job is still
-        running, failed or was cancelled."""
-        return jobs.result(job_id)
-
-    def open_collection_design(job_id: str, number: int, discard_unsaved: bool = False) -> dict:
-        """Replace the design with one that a light collection search found: number from 1 as
-        in collection_search_result (0 is the person's first try). It is an ordinary design: the
-        light guide, the lenses, the cage cubes and the detector. It opens from a temporary
-        project file: save_project(file_path) keeps it. Refused if the current design has
-        unsaved changes, unless discard_unsaved."""
-        file_path = jobs.project_file(job_id, number)
-        return load_project(file_path=file_path, discard_unsaved=discard_unsaved)
-
-    def finish_collection_search(job_id: str) -> dict:
-        """End a running light collection search early, keeping the best designs so far; returns
-        its status. The result follows within about half a minute, in which the gaps are tuned and
-        the designs checked (ask collection_search_status until done), and its statement says what
-        was not searched."""
-        return jobs.finish_early(job_id)
-
-    def cancel_collection_search(job_id: str) -> dict:
-        """Stop a running light collection search, with no result; returns its status."""
-        return jobs.cancel(job_id)
-
-    return [
-        start_collection_search,
-        collection_search_status,
-        collection_search_result,
-        open_collection_design,
-        finish_collection_search,
-        cancel_collection_search,
-    ]
-
-
 def build_server(
     model: OpticalModel | None = None, link_client: LinkClient | None = None
 ) -> MCPServer:
@@ -569,11 +470,13 @@ def build_server(
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.gap_search_jobs = searches  # type: ignore[attr-defined]
     collection_searches = CollectionSearchJobs()
-    for job_tool in _collection_search_job_tools(
-        tools, link_client, collection_searches, model_lock
-    ):
+    for job_tool in collection_search_job_tools(collection_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.collection_search_jobs = collection_searches  # type: ignore[attr-defined]
+    tube_lens_searches = TubeLensJobs()
+    for job_tool in tube_lens_job_tools(tube_lens_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.tube_lens_jobs = tube_lens_searches  # type: ignore[attr-defined]
     return server
 
 
@@ -586,6 +489,7 @@ def main() -> None:
         server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
         server.gap_search_jobs.close()  # type: ignore[attr-defined]
         server.collection_search_jobs.close()  # type: ignore[attr-defined]
+        server.tube_lens_jobs.close()  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

@@ -7,13 +7,13 @@ take seconds; the full catalogue is checked by scripts (``agent_docs/collection.
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import replace
 
 import anyio
 import numpy as np
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter import Bench
 from raycrafter.core import (
@@ -21,6 +21,7 @@ from raycrafter.core import (
     collection_problem,
     collection_results,
     collection_triples,
+    lens_shapes,
 )
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import (
@@ -233,7 +234,7 @@ def test_lenses_no_longer_sold_are_left_out_and_counted():
         replace(small_scene(), parts=(slot, CageCube("C4W"), slot))
     )
     assert "AC508-200-A" not in {row.part_number for row in prepared.rows}
-    assert prepared.left_out[0][collection_problem.NO_LONGER_SOLD] == 1
+    assert prepared.left_out[0][lens_shapes.NO_LONGER_SOLD] == 3  # with those of coatings B and C
 
 
 @pytest.mark.parametrize("wavelengths", [2, 3, 4])
@@ -338,7 +339,7 @@ def test_the_search_finds_the_best_pair_and_claims_no_proof(found, prepared):
         prepared, chosen, collection_problem.pair_starts(prepared, chosen, 8, 0), refined=4
     )
     best = prepared.rows[chosen[score.argmax()][0]], prepared.rows[chosen[score.argmax()][1]]
-    shown = {design.lenses for design in found.designs if design.tie_group == 1}
+    shown = {design.lenses for design in found.designs if design.rank == 1}
     assert tuple(row.part_number for row in best) in shown
     assert found.complete and found.outcome.tried <= found.outcome.combinations == len(chosen)
     assert "prove" not in found.statement and "may do better at gaps" in found.statement
@@ -368,21 +369,21 @@ def test_several_wavelengths_are_searched_together_and_agree_with_collection():
     assert design.checked == pytest.approx(design.score, abs=0.01)
 
 
-def test_ties_are_one_group_ordered_by_room_for_error():
-    def design(score, low, high, room):
+def test_only_designs_within_a_point_of_the_best_of_them_are_a_tie():
+    """Overlapping coating ranges once made 61 % and 65 % equal (Job 27)."""
+
+    def design(score, room):
+        coating_range = (score - 0.04, score + 0.02)  # they all overlap
         return collection_results.FoundDesign(
-            ("a",), (False,), (), (), (), 0.0, score, (low, high), score, room
+            ("a",), (False,), (), (), (), 0.0, score, coating_range, score, room
         )
 
-    ordered = collection_results.in_tie_groups(
-        [
-            design(0.90, 0.88, 0.91, 0.5),
-            design(0.89, 0.87, 0.90, 0.7),
-            design(0.80, 0.79, 0.81, 0.9),
-        ]
+    # no chain: 0.886 is within a point of 0.895, but not of the best of that tie
+    ordered = collection_results.in_order(
+        [design(0.886, 0.9), design(0.90, 0.5), design(0.895, 0.7), design(0.86, 0.95)]
     )
-    assert [each.tie_group for each in ordered] == [1, 1, 2]
-    assert [each.room_for_error for each in ordered] == [0.7, 0.5, 0.9]
+    assert [each.rank for each in ordered] == [1, 1, 3, 4]
+    assert [each.room_for_error for each in ordered] == [0.7, 0.5, 0.9, 0.95]
 
 
 def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing():
@@ -449,7 +450,7 @@ def test_three_lenses_are_sifted_at_every_wavelength():
 def test_a_script_searches_and_opens_a_design():
     bench = Bench(empty=True)
     result = bench.find_collection_lenses(scene_to_plain(KEPT), threads=1)
-    bench.open_collection_design(result.designs[0])
+    bench.open_found_design(result.designs[0])
     assert [element.part_number for element in bench.elements if element.part_number][
         0
     ] == result.designs[0].lenses[0]
@@ -477,8 +478,8 @@ def test_opening_a_design_keeps_unsaved_work_unless_told_otherwise(found):
     bench = Bench(empty=True)
     bench.add_lens("LA1509-A")
     with pytest.raises(ValueError, match="unsaved"):
-        bench.open_collection_design(found.designs[0])
-    bench.open_collection_design(found.designs[0], discard_unsaved=True)
+        bench.open_found_design(found.designs[0])
+    bench.open_found_design(found.designs[0], discard_unsaved=True)
     assert len(bench.elements) == 5
 
 
@@ -487,28 +488,32 @@ def call(server, name: str, arguments: dict) -> dict:
     return json.loads(result.content[0].text)
 
 
-def test_an_agent_starts_follows_and_opens_over_mcp():
+def test_an_agent_starts_follows_and_opens_over_mcp(monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     server = build_server()
+    jobs = server.collection_search_jobs
     try:
-        started = call(
-            server,
-            "start_collection_search",
-            {"scene": scene_to_plain(KEPT), "threads": 1},
-        )
+        assert not list(tmp_path.glob("raycrafter_collection_*"))  # made for the first search only
+        asked = {"scene": scene_to_plain(KEPT), "threads": 1}
+        job = {"job_id": call(server, "start_collection_search", asked)["job_id"]}
         deadline = time.monotonic() + 180
-        while (
-            call(server, "collection_search_status", {"job_id": started["job_id"]})["state"]
-            == "running"
-        ):
+        while call(server, "collection_search_status", job)["state"] == "running":
             assert time.monotonic() < deadline
             time.sleep(0.3)
-        result = call(server, "collection_search_result", {"job_id": started["job_id"]})
-        assert result["complete"] and result["designs"][0]["number"] == 1
-        opened = call(server, "open_collection_design", {"job_id": started["job_id"], "number": 1})
+        result = call(server, "collection_search_result", job)
+        assert result["complete"] and result["designs"][0]["rank"] == 1
+        assert "removed when this server ends" in result["save_note"]
+        saved = result["designs"][0]["project_file"]
+        opened = call(server, "load_project", {"file_path": saved})
         assert opened["connected_to"] == "headless" and len(opened["elements"]) == 5
-        with pytest.raises(ToolError, match="it has 1 to"):
-            call(server, "open_collection_design", {"job_id": started["job_id"], "number": 99})
+        assert call(server, "finish_collection_search", job)["state"] == "done"  # too late: no harm
+
+        # A search under way when the server ends leaves no process and no files
+        under_way = jobs.start(scene_to_plain(small_scene(suppliers=None)), 2)
+        while jobs.status(under_way)["doing"] == "Starting":
+            time.sleep(0.1)
+        process = jobs._jobs[under_way].worker._process
+        jobs.close()
+        assert process.poll() is not None and not list(tmp_path.glob("raycrafter_collection_*"))
     finally:
-        server.collection_search_jobs.close()
-        server.gap_search_jobs.close()
-        server.tolerance_jobs.close()
+        jobs.close()
