@@ -66,11 +66,13 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         lateral colour counts). One flat image plane serves all of them.
 
         The mirror: least_mirror_room_mm (18), the least distance from the middle of the mirror
-        to the first glass. The catalogue does not have the scanner's housing, so ask for the
-        room it needs. most_mirror_distance_mm (1.5 x focal length). Limits on each design:
+        to the first glass. 18 is only an assumption, and the best designs often use all of it:
+        ALWAYS ask the user how much room the scanner and the lens's mount need.
+        most_mirror_distance_mm (1.5 x focal length). Limits on each design:
         telecentric_limit_deg (1), the angle to the axis of the beam's middle at the image;
         scan_law "f-theta" (the spot moves in step with the mirror) or "f-tan-theta" (no
-        distortion), and scan_error_limit_percent (3), how far the spot may be from it.
+        distortion), and scan_error_limit_percent (3), how far the spot may be from it: the
+        same in every image, so it can be corrected afterwards.
 
         Every design has the focal length asked for wherever a gap can give it, else within
         focal_tolerance_percent (1), and its notes say so. longest_mm (first glass to image)
@@ -150,10 +152,14 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
 
         To compare with, set up the same way: single_achromat, the best single achromat;
         achromat_pair, the best pair of one achromat facing itself (Plossl); bought_lens, the
-        catalogue's scan lens nearest in focal length that covers the wavelengths, with the
-        mirror where its maker puts it (its maker's tolerances and its transmission are not
-        known). comparison_notes says why one is missing. covered: sentences to pass on, saying
-        what was searched and left out, and whether it was stopped; with no design, why. notes of
+        catalogue's scan lens nearest in focal length that covers the wavelengths, and
+        others_to_buy, the others within 25 %, each at its own focal length, the mirror moved
+        from its maker's place only where that helps (its maker's tolerances and its transmission are not known).
+        ALWAYS show these: one may be better than every design. made_for: a bought lens asked
+        for a larger angle than its maker made it for, at that angle. comparison_notes says why
+        one is missing. covered: sentences to pass on: the room for the scanner first, what was
+        searched and left out, whether it was stopped, and how the first design compares with
+        each lens to buy; with no design, why. notes of
         a design: e.g. lenses of different diameters. project_file: open it with load_project;
         save_note says how long the files last. An error says so if the job is still running,
         failed or was cancelled.

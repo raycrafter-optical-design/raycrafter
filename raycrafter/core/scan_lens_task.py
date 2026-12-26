@@ -28,6 +28,7 @@ import numpy as np
 from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Traced
 from raycrafter.core.lens_search import NOT_ALLOWED, SearchTask, Stop
+from raycrafter.core.mounting_loss import mounting_loss_waves
 
 # Waves of merit added for each degree, or each per cent, over a limit ...
 WAVES_PER_DEGREE_OVER = 0.1
@@ -65,6 +66,9 @@ class ScanTask(SearchTask):
         How far the spot's height at any angle may be from the law.
     focal_length_waves : float
         Waves of merit added for each per cent that the focal length is off.
+    mounting_loss_weight : float
+        How much of ``mounting_loss_waves`` goes into the merit, added as squares: the search is
+        then for what is good as built. 0 for quality on paper alone.
     """
 
     least_mirror_room_mm: float = 18.0
@@ -73,6 +77,7 @@ class ScanTask(SearchTask):
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
     focal_length_waves: float = WAVES_PER_PERCENT_OF_FOCAL_LENGTH
+    mounting_loss_weight: float = 0.0
 
     @property
     def mirror_slack_mm(self) -> float:
@@ -133,6 +138,19 @@ class ScanTask(SearchTask):
             combination, gaps_mm
         )
 
+    def with_mounting_loss(
+        self,
+        merit_waves: np.ndarray,
+        combination: np.ndarray,
+        gaps_mm: np.ndarray,
+        pupil_distance_mm: np.ndarray,
+    ) -> np.ndarray:
+        """An error on paper [n], with what errors of mounting should add to it."""
+        if not self.mounting_loss_weight:
+            return merit_waves
+        loss = mounting_loss_waves(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
+        return np.hypot(merit_waves, self.mounting_loss_weight * loss)
+
     def scan_error_percent(self, traced: Traced) -> np.ndarray:
         """How far the spot is from where the law puts it, at the worst angle and wavelength,
         in per cent of the law's height there [n] (0 on the axis)."""
@@ -155,11 +173,14 @@ class ScanTask(SearchTask):
     ) -> tuple[Traced, np.ndarray]:
         """Real rays with the mirror at a given distance, at the plane that is best for the
         worst point of the field, and the merit: ``EVENNESS_POWER``'s mean of the wavefront
-        errors, plus what the focal length, the angle at the image and the error of the scan
-        add."""
+        errors and what errors of mounting add, plus what the focal length, the angle at the
+        image and the error of the scan add."""
         traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
         even_focus(traced)
-        merit = even_merit(traced.rms_waves) + self._focal_length_cost(combination, gaps_mm)
+        merit = self.with_mounting_loss(
+            even_merit(traced.rms_waves), combination, gaps_mm, pupil_distance_mm
+        )
+        merit = merit + self._focal_length_cost(combination, gaps_mm)
         error = self.scan_error_percent(traced)
         merit = merit + self._over(
             self.slope_deg(traced), np.where(np.isfinite(error), error, 100.0)

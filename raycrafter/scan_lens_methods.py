@@ -86,14 +86,17 @@ class ScanLensMethods:
             False if they are used one at a time.
         least_mirror_room_mm, most_mirror_distance_mm : float
             How far the middle of the mirror may be from the first glass: the room for the
-            scanner, and the greatest distance (default 1.5 x focal length). Each design says
-            where it wants the mirror (``pupil_distance_mm``).
+            scanner and the lens's mount, which is yours to check, and the greatest distance
+            (default 1.5 x focal length). Each design says where it wants the mirror
+            (``pupil_distance_mm``), and the best often want it as near as they may.
         telecentric_limit_deg : float
             The largest angle to the axis at which the middle of the beam may reach the image.
         scan_law : str
-            "f-theta" (the spot moves in step with the mirror) or "f-tan-theta" (no distortion).
+            "f-theta" (the spot moves in step with the mirror: the usual choice, for a resonant
+            scanner too once its sine is corrected) or "f-tan-theta" (no distortion).
         scan_error_limit_percent : float
-            How far the spot may be from that, in per cent of its height.
+            How far the spot may be from that, in per cent of its height. It is the same in every
+            image, so it can be corrected afterwards.
         focal_tolerance_percent : float
             How far from the focal length a design may be where no gap gives it. Its notes then
             say so.
@@ -135,7 +138,9 @@ class ScanLensMethods:
             ``rank`` are a tie), each a ``ScanDesign``: its parts, gaps and mirror distance,
             ``measures`` (RayCrafter's own analyses, ``as_built`` among them), ``scan`` (how
             even, flat and telecentric its field is) and ``field_sentence()``, the same in
-            words. ``single_achromat``, ``achromat_pair`` and ``bought_lens`` to compare with;
+            words. ``single_achromat``, ``achromat_pair``, ``bought_lens`` and
+            ``others_to_buy`` (scan lenses to buy, each at its own focal length, the mirror
+            moved from its maker's place only where that helps) to compare with;
             ``covered``, the sentences that say what was searched (with no design: why);
             ``table()``, a line for each design, to print.
 

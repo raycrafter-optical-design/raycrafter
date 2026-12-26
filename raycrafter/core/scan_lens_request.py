@@ -13,12 +13,17 @@ import math
 from dataclasses import dataclass, replace
 
 from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
+from raycrafter.core.scanner_parts import passing_beam_mm
 from raycrafter.core.tube_lens_request import (
     MOST_LENSES,
     TubeLensRequest,
     checked,
 )
-from raycrafter.lenscatalog.scanners import ScannerEntry, find_scanner, load_scanners
+from raycrafter.lenscatalog.scanners import (
+    ScannerEntry,
+    find_scanner,
+    load_scanners,
+)
 
 DEFAULT_SCANNER = "CRS 8 kHz"
 FEWEST_LENSES = 2  # one lens is shown beside the result instead: the achromat to beat
@@ -65,16 +70,24 @@ class ScanLensRequest(TubeLensRequest):
         and ``field_deg`` must be given.
     least_mirror_room_mm : float
         The least distance along the axis from the middle of the scan mirror to the nearest
-        glass of the first lens: the room for the mirror, its housing and the beam coming in.
+        glass of the first lens: the room for the mirror, the beam coming in and the mounts
+        (``room_sentence``). 18 mm is an assumption. The mirror and the beam of the CRS 8 kHz
+        need 3 mm. The body of Thorlabs' GRS8-AG, whose mirror and frequency are the same, is
+        15.9 mm wide and starts 33 mm from the mirror's middle along the shaft (its drawing),
+        beside the first lens, not in front of it.
     most_mirror_distance_mm : float or None
         The greatest distance from the mirror to the first lens. None: 1.5 x focal length.
     telecentric_limit_deg : float
         The largest angle to the axis at which the middle of the beam may reach the image.
     scan_law : str
         What the spot's height should follow: "f-theta" (in step with the mirror) or
-        "f-tan-theta" (an image without distortion).
+        "f-tan-theta" (an image without distortion). A resonant scanner's angle goes as the sine
+        of the time; the usual correction for that, in the clock or afterwards, gives lines of
+        even steps of ANGLE, so an f-theta lens leaves nothing more to correct.
     scan_error_limit_percent : float
-        How far the spot may be from that, in per cent of its height.
+        How far the spot may be from that, in per cent of its height, by the chief ray. The error
+        is the same in every image: 3 % at the edge of 512 pixels is 8 pixels, which the
+        correction can take out.
     """
 
     beam_diameter_mm: float = 4.0
@@ -162,29 +175,80 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     return result
 
 
+def widest_beam_mm(entry: ScannerEntry, field_deg: float) -> float:
+    """The widest round beam, along the axis, that stays on a scanner's mirrors at every angle up
+    to ``field_deg``, or to the most it turns. A stated clear aperture is an ellipse on the
+    face, the beam's footprint another, longest across the shaft; without one, the whole face
+    counts, by trace (``scanner_parts.passing_beam_mm``)."""
+    angles = [min(field_deg, mirror.max_optical_angle_deg) for mirror in entry.mirrors]
+    clear_mm = entry.mirrors[0].clear_aperture_mm
+    if clear_mm is None or entry.is_pair:
+        return passing_beam_mm(entry.part_number, None, tuple(angles))
+    along_mm, across_mm = clear_mm
+    at_rest = math.radians(MIRROR_AT_REST_DEG)
+    steepest = math.radians(MIRROR_AT_REST_DEG + angles[0] / 2.0)  # the mirror turns by half
+    # The face is in front of the shaft it turns about, so the beam's middle moves on it
+    moved_mm = (
+        entry.mirrors[0].pivot_depth_mm
+        * (math.sin(steepest) - math.sin(at_rest))
+        / math.cos(steepest)
+    )
+    return min(along_mm, (across_mm - 2.0 * moved_mm) * math.cos(steepest))
+
+
 def mirror_sentence(request: ScanLensRequest) -> str:
-    """How much of the scanner's mirror the beam covers, at the largest angle; "" without a
-    scanner. The mirror is taken to stand at 45 degrees to the beam at rest."""
+    """Whether the beam stays on the scanner's mirror at every angle; "" without a scanner.
+    A beam that does stays round, as the mirror is flat."""
     if request.scanner is None:
         return ""
     assert request.field_deg is not None  # filled in by ``checked_scan``
     entry = _scanner(request.scanner)
-    outline = entry.mirrors[0].outline
-    width_mm, length_mm = outline.width_mm, outline.length_mm
-    if not width_mm or not length_mm:  # a polygon: its extent
-        x, y = zip(*outline.vertices_mm, strict=True)
-        width_mm, length_mm = sorted((max(x) - min(x), max(y) - min(y)))
-    steepest = math.radians(MIRROR_AT_REST_DEG + request.field_deg / 2.0)
-    covered_mm = request.beam_diameter_mm / math.cos(steepest)
     largest = max(each.max_optical_angle_deg for each in entry.mirrors)
+    widest_mm = widest_beam_mm(entry, request.field_deg)
+    clear = "'s clear aperture" if entry.mirrors[0].clear_aperture_mm else ""
     text = (
-        f"The scanner is the {entry.part_number} (up to {largest:g} deg of the beam each way; "
-        f"asked for: {request.field_deg:g}). At 45 deg the {request.beam_diameter_mm:g} mm beam "
-        f"covers up to {covered_mm:.1f} x {request.beam_diameter_mm:g} mm of its "
-        f"{length_mm:.1f} x {width_mm:.1f} mm mirror."
+        f"The scanner is the {entry.part_number}, which turns the beam up to {largest:g} deg each "
+        "way. At 45 deg to the beam, "
+        + ("its mirrors take" if entry.is_pair else f"its mirror{clear} takes")
+        + f" a beam up to {widest_mm:.1f} mm wide at every scan angle"
     )
-    if covered_mm > length_mm or request.beam_diameter_mm > width_mm:
-        text += " THE BEAM IS WIDER THAN THE MIRROR: light is lost there, which is not counted."
+    if request.beam_diameter_mm > widest_mm:
+        text += (
+            f". THE BEAM IS WIDER THAN THAT ({request.beam_diameter_mm:g} mm): light is "
+            "lost there, which is not counted."
+        )
+    else:
+        text += f", so the {request.beam_diameter_mm:g} mm beam stays whole and round."
     if request.field_deg > largest:
-        text += " THE SCANNER DOES NOT TURN THE BEAM THAT FAR."
+        text += f" THE SCANNER DOES NOT TURN THE BEAM AS FAR AS THE {request.field_deg:g} DEG ASKED FOR."
     return text
+
+
+def room_sentence(request: ScanLensRequest) -> str:
+    """What the room for the scanner is, and that it is the user's to check."""
+    room_mm = request.least_mirror_room_mm
+    text = (
+        f"CHECK THE ROOM FOR THE SCANNER: {room_mm:g} mm were left from the middle of the mirror to "
+        "the first glass (least_mirror_room_mm). "
+    )
+    if request.scanner is not None:
+        assert request.field_deg is not None
+        needed_mm = mirror_reach_mm(request)
+        text += (
+            f"The turning mirror and the beam coming in at 90 deg take up {needed_mm:.1f} mm of it. "
+            "The rest is for the lens's mount and whatever holds the scanner, which RayCrafter "
+            "does not know. "
+        )
+    return text + (
+        "It matters: with less room better designs can be found, and with more, worse ones."
+    )
+
+
+def mirror_reach_mm(request: ScanLensRequest) -> float:
+    """How far the scanner's mirror, at its largest turn towards the lens, or the edge of the
+    beam coming in at 90 degrees, reaches from the middle of the mirror towards the lens."""
+    assert request.scanner is not None and request.field_deg is not None
+    outline = _scanner(request.scanner).mirrors[-1].outline  # the last, next to the lens
+    half_mm = outline.length_mm / 2.0 or max(abs(v) for _, v in outline.vertices_mm)
+    flattest = math.radians(MIRROR_AT_REST_DEG - request.field_deg / 2.0)
+    return max(half_mm * math.cos(flattest), request.beam_diameter_mm / 2.0)

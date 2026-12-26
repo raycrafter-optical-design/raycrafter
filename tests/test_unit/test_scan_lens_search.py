@@ -14,10 +14,13 @@ from raycrafter.core import scan_lens_search
 from raycrafter.core.fast_trace import Traced
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mounting_loss import mounting_loss_waves
+from raycrafter.core.scan_lens_measures import scan_measures
 from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan
-from raycrafter.core.scan_lens_result import bought_sentence
+from raycrafter.core.scan_lens_result import bought_sentence, poor_sentence
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.scan_lens_task import even_focus, polish
+from raycrafter.core.searched_design import AsBuilt
 from raycrafter.core.tube_lens_search import are_alike
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -67,25 +70,79 @@ def test_every_design_keeps_the_limits(result):
         assert design.pupil_distance_mm - sag_mm >= 18.0 - 0.01
 
 
-def test_the_bought_scan_lens_stands_where_its_maker_puts_it(result):
+def test_a_bought_lens_may_have_its_mirror_moved_as_the_designs_may(result):
+    """By the same rules: within the limit on the angle at the image."""
     bought = result.bought_lens
-    assert bought.name == "Thorlabs SL50-2P2" and bought.pupil_distance_mm == pytest.approx(
-        37.8, abs=0.1
-    )
-    assert bought.scan.telecentric_deg < 0.5
-    assert any("LSM54-850" in note for note in result.comparison_notes)
+    assert bought.name == "Thorlabs SL50-2P2"
+    # At 37.8 mm, its maker's place, it loses a tenth of the light at 13 degrees
+    assert 33.5 < bought.pupil_distance_mm < 37.0 and bought.measures.light_through > 0.98
+    assert bought.scan.telecentric_deg <= 1.0
+    assert any("maker's distance, 37.8 mm" in note and "90 %" in note for note in bought.notes)
     assert any("beyond the vendor file's" in note for note in bought.notes)
 
 
-def test_a_small_lead_over_a_bought_lens_is_not_called_better(result):
-    """What a bought lens loses in its making is not known."""
-    best, bought = deepcopy(result.designs[0].measures), result.bought_lens
-    first = replace(result.designs[0], measures=best)
-    for strehl, words in ((0.9, "is as good as"), (0.99, "is better than"), (0.5, "is not as")):
-        best.strehl = [strehl] * 3
-        assert words in bought_sentence(first, bought)
-    assert "% of the light" in bought_sentence(first, bought)
-    assert "The first design is" in result.covered[-1]
+def test_a_bought_lens_asked_to_go_too_far_is_shown_at_its_own_angle_too(result):
+    """The SL50-2P2 is made for 11.5 degrees: it is better there, and passes all the light."""
+    bought = result.bought_lens
+    assert bought.made_for.field_deg == 11.5 and bought.made_for.light_through > 0.99
+    assert min(bought.made_for.strehl) > min(bought.measures.strehl) + 0.03
+    sentence = result.covered[-2]
+    assert "It is made for 11.5 deg" in sentence and "and the design's 0.9" in sentence
+    assert result.others_to_buy[0].made_for is None
+
+
+def test_the_other_scan_lenses_to_buy_are_shown_at_their_own_focal_length(result):
+    """The LSM54-850 beats every design found at 50 mm: the user must see it."""
+    (other,) = result.others_to_buy
+    assert other.name == "Thorlabs LSM54-850" and min(other.measures.strehl) > 0.95
+    assert other.measures.focal_length_mm == pytest.approx(53.9, abs=0.1)
+    assert other.pupil_distance_mm == pytest.approx(17.8, abs=0.1)  # its maker's: no better place
+    assert any("nearer than the 18 mm of room" in note for note in other.notes)
+    assert "LSM54-850" in result.table()
+    sentence = result.covered[-1]
+    assert "is not as good as the bought Thorlabs LSM54-850" in sentence
+    assert "8 % longer: larger spots, an easier task" in sentence
+
+
+def test_what_a_bought_lens_loses_in_its_making_can_only_speak_for_the_design(result):
+    """The bought lens's figure is the most it can be: a design above it is better, one below it
+    by no more than the design's own loss may be as good."""
+
+    def with_strehl(design, paper: float, built: float):
+        measures = deepcopy(design.measures)
+        measures.strehl = [paper] * 3
+        measures.as_built = AsBuilt(built, 0.001, built, 1.0, paper, 60, [980.0], False)
+        return replace(design, measures=measures)
+
+    first, bought = result.designs[0], with_strehl(result.bought_lens, 0.90, 0.90)
+    for paper, built, words in (
+        (0.97, 0.94, "is better than"),
+        (0.95, 0.91, "is as good as"),
+        (0.94, 0.86, "is about as good as"),
+        (0.88, 0.86, "is not as good as"),
+    ):
+        assert words in bought_sentence(with_strehl(first, paper, built), bought)
+        assert not poor_sentence(with_strehl(first, paper, built))
+    # 0.04 against 0.00 makes nothing "better": at 25 degrees each way neither is of any use
+    useless = with_strehl(first, 0.04, 0.03)
+    assert "is as poor as" in bought_sentence(useless, with_strehl(bought, 0.0, 0.0))
+    assert "NO GOOD DESIGN" in poor_sentence(useless)
+
+
+def test_the_search_is_for_quality_as_built(task_and_lenses):
+    """What errors of mounting add is part of the merit, unless quality on paper is asked for."""
+    on_paper, _ = task_and_lenses  # the request has ``as_built=False``
+    assert on_paper.mounting_loss_weight == 0.0
+    task = scan_lens_search._task(checked_scan(replace(ASKED, as_built=True)), on_paper.lenses)
+    assert task.mounting_loss_weight == scan_lens_search.MOUNTING_LOSS_WEIGHT
+    combination = np.array([[0, 5, 9], [3, 8, 1], [7, 2, 4]])
+    gaps_mm = task.smallest_gaps(combination)
+    mirror_mm = np.full(3, 20.0)
+    paper = on_paper.with_mounting_loss(np.full(3, 0.05), combination, gaps_mm, mirror_mm)
+    built = task.with_mounting_loss(np.full(3, 0.05), combination, gaps_mm, mirror_mm)
+    loss = mounting_loss_waves(task.lenses, combination, gaps_mm, mirror_mm, task.light)
+    assert (paper == 0.05).all() and (loss > 0.0).all()
+    assert built == pytest.approx(np.hypot(0.05, task.mounting_loss_weight * loss))
 
 
 def test_it_says_in_words_how_good_the_field_is_and_what_was_searched(result):
@@ -98,14 +155,16 @@ def test_it_says_in_words_how_good_the_field_is_and_what_was_searched(result):
     assert "every triple" in covered and "no coating made for these wavelengths" in covered
     assert "STOPPED" not in covered and not result.stopped
     lines = result.table().splitlines()
-    assert len(lines) == 1 + len(result.designs) + 3
+    assert len(lines) == 1 + len(result.designs) + 4
 
 
 def test_the_result_is_plain_and_each_design_opens_as_an_ordinary_design(result, tmp_path):
     written = result.save_projects(tmp_path)
-    assert len(written) == len(result.designs) + 3
+    assert len(written) == len(result.designs) + 4
     plain = json.loads(json.dumps(result.to_plain()))
     assert plain["achromat_pair"]["project_file"].startswith(str(tmp_path))
+    assert plain["others_to_buy"][0]["project_file"].startswith(str(tmp_path))
+    assert plain["bought_lens"]["made_for"]["field_deg"] == 11.5
     first = plain["designs"][0]
     assert first["mirror_distance_mm"] >= 18.0 and "pupil_distance_mm" not in first
     assert first["scan"]["evenness"] > 0.9 and first["field"].startswith("The field is")
@@ -143,6 +202,13 @@ def test_the_fast_numbers_are_raycrafters(task_and_lenses):
         measures = scan_lens_search.measure(state, light, small_scan_catalog())
         fast = traced.rms_waves[row][fields].max(axis=1)
         assert measures.rms_wavefront_waves == pytest.approx(fast, rel=0.03, abs=0.002)
+        # The chief ray's, both of them: the middle of the beam is up to 0.5 % elsewhere (coma)
+        scan = scan_measures(state, light, measures, small_scan_catalog())
+        # RayCrafter's is from each wavelength's own scale, the fast code's from the focal length
+        # asked for: colour adds up to 0.25 % to that
+        own = task.scan_error_percent(traced)[row]
+        assert own - 0.25 < scan.f_theta_percent < own + 0.03
+        assert scan.telecentric_deg == pytest.approx(task.slope_deg(traced)[row], abs=0.005)
         checked += 1
     assert checked == 3
 
@@ -206,6 +272,20 @@ def test_a_request_nothing_can_meet_says_why():
         find_scan_lenses(
             replace(ASKED, beam_diameter_mm=60.0, largest_diameter_mm=52.0), small_scan_catalog()
         )
+
+
+def test_a_part_to_leave_out_that_does_not_exist_is_refused():
+    """Else a slip of the pen would use the part after all."""
+    with pytest.raises(ValueError, match="cannot be left out: AC508-075-X"):
+        find_scan_lenses(replace(ASKED, leave_out=("AC508-075-X",)), small_scan_catalog())
+
+
+def test_the_room_for_the_scanner_comes_first_and_who_uses_it_up_says_so(result):
+    assert result.covered[0].startswith("CHECK THE ROOM FOR THE SCANNER: 18 mm")
+    for design in result.designs:
+        near = design.pupil_distance_mm < 20.0
+        assert any("uses up" in note for note in design.notes) == near
+    assert any(design.pupil_distance_mm < 20.0 for design in result.designs)
 
 
 def test_one_supplier_only_uses_no_other():
