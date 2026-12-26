@@ -45,8 +45,19 @@ from raycrafter.core.face_reflection import (
     face_reflectance,
     incidence_cosines,
 )
-from raycrafter.core.glass_path import AIR, GlassPiece, refractive_index, surface_crossings
-from raycrafter.core.lens_coating import CalculatedCoating, mgf2_index, quarter_wave_thickness_nm
+from raycrafter.core.glass_path import (
+    AIR,
+    GlassPiece,
+    SurfaceCrossing,
+    refractive_index,
+    surface_crossings,
+)
+from raycrafter.core.lens_coating import (
+    CalculatedCoating,
+    CoatingSource,
+    mgf2_index,
+    quarter_wave_thickness_nm,
+)
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.transmission import (
     COATED,
@@ -85,40 +96,49 @@ def design_faces(
         Elements whose faces are not wanted (a microscope objective's, say).
     """
     catalog = vendors.load_catalog() if catalog is None else catalog
+    return [
+        face_of(crossing, coating_source_of(state, crossing, catalog), wavelength_nm)
+        for crossing in surface_crossings(state)
+        if crossing.element_index not in leave_out
+    ]
+
+
+def face_of(crossing: SurfaceCrossing, source: CoatingSource | None, wavelength_nm: float) -> Face:
+    """One glass face, with what is known about its reflection at a wavelength.
+
+    Parameters
+    ----------
+    crossing : SurfaceCrossing
+        The face, in the direction of the light.
+    source : CoatingSource or None
+        What says how its lens is coated, a ``CatalogEntry`` for one; None if nothing does.
+    wavelength_nm : float
+        The wavelength of the rays that will cross it.
+    """
     wavelength = np.array([float(wavelength_nm)])
-    faces = []
-    for crossing in surface_crossings(state):
-        if crossing.element_index in leave_out:
-            continue
-        source = coating_source_of(state, crossing, catalog)
-        kind, _coating, reflectance = normal_reflection(crossing, source, wavelength, [])
-        bare = Face(
-            surface_number=crossing.surface_number,
-            element_index=crossing.element_index,
-            index_before=float(refractive_index(crossing.material_before, wavelength)[0]),
-            index_after=float(refractive_index(crossing.material_after, wavelength)[0]),
-            wavelength_nm=float(wavelength_nm),
-            normal_reflectance=float(reflectance[0]),
-            model=FRESNEL,
-        )
-        if kind != COATED:  # bare, cemented or against a medium
-            faces.append(bare)
-            continue
-        assert source is not None  # a coated face has something that says so
-        if isinstance(source, CalculatedCoating):
-            design_nm = source.spec.design_wavelength_nm
-            if design_nm is None:  # a reflectance the user fixed
-                faces.append(replace(bare, model=HELD))
-            else:
-                faces.append(_single_layer(bare, design_nm))
-        elif source is DICHROIC_COATING:  # made for the tilt it is used at
-            faces.append(replace(bare, model=HELD))
-        elif source.coating.startswith(SINGLE_LAYER_NAME):
-            faces.append(_single_layer(bare, SINGLE_LAYER_DESIGN_NM))
-        else:
-            band_nm = _band_nm(source, wavelength_nm)
-            faces.append(replace(bare, model=BROADBAND, band_nm=band_nm))
-    return faces
+    kind, _coating, reflectance = normal_reflection(crossing, source, wavelength, [])
+    bare = Face(
+        surface_number=crossing.surface_number,
+        element_index=crossing.element_index,
+        index_before=float(refractive_index(crossing.material_before, wavelength)[0]),
+        index_after=float(refractive_index(crossing.material_after, wavelength)[0]),
+        wavelength_nm=float(wavelength_nm),
+        normal_reflectance=float(reflectance[0]),
+        model=FRESNEL,
+    )
+    if kind != COATED:  # bare, cemented or against a medium
+        return bare
+    assert source is not None  # a coated face has something that says so
+    if isinstance(source, CalculatedCoating):
+        design_nm = source.spec.design_wavelength_nm
+        if design_nm is None:  # a reflectance the user fixed
+            return replace(bare, model=HELD)
+        return _single_layer(bare, design_nm)
+    if source is DICHROIC_COATING:  # made for the tilt it is used at
+        return replace(bare, model=HELD)
+    if source.coating.startswith(SINGLE_LAYER_NAME):
+        return _single_layer(bare, SINGLE_LAYER_DESIGN_NM)
+    return replace(bare, model=BROADBAND, band_nm=_band_nm(source, wavelength_nm))
 
 
 def _single_layer(face: Face, design_wavelength_nm: float) -> Face:
