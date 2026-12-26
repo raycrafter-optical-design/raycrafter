@@ -486,7 +486,8 @@ def _searched_each_place(
 ) -> tuple[Designs, Coverage, int]:
     """``_searched``, with three lenses and a space that may be in either gap once for each."""
     tasks = each_place(task, lens_count) if lens_count > 2 else [task]  # ``search`` does pairs
-    designs, coverage, tried_among = no_designs(lens_count), None, 0
+    designs, tried_among = no_designs(lens_count), 0
+    coverages: list[Coverage] = []
     for number, one in enumerate(tasks):
 
         def tell(fraction: float, text: str, number: int = number) -> None:
@@ -494,9 +495,8 @@ def _searched_each_place(
 
         found, counted, tried_among = _searched(one, lens_count, tell, stop)
         designs = designs.joined(found).best(len(designs) + len(found))
-        coverage = counted if coverage is None else added_coverage([coverage, counted])
-    assert coverage is not None
-    return designs, coverage, tried_among
+        coverages.append(counted)
+    return designs, added_coverage(coverages), tried_among
 
 
 def _shortlist(

@@ -464,10 +464,11 @@ def _reach_mm(element: AnyElement, at_back: bool) -> float:
 
 def free_lengths(state: OpticalState) -> tuple[float, list[float], float]:
     """The empty lengths of a design (mm), measured on the lenses as they stand on the bench,
-    rims included: before the first lens, between each two, and behind the last."""
+    rims included: before the first lens, between each two (0 where one lens stands in the other's
+    hollow), and behind the last."""
     lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
     between = [
-        gap.width_mm - _reach_mm(front, at_back=True) - _reach_mm(back, at_back=False)
+        max(gap.width_mm - _reach_mm(front, at_back=True) - _reach_mm(back, at_back=False), 0.0)
         for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
     ]
     return (

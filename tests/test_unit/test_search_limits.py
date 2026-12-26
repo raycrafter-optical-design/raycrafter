@@ -14,6 +14,7 @@ from raycrafter.core.examples import galilean_beam_expander
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan
+from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_limits import (
     SearchLimits,
     checked_limits,
@@ -28,6 +29,7 @@ from raycrafter.core.search_limits import (
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from tests.small_lens_table import NEAR_INFRARED_NM, small_catalog
+from tests.small_scan_lens_table import small_scan_catalog
 
 ASKED = TubeLensRequest(
     200.0,
@@ -79,7 +81,7 @@ def test_pulse_lengths_and_dispersion_are_the_same_limit():
         ({"free_space_mm": 10.0, "free_space_at": "inside"}, "inside"),
         ({"largest_gdd_fs2": 0.0}, "more than 0"),
         ({"longest_pulse_fs": 120.0}, "pulse"),
-        ({"pulse_fs": 100.0, "longest_pulse_fs": 90.0}, "longe"),
+        ({"pulse_fs": 100.0, "longest_pulse_fs": 90.0}, "stretches a pulse"),
         ({"free_space_mm": 160.0, "free_space_at": "before"}, "150 mm from the pupil"),
         ({"free_space_mm": 400.0}, "greatest length"),
         ({"free_space_mm": 20.0, "free_space_at": "gap 3"}, "gap 3|lenses"),
@@ -115,8 +117,8 @@ def test_the_empty_length_is_counted_from_glass_and_rims():
     state = bench.state()
     lens = state.elements[0]
     gap_mm = state.elements[1].z - lens.back_z
-    radius_mm = abs(lens.surfaces[-1].radius)
-    half_mm = lens.outside_diameter_mm / 2.0
+    radius_mm = min(abs(surface.radius) for surface in lens.surfaces)  # the other is flat
+    half_mm = 25.4 / 2.0  # a 1 inch lens
     rim_mm = radius_mm - math.sqrt(radius_mm**2 - half_mm**2)
     assert free_lengths(state)[1][0] == pytest.approx(gap_mm - rim_mm, abs=0.02)
     assert free_lengths(state)[1][0] < gap_mm - 0.5
@@ -200,3 +202,24 @@ def test_a_limit_nothing_can_keep_is_named_with_what_would_help():
     assert "THE FREE SPACE IS IN THE WAY" in " ".join(space.covered)
     with pytest.raises(ValueError, match="PULSE STRETCHING IS IN THE WAY"):
         find_tube_lenses(replace(ASKED, largest_gdd_fs2=100.0), small_catalog())
+
+
+def test_a_scan_lens_keeps_both_limits():
+    asked = ScanLensRequest(50.0, designs=2, as_built=False)
+    free = find_scan_lenses(asked, small_scan_catalog())
+    gap_mm = max(free.designs[0].space_and_pulse.free_between_mm)
+    spacious = find_scan_lenses(
+        replace(asked, free_space_mm=gap_mm + 3.0, longest_mm=150.0), small_scan_catalog()
+    )
+    assert spacious.designs
+    for design in spacious.designs:
+        assert max(design.space_and_pulse.free_between_mm) >= gap_mm + 3.0 - 1e-6
+    gdd_fs2 = free.designs[0].space_and_pulse.gdd_fs2
+    thin = find_scan_lenses(replace(asked, largest_gdd_fs2=0.95 * gdd_fs2), small_scan_catalog())
+    assert thin.designs
+    assert all(d.space_and_pulse.gdd_fs2 <= 0.95 * gdd_fs2 for d in thin.designs)
+    front = find_scan_lenses(
+        replace(asked, free_space_mm=26.0, free_space_at="before"), small_scan_catalog()
+    )
+    assert front.designs
+    assert all(d.space_and_pulse.free_before_mm >= 26.0 - 1e-6 for d in front.designs)
