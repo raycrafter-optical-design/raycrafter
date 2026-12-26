@@ -29,6 +29,7 @@ from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.polarisation import percent_of
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.spots import SpotResult, airy_radius
 from raycrafter.core.state import (
@@ -63,6 +64,7 @@ MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for 
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 FOOTPRINT_VIEW_MARGIN = 0.04  # of its span, around what the field of view plot must hold
+ZERO_TO_ROUNDING = 1e-9  # of the field of view's larger side (mm): a size below this is none
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 
 
@@ -430,13 +432,23 @@ def footprint_view_ranges_mm(
     return ranges[0], ranges[1]
 
 
+def field_of_view_sizes_mm(result: FootprintResult) -> list[float]:
+    """The field of view's x and y sizes (mm) for display: 0 for a size that is only rounding,
+    as of light that lands on one point at every angle. NaN where blocked."""
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    # Of the larger side, and never less than a picometre, for when both are rounding
+    largest = max((size for size in sizes if np.isfinite(size)), default=0.0)
+    rounding_mm = ZERO_TO_ROUNDING * max(largest, 1.0)
+    return [0.0 if abs(size) < rounding_mm else size for size in sizes]
+
+
 def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
     """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
     of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
     distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
     show, or measured on output angles) its own title, ``distortion_title``. A field of view
     blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
-    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(result)
     if result.unavailable_reason or not np.isfinite(sizes).all():
         title = field_of_view_text(result)
     else:
@@ -464,7 +476,7 @@ def field_of_view_text(result: FootprintResult) -> str:
     if result.unavailable_reason:
         return result.unavailable_reason
     angles = f"±{result.max_angle_deg:.4g} deg"
-    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(result)
     if not np.isfinite(sizes).any():
         return f"chief ray blocked within {angles}"
     x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
@@ -795,7 +807,7 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
 
 def percent_text(fraction: float) -> str:
     """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
-    return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+    return "-" if not np.isfinite(fraction) else f"{percent_of(fraction):.1f}%"
 
 
 def share_with_error_text(fraction: float, standard_error: float = math.nan) -> str:

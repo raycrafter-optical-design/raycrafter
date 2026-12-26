@@ -14,11 +14,14 @@ from raycrafter.core import project_file
 from raycrafter.core.beam_splitter_cube import shares_from_extinction
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.history import UndoHistory
+from raycrafter.core.plot_geometry import percent_text
 from raycrafter.core.polarisation import (
     compute_polarisation,
     is_followed,
     leaving_text,
+    share_percent,
     share_spectrum,
+    share_words,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.transmission import compute_transmission_spectrum
@@ -479,3 +482,48 @@ def test_a_zmx_file_has_the_glass_and_says_what_it_leaves_out(tmp_path) -> None:
     again.load_zmx(tmp_path / "plates.zmx")
     assert [e.thickness_mm for e in again.elements] == [2.0, 2.0]
     assert not any(e.polarisation_plate for e in again.elements)
+
+
+# ------------------------------------------------------------------ small faults in the window
+
+
+def test_the_same_share_reads_the_same_however_it_was_worked_out() -> None:
+    """47.75% reaches the table as 47.749999999999996 and the footer as 47.75."""
+    noisy, exact = 0.47749999999999998 - 1e-16, 0.4775
+    assert share_percent(noisy) == share_percent(exact) == percent_text(noisy) == "47.8%"
+    assert share_words(0.4775, (noisy, exact)) == "47.8%"
+    bench = Bench(empty=True)  # unpolarised light through a polarising cube, Tp 95%, Rs 99.5%
+    bench.add_beam_splitter_cube(kind="polarising")
+    result = bench.polarisation()[0]
+    assert share_percent(result.steps[0].share) == share_percent(result.share) == "47.8%"
+
+
+@pytest.mark.parametrize(
+    "side_deg, turned_deg, straight_deg", [(90, 0, 90), (270, 0, 90), (0, 90, 0), (180, 90, 0)]
+)
+def test_a_cube_says_so_when_the_light_is_polarised_the_other_way(
+    side_deg: int, turned_deg: int, straight_deg: int
+) -> None:
+    """A cube set to turn light that is polarised for going straight through, with the typical
+    shares too, which leak 5% of it to the side."""
+
+    def notes(source_deg: float, turns: bool = True) -> list[str]:
+        bench = Bench(empty=True)
+        bench.set_source_polarisation("linear", source_deg)
+        bench.add_beam_splitter_cube(kind="polarising", side_deg=side_deg, turns=turns)
+        return [note for note in bench.polarisation()[0].notes if "turn the source" in note]
+
+    assert notes(straight_deg) == [
+        f"This cube turns light at {turned_deg} deg and lets light at {straight_deg} deg "
+        "straight through: turn the source or the plate"
+    ]
+    assert notes(turned_deg) == []  # it is turned
+    assert notes(45.0) == []  # half of it is
+    assert notes(straight_deg, turns=False) == []  # the cube is not set to turn on this pass
+
+
+def test_the_note_is_for_the_way_back_without_a_quarter_wave_plate() -> None:
+    bench = double_pass(axis_deg=0.0)  # the plate along the light's direction: it does nothing
+    assert any("turn the source or the plate" in note for note in bench.polarisation()[0].notes)
+    bench = double_pass(axis_deg=45.0)
+    assert not any("turn the source" in note for note in bench.polarisation()[0].notes)
