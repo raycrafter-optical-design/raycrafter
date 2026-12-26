@@ -34,7 +34,8 @@ aberrations are too large for that too, the geometric MTF is given in its place
 (``compute_mtf(geometric=True)``). ``MtfResult.geometric`` says which it is.
 
 By default the curves are given at ``MTF_FREQUENCIES`` frequencies from 0 to the cutoff (the
-geometric MTF's may stop sooner, ``geometric_mtf.frequencies``). A caller may give its own
+geometric MTF's, and those far from focus, stop where the curves have faded,
+``geometric_mtf.frequencies``). A caller may give its own
 (``frequencies``, e.g. those of another program's MTF): each is then worked out at that very
 frequency, not interpolated (``_at_frequencies``, #578). Beyond the cutoff the MTF is 0.
 
@@ -656,18 +657,20 @@ def _by_frequency(
         highest = geometric_mtf.frequencies(waves, cutoff, MTF_FREQUENCIES)[-1]
         for pupil_axis, image_axis in ((0, 1), (1, 0)):
             reach = min(geometric_mtf.sampled_frequency(wave, image_axis) for wave in waves)
-            if not all(each.resolves(min(reach, highest), pupil_axis) for each in far):
+            if not all(each.resolves_up_to(min(reach, highest), pupil_axis) for each in far):
                 return None
     except QhullError:  # the light left over fills no area
         return None
     if frequencies is None:
         frequency = shifted_pupil.worked_out(highest)
         shown = np.linspace(0.0, highest, shifted_pupil.DRAWN_FREQUENCIES)
+        check_every = shifted_pupil.CHECK_EVERY
     else:
         frequency = shown = frequencies
+        check_every = 1
     result = MtfResult(frequency=shown, wavelengths_nm=[wave.wavelength_nm for wave in waves])
     for name, axis in (("tangential", 0), ("sagittal", 1)):
-        found = [each.transfers(frequency, axis) for each in far]
+        found = [each.transfers(frequency, axis, check_every) for each in far]
         transfer = np.mean([each for each, _, _ in found], axis=0)
         limit = np.mean([each for _, each, _ in found], axis=0)
         resolved = min(count for _, _, count in found)
@@ -678,9 +681,11 @@ def _by_frequency(
             )
         else:
             modulation = np.abs(transfer)
-            modulation[resolved:] = np.nan
-        if resolved < frequency.size:
-            where = f"beyond {frequency[resolved - 1]:.3g} cycles/mm " if resolved else ""
+            # Past the cutoff no light gets through: 0, whatever was resolved before it.
+            modulation[resolved:] = np.where(frequency[resolved:] > cutoff, 0.0, np.nan)
+        if np.isnan(modulation).any():
+            last = frequency[resolved - 1] if resolved else 0.0  # at 0 it is 1 by definition
+            where = f"beyond {last:.3g} cycles/mm " if last > 0.0 else ""
             result.notes.append(
                 f"{name.capitalize()} MTF {where}not shown: the wavefront changes too fast "
                 "across the pupil"

@@ -329,6 +329,8 @@ EXPLANATIONS = {
             "and it is shown without asking where the aberrations are too large for the diffraction "
             "MTF to be worked out from the rays. Near the diffraction limit (about a wave of "
             "aberration or less) it is too high: there the diffraction MTF is the one to read.",
+            "For a large spot, as far from focus, the curves end where the contrast has faded, long "
+            "before the finest detail the light could carry (the cutoff).",
         ],
     ),
     "ray_fan": (

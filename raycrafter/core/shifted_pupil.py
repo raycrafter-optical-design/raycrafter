@@ -45,9 +45,12 @@ GRIDS = (1, 2)
 WORKED_OUT_FREQUENCIES = 51
 CLOSER_NEAR_ZERO = 1.5
 DRAWN_FREQUENCIES = 801  # of the curves read off between them
-# The phase's steps are looked at for every CHECK_EVERY-th frequency, and for those between only
-# before the first that fails: they grow smoothly with the shift.
+# Of the frequencies of ``worked_out`` the phase's steps are looked at for every CHECK_EVERY-th, and
+# for those between only before the first that fails: they grow smoothly with the shift. Not so for
+# frequencies a caller gives, which may lie anywhere: past the cutoff there is no light left, so
+# nothing fails there. Each of those is looked at.
 CHECK_EVERY = 5
+REACH_CHECKS = 4  # ``FarFromFocus.resolves_up_to``
 # The degree of ``SmoothPart``, fitted to every SMOOTH_PART_EVERY-th ray.
 SMOOTH_PART_DEGREE = 8
 SMOOTH_PART_EVERY = 4
@@ -151,19 +154,28 @@ class FarFromFocus:
         pupil_on_grid = cache(pupil_on_grid)
         self._shifted = cache(lambda finer, axis: _ShiftedPupil(pupil_on_grid(finer), axis))
 
-    def resolves(self, frequency: float, axis: int) -> bool:
-        """True if one of the GRIDS resolves the product at ``frequency`` (cycles/mm)."""
-        return any(self._shifted(finer, axis).resolves(frequency) for finer in GRIDS)
+    def resolves_up_to(self, highest: float, axis: int) -> bool:
+        """True if the GRIDS resolve the product at frequencies up to ``highest`` (cycles/mm), looked
+        at in REACH_CHECKS even steps. Not at the highest alone: the further the pupil is shifted,
+        the less of it is laid over itself, so a high frequency may be resolved and one below it
+        not."""
+        return all(
+            any(self._shifted(finer, axis).resolves(frequency) for finer in GRIDS)
+            for frequency in highest * np.arange(REACH_CHECKS, 0, -1) / REACH_CHECKS
+        )
 
-    def transfers(self, frequency: np.ndarray, axis: int) -> tuple[np.ndarray, np.ndarray, int]:
+    def transfers(
+        self, frequency: np.ndarray, axis: int, check_every: int = 1
+    ) -> tuple[np.ndarray, np.ndarray, int]:
         """The OTF along one pupil axis (0: rows, tangential; 1: columns, sagittal) at each
         frequency (cycles/mm, increasing); the same with no phase, for the diffraction limit; and
-        how many of the frequencies, from the first, are resolved. The OTF is 0 from there on."""
+        how many of the frequencies, from the first, are resolved. The OTF is 0 from there on.
+        ``check_every``: CHECK_EVERY for frequencies as close together as ``worked_out``'s."""
         transfer, limit = np.zeros(frequency.size, complex), np.zeros(frequency.size)
         done = 0
         for finer in GRIDS:
             shifted = self._shifted(finer, axis)
-            resolved = shifted.resolved_count(frequency, done)
+            resolved = shifted.resolved_count(frequency, done, check_every)
             for index in range(done, resolved):
                 transfer[index], limit[index] = shifted.sums(frequency[index])
             done = resolved
@@ -184,7 +196,11 @@ class _ShiftedPupil:
         turn = (lambda values: values.T.copy()) if axis == 0 else (lambda values: values)
         inside, own = turn(pupil.inside), turn(pupil.amplitude)
         self.low, self.high = pupil.sides[axis]  # rows x places across each
-        self.column = np.arange(inside.shape[1])
+        self.column = np.arange(inside.shape[1], dtype=np.int16)  # quick to compare
+        # In each row, the lowest and the highest place of either side of the outline.
+        self.low_ends, self.high_ends = (
+            (side.min(axis=1)[:, None], side.max(axis=1)[:, None]) for side in (self.low, self.high)
+        )
         self.amplitude = own.astype(np.float32)
         # The amplitude to look up between the last sample inside and the next, which may be
         # outside. Past the outline only: into an obstruction's shadow it falls to 0 as it is.
@@ -235,19 +251,23 @@ class _ShiftedPupil:
     def _share_in_both(self, shift_samples: float) -> np.ndarray:
         """The share of each cell inside both the pupil's outline and the outline shifted: exact
         along the shift, which need not be a whole number of samples as in ``mtf``."""
-        low, high = self.low, self.high - shift_samples
-        column = self.column
+        lowest_high, highest_high = (each - shift_samples for each in self.high_ends)
+
+        def between(first: np.ndarray, last: np.ndarray) -> np.ndarray:
+            """True for each row's columns from ``first`` to ``last`` (whole numbers)."""
+            first, last = (
+                np.clip(each, -1, self.column.size).astype(np.int16) for each in (first, last)
+            )
+            return (self.column >= first) & (self.column <= last)
+
         # Each row's columns the outline's sides leave whole, and those they reach at all.
-        whole = (column >= low.max(axis=1)[:, None] + 0.5) & (
-            column <= high.min(axis=1)[:, None] - 0.5
-        )
-        reached = (column > low.min(axis=1)[:, None] - 0.5) & (
-            column < high.max(axis=1)[:, None] + 0.5
-        )
+        whole = between(np.ceil(self.low_ends[1] + 0.5), np.floor(lowest_high - 0.5))
+        reached = between(np.floor(self.low_ends[0] + 0.5), np.ceil(highest_high - 0.5))
         share = whole.astype(np.float32)
         rows, columns = np.nonzero(reached & ~whole)
         place = columns[:, None]
-        both = np.minimum(high[rows], place + 0.5) - np.maximum(low[rows], place - 0.5)
+        far_side = self.high[rows] - shift_samples
+        both = np.minimum(far_side, place + 0.5) - np.maximum(self.low[rows], place - 0.5)
         share[rows, columns] = np.clip(both, 0.0, None).mean(axis=1)
         return share
 
@@ -269,13 +289,13 @@ class _ShiftedPupil:
                 return False
         return True
 
-    def resolved_count(self, frequency: np.ndarray, start: int) -> int:
+    def resolved_count(self, frequency: np.ndarray, start: int, check_every: int) -> int:
         """How many of the frequencies are resolved, from the first; those before ``start`` are
-        taken to be."""
-        for following in range(start, frequency.size + CHECK_EVERY - 1, CHECK_EVERY):
+        taken to be. Every ``check_every``-th is looked at (CHECK_EVERY)."""
+        for following in range(start, frequency.size + check_every - 1, check_every):
             following = min(following, frequency.size - 1)
             if not self.resolves(frequency[following]):
-                between = range(max(following - CHECK_EVERY + 1, start), following)
+                between = range(max(following - check_every + 1, start), following)
                 return next((n for n in between if not self.resolves(frequency[n])), following)
         return frequency.size
 

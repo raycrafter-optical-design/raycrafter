@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf, shifted_pupil
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from tests.test_unit.test_geometric_mtf import oap_at
 from tests.test_unit.test_mtf import defocused_circular_pupil
@@ -35,6 +37,47 @@ def exact(frequency: np.ndarray) -> np.ndarray:
     return defocused_circular_pupil(frequency, cutoff, defocus_waves)
 
 
+def overlap_mtf(
+    frequency, axis, distance_mm, focus, point, mask, waves=None, half_widths_mm=(5.2, 5.2)
+) -> np.ndarray:
+    """The MTF of a lens (the stop) whose light, ``mask(x, y)`` of it, converges on ``focus``
+    (x, y and the distance from the lens), seen on a plane ``distance_mm`` from the lens at
+    ``point``: the pupil in the cosines of the lines from the lens to the point, known in closed
+    form, laid over itself shifted (along y for ``axis`` 0, x for 1) and summed at the middles
+    of 700 x 700 cells. No rays and nothing of RayCrafter's. ``waves(x, y)``: more path.
+    ``half_widths_mm``: of the light on the lens, or a little more (a straight side must be the
+    cells' own edge)."""
+    wavelength_mm, cells = WAVELENGTH_NM * 1e-6, 700
+
+    def pupil(cosine_l, cosine_m):
+        along = np.sqrt(1.0 - cosine_l**2 - cosine_m**2)
+        x = point[0] - distance_mm * cosine_l / along
+        y = point[1] - distance_mm * cosine_m / along
+        path = distance_mm / along - np.sqrt(
+            (focus[0] - x) ** 2 + (focus[1] - y) ** 2 + focus[2] ** 2
+        )
+        more = 0.0 if waves is None else waves(x, y)
+        return np.where(mask(x, y), 1.0 / along**2, 0.0), path / wavelength_mm + more
+
+    half = np.array([each / np.hypot(each, distance_mm) for each in half_widths_mm])
+    middle = [each / np.hypot(each, distance_mm) for each in point]
+    sums = []
+    for value in [0.0, *frequency]:
+        shift = value * wavelength_mm * np.array([axis == 1, axis == 0])
+        width = 2.0 * half - shift
+        cosine_l, cosine_m = np.meshgrid(
+            *(
+                start + each * (np.arange(cells) + 0.5) / cells
+                for start, each in zip(middle - half, width)
+            )
+        )
+        here, phase_here = pupil(cosine_l, cosine_m)
+        there, phase_there = pupil(cosine_l + shift[0], cosine_m + shift[1])
+        overlap = here * there * np.exp(2j * np.pi * (phase_there - phase_here))
+        sums.append(overlap.sum() * width.prod())
+    return np.abs(sums[1:]) / np.abs(sums[0])
+
+
 def waves_of(state) -> list:
     return mtf.trace_mtf_waves(state, [state.fields[0]])
 
@@ -58,6 +101,97 @@ def test_the_drawn_curve_is_the_exact_one_nulls_included():
     for name in ("tangential", "sagittal"):
         drawn = np.interp(frequency, result.frequency, getattr(result, name))
         assert np.max(np.abs(drawn - expected)) < 0.005
+
+
+@pytest.mark.parametrize("defocus_mm", [-20.0, 20.0])
+@pytest.mark.parametrize("shape", ["ring", "rectangle", "cut", "coma", "finite object"])
+def test_other_pupils_have_the_mtf_of_their_overlap(shape, defocus_mm):
+    """Both sides of focus, tangential and sagittal, against ``overlap_mtf``."""
+    bench = Bench(empty=True)
+    angle_deg = 4.0 if shape in ("cut", "coma") else 0.0
+    slope, waves = np.tan(np.radians(angle_deg)), None
+    coma = {"w131_waves": 15.0} if shape == "coma" else {}
+    bench.add_aberrated_lens(
+        100.0,
+        front_z_mm=300.0,
+        diameter_mm=10.0,
+        full_field_deg=4.0,
+        wavelength_nm=WAVELENGTH_NM,
+        **coma,
+    )
+    bench.set_stop(0)
+    focus_mm = 100.0
+    if shape == "finite object":
+        focus_mm = 1.0 / (1.0 / 100.0 - 1.0 / 250.0)
+        bench.set_finite_object(True)
+        bench.set_source_z(50.0)
+        bench.set_field(0, numerical_aperture=5.0 / np.hypot(5.0, 250.0))
+        defocus_mm *= 1.5  # a slower beam
+    else:
+        bench.set_field(0, diameter_mm=10.0, angle_deg=angle_deg)
+    bench.set_field(0, wavelength_nm=WAVELENGTH_NM)
+
+    def mask(x, y):
+        lit = x**2 + y**2 <= 25.0
+        if shape == "ring":
+            lit &= x**2 + y**2 >= 2.5**2
+        elif shape == "rectangle":
+            lit &= (np.abs(x) <= 4.0) & (np.abs(y) <= 1.5)
+        elif shape == "cut":  # by a 6 mm hole 40 mm behind the lens, the light 4 degrees off axis
+            lit &= (0.6 * x) ** 2 + (0.6 * y + 40.0 * slope) ** 2 <= 9.0
+        return lit
+
+    if shape == "ring":
+        bench.insert_obstruction(290.0, shape="round", diameter_mm=5.0, vane_count=0)
+    elif shape == "rectangle":
+        bench.add_aperture(front_z_mm=299.0, width_mm=8.0, height_mm=3.0)
+    elif shape == "cut":
+        bench.add_aperture(front_z_mm=340.0, diameter_mm=6.0)
+    elif shape == "coma":
+
+        def waves(x, y):
+            return -15.0 * (x**2 + y**2) * y / 125.0
+
+    distance_mm = focus_mm + defocus_mm
+    bench.set_image_z(300.0 + distance_mm)
+    result = bench.mtf()
+    assert not result.geometric and result.frequency.size == shifted_pupil.DRAWN_FREQUENCIES
+    at = result.frequency[[40, 90, 170, 260, 400, 600, 790]]
+    for axis, name in ((0, "tangential"), (1, "sagittal")):
+        expected = overlap_mtf(
+            at,
+            axis,
+            distance_mm,
+            (0.0, focus_mm * slope, focus_mm),
+            (0.0, distance_mm * slope),
+            mask,
+            waves,
+            (4.0, 1.5) if shape == "rectangle" else (5.2, 5.2),
+        )
+        drawn = np.interp(at, result.frequency, getattr(result, name))
+        assert drawn == pytest.approx(expected, abs=0.003)
+
+
+def test_the_mtf_runs_on_where_the_method_changes():
+    """A tenth of a millimetre further from focus the rays no longer resolve the wavefront: at the
+    frequencies given, the MTF is the exact one on either side."""
+    frequency = np.array([0.6, 1.2, 2.4, 3.5, 5.0])
+    methods = []
+    for defocus_mm in (8.2, 8.3):
+        bench = defocused_lens(200.0 + defocus_mm)
+        methods.append(waves_of(bench.state())[0].is_resolved)
+        expected = overlap_mtf(
+            frequency,
+            0,
+            100.0 + defocus_mm,
+            (0.0, 0.0, 100.0),
+            (0.0, 0.0),
+            lambda x, y: x**2 + y**2 <= 25.0,
+        )
+        found = bench.mtf(frequencies=frequency)
+        assert found.tangential == pytest.approx(expected, abs=0.001)
+        assert found.sagittal == pytest.approx(expected, abs=0.001)
+    assert methods == [True, False]
 
 
 def test_an_off_axis_parabola_has_the_curve_of_four_times_the_rays(monkeypatch):
@@ -112,9 +246,46 @@ def test_given_frequencies_are_worked_out_each_and_take_the_same_path():
     assert not given.geometric
     assert given.tangential == pytest.approx(exact(frequency), abs=0.003)
     assert bench.mtf(frequencies=[1.3]).tangential[0] == pytest.approx(given.tangential[2])
-    # Past the cutoff no light is left.
-    beyond = bench.mtf(frequencies=[1.3, 1e4])
-    assert beyond.tangential[1] == 0.0 or np.isnan(beyond.tangential[1])
+
+
+def test_every_given_frequency_is_checked_also_before_one_past_the_cutoff():
+    """60 waves of spherical aberration, resolved to a twelfth of the cutoff. No light is left past
+    the cutoff, so nothing is unresolved there; those between were given as if they were."""
+    bench = Bench(empty=True)
+    bench.add_aberrated_lens(
+        100.0, front_z_mm=100.0, diameter_mm=10.0, w040_waves=60.0, wavelength_nm=WAVELENGTH_NM
+    )
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(200.0)
+    assert not bench.mtf().geometric
+    cutoff = mtf._cutoff(waves_of(bench.state()))
+    result = bench.mtf(frequencies=cutoff * np.array([0.01, 0.3, 0.5, 0.7, 1.2]))
+    for name in ("tangential", "sagittal"):
+        curve = getattr(result, name)
+        assert np.isfinite(curve).tolist() == [True, False, False, False, True]
+        assert curve[-1] == 0.0
+    assert [note.split(" MTF ")[0] for note in result.notes] == ["Tangential", "Sagittal"]
+    assert f"beyond {0.01 * cutoff:.3g} cycles/mm not shown" in result.notes[0]
+
+
+def test_a_curve_unresolved_below_a_resolved_frequency_does_not_reach_it(monkeypatch):
+    """Far shifted, little of the pupil is laid over itself, so the phase's steps may be small
+    again: the frequencies below are looked at too."""
+    found = far(waves_of(far_from_focus().state())[0], 1.0)
+    monkeypatch.setattr(
+        shifted_pupil._ShiftedPupil, "resolves", lambda _self, frequency: not 2.0 < frequency < 5.0
+    )
+    assert found.resolves_up_to(1.9, 0)
+    assert not found.resolves_up_to(6.0, 0)
+
+
+def test_agents_get_frequencies_as_low_as_they_ask_for():
+    """Rounded to 0.01 cycles/mm, 0.004 was 0, and a steep curve's points were moved."""
+    tools = DesignTools(OpticalModel(empty=True))
+    tools.model.state = far_from_focus().state()
+    found = tools.get_mtf(frequencies_cycles_per_mm=[0.004, 0.0161])
+    assert found["frequency_cycles_per_mm"] == [0.004, 0.0161]
+    assert not found["geometric"] and not found["notes"]
 
 
 def test_a_low_frequency_takes_no_more_memory():

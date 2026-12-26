@@ -200,7 +200,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (Legendre, degree 8) shifted exactly, the rest looked up between the samples of the default grid (`_ShiftedPupil`), or of one 2 x finer where
   that does not resolve the product (`GRIDS`; evaluation's ideal_lens_behind_aberrated_singlet). OTF at 51 frequencies up to where the
   geometric MTF has faded, closer near 0; a spline through the complex values draws 801 points (sharp nulls: a line between
-  sparse points cuts them off). `frequencies=`: each worked out itself. `geometric` False, no note unless a curve stops.
+  sparse points cuts them off). `frequencies=`: each worked out and checked itself (`check_every` 1: every fifth, as for the default
+  ones, let unresolved ones through before one past the cutoff); past the cutoff 0. `geometric` False, no note unless a curve stops.
+  How far it must go (`resolves_up_to`, 4 steps) is `geometric_mtf.sampled_frequency`: the same half wave per step, so it does (1.05 to 20 x).
 - `c.geometric_mtf` (#551): the geometric MTF, |sum of ray_light exp(-2 pi i f y)| over the rays of `trace_mtf_waves`
   (no histogram of the LSF; wavelengths equal power, each ray where it lands). `c.mtf._geometric_result` multiplies it by
   the diffraction limit (Zemax's "Multiply by diffraction limit"; its manual: "should always be used"),
