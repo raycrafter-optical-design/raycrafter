@@ -649,3 +649,25 @@ def test_the_bench_may_change_while_the_search_runs():
 
     changed = optimise_gaps(state, request, progress=change)
     assert changed.changes == alone.changes and changed.design == alone.design
+
+
+def test_a_rim_that_is_not_round_brings_a_search_back_too(catalogue):
+    """An elliptical fold, too far from the first lens for the light of the outer point. How far
+    this reaches over the rim was infinite at first, and a search from there ended at once."""
+    lenses = ("AC254-100-A", 95.0, True), ("AC254-100-A", 260.0, False)
+    state = doublets(catalogue, *lenses, fields=POINTS, image_z=380.0)
+    state.elements.insert(1, make_mirror(130.0, shape="ellipse", diameter_mm=14.0))
+    trials = GapTrials(state, DesignRequest(RELAY, (0, 1, 2)), frozenset())
+    trials.require_light(trials.evaluate(np.array([30.0, 126.0, 100.0])))
+    start = np.array([230.0, 30.0, 99.0])
+    assert not trials.evaluate(start).allowed
+    ends = []
+
+    def look(gaps_mm):
+        trial = trials.evaluate(gaps_mm)
+        if trial is not None and trial.allowed:
+            ends.append(trial.quality)
+        return None if trial is None else trial.place(Aims())
+
+    descend(look, start, np.array([0.5, 0.5, 1.0]), np.array([400.0, 400.0, 400.0]))
+    assert ends and min(ends) < 5.0

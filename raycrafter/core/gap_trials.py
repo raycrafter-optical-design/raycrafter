@@ -108,9 +108,9 @@ class Trial:
     def place(self, aims: Aims) -> Place | None:
         """What a search downhill sees of it; None for a trial to turn back from."""
         if aims.light_only:
-            limits = (Limits(self.limits_mm, LIMIT_WEIGHT),)
+            only = (Limits(self.limits_mm, LIMIT_WEIGHT),)
             known = np.concatenate([self.deviations, self.limits_mm])
-            return Place(self.deviations, limits) if np.isfinite(known).all() else None
+            return Place(self.deviations, only) if np.isfinite(known).all() else None
         off = abs(self.magnification_miss)
         pull = WEAK_PULL * min(off, FREE_TOLERANCE)
         residuals = np.append(self.deviations, pull)

@@ -91,15 +91,15 @@ def _trace(trials: GapTrials, gaps_mm: np.ndarray) -> np.ndarray | None:
     light = trial.fields[field_nearest_axis(trial)]
     pupil = np.zeros(2), np.array([0.0, 1.0])  # the central ray, and one beside it
     if isinstance(light, ObjectPoint):
-        close = ObjectPoint(numerical_aperture=RAY_NA, wavelength_nm=light.wavelength_nm)
-        rays, start = launch_from_point(trial, close, trials.optic, *pupil), RAY_NA
+        point = ObjectPoint(numerical_aperture=RAY_NA, wavelength_nm=light.wavelength_nm)
+        rays, start = launch_from_point(trial, point, trials.optic, *pupil), RAY_NA
     else:
-        close = BeamField(
+        beam = BeamField(
             diameter_mm=2.0 * RAY_HEIGHT_MM,
             vergence_dioptres=light.vergence_dioptres,
             wavelength_nm=light.wavelength_nm,
         )
-        rays, start = launch_beam(trial, close, trials.optic, *pupil), RAY_HEIGHT_MM
+        rays, start = launch_beam(trial, beam, trials.optic, *pupil), RAY_HEIGHT_MM
     with apertures_seen_through(trials.optic):
         trace_rays(trials.optic, rays)
     y, slope = np.asarray(rays.y, dtype=float), np.asarray(rays.M / rays.N, dtype=float)
