@@ -13,7 +13,7 @@ from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG, SIZE_RANGE_MM
 from raycrafter.core.plot_geometry import axis_ranges
 from raycrafter.core.state import MirrorShape, PlacedLens, PlacedMirror
 from raycrafter.gui.docked_views import DockedView
-from raycrafter.gui.lens_shapes import MirrorShapeOnPlot, mirror_is_at
+from raycrafter.gui.lens_shapes import MirrorDragRegion, MirrorShapeOnPlot, mirror_is_at
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -343,6 +343,20 @@ def test_the_drag_region_is_a_band_and_the_face_and_not_the_height_of_the_view(a
     assert not grabbable(mirror.z + 10 * reach, -20.0)  # clear of the face
     assert not grabbable(mirror.z, 60.0)  # above it: not the whole height
     window.close()
+
+
+def test_a_mirror_seen_edge_on_is_taken_hold_of_wherever_it_stands(application):
+    """At some z Qt lost most of the area of a mirror at 0 degrees, and the one that sends the light
+    back in the guide's isolator could not be dragged (#592, review of the whole)."""
+    region = MirrorDragRegion(values=(0, 1))
+    for z_mm in np.linspace(50.0, 900.0, 60):
+        mirror = PlacedMirror(
+            z=float(z_mm), incidence_deg=0.0, shape=MirrorShape.ROUND, diameter_mm=25.4
+        )
+        region.set_grab_area(mirror, (0.51, 0.2747))
+        for y_mm in (-12.0, -6.0, 0.3, 6.0, 12.0):
+            assert region.shape().contains(QPointF(z_mm, y_mm)), (z_mm, y_mm)
+        assert not region.shape().contains(QPointF(z_mm, 15.0))
 
 
 def test_a_mirror_is_dragged_along_the_path_and_back_past_a_lens(application):

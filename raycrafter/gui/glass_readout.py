@@ -11,7 +11,12 @@ from PyQt6.QtWidgets import QPushButton, QWidget
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.polarisation import share_words
+from raycrafter.core.polarisation import (
+    PolarisationResult,
+    compute_polarisation,
+    is_followed,
+    share_words,
+)
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
@@ -26,7 +31,8 @@ class GlassReadout(QPushButton):
     """A flat button holding one number each for the whole system.
 
     Hidden while the design has no lens of real glass. ``refresh`` takes a trace, so the
-    window calls it only once nothing is being dragged.
+    window calls it only once nothing is being dragged. ``refresh_polarisation`` takes none: the
+    share follows every step of a plate or polariser being turned (#592).
 
     Attributes
     ----------
@@ -49,6 +55,7 @@ class GlassReadout(QPushButton):
         )
         self.setToolTip(self.normal_tooltip)
         self._model_source = model_source
+        self._glass_text, self._gdd_text = "", ""  # what stands on either side of the share
         self.dialog: GlassDialog | None = None
         self.clicked.connect(self.show_dialog)
         self.hide()
@@ -81,15 +88,14 @@ class GlassReadout(QPushButton):
             transmitted = percent_text(transmission.total)
         # Its own readout, as it changes with a turn of a plate and the glass does not (#592)
         polarised = model.compute_polarisation()
-        share = ""
-        if polarised:  # as in the total, without what is left out of that
-            ours = transmission.polarisation or polarised[0]
-            share = f"   Polarisation {share_words(ours.share, ours.share_range)} left"
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
         elif objective:
             transmitted += " (objective not counted)"
-        self.setText(f"Glass/coatings {transmitted}{share}   GDD {gdd_text(dispersion.gdd_fs2)}")
+        self._glass_text = f"Glass/coatings {transmitted}"
+        self._gdd_text = f"   GDD {gdd_text(dispersion.gdd_fs2)}"
+        # As in the total, without what is left out of that
+        self._show_text((transmission.polarisation or polarised[0]) if polarised else None)
         if reasons:
             self.setToolTip("\n".join(dict.fromkeys(reasons)))
         elif transmission.black_boxes:  # what a box passes and where that comes from (#289)
@@ -102,6 +108,21 @@ class GlassReadout(QPushButton):
         if self.dialog is not None:
             self.dialog.show_results(transmission, dispersion, polarised)
         return dispersion.pieces
+
+    def refresh_polarisation(self) -> None:
+        """Bring the share alone up to date, for the window to call on every change (no ray is
+        traced: under a millisecond, or about 10 where a coating's phase gives it a range)."""
+        model: OpticalModel = self._model_source()
+        if self.isVisible() and is_followed(model.state):
+            objective = objective_to_leave_out(model.state)
+            self._show_text(compute_polarisation(model.state, leave_out=objective))
+
+    def _show_text(self, polarised: PolarisationResult | None) -> None:
+        """The readout's line, with the share of the selected field's light if one is polarised."""
+        share = ""
+        if polarised is not None:
+            share = f"   Polarisation {share_words(polarised.share, polarised.share_range)} left"
+        self.setText(f"{self._glass_text}{share}{self._gdd_text}")
 
     def show_dialog(self) -> None:
         """Open the window of numbers, or bring it to the front."""

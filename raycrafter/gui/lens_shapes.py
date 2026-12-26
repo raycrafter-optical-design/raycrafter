@@ -732,7 +732,11 @@ class MirrorDragRegion(pg.LinearRegionItem):
                 2 * half_height / shape_ratio,
             )
         )
-        path = stroker.createStroke(face).united(band)
+        path = band
+        if np.ptp(outline_z) > mm_per_pixel[0]:
+            path = stroker.createStroke(face).united(band)
+        # else a flat mirror seen edge on (one that sends the light back): the band is all of it, and
+        # Qt lost most of the area in uniting it with the stroke of a line that doubles back (#592)
         self.prepareGeometryChange()
         self.grab_path = QTransform.fromScale(1.0, shape_ratio).map(path)
 

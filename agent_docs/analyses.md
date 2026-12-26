@@ -430,8 +430,8 @@ choose, as Zemax's plot, else -1 to 1) and
   in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
   wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
   `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
-  neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
-  far as it can be told), so a box among them need not have one (#429). All of it is the central ray, every
+  neither counted nor listed (`c.collection`: up to the objective; the report, the comparison and the footer: `objective_elements`, the objective as
+  far as it can be told; with light sent back, from the back aperture mark to the return mirror on both passes), so a box among them need not have one (#429). All of it is the central ray, every
   face head-on; `TransmissionResult.absorption` = glass and media only, `boxes_and_polarisation` = the part `c.ray_losses` leaves
   to the central ray. A glass whose table is k = 0 throughout (B270) has no data (`glass_path.absorption_range_nm` None).
 - `c.face_reflection` (#540; numpy only): what a face reflects at an angle, unpolarised (mean of s and p at that face).
@@ -451,7 +451,7 @@ choose, as Zemax's plot, else -1 to 1) and
   on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
   `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
   light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
-  **Unknown phases** (a coating's, s against p): a mirror and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05); what a polariser or polarising
+  **Unknown phases** (a coating's, s against p): a mirror met at an angle (`_delays_s`; head-on there is no s and p, on a curved one either) and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05); what a polariser or polarising
   cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
   one per coating or polariser from the first that matters on (`_coatings_from_first_of`, `_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.
   Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.

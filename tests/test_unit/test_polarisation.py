@@ -24,7 +24,7 @@ from raycrafter.core.polarisation import (
     share_words,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.transmission import compute_transmission_spectrum
+from raycrafter.core.transmission import compute_transmission_spectrum, objective_to_leave_out
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 
 PERFECT = {"p_transmitted": 1.0, "s_turned": 1.0}
@@ -290,6 +290,21 @@ def test_what_is_left_out_of_the_losses_still_changes_the_light() -> None:
     assert share_spectrum(state, np.array([500.0]), [0])[0] == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("mark, objective", [(2, {2, 3, 4}), (4, {2, 3, 4}), (7, {7})])
+def test_the_objective_ends_at_the_mirror_that_sends_the_light_back(
+    mark: int, objective: set[int]
+) -> None:
+    """The back aperture marked on the lens in front of the sample's mirror took all of the way back
+    for the objective, so the cube there lost nothing and turning the plate changed no total."""
+    bench = double_pass(0.0)
+    bench.set_back_aperture(mark)
+    state = bench._state()
+    assert objective_to_leave_out(state) == objective
+    losses = bench._tools.model.compute_transmission(objective)
+    assert losses.polarisation.share == pytest.approx(0.0, abs=1e-12)
+    assert {lens.element_index for lens in losses.lenses} == {0, 1, 2, 4, 5, 6, 7} - objective
+
+
 def test_polarisation_moves_no_ray() -> None:
     """Spots, wavefront and MTF are those of windows of the same glass."""
     polarised = double_pass(20.0)
@@ -340,6 +355,20 @@ def test_only_light_with_s_and_p_in_step_is_warned_about_at_a_mirror() -> None:
         (warning,) = folded(*warned).polarisation()[0].warnings
         assert "neither s nor p" in warning
         assert warning in folded(*warned).summary().warnings
+
+
+def test_a_curved_mirror_met_head_on_has_no_s_and_p_to_delay() -> None:
+    """Every curved mirror but an off-axis one is met head-on, as a flat mirror at 0 degrees: a
+    telescope in circular light had a warning and a range (#592, review of the whole)."""
+    bench = Bench(empty=True)
+    bench.set_source_polarisation("right_circular")
+    bench.add_mirror(z_mm=100.0, incidence_deg=0.0, radius_mm=400.0, diameter_mm=25.4)
+    bench.add_polarisation_plate("quarter_wave_plate", axis_deg=45.0, front_z_mm=150.0)
+    bench.add_polarisation_plate("linear_polariser", axis_deg=0.0, front_z_mm=170.0)
+    result = bench.polarisation()[0]
+    assert result.steps[0].state.text == "circular, left-handed"
+    assert not result.warnings
+    assert result.share_range == (result.share, result.share)
 
 
 def test_the_warning_names_the_light_as_it_arrives() -> None:
@@ -463,6 +492,15 @@ def test_compared_designs_say_how_much_light_is_left() -> None:
     designs = tools.compare_designs()["designs"]
     left = [design["readouts"]["Light left by cubes and polarisers"] for design in designs]
     assert left == ["25.0%", "100.0%"]
+
+
+def test_compared_designs_leave_the_objective_out_of_the_polarisation_too() -> None:
+    """As the footer and the glass losses do: a polariser in the objective is not counted."""
+    tools = one_pass((POLARISER, 90.0), (POLARISER, 45.0), source=("unpolarised",))._tools
+    tools.set_back_aperture(1)
+    tools.save_design("marked")
+    readouts = tools.compare_designs()["designs"][0]["readouts"]
+    assert readouts["Light left by cubes and polarisers"] == "50.0%"
 
 
 def test_each_wavelength_has_a_result_of_its_own() -> None:

@@ -33,6 +33,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **A flat mirror at 0°**, as one that sends the light back, could not be dragged on the bench at some positions ([#592](https://github.com/raycrafter-optical-design/raycrafter/issues/592)).
 - **Image simulation** no longer makes a good lens look blurred: the picture is shown on the same number of pixels as the image, the image's title gives the pixel's size, and a note says when the spots are smaller than a pixel everywhere in the picture. `get_image_simulation` and `Bench.image_simulation` give `pixel_um` and `spots_smaller_than_pixel` ([#538](https://github.com/raycrafter-optical-design/raycrafter/issues/538)).
 - **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.

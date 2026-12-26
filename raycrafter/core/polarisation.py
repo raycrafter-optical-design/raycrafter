@@ -424,13 +424,22 @@ def _met(state: OpticalState) -> list[tuple[int, AnyElement]]:
     return [
         (index, element)
         for index, element in enumerate(state.elements)
-        if not state.is_in_front_of_source(element)
+        if not _light_starts_behind(state, element)
     ]
+
+
+def _light_starts_behind(state: OpticalState, element: AnyElement) -> bool:
+    """``OpticalState.is_in_front_of_source``, but for a curved mirror right on the source plane, where
+    the plane stands when such a mirror is the first element: it turns the beams, so they meet it."""
+    on_the_plane = abs(element.z - state.source_z) <= 1e-9
+    if isinstance(element, PlacedMirror) and element.is_curved and on_the_plane:
+        return False
+    return state.is_in_front_of_source(element)
 
 
 def _axes_are_right_handed_at_source(state: OpticalState) -> bool:
     folds_in_front = sum(
-        folds_path(element) for element in state.elements if state.is_in_front_of_source(element)
+        folds_path(element) for element in state.elements if _light_starts_behind(state, element)
     )
     return folds_in_front % 2 == 0
 
@@ -598,7 +607,7 @@ def compute_polarisation(
         )
         if isinstance(element, PlacedMirror):
             right_handed = not right_handed
-            if not element.is_normal_incidence:
+            if _delays_s(element):
                 _warn_if_mixed(result, before, arriving, element.turn_deg, f"{name} turns")
                 if _s_p_coherence(before, element.turn_deg) > IN_STEP:
                     unknown[_coating(state, index, element)] = element.name
@@ -690,13 +699,19 @@ def _find_ranges(
         )
 
 
+def _delays_s(mirror: PlacedMirror) -> bool:
+    """True for a mirror that the light meets at an angle: head-on, on a flat or a curved one, no
+    direction across the light differs from another, so there is no s and p to delay."""
+    return mirror.incidence_deg != 0.0
+
+
 def _coatings_from_first_of(state: OpticalState, unknown: Collection[Coating]) -> list[Coating]:
     """The first of these coatings and every one behind it. Light out of step behind the first stands
     for light in step by an unknown amount, to which the phase of any later one can matter."""
     coatings: list[Coating] = []
     for index, element in _met(state):
         if isinstance(element, PlacedMirror):
-            adds_phase = not element.is_normal_incidence
+            adds_phase = _delays_s(element)
         else:
             plate = element.polarisation if isinstance(element, PlacedLens) else None
             adds_phase = is_beam_splitter_cube(element) or (
