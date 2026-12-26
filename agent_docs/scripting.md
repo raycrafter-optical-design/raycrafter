@@ -5,7 +5,7 @@
 `raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -292,8 +292,9 @@ needs something on the bench must be set up in them.
 - With fold mirrors every z in `get_design` and `ElementInfo` is along the path (the design stays
   straight); only `get_position_in_space` / `Bench.position_in_space` gives space. A tool that
   edits settings takes them as explicit keyword parameters, None = leave as it is (not
-  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
-  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`. The exception is an
+  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK drops an unknown
+  argument name; `m.server.StrictServer` refuses it for every tool (naming the nearest and the valid ones), but not what
+  clients add themselves (a leading `_`, `CLIENTS_OWN_ARGUMENTS`); the schemas do not forbid extra names, so such clients still pass their own check. `Bench` raises `TypeError`. The exception is an
   instrument's inputs (`add_instrument`, `set_instrument_inputs`, #377): one dict by name, as each
   kind has its own inputs; `list_instrument_kinds` gives their schema, and an unknown name raises
   `ValueError` (`InstrumentKind.checked_inputs`).
