@@ -222,7 +222,9 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         mine = []
         for shape_number, part in chosen.lenses:
             symmetric = table.shapes[shape_number].is_symmetric
-            both = [row_for(shape_number, part, way, chosen) for way in (False, True)[: 2 - symmetric]]
+            both = [
+                row_for(shape_number, part, way, chosen) for way in (False, True)[: 2 - symmetric]
+            ]
             wanted = both if slot.turned is None or symmetric else [both[int(slot.turned)]]
             mine += wanted
         slot_rows.append(np.array(mine, dtype=np.int64))
@@ -311,7 +313,9 @@ class _SlotLenses:
         return self._makers.margin_points / 100.0
 
 
-def _lens_data(arrays, shapes, parts, turned, wavelengths) -> tuple[LensData, np.ndarray, np.ndarray]:
+def _lens_data(
+    arrays, shapes, parts, turned, wavelengths
+) -> tuple[LensData, np.ndarray, np.ndarray]:
     """The lenses for the trace, with what each passes head-on and at most."""
     lens_count, surfaces = arrays.curvature_per_mm.shape
     colours = len(wavelengths)
@@ -343,7 +347,9 @@ def _lens_data(arrays, shapes, parts, turned, wavelengths) -> tuple[LensData, np
         surface_count=arrays.surface_count.astype(np.int64),
         curvature_per_mm=arrays.curvature_per_mm,
         conic=arrays.conic,
-        semi_diameter_mm=np.where(np.isfinite(arrays.semi_diameter_mm), arrays.semi_diameter_mm, 1e9),
+        semi_diameter_mm=np.where(
+            np.isfinite(arrays.semi_diameter_mm), arrays.semi_diameter_mm, 1e9
+        ),
         aspheric_terms=np.ascontiguousarray(terms),
         term_count=used.astype(np.int64),
         thickness_mm=thickness,
@@ -422,12 +428,16 @@ def _spacer_planes(cubes: tuple[CageCube, ...]) -> tuple[np.ndarray, np.ndarray,
     return np.array(depths), np.array(outlines).reshape(len(depths), OUTLINE_ANGLES), length_mm
 
 
-def _turned_round(spacer: tuple[np.ndarray, np.ndarray, float]) -> tuple[np.ndarray, np.ndarray, float]:
+def _turned_round(
+    spacer: tuple[np.ndarray, np.ndarray, float],
+) -> tuple[np.ndarray, np.ndarray, float]:
     depths, outlines, length_mm = spacer
     return (length_mm - depths)[::-1], outlines[::-1], length_mm
 
 
-def _path_data(spacers: list[tuple[np.ndarray, np.ndarray, float]], detector: np.ndarray) -> PathData:
+def _path_data(
+    spacers: list[tuple[np.ndarray, np.ndarray, float]], detector: np.ndarray
+) -> PathData:
     counts = [len(depths) for depths, _outlines, _length in spacers]
     return PathData(
         plane_depth_mm=np.concatenate([depths for depths, _outlines, _length in spacers]),
@@ -510,12 +520,18 @@ def pair_starts(
             starts.append(start)
         apart = least[:, 1] + spacer_mm + least[:, 2]
         start = least + 0.0
-        start[:, 0] = -(first[:, 0, 1] + apart * first[:, 1, 1]) / (first[:, 0, 0] + apart * first[:, 1, 0])
-        start[:, 3] = -(second[:, 0, 1] + apart * second[:, 0, 0]) / (second[:, 1, 1] + apart * second[:, 1, 0])
+        start[:, 0] = -(first[:, 0, 1] + apart * first[:, 1, 1]) / (
+            first[:, 0, 0] + apart * first[:, 1, 0]
+        )
+        start[:, 3] = -(second[:, 0, 1] + apart * second[:, 0, 0]) / (
+            second[:, 1, 1] + apart * second[:, 1, 0]
+        )
         starts.append(start)
     random = np.random.default_rng(seed)
     for _ in range(random_starts):
-        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array([25.0, 25.0, 25.0, 40.0])
+        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(
+            [25.0, 25.0, 25.0, 40.0]
+        )
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])
@@ -560,7 +576,13 @@ def evaluate(
     slots = chosen.shape[1]
     everyone = np.repeat(chosen, start_count, axis=0)
     first = scores(
-        prepared.lenses, prepared.path, rays, everyone, gaps.reshape(-1, gap_count), ASSUMED, SOFT_EDGE_MM
+        prepared.lenses,
+        prepared.path,
+        rays,
+        everyone,
+        gaps.reshape(-1, gap_count),
+        ASSUMED,
+        SOFT_EDGE_MM,
     ).reshape(designs, start_count)
     best = np.argsort(-first, axis=1)[:, :refined]
     kept = best.shape[1]

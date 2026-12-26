@@ -446,7 +446,8 @@ def gap_moves(slot_count: int) -> np.ndarray:
     Each gap alone; the two gaps either side of a spacer together, which moves the lenses apart
     and leaves the cubes between them where they are (one at a time undersold some pairs by 7
     points, Job 24); those with the source's or the detector's gap, as the focus then moves;
-    and, with two spacers, both pairs together and against each other.
+    with two spacers, both pairs together and against each other; and one gap at a spacer
+    against the other.
     """
     count = 2 * slot_count
     moves = [np.eye(count)[0], np.eye(count)[-1]]
@@ -463,4 +464,8 @@ def gap_moves(slot_count: int) -> np.ndarray:
         moves.append(2.0 * pairs[0] + 0.25 * np.eye(count)[0])
         moves.append(2.0 * pairs[-1] - 0.5 * np.eye(count)[-1])
     moves += [first - second for first, second in zip(pairs[:-1], pairs[1:])]
+    for spacer in range(slot_count - 1):  # the cubes slide between two lenses that stay
+        slide = np.zeros(count)
+        slide[2 * spacer + 1], slide[2 * spacer + 2] = 1.0, -1.0
+        moves.append(slide)
     return np.array(moves)

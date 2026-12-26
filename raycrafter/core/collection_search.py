@@ -141,7 +141,9 @@ class SearchOutcome:
 
     def add(self, found: Sequence[Candidate]) -> None:
         """Take in designs that were tried, keeping the best."""
-        self.leaders = sorted([*self.leaders, *found], key=lambda each: -each.ranking)[:LEADERS_KEPT]
+        self.leaders = sorted([*self.leaders, *found], key=lambda each: -each.ranking)[
+            :LEADERS_KEPT
+        ]
 
 
 def search_collection(
@@ -150,6 +152,7 @@ def search_collection(
     stop: Callable[[], bool] | None = None,
     processes: int = 1,
     time_limit_s: float | None = None,
+    outer_lenses: tuple[int, int] | None = None,
 ) -> SearchOutcome:
     """Search a scene's lens slots for the designs that deliver most light.
 
@@ -164,6 +167,8 @@ def search_collection(
         How many processes trace.
     time_limit_s : float, optional
         The search ends as if stopped after this long.
+    outer_lenses : (int, int), optional
+        Three lenses: how many first and last lenses are sifted (``collection_triples``).
 
     Raises
     ------
@@ -180,7 +185,7 @@ def search_collection(
 
     choices = cube_choices(scene)
     outcome = SearchOutcome(scene, ceiling(scene), highest_bound_left=0.0)
-    outcome.complete = True
+    outcome.complete = len(scene.slots) == 2  # until it is stopped; three lenses never are
     for number, choice in enumerate(choices):
 
         def report(fraction: float, text: str, number: int = number) -> None:
@@ -198,7 +203,11 @@ def search_collection(
                 # imported here, as that module uses this one's workers
                 from raycrafter.core import collection_triples
 
-                collection_triples.search_triples(outcome, number, workers, report, must_stop)
+                few = outer_lenses or (
+                    collection_triples.FIRST_LENSES,
+                    collection_triples.LAST_LENSES,
+                )
+                collection_triples.search_triples(outcome, number, workers, report, must_stop, few)
         if outcome.stopped:
             outcome.complete = False
             break
@@ -217,7 +226,9 @@ class _Workers:
     def __enter__(self) -> _Workers:
         _set_prepared(self.prepared)
         if self.count > 1:
-            self._pool = ProcessPoolExecutor(self.count, initializer=_set_prepared, initargs=(self.prepared,))
+            self._pool = ProcessPoolExecutor(
+                self.count, initializer=_set_prepared, initargs=(self.prepared,)
+            )
         return self
 
     def __exit__(self, *error: object) -> None:
@@ -258,14 +269,23 @@ def slot_bounds(workers: _Workers, report: Progress, must_stop: Callable[[], boo
     """The bounds of the first slot's and the last slot's rows; None if stopped meanwhile."""
     prepared = workers.prepared
     report(0.0, "Working out what each lens can do at best")
-    first = np.concatenate(workers.run(_first_bounds_task, [(piece,) for piece in workers.split(prepared.slot_rows[0])]))
+    first = np.concatenate(
+        workers.run(
+            _first_bounds_task, [(piece,) for piece in workers.split(prepared.slot_rows[0])]
+        )
+    )
     last = []
     pieces = workers.split(prepared.slot_rows[-1], 8)
     for start in range(0, len(pieces), workers.count):
         if must_stop():
             return None
-        last += workers.run(_last_bounds_task, [(piece,) for piece in pieces[start : start + workers.count]])
-        report(BOUNDS_SHARE * (start + workers.count) / len(pieces), "Working out what each lens can do at best")
+        last += workers.run(
+            _last_bounds_task, [(piece,) for piece in pieces[start : start + workers.count]]
+        )
+        report(
+            BOUNDS_SHARE * (start + workers.count) / len(pieces),
+            "Working out what each lens can do at best",
+        )
     return first, np.concatenate(last)
 
 
@@ -309,7 +329,11 @@ def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
 
 
 def _search_pairs(
-    outcome: SearchOutcome, choice: int, workers: _Workers, report: Progress, must_stop: Callable[[], bool]
+    outcome: SearchOutcome,
+    choice: int,
+    workers: _Workers,
+    report: Progress,
+    must_stop: Callable[[], bool],
 ) -> None:
     """Search one choice of cubes for two lenses, adding to ``outcome``."""
     prepared = workers.prepared
@@ -341,15 +365,23 @@ def _search_pairs(
             outcome.trials += trials
             for lenses, value, gap in zip(piece[0], score, gaps):
                 ranking = float(value - prepared.penalty[lenses].sum())
-                found.append(Candidate(choice, tuple(lenses.tolist()), tuple(gap.tolist()), float(value), ranking))
+                found.append(
+                    Candidate(
+                        choice, tuple(lenses.tolist()), tuple(gap.tolist()), float(value), ranking
+                    )
+                )
         outcome.tried += len(now)
         outcome.add(found)
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
         report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} %")
-    left = flat_bound[order[flat_bound[order] >= outcome.tenth_ranking]] if len(order) else np.empty(0)
-    untried_bound = float(left.max()) if len(left) else _highest_untried(flat_bound, outcome.tenth_ranking)
+    left = (
+        flat_bound[order[flat_bound[order] >= outcome.tenth_ranking]] if len(order) else np.empty(0)
+    )
+    untried_bound = (
+        float(left.max()) if len(left) else _highest_untried(flat_bound, outcome.tenth_ranking)
+    )
     outcome.highest_bound_left = max(outcome.highest_bound_left, untried_bound)
 
 

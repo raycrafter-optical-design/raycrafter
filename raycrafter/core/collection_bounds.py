@@ -41,17 +41,38 @@ CLOSER_ROUNDS = 2
 BACKWARD_RAYS = 8192
 
 
-def first_slot_bounds(prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS) -> np.ndarray:
+def first_slot_bounds(
+    prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS
+) -> np.ndarray:
     """For each of these rows in the first slot: the largest share of the guide's light left
     behind it and the first spacer, without the margin."""
     least_mm = prepared.front_mm[rows] + prepared.scene.clearance_mm
     to_spacer_mm = prepared.back_mm[rows] + prepared.scene.clearance_mm
     return _best_over_distance(
-        prepared, prepared.path, prepared.rays, rows, least_mm, FURTHEST_MM, to_spacer_mm, closer_rounds
-    )
+        prepared,
+        prepared.path,
+        prepared.rays,
+        rows,
+        least_mm,
+        FURTHEST_MM,
+        to_spacer_mm,
+        closer_rounds,
+    )[0]
 
 
-def last_slot_bounds(prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS) -> np.ndarray:
+def first_slot_light(prepared: Prepared, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For each of these rows in the first slot, at ``DISTANCES`` distances from the guide:
+    (the distances in mm, the share of the light left behind it and the first spacer)."""
+    least_mm = prepared.front_mm[rows] + prepared.scene.clearance_mm
+    to_spacer_mm = prepared.back_mm[rows] + prepared.scene.clearance_mm
+    return _best_over_distance(
+        prepared, prepared.path, prepared.rays, rows, least_mm, FURTHEST_MM, to_spacer_mm, 0
+    )[1:]
+
+
+def last_slot_bounds(
+    prepared: Prepared, rows: np.ndarray, closer_rounds: int = CLOSER_ROUNDS
+) -> np.ndarray:
     """For each of these rows in the last slot: the largest share of the guide's light that the
     detector can take through it and the last spacer, without the margin (it may exceed 1)."""
     scene = prepared.scene
@@ -63,7 +84,7 @@ def last_slot_bounds(prepared: Prepared, rows: np.ndarray, closer_rounds: int = 
         prepared, prepared.back_path, Rays(start, weight, colours), prepared.opposite[rows],
         least_mm, FURTHEST_TO_DETECTOR_MM, to_spacer_mm, closer_rounds,
     )  # fmt: skip
-    return passed * etendue / source_etendue_mm2(scene.source)
+    return passed[0] * etendue / source_etendue_mm2(scene.source)
 
 
 def _best_over_distance(
@@ -75,9 +96,9 @@ def _best_over_distance(
     reach_mm: float,
     to_spacer_mm: np.ndarray,
     closer_rounds: int,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The most light left behind each lens and the first spacer of ``path``, over the lens's
-    distance from the rays' plane."""
+    distance from the rays' plane; then the coarse distances tried and the light at each."""
     count = len(rows)
     each = np.arange(count)
 
@@ -90,19 +111,22 @@ def _best_over_distance(
 
     distance = least_mm[:, None] + np.linspace(0.0, 1.0, DISTANCES)[None, :] ** 2 * reach_mm
     light = passed(distance)
+    coarse = distance, light
     top = light.argmax(axis=1)
     best = light.max(axis=1)
     low = distance[each, np.maximum(top - 1, 0)]
     high = distance[each, np.minimum(top + 1, DISTANCES - 1)]
     # The best distance lies between two of the coarse ones: look closer there
     for _ in range(closer_rounds):
-        distance = low[:, None] + np.linspace(0.0, 1.0, CLOSER_STEPS)[None, :] * (high - low)[:, None]
+        distance = (
+            low[:, None] + np.linspace(0.0, 1.0, CLOSER_STEPS)[None, :] * (high - low)[:, None]
+        )
         light = passed(distance)
         top = light.argmax(axis=1)
         best = np.maximum(best, light.max(axis=1))
         low = distance[each, np.maximum(top - 1, 0)]
         high = distance[each, np.minimum(top + 1, CLOSER_STEPS - 1)]
-    return best
+    return best, *coarse
 
 
 def pair_bounds(prepared: Prepared, first: np.ndarray, last: np.ndarray) -> np.ndarray:
@@ -111,7 +135,10 @@ def pair_bounds(prepared: Prepared, first: np.ndarray, last: np.ndarray) -> np.n
     ``last`` are ``first_slot_bounds`` and ``last_slot_bounds`` of ``prepared.slot_rows[0]``
     and ``[-1]``. A lens between them is taken to pass everything."""
     front, back = prepared.slot_rows[0], prepared.slot_rows[-1]
-    most_front, most_back = prepared.most_passed[front][:, None], prepared.most_passed[back][None, :]
+    most_front, most_back = (
+        prepared.most_passed[front][:, None],
+        prepared.most_passed[back][None, :],
+    )
     by_first = np.minimum(first + FIRST_MARGIN, 1.0)[:, None] * most_back
     by_last = np.minimum(last + LAST_MARGIN, 1.0)[None, :] * most_front
     bound = np.minimum(np.minimum(by_first, by_last), most_front * most_back)
