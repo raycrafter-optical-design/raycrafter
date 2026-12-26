@@ -75,8 +75,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         Every design has the focal length asked for wherever a gap can give it, else within
         focal_tolerance_percent (1), and its notes say so. longest_mm (first glass to image)
         2.5 x focal length; least_room_behind_mm (last glass to image) a quarter of the focal
-        length, at least 15; most_lenses up to 4 (sets of four are tried at random, 2 minutes
-        more; worth it only below about 45 mm); suppliers both ("Thorlabs", "Edmund Optics";
+        length, at least 15; suppliers both ("Thorlabs", "Edmund Optics";
         give one for that supplier only); preferred_supplier: a design with another supplier's
         lens is listed only if better than the preferred one's best by more than
         preference_margin_percent (5) of the Strehl ratio; lens diameters: from the width of the

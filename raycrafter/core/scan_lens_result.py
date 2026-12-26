@@ -19,7 +19,6 @@ from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 ACHROMAT_PAIR = "pair of achromats"
 
 EVEN_FROM = 0.9  # a field whose lowest Strehl ratio is this share of its highest is even
-NUMBERS = {2: "Two", 3: "Three", 4: "Four"}
 
 
 @dataclass
@@ -48,10 +47,11 @@ class ScanDesign(FoundDesign):
             text += f", with {100.0 * scan.edge_brightness:.0f} % of the axis's light at full scan"
         text += ". "
         if scan.curvature_mm is not None:
-            flat = "flat" if scan.curvature_mm <= scan.depth_of_focus_mm else "CURVED"
+            # The plane can stand midway between the two foci
+            flat = "flat" if scan.curvature_mm <= 2.0 * scan.depth_of_focus_mm else "CURVED"
             text += (
                 f"It is {flat}: the focus at full scan is {scan.curvature_mm:.2f} mm from that on "
-                f"the axis (depth of focus: {scan.depth_of_focus_mm:.2f} mm each way). "
+                f"the axis, for a depth of focus of {scan.depth_of_focus_mm:.2f} mm each way. "
             )
         return text + (
             f"The beam reaches the image within {scan.telecentric_deg:.1f} deg of square, and the "
@@ -140,24 +140,17 @@ def written_beside(folder: str | Path, stem: str) -> Path:
 def scan_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int) -> str:
     """One number of lenses of a scan lens search, in words. ``tried_among`` is how many of the
     ``coverage.lenses`` ways round the combinations were formed from (``representatives``)."""
-    count = coverage.lens_count
     stopped = "" if coverage.finished else " The search was STOPPED before these were finished."
-    if count == 2:
+    if coverage.lens_count == 2:
         return (
             f"Two lenses: {coverage.looked_at:,} of {coverage.combinations:,} pairs among {shapes} "
             f"lens shapes (each way round, in either order) were tried: {coverage.allowed:,} have "
             f"the focal length and the room, and all of those were traced.{stopped}"
         )
-    how = (
-        f"{NUMBERS[count]} lenses: of the {coverage.lenses} ways round, {tried_among} differ "
-        "enough to matter here, and "
-    )
-    if count == 3:
-        how += "every triple of those was tried with the first gap at several lengths"
-    else:
-        how += "sets of those were tried AT RANDOM, as there are far too many to try all"
     return (
-        f"{how}: {coverage.looked_at:,} trials, {coverage.allowed:,} with the focal length and "
+        f"Three lenses: of the {coverage.lenses} ways round, {tried_among} differ enough to matter "
+        "here, and every triple of those was tried with the first gap at several lengths: "
+        f"{coverage.looked_at:,} trials, {coverage.allowed:,} with the focal length and "
         "room for the scanner, ranked by their third-order aberrations. The best "
         f"{coverage.traced:,} were traced and the best {coverage.refined:,} had their gaps and "
         "mirror moved; then in the best of them each lens was exchanged for every other of all "

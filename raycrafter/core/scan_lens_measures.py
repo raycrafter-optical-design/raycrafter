@@ -49,7 +49,8 @@ class ScanMeasures:
         further) is from that of the axis along the light. 0: a flat field.
     depth_of_focus_mm : float
         How far from its focus a perfect beam still has a Strehl ratio of 0.8 (each way, at
-        the middle wavelength), to judge ``curvature_mm`` by.
+        the middle wavelength), to judge ``curvature_mm`` by:
+        with the plane midway, a curvature of twice this still leaves both ends in focus.
     telecentric_deg : float
         The largest angle to the axis, over the scan, at which the middle of the beam reaches
         the image. 0: telecentric.

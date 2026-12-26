@@ -102,8 +102,7 @@ class ScanLensMethods:
             distance from the last glass to the image (a quarter of the focal length, and at
             least 15 mm).
         fewest_lenses, most_lenses : int
-            2 to 4. Four take 2 minutes more to search, are tried at random, and were better as
-            built only below about 45 mm.
+            2 or 3. A fourth lens does not pay for the errors of mounting it.
         suppliers : sequence of str
             "Thorlabs", "Edmund Optics" or both.
         preferred_supplier : str, optional

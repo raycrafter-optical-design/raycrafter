@@ -12,10 +12,10 @@ rank). What is a scan lens's own: the mirror stands where each design wants it a
 to be even (``scan_lens_task``), other lists of combinations (``scan_lens_combinations``), and
 what is said of each design (``scan_lens_measures``).
 
-**Four lenses** are searched only if asked for (``most_lenses=4``). Measured for a 4 mm beam, 13
-degrees each way, 920 to 1040 nm (#593): on paper the worst Strehl ratio of the field rises from
-0.83 to 0.87 at f = 40 mm, and by 0.00 to 0.01 from 50 mm up; as built four lenses gain about
-0.05 at 40 mm, and lose at 50 mm. There are too many sets of four to try them all.
+**Four lenses** are not searched. Measured for a 4 mm beam, 13 degrees each way, 920 to 1040 nm
+(#593): on paper the worst Strehl ratio of the field rises from 0.83 to 0.87 at f = 40 mm, and by
+0.00 to 0.01 from 50 mm up; as built the best of the few that were tried had a median of 0.83
+against 0.78 at 40 mm, 0.88 against 0.88 at 50 mm and 0.80 against 0.89 at 75 mm.
 
 It has no Qt code.
 """
@@ -34,13 +34,11 @@ from raycrafter.core.lens_search import Coverage, Found, search
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses
 from raycrafter.core.scan_lens_combinations import (
-    BestSums,
     Designs,
     all_triples,
     improved_by_swaps,
     no_designs,
     polished,
-    random_fours,
     representatives,
 )
 from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
@@ -124,7 +122,7 @@ CLEARANCE_MM = 1.0  # the least air between two lenses
 LIMIT_SLACK_SHARE, LIMIT_SLACK = 0.05, 0.1
 OTHERS_TO_BUY_REACH = 0.25  # other scan lenses to buy are named within this of the focal length
 # Progress, in shares of the search before the checks
-STAGE_WEIGHTS = {2: 0.05, 3: 1.0, 4: 0.7}
+STAGE_WEIGHTS = {2: 0.05, 3: 1.0}
 
 
 @dataclass
@@ -406,7 +404,7 @@ def _searched(
     oriented lenses the combinations were formed."""
     lenses = task.lenses
     everyone = np.arange(len(lenses))
-    name = {2: "Two lenses", 3: "Three lenses", 4: "Four lenses"}[lens_count]
+    name = {2: "Two lenses", 3: "Three lenses"}[lens_count]
 
     def tell(low: float, high: float) -> Progress:
         return lambda fraction, text: progress(low + (high - low) * fraction, f"{name}: {text}")
@@ -422,11 +420,7 @@ def _searched(
 
     pool = representatives(lenses)
     coverage = Coverage(lens_count, len(lenses), len(pool) ** lens_count)
-    sums: BestSums
-    if lens_count == 3:
-        designs, sums = all_triples(task, pool, TRIPLES_TRACED, tell(0.0, 0.8), stop)
-    else:
-        designs, sums = random_fours(task, pool, TRIPLES_TRACED, tell(0.0, 0.8), stop)
+    designs, sums = all_triples(task, pool, TRIPLES_TRACED, tell(0.0, 0.8), stop)
     coverage.looked_at, coverage.allowed = sums.looked_at, sums.allowed
     coverage.summed, coverage.traced = sums.allowed, sums.traced
     progress(0.8, f"{name}: moving the gaps and the mirror of the best")

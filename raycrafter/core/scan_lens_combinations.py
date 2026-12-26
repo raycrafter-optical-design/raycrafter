@@ -1,10 +1,9 @@
-"""The combinations of three and four lenses that a search for a SCAN LENS looks at (#593,
+"""The combinations of three lenses that a search for a SCAN LENS looks at (#593,
 recipe C). ``lens_search`` has every pair; a scan lens needs more than that, in reasonable time:
 
 - ``all_triples``: every triple among the lenses, on a grid of first gaps. First-order optics
   throws out most before anything is stored: a scan lens has far narrower limits than a tube
   lens (the mirror must be able to stand near the front focal point).
-- ``random_fours``: sets of four, at random.
 - ``improved_by_swaps``: a beam search. In each of the best designs, each lens in turn is
   replaced by every other; the third-order sums choose which are traced, and the best of those
   have their gaps and mirror moved. It goes on from the best until nothing new comes up.
@@ -17,7 +16,7 @@ then find the best of each kind. It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -34,7 +33,6 @@ TWIN_CURVATURE = 0.03  # of the lens's steepest curvature
 TWIN_THICKNESS_MM = 1.5
 TWIN_INDEX = 0.02
 KEPT_PER_PART = 1500
-FRONTS_AT_RANDOM, FRONTS_AT_A_TIME = 1_200_000, 3000  # of three lenses, for sets of four
 TRACED_PER_SWAP = 8  # of all lenses tried in one place of one design, those that are traced
 SWAP_POLISH_ROUNDS = 8
 
@@ -256,6 +254,7 @@ def all_triples(
     """Every triple of ``pool`` (indices of oriented lenses), the first gap on a grid and the
     second set by the focal length: the third-order sums of all that can be a scan lens to
     first order, then real rays through the ``traced`` best."""
+    task = _with_gaps_to_move(task)
     sums = BestSums()
     for number, first in enumerate(pool):
         if stop():
@@ -266,26 +265,11 @@ def all_triples(
     return sums.through_the_best(task, traced, 3), sums
 
 
-def random_fours(
-    task: ScanTask, pool: np.ndarray, traced: int, progress: Progress, stop: Stop
-) -> tuple[Designs, BestSums]:
-    """Sets of four lenses: ``FRONTS_AT_RANDOM`` sets of three of ``pool`` at random, with gaps
-    that are mostly small, each with every lens of ``pool`` behind it. There are far too many
-    sets of four to try them all (300 lenses give 8e9, without their gaps), but a good one can be
-    reached from many others by exchanging one lens at a time (``improved_by_swaps``). The
-    choice is the same each time."""
-    random = np.random.default_rng(0)
-    sums = BestSums()
-    for start in range(0, FRONTS_AT_RANDOM, FRONTS_AT_A_TIME):
-        if stop():
-            break
-        progress(start / FRONTS_AT_RANDOM, "third-order sums of sets at random")
-        fronts = pool[random.integers(0, len(pool), (FRONTS_AT_A_TIME, 3))]
-        closest = task.smallest_gaps(fronts)
-        more = random.exponential(0.2 * task.focal_length_mm, closest.shape)
-        more = np.where(random.random(closest.shape) > 0.4, more, 0.0)
-        sums.add(task, fronts, closest + more, pool)
-    return sums.through_the_best(task, traced, 4), sums
+def _with_gaps_to_move(task: ScanTask) -> ScanTask:
+    """The task for judging combinations whose gaps are still to be moved: a focal length a
+    little off, on a coarse grid of gaps, is not held against them, as moving the gaps mends it.
+    (Else the best triple found for 50 mm drops out, for the 0.6 % it is off on the grid.)"""
+    return replace(task, focal_length_waves=0.0)
 
 
 def _traced(task: ScanTask, combination: np.ndarray, gaps_mm: np.ndarray) -> Designs:
@@ -349,6 +333,7 @@ def improved_by_swaps(
     have not been looked at yet have each lens replaced by every one of ``pool``. Returns all
     designs found, best first, and how many combinations were put through the sums."""
     every = designs.best(len(designs))
+    to_move = _with_gaps_to_move(task)
     expanded: set[tuple[int, ...]] = set()
     looked_at = 0
     lens_count = designs.combination.shape[1]
@@ -366,10 +351,10 @@ def improved_by_swaps(
         new = no_designs(lens_count)
         for place in range(lens_count):
             chosen, gaps_mm = _in_one_place(
-                task, now.combination, now.gaps_mm, place, pool, TRACED_PER_SWAP
+                to_move, now.combination, now.gaps_mm, place, pool, TRACED_PER_SWAP
             )
             looked_at += len(now) * len(pool)
-            new = new.joined(_traced(task, chosen, gaps_mm))
+            new = new.joined(_traced(to_move, chosen, gaps_mm))
         known = {tuple(row) for row in every.combination}
         fresh = [row for row in range(len(new)) if tuple(new.combination[row]) not in known]
         new = new.take(np.array(fresh, dtype=int)).best(2 * beam)
