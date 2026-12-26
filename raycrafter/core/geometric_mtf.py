@@ -78,6 +78,13 @@ def spot_rms_radius_mm(waves: list[PupilWave]) -> float:
     return float(np.sqrt(weights @ np.sum((positions - centroid) ** 2, axis=1)))
 
 
+def farthest_ray_mm(waves: list[PupilWave], axis: int) -> float:
+    """How far from the middle of the waves' light (``spot_rms_radius_mm``) its farthest ray
+    lands, along ``axis`` (0: x, 1: y)."""
+    positions = np.concatenate([landed[:, axis] for landed in _landed_mm(waves)])
+    return float(np.max(np.abs(positions - _weights(waves) @ positions)))
+
+
 def transfer(waves: list[PupilWave], frequency: np.ndarray, axis: int) -> np.ndarray:
     """The modulus of the geometric OTF along y (``axis`` 1, tangential) or x (0, sagittal) at
     each frequency (cycles/mm), 1 at zero frequency; NaN beyond ``sampled_frequency``."""

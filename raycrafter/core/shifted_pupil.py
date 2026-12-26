@@ -69,7 +69,7 @@ class SmoothPupil(NamedTuple):
     smooth_part: SmoothPart  # in mm
     wavelength_mm: float
     power: float  # the light through it: the sum the transfer is 1 at
-    # The outline's two sides along the rows and along the columns (``mtf.ResampledPupil.sides``).
+    # The outline's two sides along the rows and along the columns (``mtf_pupil.ResampledPupil.sides``).
     sides: tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 

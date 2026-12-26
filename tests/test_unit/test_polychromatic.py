@@ -7,6 +7,7 @@ from optiland.materials import Material
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core import mtf_pupil
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mtf import compute_mtf
@@ -144,13 +145,13 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     (wave,) = trace_wavefronts(state, [state.selected_field], 129)
     apart_mm = 0.02
     frequency = np.linspace(0.0, 40.0, mtf_module.MTF_FREQUENCIES)
-    here = mtf_module._resampled_pupil(
-        mtf_module._PupilSurface(wave, wave.chief_point_mm), frequency[1]
+    here = mtf_pupil.resampled_pupil(
+        mtf_pupil.PupilSurface(wave, wave.chief_point_mm), frequency[1]
     )
     # The same wavefront, but tilted so that its image is apart_mm further along y.
     wave.phase_mm = wave.phase_mm - apart_mm * wave.cosine_m
-    there = mtf_module._resampled_pupil(
-        mtf_module._PupilSurface(wave, wave.chief_point_mm), frequency[1]
+    there = mtf_pupil.resampled_pupil(
+        mtf_pupil.PupilSurface(wave, wave.chief_point_mm), frequency[1]
     )
 
     one, _ = mtf_module._transfer(here, axis=0)
