@@ -258,9 +258,11 @@ class ModelAnalyses:
         """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
         return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
 
-    def compute_psf(self) -> wavefront_results.PsfResult:
+    def compute_psf(self, focal_length_mm: float | None = None) -> wavefront_results.PsfResult:
         """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
-        return wavefront_results.compute_psf(self.evaluated_state())
+        return wavefront_results.compute_psf(
+            self.evaluated_state(), focal_length_mm=focal_length_mm
+        )
 
     def compute_light_sheet(self) -> light_sheet.LightSheetResult:
         """The selected field's light sheet across a line focus

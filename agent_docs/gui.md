@@ -427,7 +427,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
   brings a tab forward only if the mode shows it.
-- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; at a line focus its stack
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; angles and `FAR_FIELD_LINE` for light that leaves parallel, #596; at a line focus its stack
   shows `light_sheet_plot.LightSheetPlot` instead, #439, buttons greyed; worked out on a
   `_LightSheetWorker` thread, stopped on a change or on closing: `stop_light_sheet`); `QualityVsFieldPanel` (the
   "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of

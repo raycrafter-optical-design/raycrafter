@@ -248,7 +248,8 @@ def field_curvature_reason(state: OpticalState) -> str:
 
 
 def psf_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
-    """Why there is no point spread function: none for a collimated output. A plane far from
+    """Why there is no point spread function. A collimated output has one, as an angle
+    (``far_field``, #596). A plane far from
     any focus is tried, and its result says if the wavefront is too steep (#218). ``wave``:
     the selected field's ``wavefront.selected_wave``, if the caller has it."""
     return wavefront.psf_unavailable_reason(state, wave)
@@ -319,7 +320,9 @@ def unavailable_reasons(
     reasons["star_field"] = star_field_reason(state) or (
         star_field.COLLIMATED_REASON if reasons["mtf"] == COLLIMATED_MTF_REASON else ""
     )
-    reasons["star_test"] = star_test_reason(state) or reasons["psf"]
+    reasons["star_test"] = (
+        star_test_reason(state) or wavefront.no_image_reason(wave) or reasons["psf"]
+    )
     reasons["eyepiece_view"] = eyepiece_view_reason(state)  # its own trace finds the rest
     if is_afocal_phantom(state):
         reasons.update({kind: AFOCAL_PHANTOM_REASON for kind in NOT_FOR_AFOCAL_PHANTOM})

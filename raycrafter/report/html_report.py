@@ -527,7 +527,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
-            "Output in the Specification.</p>"
+            "Output in the Specification, and the PSF, which is given as an angle.</p>"
         )
 
     if state.light_guide is not None:
