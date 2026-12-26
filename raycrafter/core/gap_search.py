@@ -18,7 +18,7 @@ The search
 4. If the targets cannot all be met, the search goes on from the nearest designs, for the best light
    among those as near (``design_check``). If the task cannot be done, it is for the best light.
 5. The best few ends are checked in full, and more of them if none of these does there what the
-   search said it does (``_checked_in_full``). One replaces the bench as it is only if it is better
+   search said it does (``checked_in_full``). One replaces the bench as it is only if it is better
    by that check and breaks no limit, so the result is never worse than the start, and one that
    fails its check never wins over one that passes. (With one gap, of designs that do as well by the
    task and the targets, more light counts before the quality does, as in ``gap_optimisation``.)
@@ -183,12 +183,12 @@ def _gap_list(indices: tuple[int, ...], gap_names: Mapping[int, str] | None) -> 
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
-class _Stopped(Exception):
+class SearchStopped(Exception):
     """The caller asked to stop."""
 
 
 @dataclass
-class _Search:
+class GapSearch:
     """One search: the trials, their ranges, and the ends reached so far."""
 
     trials: GapTrials
@@ -201,7 +201,7 @@ class _Search:
     def evaluate(self, gaps_mm: np.ndarray) -> Trial | None:
         """A trial, unless the caller has asked to stop."""
         if self.stop is not None and self.stop():
-            raise _Stopped
+            raise SearchStopped
         trial = self.trials.evaluate(gaps_mm)
         if trial is not None and trial.allowed:
             if not self.seen or best_of([self.seen[-1].order, trial.order]) == 1:
@@ -298,18 +298,18 @@ def optimise_gaps(
     current = np.array([current_gap_mm(state, index) for index in request.gap_indices])
     shortest, longest = gap_ranges_mm(state, request)
     trials = GapTrials(state, request, before.glass_foci)
-    search = _Search(trials, shortest, longest, stop)
+    search = GapSearch(trials, shortest, longest, stop)
     stopped = False
     try:
-        starting_points = _search_all(search, current, report)
-    except _Stopped:
+        starting_points = search_everywhere(search, current, report)
+    except SearchStopped:
         starting_points, stopped = len(search.ends), True
     if not search.ends and not search.seen and not stopped:
         raise ValueError("Too little light gets through to measure, with any gaps that were tried")
 
     report(0.95, "Checking the best designs in full")
     chosen, after = _best_checked(
-        _checked_in_full(state, request, current, before, search, stopped)
+        checked_in_full(state, request, current, before, search, stopped)
     )
     same, unsettled = _agreement(search.ends, chosen)
     at_limit = np.minimum(chosen - shortest, longest - chosen) < AT_BOUND_TOLERANCE_MM
@@ -333,12 +333,12 @@ def optimise_gaps(
     )
 
 
-def _checked_in_full(
+def checked_in_full(
     state: OpticalState,
     request: DesignRequest,
     current: np.ndarray,
     before: DesignCheck,
-    search: _Search,
+    search: GapSearch,
     stopped: bool,
 ) -> list[tuple[np.ndarray, DesignCheck]]:
     """The gaps and the full check of the bench as it is, and of the best designs found that keep
@@ -360,7 +360,7 @@ def _checked_in_full(
         if number >= first and any(_does_as_said(check, said) for _gaps, check in checked):
             break
         applied = copy.deepcopy(state)
-        _set(applied, request, candidate.gaps_mm)
+        set_design_gaps(applied, request, candidate.gaps_mm)
         check = check_design(applied, request)
         if check.keeps_limits_of(before):
             checked.append((candidate.gaps_mm, check))
@@ -394,7 +394,7 @@ def _best_checked(checked: list[tuple[np.ndarray, DesignCheck]]) -> tuple[np.nda
         if each[1] is not before
         and each[1].order[0] <= best[1].order[0]
         and as_near(each[1].order[1], nearest)
-        and _equally_good(each[1].quality, best[1].quality)
+        and equally_good(each[1].quality, best[1].quality)
     ]
     return min(
         as_good,
@@ -418,7 +418,7 @@ def _with_most_light(
     return [each for each in left if sum(each[1].rays_through) == most]
 
 
-def _search_all(search: _Search, current: np.ndarray, report: Progress) -> int:
+def search_everywhere(search: GapSearch, current: np.ndarray, report: Progress) -> int:
     """Search from every starting point, and again from the designs nearest to the targets if these
     cannot be met. Fills ``search.ends``, and returns how many starting points they come from."""
     first = search.evaluate(current)
@@ -466,7 +466,7 @@ def _search_all(search: _Search, current: np.ndarray, report: Progress) -> int:
     return count
 
 
-def _improve_nearest(search: _Search, report: Progress) -> None:
+def _improve_nearest(search: GapSearch, report: Progress) -> None:
     """If the task can be done but not with all the targets, look for the best light among the designs
     ``as_near`` to them as the nearest end; the ends that are become what is found from them."""
     doing_it = [end for end in search.ends if end.order[0] == 0.0]
@@ -479,10 +479,10 @@ def _improve_nearest(search: _Search, report: Progress) -> None:
         report(0.8 + 0.15 * number / len(near), "Looking for the best light near the targets")
         better = search.run(end.gaps_mm, aims)
         if better is not None:
-            search.ends = [better if _same_design(each, end) else each for each in search.ends]
+            search.ends = [better if same_design(each, end) else each for each in search.ends]
 
 
-def _samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
+def _samples(search: GapSearch, current: np.ndarray) -> list[np.ndarray]:
     """Lengths to choose the starting points from: evenly spread for one gap; for more, at random
     but with every part of each gap's range visited, half of them more closely among the short
     gaps."""
@@ -499,7 +499,7 @@ def _samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
     return [by_ratio[row] if row % 2 else evenly[row] for row in range(count)]
 
 
-def _first_order_samples(search: _Search, current: np.ndarray) -> list[np.ndarray]:
+def _first_order_samples(search: GapSearch, current: np.ndarray) -> list[np.ndarray]:
     """As many lengths that do the task, and have the magnification asked for if that can be, to
     first order (``first_order_gaps``); none for one gap, whose whole range is looked at."""
     if current.size == 1:
@@ -510,7 +510,7 @@ def _first_order_samples(search: _Search, current: np.ndarray) -> list[np.ndarra
 
 
 def _starting_points(
-    search: _Search,
+    search: GapSearch,
     tried: list[Trial],
     current: np.ndarray,
     aims: Aims,
@@ -520,7 +520,7 @@ def _starting_points(
     one is the best of those ``solved`` to first order: they may break a limit by a little, and rank
     low for it, and yet be the only ones near a design that meets the targets."""
     starts = [np.clip(current, search.shortest_mm, search.longest_mm)]
-    in_order = _best_first(tried, aims)
+    in_order = best_first(tried, aims)
     if current.size == 1 and in_order:
         starts.append(in_order[0])  # the valley that one gap's own optimisation takes
     solutions = {gaps_mm.tobytes() for gaps_mm in solved}
@@ -529,26 +529,26 @@ def _starting_points(
     while queues and len(starts) < STARTING_POINTS:
         queue = queues.pop(0)
         for gaps_mm in queue:
-            if all(_unlike(gaps_mm, other) for other in starts):
+            if all(unlike(gaps_mm, other) for other in starts):
                 starts.append(gaps_mm)
                 queues.append(queue)
                 break
     return starts
 
 
-def _best_first(tried: list[Trial], aims: Aims) -> list[np.ndarray]:
+def best_first(tried: list[Trial], aims: Aims) -> list[np.ndarray]:
     """The gaps of the trials that a search can start from, the most promising first."""
     heights = [(trial.height(aims), number) for number, trial in enumerate(tried)]
     return [tried[number].gaps_mm for height, number in sorted(heights) if math.isfinite(height)]
 
 
-def _unlike(first_mm: np.ndarray, second_mm: np.ndarray) -> bool:
+def unlike(first_mm: np.ndarray, second_mm: np.ndarray) -> bool:
     """True if two sets of lengths differ enough to be starting points both."""
     share = np.abs(first_mm - second_mm) / (first_mm + second_mm + 10.0)
     return bool(share.max() > UNLIKE_FRACTION)
 
 
-def _ranked(search: _Search, stopped: bool) -> list[Trial]:
+def _ranked(search: GapSearch, stopped: bool) -> list[Trial]:
     """The ends (and the best trial of a search that was stopped), best first."""
     left = list(search.ends)
     if stopped and search.seen:
@@ -559,12 +559,12 @@ def _ranked(search: _Search, stopped: bool) -> list[Trial]:
     return ranked
 
 
-def _equally_good(quality: float, best: float) -> bool:
+def equally_good(quality: float, best: float) -> bool:
     """True if two designs' qualities hardly differ."""
     return quality - best <= SAME_QUALITY + SAME_QUALITY_FRACTION * best
 
 
-def _same_design(first: Trial, second: Trial) -> bool:
+def same_design(first: Trial, second: Trial) -> bool:
     return bool(np.abs(first.gaps_mm - second.gaps_mm).max() <= SAME_GAPS_MM)
 
 
@@ -572,7 +572,7 @@ def _different(candidates: list[Trial]) -> list[Trial]:
     """The candidates without those that are the same design as an earlier one."""
     kept: list[Trial] = []
     for trial in candidates:
-        if not any(_same_design(trial, other) for other in kept):
+        if not any(same_design(trial, other) for other in kept):
             kept.append(trial)
     return kept
 
@@ -587,7 +587,7 @@ def _as_good(ends: list[Trial]) -> list[Trial]:
         for end in ends
         if end.order[0] <= best.order[0]
         and as_near(end.order[1], best.order[1])
-        and _equally_good(end.quality, best.quality)
+        and equally_good(end.quality, best.quality)
     ]
 
 
@@ -611,7 +611,7 @@ def _front_id(state: OpticalState, index: int) -> str:
     return "" if index == gaps.SOURCE_GAP_INDEX else state.elements[index].element_id
 
 
-def _set(state: OpticalState, request: DesignRequest, gaps_mm: np.ndarray) -> None:
+def set_design_gaps(state: OpticalState, request: DesignRequest, gaps_mm: np.ndarray) -> None:
     """Set the gaps; a collimated output then has its image plane (and perhaps the source plane)
     put where one gap's optimisation puts it."""
     set_gaps(state, request, gaps_mm)
@@ -652,5 +652,5 @@ def apply_optimised_gaps(
     request = replace(request, gap_indices=tuple(change.element_index for change in ordered))
     request = checked_request(state, request)
     gaps_mm = np.array([change.after_mm for change in ordered])
-    _set(copy.deepcopy(state), request, gaps_mm)  # raises here if it cannot be done
-    _set(state, request, gaps_mm)
+    set_design_gaps(copy.deepcopy(state), request, gaps_mm)  # raises here if it cannot be done
+    set_design_gaps(state, request, gaps_mm)

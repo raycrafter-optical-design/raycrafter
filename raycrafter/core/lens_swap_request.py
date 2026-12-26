@@ -1,0 +1,250 @@
+"""What the user asks when a lens is to be swapped for a better one (#593): which lens, what the
+design is to do, and which lenses may take its place.
+
+Only the lens is needed. The task and its targets are those of ``design_request`` and are read
+off the bench where that is safe (``complete_request``): an expander that is collimated is to stay
+one with the magnification it has. ``swap_problem`` says which lenses cannot be swapped, and why.
+
+Which lenses are looked at
+--------------------------
+A magnification to reach decides which lenses can take the place of one, but only as long as the
+gaps cannot make up for another focal length. So, unless the user gives a range:
+
+- with one gap free and a magnification asked for, lenses of any focal length are looked at, and
+  first-order optics leaves out those that cannot reach it;
+- with more gaps free, those from half to twice the present focal length
+  (``FOCAL_RATIOS_FREE``), as nearly any lens then reaches it with some gaps;
+- without a magnification, those within a tenth of it (``FOCAL_RATIOS_FIXED``): a lens of half the
+  focal length would always win, with a spot half as large, and be another design.
+
+What was left out is said in the result. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from raycrafter.core import gaps
+from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.design_form import (
+    NEARLY_PARALLEL_URAD,
+    design_now,
+    gap_choices,
+    likeliest_task,
+    starting_magnification,
+)
+from raycrafter.core.design_request import (
+    EXPAND,
+    MAGNIFICATION_TOLERANCE_PERCENT,
+    RELAY,
+    SMALLEST_GAP_MM,
+    DesignRequest,
+    checked_request,
+    task_problem,
+)
+from raycrafter.core.gap_optimisation import COLLIMATE
+from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE, focal_length_mm
+from raycrafter.core.state import OpticalState, PlacedLens
+
+FOCAL_RATIOS_FREE = (0.5, 2.0)
+FOCAL_RATIOS_FIXED = (1.0 - SAME_FOCAL_LENGTH_TOLERANCE, 1.0 + SAME_FOCAL_LENGTH_TOLERANCE)
+ALTERNATIVES = 10  # lenses listed, beside the present one
+PREFERENCE_MARGIN_PERCENT = 5.0  # by which another supplier's lens must be better
+
+
+@dataclass(frozen=True)
+class LensSwapRequest:
+    """Which lens to swap, and for what.
+
+    Attributes
+    ----------
+    element_index : int
+        The lens.
+    task : str or None
+        As ``DesignRequest.task``; None for the one the bench is set up for.
+    gap_indices : tuple of int or None
+        The gaps that are set again for each lens, as ``DesignRequest.gap_indices``; None for the
+        two beside the lens and, to relay or focus, the one to the image plane, as far as they can
+        be moved. Every other gap keeps its length.
+    magnification : float or None
+        For EXPAND and RELAY; None for the one the bench has, if it is adjusted.
+    magnification_tolerance_percent, longest_mm, smallest_gap_mm
+        As in ``DesignRequest``.
+    suppliers : tuple of str or None
+        Only these suppliers' lenses, by their full names; None for all.
+    preferred_supplier : str or None
+        Another supplier's lens is put before this one's only if it is better by more than
+        ``preference_margin_percent`` of the spot or angle.
+    same_kind : bool
+        True for lenses of the present one's kind only (achromats for an achromat).
+    focal_lengths_mm : (float, float) or None
+        The shortest and longest focal length, without the sign (the present lens's); None
+        for the range in the module docstring.
+    largest_diameter_mm : float or None
+        Of the glass.
+    known_coatings_only : bool
+        True to leave out parts whose coating's range is not known; otherwise they are marked.
+    alternatives : int
+        How many to list.
+    """
+
+    element_index: int
+    task: str | None = None
+    gap_indices: tuple[int, ...] | None = None
+    magnification: float | None = None
+    magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT
+    longest_mm: float | None = None
+    smallest_gap_mm: float = SMALLEST_GAP_MM
+    suppliers: tuple[str, ...] | None = None
+    preferred_supplier: str | None = None
+    preference_margin_percent: float = PREFERENCE_MARGIN_PERCENT
+    same_kind: bool = False
+    focal_lengths_mm: tuple[float, float] | None = None
+    largest_diameter_mm: float | None = None
+    known_coatings_only: bool = False
+    alternatives: int = ALTERNATIVES
+
+    def design_request(self) -> DesignRequest:
+        """The task, targets and gaps, once they are filled in (``complete_request``)."""
+        assert self.task is not None and self.gap_indices is not None
+        return DesignRequest(
+            task=self.task,
+            gap_indices=self.gap_indices,
+            magnification=self.magnification,
+            magnification_tolerance_percent=self.magnification_tolerance_percent,
+            longest_mm=self.longest_mm,
+            smallest_gap_mm=self.smallest_gap_mm,
+        )
+
+
+def swap_problem(state: OpticalState, element_index: int) -> str | None:
+    """Why this element cannot be swapped for a better lens, or None if it can."""
+    if not 0 <= element_index < len(state.elements):
+        return f"There is no element {element_index}"
+    lens = state.elements[element_index]
+    if not isinstance(lens, PlacedLens):
+        return "Only a lens can be swapped for another"
+    if state.return_passes:
+        return (
+            "The light comes back through the lenses of this design, and meets a lens twice: "
+            "swapping one is not possible there yet"
+        )
+    if lens.is_objective:
+        return "A datasheet objective is not swapped: it is an ideal lens with given values"
+    if lens.is_black_box:
+        return "A black-box lens cannot be swapped for a better one yet"
+    if is_shaped(lens):
+        return "A cylindrical or rectangular lens cannot be swapped for a better one yet"
+    if lens.assembly_id is not None:
+        return (
+            "This lens is part of an assembly, whose lenses belong together: split the assembly "
+            "first, or replace the lens by hand"
+        )
+    if lens.is_tilted:
+        return "A tilted plate cannot be swapped for a lens"
+    wavelength_nm = state.selected_field.wavelength_nm
+    power_free = not math.isfinite(focal_length_mm(lens, wavelength_nm))
+    if lens.window or lens.cube or lens.polarisation or power_free:
+        return "This part does not focus light, so there is no better lens for it"
+    return None
+
+
+def likely_task(state: OpticalState) -> str | None:
+    """The task the bench is set up for, or None if that cannot be told: light that is meant to be
+    brought to a focus must come together on the image plane, and light that is meant
+    to leave collimated must be nearly so."""
+    task = likeliest_task(state)
+    now = design_now(state, task)
+    if DesignRequest(task, ()).goal == COLLIMATE:
+        return task if now.quality < NEARLY_PARALLEL_URAD else None
+    return task if math.isfinite(now.task.reached) else None
+
+
+def gaps_to_set(state: OpticalState, element_index: int, task: str) -> tuple[int, ...]:
+    """The gaps set again for each lens unless told otherwise (``LensSwapRequest.gap_indices``).
+
+    Raises
+    ------
+    ValueError
+        If none of them can be moved, with the reason.
+    """
+    beside = {element_index - 1, element_index, len(state.elements) - 1}
+    if state.focusing_elements[0] is state.elements[element_index]:
+        beside.add(gaps.SOURCE_GAP_INDEX)
+    wanted = [choice for choice in gap_choices(state, task) if choice.index in beside]
+    chosen = tuple(choice.index for choice in wanted if choice.suggested)
+    if not chosen:
+        reasons = [choice.problem for choice in wanted if choice.problem is not None]
+        raise ValueError(
+            "None of the gaps beside this lens can change"
+            + (f": {reasons[0][0].lower()}{reasons[0][1:]}" if reasons else "")
+        )
+    return chosen
+
+
+def complete_request(state: OpticalState, request: LensSwapRequest) -> LensSwapRequest:
+    """The request with the task, the gaps, the magnification and the range of focal lengths
+    filled in where they were left open.
+
+    Raises
+    ------
+    ValueError
+        If the lens cannot be swapped, the task cannot be told, or the request makes no sense.
+    """
+    problem = swap_problem(state, request.element_index)
+    if problem is not None:
+        raise ValueError(problem)
+    _check_limits(request)
+    task = request.task
+    if task is None:
+        task = likely_task(state)
+        if task is None:
+            raise ValueError(
+                "What this design is for cannot be told from its light as it is: say which task "
+                "it has (expand, relay, focus or collimate)"
+            )
+    elif (problem := task_problem(state, task)) is not None:
+        raise ValueError(problem)
+    gap_indices = request.gap_indices
+    if gap_indices is None:
+        gap_indices = gaps_to_set(state, request.element_index, task)
+    magnification = request.magnification
+    if magnification is None and task in (EXPAND, RELAY):
+        magnification = starting_magnification(design_now(state, task))
+    request = replace(
+        request, task=task, gap_indices=tuple(gap_indices), magnification=magnification
+    )
+    checked = checked_request(state, request.design_request(), image_gap_alone=True)
+    request = replace(request, gap_indices=checked.gap_indices)
+    if request.focal_lengths_mm is None:
+        lens = state.elements[request.element_index]
+        assert isinstance(lens, PlacedLens)
+        now_mm = abs(focal_length_mm(lens, state.selected_field.wavelength_nm))
+        if magnification is None:
+            low, high = FOCAL_RATIOS_FIXED
+        elif len(checked.gap_indices) > 1:
+            low, high = FOCAL_RATIOS_FREE
+        else:
+            return request
+        request = replace(request, focal_lengths_mm=(low * now_mm, high * now_mm))
+    return request
+
+
+def _check_limits(request: LensSwapRequest) -> None:
+    """Raise ValueError unless the limits on the lenses make sense."""
+    if request.focal_lengths_mm is not None:
+        low, high = request.focal_lengths_mm
+        if not (0.0 <= low <= high and high > 0.0):
+            raise ValueError(
+                "The focal lengths must be a shortest and a longest, without a sign: "
+                "the lenses found have that of the present one"
+            )
+    if request.largest_diameter_mm is not None and not request.largest_diameter_mm > 0.0:
+        raise ValueError("The largest diameter must be more than 0")
+    if not request.preference_margin_percent >= 0.0:
+        raise ValueError("The margin for a preferred supplier must be 0 % or more")
+    if request.suppliers is not None and not request.suppliers:
+        raise ValueError("Give at least one supplier, or none at all for every supplier")
+    if request.alternatives < 1:
+        raise ValueError("At least one alternative must be asked for")

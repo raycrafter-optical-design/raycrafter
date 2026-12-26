@@ -110,9 +110,14 @@ def task_problem(state: OpticalState, task: str) -> str | None:
     return None
 
 
-def checked_request(state: OpticalState, request: DesignRequest) -> DesignRequest:
+def checked_request(
+    state: OpticalState, request: DesignRequest, image_gap_alone: bool = False
+) -> DesignRequest:
     """The request with its gaps in order, each once, and a gap the light meets on its way back
     (#588) given as that of the first pass.
+
+    The gap to the image plane on its own is autofocus's business, and refused, unless
+    ``image_gap_alone`` (for ``lens_swap``, which looks for other lenses for a design of one lens).
 
     Raises
     ------
@@ -132,8 +137,8 @@ def checked_request(state: OpticalState, request: DesignRequest) -> DesignReques
     places = return_pass.layout(state)
     chosen = {gap if places is None else places.first_pass_gap(gap) for gap in request.gap_indices}
     for gap in sorted(chosen):
-        # The gap to the image plane on its own is autofocus's, as for one gap.
-        check_can_optimise(state, gap, request.goal, image_gap_too=len(chosen) > 1)
+        image_gap_too = image_gap_alone or len(chosen) > 1
+        check_can_optimise(state, gap, request.goal, image_gap_too=image_gap_too)
     return replace(request, gap_indices=tuple(sorted(chosen)))
 
 
