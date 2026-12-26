@@ -285,7 +285,7 @@ def catalogue_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def window_icon() -> QIcon:
+def window_icon(with_menu_mark: bool = False) -> QIcon:
     """A glass plate displacing a ray parallel to itself."""
 
     def draw(ink: _Drawing) -> None:
@@ -293,7 +293,21 @@ def window_icon() -> QIcon:
         ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
         ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
+def polarisation_plate_icon(with_menu_mark: bool = False) -> QIcon:
+    """A round plate seen by the light, with its axis across it at 45 degrees."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.circle(35, palette.TOOL_GLASS, width=3.2)
+        for shift in (-15, 15):  # the direction of the plate, faint beside its axis
+            ink.stroke((34 + shift, 66 + shift), (66 + shift, 34 + shift), width=2)
+        ink.stroke((25, 75), (75, 25), width=3.7, colour=palette.TOOL_RAY)
+        ink.arrow(74, 26, -45)
+        ink.arrow(26, 74, 135)
+
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def objective_icon() -> QIcon:

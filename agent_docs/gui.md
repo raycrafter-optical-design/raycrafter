@@ -228,7 +228,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   by windows and media.
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
-  (`CubeSettings`: size, "light in" and "back" straight on or turned, "to side" (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
+  (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
+- Wave plates and polarisers (#592): `Tool.ADD_POLARISATION_PLATE` in the Window button's menu (`WINDOW_FAMILY`; no key), `polarisation_actions`
+  (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
+  (`PolarisationPlateSettings`). Both pages have no room to spare at 1150 px with a custom glass: hence `MaterialChoice(compact=True)` and the narrower coating box beside one.
+  How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
+  What becomes of it: "Polarisation 94.5%" in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
+  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With

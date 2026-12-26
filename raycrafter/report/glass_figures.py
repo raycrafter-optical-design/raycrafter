@@ -41,6 +41,8 @@ def draw_transmission(spectrum: TransmissionSpectrum, wavelength_nm: float) -> F
     ]
     if spectrum.has_black_box:
         lines.append((spectrum.black_box, "black box alone", palette.FAINT, "-.", 1.4))
+    if spectrum.polarisation is not None:
+        lines.append((spectrum.polarisation, "polarisation alone", palette.FAINT, "--", 1.4))
     for values, label, colour, style, width in lines:
         axes.plot(
             spectrum.wavelengths_nm,

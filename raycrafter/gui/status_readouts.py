@@ -48,7 +48,7 @@ def _parts(text: str) -> tuple[str, str]:
     """Split only the first label, leaving units, qualifiers and warnings intact."""
     if text.startswith("f/"):
         return "Ratio", text
-    for label in ("Glass/coatings", "GDD", "Light delivered", "Phantom light"):
+    for label in ("Glass/coatings", "Polarisation", "GDD", "Light delivered", "Phantom light"):
         if text.startswith(label + " "):
             return label, text[len(label) + 1 :]
     label, _, value = text.partition("=")

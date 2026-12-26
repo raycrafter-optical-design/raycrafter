@@ -228,6 +228,20 @@ EXPLANATIONS = {
             "sample.",
         ],
     ),
+    "polarisation": (
+        "Polarisation along the central ray",
+        [
+            "The state of the light behind each <b>wave plate</b>, <b>polariser</b>, <b>beam splitter "
+            "cube</b> and its share that is left, for each wavelength. Angles are from +x (away from "
+            "you in the side view) towards +y (up). Behind a fold they turn with the light's path.",
+            "Circular light is <b>right-handed</b> if its field turns clockwise for an eye that the "
+            "light comes to.",
+            "A plate met twice, going in and on the way back from a mirror, has the same angle both "
+            "times. A quarter-wave plate at 45 degrees then acts as a half-wave plate: linear light "
+            "comes back turned by 90 degrees, and a polarising cube sends it out of its side.",
+            "Only the central ray is followed. Spots, wavefront and MTF do not depend on it.",
+        ],
+    ),
     "collection": (
         "Light delivered",
         [

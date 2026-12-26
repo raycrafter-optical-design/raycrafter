@@ -1,0 +1,204 @@
+"""GUI tests: wave plates, polarisers, a cube that shares the light, how the light starts, and where the
+window says what becomes of it (#592)."""
+
+import math
+import sys
+
+import pytest
+
+from raycrafter.core.state import CubeKind, PolarisationKind, PolarisationPlateKind
+from raycrafter.gui.bench_viewer import element_rows
+from raycrafter.gui.glass_dialog import POLARISATION_ROW
+from raycrafter.gui.light_delivered_dialog import glass_rows
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.material_choice import CUSTOM
+from raycrafter.gui.tool_palette import WINDOW_FAMILY, Tool
+from raycrafter.report.html_report import build_report_html
+from tests.test_unit.test_polarisation import double_pass, folded
+
+from .helpers import (
+    LINUX_TEXT_ROOM_PX,
+    NARROW_SCREEN_PX,
+    WIDEST_MINIMUM_PX,
+    FakeClick,
+    scene_point_on_axis,
+)
+
+PLATE, PLATE_AGAIN = 1, 4  # of ``double_pass``: 0 cube, 1 plate, 2 lens, 3 mirror, 4 lens ...
+
+
+def shown(model, application) -> MainWindow:
+    window = MainWindow(model)
+    window.show()
+    window.recompute_and_redraw()
+    application.processEvents()
+    return window
+
+
+@pytest.fixture
+def window(application) -> MainWindow:
+    """The issue's case: light turned by a quarter-wave plate and a polarising cube."""
+    return shown(double_pass(45.0)._tools.model, application)
+
+
+def choose(box, value) -> None:
+    """Choose an entry of a drop-down as a user does."""
+    box.setCurrentIndex(box.findData(value))
+    box.activated.emit(box.currentIndex())
+
+
+def plate_indices(window: MainWindow) -> list[int]:
+    elements = window.model.state.elements
+    return [row for row, each in enumerate(elements) if getattr(each, "polarisation", None)]
+
+
+def test_the_window_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    menu = window.tool_palette.window_family_menu
+    assert [entry.text() for entry in menu.actions()] == [
+        "Add window (W)",
+        "Add wave plate or polariser",
+    ]
+    menu.actions()[1].trigger()
+    assert window.tools.tool == Tool.ADD_POLARISATION_PLATE
+    visible = [tool for tool in WINDOW_FAMILY if window.tool_palette.tool_actions[tool].isVisible()]
+    assert visible == [Tool.ADD_POLARISATION_PLATE]
+    settings = window.context_bar.polarisation_settings
+    assert settings.wavelength_box.value() == window.model.state.selected_field.wavelength_nm
+    settings.axis_box.setValue(22.5)
+    choose(settings.kind_box, PolarisationPlateKind.HALF_WAVE)
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 200.0)))
+    window.recompute_and_redraw()
+    (index,) = plate_indices(window)
+    placed = window.model.state.elements[index].polarisation
+    assert (placed.kind, placed.axis_deg) == (PolarisationPlateKind.HALF_WAVE, 22.5)
+    assert window.tools.tool == Tool.MOVE and window.side_view.selected_index == index
+    assert window.context_bar.pages.currentWidget() is settings.parentWidget()
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_turning_the_plate_moves_the_light_whichever_pass_is_selected(window, which):
+    window.side_view.set_selected_element(plate_indices(window)[which])
+    axis_box = window.context_bar.polarisation_settings.axis_box
+    for axis_deg in (30.0, 15.0):
+        axis_box.setValue(axis_deg)
+        window.recompute_and_redraw()
+        window.glass_readout.refresh()
+        percent = 100.0 * math.sin(math.radians(2.0 * axis_deg)) ** 2
+        assert f"Polarisation {percent:.0f}" in window.glass_readout.text()
+    axes = [window.model.state.elements[row].polarisation.axis_deg for row in plate_indices(window)]
+    assert axes == [15.0, 15.0]
+    window.undo()  # a run of steps is one
+    axes = [window.model.state.elements[row].polarisation.axis_deg for row in plate_indices(window)]
+    assert axes == [45.0, 45.0]
+
+
+def test_the_cubes_page_changes_how_it_shares_the_light(window):
+    window.side_view.set_selected_element(0)
+    settings = window.context_bar.cube_settings
+    settings.p_box.setValue(90.0)
+    cube = window.model.state.elements[0].cube
+    assert (cube.kind, cube.p_transmitted, cube.s_turned) == (CubeKind.POLARISING, 0.9, 1.0)
+    choose(settings.kind_box, CubeKind.SPLIT)
+    settings.turned_box.setValue(30.0)
+    cube = window.model.state.elements[0].cube
+    assert (cube.kind, cube.turned_share) == (CubeKind.SPLIT, pytest.approx(0.3))
+
+
+def test_choosing_the_kind_moves_nothing_else_on_the_page(window, application):
+    window.side_view.set_selected_element(0)
+    settings = window.context_bar.cube_settings
+    before = settings.going_in_box.mapTo(settings, settings.going_in_box.rect().topLeft())
+    choose(settings.kind_box, CubeKind.SPLIT)
+    application.processEvents()
+    assert settings.going_in_box.mapTo(settings, settings.going_in_box.rect().topLeft()) == before
+
+
+def test_the_fields_panel_sets_how_the_light_starts(window):
+    row = window.field_editor.polarisation_row
+    assert row.kind_box.currentText() == "Linear" and row.angle_box.value() == 90.0
+    row.angle_box.setValue(30.0)
+    assert window.model.state.source_polarisation.angle_deg == 30.0
+    choose(row.kind_box, PolarisationKind.RIGHT_CIRCULAR)
+    assert window.model.state.source_polarisation.kind == PolarisationKind.RIGHT_CIRCULAR
+    assert row.angle_box.isHidden()
+    window.recompute_and_redraw()
+    choose(row.kind_box, PolarisationKind.UNPOLARISED)
+    window.recompute_and_redraw()
+    window.undo()
+    assert row.kind_box.currentText() == "Right circular"
+
+
+def test_the_glass_window_lists_the_light_behind_each_part(window):
+    window.glass_readout.show_dialog()
+    dialog = window.glass_readout.dialog
+    table = dialog.polarisation_table
+    assert table.isVisible()
+    texts = [
+        [table.item(row, column).text() if table.item(row, column) else "" for column in range(5)]
+        for row in range(table.rowCount())
+    ]
+    assert texts[0][0] == "633 nm" and texts[1][2] == "linear, 90 deg"
+    assert texts[-1][3] == "100.0%" and texts[-1][4].startswith("0.0% straight on")
+    assert "circular" in texts[3][2]
+    rows = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
+    assert POLARISATION_ROW in rows
+    dialog.close()
+
+
+def test_a_design_with_nothing_polarised_shows_nothing_of_it(application):
+    window = MainWindow()
+    window.show()
+    window.recompute_and_redraw()
+    window.glass_readout.show_dialog()
+    assert "Polarisation" not in window.glass_readout.text()
+    assert not window.glass_readout.dialog.polarisation_table.isVisible()
+    assert "Leaves the other way" not in build_report_html(window.model)
+    window.glass_readout.dialog.close()
+
+
+def test_the_warning_is_where_the_number_is(application):
+    window = shown(folded("linear", 45.0)._tools.model, application)
+    window.model.add_lens("AC254-100-A")
+    window.recompute_and_redraw()
+    window.glass_readout.refresh()
+    assert "neither s nor p" in window.glass_readout.toolTip()
+    window.glass_readout.show_dialog()
+    assert "neither s nor p" in window.glass_readout.dialog.notes.text()
+    window.glass_readout.dialog.close()
+
+
+def test_the_lists_say_how_a_plate_stands_and_a_cube_shares(window):
+    rows = element_rows(window.model.state, {})
+    assert "polarising, Tp 100%, Rs 100%" in rows[0][2][3]
+    assert "fast axis 45 deg" in rows[PLATE][2][3]
+    assert glass_rows(window.model.compute_transmission())[-1][1] == "By polarisation"
+
+
+def test_the_report_has_a_table_for_each_wavelength(window):
+    window.model.add_field()
+    window.model.set_field_value(1, "wavelength_nm", 800.0)
+    page = build_report_html(window.model)
+    assert "Polarisation along the central ray" in page
+    assert "<h3>633 nm</h3>" in page and "<h3>800 nm</h3>" in page
+
+
+@pytest.mark.parametrize("tool", [Tool.ADD_POLARISATION_PLATE, Tool.ADD_BEAM_SPLITTER_CUBE])
+def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.tools.choose_tool(tool)
+    page = window.context_bar.pages.currentWidget()
+    bar = window.context_bar
+    settings = (
+        bar.cube_settings if tool == Tool.ADD_BEAM_SPLITTER_CUBE else bar.polarisation_settings
+    )
+    choose(settings.material_choice.material_box, CUSTOM)
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    room = 0 if sys.platform == "darwin" else LINUX_TEXT_ROOM_PX
+    window.resize(NARROW_SCREEN_PX + room, 800)
+    application.processEvents()
+    assert page.isVisible()

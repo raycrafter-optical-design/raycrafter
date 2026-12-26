@@ -42,7 +42,9 @@ def glass_chips(
         label = "Glass and coating transmission"
         if objective_left_out:
             label += " (objective not counted)"
-        chips.append((label, percent_text(result.total)))
+        chips.append((label, percent_text(result.glass_and_coatings)))
+    if result.polarisation is not None:  # (#592)
+        chips.append(("Left by polarisation", percent_text(result.polarisation.share)))
     if not dispersion.unavailable_reason:
         chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
@@ -73,6 +75,8 @@ def _transmission_card(
     ``objective``; if there are any, a checkbox shows it with them instead."""
     body = _transmission_body(model, result, objective)
     subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
+    if result.polarisation is not None:
+        subtitle += ", counting what polarisation leaves"
     if objective:
         subtitle += ", the objective not counted"
         with_objective = model.compute_transmission()
@@ -165,6 +169,9 @@ def _transmission_table(result: TransmissionResult) -> str:
         )
     for box in result.black_boxes:  # measured for the whole box (#289)
         rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
+    if result.polarisation is not None:  # (#592); the polarisation card says where it goes
+        left = percent_text(result.polarisation.share)
+        rows.append(["Wave plates, polarisers and beam splitter cubes", "", "", "", left])
     for medium in result.media:  # the filled gaps (#188)
         absorbed = f"{100 * (1 - medium.internal_transmission):.2f}%"
         if not medium.has_data:

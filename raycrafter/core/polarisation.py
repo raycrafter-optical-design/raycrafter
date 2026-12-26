@@ -93,7 +93,8 @@ CUBE_NOTE = "A beam splitter cube's diagonal is taken to lose nothing: what it d
 TILTED_PLATE_NOTE = "Tilted plates are taken to pass s and p alike, though they reflect s more"
 LEAK_NOTE = (
     "{names}: the little light of the other polarisation it leaks is taken to be in step with "
-    "the rest, as its coating's phase is unknown; the shares do not depend on it, the state shown does"
+    "the rest, as its coating's phase is unknown: the state shown behind it depends on that, and "
+    "so, a little, does what later wave plates, polarisers and cubes pass"
 )
 
 
@@ -542,7 +543,7 @@ def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
 
 def step_name(step: PolarisationStep) -> str:
     """The part a step stands for, as tables list it."""
-    return f"{step.name}, on the way back" if step.is_return else step.name
+    return f"Back: {step.name}" if step.is_return else step.name
 
 
 def leaving_text(step: PolarisationStep) -> str:

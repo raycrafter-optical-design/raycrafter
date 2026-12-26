@@ -28,6 +28,7 @@ LABEL_GAP_PX = 3  # from a label to the control it names
 CONTROL_GAP_PX = 6  # between the controls of one group
 GROUP_GAP_PX = 12  # between groups
 RIGHT_ALIGNED = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+LEFT_ALIGNED = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
 
 def number_box(

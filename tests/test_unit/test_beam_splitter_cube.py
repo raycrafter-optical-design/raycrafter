@@ -653,8 +653,8 @@ def test_the_report_calls_it_a_cube_and_says_what_it_does_on_each_pass():
     state = case_that_must_work().model.state
     going_in, coming_back = (report_linked.row_values(state.elements[i], 555.0) for i in (0, 4))
     assert going_in["kind"] == coming_back["kind"] == "beam splitter cube"
-    assert going_in["notes"] == "light straight on"
-    assert coming_back["notes"] == "light turned to +y"
+    assert going_in["notes"] == "light straight on, 50% turned"
+    assert coming_back["notes"] == "light turned to +y, 50% turned"
 
 
 def test_a_cubes_coating_is_one_of_its_settings():

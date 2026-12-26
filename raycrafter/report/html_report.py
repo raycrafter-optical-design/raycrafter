@@ -87,6 +87,7 @@ from raycrafter.report.explanations import (
     EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips, objective_to_leave_out
+from raycrafter.report.polarisation_report import polarisation_card
 from raycrafter.report.report_cards import (
     LIGHT_GUIDE_NOTE,
     analysis_card_html,
@@ -506,6 +507,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(detector_card(state, detector_light, colours, phantom_light is not None))
 
     cards += [card_html(**card) for card in glass_cards(model)]
+    polarised = polarisation_card(model)
+    if polarised is not None:
+        cards.append(card_html(**polarised))
     if afocal_phantom:
         cards = phantom_report.without_left_out_cards(cards)
 

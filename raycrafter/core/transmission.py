@@ -208,6 +208,14 @@ class TransmissionResult:
     # The light's polarisation, whose share is in ``total`` (#592); None if nothing is polarised
     polarisation: PolarisationResult | None = None
 
+    @property
+    def glass_and_coatings(self) -> float:
+        """The total without the share left by polarisation: what glass and coatings pass."""
+        passed = [lens.total for lens in self.lenses]
+        passed += [medium.internal_transmission for medium in self.media]
+        passed += [box.transmission for box in self.black_boxes]
+        return float(np.prod(passed))
+
 
 @dataclass
 class TransmissionSpectrum:
