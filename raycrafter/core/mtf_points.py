@@ -15,7 +15,9 @@ land at y with the phase f y, so between two known frequencies ``step`` apart no
 changes by more than step x (the farthest ray's distance from the middle of the spot). A spline
 of degree n follows a phase that turns by t cycles in a step to within (t / (1 - t))^(n + 1) of
 itself: for the farthest rays 0.004 at ``LARGEST_TURN_CYCLES``, and far less for the others. Where
-they turn by more in a usual step, the OTF is worked out at parts of one too (``parts_of_a_step``).
+they turn by more in a usual step, the OTF is worked out at parts of one too (``parts_of_a_step``),
+or across the line focus of a cylindrical lens, where the curve falls within a hundredth of a
+step, at frequencies of its own until it has faded (``swinging_frequencies``).
 A wavefront the usual sum can be trusted for (``pupil_wave.LARGEST_PHASE_STEP_WAVES`` from ray to
 ray) turns by at most 0.65 cycles in a usual step with 129 rays across, and by 1.9 with 385.
 
@@ -37,21 +39,44 @@ SPLINE_DEGREE = 7
 # How far a ray's phase may turn between known frequencies.
 LARGEST_TURN_CYCLES = 1.0 / 3.0
 PARTS_OF_A_STEP = (1, 2, 4, 8)
-# The places in a usual step the lines are compared with the spline at: to see whether any
-# points are needed, and to choose them. The MTF is steepest beside a null, some 0.9 in a usual
-# step at worst, so that places this close show it down to 0.004.
+# The places the lines are compared with the spline at: in a usual step, to see whether any points
+# are needed, and between two known frequencies, to choose them. The MTF is steepest beside a null:
+# at worst pi for each cycle the farthest ray's phase turns by (light in two places), 1.05 between
+# two known frequencies, so that places this close show it down to 0.004.
 PLACES_TO_JUDGE = 8
 PLACES_TO_CHOOSE = 128
+# A curve that swings too often for PARTS_OF_A_STEP is known at frequencies of its own, from 0
+# (``swinging_frequencies``): at most MOST_SWINGING of them, which is 30 cycles of the farthest ray's
+# phase. The MTF of a uniform line of light is within 0.0055 of 0 by then, a round beam's
+# (brighter in the middle of its line) after some 9 cycles. They are worked out SWINGS_FADED at a time,
+# until all of those are faded.
+MOST_SWINGING = 90
+SWINGS_FADED = 10
 
 
 def parts_of_a_step(step: float, farthest_mm: float) -> int | None:
     """How many parts of a usual ``step`` (cycles/mm) the OTF must be known at, given how far from
-    the middle of the spot its farthest ray lands. None if more than PARTS_OF_A_STEP: only for a
-    cylindrical lens, whose light may be a line of any length."""
+    the middle of the spot its farthest ray lands. None if more than PARTS_OF_A_STEP: for a
+    cylindrical lens, whose light may be a line of any length, or colours that land far apart."""
     turn_cycles = step * farthest_mm
     return next(
         (parts for parts in PARTS_OF_A_STEP if turn_cycles <= parts * LARGEST_TURN_CYCLES), None
     )
+
+
+def swinging_frequencies(farthest_mm: float, highest: float) -> np.ndarray:
+    """The frequencies (cycles/mm) from 0, up to ``highest``, at which a curve that swings many
+    times in a usual step is known, given how far from the middle of the spot its farthest ray
+    lands."""
+    frequency = np.arange(MOST_SWINGING + 1) * LARGEST_TURN_CYCLES / farthest_mm
+    below = frequency[frequency < highest]
+    return np.append(below, highest) if below.size < frequency.size else below
+
+
+def places_between(known: np.ndarray) -> np.ndarray:
+    """The ``known`` frequencies of a curve that swings many times in a usual step, and the places
+    between them where a point may be added."""
+    return _places(known, PLACES_TO_CHOOSE)
 
 
 def last_seen(modulation: np.ndarray) -> int:
@@ -111,9 +136,38 @@ def points_to_draw(usual: np.ndarray, places: np.ndarray, curves: list[np.ndarra
         drawn[worst] = True
 
 
-def places_up_to(usual: np.ndarray, last: int) -> np.ndarray:
-    """The usual frequencies, with those up to number ``last`` in ``PLACES_TO_CHOOSE`` parts."""
-    return np.concatenate([_places(usual[: last + 1], PLACES_TO_CHOOSE), usual[last + 1 :]])
+def points_to_send(frequency: np.ndarray, curves: list[np.ndarray], count: int) -> np.ndarray:
+    """The numbers of at most ``count`` of a curve's points for a reader who wants few (the agent
+    tools): the first, the last, both sides of where one of the ``curves`` stops short (NaN), and
+    then, one at a time, the point the straight lines between those chosen are farthest from. Evenly
+    chosen ones would lose what a curve does in its first few steps, or by number, the rest."""
+    if frequency.size <= count:
+        return np.arange(frequency.size)
+    chosen = np.zeros(frequency.size, dtype=bool)
+    chosen[[0, -1]] = True
+    for curve in curves:
+        stops = np.flatnonzero(np.diff(np.isfinite(curve)))
+        chosen[np.concatenate([stops, stops + 1])] = True
+    known = [np.nan_to_num(curve) for curve in curves]
+    while np.count_nonzero(chosen) < count:
+        off = np.max(
+            [
+                np.abs(each - np.interp(frequency, frequency[chosen], each[chosen]))
+                for each in known
+            ],
+            axis=0,
+        )
+        if off.max() <= 0.0:
+            break
+        chosen[np.argmax(off)] = True
+    return np.flatnonzero(chosen)
+
+
+def places_up_to(usual: np.ndarray, last: int, parts: int = 1) -> np.ndarray:
+    """The usual frequencies, and up to number ``last`` the places between them where a point may be
+    added, for curves known at so many ``parts`` of a step."""
+    between = _places(usual[: last + 1], PLACES_TO_CHOOSE * parts)
+    return np.concatenate([between, usual[last + 1 :]])
 
 
 def _places(frequency: np.ndarray, parts: int) -> np.ndarray:

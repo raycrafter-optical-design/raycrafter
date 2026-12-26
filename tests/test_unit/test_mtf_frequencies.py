@@ -37,11 +37,18 @@ def defocused_lens(image_z_mm: float, diameter_mm: float = 10.0) -> Bench:
     return bench
 
 
+def usual_frequencies(result: mtf.MtfResult) -> np.ndarray:
+    """The even frequencies of default curves, without those added between (``mtf_points``)."""
+    return np.linspace(0.0, result.frequency[-1], mtf.MTF_FREQUENCIES)
+
+
 def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
-    """Two results alike to the last bit, NaNs and notes included."""
+    """The default result at the frequencies of another, alike to the last bit, NaNs and notes
+    included."""
+    chosen = np.isin(default.frequency, given.frequency)
     for key, value in dataclasses.asdict(default).items():
         if isinstance(value, np.ndarray):
-            np.testing.assert_array_equal(getattr(given, key), value, err_msg=key)
+            np.testing.assert_array_equal(getattr(given, key), value[chosen], err_msg=key)
         else:
             assert getattr(given, key) == value, key
 
@@ -60,8 +67,9 @@ def assert_same(default: mtf.MtfResult, given: mtf.MtfResult) -> None:
 )
 def test_the_default_frequencies_given_give_the_default_curves_bit_for_bit(state):
     default = mtf.compute_mtf(state)
-    assert default.frequency.size == mtf.MTF_FREQUENCIES
-    assert_same(default, mtf.compute_mtf(state, frequencies=default.frequency))
+    given = mtf.compute_mtf(state, frequencies=usual_frequencies(default))
+    assert np.all(np.isin(given.frequency, default.frequency))
+    assert_same(default, given)
 
 
 def test_the_default_frequencies_of_a_geometric_mtf_give_its_curves():
@@ -104,7 +112,7 @@ def test_the_diffraction_mtf_at_a_null_of_a_defocused_lens_is_hopkins():
         assert getattr(given, name) == pytest.approx(expected, abs=0.002)
         curve = getattr(default, name)
         assert np.interp(null, default.frequency, curve) == pytest.approx(expected[0], abs=0.003)
-        usual = np.linspace(0.0, cutoff, mtf.MTF_FREQUENCIES)
+        usual = usual_frequencies(default)
         line = np.interp(null, usual, curve[np.isin(default.frequency, usual)])
         assert abs(line - expected[0]) > 0.03
 
@@ -183,7 +191,7 @@ def test_agents_get_every_frequency_they_ask_for():
 
 
 def default_step(state) -> float:
-    return float(mtf.compute_mtf(state).frequency[1])
+    return float(usual_frequencies(mtf.compute_mtf(state))[1])
 
 
 @pytest.mark.parametrize("geometric", [False, True])

@@ -199,7 +199,11 @@ choose, as Zemax's plot, else -1 to 1) and
   curve, else `c.mtf._add_points`; a curve that passes is the same to the last bit). The curve between: `curve_between`, a degree 7 spline through
   complex OTF / limit, even about 0. How closely the OTF must be known: `parts_of_a_step`, from the farthest ray's landing place (`geometric_mtf.farthest_ray_mm`)
   x the step, at most 1/3 cycle; parts of a step are summed on the default grid, or it and the same moved by part of a cell (`_between_steps`).
-  `points_to_draw` adds the fewest that bring the lines within 0.001, for both curves together. An MTF with a curve that needs more than 8 parts (across a line focus: a cylinder) stays as it was.
+  Where that needs parts, the usual points cannot judge the curve (two colours a turn apart per step: 1 at each, 0 between), so `_add_points` works
+  them out first and then judges. More than 8 parts (across a line focus; colours mm apart): `_until_faded`, `c.shifted_pupil`'s sums at
+  `swinging_frequencies` from 0 until the curve has faded, lines to the usual points after; a note if it has not after 90. A narrow pupil's
+  curve has a corner where its light ends (`_corners`): a point there if the lines miss it. `points_to_draw` adds the fewest that bring the
+  lines within 0.001, for both curves and limits together. `points_to_send`: the few points `get_mtf` (25) and `get_polychromatic_mtf` (11) give.
 - `c.shifted_pupil` (#440): the diffraction MTF far from focus, frequency by frequency, for a wave that fails `is_resolved` but whose
   phase less its quadratic bends <= `LARGEST_PHASE_CURVATURE_WAVES` (no cylinder). `c.mtf._by_frequency` decides: None, so the
   geometric MTF, if a curve would stop before the geometric one does. Phase in three parts: `QuadraticPart` and `SmoothPart`

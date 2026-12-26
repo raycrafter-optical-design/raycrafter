@@ -15,7 +15,11 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from tests.test_unit.test_geometric_mtf import oap_at
 from tests.test_unit.test_mtf import defocused_circular_pupil
-from tests.test_unit.test_mtf_frequencies import WAVELENGTH_NM, defocused_lens
+from tests.test_unit.test_mtf_frequencies import (
+    WAVELENGTH_NM,
+    defocused_lens,
+    usual_frequencies,
+)
 from tests.test_unit.test_vane_shares import telescope
 
 CURVES = ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
@@ -226,13 +230,16 @@ def test_a_whole_number_of_samples_gives_the_usual_sums(shape):
     obstructed = shape == "vanes"
     waves = waves_of(state)
     usual = mtf.mtf_of_waves(waves, obstructed)
-    assert not usual.geometric and usual.frequency.size == mtf.MTF_FREQUENCIES
-    ours = far(waves[0], usual.frequency[1], obstructed)
+    assert not usual.geometric
+    # Without the point at the corner of the rectangle's curve (``mtf_points``).
+    frequency = usual_frequencies(usual)
+    kept = np.isin(usual.frequency, frequency)
+    ours = far(waves[0], frequency[1], obstructed)
     for axis, name in ((0, "tangential"), (1, "sagittal")):
-        transfer, limit, resolved = ours.transfers(usual.frequency, axis)
-        assert resolved == usual.frequency.size
-        assert np.abs(transfer) == pytest.approx(getattr(usual, name), abs=1e-3)
-        assert limit == pytest.approx(getattr(usual, f"limit_{name}"), abs=1e-3)
+        transfer, limit, resolved = ours.transfers(frequency, axis)
+        assert resolved == frequency.size
+        assert np.abs(transfer) == pytest.approx(getattr(usual, name)[kept], abs=1e-3)
+        assert limit == pytest.approx(getattr(usual, f"limit_{name}")[kept], abs=1e-3)
 
 
 # ------------------------------------------------------------------------- frequencies given

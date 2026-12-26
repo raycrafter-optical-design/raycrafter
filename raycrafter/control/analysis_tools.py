@@ -12,6 +12,7 @@ import numpy as np
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf_points import points_to_send
 from raycrafter.core.state import OpticalState
 
 MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
@@ -57,13 +58,22 @@ class AnalysisTools:
         large for a diffraction MTF it is given anyway; geometric then says so, and notes why.
         frequencies_cycles_per_mm (increasing): the MTF at exactly these, all of them returned
         (0 beyond the cutoff); by default about 25 from 0 to the cutoff, or for a large spot to
-        where the curves have faded. null: not worked out there, as notes say.
+        where the curves have faded, closer together where the curves bend. null: not worked out there, as notes say.
         """
         result = self.model.compute_mtf(geometric, frequencies_cycles_per_mm)
         indices = (
             np.arange(len(result.frequency))
             if frequencies_cycles_per_mm is not None
-            else _thinning_indices(len(result.frequency))
+            else points_to_send(
+                result.frequency,
+                [
+                    result.tangential,
+                    result.sagittal,
+                    result.limit_tangential,
+                    result.limit_sagittal,
+                ],
+                MAX_CURVE_POINTS,
+            )
         )
         return {
             "field_index": self.model.state.selected_field_index,

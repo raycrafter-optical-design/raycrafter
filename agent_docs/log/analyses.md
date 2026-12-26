@@ -792,4 +792,7 @@ D: `c.mtf_points`. The 101 even points stay; where lines between them are over 0
 W: just before the change to `c.shifted_pupil` the lines were up to 0.25 off (round) and 0.58 (a ring 70 % covered). Now 0.003 at most against analytic pupils (round, ring, rectangle, cut; finite and infinite objects). Rejected: `shifted_pupil.worked_out`'s
 51 frequencies with its cubic spline (a grid for each, or `FarFromFocus`: over 1.3 x the time); a cubic spline (0.008 off through half steps, so quarter steps for every curve: 1.7 x the time);
 a rule on the wavefront alone (it would move well-drawn curves). The OTF is divided by the limit first: the limit's corner at 0 is what a spline follows worst.
-N: the limit's own corner at the cutoff of a narrow pupil's wide way is up to 0.0055 off for 8 x 3 mm in focus; drawn right only where points are added anyway.
+Review: (1) a curve was judged by the usual points alone, which two colours a whole turn apart per step fool (0.97 off, no word): judged at parts of a step now where rays turn by more than 1/3 cycle.
+(2) A line focus kept lines up to 0.96 off (cylinder_pcx, cylinder_crossed_pair), its other axis up to 0.06: now `_until_faded`, 0.002 at most against an even disc's overlap; some 0.1 s more (2 x), only there. (3) A slit's curve was up to 0.1 off
+at its end (8 x 0.2 mm, in focus), 8 x 3 mm 0.0055: a point at the corner. (4) The agent tools' points were picked evenly by number: 0.09 (25) and 0.27 (11) off, now 0.02 and 0.08 at most on 20 designs.
+N: thin spider vanes bend the limit itself within the first step or two: up to 0.004 off there. The usual points' values do not move.

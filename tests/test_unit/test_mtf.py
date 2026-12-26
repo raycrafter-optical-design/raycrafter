@@ -87,6 +87,7 @@ def test_a_narrow_pupil_turned_to_the_shift_counts_only_the_light_in_both(turn_d
         column=column,
         pupil_x=pupil_x,
         pupil_y=pupil_y,
+        image_mm=np.zeros((u.size, 2)),
         amplitude=np.ones(u.size),
         focus_ratio=0.0,
     )
@@ -164,8 +165,8 @@ def defocused_circular_pupil(
 ) -> np.ndarray:
     """Hopkins' MTF of a circular pupil with ``defocus_waves`` of defocus (W020) at its rim:
     the overlap of the pupil (radius 1) with itself shifted by d = 2 frequency / cutoff, in which
-    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically. ``signed``: the OTF, which is
-    real here."""
+    the defocus phases leave 2 pi W020 x 2 d x; summed along y, analytically. ``signed``: the OTF,
+    which is real here."""
     values = []
     for shift in 2.0 * np.clip(frequency / cutoff, 0.0, 1.0):
         x = np.linspace(-(1.0 - shift / 2.0), 1.0 - shift / 2.0, 20001)

@@ -387,13 +387,24 @@ def mtf_of_waves(
         setattr(result, f"limit_{name}", np.abs(limit))
         shown = int(np.count_nonzero(np.isfinite(modulation)))
         curves.append(_Curve(name, axis, transfer, np.abs(limit), shown))
-    if not all(
-        mtf_points.is_well_drawn(
+    # The farther a ray lands from the middle, the faster its phase turns from one frequency to the
+    # next. Past half a turn in a step the usual points do not even show how the curve runs between
+    # them (two colours a turn apart: 1 at each point, 0 between), so they cannot judge it.
+    # Nor can they see the corner where a narrow pupil's light ends between two of them.
+    # The pupil's rows, m, are the image's y.
+    corners = _corners(frequency, pupils)
+    farthest_mm = [geometric_mtf.farthest_ray_mm(waves, 1 - curve.axis) for curve in curves]
+    if any(
+        mtf_points.parts_of_a_step(frequency[1], farthest) != 1
+        or not mtf_points.is_well_drawn(
             frequency[: curve.shown], curve.transfer[: curve.shown], curve.limit[: curve.shown]
         )
-        for curve in curves
+        or (
+            corner is not None and np.interp(corner, frequency, curve.limit) > mtf_points.WELL_DRAWN
+        )
+        for curve, farthest, corner in zip(curves, farthest_mm, corners)
     ):
-        _add_points(result, curves, waves, pupils)
+        _add_points(result, curves, farthest_mm, corners, waves, pupils, obstructed)
     return result
 
 
@@ -407,66 +418,91 @@ class _Curve(NamedTuple):
     shown: int  # how many of the frequencies, from 0, have a value (not NaN)
 
 
+class _KnownOtf(NamedTuple):
+    """One curve's complex OTF, close enough together to say how it runs in between."""
+
+    frequency: np.ndarray
+    transfer: np.ndarray
+    # Up to here the curve is followed; past it straight lines join the usual points.
+    followed_to: float
+
+
 def _add_points(
     result: MtfResult,
     curves: list[_Curve],
+    farthest_mm: list[float],
+    corners: list[float | None],
     waves: list[PupilWave],
     pupils: list[ResampledPupil],
+    obstructed: bool,
 ) -> None:
     """Give the default curves points between the usual ones, where straight lines between those
-    leave the curve (``mtf_points``, #440). The usual points keep their values, and the diffraction
-    limits their lines. Nothing is added if either curve would have to be known at more parts of a
-    step than ``mtf_points`` has, as across a line focus (a cylindrical lens): a point in it would
-    have a wrong value, where now only the line to the next one is wrong."""
+    leave the curve (``mtf_points``, #440); none if they follow both. The usual points keep their
+    values, and the diffraction limits their lines, but for a corner between two (``corners``: each
+    curve's, ``_corners``). ``farthest_mm``: how far from the middle of the spot the farthest ray
+    lands along each curve's axis."""
     usual = result.frequency
-    # The pupil's rows, m, are the image's y.
-    parts_needed = []
-    for curve in curves:
-        farthest_mm = geometric_mtf.farthest_ray_mm(waves, 1 - curve.axis)
-        parts = mtf_points.parts_of_a_step(usual[1], farthest_mm)
-        if parts is None:
-            return
-        parts_needed.append(parts)
+    parts_needed = [  # nothing for a curve that is not shown
+        mtf_points.parts_of_a_step(usual[1], farthest) if curve.shown > 1 else 1
+        for curve, farthest in zip(curves, farthest_mm)
+    ]
     # Past the last value that can be seen the lines have nothing to leave.
     lasts = [
         min(mtf_points.last_seen(np.abs(curve.transfer[: curve.shown])) + 1, usual.size - 1)
         for curve in curves
     ]
-    # Where each axis's light ends, and its limit has a corner, if that is not at a usual point.
-    ends = [
-        usual[1]
-        * max(pupil.width[axis] / pupil.finer[axis] for pupil in pupils)
-        / PUPIL_OVERSAMPLING
-        for axis in (0, 1)
-    ]
-    corners = [end for end in ends if end < usual[-1] and np.min(np.abs(usual - end)) > 1e-6 * end]
-    places = np.union1d(mtf_points.places_up_to(usual, max(lasts)), corners)
-    drawn, limits = [], []
-    for curve, last, parts in zip(curves, lasts, parts_needed):
-        known, transfer, limit_at, limit = usual, curve.transfer, usual, curve.limit
-        if parts > 1:
-            # A few steps further than it is drawn, so that the spline does not end there.
-            count = min(last + mtf_points.SPLINE_DEGREE, curve.shown - 1)
-            numbers = np.arange(count * parts)
-            numbers = numbers[numbers % parts > 0]
-            between = [_between_steps(pupil, curve.axis, numbers, parts) for pupil in pupils]
-            after = numbers // parts + 1
-            known = np.insert(usual, after, usual[1] * numbers / parts)
-            transfer = np.insert(transfer, after, np.mean(between, axis=0))
-        if ends[curve.axis] in corners:
-            end = ends[curve.axis]
-            at, limit_place = (int(np.searchsorted(each, end)) for each in (known, limit_at))
-            known, transfer = np.insert(known, at, end), np.insert(transfer, at, 0.0)
-            limit_at, limit = np.insert(usual, limit_place, end), np.insert(limit, limit_place, 0.0)
+    most_parts = max((parts for parts in parts_needed if parts is not None), default=1)
+    places = mtf_points.places_up_to(usual, max(lasts), most_parts)
+    places = np.union1d(places, [corner for corner in corners if corner is not None])
+
+    far: list[shifted_pupil.FarFromFocus] = []
+    if None in parts_needed:
+        far = [
+            shifted_pupil.FarFromFocus(partial(_smooth_pupil, surface, usual[1]))
+            for surface in _pupil_surfaces(waves, obstructed, with_quadratic=True)
+        ]
+    known = []
+    for curve, last, parts, farthest in zip(curves, lasts, parts_needed, farthest_mm):
+        if parts is None:
+            otf, left = _until_faded(far, curve.axis, farthest, usual[curve.shown - 1])
+            places = np.union1d(places, mtf_points.places_between(otf.frequency))
+            if left > geometric_mtf.FADED:
+                result.notes.append(
+                    f"{curve.name.capitalize()} MTF beyond {otf.followed_to:.3g} cycles/mm: it "
+                    "swings faster than its points show (light spread far along that way)"
+                )
+        else:
+            otf = _at_parts_of_a_step(usual, curve, last, parts, pupils)
+        known.append(otf)
+
+    drawn, limits, is_well_drawn = [], [], True
+    for curve, otf, corner in zip(curves, known, corners):
+        frequency, transfer = otf.frequency, otf.transfer
+        limit_at, limit = usual, curve.limit
+        if corner is not None:
+            limit_at, limit = _with_zero_at(corner, limit_at, limit)
+            if corner < frequency[-1]:
+                frequency, transfer = _with_zero_at(corner, frequency, transfer)
         shown = usual[curve.shown - 1]
-        kept = known <= shown
-        modulation = mtf_points.curve_between(
-            known[kept], transfer[kept], np.interp(known[kept], limit_at, limit), places
+        kept = frequency <= shown
+        limit_there = np.interp(frequency[kept], limit_at, limit)
+        modulation = mtf_points.curve_between(frequency[kept], transfer[kept], limit_there, places)
+        followed = places <= otf.followed_to
+        beyond = usual > otf.followed_to
+        straight_on = np.interp(
+            places,
+            np.append(otf.followed_to, usual[beyond]),
+            np.append(modulation[followed][-1], np.abs(curve.transfer[beyond])),
         )
-        straight = np.interp(places, usual, np.abs(curve.transfer))
-        drawn.append(np.where(places <= min(shown, usual[last]), modulation, straight))
+        drawn.append(np.where(followed, modulation, straight_on))
         limits.append(np.interp(places, limit_at, limit))
-    result.frequency = mtf_points.points_to_draw(usual, places, drawn)
+        for values, before in ((drawn[-1], np.abs(curve.transfer)), (limits[-1], curve.limit)):
+            off = np.abs(values - np.interp(places, usual, before))[places <= shown]
+            is_well_drawn &= bool(off.max() <= mtf_points.WELL_DRAWN)
+    if is_well_drawn:
+        return
+
+    result.frequency = mtf_points.points_to_draw(usual, places, drawn + limits)
     chosen = np.isin(places, result.frequency)
     kept = np.isin(result.frequency, usual)
     for curve, modulation, limit in zip(curves, drawn, limits):
@@ -475,6 +511,72 @@ def _add_points(
             values = values[chosen]
             values[kept] = getattr(result, name)
             setattr(result, name, values)
+
+
+def _with_zero_at(
+    place: float, frequency: np.ndarray, values: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The frequencies and their values, with 0 at one more ``place`` among them."""
+    index = int(np.searchsorted(frequency, place))
+    return np.insert(frequency, index, place), np.insert(values, index, 0.0)
+
+
+def _at_parts_of_a_step(
+    usual: np.ndarray, curve: _Curve, last: int, parts: int, pupils: list[ResampledPupil]
+) -> _KnownOtf:
+    """A curve's OTF at so many ``parts`` of each usual step, up to the usual frequency number
+    ``last``, and at the usual ones."""
+    followed_to = float(min(usual[last], usual[curve.shown - 1]))
+    if parts == 1:
+        return _KnownOtf(usual, curve.transfer, followed_to)
+    # A few steps further than it is followed, so that the spline does not end there.
+    count = min(last + mtf_points.SPLINE_DEGREE, curve.shown - 1)
+    numbers = np.arange(count * parts)
+    numbers = numbers[numbers % parts > 0]
+    between = [_between_steps(pupil, curve.axis, numbers, parts) for pupil in pupils]
+    after = numbers // parts + 1
+    return _KnownOtf(
+        np.insert(usual, after, usual[1] * numbers / parts),
+        np.insert(curve.transfer, after, np.mean(between, axis=0)),
+        followed_to,
+    )
+
+
+def _corners(usual: np.ndarray, pupils: list[ResampledPupil]) -> list[float | None]:
+    """Where the light of each of the two axes (rows, columns) ends (cycles/mm), if that is between
+    two of the ``usual`` frequencies: a narrow opening's diffraction limit has a corner there."""
+    corners: list[float | None] = []
+    for axis in (0, 1):
+        steps = max(pupil.width[axis] / pupil.finer[axis] for pupil in pupils) / PUPIL_OVERSAMPLING
+        end = float(usual[1] * steps)
+        between = end < usual[-1] and np.min(np.abs(usual - end)) > 1e-6 * end
+        corners.append(end if between else None)
+    return corners
+
+
+def _until_faded(
+    far: list[shifted_pupil.FarFromFocus], axis: int, farthest_mm: float, highest: float
+) -> tuple[_KnownOtf, float]:
+    """The waves' OTF along an axis from 0 on, for a curve that swings many times in a usual step
+    (``mtf_points.swinging_frequencies``): up to where the MTF has faded for ``SWINGS_FADED``
+    frequencies, ``highest``, or the last the pupil's grid resolves. And the largest MTF of the last
+    of them: what may be left beyond (0 at ``highest``)."""
+    frequency = mtf_points.swinging_frequencies(farthest_mm, highest)
+    transfer = np.ones(frequency.size, complex)
+    together = mtf_points.SWINGS_FADED
+    count, left = 1, 1.0
+    while count < frequency.size and left > mtf_points.WELL_DRAWN:
+        block = slice(count, min(count + together, frequency.size))
+        found = [each.transfers(frequency[block], axis) for each in far]
+        transfer[block] = np.mean([each for each, _, _ in found], axis=0)
+        count += min(resolved for _, _, resolved in found)
+        left = float(np.max(np.abs(transfer[max(count - together, 0) : count])))
+        if count < block.stop:
+            break
+    else:
+        if frequency[count - 1] >= highest:
+            left = 0.0
+    return _KnownOtf(frequency[:count], transfer[:count], float(frequency[count - 1])), left
 
 
 def _between_steps(pupil: ResampledPupil, axis: int, numbers: np.ndarray, parts: int) -> np.ndarray:

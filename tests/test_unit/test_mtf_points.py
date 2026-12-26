@@ -1,6 +1,8 @@
 """The points of the diffraction MTF's default curves (``mtf_points``, #440): where straight lines
 between the usual ones leave the curve, more are added; elsewhere nothing changes."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -9,8 +11,9 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf, mtf_points
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
+from raycrafter.core.wavefront import exit_pupil_distance_mm
+from tests.test_unit.test_cylinder_wavefront import LINE_FOCUS_Z_MM, plano_convex
 from tests.test_unit.test_cylinder_wavefront import bench as cylinder_bench
-from tests.test_unit.test_cylinder_wavefront import cylinder_pcx, plano_convex
 from tests.test_unit.test_mtf import defocused_circular_pupil
 from tests.test_unit.test_mtf_far_from_focus import overlap_mtf
 from tests.test_unit.test_mtf_frequencies import CURVES, WAVELENGTH_NM, defocused_lens
@@ -136,15 +139,27 @@ def test_two_wavelengths_together_are_drawn_as_the_mean_of_theirs():
     assert drawn == pytest.approx(np.abs(np.mean(transfers, axis=0)), abs=ONCE_DRAWN_WITHIN)
 
 
-def test_the_agents_get_the_curve_where_it_is():
-    """``get_mtf`` thins the points by number: most of what it sends is where the curve is."""
+@pytest.mark.parametrize("light", ["far from focus", "line focus"])
+def test_the_agents_few_points_follow_the_curve(light):
+    """Of 25 chosen evenly by number the lines were 0.09 off."""
+    state = defocused_lens(208.2).state()
+    if light == "line focus":
+        state = cylinder_bench([plano_convex(20.0)], LINE_FOCUS_Z_MM)
     tools = DesignTools(OpticalModel(empty=True))
-    tools.model.state = defocused_lens(208.2).state()
-    sent = tools.get_mtf()
-    frequency = np.array(sent["frequency_cycles_per_mm"])
-    assert frequency[0] == 0.0 and np.all(np.diff(frequency) > 0.0)
-    assert np.sum(frequency < 0.1 * frequency[-1]) > 8
-    assert None not in sent["tangential"]
+    tools.model.state = state
+    result = mtf.compute_mtf(state)
+    for sent, off in ((tools.get_mtf(), 0.03), (tools.get_polychromatic_mtf(), 0.1)):
+        frequency = np.array(sent["frequency_cycles_per_mm"])
+        assert frequency[0] == 0.0 and np.all(np.diff(frequency) > 0.0)
+        assert frequency[-1] == pytest.approx(result.frequency[-1], abs=1e-3)
+        for name in ("tangential", "sagittal"):
+            curve = getattr(result, name)
+            values = np.array(sent[name], dtype=float)  # None: NaN
+            assert np.isnan(values).any() == np.isnan(curve).any()
+            known = np.isfinite(values)
+            there = result.frequency <= frequency[known][-1]
+            drawn = np.interp(result.frequency[there], frequency[known], values[known])
+            assert np.max(np.abs(drawn - curve[there])) < off
 
 
 def crossed_cylinders():
@@ -181,11 +196,90 @@ def test_cylindrical_lenses_get_points_too(monkeypatch):
     assert there == pytest.approx(result.sagittal[known], abs=0.004)
 
 
-def test_a_line_focus_keeps_its_usual_points():
-    """Across the line the curve falls within a hundredth of a step: no point of it could be given
-    its value, so none is added, though the tangential curve alone would have some."""
-    result = mtf.compute_mtf(cylinder_pcx())
-    assert result.frequency.size == mtf.MTF_FREQUENCIES
+def disc_of_light(frequency: np.ndarray, radius_mm: float, distance_mm: float) -> np.ndarray:
+    """The MTF along the line an even round beam lands as, parallel along it: the overlap of the
+    beam's disc with itself shifted by wavelength x frequency x ``distance_mm`` (to the exit
+    pupil), light at x having the phase frequency x."""
+    shift_mm = frequency[:, None] * WAVELENGTH_NM * 1e-6 * distance_mm
+    x_mm = radius_mm * (np.arange(4000) + 0.5) / 4000.0
+    height = np.sqrt(np.clip(radius_mm**2 - (x_mm + 0.5 * shift_mm) ** 2, 0.0, None))
+    light = np.sum(height * np.cos(2.0 * np.pi * frequency[:, None] * x_mm), axis=1)
+    return np.abs(light) / light[0]
+
+
+@pytest.mark.parametrize("diameter_mm", [4.0, 10.0])
+def test_across_a_line_focus_the_curve_is_drawn_until_it_has_faded(diameter_mm):
+    """An even beam on a cylindrical lens lands as a line as long as it is wide, bright in the
+    middle: across it the MTF falls to 0 within a tenth of a usual step, and lines from 1 to the next
+    usual point were 0.9 off, without a word (#440's review)."""
+    state = cylinder_bench([plano_convex(20.0)], LINE_FOCUS_Z_MM, diameter_mm=diameter_mm)
+    result = mtf.compute_mtf(state)
+    usual = np.linspace(0.0, result.frequency[-1], mtf.MTF_FREQUENCIES)
+    frequency = np.linspace(0.0, usual[1], 1000)
+    expected = disc_of_light(frequency, 0.5 * diameter_mm, exit_pupil_distance_mm(state))
+    drawn = np.interp(frequency, result.frequency, result.sagittal)
+    assert np.max(np.abs(drawn - expected)) < ONCE_DRAWN_WITHIN
+    assert np.all(np.isin(usual, result.frequency))
+    # The other way too, where it is in focus: at frequencies between the points.
+    between = np.arange(1, 40, 3) * usual[1] / 2.0
+    given = mtf.compute_mtf(state, frequencies=between)
+    drawn = np.interp(between, result.frequency, result.tangential)
+    assert drawn == pytest.approx(given.tangential, abs=0.002)
+
+
+def two_spots(apart_mm: float) -> tuple[mtf.MtfResult, mtf.MtfResult]:
+    """The MTF of a slightly defocused spot, and of it with another like it so far away along y, as
+    two colours land."""
+    state = defocused_lens(200.5).state()
+    (wave,) = mtf.trace_mtf_waves(state, [state.fields[0]])
+    place = (wave.chief_point_mm[0], wave.chief_point_mm[1] + apart_mm)
+    other = dataclasses.replace(
+        wave,
+        chief_point_mm=place,
+        image_mm=wave.image_mm + [0.0, apart_mm],
+        edge=dataclasses.replace(wave.edge, chief_point_mm=place),
+    )
+    return mtf.mtf_of_waves([wave]), mtf.mtf_of_waves([wave, other])
+
+
+@pytest.mark.parametrize("turns", [0.3, 1.0, 2.9, 4.0])
+def test_two_colours_a_turn_apart_at_each_usual_point_are_not_taken_for_one(turns):
+    """The MTF of two spots is |cos(pi f d)| times one's. With d one turn in a usual step it is 1
+    times at every usual point and 0 between: the curve looked as smooth as one spot's."""
+    alone, _ = two_spots(0.0)
+    apart_mm = turns * 100.0 / alone.frequency[-1]
+    _, together = two_spots(apart_mm)
+    frequency = np.linspace(0.0, (0.95 if turns < 3 else 0.2) * alone.frequency[-1], 4001)
+    one = np.interp(frequency, alone.frequency, alone.tangential)
+    drawn = np.interp(frequency, together.frequency, together.tangential)
+    expected = one * np.abs(np.cos(np.pi * frequency * apart_mm))
+    assert np.max(np.abs(drawn - expected)) < ONCE_DRAWN_WITHIN
+    assert not together.notes
+
+
+def test_a_curve_with_too_many_swings_to_draw_says_so():
+    alone, _ = two_spots(0.0)
+    _, together = two_spots(12.0 * 100.0 / alone.frequency[-1])
+    (note,) = together.notes
+    assert note.startswith("Tangential MTF beyond") and "swings faster than its points" in note
+
+
+@pytest.mark.parametrize("height_mm", [0.2, 1.0])
+def test_the_end_of_a_slits_curve_is_a_corner_of_it(height_mm):
+    """In focus the MTF of an opening is a straight line to 0 at height / (wavelength x distance),
+    between two usual points: lines between those were up to 0.1 off there."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=300.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.add_aperture(front_z_mm=299.0, width_mm=8.0, height_mm=height_mm)
+    bench.set_image_z(400.0)
+    result = bench.mtf()
+    end = height_mm / (100.0 * WAVELENGTH_NM * 1e-6)
+    frequency = np.linspace(0.0, 1.5 * end, 300)
+    expected = np.clip(1.0 - frequency / end, 0.0, None)
+    for name in ("tangential", "limit_tangential"):
+        drawn = np.interp(frequency, result.frequency, getattr(result, name))
+        assert np.max(np.abs(drawn - expected)) < ONCE_DRAWN_WITHIN
 
 
 # ------------------------------------------------------------------------------- the rules
@@ -197,6 +291,18 @@ def test_how_closely_the_curve_must_be_known_follows_the_spot():
     assert mtf_points.parts_of_a_step(2.0, 0.6) == 4
     assert mtf_points.parts_of_a_step(2.0, 1.0) == 8
     assert mtf_points.parts_of_a_step(2.0, 5.0) is None  # a line focus
+    swinging = mtf_points.swinging_frequencies(5.0, 1.0)
+    assert swinging[-1] == 1.0 and np.all(np.diff(swinging) * 5.0 <= 1.0 / 3.0 + 1e-12)
+    assert mtf_points.swinging_frequencies(5.0, 100.0).size == mtf_points.MOST_SWINGING + 1
+
+
+def test_few_points_are_those_the_lines_miss_most():
+    frequency = np.linspace(0.0, 10.0, 101)
+    curve = np.where(frequency < 1.0, 1.0 - frequency, 0.0)
+    assert mtf_points.points_to_send(frequency, [curve], 5).tolist() == [0, 10, 100]
+    stops = np.where(frequency > 4.0, np.nan, curve)
+    assert mtf_points.points_to_send(frequency, [stops], 5).tolist() == [0, 10, 40, 41, 100]
+    assert mtf_points.points_to_send(frequency[:4], [curve[:4]], 5).tolist() == [0, 1, 2, 3]
 
 
 def test_points_are_added_only_where_the_lines_leave_the_curve():
