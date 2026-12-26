@@ -636,7 +636,7 @@ def cousa_behind_a_coverslip():
 
 
 def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
-    """The Cousa surrogate was fitted to fields of 7 degrees (a point 2.5 mm off the axis). Light
+    """The Cousa surrogate was fitted to fields of 8.5 degrees (a point 3 mm off the axis). Light
     from a point on the axis, within the NA 0.5 the box takes, is all inside the fit; scattered
     light that leaves the tissue farther out is marked ``outside_fit``, neither passed nor
     blocked (#25)."""
@@ -654,10 +654,10 @@ def test_the_cousa_cannot_say_where_the_photons_are_beyond_its_fitted_field():
     traced = scattered_collection.objective_trace(state, phantom, deep, 20_000)
     radius = np.hypot(traced.escaped.x_mm, traced.escaped.y_mm)
     outside, collected = traced.outside_fit, traced.collected
-    assert outside.mean() > 0.1  # a large share
-    assert np.mean(radius[outside] > 2.0) > 0.8  # beyond about 20 mm * tan 7 degrees
+    assert outside.mean() > 0.05  # a good share, although the fit goes to 8.5 degrees
+    assert np.mean(radius[outside] > 2.5) > 0.8  # beyond about 20 mm * tan 8.5 degrees
     assert not np.any(outside & collected)
-    assert np.mean(radius[collected] < 2.7) > 0.99  # almost nothing is passed from beyond it
+    assert np.mean(radius[collected] < 3.25) > 0.99  # almost nothing is passed from beyond it
 
 
 def test_the_oba_place_is_at_the_back_of_the_objective():

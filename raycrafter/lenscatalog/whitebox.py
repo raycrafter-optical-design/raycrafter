@@ -121,9 +121,23 @@ BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 # The largest field angle (degrees) of the vendor's own file, where the fit was widened beyond it
 # (``Surrogate.vendor_field_deg``, #575): between it and the fit's own the box is extrapolated. Not
 # in the packaged surrogates, which hold only the field they were sampled to.
-# - SL50-2P2: 11.5 degrees; the fit was sampled to 1.2 times that, 13.8.
+# - SL50-2P2: 11.5 degrees; the fit was sampled to 16.5, past the corner of a square scan (#575).
 # The other boxes' vendor ranges are not recorded here.
 BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5}
+
+
+# How wide (half, mm) each box is drawn and listed, by part number, whatever the fit's range: a
+# fit made over a wider field does not make the lens bigger, and the edge rays of so wide a
+# range are ones the lens stops, where the fit's numbers mean nothing. Each holds the rays its
+# box lets through at its middle wavelength (tested). It stops no light. A box not named here is drawn as wide as its
+# fitted beam (``Surrogate.drawn_semi_aperture_mm``).
+BOX_DRAWN_SEMI_APERTURE_MM = {
+    "Pacific Optica Cousa": 21.636,
+    "Thorlabs LSM04-BB": 16.244,
+    "Thorlabs LSM54-850": 22.647,
+    "Thorlabs SL50-2P2": 14.588,
+    "Thorlabs TL200-2P2": 24.979,
+}
 
 
 @dataclass(frozen=True)
@@ -371,13 +385,15 @@ def package(input_folder: Path) -> dict:
         bands_text = " and ".join(
             f"{1000 * low:.0f}-{1000 * high:.0f}" for low, high in fitted.wavelength_bands_um
         )
-        lenses[f"{maker} {path.stem}"] = {
+        part_number = f"{maker} {path.stem}"
+        drawn_mm = BOX_DRAWN_SEMI_APERTURE_MM.get(part_number)
+        lenses[part_number] = {
             "surrogate": data,
             "category": category,
             "family": family,
             "lens_front_z_mm": fitted.lens_front_z_mm,
             "output_plane_z_mm": fitted.output_plane_z_mm,
-            "semi_aperture_mm": fitted.drawn_semi_aperture_mm(middle_um),
+            "semi_aperture_mm": drawn_mm or fitted.drawn_semi_aperture_mm(middle_um),
             "focal_length_mm": fitted.paraxial(middle_um)["effective_focal_length_mm"],
             "wavelength_range_nm": [1000.0 * low_um, 1000.0 * high_um],
             "description": (

@@ -251,7 +251,7 @@ def test_light_outside_a_boxs_fit_is_named_as_such_not_as_the_boxs_loss():
 
 
 def test_light_outside_the_fit_of_a_box_in_the_objective_is_noted():
-    """The Cousa turned round as the objective, the field 3 mm wide, beyond its 7 degrees."""
+    """The Cousa turned round as the objective, the field 4 mm wide, beyond its 8.5 degrees."""
     bench = Bench(empty=True)
     bench.set_field(0, wavelength_nm=920.0)
     bench.add_lens("Pacific Optica Cousa")
@@ -259,7 +259,7 @@ def test_light_outside_the_fit_of_a_box_in_the_objective_is_noted():
     bench.set_finite_object()
     bench.add_lens("AC508-180-AB")
     assert not any("outside the beam" in note for note in bench.light_delivered().notes)
-    bench.add_field(height_y_mm=3.0)
+    bench.add_field(height_y_mm=4.0)
     result = bench.light_delivered()
     assert result.wavelengths[0].outside_fit > 0.1
     assert any("outside the beam a black box in the objective" in note for note in result.notes)
