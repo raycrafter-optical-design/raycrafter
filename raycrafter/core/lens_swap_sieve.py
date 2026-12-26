@@ -208,7 +208,9 @@ class QuickTrace:
         rays = _Rays(x, y, slope_x * along_z, slope_y * along_z, along_z)
         ahead_mm = lengths_mm[0]  # from the plane the rays are at to the next vertex
         before = self.source_index[None]
-        over_rims, squares, pieces = [], [], []
+        over_rims: list[np.ndarray] = []
+        squares: list[np.ndarray] = []
+        pieces: list[np.ndarray] = []
         for number, faces in enumerate(elements):
             over = np.full((lengths_mm[0].size, len(self.wavelengths_nm)), -1.0)
             if faces is None:
