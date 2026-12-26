@@ -22,8 +22,8 @@ PART_TOOLTIP = "Which detector"
 SHAPE_TOOLTIP = "Shape of the active area"
 SHAPE_BOX_WIDTH_PX = 102
 SIZE_BOX_WIDTH_PX = 110  # holds "1000.00 mm", with room for Linux's wider serif
-NA_BOX_WIDTH_PX = 80
-HALF_ANGLE_BOX_WIDTH_PX = 80
+NA_BOX_WIDTH_PX = 64  # holds "1.500", with the same room
+HALF_ANGLE_BOX_WIDTH_PX = 64  # holds "90.0°"
 ANY_ANGLE_TEXT = "any"  # the NA and half-angle boxes at 0: light at any angle
 SHAPE_LABELS = {DetectorShape.ROUND: "Round", DetectorShape.RECTANGLE: "Rectangle"}
 
@@ -111,7 +111,8 @@ class DetectorSettings(QWidget):
         self.half_angle_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"acceptance_half_angle_deg": value})
         )
-        layout.addWidget(group("Half-angle =", self.half_angle_box))
+        # A symbol, as a mirror's angle has: the page is the widest one, and its tooltip has the word
+        layout.addWidget(group("θ =", self.half_angle_box))
 
         self.remove_button = QPushButton("Remove")
         self.remove_button.setToolTip("Take the detector off the image plane")
@@ -139,7 +140,9 @@ class DetectorSettings(QWidget):
                 box.blockSignals(True)
                 box.setValue(getattr(detector, key))
                 box.blockSignals(False)
-        for size_group, shape in self.size_groups:
+        # The other shape's boxes go first: with all three shown, even for a moment, the page is
+        # laid out too wide for the bar, which then shows its ">>" menu.
+        for size_group, shape in sorted(self.size_groups, key=lambda it: it[1] == detector.shape):
             size_group.setVisible(shape == detector.shape)
         na = detector.acceptance_na or 0.0
         if self.na_box.value() != round(na, self.na_box.decimals()):
