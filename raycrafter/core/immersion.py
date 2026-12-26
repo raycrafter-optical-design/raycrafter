@@ -6,7 +6,8 @@ part of the placed lens, and placing the lens changes no gap's medium (Rob, 2026
 automatic fill was confusing, as an objective is as often turned round, focusing a scanned
 beam into the sample on its right). Instead ``immersion_warnings`` says, while the gap on the
 design's front holds another medium, which gap that is and how to fill it: the gap in front
-of it when it faces the source, the gap after it when turned round. The warnings are in
+of it when it faces the source, the gap after it when turned round. It also says so if the
+medium is on its back as well. The warnings are in
 ``get_summary``'s and ``Bench.summary``'s, the report and the window's status line.
 
 A water design is satisfied by the Immersion tool's Water (Rob, 2026-12-07) as well as by its
@@ -97,9 +98,30 @@ def object_side_gap(state: OpticalState, element_index: int) -> int:
     return element_index - 1 if element_index > 0 else SOURCE_GAP_INDEX
 
 
+def _image_side_gap(state: OpticalState, element_index: int) -> int:
+    """The gap on a lens's back (image side): the other one than ``object_side_gap``."""
+    is_after = object_side_gap(state, element_index) == element_index
+    return element_index - 1 if is_after else element_index
+
+
+def _medium_behind_too_warning(state: OpticalState, index: int, name: str) -> str | None:
+    """A sentence if an objective whose front is in its medium has that same medium on its back
+    as well, else None. Only when both sides hold it: with the medium on its back alone the
+    light may be meant to come out into it, and the gap on its front is named already."""
+    back_gap = _image_side_gap(state, index)
+    held = state.medium_behind(back_gap)
+    if held == AIR or held != state.medium_behind(object_side_gap(state, index)):
+        return None
+    where = "after it" if back_gap == index else "in front of it"
+    return (
+        f"{name} has {material_label(held)} on both sides, but only its front is meant to be in "
+        f"it: empty the gap {where} (select its medium and press Delete)"
+    )
+
+
 def immersion_warnings(state: OpticalState) -> list[str]:
     """A sentence for each immersion design whose front's gap holds another medium than its
-    design's: which gap, and how to fill it."""
+    design's (which gap, and how to fill it), or whose back is in its medium as well."""
     warnings = []
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedLens) and element.objective is not None:
@@ -112,9 +134,11 @@ def immersion_warnings(state: OpticalState) -> list[str]:
             continue
         held = state.medium_behind(object_side_gap(state, index))
         entry = vendors.load_catalog().find(element.part_number, element.vendor)
-        if held == medium or (_is_water(entry.immersion) and _stands_in_for(held, medium)):
-            continue
         name = element.label or entry.list_name
+        if held == medium or (_is_water(entry.immersion) and _stands_in_for(held, medium)):
+            if behind_too := _medium_behind_too_warning(state, index, name):
+                warnings.append(behind_too)
+            continue
         gap = "after it (it is turned round)" if element.flipped else "in front of it"
         warnings.append(
             f"{name} is designed for {entry.immersion} on its front, but the gap {gap} holds "
@@ -130,15 +154,15 @@ OBJECTIVE_INDEX_TOLERANCE = 0.005
 
 def _objective_warning(state: OpticalState, index: int, objective_lens: PlacedLens) -> str | None:
     """A sentence if the gap on a datasheet objective's front holds a medium whose index is not
-    the datasheet's (#355), else None. The objective has no medium of its own: its mapping is
-    for the index the datasheet gives, as the lens file of a catalogue immersion design is for
-    its model water."""
+    the datasheet's (#355), or its back is in that medium as well, else None. The objective has
+    no medium of its own: its mapping is for the index the datasheet gives, as the lens file of
+    a catalogue immersion design is for its model water."""
     assert objective_lens.objective is not None
     wanted = objective_lens.objective.object_index
     held = state.medium_behind(object_side_gap(state, index))
     held_index = medium_index(held, D_LINE_UM * 1000)
     if abs(held_index - wanted) <= OBJECTIVE_INDEX_TOLERANCE:
-        return None
+        return _medium_behind_too_warning(state, index, objective_lens.name)
     how = (
         "leave it air"
         if wanted == 1.0

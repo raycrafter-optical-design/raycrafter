@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import instruments
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
@@ -95,6 +96,7 @@ class InstrumentTools:
             )
         return {"kinds": kinds}
 
+    @says_where_medium_ends
     def add_instrument(
         self, kind: str, inputs: dict | None = None, front_z_mm: float | None = None
     ) -> dict:

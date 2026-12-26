@@ -590,3 +590,9 @@ N: the PMT5101/M's photocathode depth (8.64 mm) is derived from the maker's draw
 maker's angle: 1.5 mm of glass would move the focus back by 0.5 to 0.6 mm and pass the photocathode's edge up to about NA 0.63.
 Edge clipped from NA 0.535, centre from NA 0.82; evenly lit photocathode loses 0.2 / 3.3 / 24 % at NA 0.59 / 0.7 / 0.9. PDA45: corner from NA 0.69, centre from NA 0.86.
 X: aperture elements in front of the IP; saving the openings in the project (a corrected number would not reach old files).
+
+### 261226 A medium set on an empty bench ends at the first lens or window
+D: with no lens or window on the bench, the medium is the source's: it stays in front of the first
+one put there and behind that is air (an iris of any size stands in it: whether it was sized before or after must not matter); the agent tools say so. Elsewhere an added element still takes its gap's medium on both sides.
+W: a dipping objective placed by z had water on its back too (magnification -23.5 for -11.1), with no warning. Rejected:
+keeping it on both sides with only a warning. `immersion_warnings` names saved designs that have it.

@@ -47,10 +47,11 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import assemblies, diode_windows, gaps, scanners
+from raycrafter.core import assemblies, diode_windows, gaps, media, scanners
 from raycrafter.core.aberrated_lens import check_aberrations
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.fields import source_plane_is_placeless
+from raycrafter.core.materials import AIR
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
@@ -637,6 +638,9 @@ def _append_element(state: OpticalState, new_element: AnyElement) -> None:
     check_black_box_media(replace(state, elements=[*state.elements, new_element]))
     _give_own_ids(state, [new_element])
     elements = state.elements
+    filling_medium = media.medium_filling_bench(state)
+    if filling_medium is not None and is_thin_insert(new_element):
+        new_element.medium_after = filling_medium  # an iris put in it does not end it
     splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
     if not splits_image_gap:
         refuse_if_image_gap_locked(state, "add an element behind the last one")
@@ -868,10 +872,15 @@ def _insert_elements(
     if problem is not None:
         raise ValueError(problem)
 
-    # It fills the gap it lands in on both sides (``media``): its own inner gaps are its own.
+    # It fills the gap it lands in on both sides (``media``), unless the medium there is the
+    # source's and no lens or window ended it yet. Its own inner gaps are its own.
     # A black box needs air on both sides (#270): refuse before anything is changed.
     medium_before = new_elements[-1].medium_after
-    new_elements[-1].medium_after = state.medium_behind(new_index - 1)
+    last_new_index = new_index + len(new_elements) - 1
+    filled_bench = media.medium_filling_bench(state) is not None
+    new_elements[-1].medium_after = media.medium_behind_added(
+        state, widened, new_index, last_new_index
+    )
     try:
         check_black_box_media(replace(widened, source_medium=state.source_medium))
     except ValueError:
@@ -880,6 +889,8 @@ def _insert_elements(
     _give_own_ids(state, new_elements)
     _hand_on_roles(state, new_elements)
     elements[new_index:new_index] = new_elements
+    if filled_bench and new_elements[-1].medium_after == AIR:
+        media.empty_gaps_behind(state, last_new_index)
     state.source_z = widened.source_z
     state.source_gap_locked = widened.source_gap_locked
     new_indices = list(range(new_index, new_index + len(new_elements)))
