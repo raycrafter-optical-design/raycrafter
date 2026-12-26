@@ -91,10 +91,10 @@ def check_it(state: OpticalState, asked: LensSwapRequest, table: LensShapeTable)
     before = copy.deepcopy(state)
     result = find_better_lenses(state, asked, table=table)
     assert state == before
-    assert result.alternatives[0].check.order <= result.present.check.order
+    assert result.designs[0].check.order <= result.present.check.order
     assert result.present.check.order <= result.before.order
     request = result.request.design_request()
-    for each in result.alternatives:
+    for each in result.designs:
         applied = copy.deepcopy(state)
         entry = None if each.is_present_lens else load_catalog().find(each.part_number)
         new = None if entry is None else make_lens(entry)
@@ -113,7 +113,7 @@ def test_a_swap_with_other_things_on_the_bench(name):
     make, element_index, gap_indices = BENCHES[name]
     asked = LensSwapRequest(element_index, EXPAND, gap_indices)
     result = check_it(make(), asked, table_of("AC508-150-A", "ACA254-150-A"))
-    assert len(result.alternatives) >= 3
+    assert len(result.designs) >= 3
 
 
 def test_a_lens_that_the_light_meets_twice_is_refused():

@@ -19,6 +19,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.lens_swap import (
+    NO_LONGER_SOLD,
     TOO_SMALL,
     WRONG_MAGNIFICATION,
     find_better_lenses,
@@ -148,11 +149,11 @@ def test_the_first_order_gaps_do_the_task(task):
 
 def test_it_finds_the_best_lens_of_a_small_table():
     result = expander_result()
-    names = [each.name for each in result.alternatives]
+    names = [each.name for each in result.designs]
     assert names[0] == "ACA254-150-A, turned round"
-    qualities = [each.check.quality for each in result.alternatives]
+    qualities = [each.check.quality for each in result.designs]
     assert qualities == sorted(qualities) and qualities[0] == pytest.approx(22.45, rel=0.01)
-    assert all(not each.check.missed for each in result.alternatives)
+    assert all(not each.check.missed for each in result.designs)
     assert result.left_out[WRONG_MAGNIFICATION] >= 2
     assert any("Tried" in note and "lens shapes" in note for note in result.notes())
 
@@ -163,15 +164,15 @@ def test_the_present_lens_is_listed_with_its_gaps_set_again():
     own = optimise_gaps(expander(), ASKED.design_request())
     assert result.present.check.quality == pytest.approx(own.after.quality, rel=0.01)
     assert result.present.check.quality < 0.1 * result.before.quality
-    turned = [each for each in result.alternatives if each.is_present_lens and each.turned_round]
-    assert len(turned) == 1 and turned[0].place < result.present.place
+    turned = [each for each in result.designs if each.is_present_lens and each.turned_round]
+    assert len(turned) == 1 and turned[0].rank < result.present.rank
     assert result.present not in result.better and turned[0] in result.better
 
 
 def test_what_is_listed_is_what_the_bench_does_once_it_is_applied():
     result = expander_result()
     catalog = load_catalog()
-    for each in result.alternatives:
+    for each in result.designs:
         state = expander()
         new = None if each.is_present_lens else make_lens(catalog.find(each.part_number))
         request = result.request.design_request()
@@ -181,12 +182,12 @@ def test_what_is_listed_is_what_the_bench_does_once_it_is_applied():
         assert state.elements[1].flipped == each.flipped
 
 
-def test_designs_as_good_share_a_place():
+def test_designs_as_good_share_a_rank():
     result = expander_result()
-    first, second = result.alternatives[:2]
-    assert (second.place == 1) == (second.check.quality <= 1.02 * first.check.quality)
-    places = [each.place for each in result.alternatives]
-    assert places == sorted(places) and places[0] == 1
+    first, second = result.designs[:2]
+    assert (second.rank == 1) == (second.check.quality <= 1.02 * first.check.quality)
+    ranks = [each.rank for each in result.designs]
+    assert ranks == sorted(ranks) and ranks[0] == 1
 
 
 def test_a_poor_lens_is_replaced_by_the_good_one_of_a_relay():
@@ -198,9 +199,9 @@ def test_a_poor_lens_is_replaced_by_the_good_one_of_a_relay():
     poor = relay()
     poor.elements[1] = lens("LA1509-A", 200.0)
     result = find_better_lenses(poor, asked, table=table)
-    assert result.alternatives[0].part_number == "AC254-100-A"
-    assert result.alternatives[0].check.quality < 1.02 * best.after.quality
-    assert result.present.check.quality > 1.3 * result.alternatives[0].check.quality
+    assert result.designs[0].part_number == "AC254-100-A"
+    assert result.designs[0].check.quality < 1.02 * best.after.quality
+    assert result.present.check.quality > 1.3 * result.designs[0].check.quality
 
 
 def test_one_lens_that_focuses_a_beam_has_only_the_gap_behind_it():
@@ -214,9 +215,9 @@ def test_one_lens_that_focuses_a_beam_has_only_the_gap_behind_it():
     assert (request.task, request.gap_indices) == (FOCUS_TO_SPOT, (0,))
     assert request.focal_lengths_mm == pytest.approx((90.0, 110.0), rel=0.02)
     result = find_better_lenses(state, LensSwapRequest(0), table=small_table())
-    assert result.alternatives[0].part_number == "AC254-100-A"
-    assert not result.alternatives[0].turned_round
-    assert result.alternatives[0].check.quality < 0.2 * result.present.check.quality
+    assert result.designs[0].part_number == "AC254-100-A"
+    assert not result.designs[0].turned_round
+    assert result.designs[0].check.quality < 0.2 * result.present.check.quality
 
 
 def test_gaps_that_are_not_to_change_keep_their_length():
@@ -224,7 +225,7 @@ def test_gaps_that_are_not_to_change_keep_their_length():
     state = relay()
     asked = LensSwapRequest(0, RELAY, (0,), 2.0)
     result = find_better_lenses(state, asked, table=small_table())
-    for each in result.alternatives:
+    for each in result.designs:
         applied = copy.deepcopy(state)
         new = None if each.is_present_lens else make_lens(load_catalog().find(each.part_number))
         request = result.request.design_request()
@@ -246,20 +247,44 @@ def test_stopped_it_lists_the_best_so_far():
     assert "stopped" in result.notes()[0]
     assert result.present.check.quality <= result.before.quality
     at_once = find_better_lenses(expander(), ASKED, stop=lambda: True, table=small_table())
-    assert [each.name for each in at_once.alternatives] == ["AC508-150-A"]
+    assert [each.name for each in at_once.designs] == ["AC508-150-A"]
     assert at_once.present.check == at_once.before
 
 
 def test_suppliers_only_and_preferred():
     only = replace(ASKED, suppliers=("Edmund Optics",))
     result = find_better_lenses(expander(), only, table=small_table())
-    others = [each for each in result.alternatives if not each.is_present_lens]
+    others = [each for each in result.designs if not each.is_present_lens]
     assert {each.supplier for each in others} == {"Edmund Optics"}
     preferred = replace(ASKED, preferred_supplier="Edmund Optics", preference_margin_percent=10.0)
     result = find_better_lenses(expander(), preferred, table=small_table())
-    assert result.alternatives[0].part_number == "47643"  # 3 % behind the best
+    assert result.designs[0].part_number == "47643"  # 3 % behind the best
     with pytest.raises(ValueError, match="no supplier 'Edmunds': there are Edmund Optics, Thor"):
         find_better_lenses(expander(), replace(ASKED, suppliers=("Edmunds",)), table=small_table())
+
+
+def test_a_part_no_longer_sold_is_offered_only_if_that_is_allowed():
+    catalog = load_catalog()
+    assert catalog.find("AC508-200-A").discontinued
+    parts = ("AC508-200-A", "AC254-200-A", "LA1708-A")
+    table = LensShapeTable(LensCatalog([catalog.find(part) for part in parts]))
+
+    def search(present: str, allowed: bool):
+        state = OpticalState(
+            elements=[lens(present, 50.0)],
+            fields=[BeamField(diameter_mm=10.0, wavelength_nm=each) for each in COLOURS_NM[:2]],
+            image_z=250.0,
+        )
+        asked = LensSwapRequest(0, FOCUS_TO_SPOT, allow_discontinued=allowed)
+        return find_better_lenses(state, asked, table=table)
+
+    without = search("LA1708-A", False)
+    assert "AC508-200-A" not in [each.part_number for each in without.designs]
+    assert without.left_out[NO_LONGER_SOLD] == 1
+    marked = [each for each in search("LA1708-A", True).designs if each.discontinued]
+    assert {each.part_number for each in marked} == {"AC508-200-A"}
+    present = search("AC508-200-A", False).present  # the bench has it
+    assert present.part_number == "AC508-200-A" and present.discontinued
 
 
 def test_lenses_too_small_for_the_light_are_left_out():
@@ -268,7 +293,7 @@ def test_lenses_too_small_for_the_light_are_left_out():
         light.diameter_mm = 9.5  # 28.5 mm at the second lens
     result = find_better_lenses(state, ASKED, table=small_table())
     assert result.left_out[TOO_SMALL] >= 2
-    assert all(each.is_present_lens for each in result.alternatives)
+    assert all(each.is_present_lens for each in result.designs)
     assert sum(result.present.check.rays_through) >= sum(result.before.rays_through)
 
 
@@ -300,7 +325,7 @@ def test_what_hangs_on_the_lens_stays():
     state.image_z = 500.0
     tolerances.set_element_tolerances(state, 1, decentre_mm=0.02)
     result = expander_result()
-    best = result.alternatives[0]
+    best = result.designs[0]
     request = LensSwapRequest(1, EXPAND, (0,)).design_request()
     behind_mm = state.elements[2].z - old.back_z
     new = make_lens(load_catalog().find(best.part_number))
@@ -316,7 +341,7 @@ def test_what_hangs_on_the_lens_stays():
 
 def test_it_is_refused_once_the_design_has_changed_or_the_lens_is_in_an_assembly():
     result = expander_result()
-    best = result.alternatives[0]
+    best = result.designs[0]
     new = make_lens(load_catalog().find(best.part_number))
     asked = result.request.design_request(), 1, new, best.flipped, best.changes, result.design
     changed = expander()
@@ -355,7 +380,7 @@ def test_an_ideal_lens_can_be_swapped_for_a_real_one():
     state = expander()
     state.elements[1] = make_paraxial_lens(150.0, 290.0)
     result = find_better_lenses(state, ASKED, table=small_table())
-    real = [each for each in result.alternatives if not each.is_present_lens]
+    real = [each for each in result.designs if not each.is_present_lens]
     assert real[0].name == "ACA254-150-A, turned round"
 
 

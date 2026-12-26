@@ -24,7 +24,7 @@ from raycrafter.core.gap_search import GapChange
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_swap import LensAlternative, LensSwapResult
 from raycrafter.core.lens_swap_request import (
-    ALTERNATIVES,
+    DESIGNS_LISTED,
     PREFERENCE_MARGIN_PERCENT,
     LensSwapRequest,
 )
@@ -51,7 +51,8 @@ def swap_request_for(
     focal_lengths_mm: Sequence[float] | None = None,
     largest_diameter_mm: float | None = None,
     known_coatings_only: bool = False,
-    alternatives: int = ALTERNATIVES,
+    allow_discontinued: bool = False,
+    designs: int = DESIGNS_LISTED,
 ) -> LensSwapRequest:
     """A request with the lens, and the element in front of each gap, given as an index or an id."""
     if focal_lengths_mm is not None and len(focal_lengths_mm) != 2:
@@ -73,7 +74,8 @@ def swap_request_for(
         else (float(focal_lengths_mm[0]), float(focal_lengths_mm[1])),
         largest_diameter_mm=largest_diameter_mm,
         known_coatings_only=known_coatings_only,
-        alternatives=alternatives,
+        allow_discontinued=allow_discontinued,
+        designs=designs,
     )
 
 
@@ -121,7 +123,7 @@ def swap_result_to_plain(result: LensSwapResult) -> dict:
         if request.focal_lengths_mm is None
         else list(request.focal_lengths_mm),
         "before": check_to_plain(result.before),
-        "alternatives": [_alternative_to_plain(each) for each in result.alternatives],
+        "designs": [_alternative_to_plain(each) for each in result.designs],
         "better_than_present": len(result.better),
         "stopped": result.stopped,
         "notes": result.notes(),
@@ -146,12 +148,12 @@ class LensSwapTools:
         def _catalog_entry(self, part_number: str, vendor: str | None = None) -> CatalogEntry: ...
 
     def apply_lens_swap(
-        self, element: int | str, alternative: dict, task: str, design: str
+        self, element: int | str, found_design: dict, task: str, design: str
     ) -> dict:
         """Put one of the lenses a lens swap search found (start_lens_swap_search) on the bench in
         place of ``element``, with its gaps, all in one edit.
 
-        ``alternative`` is one entry of the result's ``alternatives`` as it is (needed of it:
+        ``found_design`` is one entry of the result's ``designs`` as it is (needed of it:
         part_number, supplier, flipped, is_present_lens and gaps); ``task`` and ``design`` are the
         result's. The new lens takes over the name, the lock behind it, the stop, the tolerances and
         the medium. The design then has the figures the entry shows. Refused, with
@@ -159,25 +161,25 @@ class LensSwapTools:
         lens is in an assembly now.
         """
         missing = {"part_number", "supplier", "flipped", "is_present_lens", "gaps"} - set(
-            alternative
+            found_design
         )
         if missing:
-            raise ValueError(f"The alternative needs {', '.join(sorted(missing))}")
+            raise ValueError(f"The found_design needs {', '.join(sorted(missing))}")
         state = self.model.state
         element_index = state.element_index(element)
         changes = []
-        for gap in alternative["gaps"]:
+        for gap in found_design["gaps"]:
             index = gap_index(state, gap["element"])
             front_id = "" if index == SOURCE_GAP_INDEX else state.elements[index].element_id
             before_mm = current_gap_mm(state, index)
             changes.append(GapChange(index, front_id, before_mm, float(gap["after_mm"])))
         request = DesignRequest(task, tuple(change.element_index for change in changes))
         lens = None
-        if not alternative["is_present_lens"]:
-            entry = self._catalog_entry(alternative["part_number"], alternative["supplier"])
+        if not found_design["is_present_lens"]:
+            entry = self._catalog_entry(found_design["part_number"], found_design["supplier"])
             lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
         self.model.apply_lens_swap(
-            request, element_index, lens, bool(alternative["flipped"]), changes, design
+            request, element_index, lens, bool(found_design["flipped"]), changes, design
         )
         if request.goal == FOCUS:  # for the image plane where it is
             self.image_plane_placed()

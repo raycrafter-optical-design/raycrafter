@@ -195,7 +195,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - A better lens in the place of one (#593, `c.lens_swap`): `ct.lens_swap_jobs` `LensSwapJobs` (`finish_early`: a stop
   file), worker `ct.lens_swap_worker`; `m.lens_swap_tools` `lens_swap_job_tools`: `start_lens_swap_search`,
   `lens_swap_search_status`, `lens_swap_search_result`, `finish_lens_swap_search`, `cancel_lens_swap_search`. `ct.lens_swap_tools`:
-  `swap_request_for`, `swap_result_to_plain`, and the editing tool `apply_lens_swap(element, alternative, task,
+  `swap_request_for`, `swap_result_to_plain`, and the editing tool `apply_lens_swap(element, found_design, task,
   design)`, one undo step. Bench side: `raycrafter.lens_swap_methods` `find_better_lenses`, `apply_lens_swap`.
 - A tube lens from catalogue lenses (#593 recipe E, `c.tube_lens_search`, catalog.md): `ct.tube_lens_jobs`
   `TubeLensJobs` (`start(request, save_folder)`, `finish_early`: a stop file, the result follows with the best so

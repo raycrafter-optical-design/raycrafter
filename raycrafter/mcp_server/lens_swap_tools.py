@@ -11,7 +11,7 @@ from raycrafter.control.lens_swap_jobs import LensSwapJobs
 from raycrafter.control.lens_swap_tools import swap_request_for
 from raycrafter.core.design_request import MAGNIFICATION_TOLERANCE_PERCENT, SMALLEST_GAP_MM
 from raycrafter.core.lens_swap_request import (
-    ALTERNATIVES,
+    DESIGNS_LISTED,
     PREFERENCE_MARGIN_PERCENT,
     complete_request,
 )
@@ -47,7 +47,8 @@ def lens_swap_job_tools(
         focal_lengths_mm: list[float] | None = None,
         largest_diameter_mm: float | None = None,
         known_coatings_only: bool = False,
-        alternatives: int = ALTERNATIVES,
+        allow_discontinued: bool = False,
+        designs: int = DESIGNS_LISTED,
     ) -> dict:
         """Find the catalogue lenses that do best in the place of one lens (element: index or id) of
         the design, either way round, the gaps set again for each. Runs in the background, half a
@@ -68,13 +69,14 @@ def lens_swap_job_tools(
         present one where more gaps change, and within 10 % where there is no magnification to
         reach (a shorter lens would always win, with another design). largest_diameter_mm: of the
         glass. known_coatings_only: leave out parts whose coating range is not known (else marked).
+        allow_discontinued: also try parts no longer sold, marked discontinued. designs: how many.
 
         No lens is listed that loses light that gets through now. A lens in an assembly, a
         cylinder, a black box, an objective and a design whose light comes back through its lenses
         are refused.
 
         Then lens_swap_search_status(job_id) now and then, lens_swap_search_result(job_id) once it
-        is done, and apply_lens_swap(element, alternative, task, design) to put one on the bench.
+        is done, and apply_lens_swap(element, found_design, task, design) to put one on the bench.
         finish_lens_swap_search(job_id) ends it early with the best so far;
         cancel_lens_swap_search(job_id) stops it, with no result. At most two run at once.
         """
@@ -96,7 +98,8 @@ def lens_swap_job_tools(
             focal_lengths_mm=focal_lengths_mm,
             largest_diameter_mm=largest_diameter_mm,
             known_coatings_only=known_coatings_only,
-            alternatives=alternatives,
+            allow_discontinued=allow_discontinued,
+            designs=designs,
         )
         request = complete_request(state, request)  # what cannot be done is refused at once
         job_id = jobs.start(state_data, request)
@@ -117,14 +120,14 @@ def lens_swap_job_tools(
     def lens_swap_search_result(job_id: str) -> dict:
         """The result of a finished lens swap search.
 
-        alternatives, best first: place (designs within 2 % of each other share one), part_number,
+        designs, best first, each with name and rank (designs within 2 % of each other share one: a tie), part_number,
         supplier, kind, coating, turned_round, focal_length_mm, diameter_mm, transmission (the least
         over the wavelengths, of its glass and coatings; coating_unknown and absorption_unknown
         mark a guess), discontinued, same_shape (parts that trace alike), gaps (before_mm and
         after_mm) and check (quality: the RMS spot or angle over all fields, magnification,
         length_mm, targets, rays). The present lens is always among them (is_present_lens), with
         its gaps set again, so that what the gaps gain is not put down to a new lens; it is also
-        tried turned round. better_than_present: how many have a better place. before: the
+        tried turned round. better_than_present: how many have a better rank. before: the
         design as it is. notes: sentences to pass on, with what was left out and why. The design is
         not changed: apply_lens_swap does that. An error says so if the job is still running,
         failed or was cancelled."""

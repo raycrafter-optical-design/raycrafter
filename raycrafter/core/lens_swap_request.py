@@ -49,7 +49,7 @@ from raycrafter.core.state import OpticalState, PlacedLens
 
 FOCAL_RATIOS_FREE = (0.5, 2.0)
 FOCAL_RATIOS_FIXED = (1.0 - SAME_FOCAL_LENGTH_TOLERANCE, 1.0 + SAME_FOCAL_LENGTH_TOLERANCE)
-ALTERNATIVES = 10  # lenses listed, beside the present one
+DESIGNS_LISTED = 10  # lenses listed, beside the present one
 PREFERENCE_MARGIN_PERCENT = 5.0  # by which another supplier's lens must be better
 
 
@@ -85,7 +85,10 @@ class LensSwapRequest:
         Of the glass.
     known_coatings_only : bool
         True to leave out parts whose coating's range is not known; otherwise they are marked.
-    alternatives : int
+    allow_discontinued : bool
+        True to try parts that are no longer sold too; they are marked. The present lens is
+        listed in any case.
+    designs : int
         How many to list.
     """
 
@@ -103,7 +106,8 @@ class LensSwapRequest:
     focal_lengths_mm: tuple[float, float] | None = None
     largest_diameter_mm: float | None = None
     known_coatings_only: bool = False
-    alternatives: int = ALTERNATIVES
+    allow_discontinued: bool = False
+    designs: int = DESIGNS_LISTED
 
     def design_request(self) -> DesignRequest:
         """The task, targets and gaps, once they are filled in (``complete_request``). A limit
@@ -243,5 +247,5 @@ def _check_limits(request: LensSwapRequest) -> None:
         raise ValueError("The margin for a preferred supplier must be 0 % or more")
     if request.suppliers is not None and not request.suppliers:
         raise ValueError("Give at least one supplier, or none at all for every supplier")
-    if request.alternatives < 1:
-        raise ValueError("At least one alternative must be asked for")
+    if request.designs < 1:
+        raise ValueError("At least one design must be asked for")

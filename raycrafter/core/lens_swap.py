@@ -60,6 +60,7 @@ from raycrafter.core.lens_shapes import (
     OTHER_KIND,
     USUAL_KINDS,
     LensChoice,
+    LensShape,
     LensShapeTable,
     lens_shape_table,
 )
@@ -84,12 +85,13 @@ LARGEST_SHARE = 1.1  # of its radius that a lens's light may need to first order
 SECOND_LOOK = 40  # lenses searched from more starting points, where several gaps are free
 MORE_DESCENTS = 2
 SPARE = 2  # lenses given the full search beyond those listed
-SAME_PLACE_PERCENT = 2.0  # designs whose light differs by no more share a place in the list
+SAME_RANK_PERCENT = 2.0  # designs whose light differs by no more share a rank in the list
 
 # Why a lens was left out, beside the reasons of ``lens_shapes``
 WRONG_MAGNIFICATION = "cannot give the magnification, to first order"
 NO_FOCUS = "cannot do the task with any gaps, to first order"
 TOO_SMALL = "too small for the light, to first order"
+NO_LONGER_SOLD = "no longer sold"
 LOSES_LIGHT = "loses light, or focuses it inside glass, with the gaps that were tried"
 
 
@@ -99,8 +101,8 @@ class LensAlternative:
 
     Attributes
     ----------
-    place : int
-        Its place in the list, from 1; designs that are as good (``SAME_PLACE_PERCENT``) share one.
+    rank : int
+        Its place in the list, from 1; designs that are as good (``SAME_RANK_PERCENT``) share one.
     is_present_lens : bool
         True for the lens that is there now, as it is or turned round.
     turned_round : bool
@@ -131,7 +133,7 @@ class LensAlternative:
         False if only the short search was done, as it was stopped.
     """
 
-    place: int
+    rank: int
     is_present_lens: bool
     turned_round: bool
     flipped: bool
@@ -168,7 +170,7 @@ class LensSwapResult:
         The ``design_fingerprint`` of the bench it was worked out for.
     before : DesignCheck
         The full check of the bench as it is.
-    alternatives : tuple of LensAlternative
+    designs : tuple of LensAlternative
         Best first. The present lens, as it stands, is always among them, with its gaps set again.
     shapes_in_catalogue, shapes_searched : int
         How many different lens shapes there are, and how many were tried on the bench.
@@ -189,7 +191,7 @@ class LensSwapResult:
     request: LensSwapRequest
     design: str
     before: DesignCheck
-    alternatives: tuple[LensAlternative, ...]
+    designs: tuple[LensAlternative, ...]
     shapes_in_catalogue: int
     shapes_searched: int
     candidates: int
@@ -203,19 +205,17 @@ class LensSwapResult:
     @property
     def present(self) -> LensAlternative:
         """The present lens as it stands, with its gaps set again."""
-        return next(
-            each for each in self.alternatives if each.is_present_lens and not each.turned_round
-        )
+        return next(each for each in self.designs if each.is_present_lens and not each.turned_round)
 
     @property
     def better(self) -> tuple[LensAlternative, ...]:
-        """The alternatives in a better place than the present lens with its gaps set again."""
-        return tuple(each for each in self.alternatives if each.place < self.present.place)
+        """The designs in a better place than the present lens with its gaps set again."""
+        return tuple(each for each in self.designs if each.rank < self.present.rank)
 
     def notes(self) -> list[str]:
         """What the user should know about the result, in sentences."""
         notes = []
-        request, best, present = self.request, self.alternatives[0], self.present
+        request, best, present = self.request, self.designs[0], self.present
         if self.stopped:
             notes.append(
                 "It was stopped before it was done: these are the best so far, from "
@@ -225,16 +225,16 @@ class LensSwapResult:
             notes.append("No better lens was found than the present one with its gaps set again")
         elif best.is_present_lens:
             notes.append("The present lens is the best, turned round")
-        first = sum(each.place == 1 for each in self.alternatives)
+        first = sum(each.rank == 1 for each in self.designs)
         if first > 1:
             notes.append(
-                f"{first} designs share the first place: they differ by no more than "
-                f"{SAME_PLACE_PERCENT:g} %"
+                f"{first} designs share the first rank: they differ by no more than "
+                f"{SAME_RANK_PERCENT:g} %"
             )
         notes += [
             f"Target not met by the best: {target.describe()}" for target in best.check.missed
         ]
-        gained = present.check.quality < self.before.quality * (1.0 - SAME_PLACE_PERCENT / 100.0)
+        gained = present.check.quality < self.before.quality * (1.0 - SAME_RANK_PERCENT / 100.0)
         if gained and self.before.task.met:
             notes.append(
                 f"Setting the gaps again with the present lens gives {_quality(present.check)}, "
@@ -481,7 +481,7 @@ class _LensSwap:
     def search_all(self, own: list[_Candidate], candidates: list[_Candidate]) -> None:
         """Steps 4 and 5 of the module docstring."""
         several = len(self.asked.gap_indices) > 1
-        listed = self.request.alternatives + SPARE
+        listed = self.request.designs + SPARE
         # Roughly how long each step takes, in searches from one starting point.
         second = MORE_DESCENTS * min(SECOND_LOOK, len(candidates)) if several else 0
         fully = (9.0 if not several else 18.0) * min(listed, len(candidates))
@@ -560,8 +560,8 @@ class _LensSwap:
     def _wavelengths(self) -> list[float]:
         return sorted({light.wavelength_nm for light in self.state.fields})
 
-    def choose(self) -> LensChoice:
-        """The shapes that suit what was asked for."""
+    def choose(self, table: LensShapeTable) -> LensChoice:
+        """The shapes of a table that suit what was asked for."""
         request = self.request
         kinds: tuple[str, ...] = USUAL_KINDS
         if request.same_kind:
@@ -577,7 +577,7 @@ class _LensSwap:
         if request.focal_lengths_mm is not None:
             low, high = request.focal_lengths_mm
             ranges = [(low, high) if now_mm > 0.0 else (-high, -low)]
-        return self.table.choose(
+        return table.choose(
             self._wavelengths(),
             kinds=kinds,
             vendors=request.suppliers,
@@ -590,18 +590,22 @@ class _LensSwap:
 
     def sift(self) -> _Sifted:
         """Step 3: the lenses to try, each way round, the most promising first."""
-        choice = self.choose()
+        choice = self.choose(self.table)
         left_out = {reason: len(numbers) for reason, numbers in choice.left_out.items()}
         kept = [place for place, number in enumerate(choice.shapes) if number != self.present_shape]
         if not kept:
             return _Sifted([], left_out)
-        parts = self._parts(choice, kept)
         wavelength_nm = self.state.selected_field.wavelength_nm
         now_mm = abs(focal_length_mm(self.lens, wavelength_nm))
         candidates = []
-        for place, part in zip(kept, parts, strict=True):
+        for place in kept:
             number = int(choice.shapes[place])
             shape = self.table.shapes[number]
+            chosen = self._part_of(shape, choice, place)
+            if chosen is None:
+                left_out[NO_LONGER_SOLD] = left_out.get(NO_LONGER_SOLD, 0) + 1
+                continue
+            part = chosen.parts[0]
             closeness = abs(math.log(max(abs(part.focal_length), 1e-3) / now_mm))
             for flipped in (False,) if shape.is_symmetric else (False, True):
                 candidates.append(
@@ -609,33 +613,40 @@ class _LensSwap:
                         part,
                         flipped,
                         number,
-                        transmission=float(choice.transmission[place].min()),
-                        coating_unknown=bool(choice.coating_unknown[place]),
-                        absorption_unknown=bool(choice.absorption_unknown[place]),
+                        transmission=float(chosen.transmission[0].min()),
+                        coating_unknown=bool(chosen.coating_unknown[0]),
+                        absorption_unknown=bool(chosen.absorption_unknown[0]),
                         closeness=closeness,
                     )
                 )
+        if not candidates:
+            return _Sifted([], left_out)
         candidates = self._sift_to_first_order(candidates, left_out)
         shapes = {each.shape for each in candidates if each.coating_unknown}
         return _Sifted(sorted(candidates, key=lambda each: each.promise), left_out, len(shapes))
 
-    def _parts(self, choice: LensChoice, kept: list[int]) -> list[CatalogEntry]:
-        """The part of each shape kept: the preferred supplier's where it has one that suits."""
-        preferred = self.request.preferred_supplier
-        parts = [choice.parts[place] for place in kept]
-        if preferred is None:
-            return parts
-        wavelengths = self._wavelengths()
-        for number, place in enumerate(kept):
-            shape = self.table.shapes[int(choice.shapes[place])]
-            own = [
-                part
-                for part in shape.parts
-                if part.vendor == preferred and part.suits_wavelengths(wavelengths)
-            ]
-            if own and parts[number].vendor != preferred:
-                parts[number] = own[0]
-        return parts
+    def _part_of(self, shape: LensShape, choice: LensChoice, place: int) -> LensChoice | None:
+        """The part to take of a shape, as a choice of one: the preferred supplier's where it has one
+        that suits, and none that is no longer sold unless that is allowed; None if none is left."""
+        preferred, allowed = self.request.preferred_supplier, self.request.allow_discontinued
+        part = choice.parts[place]
+        offered = [each for each in shape.parts if allowed or not each.discontinued]
+        own = [each for each in offered if each.vendor == preferred]
+        if part in offered and (not own or part.vendor == preferred):
+            return LensChoice(
+                shapes=choice.shapes[place : place + 1],
+                parts=(part,),
+                transmission=choice.transmission[place : place + 1],
+                coating_unknown=choice.coating_unknown[place : place + 1],
+                absorption_unknown=choice.absorption_unknown[place : place + 1],
+                left_out={},
+            )
+        for parts in (own, offered):
+            if parts:
+                chosen = self.choose(LensShapeTable(LensCatalog(parts)))
+                if chosen.parts:
+                    return chosen
+        return None
 
     def _sift_to_first_order(
         self, candidates: list[_Candidate], left_out: dict[str, int]
@@ -794,7 +805,7 @@ class _LensSwap:
 
     def result(self, own: list[_Candidate], sifted: _Sifted, stopped: bool) -> LensSwapResult:
         """List the present lens and the best others, measured as they will be once applied."""
-        chosen = self.best([*own[1:], *sifted.candidates], self.request.alternatives)
+        chosen = self.best([*own[1:], *sifted.candidates], self.request.designs)
         listed = self.best([own[0], *chosen], len(chosen) + 1)
         checks = {}
         for candidate in list(listed):
@@ -808,7 +819,7 @@ class _LensSwap:
                 candidate.check = check
                 checks[id(candidate)] = check
         listed = self.best(listed, len(listed))
-        alternatives = self._with_places(listed)
+        designs = self._with_ranks(listed)
         searched = [each for each in sifted.candidates if each.searched]
         left_out = dict(sifted.left_out)
         for reason, why in (
@@ -824,7 +835,7 @@ class _LensSwap:
             request=self.request,
             design=self.design,
             before=self.before,
-            alternatives=tuple(alternatives),
+            designs=tuple(designs),
             shapes_in_catalogue=len(self.table.shapes),
             shapes_searched=len(tried),
             candidates=len(sifted.candidates),
@@ -852,26 +863,26 @@ class _LensSwap:
         check = check_design(applied, self.asked)
         return check if check.keeps_limits_of(self.before) else None
 
-    def _with_places(self, listed: list[_Candidate]) -> list[LensAlternative]:
-        """The list, best first; designs as good as the first of a place share it."""
+    def _with_ranks(self, listed: list[_Candidate]) -> list[LensAlternative]:
+        """The list, best first; designs as good as the first of a rank share it."""
         groups: list[list[_Candidate]] = []
         for candidate in listed:
             if groups and self._as_good(groups[-1][0], candidate):
                 groups[-1].append(candidate)
             else:
                 groups.append([candidate])
-        alternatives: list[LensAlternative] = []
+        designs: list[LensAlternative] = []
         for group in groups:
-            place = len(alternatives) + 1
-            alternatives += [self._alternative(place, each) for each in group]
-        return alternatives
+            rank = len(designs) + 1
+            designs += [self._alternative(rank, each) for each in group]
+        return designs
 
     def _as_good(self, best: _Candidate, other: _Candidate) -> bool:
         first, second = self._order(best), self._order(other)
-        share = 1.0 + SAME_PLACE_PERCENT / 100.0
+        share = 1.0 + SAME_RANK_PERCENT / 100.0
         return first[:2] == second[:2] and second[2] <= first[2] * share
 
-    def _alternative(self, place: int, candidate: _Candidate) -> LensAlternative:
+    def _alternative(self, rank: int, candidate: _Candidate) -> LensAlternative:
         assert candidate.gaps_mm is not None and candidate.check is not None
         part = self._present_part() if candidate.part is None else candidate.part
         is_present = candidate.is_present
@@ -882,11 +893,13 @@ class _LensSwap:
             same_shape = tuple(
                 f"{each.part_number} ({each.coating})"
                 for each in self.table.shapes[candidate.shape].parts
-                if each is not part and each.suits_wavelengths(wavelengths)
+                if each is not part
+                and each.suits_wavelengths(wavelengths)
+                and (self.request.allow_discontinued or not each.discontinued)
             )
         elements = self.state.elements
         return LensAlternative(
-            place=place,
+            rank=rank,
             is_present_lens=is_present,
             turned_round=candidate.flipped != lens.flipped if is_present else candidate.flipped,
             flipped=candidate.flipped,

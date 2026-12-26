@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from raycrafter.control.lens_swap_tools import swap_request_for, swap_result_to_plain
 from raycrafter.core.design_request import MAGNIFICATION_TOLERANCE_PERCENT, SMALLEST_GAP_MM
 from raycrafter.core.lens_swap import LensAlternative, LensSwapResult, find_better_lenses
-from raycrafter.core.lens_swap_request import ALTERNATIVES, PREFERENCE_MARGIN_PERCENT
+from raycrafter.core.lens_swap_request import DESIGNS_LISTED, PREFERENCE_MARGIN_PERCENT
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState
@@ -42,7 +42,8 @@ class LensSwapMethods:
         focal_lengths_mm: tuple[float, float] | None = None,
         largest_diameter_mm: float | None = None,
         known_coatings_only: bool = False,
-        alternatives: int = ALTERNATIVES,
+        allow_discontinued: bool = False,
+        designs: int = DESIGNS_LISTED,
         magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT,
         smallest_gap_mm: float = SMALLEST_GAP_MM,
         preference_margin_percent: float = PREFERENCE_MARGIN_PERCENT,
@@ -83,7 +84,9 @@ class LensSwapMethods:
             Of the glass.
         known_coatings_only : bool
             True to leave out parts whose coating's range is not known; they are marked otherwise.
-        alternatives : int
+        allow_discontinued : bool
+            True to try parts that are no longer sold too; they are marked.
+        designs : int
             How many lenses to list.
         progress : callable, optional
             Called with the fraction done (0 to 1) and what is being done.
@@ -93,7 +96,7 @@ class LensSwapMethods:
         Returns
         -------
         LensSwapResult
-            ``alternatives``, best first, the present lens always among them; ``notes()`` says what
+            ``designs``, best first, the present lens always among them; ``notes()`` says what
             to know about them, and what was left out.
 
         Raises
@@ -105,9 +108,9 @@ class LensSwapMethods:
         --------
         >>> bench = Bench()  # doctest: +SKIP
         >>> found = bench.find_better_lenses(1, preferred_supplier="Thorlabs")  # doctest: +SKIP
-        >>> found.alternatives[0].name  # doctest: +SKIP
+        >>> found.designs[0].name  # doctest: +SKIP
         'AC254-150-A, turned round'
-        >>> bench.apply_lens_swap(found, found.alternatives[0])  # doctest: +SKIP
+        >>> bench.apply_lens_swap(found, found.designs[0])  # doctest: +SKIP
         """
         state = copy.deepcopy(self._state())
         request = swap_request_for(
@@ -126,11 +129,12 @@ class LensSwapMethods:
             focal_lengths_mm=focal_lengths_mm,
             largest_diameter_mm=largest_diameter_mm,
             known_coatings_only=known_coatings_only,
-            alternatives=alternatives,
+            allow_discontinued=allow_discontinued,
+            designs=designs,
         )
         return find_better_lenses(state, request, progress, stop)
 
-    def apply_lens_swap(self, result: LensSwapResult, alternative: LensAlternative) -> None:
+    def apply_lens_swap(self, result: LensSwapResult, found_design: LensAlternative) -> None:
         """Put one of the lenses that ``find_better_lenses`` found on the bench, with its gaps, in
         one step. It takes over the old lens's name, lock, stop, tolerances and medium.
 
@@ -138,8 +142,8 @@ class LensSwapMethods:
         ----------
         result : LensSwapResult
             The result.
-        alternative : LensAlternative
-            One of its ``alternatives``.
+        found_design : LensAlternative
+            One of its ``designs``.
 
         Raises
         ------
@@ -147,11 +151,11 @@ class LensSwapMethods:
             If the design has changed since the search; nothing is changed then.
         """
         plain = swap_result_to_plain(result)
-        chosen = plain["alternatives"][result.alternatives.index(alternative)]
+        chosen = plain["designs"][result.designs.index(found_design)]
         self._call(
             "apply_lens_swap",
             element=result.request.element_index,
-            alternative=chosen,
+            found_design=chosen,
             task=plain["task"],
             design=plain["design"],
         )

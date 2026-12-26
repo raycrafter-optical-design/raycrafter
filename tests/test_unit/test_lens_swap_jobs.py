@@ -61,16 +61,16 @@ def test_a_job_finds_lenses_and_another_tool_puts_one_on_the_bench(server):
     assert done["state"] == "done"
     result = call(server, "lens_swap_search_result", {"job_id": started["job_id"]})
     assert call(server, "get_design", {}) == before
-    best = result["alternatives"][0]
+    best = result["designs"][0]
     assert best["part_number"] != "AC508-150-A" and not best["is_present_lens"]
-    assert result["better_than_present"] >= 1 and best["place"] == 1
+    assert result["better_than_present"] >= 1 and best["rank"] == 1
     assert sum(each["is_present_lens"] and not each["turned_round"]
-               for each in result["alternatives"]) == 1  # fmt: skip
+               for each in result["designs"]) == 1  # fmt: skip
     assert "supplier" in " ".join(result["notes"])  # it says what was left out
 
     chosen = {
         "element": before["elements"][1]["id"],
-        "alternative": best,
+        "found_design": best,
         "task": result["task"],
         "design": result["design"],
     }
@@ -79,8 +79,8 @@ def test_a_job_finds_lenses_and_another_tool_puts_one_on_the_bench(server):
     assert design["elements"][0]["gap_after_mm"] == pytest.approx(best["gaps"][0]["after_mm"])
     with pytest.raises(ToolError, match="has changed since"):
         call(server, "apply_lens_swap", chosen)
-    with pytest.raises(ToolError, match="The alternative needs flipped"):
-        call(server, "apply_lens_swap", {**chosen, "alternative": {
+    with pytest.raises(ToolError, match="The found_design needs flipped"):
+        call(server, "apply_lens_swap", {**chosen, "found_design": {
             name: value for name, value in best.items() if name != "flipped"}})  # fmt: skip
 
 
@@ -92,7 +92,7 @@ def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_proc
     assert wait_for(server, job_id, lambda each: each["state"] != "running")["state"] == "done"
     result = call(server, "lens_swap_search_result", {"job_id": job_id})
     assert result["stopped"] and "best so far" in result["notes"][0]
-    assert len(result["alternatives"]) >= 1
+    assert len(result["designs"]) >= 1
 
     job_id = call(server, "start_lens_swap_search", asked)["job_id"]
     wait_for(server, job_id, lambda status: status["progress_percent"] > 0.0)
@@ -104,6 +104,7 @@ def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_proc
 
 
 def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
+    assert server.lens_swap_jobs._temporary is None  # made for the first search
     asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
     processes = []
     for _number in range(2):
@@ -118,7 +119,10 @@ def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
             status = wait_for(server, job_id, lambda each: each["state"] != "running")
             assert status["state"] == "failed"
             assert "lens swap search process stopped" in status["error"]
+    folder = server.lens_swap_jobs._temporary
+    assert folder.exists()
     server.lens_swap_jobs.close()
+    assert not folder.exists()
     assert all(process.poll() is not None for process in processes)
 
 
@@ -137,7 +141,7 @@ def test_bench_finds_lenses_and_puts_one_in():
     asked = {"magnification": 3.0, "task": EXPAND, "same_kind": True, "suppliers": ["Thorlabs"]}
     found = bench.find_better_lenses(1, focal_lengths_mm=(145.0, 155.0), **asked)
     assert bench.elements[1].part_number == "AC508-150-A"
-    best = found.alternatives[0]
+    best = found.designs[0]
     bench.apply_lens_swap(found, best)
     assert bench.elements[1].part_number == best.part_number
     again = bench.optimise_gaps(EXPAND, [0], 3.0, apply=False)
