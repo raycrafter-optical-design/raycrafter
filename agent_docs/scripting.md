@@ -30,6 +30,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.user_part_tools`: `DesignTools` mixin: user parts (save, list, rename, delete, insert) and
   `insert_from_file`.
   HOT.
+- `ct.parts_list_tools`: `DesignTools` mixin `get_parts_list`; `raycrafter.parts_list_methods`:
+  `Bench.parts_list` (#594; rules in `c.parts_list`, catalog.md).
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector; `list_detectors` (the named ones, `c.detector_parts`).
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
