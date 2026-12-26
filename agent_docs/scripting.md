@@ -205,6 +205,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - A scan lens (#593 recipe C, `c.scan_lens_search`, catalog.md): the same with `ct.scan_lens_jobs` (`ScanLensJobs`, a
   `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
   (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
+- A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
+  `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
+  `find_beam_expander`. The tube lens, scan lens and expander searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`).
 - The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
   time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it
   uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
