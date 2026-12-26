@@ -21,6 +21,7 @@ from dataclasses import asdict
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.cube_tools import CubeTools, cube_properties
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.field_tools import FieldTools, field_properties
@@ -56,6 +57,7 @@ from raycrafter.core import cage_cubes, gap_optimisation, return_pass
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
+from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
@@ -185,6 +187,7 @@ def _element_properties(element: AnyElement) -> dict:
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
+        "beam_splitter_cube": cube_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -212,6 +215,7 @@ class DesignTools(
     SweepTools,
     WavefrontTools,
     WindowTools,
+    CubeTools,
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
@@ -288,7 +292,8 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        mirror, or a beam splitter cube that turns the light. ``instruments`` lists
+        the live instruments (``add_instrument``): each one's
         ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
         ``results``. ``return_passes`` says where a mirror sends the light back through the
         elements in front of it (``send_light_back``): ``mirror_index``, ``first_pass_indices`` and
@@ -297,7 +302,10 @@ class DesignTools(
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
-        ``material_label``, ``coating``); ``window`` is null for any other element. Each
+        ``material_label``, ``coating``); ``window`` is null for any other element. A
+        beam splitter cube (``add_beam_splitter_cube``) is a square window whose
+        ``beam_splitter_cube`` holds ``size_mm``, ``side_deg``, ``turns`` and ``turns_back`` (null for
+        any other element). Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
@@ -375,7 +383,7 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
-            "folded": any(isinstance(element, PlacedMirror) for element in state.elements),
+            "folded": is_folded(state),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),

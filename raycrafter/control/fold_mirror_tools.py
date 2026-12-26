@@ -258,9 +258,9 @@ class FoldMirrorTools:
         are the axes of the new direction, which a mirror turns over: see ``add_mirror``).
         The result's ``x_mm``, ``y_mm`` and ``z_mm`` are in space, where the path starts out
         along +z with y up and the first leg is the same as the design's own. ``leg`` is how
-        many mirrors the point is behind: a point exactly at a mirror's ``z`` counts as
-        behind it (on the axis the position is the same on both sides). With no mirrors the
-        position is the one given.
+        many mirrors (and beam splitter cubes that turn the light) the point is behind: a point
+        exactly at a mirror's ``z`` counts as behind it (on the axis the position is the
+        same on both sides). With no mirrors the position is the one given.
         """
         for name, value in (("z_mm", z_mm), ("x_mm", x_mm), ("y_mm", y_mm)):
             if not math.isfinite(value):
@@ -276,8 +276,9 @@ class FoldMirrorTools:
 
 
 def leg_of(state: OpticalState, z_mm: float) -> int:
-    """How many fold mirrors a point at ``z_mm`` along the path is behind (see ``to_space``)."""
-    return sum(1 for mirror in fold_path.mirrors_of(state) if mirror.z <= z_mm)
+    """How many folds (mirrors, and cubes that turn the light) a point at ``z_mm`` along the path
+    is behind (see ``to_space``)."""
+    return sum(1 for fold in fold_path.folds(state) if fold.z <= z_mm)
 
 
 def _given(**settings: object) -> dict:

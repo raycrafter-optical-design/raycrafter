@@ -42,6 +42,7 @@ from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
+    beam_splitter_cube_icon,
     catalogue_lens_icon,
     custom_mirror_icon,
     detector_icon,
@@ -90,6 +91,7 @@ class Tool(Enum):
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
+    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_SCANNER = "add scanner"
     ADD_CAGE_CUBE = "add cage cube"
     ADD_DETECTOR = "add detector"
@@ -135,7 +137,18 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add obstruction",
         "B",
     ),
-    Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add mirror", "M"),
+    Tool.ADD_MIRROR: (
+        lambda: fold_mirror_icon(with_menu_mark=True),
+        "Mirror",
+        "Add mirror",
+        "M",
+    ),
+    Tool.ADD_BEAM_SPLITTER_CUBE: (
+        lambda: beam_splitter_cube_icon(with_menu_mark=True),
+        "Splitter",
+        "Add beam splitter cube",
+        "",
+    ),
     Tool.ADD_SCANNER: (scanner_icon, "Scanner", "Add scanner", "S"),
     Tool.ADD_CAGE_CUBE: (optomech_icon, "Cube", "Add cage cube", "C"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
@@ -149,7 +162,8 @@ CUSTOM_FAMILY = (
     Tool.ADD_ASSEMBLY,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
-TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY)
+MIRROR_FAMILY = (Tool.ADD_MIRROR, Tool.ADD_BEAM_SPLITTER_CUBE)
+TOOL_FAMILIES = (CUSTOM_FAMILY, APERTURE_FAMILY, MIRROR_FAMILY)
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
@@ -157,6 +171,8 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
+    Tool.ADD_MIRROR: fold_mirror_icon,
+    Tool.ADD_BEAM_SPLITTER_CUBE: beam_splitter_cube_icon,
 }
 
 # Each tool that belongs to a family, and its family.
@@ -270,6 +286,7 @@ class ToolPalette(QToolBar):
             self.show_in_button(family[0])
         self.custom_family_menu = self.family_menus[CUSTOM_FAMILY]
         self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
+        self.mirror_family_menu = self.family_menus[MIRROR_FAMILY]
 
         self.autofocus_action = QAction(autofocus_icon(with_menu_mark=False), "Spot", self)
         self.autofocus_action.setToolTip("Focus at smallest RMS spot")

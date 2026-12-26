@@ -44,6 +44,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.beam_splitter_cube import light_share_note
 from raycrafter.core.glass_path import (
     AIR,
     BlackBoxCrossing,
@@ -360,6 +361,8 @@ def compute_transmission(
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         notes.append(f"{mirrors_word(state)} are taken as perfect: they lose no light")
+    if (cube_note := light_share_note(state)) is not None:
+        notes.append(cube_note)
     if media:
         notes.append(
             "A lens face against a medium reflects as bare glass against it; the medium's "

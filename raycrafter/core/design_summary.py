@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from raycrafter.core import analysis, availability, focusing
+from raycrafter.core.arm_clashes import clash_warnings
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.clear_aperture import light_outside
@@ -190,6 +191,7 @@ def compute_design_summary(
         warnings=black_box_warnings(evaluated)
         + immersion_warnings(state)
         + scanner_warnings(state)
+        + clash_warnings(state)
         + outside_clear_warnings(
             state, light_outside(state) if fast_trace.lit_outside_clear else []
         ),

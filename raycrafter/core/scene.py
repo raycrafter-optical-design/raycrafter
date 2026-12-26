@@ -59,6 +59,7 @@ from raycrafter.core import (
 )
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
 from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import (
@@ -333,6 +334,9 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         ]
     elif lens.is_cylindrical or lens.rectangle_mm is not None:
         meshes, lines = _shaped_lens_parts(lens)
+        if lens.cube is not None:  # (#592)
+            corners = diagonal_corners_mm(lens)
+            lines = [*lines, np.vstack([corners, corners[:1]])]
     else:
         meshes = element_meshes(lens)
         lines = _rim_circles(lens)
@@ -784,27 +788,49 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
     own surface is the point on its face, which is on the leg in front of it and the one
     behind it alike. Which leg a row is on comes from its surface, never from its z: a face
     point of a tilted mirror, or the start of a ray, may be beyond a neighbouring vertex.
+
+    A cube that turns the light (#592) has no surface at its diagonal, which changes nothing of
+    the unfolded path, so a row is added there: the rows returned are then more than those given.
     """
     if len(legs_list) == 1:
         return paths
-    mirror_surfaces = [
-        state.surface_range(index)[0]
-        for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror)
-    ]
+    fold_rows = []
+    turning_rows = []  # those of the mirrors described below
+    rows_added = 0
+    for fold in fold_path.folds(state):
+        element = state.elements[fold.element_index]
+        row = state.surface_range(fold.element_index)[0] + rows_added
+        if isinstance(element, PlacedMirror):
+            if element.is_curved or element.is_tilted:
+                turning_rows.append(row)
+        else:
+            row += 1  # between its front face and its back
+            paths = _with_diagonal_row(paths, row, fold)
+            rows_added += 1
+        fold_rows.append(row)
     rows = np.arange(paths.z.shape[0])
-    leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
+    leg_of_row = np.searchsorted(fold_rows, rows, side="left")
     # The rows of a curved mirror, and of a flat one that sends the light back tilted (#588), are
     # recorded unfolded, on the mirror image of the face: seen from the leg after the mirror they
     # are on the real face.
-    curved_rows = [
-        state.surface_range(index)[0]
-        for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror) and (element.is_curved or element.is_tilted)
-    ]
-    leg_of_row = leg_of_row + np.isin(rows, curved_rows)
+    leg_of_row = leg_of_row + np.isin(rows, turning_rows)
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
     return RayPaths(z=Z, y=Y, x=X)
+
+
+def _with_diagonal_row(paths: RayPaths, row: int, fold: fold_path.Fold) -> RayPaths:
+    """The rays with a row added at ``row``: where each crosses the diagonal of a cube, on the
+    straight line between the cube's two faces (the rows either side)."""
+    front = np.stack([paths.x[row - 1], paths.y[row - 1], paths.z[row - 1]])
+    back = np.stack([paths.x[row], paths.y[row], paths.z[row]])
+    front_short_mm = fold_path.mirror_face_point_z(fold, front[0], front[1]) - front[2]
+    back_past_mm = back[2] - fold_path.mirror_face_point_z(fold, back[0], back[1])
+    x, y, z = front + (back - front) * front_short_mm / (front_short_mm + back_past_mm)
+    return RayPaths(
+        z=np.insert(paths.z, row, z, axis=0),
+        y=np.insert(paths.y, row, y, axis=0),
+        x=np.insert(paths.x, row, x, axis=0),
+    )
 
 
 def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
@@ -909,7 +935,7 @@ def build_scene(state: OpticalState) -> Scene:
     mirrors_before = 0  # an element is on the leg after the mirrors in front of it in the order
     for index, element in enumerate(state.elements):
         if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
-            mirrors_before += isinstance(element, PlacedMirror)
+            mirrors_before += fold_path.folds_path(element)
             continue
         if isinstance(element, PlacedMirror):
             # The face, which both legs of the mirror agree on, is drawn on the leg in front.
@@ -934,6 +960,7 @@ def build_scene(state: OpticalState) -> Scene:
         else:
             made = lens_object(element)
         objects.append(in_space(made, legs_list, mirrors_before))
+        mirrors_before += fold_path.folds_path(element)  # a cube that turns the light (#592)
 
     colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
@@ -953,7 +980,7 @@ def build_scene(state: OpticalState) -> Scene:
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
     source_on_first_lens = bool(state.focusing_elements) and state.source_z == state.first_lens_z()
-    source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+    source_leg = sum(fold.z < state.source_z for fold in fold_path.folds(state))
     if state.has_finite_object or not source_on_first_lens:
         source = _plane_object(
             source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm
@@ -977,7 +1004,7 @@ def build_scene(state: OpticalState) -> Scene:
 
     # The axis bends at the axis point of each mirror.
     axis_end_z = max(state.image_z, state.last_back_z())
-    axis_z = [AXIS_START_Z, *(mirror.z for mirror in fold_path.mirrors_of(state)), axis_end_z]
+    axis_z = [AXIS_START_Z, *(fold.z for fold in fold_path.folds(state)), axis_end_z]
     axis_legs = np.minimum(np.arange(len(axis_z)), last_leg)  # a mirror's point is on both legs
     axis_line = np.column_stack(
         fold_path.to_space(legs_list, 0.0, 0.0, np.array(axis_z), leg=axis_legs)

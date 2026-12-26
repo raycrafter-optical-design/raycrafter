@@ -89,6 +89,7 @@ from optiland.optic import Optic
 from raycrafter.core import cage_cubes, field_launch, scanners
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.beam_splitter_cube import zmx_problem
 from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
@@ -156,7 +157,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
     that cannot be written (a mirror turning the light in a direction other than +x, -x, +y
-    or -y, a black box, a datasheet objective, or a cylindrical
+    or -y, a cube that turns the light, a black box, a datasheet objective, or a cylindrical
     or rectangular lens turned other than by 0 or 90 degrees) raises
     ``ValueError``, and no file is written.
 
@@ -173,6 +174,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     source_medium = state.medium_at_source()
     # A cage cube is written as round apertures and its optic (#471).
     state = cage_cubes.with_round_openings(state)
+    if problem := zmx_problem(state):  # a cube that turns the light (#592)
+        raise ValueError(problem)
     check_foldable(state)
     boxes = [lens.name for lens in state.lenses if lens.is_black_box]
     if boxes:

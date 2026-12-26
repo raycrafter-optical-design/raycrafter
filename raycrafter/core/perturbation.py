@@ -70,6 +70,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
     PlacedMirror,
+    is_beam_splitter_cube,
 )
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
@@ -223,7 +224,8 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     Raises
     ------
     ValueError
-        If a lens is left with no glass, or an error is given for the way back of a return pass
+        If a lens is left with no glass, an error other than its gap is given for a beam splitter
+        cube (``_cube_error``), or an error is given for the way back of a return pass
         that belongs to the first pass (``return_pass_errors.misplaced_error``).
 
     Returns
@@ -237,7 +239,7 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     from raycrafter.core import return_pass_errors
     from raycrafter.core.return_pass import layout
 
-    if problem := return_pass_errors.misplaced_error(state, errors):
+    if problem := return_pass_errors.misplaced_error(state, errors) or _cube_error(state, errors):
         raise ValueError(problem)
     places = layout(state)
     elements: list[AnyElement] = []
@@ -289,6 +291,21 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     if not misalignments:
         return OpticalState(**values)
     return PerturbedState(**values, misalignments=misalignments)
+
+
+def _cube_error(state: OpticalState, errors: Mapping[int, ElementErrors]) -> str | None:
+    """Why these errors cannot be a build's, for one given to a beam splitter cube (#592); None if
+    they can. A cube moved or turned would move or turn the light at its diagonal, which the
+    straight path has no place for; leaving the error out would hide that."""
+    for index, given in errors.items():
+        if index == SOURCE_INDEX or not is_beam_splitter_cube(state.elements[index]):
+            continue
+        if not replace(given, gap_mm=0.0).is_zero:
+            return (
+                f"{state.elements[index].name} is taken as perfectly made and placed: only the gap "
+                "behind it (gap_mm) can have an error"
+            )
+    return None
 
 
 def _evaluation_plane_shift(

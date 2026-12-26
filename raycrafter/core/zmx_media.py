@@ -116,6 +116,7 @@ WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset({DIAMOND, "BOROFLOAT33"})
 # SILICA is in MISC, and importing the file looks the name up only in what it lists, #213).
 WINDOW_GLASS_CATALOGUES = {
     "N-BK7": ("SCHOTT",),
+    "N-SF1": ("SCHOTT",),  # of a beam splitter cube
     "B270": ("SCHOTT",),
     "SILICA": ("SCHOTT", "MISC", "INFRARED"),
     "CAF2": ("SCHOTT", "MISC", "INFRARED"),

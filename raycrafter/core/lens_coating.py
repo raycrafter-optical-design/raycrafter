@@ -29,7 +29,13 @@ import numpy as np
 from optiland.materials import Material
 
 from raycrafter.core import assemblies
-from raycrafter.core.state import AnyElement, LensCoating, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AnyElement,
+    LensCoating,
+    OpticalState,
+    PlacedLens,
+    is_beam_splitter_cube,
+)
 from raycrafter.core.windows import WINDOW_COATINGS, WindowCoating, named_coating
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
@@ -152,7 +158,9 @@ def _catalogue_coating(lens: PlacedLens, catalog: LensCatalog) -> CatalogEntry |
 def coating_problem(element: AnyElement, catalog: LensCatalog) -> str | None:
     """Why the user cannot set an element's coating, or None if they can."""
     if isinstance(element, PlacedLens) and element.window is not None:
-        return f"{element.name} is a window: its coating is set with its size and material"
+        # A beam splitter cube (#592) has its own name for what it is
+        what = "" if is_beam_splitter_cube(element) else " is a window"
+        return f"{element.name}{what}: its coating is set with its size and material"
     if not takes_coating(element):
         return f"{element.name} is not a lens of real glass, so it has no coating to set"
     assert isinstance(element, PlacedLens)  # as takes_coating found
