@@ -48,7 +48,8 @@ class PolarisationMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
-        catalog: LensCatalog
+        @property
+        def catalog(self) -> LensCatalog: ...
 
         @property
         def elements(self) -> list[ElementInfo]: ...

@@ -235,7 +235,9 @@ class CubeWaysMarks(pg.GraphicsObject):
         # Never further along: a lens may stand there, and the share is what reaches it
         ahead_places = _beside(size(ahead_text), ahead, away, ahead_px, cube_px)
         if self._is_met_twice(drawing):  # outside a corner it would seem to be of another way out
-            ahead_places = ahead_places[:2]
+            step = onwards / np.linalg.norm(onwards) * (metrics.height() + LABEL_GAP_PX)
+            further = [place.translated(*step) for place in ahead_places[:2]]
+            ahead_places = ahead_places[:2] + further
         return [(aside_text, aside_places), (ahead_text, ahead_places)]
 
     def _is_met_twice(self, drawing: CubeWaysDrawing) -> bool:

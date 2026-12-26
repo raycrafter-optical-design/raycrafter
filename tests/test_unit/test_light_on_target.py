@@ -252,3 +252,12 @@ def test_the_shares_in_words() -> None:
     assert names[-1] == "Light that lands" and len(names) == 4
     shares = [float(text.rstrip("%")) / 100.0 for _name, text in share_rows(light)]
     assert np.prod(shares[:-1]) == pytest.approx(shares[-1], abs=1e-3)
+
+
+def test_the_top_of_the_report_counts_polarisation_in_one_figure_only() -> None:
+    """ "Glass and coatings" there had the share left by polarisation in it, unlike the window."""
+    from raycrafter.report.report_header import transmission_indicator
+
+    crossed, open_ = example(45.0).transmission(), example(0.0).transmission()
+    assert crossed.total < 0.01 < open_.total
+    assert transmission_indicator(crossed) == transmission_indicator(open_)

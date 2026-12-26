@@ -163,7 +163,7 @@ def test_a_share_stands_by_its_own_way_out_of_a_cube_met_twice(application) -> N
     window.recompute_and_redraw()
     application.processEvents()
     marks = window.folded.view.cube_ways
-    assert "back >99%" in words(marks) and "5%" in words(marks)
+    assert {"back >99%", "back <1%", "5%"} <= set(words(marks))
     top_px = marks._to_pixels([[0.0, marks.drawings[0].half_cube_mm]])[0][1]
     for label in marks.labels:
         if label.text == "95%":

@@ -33,14 +33,16 @@ def lights_on_target(
 
 def target_tile(light: LightOnTarget) -> tuple[str, str, str]:
     """The key number's title, value and note for the top of the page."""
-    power = "" if light.power_mw is None else f", {power_text(light.power_mw)}"
+    sent_in = "the light sent in"
+    if light.power_mw is not None and light.source_power_mw is not None:
+        sent_in = f"{power_text(light.source_power_mw)}: {power_text(light.power_mw)}"
     parts = "rims and apertures, glass and coatings"
     if light.follows_polarisation:
         parts += ", polarisation"
     return (
         title_text(light),
-        share_text(light.share) + power,
-        f"of the light sent in, after {parts}",
+        share_text(light.share),
+        f"of {sent_in}, after {parts}",
     )
 
 

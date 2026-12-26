@@ -289,7 +289,8 @@ def ways_drawing(
             """Points (n, 3) of the path behind the cube, in the drawing's space."""
             if legs_list is None:
                 return points
-            return np.column_stack(fold_path.to_space(legs_list, *points.T, leg=leg))
+            x, y, z = points.T
+            return np.column_stack(fold_path.to_space(legs_list, x, y, z, leg))
 
         middle = np.array([0.0, 0.0, middle_z])
         ends_mm = np.array([[half_mm], [half_mm + STUB_MM]])
@@ -372,16 +373,18 @@ def aside_in_space(
         towards = np.array([math.cos(turn), math.sin(turn), 0.0])
         middle = np.array([0.0, 0.0, cube.z + half_mm])
         line = middle + np.array([[half_mm], [half_mm + STUB_MM]]) * towards
-        ends = np.column_stack(fold_path.to_space(legs_list, *line.T, leg=each.leg))
+
+        def placed(points: np.ndarray, leg: int = each.leg) -> np.ndarray:
+            x, y, z = points.T
+            return np.column_stack(fold_path.to_space(legs_list, x, y, z, leg))
+
+        ends = placed(line)
         if _is_along_the_path(state, legs_list, each, ends):
             continue
         for number, (paths, share) in enumerate(zip(field_paths, each.field_shares, strict=True)):
             if share < LEAST_DRAWN:
                 continue
-            rays = [
-                np.column_stack(fold_path.to_space(legs_list, *ray.T, leg=each.leg))
-                for ray in aside_rays(state, each.element_index, paths)
-            ]
+            rays = [placed(ray) for ray in aside_rays(state, each.element_index, paths)]
             if rays:
                 direction = (ends[1] - ends[0]) / STUB_MM
                 tip = np.mean([ray[-1] for ray in rays], axis=0)
