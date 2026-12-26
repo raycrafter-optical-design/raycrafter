@@ -61,8 +61,8 @@ class AsBuilt:
 
     Attributes
     ----------
-    median_strehl, low_strehl : float
-        The median, and the value that nine builds in ten reach.
+    median_strehl, low_strehl, high_strehl : float
+        The median, the value that nine builds in ten reach, and the one that one in ten reaches.
     median_error : float
         The standard error of the median: how far that of so few builds is likely to be from
         that of very many. Designs closer than this allows are a tie (``tube_lens_result``).
@@ -75,17 +75,22 @@ class AsBuilt:
     wavelengths_nm : list of float
         The wavelengths the builds were judged at.
     shimmed_gap : bool
-        True if the analysis chose a gap to be set at assembly (its default).
+        True if a gap was set at assembly too, for the best image of each build: the tolerance
+        analysis chooses one where that helps. (An expander's spacing is always set.)
+    adjusted_gap : int or None
+        Which, from 1; None if only the image plane was moved.
     """
 
     median_strehl: float
     median_error: float
     low_strehl: float
+    high_strehl: float
     share_good: float
     design_strehl: float
     builds: int
     wavelengths_nm: list[float]
     shimmed_gap: bool
+    adjusted_gap: int | None = None
 
 
 @dataclass
@@ -400,11 +405,13 @@ def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> As
         median_strehl=float(np.percentile(strehls, 50)),
         median_error=median_error(strehls),
         low_strehl=float(np.percentile(strehls, 10)),
+        high_strehl=float(np.percentile(strehls, 90)),
         share_good=float(np.mean(strehls >= GOOD_STREHL)),
         design_strehl=float(result.nominal_compensated.worst_strehl),
         builds=int(monte_carlo.builds),
         wavelengths_nm=[float(w) for w in wavelengths_nm],
         shimmed_gap=bool(result.compensator_gaps),
+        adjusted_gap=result.compensator_gaps[0] + 1 if result.compensator_gaps else None,
     )
 
 

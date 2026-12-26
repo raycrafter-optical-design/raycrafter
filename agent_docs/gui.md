@@ -72,7 +72,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `side_view_hover`: `SideViewHover`, SV's mixin: what is under the pointer (`element_index_at`,
   `on_hover`), element colours, name tags, `option_key_held`.
 - `side_view_placement`: `SideViewPlacement`, SV's mixin: the ghost of a new element
-  (`start_placement`, `move_ghost`, `on_scene_clicked`). `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
+  (`start_placement`, `move_ghost`, `on_scene_clicked`); F turns it round (`turn_ghost`, `c.assemblies.turned_round`,
+  as Flip would once placed), and `SV.ghosts_turned` keeps that for later ghosts until `ToolActions.choose_tool`. `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
   `ValueError` shows the reason and keeps the ghost); clicks and hover
@@ -81,7 +82,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and focal length (`option_key_held`, `element_drawing.lens_label_text`); a named element's tag
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
-- `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+- `lens_shapes`: `OpeningBlades`: an objective's back aperture or other opening in air (`LensOutline.blades`), 2 px on every
+  screen (other pens count device pixels, half as wide on a Retina screen), never dashed. Shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
   black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
   zooms or the box moves, hidden when too small; also in `g.folded_view`; under it `.engraving`, the ray trace showing which side focuses, `c.element_drawing.engraved_trace`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
@@ -231,9 +233,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
 - Wave plates and polarisers (#592): a button of their own under Window, `POLARISATION_FAMILY` (`Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
-  (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
+  (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
-  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
+  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
   (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
@@ -254,6 +256,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
+- `collar_settings` / `collar_actions`: the context bar's page for an objective with a correction collar
+  (`show_collar_page`): cover glass, gap, "Set for this bench" (`c.correction_collar`). A run of steps is one undo step.
+  `lens_shapes` draws its lenses inside its housing (`BoxShell.is_cut_open`). Tests: gui `test_collar_gui`.
 - `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
   objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
   limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or
@@ -415,6 +420,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
   click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
+- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+  (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
+  not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
+  (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
+  `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
+  focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
+  search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
+  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
+  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
+  `test_search_window`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -525,7 +544,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
-  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field

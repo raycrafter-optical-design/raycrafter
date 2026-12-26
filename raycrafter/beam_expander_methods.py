@@ -56,6 +56,7 @@ class BeamExpanderMethods:
         designs: int = 10,
         as_built: bool = True,
         as_built_builds: int = 60,
+        adjustments: bool = True,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -124,6 +125,9 @@ class BeamExpanderMethods:
             False to skip each design's simulated builds and rank on paper only.
         as_built_builds : int
             How many builds of each design; one clearly behind the best after 20 gets no more.
+        adjustments : bool
+            False to skip what to make adjustable in each design (some 5 s each). It needs
+            ``as_built``.
         save_folder : str or Path, optional
             Where to save every design as a project (``BeamExpanderResult.save_projects``).
         progress : callable, optional
@@ -143,6 +147,12 @@ class BeamExpanderMethods:
             ``simple_pair``, the best two simple lenses, to compare with; ``covered``, the
             sentences that say what was searched (with no design: why); ``table()``, a line for
             each design, to print.
+
+            Each design's ``adjustments`` (``AdjustmentAdvice``) says which gap or centring to make
+            adjustable, how far and how finely, what that gains as built, and what can be fixed
+            (``advice``: in words). ``by_lens_count`` and ``lens_count_advice``: the best design
+            with one, two and three lenses, and whether another lens is worth it. To print:
+            ``adjustments_table()`` and ``lens_count_table()``.
 
         Raises
         ------
@@ -188,6 +198,7 @@ class BeamExpanderMethods:
             designs=designs,
             as_built=as_built,
             as_built_builds=as_built_builds,
+            adjustments=adjustments,
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

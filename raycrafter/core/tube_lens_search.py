@@ -45,6 +45,7 @@ from typing import TypeVar
 import numpy as np
 
 from raycrafter.core import fast_trace
+from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
@@ -54,6 +55,11 @@ from raycrafter.core.oriented_lenses import (
     glass_key,
     has_coating_for,
     lenses_for_search,
+)
+from raycrafter.core.search_finish import (
+    adjustments_share,
+    advise_designs,
+    compare_lens_counts,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -134,6 +140,10 @@ BOUGHT_FOCAL_REACH = 0.5
 # on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
 SPHERICAL_SIZE_WEIGHT = 0.03
 MOST_AS_BUILT_WAVELENGTHS = 3
+# About what share of the time the builds take, and before them the search itself (the rest is the
+# check of the best)
+AS_BUILT_SHARE = 0.75
+SEARCH_SHARE = (1.0 - AS_BUILT_SHARE) * 0.55
 COATED_FOR_OTHERS = (
     ": outside its range a coating can reflect more than bare glass, and is counted here as bare"
 )
@@ -454,6 +464,14 @@ def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
     return wavelengths
 
 
+def advice_for_image(
+    design: FoundDesign, request: TubeLensRequest, progress: Progress, stop: Stop
+) -> AdjustmentAdvice:
+    """What to make adjustable in a design with an image, judged as its builds are."""
+    assert design.state is not None
+    return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
+
+
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
     """True if a design's builds so far put it clearly behind the best design yet."""
     if best is None:
@@ -687,6 +705,7 @@ def find_tube_lenses(
     catalog: LensCatalog | None = None,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    on_better: Callable[[FoundDesign], None] | None = None,
 ) -> TubeLensResult:
     """Search the catalogue for tube lenses (module docstring).
 
@@ -701,6 +720,9 @@ def find_tube_lenses(
     stop : callable, optional
         Asked often; once it returns True the search ends soon with the best of what it has
         (designs then lack their quality as built, and ``covered`` says how far it got).
+    on_better : callable, optional
+        Called with each design that is the best so far (``FoundDesign.score``) once it has been
+        measured, and again once it has been judged as built.
 
     Raises
     ------
@@ -713,6 +735,13 @@ def find_tube_lenses(
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
     request = checked(request)
+    best_score = [(-1, 0.0)]
+
+    def tell_if_better(design: FoundDesign) -> None:
+        if on_better is not None and design.score > best_score[0]:
+            best_score[0] = design.score
+            on_better(design)
+
     if catalog is None or catalog is load_catalog():
         catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
     else:
@@ -753,8 +782,9 @@ def find_tube_lenses(
     ]
 
     # What share of the time each part takes, roughly: the triples and the builds
-    as_built_share = 0.75 if request.as_built else 0.0
-    search_share = (1.0 - as_built_share) * 0.55
+    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    as_built_share = AS_BUILT_SHARE - adjust_share if request.as_built else 0.0
+    search_share = (1.0 - as_built_share - adjust_share) * 0.55
     weights = {1: 0.01, 2: 0.05, 3: 0.94}
     total_weight = sum(weights[count] for count in counts)
     coverage: list[Coverage] = []
@@ -814,7 +844,7 @@ def find_tube_lenses(
     shortlist.sort(key=_promise)
     if stopped:
         shortlist = shortlist[: request.designs]
-    check_share = (1.0 - as_built_share) - search_share
+    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     clearance_mm = 1.0
@@ -836,6 +866,7 @@ def find_tube_lenses(
             dropped[reason] += 1
         else:
             designs.append(design)
+            tell_if_better(design)
     if dropped:
         covered.append(
             "RayCrafter's own check dropped "
@@ -870,6 +901,8 @@ def find_tube_lenses(
                 stopped = True
                 break
             built = design.measures.as_built
+            if number < len(to_build):
+                tell_if_better(design)
             if built is not None and (best is None or built.median_strehl > best.median_strehl):
                 best = built
         if stopped:
@@ -890,6 +923,7 @@ def find_tube_lenses(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
+    judged = list(designs)
     in_order = {design.name for design in designs[: request.designs]}
     designs = _first_with_each_count(designs, request.designs)
     if any(design.name not in in_order for design in designs):
@@ -916,12 +950,21 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if not stopped:
+        stopped = advise_designs(
+            designs,
+            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            (request.as_built, request.adjustments),
+            covered,
+            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            stop,
+        )
     if designs and bought is not None:
         assert bought.space_and_pulse is not None
         limits = " ".join(compared_notes(bought.space_and_pulse, request))
         covered.append(bought_sentence(designs[0], bought, limits=limits))
     report(1.0, "Done")
-    return TubeLensResult(
+    result = TubeLensResult(
         request=request,
         designs=designs,
         single_achromat=achromat,
@@ -932,3 +975,5 @@ def find_tube_lenses(
         stopped=stopped,
         seconds=time.monotonic() - started,
     )
+    compare_lens_counts(result, judged, [(achromat, "the best single achromat")], counts)
+    return result

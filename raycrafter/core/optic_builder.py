@@ -76,6 +76,7 @@ from raycrafter.core.optic_apertures import (
     RIM_TOLERANCE_MM,
     ObstructionAperture,
     face_outline,
+    give_pupil_stop,
     iris_opening,
     lens_aperture,
     radial_aperture,
@@ -564,6 +565,9 @@ def _add_element_and_image_surfaces(
             else:
                 _meet_overlapping_surfaces(optic, surface_index)
             surface_index += 1
+        give_pupil_stop(
+            optic.surfaces.surfaces[surface_index - len(surfaces) : surface_index], element
+        )
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
     # Optiland's paraxial calculations do not use a black box's or an objective's own

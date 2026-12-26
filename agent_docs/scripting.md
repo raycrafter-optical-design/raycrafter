@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.collar_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`). Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_tube_lens_jobs` `test_collection_search` (collection.md) `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
@@ -64,6 +64,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   design_wavelength_nm, reflectance_percent, whole_assembly)`; `coating_properties` in `get_design`'s elements
   (`coating`, `can_set_coating`). Bench side: `raycrafter.lens_coating_methods`; `ElementInfo.coating` /
   `can_set_coating`.
+- `ct.collar_tools`: `DesignTools` mixin: `set_correction_collar(element, cover_glass_mm | gap_mm | for_bench)`;
+  `collar_properties` in `get_design`'s lenses (`correction_collar`). Bench side: `raycrafter.collar_methods`.
 - `ct.instrument_tools` (#377): `DesignTools` mixin: `list_instrument_kinds` (read-only), `add_instrument(kind,
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,
   `detach_instrument`, `remove_instrument`; inputs are a dict by name, as each kind has its own.
@@ -207,13 +209,18 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
 - A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
   `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
-  `find_beam_expander`. The tube lens, scan lens and expander searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`).
+  `find_beam_expander`. The tube lens, scan lens and expander searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and `adjustments=False` to leave out what to make adjustable.
 - The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
   time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it
   uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
   `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
   far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
   `find_collection_lenses` (runs locally, on threads); `open_found_design` opens the designs of all these searches.
+- The search window's searches (#593; `g.search_actions`, gui.md): `ct.lens_search_jobs` `LensSearchJobs` (one `BackgroundJobs`
+  for every kind of search, so that one worker stands by for all), `joined_searches` -> `WorkerSearch` / `WorkerRun` (a
+  `Search` and a `RunningSearch` of `c.search_report`), worker `ct.lens_search_worker` (`RUN`: which adapter each form has). It
+  sends `SearchProgress` as `news` of its progress lines (`BackgroundJobs.news`), the drawing of the best design only
+  when that is new. Designs travel as `state_to_dict` data, with no project files. Tests `test_search_adapters`.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

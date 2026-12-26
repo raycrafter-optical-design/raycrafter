@@ -56,6 +56,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         pulse_wavelength_nm: float | None = None,
         designs: int = 10,
         as_built: bool = True,
+        adjustments: bool = True,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 or 3 catalogue lenses (Thorlabs, Edmund Optics) with an
@@ -91,6 +92,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         for all the wavelengths; leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
+        adjustments false skips what to make adjustable in each design (a minute in all).
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "before" the first
@@ -138,6 +140,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             pulse_wavelength_nm=pulse_wavelength_nm,
             designs=designs,
             as_built=as_built,
+            adjustments=adjustments,
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -172,6 +175,19 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         Of every design too: gdd_fs2 (the glass's dispersion at gdd_wavelength_nm; null if unknown,
         gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_before_mm,
         free_between_mm and free_behind_mm, the empty lengths from glass to glass.
+
+        adjustments (of every design; null if not worked out): what to make adjustable when it is
+        built. advice: sentences to pass on. strehl_focus_only: the median as built with nothing
+        set but the distance to the image (focus_what, focus_travel_mm, focus_precision_mm).
+        needed: what is worth adjusting too, the most useful first, each with what, kind ("gap"
+        along the axis, "centring" of a lens across it), number, travel_mm (either way; a gap can be
+        shortened by shorter_mm), precision_mm (how finely), strehl_before, strehl_with, gain and
+        gain_error (scale_change_percent: of the focal length); empty: the focus is enough. tried: each adjustment by
+        itself. fixed_gaps: gaps that can be plain spacers.
+
+        by_lens_count: the best design with 1, 2 and 3 lenses (strehl, as_built, length_mm,
+        light_passed, gdd_fs2, searched, note), and lens_count_advice, whether another lens is
+        worth it: pass it on.
 
         To compare with, set up the same way: single_achromat, the best single achromat;
         achromat_pair, the best pair of one achromat facing itself (Plossl); bought_lens, the

@@ -137,6 +137,7 @@ from raycrafter.gui.redraw_budget import RedrawBudget
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
+from raycrafter.gui.search_actions import SearchActions
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -206,6 +207,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.next_redraw_counts_as_saved = False  # see show_replaced_design
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
+        # It was last switched for a design, not by the user: undo and redo then switch it too.
+        self.lock_focus_set_for_design = False
         self.lifted_to_top = False  # see showEvent
         # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
         # failed, and the errors of the parts of the update under way (None between updates).
@@ -225,6 +228,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
+        self.lens_searches = SearchActions(self)  # Edit > Find lenses
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -324,6 +328,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
+            if self.lock_focus_set_for_design:
+                self.suit_lock_focus_to_chosen_design()
             self.show_replaced_design()
 
     def finish_pending_redraw(self) -> None:
@@ -438,6 +444,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.two_photon_panel.stop()
             if self.gaps_window is not None:
                 self.gaps_window.leave_no_process()
+            self.lens_searches.stop()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
@@ -479,6 +486,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
         self.lock_focus_released = False  # the button now says what is wanted
+        self.model.focus_is_locked = locked  # what is moved is then not held by the image plane
+        self.lock_focus_set_for_design = False
         self.side_view.set_image_line_locked(locked)
         self.request_update()
 
@@ -494,6 +503,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.lock_focus_button.blockSignals(True)  # no redraw of its own: one is running
             self.lock_focus_button.setChecked(False)
             self.lock_focus_button.blockSignals(False)
+            self.model.focus_is_locked = False
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
@@ -550,6 +560,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             return ""
         self.lock_focus_button.setChecked(not moves)
         self.lock_focus_released = moves  # after the toggle, which forgets it
+        self.lock_focus_set_for_design = True
         return "Lock focus switched off" if moves else "Lock focus back on"
 
     # ------------------------------------------------------------------ redraw
@@ -702,6 +713,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             # Spots held back come first: the plots would keep the window busy meanwhile.
             held_back = evaluated_trace.spots_held_back
             self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
+            self.glass_readout.refresh_polarisation()  # follows a plate being turned (#592)
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:

@@ -4,7 +4,8 @@
 catalogue lenses and mirrors, black boxes (the maker is the first words of their name),
 scanners, cage cubes and named detectors. **Not to be ordered as it stands**: ideal lenses,
 datasheet objectives, windows, wave plates, cubes and mirrors given only by size and glass,
-lenses that match no catalogue part, designs from patents and books (vendor "Other"), and
+lenses that match no catalogue part, designs from patents and books (vendor "Other"; not the Cousa from
+its published lenses, which can be bought), and
 custom detectors, each with what is known and the reason.
 
 Equal parts are one row with a quantity, in the order of their first element; a detector comes
@@ -57,7 +58,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     WindowSpec,
 )
-from raycrafter.lenscatalog import scanners, whitebox
+from raycrafter.lenscatalog import cousa, scanners, whitebox
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, CatalogEntry, LensCatalog
 from raycrafter.optomech import load_part
 
@@ -333,7 +334,9 @@ def _add_lens(
     entry = None
     if lens.vendor is not None and lens.cube is None and lens.window is None:
         entry = catalog.get(lens.part_number, lens.vendor)
-    if entry is not None and entry.vendor != DESIGN_ONLY_VENDOR:
+    if entry is not None and (
+        entry.vendor != DESIGN_ONLY_VENDOR or cousa.is_cousa(entry.part_number)
+    ):
         _add_catalogue_part(rows, entry, index)
         return
 
@@ -416,6 +419,8 @@ def _glass_shape(surfaces: list[LensSurface]) -> tuple:
 
 def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> None:
     supplier, part_number = entry.vendor, entry.part_number
+    if cousa.is_cousa(part_number):  # the same objective as its black box, so one product
+        supplier, part_number = cousa.MAKER, cousa.SHORT_NAME
     if entry.vendor == whitebox.VENDOR_NAME:
         for maker in BLACK_BOX_MAKERS:
             if part_number.startswith(maker + " "):

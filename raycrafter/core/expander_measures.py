@@ -458,7 +458,7 @@ def measure_expander(
 # -------------------------------------------------------------------- as built
 
 
-def _strehl_of_build(
+def strehl_of_build(
     state: OpticalState,
     errors: dict[int, ElementErrors],
     lights: Sequence[AnyField],
@@ -513,16 +513,18 @@ def expander_as_built(
             median_strehl=float(np.median(values)),
             median_error=median_error(values),
             low_strehl=float(np.percentile(values, 10)),
+            high_strehl=float(np.percentile(values, 90)),
             share_good=float(np.mean(values >= GOOD_STREHL)),
             design_strehl=design_strehl,
             builds=len(values),
             wavelengths_nm=[float(light.wavelength_nm) for light in lights],
             shimmed_gap=True,
+            adjusted_gap=spacing.gap + 1,
         )
 
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often
     try:
-        design_strehl, _ = _strehl_of_build(state, {}, lights, spacing, one_spacing)
+        design_strehl, _ = strehl_of_build(state, {}, lights, spacing, one_spacing)
         for number in range(builds):
             if stop is not None and stop():
                 raise Stopped
@@ -532,7 +534,7 @@ def expander_as_built(
             for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
                 values.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
             errors = {index: ElementErrors(**each) for index, each in values.items()}
-            strehl, change_mm = _strehl_of_build(state, errors, lights, spacing, one_spacing)
+            strehl, change_mm = strehl_of_build(state, errors, lights, spacing, one_spacing)
             strehls.append(strehl)
             changes.append(abs(change_mm))
             if (number + 1) % TRIALS_BETWEEN_COLLECTIONS == 0:

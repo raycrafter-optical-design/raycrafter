@@ -175,7 +175,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     # The field of view: the largest distortion in the title, and the chief rays' grid alone,
     # no undistorted grid over it (Rob 261213).
     window.show_tab(field_of_view)
-    assert "· distortion " in plot_widget.getPlotItem().titleLabel.text
+    assert "Distortion " in plot_widget.getPlotItem().titleLabel.text
     grid = plot_widget.getPlotItem().listDataItems()[0]
     assert grid.opts["pen"].color().name() == palette.FOOTPRINT_GRID
     lines = plot_widget.getPlotItem().listDataItems()
@@ -184,7 +184,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     # "Spot centroid" lives in the Distortion tab and applies to both (Rob 261213).
     combined.centroid_checkbox.setChecked(True)
     assert combined.reference == "centroid"
-    assert "distortion" in plot_widget.getPlotItem().titleLabel.text
+    assert "Distortion" in plot_widget.getPlotItem().titleLabel.text
 
     # Against object height.
     window.show_tab(combined)
@@ -197,7 +197,7 @@ def test_the_distortion_is_computed_when_shown_and_follows_the_design(applicatio
     data = combined.distortion.curve.getData()[0]
     assert data is None or data.size == 0
     window.show_tab(field_of_view)
-    assert "land on one point" in plot_widget.getPlotItem().titleLabel.text
+    assert plot_widget.getPlotItem().titleLabel.text.count("on one point") == 1  # said once
 
 
 def test_the_distortion_of_beams_follows_either_rule(application):

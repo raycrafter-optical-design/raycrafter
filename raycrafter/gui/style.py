@@ -5,6 +5,7 @@ Colours come from ``raycrafter.palette``, shared with the HTML report.
 
 from __future__ import annotations
 
+import math
 import tempfile
 import textwrap
 from collections.abc import Iterable
@@ -110,6 +111,42 @@ QProgressBar#gapsBar { background: $paper; border: 1px solid $border; border-rad
 QProgressBar#gapsBar::chunk { background: $accent; border-radius: 3px; }
 QFrame#gapsRule { background: $border_soft; border: none; }
 QScrollArea#gapsMessage, QScrollArea#gapsMessage > QWidget > QWidget { background: transparent; }
+/* The search for lenses (gui.search_window, #593): sheets of paper on the parchment. */
+QFrame#searchPaper { background: $paper; border: 1px solid $border; border-radius: 6px; }
+QScrollArea#searchScroller { border: none; background: transparent; }
+QScrollArea#searchScroller > QWidget > QWidget { background: transparent; }
+QFrame#searchedPanel { background: $paper; border: 1px solid $medallion_ring; border-radius: 6px; }
+QListWidget#designList { background: $paper; border: 1px solid $border; border-radius: 6px;
+    outline: 0; }
+QListWidget#designList QScrollBar:vertical { width: 10px; background: $paper; border: none; }
+QListWidget#designList QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QListWidget#designList QScrollBar::add-line:vertical, QListWidget#designList QScrollBar::sub-line:vertical {
+    height: 0px; }
+QListWidget#designList QScrollBar::add-page:vertical, QListWidget#designList QScrollBar::sub-page:vertical {
+    background: none; }
+QScrollArea#searchScroller QScrollBar:vertical { width: 10px; background: transparent; border: none; }
+QScrollArea#searchScroller QScrollBar::handle:vertical { background: $border; border-radius: 3px;
+    min-height: 24px; margin: 1px 2px; }
+QScrollArea#searchScroller QScrollBar::add-line:vertical, QScrollArea#searchScroller QScrollBar::sub-line:vertical {
+    height: 0px; }
+QScrollArea#searchScroller QScrollBar::add-page:vertical, QScrollArea#searchScroller QScrollBar::sub-page:vertical {
+    background: none; }
+QPushButton#mainButton { color: $paper; background: $accent_dark; border-color: $accent_dark;
+    font-weight: bold; padding: 6px 18px; }
+QPushButton#mainButton:hover, QPushButton#mainButton:focus { background: $accent; }
+QPushButton#mainButton:disabled { color: $text_disabled; background: $window;
+    border-color: $border; }
+QPushButton#foldButton { background: transparent; border: 1px solid transparent; padding: 5px 8px 5px 4px;
+    font-weight: 600; color: $text_secondary; text-align: left; }
+QPushButton#foldButton:hover { background: $accent_tint; }
+QPushButton#foldButton:focus { border-color: $accent; }
+QPushButton#stepButton { background: transparent; border: none; border-radius: 9px;
+    padding: 2px 8px; color: $accent_dark; }
+QPushButton#stepButton:hover, QPushButton#stepButton:focus { background: $accent_tint; }
+QPushButton#stepButton:disabled { color: $text_disabled; background: transparent; }
+QPushButton#stepButton[now="true"]:disabled { background: $text; color: $paper; }
+QLineEdit[slim="true"] { padding: 0px 6px; border-radius: 6px; }
 QScrollArea#figureList { border: 1px solid $border; border-radius: 5px; }
 QWidget#figureChoices { background: $paper; }
 QWidget#figureChoices QCheckBox { padding: 5px; border-radius: 4px; }
@@ -135,6 +172,8 @@ QPushButton#modeButton[position="last"] { border-top-right-radius: 6px;
     border-bottom-right-radius: 6px; }
 QPushButton#modeButton:hover { background: $accent_tint; color: $text; }
 QPushButton#modeButton:checked { background: $text; color: $paper; }
+QWidget#searchFields QPushButton#modeButton:focus { color: $accent_dark; background: $accent_tint; }
+QWidget#searchFields QPushButton#modeButton:checked:focus { background: $accent_dark; color: $paper; }
 QPushButton#modeButton:disabled { background: $window; color: $text_disabled; }
 /* Bench and 3D (gui.docked_views): each a button of its own, rounded all round, in dark blue, as
    each is switched on and off; the joined ones are a choice of one. */
@@ -542,12 +581,16 @@ class WheelIgnorer(QObject):
         return event.type() == QEvent.Type.Wheel
 
 
+TITLE_ROW_PX = 30  # the height pyqtgraph gives a plot's title, of one line
+
+
 class TitleWidthCap(QObject):
     """Event filter that keeps a plot's title from making the plot wider than its panel.
 
     A long title (an "unavailable" reason) sets the plot's minimum width. The plot then spills
     past the panel's edge, and the legend, last tick label and axis label are cut off (#297).
-    The title is capped at what is left of the panel's width instead, and its own overflow is clipped.
+    The title is capped at what is left of the panel's width instead, and one that is longer goes on
+    to a second line: the plot gives up the height, and no word is cut off.
     """
 
     def __init__(self, widget: pg.PlotWidget) -> None:
@@ -557,6 +600,10 @@ class TitleWidthCap(QObject):
         # The y axis gets wider when its tick labels do (a result arrives after the panel is
         # shown, and a wider font gives wider ticks), which leaves less room for the title.
         widget.getPlotItem().getAxis("left").geometryChanged.connect(self.cap_title)
+        # Every new text asks its label for its size: then it is wrapped.
+        self.label = widget.getPlotItem().titleLabel
+        self.measure_label = self.label.updateMin
+        self.label.updateMin = self.wrap_title
 
     def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
         """Cap the title at the panel's width when the panel is resized; never swallow events."""
@@ -578,7 +625,29 @@ class TitleWidthCap(QObject):
             plot.titleLabel.setMaximumWidth(room)
             # The plot item shrinks only when told to fit the view again: a smaller minimum
             # width does not shrink it by itself.
+            self.label.updateMin()
             self.widget.centralWidget.setGeometry(self.widget.range)
+
+    def wrap_title(self) -> None:
+        """Break a title wider than its room into lines, and give it the height they need."""
+        text = self.label.item
+        room = self.label.maximumWidth()
+        text.setTextWidth(-1)  # its own width
+        wraps = text.boundingRect().width() > room > 1
+        if wraps:
+            options = text.document().defaultTextOption()
+            options.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            text.document().setDefaultTextOption(options)
+            text.setTextWidth(room)
+        if self.label.isVisible() and self.label.maximumHeight() > 0:
+            height = (
+                max(TITLE_ROW_PX, math.ceil(text.boundingRect().height()))
+                if wraps
+                else TITLE_ROW_PX
+            )
+            self.label.setMaximumHeight(height)
+            self.widget.getPlotItem().layout.setRowFixedHeight(0, height)
+        self.measure_label()
 
 
 def style_plot(

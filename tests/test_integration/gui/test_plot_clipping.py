@@ -67,6 +67,26 @@ def test_a_long_title_does_not_make_the_plot_wider_than_its_panel(application, s
 
 
 @pytest.mark.parametrize("size", SIZES)
+def test_a_long_title_goes_on_to_another_line_and_none_of_it_is_cut_off(application, size):
+    panel = shown(FieldCurvaturePanel(), size, application)
+    plot = panel.getPlotItem()
+    label = plot.titleLabel
+    plot.setTitle("Short", size="10pt")
+    application.processEvents()
+    one_line_px = label.maximumHeight()
+    plot.setTitle(
+        "16 × 0 mm, ±5° · Max distortion -2.197% (f-tan θ, output angles) " * 2, size="10pt"
+    )
+    application.processEvents()
+    text = label.item.mapRectToScene(label.item.boundingRect())
+    assert text.left() >= 0 and text.right() <= panel.viewport().width() and text.top() >= 0
+    assert text.bottom() <= plot.vb.mapRectToScene(plot.vb.boundingRect()).top() + 1
+    plot.setTitle("Short", size="10pt")  # and the plot gets its height back
+    application.processEvents()
+    assert label.maximumHeight() == one_line_px
+
+
+@pytest.mark.parametrize("size", SIZES)
 def test_wide_lettering_does_not_push_the_plot_past_its_panel(application, size):
     """The title plus the y axis, whose width follows the tick labels, must fit the panel:
     Linux's default font is wider than macOS's, and at the smallest size they did not (#304)."""

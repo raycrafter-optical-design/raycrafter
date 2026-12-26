@@ -50,6 +50,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         pulse_wavelength_nm: float | None = None,
         designs: int = 10,
         as_built: bool = True,
+        adjustments: bool = True,
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
@@ -76,6 +77,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         and each design's transmission shows the loss); leave_out: part numbers not to use;
         designs: how many to return (10). as_built false skips the tolerance analysis of
         each design, which takes most of the time: a quick look, ranked on paper only.
+        adjustments false skips what to make adjustable in each design (a minute in all).
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "before" the first
@@ -118,6 +120,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
             pulse_wavelength_nm=pulse_wavelength_nm,
             designs=designs,
             as_built=as_built,
+            adjustments=adjustments,
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -140,7 +143,8 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         airy_radius_um, tangential_focus_mm and sagittal_focus_mm (field curvature at full
         field), lateral_colour_um, length_mm (first glass to image), room_behind_mm,
         transmission (glass and coatings, per wavelength; null if unknown) and as_built:
-        median_strehl, low_strehl (nine builds in ten reach it) and share_good (builds with
+        median_strehl, low_strehl (nine builds in ten reach it), high_strehl (one in ten
+        reaches it) and share_good (builds with
         a Strehl ratio of 0.8 or more) from the tolerance analysis with the default
         tolerances (covered says which errors that takes), median_error (standard error of
         the median), builds (fewer for a design clearly behind the best); a build counts by
@@ -155,6 +159,19 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         Of every design too: gdd_fs2 (the glass's dispersion at gdd_wavelength_nm; null if unknown,
         gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_before_mm,
         free_between_mm and free_behind_mm, the empty lengths from glass to glass.
+
+        adjustments (of every design; null if not worked out): what to make adjustable when it is
+        built. advice: sentences to pass on. strehl_focus_only: the median as built with nothing
+        set but the distance to the image (focus_what, focus_travel_mm, focus_precision_mm).
+        needed: what is worth adjusting too, the most useful first, each with what, kind ("gap"
+        along the axis, "centring" of a lens across it), number, travel_mm (either way; a gap can be
+        shortened by shorter_mm), precision_mm (how finely), strehl_before, strehl_with, gain and
+        gain_error (scale_change_percent: of the focal length); empty: the focus is enough. tried: each adjustment by
+        itself. fixed_gaps: gaps that can be plain spacers.
+
+        by_lens_count: the best design with 1, 2 and 3 lenses (strehl, as_built, length_mm,
+        light_passed, gdd_fs2, searched, note), and lens_count_advice, whether another lens is
+        worth it: pass it on.
 
         single_achromat: the best single achromat for the same light, the design to beat.
         bought_lens: the catalogue's tube lens nearest in focal length that covers the
