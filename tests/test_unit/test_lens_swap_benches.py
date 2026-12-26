@@ -9,9 +9,12 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import examples
 from raycrafter.core.design_check import check_design
-from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND, RELAY
+from raycrafter.core.design_fingerprint import design_fingerprint
+from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND, RELAY, DesignRequest
 from raycrafter.core.fold_mirrors import make_mirror
-from raycrafter.core.gaps import SOURCE_GAP_INDEX, air_gaps
+from raycrafter.core.gap_optimisation import FOCUS
+from raycrafter.core.gap_search import GapChange
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, air_gaps, minimum_gap_mm
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.lens_swap import _LensSwap, find_better_lenses
 from raycrafter.core.lens_swap_bench import apply_lens_swap
@@ -145,6 +148,27 @@ def test_locked_gaps_keep_their_length_with_every_lens():
         assert applied.elements[1].locked_to_next and applied.elements[2].locked_to_next
     with pytest.raises(ValueError, match="This gap is locked"):
         find_better_lenses(state, LensSwapRequest(2, EXPAND, (1,)))
+
+
+def test_a_lens_found_with_a_shorter_smallest_gap_can_be_applied():
+    """The image plane stays, and the thicker lens leaves 0.2 mm between the lenses. The default
+    smallest gap (0.5 mm) was asked for when it was applied, and it was refused."""
+    state = expander()
+    state.elements = [lens("LA1509-A", 100.0), lens("LA1509-A", 120.0)]
+    first, second = state.elements
+    new = make_lens(load_catalog().find("AC254-100-A"))
+    thicker_mm = (new.back_z - new.z) - (second.back_z - second.z)
+    assert thicker_mm > 1.0
+    second.z = first.back_z
+    least_mm = minimum_gap_mm(state, 0)
+    second.z = first.back_z + least_mm + thicker_mm + 0.2
+    state.image_z = second.back_z + MIN_IMAGE_GAP_MM
+    image_z = state.image_z
+    changes = [GapChange(0, first.element_id, least_mm + thicker_mm + 0.2, least_mm + 0.2)]
+    request = DesignRequest(FOCUS, (0,))
+    apply_lens_swap(state, request, 1, new, True, changes, design_fingerprint(state))
+    assert state.elements[1].part_number == "AC254-100-A" and state.image_z == image_z
+    assert air_gaps(state)[0].width_mm == pytest.approx(least_mm + 0.2, abs=0.01)
 
 
 def test_the_light_of_a_light_guide():

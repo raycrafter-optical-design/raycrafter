@@ -51,8 +51,9 @@ def lens_swap_job_tools(
         designs: int = DESIGNS_LISTED,
     ) -> dict:
         """Find the catalogue lenses that do best in the place of one lens (element: index or id) of
-        the design, either way round, the gaps set again for each. Runs in the background, half a
-        minute to ten minutes or more; returns a job_id at once, and changes nothing.
+        the design, either way round, the gaps set again for each. Runs in the background, about
+        half a minute to ten minutes; returns a job_id at once, and changes nothing. A good lens is
+        usually among the first few tried, so ending it after a minute or two is of use.
 
         Only element is needed. task ("expand", "relay", "focus" or "collimate", as in
         start_gap_search) is read off the design where that is safe; an error asks for it
@@ -72,8 +73,11 @@ def lens_swap_job_tools(
         allow_discontinued: also try parts no longer sold, marked discontinued. designs: how many.
 
         No lens is listed that loses light that gets through now. A lens in an assembly, a
-        cylinder, a black box, an objective and a design whose light comes back through its lenses
-        are refused.
+        cylinder, a black box, an objective, a design whose light comes back through its lenses and,
+        where the fields fill the stop, a lens that is the stop or stands in front of it are refused.
+
+        Every figure is for lenses made and mounted perfectly, not as built: tell the user, and
+        run the tolerance analysis on the lens they choose.
 
         Then lens_swap_search_status(job_id) now and then, lens_swap_search_result(job_id) once it
         is done, and apply_lens_swap(element, found_design, task, design) to put one on the bench.
@@ -114,21 +118,25 @@ def lens_swap_job_tools(
     def lens_swap_search_status(job_id: str) -> dict:
         """How a lens swap search stands: state (running, done, failed or cancelled),
         progress_percent, what it is doing, best_so_far (name, part_number, supplier, quality with
-        its unit, magnification, length_mm), elapsed_s and, while running, estimated_remaining_s
-        (a rough guess). Lenses of the present one's kind are tried first."""
+        its unit, magnification, length_mm; null before the first), elapsed_s and, while running, estimated_remaining_s
+        (a rough guess)."""
         return jobs.status(job_id)
 
     def lens_swap_search_result(job_id: str) -> dict:
         """The result of a finished lens swap search.
 
-        designs, best first, each with name and rank (designs within 2 % of each other share one: a tie), part_number,
+        designs, best first, each with name, in_words (what it gains over the present lens, and what
+        it costs in length, light and pulse stretching: pass this on), rank (designs within 2 % of
+        the best share the first, and so on: a tie), part_number,
         supplier, kind, coating, turned_round, focal_length_mm, diameter_mm, transmission (the least
         over the wavelengths, of its glass and coatings; coating_unknown and absorption_unknown
-        mark a guess), discontinued, same_shape (parts that trace alike), gaps (before_mm and
+        mark a guess), gdd_fs2 (how much the whole design stretches a short pulse, at the result's
+        gdd_wavelength_nm; null if not known), discontinued, same_shape (parts that trace alike), gaps (before_mm and
         after_mm) and check (quality: the RMS spot or angle over all fields, magnification,
         length_mm, targets, rays). The present lens is always among them (is_present_lens), with
         its gaps set again, so that what the gaps gain is not put down to a new lens; it is also
-        tried turned round. better_than_present: how many have a better rank. before: the
+        tried turned round. better_than_present: how many have a better rank.
+        as_good_not_listed: lenses beyond the list that share the first rank. before: the
         design as it is. The magnification is held at the one asked for wherever several gaps can give
         it; a design that uses the tolerance says so in its notes. wider_focal_lengths_mm: a range
         to search next, if the best lens is near an end of this one (null if not). notes:

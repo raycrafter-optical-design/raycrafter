@@ -2,7 +2,7 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
@@ -436,12 +436,17 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   checked in full, and more designs if none does there what its quick trial said (`checked_in_full`).
 - A lens swapped for a better one (#593 step 2). `c.lens_swap_request`: `LensSwapRequest` (only the lens is needed),
   `complete_request` (task read off the bench where safe, gaps beside the lens and the last, magnification now, default
-  range of focal lengths), `swap_problem` (what is refused: assembly, return pass, cylinder, black box, objective, plate).
+  range of focal lengths), `swap_problem` (what is refused: assembly, return pass, cylinder, black box, objective, plate,
+  and a lens that decides what light is sent: the stop, or in front of it, with fields that fill the stop).
   `c.lens_swap_first_order` `BenchFirstOrder`: each element as a 2 x 2 matrix measured with two rays, `solve` for
   thousands of lenses at once (starting gaps, least miss of the magnification, share of the lens the light needs).
+  Cones of object points are aimed at the first lens, so their slopes change with the source gap (`turned_by`).
+  `c.lens_swap_sieve` `QuickTrace`: real rays through every lens at its first-order gaps, about 1000 lenses in 1 to 12 s; it checks
+  itself against RayCrafter's trace of the bench as it is and raises `QuickTraceUnavailable` (tilted plate, ideal lens, black
+  box, cylinder): all lenses are then searched, a few of every kind first.
   `c.lens_swap` `find_better_lenses(OS, request, progress, stop, table)` -> `LensSwapResult` (`c.lens_swap_result`): present lens and turned
-  round by the full gap search, then `c.lens_shapes` sifted, one descent each, more for the best 40, full search for the
-  best; every candidate held to the light of the bench as it was (`_HeldTrials`), and with several gaps to the magnification asked for
+  round by the full gap search, then `c.lens_shapes` sifted, the `LEADERS` of the quick trace searched with one descent each,
+  more for the best `SECOND_LOOK`, full search for the best; every candidate held to the light of the bench as it was (`_HeldTrials`), and with several gaps to the magnification asked for
   (`_LensSwap.requests`: within 0.02 % first, the whole tolerance only for a lens that cannot; `IN_HAND_PERCENT` kept free for the full check, else the best are refused). `c.lens_swap_bench` `put_lens` is the one function that puts a
   lens and its gaps on a bench: the listed figures are measured on what it makes, and `apply_lens_swap` uses it.
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one

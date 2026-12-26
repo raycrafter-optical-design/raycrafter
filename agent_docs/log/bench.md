@@ -596,3 +596,11 @@ D: with no lens or window on the bench, the medium is the source's: it stays in 
 one put there and behind that is air (an iris of any size stands in it: whether it was sized before or after must not matter); the agent tools say so. Elsewhere an added element still takes its gap's medium on both sides.
 W: a dipping objective placed by z had water on its back too (magnification -23.5 for -11.1), with no warning. Rejected:
 keeping it on both sides with only a warning. `immersion_warnings` names saved designs that have it.
+
+### 261226 A lens swapped for a better one: every lens by a quick trace, only the leaders searched (#593)
+D: after the first-order sifting, real rays through each lens at its first-order gaps (numpy, all lenses at once); the best 60 are searched.
+W: a search from one start costs about a second a lens, so 878 lenses took 27 minutes. In the four known designs the lenses that had come first of all were among the first 26 of the quick trace.
+D: the order of a lens's starting gaps is by its light, with a start a hair over a rim not put last. W: AC254-060-A (8.3 µm, third of a relay) came out at 28 µm.
+D: refused where fields fill the stop and the lens is the stop or in front of it. W: a smaller lens got a narrower beam and won by it.
+D: with several free gaps the magnification is held within 0.02 %, the tolerance asked for (1 %) only where that cannot be had. W: else the list compares magnifications.
+X: tolerances in the ranking ("as built"): minutes for each lens; the result says that its figures are on paper.

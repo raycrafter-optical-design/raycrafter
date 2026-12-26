@@ -184,7 +184,9 @@ def apply_lens_swap(
     if problem is not None:
         raise ValueError(problem)
     ordered = sorted(changes, key=lambda change: change.element_index)
-    request = replace(request, gap_indices=tuple(change.element_index for change in ordered))
+    # The gaps were found under the search's own shortest gap, so none is too short here.
+    indices = tuple(change.element_index for change in ordered)
+    request = replace(request, gap_indices=indices, smallest_gap_mm=0.0)
     request = checked_request(state, request, image_gap_alone=True)
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
     lengths_mm = np.array([change.after_mm for change in ordered])

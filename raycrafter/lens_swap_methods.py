@@ -52,14 +52,16 @@ class LensSwapMethods:
         stop: Callable[[], bool] | None = None,
     ) -> LensSwapResult:
         """Find the catalogue lenses that do best in the place of one lens, either way round, with
-        the gaps set again for each. It changes nothing, and takes from half a minute to ten
-        minutes or more; ``apply_lens_swap`` puts one of them on the bench.
+        the gaps set again for each. It changes nothing, and takes from half a minute to
+        about ten minutes; ``apply_lens_swap`` puts one of them on the bench. All figures are for
+        lenses made and mounted perfectly, not as built.
 
         Parameters
         ----------
         element : int or str
             The lens: its index or id. One in an assembly, a cylinder, a black box and an
-            objective are refused.
+            objective are refused and, where the fields fill the stop, one that is the stop or
+            stands in front of it.
         task : str, optional
             "expand", "relay", "focus" or "collimate", as in ``optimise_gaps``; read off the design
             if left out, where that is safe.
@@ -97,8 +99,9 @@ class LensSwapMethods:
         Returns
         -------
         LensSwapResult
-            ``designs``, best first, the present lens always among them; ``notes()`` says what
-            to know about them, and what was left out.
+            ``designs``, best first, the present lens always among them; ``print(found.table())``
+            lists them, ``in_words(design)`` says what one gains and costs, and ``notes()`` what to
+            know about them and what was left out.
 
         Raises
         ------
