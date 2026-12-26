@@ -452,7 +452,7 @@ def test_a_way_out_of_the_page_is_said_in_words(application, monkeypatch, side_d
 def test_the_sketch_draws_a_wave_plate_flat(application):
     sketch = cube_dialog(application, 90.0).sketch
     plate_x, lens_x = places_in_sketch(sketch)[1:3]
-    near_top = 72 - 28  # where a lens has narrowed towards its tip, and a plate has not
+    near_top = 72 - 32  # where a lens has narrowed to its tip, and a plate has not
     assert inked(sketch, plate_x - 4, near_top) and inked(sketch, plate_x + 4, near_top)
     assert not inked(sketch, lens_x + 7, near_top)
     assert inked(sketch, plate_x + 4, 72) and not inked(sketch, plate_x + 9, 72 - 26)
