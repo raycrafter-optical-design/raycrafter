@@ -342,6 +342,18 @@ def test_an_objective_made_for_a_cover_glass_needs_it_and_the_panel_says_so():
     assert covered.peak_share > 0.95 and covered.notes == []
 
 
+def test_the_panel_says_that_the_models_correction_collar_is_fixed():
+    """The Cousa's collar takes 0 to 1 mm of glass; its black box is fixed at 0.17 mm."""
+    right = compute_two_photon_spot(cousa_over(0.17, 0.35).state)
+    thick = compute_two_photon_spot(cousa_over(0.5, 0.35).state)
+    bare = compute_two_photon_spot(load_project(COUSA_BENCH))
+
+    assert "collar fixed for 0.17 mm" in right.included and right.notes == []
+    assert "you would turn the collar" in thick.notes[0]
+    assert thick.width_um[2] > 1.1 * right.width_um[2]
+    assert "collar" not in bare.included
+
+
 def test_the_stated_na_evenly_filled_gives_the_makers_figure():
     """Yu et al. 2024 (Nature Methods 21, 132) measured the Cousa, its pupil filled, at 910 nm:
     0.69 +- 0.02 and 5.97 +- 0.13 um."""
