@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -12,7 +12,7 @@
 Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_far_field` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
 `test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -294,7 +294,7 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.design_summary` (#520): `compute_design_summary` and `DesignSummary`: the first-order values, spot sizes and a light guide's core image, the one source of `Bench.summary` and the MCP `get_summary` (scripting.md).
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
-  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason` (never for being collimated, #596: the star test has `wavefront.no_image_reason`), `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs (one wavefront of the selected fld for PSF and MTF,
   `wavefront.selected_wave`; its spot passed in by MW from its last exact redraw); with a light guide, every analysis of one fld
   (`c.light_guide.NOT_FOR_LIGHT_GUIDE`, #330). The rule is in the compute functions (#331):
@@ -485,7 +485,7 @@ choose, as Zemax's plot, else -1 to 1) and
   live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
-  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF; phases on a plane across the
+  `PupilWave.against_plane_wave` (`collimated` in the result; its PSF is an angle, next entry; phases on a plane across the
   chief ray, `_on_plane_across_chief_ray`, #219). Collimated is the design's, not the field's: an
   aberrated off-axis field over the divergence limit, its axial light collimated, is compared
   with the plane too (`wavefront._mark_collimated_off_axis`, `PupilWave.axis_collimated`, #406). IP far from any focus and
@@ -528,6 +528,13 @@ choose, as Zemax's plot, else -1 to 1) and
   of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
   field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
   each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
+- `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
+  the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, FWHM along x and y, `strehl_refocused`,
+  `rms_refocused_waves`, `vergence_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a
+  perfect lens behind) is asked for; that raises for light with an image. Strehl over the sweep's points
+  (`strehl(over_quadrature=True)`), so it is the sweep's to 1e-7. The light as it is, divergence in; refocused = the perfect
+  lens's plane moved by `best_focus_offset_mm`, shown where it differs by over `REFOCUSED_DIFFERENCE` (0.01). Drawn through `picture_scale`
+  (panel, report: µm or µrad / mrad), read by `far_field_text` (via `plot_geometry.psf_text`). Some 60 ms.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
@@ -1013,7 +1020,7 @@ add `airy_radius_name`.
   at the pivot, so the exit pupil is the image of it. Without that the pupil of relay_custom_spha
   was 93 mm off (Zemax: on the IP) and its RMS wavefront 139 waves against 7.6.
 - No refusal of the wavefront for "image plane far from any focus" (#218): the reference sphere
-  is defined wherever the IP is. Refuse the PSF only for a collimated output or a wavefront the
+  is defined wherever the IP is. Refuse the PSF only for a wavefront the
   rays cannot follow (`PupilWave.is_resolved`), and say which.
 - Two tilt conventions, both Zemax's RMS wavefront (centroid) operand (field scan, Detailed Fields):
   with an image the plane is fitted in the rays' cosines (reference sphere re-centred); a collimated

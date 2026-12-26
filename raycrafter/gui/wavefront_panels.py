@@ -57,7 +57,8 @@ from raycrafter.gui.style import (
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
-FAR_FIELD_LINE = "Parallel light: far field, as an angle"  # in the PSF's picture (#596)
+# In the PSF's picture (#596): short, to stay clear of the x axis's name in a small window.
+FAR_FIELD_LINE = "Far field, as an angle"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
 
 
