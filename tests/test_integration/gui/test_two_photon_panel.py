@@ -47,6 +47,7 @@ def test_the_panel_gives_the_sizes_and_the_best_beside_them(window):
         assert panel.spot_view.numbers["Perfect lens", column].text() == shown
     assert "920 nm" in panel.spot_view.light.text()
     assert "no aberrations of its own, nor does the tissue" in panel.spot_view.included.text()
+    assert panel.spot_view.notes.isHidden()
 
 
 def test_the_two_pictures_have_one_scale(window):
@@ -58,6 +59,89 @@ def test_the_two_pictures_have_one_scale(window):
         np.ptp(result.along_um) / np.ptp(result.across_um)
     )
     assert side_on.right() <= panel.spot_view.pictures.width() + 1e-6
+
+
+@pytest.mark.parametrize("size, above", [((460, 300), True), ((460, 130), False)])
+def test_the_pictures_are_put_the_way_that_makes_them_larger(application, size, above):
+    panel = TwoPhotonPanel()
+    panel.refresh(ideal_model())
+    panel.wait()
+    pictures = panel.spot_view.pictures
+    pictures.resize(*size)
+    face_on, side_on = pictures.picture_places()
+    assert (side_on.top() > face_on.bottom()) == above
+    assert (side_on.left() > face_on.right()) != above
+    for place in (face_on, side_on):
+        assert pictures.rect().toRectF().adjusted(-1, -1, 1, 1).contains(place)
+
+
+def test_hiding_the_panel_stops_the_work_and_seeing_it_starts_it_again(window):
+    panel = show_the_tab(window)
+    panel.choose("Across the scan")
+    assert panel._worker is not None
+    window.panes.set_mode(Mode.RAYS)
+    assert panel._worker is None and panel.results["Across the scan"] is None
+
+    window.panes.set_mode(Mode.WAVEFRONT, front=panel)
+    panel.wait()
+    assert panel.results["Across the scan"] is not None
+
+
+def test_going_back_to_a_view_does_not_work_it_out_again(window, monkeypatch):
+    panel = show_the_tab(window)
+    panel.choose("Across the scan")
+    panel.wait()
+    with monkeypatch.context() as patches:
+        patches.setattr(window.model, "prepare_two_photon_spot", lambda: pytest.fail("again"))
+        panel.choose("Spot")
+    assert panel._worker is None and panel.pages.currentWidget() is panel.spot_view
+
+    window.model.set_field_value(0, "diameter_mm", 6.0)
+    window.update_slow_plots()
+    assert panel.stale["Across the scan"]
+
+
+def test_a_failure_on_the_thread_is_said_and_not_fatal(application, monkeypatch):
+    def fail(_plan, _should_stop):
+        raise MemoryError("no room")
+
+    monkeypatch.setattr("raycrafter.gui.two_photon_panel.finish_two_photon_spot", fail)
+    panel = TwoPhotonPanel()
+    panel.refresh(ideal_model())
+    panel.wait()
+    assert "no room" in panel.message.text()
+    assert panel.pages.currentWidget() is panel.message
+
+
+def test_a_scan_that_ends_early_says_why(application):
+    model = OpticalModel()
+    model.set_field_wavelengths([920.0])
+    model.autofocus()
+    panel = TwoPhotonPanel()
+    panel.choose("Across the scan")
+    panel.scan_view.show_result(model.compute_two_photon_scan(max_angle_deg=10.0, points=3))
+    assert not panel.scan_view.missing.isHidden()
+    assert "Past 0°: the light is too far" in panel.scan_view.missing.text()
+
+
+def test_a_notice_does_not_take_the_bench_its_room(application):
+    model = OpticalModel()
+    model.set_field_wavelengths([920.0])
+    model.autofocus()
+    window = MainWindow(model)
+    window.resize(1440, 900)
+    window.show()
+    panel = show_the_tab(window)
+    application.processEvents()
+    height = panel.height()
+    panel.choose("Across the scan")
+    panel.wait()
+    application.processEvents()
+    application.processEvents()
+    assert panel.scan_view.missing.isVisible()
+    assert panel.scan_view.missing.height() < 60
+    assert panel.height() == height
+    window.close()
 
 
 def test_the_scan_is_worked_out_only_when_chosen(window):

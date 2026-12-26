@@ -11,7 +11,7 @@ from raycrafter import palette
 from raycrafter.core.two_photon import TwoPhotonScan, TwoPhotonSpot
 from raycrafter.report.figures import not_applicable_figure, style_axes
 
-SPOT_FIGURE_SIZE = (7.2, 3.0)  # inches
+SPOT_FIGURE_SIZE = (7.2, 2.3)  # inches
 SCAN_FIGURE_SIZE = (6.4, 5.6)
 
 

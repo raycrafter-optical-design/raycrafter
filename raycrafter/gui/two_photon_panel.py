@@ -8,17 +8,28 @@ Two views, chosen by the heading's buttons:
 
 The rays are traced when the panel is brought up to date (after changes settle, and only while
 it is in front); the sums over the waves, the longer part, are done on a thread of their own
-(``_Worker``), so the window never waits for them. A drag stops them (``stop``).
+(``_Worker``), so the window never waits for them. A drag stops them (``stop``), and so does
+hiding the panel: they start again when it is seen.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QHideEvent,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QShowEvent,
+)
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
@@ -36,18 +47,31 @@ from raycrafter.core.two_photon import (
     TwoPhotonScanPlan,
     TwoPhotonSpot,
     TwoPhotonSpotPlan,
-    TwoPhotonStopped,
     finish_two_photon_scan,
     finish_two_photon_spot,
     light_text,
+    missing_text,
     size_text,
 )
+from raycrafter.core.two_photon_light import TwoPhotonStopped
 from raycrafter.gui.style import PLOT_RIGHT_GAP_PX, add_legend, plot_choices, style_plot
+
+logger = logging.getLogger(__name__)
 
 VIEWS = ("Spot", "Across the scan")
 SPOT_ROW, BEST_ROW = "Spot", "Perfect lens"
 COLUMN_NAMES = ("x", "y", "z (depth)")
-WORKING_TEXT = "Working out the spot…"
+COLUMN_HINTS = (
+    "Full width at half maximum of the squared intensity, across the light",
+    "Full width at half maximum of the squared intensity, across the light",
+    "The same along the middle of the light: under an objective, the depth resolution",
+)
+SIGNAL_HINT = (
+    "Two-photon signal for the same laser power, 1 at the first angle: of a fluorescent object much "
+    "larger than the spot, and of one much smaller (a bead, a spine)"
+)
+WORKING_TEXTS = {VIEWS[0]: "Working out the spot…", VIEWS[1]: "Working out the spot at each angle…"}
+FAILED_TEXT = "The spot could not be worked out: {error}"
 WORKING_DELAY_MS = 600  # the last result stays this long before the words take its place
 PICTURE_GAP_PX = 8
 PICTURE_INSET_PX = 6
@@ -63,7 +87,8 @@ class _Worker(QThread):
     def __init__(self, finish: Callable, plan: object, parent: QWidget) -> None:
         super().__init__(parent)
         self.finish, self.plan = finish, plan
-        self.result: TwoPhotonSpot | TwoPhotonScan | None = None  # None if stopped
+        self.result: TwoPhotonSpot | TwoPhotonScan | None = None  # None if stopped or it failed
+        self.failure = ""  # what went wrong
 
     def run(self) -> None:
         """Work it out, unless asked to stop (``requestInterruption``)."""
@@ -71,6 +96,9 @@ class _Worker(QThread):
             self.result = self.finish(self.plan, self.isInterruptionRequested)
         except TwoPhotonStopped:
             self.result = None
+        except Exception as error:  # else Qt ends the program: nothing above a thread catches it
+            logger.exception("The two-photon spot could not be worked out")
+            self.failure = str(error) or type(error).__name__
 
 
 def round_length_um(longest_um: float) -> float:
@@ -81,9 +109,28 @@ def round_length_um(longest_um: float) -> float:
     )
 
 
+class _Sentence(QLabel):
+    """A label of as many lines as its text needs at the width it has. Qt's own asks for the height
+    the text would have in a narrow column, which the window would take from the bench."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWordWrap(True)
+        self.setMinimumWidth(1)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """One line: how many it needs, ``heightForWidth`` tells the layout."""
+        return QSize(1, self.fontMetrics().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """As ``sizeHint``."""
+        return self.sizeHint()
+
+
 class SpotPictures(QWidget):
-    """The spot along the light (x and y) and from the side (x and z), side by side at one
-    scale, with a line round the part brighter than half and a scale bar."""
+    """The spot along the light (x and y) and from the side (x and z), at one scale, with a line
+    round the part brighter than half and a scale bar. They are side by side or one above the
+    other, whichever makes them larger."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -114,13 +161,24 @@ class SpotPictures(QWidget):
         """Where the two pictures go: as large as fits, at one scale, in the middle."""
         assert self.result is not None
         across, along = float(self.result.across_um[-1]), float(self.result.along_um[-1])
-        scale = min(
+        beside = min(
             self.height() / (2.0 * across),
             (self.width() - PICTURE_GAP_PX) / (2.0 * (across + along)),
         )
+        above = min(
+            (self.height() - PICTURE_GAP_PX) / (4.0 * across),
+            self.width() / (2.0 * max(along, across)),
+        )
+        scale = max(beside, above, 1e-9)
         side, length = 2.0 * across * scale, 2.0 * along * scale
-        left = 0.5 * (self.width() - side - length - PICTURE_GAP_PX)
-        top = 0.5 * (self.height() - side)
+        middle_x, middle_y = 0.5 * self.width(), 0.5 * self.height()
+        if above > beside:
+            top = middle_y - side - 0.5 * PICTURE_GAP_PX
+            return [
+                QRectF(middle_x - 0.5 * side, top, side, side),
+                QRectF(middle_x - 0.5 * length, top + side + PICTURE_GAP_PX, length, side),
+            ]
+        left, top = middle_x - 0.5 * (side + length + PICTURE_GAP_PX), middle_y - 0.5 * side
         return [
             QRectF(left, top, side, side),
             QRectF(left + side + PICTURE_GAP_PX, top, length, side),
@@ -192,8 +250,10 @@ class SpotView(QWidget):
         table.setContentsMargins(0, 2, 0, 4)
         table.setHorizontalSpacing(10)
         table.setVerticalSpacing(1)
-        for column, name in enumerate(COLUMN_NAMES, start=1):
-            table.addWidget(_label(name, palette.TEXT_MUTED, 9, right=True), 0, column)
+        for column, (name, hint) in enumerate(zip(COLUMN_NAMES, COLUMN_HINTS), start=1):
+            heading = _label(name, palette.TEXT_MUTED, 9, right=True)
+            heading.setToolTip(hint)
+            table.addWidget(heading, 0, column)
         for row, (name, colour, bold) in enumerate(
             ((SPOT_ROW, palette.TEXT, True), (BEST_ROW, palette.TEXT_SECONDARY, False)), start=1
         ):
@@ -206,6 +266,7 @@ class SpotView(QWidget):
         for column, share in ((1, 2), (2, 2), (3, 3)):
             table.setColumnStretch(column, share)
         self.pictures = SpotPictures()
+        self.notes = _notice()  # what to put right, so it stands out
         self.light = _label("", palette.TEXT_SECONDARY, 9, wrap=True)
         self.included = _label("", palette.TEXT_MUTED, 9, wrap=True)
         layout = QVBoxLayout(self)
@@ -213,6 +274,7 @@ class SpotView(QWidget):
         layout.setSpacing(3)
         layout.addLayout(table)
         layout.addWidget(self.pictures, stretch=1)
+        layout.addWidget(self.notes)
         layout.addWidget(self.light)
         layout.addWidget(self.included)
 
@@ -222,7 +284,8 @@ class SpotView(QWidget):
             for column, width in enumerate(widths):
                 self.numbers[name, column].setText(size_text(width))
         self.pictures.show_result(result)
-        self.light.setText(". ".join([light_text(result), *result.notes]))
+        _show_notice(self.notes, ". ".join(result.notes))
+        self.light.setText(light_text(result))
         self.included.setText(result.included)
 
 
@@ -239,12 +302,17 @@ class ScanView(QWidget):
             zip(self.plots, ("x, y (µm)", "z (µm)", "signal"))
         ):
             style_plot(plot_widget, "", name)
+            # Three plots would each ask for 480 px, and the window took them from the bench
+            plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
             plot = plot_widget.getPlotItem()
             plot.getAxis("left").setWidth(48)
             if number < 2:
                 plot.getAxis("bottom").setStyle(showValues=False)
                 plot.layout.setContentsMargins(0, 2, PLOT_RIGHT_GAP_PX, 0)
             layout.addWidget(plot_widget, stretch=4 if number == 2 else 3)
+        self.plots[2].setToolTip(SIGNAL_HINT)
+        self.missing = _notice()  # why the curves have no points at some angles
+        layout.addWidget(self.missing)
         self.legends = [
             add_legend(plot_widget.getPlotItem(), offset=(-5, 4)) for plot_widget in self.plots
         ]
@@ -288,6 +356,7 @@ class ScanView(QWidget):
             plot.setYRange(0.0, 1.45 * max(float(np.nanmax(each)) for each in values), padding=0)
             plot.setXRange(0.0, float(result.angles_deg[-1]), padding=0.02)
         signal_plot.setLabel("bottom", result.angle_label)
+        _show_notice(self.missing, missing_text(result))
 
 
 class TwoPhotonPanel(QWidget):
@@ -315,6 +384,8 @@ class TwoPhotonPanel(QWidget):
         self.results: dict[str, TwoPhotonSpot | TwoPhotonScan | None] = dict.fromkeys(VIEWS)
         self.stale = dict.fromkeys(VIEWS, True)
         self._worker: _Worker | None = None
+        self._choosing = False  # while a view is asked for: the design is the same
+        self._stopped_hidden = False
         self.buttons.idToggled.connect(self._on_toggled)
 
     @property
@@ -330,15 +401,22 @@ class TwoPhotonPanel(QWidget):
         if not chosen:
             return
         if self.stale[self.view]:
+            self._choosing = True
             self.settings_changed.emit()
+            self._choosing = False
         else:
+            self.stop()  # the other view: chosen again, it starts anew
             self.show_result(self.results[self.view])
 
     def refresh(self, model: OpticalModel) -> None:
-        """Trace the light of the view chosen and start working it out; the other view is then
-        out of date."""
+        """Trace the light of the view chosen and start working it out. The other view is then
+        out of date, unless it was only the view that changed."""
         self.stop()
-        self.stale = dict.fromkeys(VIEWS, True)
+        self._stopped_hidden = False
+        if self._choosing:
+            self.stale[self.view] = True
+        else:
+            self.stale = dict.fromkeys(VIEWS, True)
         plan: TwoPhotonSpotPlan | TwoPhotonScanPlan
         finish: Callable
         if self.view == VIEWS[0]:
@@ -357,7 +435,7 @@ class TwoPhotonPanel(QWidget):
     def _say_working(self, worker: _Worker) -> None:
         """Say so while a slow result is worked out, rather than show the one before it."""
         if worker is self._worker:
-            self.message.setText(WORKING_TEXT)
+            self.message.setText(WORKING_TEXTS[self.view])
             self.pages.setCurrentWidget(self.message)
 
     def _on_finished(self, worker: _Worker) -> None:
@@ -368,6 +446,9 @@ class TwoPhotonPanel(QWidget):
         worker.deleteLater()
         if worker.result is not None:
             self._keep(worker.result)
+        elif worker.failure:
+            self.message.setText(FAILED_TEXT.format(error=worker.failure))
+            self.pages.setCurrentWidget(self.message)
 
     def _keep(self, result: TwoPhotonSpot | TwoPhotonScan) -> None:
         view = VIEWS[0] if isinstance(result, TwoPhotonSpot) else VIEWS[1]
@@ -399,6 +480,19 @@ class TwoPhotonPanel(QWidget):
             worker.wait()
             worker.deleteLater()
 
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        """Stop working out what nobody sees."""
+        super().hideEvent(event)
+        if self._worker is not None:
+            self.stop()
+            self._stopped_hidden = True
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        """Start again what hiding it stopped."""
+        super().showEvent(event)
+        if self._stopped_hidden:
+            self.settings_changed.emit()
+
     def wait(self) -> None:
         """Wait until what is being worked out is drawn (for tests and scripts)."""
         worker = self._worker
@@ -415,14 +509,29 @@ def _label(
     right: bool = False,
     wrap: bool = False,
 ) -> QLabel:
-    label = QLabel(text)
+    label = _Sentence() if wrap else QLabel()
+    label.setText(text)
     weight = "bold " if bold else ""
     label.setStyleSheet(f"color: {colour}; font: {weight}{size_pt}pt;")
-    label.setWordWrap(wrap)
     label.setMinimumWidth(1)  # a long text never widens the panel
     if right:
         label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     return label
+
+
+def _notice() -> QLabel:
+    """A label for a sentence the user should not miss, hidden while there is none."""
+    label = _Sentence()
+    label.setStyleSheet(
+        f"color: {palette.TEXT}; background: {palette.LOCK_TINT}; font: 9pt; padding: 3px 6px;"
+    )
+    label.hide()
+    return label
+
+
+def _show_notice(label: QLabel, text: str) -> None:
+    label.setText(text)
+    label.setVisible(bool(text))
 
 
 def _curve(

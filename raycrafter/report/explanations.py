@@ -58,8 +58,8 @@ EXPLANATIONS = {
         [
             "Two-photon excitation goes as the <b>square</b> of the light's intensity, so it "
             "happens only close to the focus. The sizes are the full widths at half maximum of "
-            "that square: across the light (x and y) and along it (z). The z size is the depth "
-            "resolution of a two-photon microscope.",
+            "that square: across the light (x and y) and along it (z). Under an objective the z size "
+            "is the depth resolution of the microscope.",
             "Beside them are the best sizes this light could give, in a lens with no aberrations. "
             "If yours are close to those, only a wider beam at the objective (a higher "
             "<b>NA</b>) makes the spot smaller. If they are larger, the lenses are the cause.",

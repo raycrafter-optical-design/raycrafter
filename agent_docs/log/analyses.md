@@ -825,6 +825,15 @@ only with a light guide: else it says in a sentence why there is no spot.
 W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
 under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
 paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa
-scan engine's by 0.2 %, so the central wavelength is enough. An ideal lens follows the tangent law, so
-it gives a wide beam less NA than an objective: the panel gives both numbers. A black box does bring its maker's
-aberrations: the Cousa needs its 0.17 mm cover glass on the bench (z 6.2 um with it, 10.2 without).
+scan engine's by 0.2 %, so the central wavelength is enough.
+
+### 261226 Two-photon spot: an ideal lens counts as an objective; the Cousa needs glass and water (#595, review)
+D: behind an ideal lens the rays take an objective's directions (sine condition). Not with glass behind
+it: its aberration would have to be worked out anew. A black-box objective in air gets a notice.
+W: a beam that fills NA 0.79 in water leaves an ideal lens at NA 0.68, and z came out 3.2 um for 2.3. The
+Cousa with 0.17 mm of glass and 0.4 mm of water is at its best (z 6.36 um at 920 nm, Gaussian; measured
+5.97 at 910 nm with its pupil filled, Yu et al. 2024); bare 10.4, glass alone in air 5.4.
+D: the points of the pupil grow with how far the sums go; a spot whose rays' RMS radius is over 3
+wavelengths / NA (about 1 % of the best peak) is refused.
+W: with too few points false light added 2 % to the Cousa's signal and 2 to 20 % to a Gaussian's, and the
+default achromat's at 10 degrees was 30 % off. Now 1 %.

@@ -6,7 +6,7 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -92,15 +92,16 @@ choose, as Zemax's plot, else -1 to 1) and
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.two_photon` (#595): the full widths of the squared intensity at a focus in x, y, z, for light over
-  700 nm. `FocusedLight` is the pupil wave as plane waves with vector fields (Richards-Wolf; the
-  light's Jones matrix from `polarisation.jones_at_the_end`), turned so that z is along its middle;
-  `without_aberrations` is the same light in step ("best"). The field is retraced at its own focus if the
-  image plane is far off (`_at_focus`, `evaluation_plane.cut_off`). `_brightest_point`, then
-  `_widths_mm` on three lines; `_whole_signal` sums planes over the volume (1 % near the best spot,
-  ~10 % for one spread many times). `prepare_two_photon_spot` and `prepare_two_photon_scan` trace (Optiland, ~10 to 40 ms and
-  ~0.05 to 0.5 s); `finish_two_photon_spot` and
-  `finish_two_photon_scan` sum (numpy: ~0.15 s; 0.6 to 2 s, 10 s
-  for a lens far from sharp off axis). `FocusedLight.should_stop` is asked before each plane. Shown:
+  700 nm, and the signal. `c.two_photon_light`: `lights_at_focus` traces each field to its own focus
+  (`evaluation_plane.cut_off`; right behind a cover glass is allowed, nearer than the image plane may
+  be put) and gives a `FocusedLight`, the pupil wave as plane waves with vector fields (Richards-Wolf;
+  Jones from `polarisation.jones_at_the_end`), z along its middle; `without_aberrations` is the same
+  light in step ("best"). Where nothing but an ideal lens makes the cone its rays get an objective's
+  directions (`by_sine_condition`): the NA then differs from the other plots', and `included` says so.
+  `_light_with_enough_points`: the further from the focus the sums go, the more rings and spokes, else
+  false light; a spot over `LARGEST_SPOT_RMS` is refused. `_brightest_point`, `_widths_mm` on three
+  lines, `_whole_signal` over the volume (1 %). `prepare_*` trace (Optiland), `finish_*` sum (numpy:
+  ~0.05 to 0.3 s; a scan 0.3 to 3 s); `FocusedLight.should_stop` is asked before each plane. Shown:
   `g.two_photon_panel`, `r.two_photon_figures`, `get_two_photon_spot`, `Bench.two_photon_spot`,
   `Bench.two_photon_scan`. Tests: `test_two_photon`, `test_two_photon_panel`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:

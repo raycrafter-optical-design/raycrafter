@@ -693,7 +693,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `hue_strip` `undo_keys`.
 - `two_photon_panel` (#595): `TwoPhotonPanel`, the "Two-photon" tab: `SpotView` (widths beside the best, and
   `SpotPictures` at one scale) or `ScanView`, by the heading's buttons. `refresh` traces, then a `_Worker` thread
-  sums; `stop` on a change, a drag or closing. Only while in front, after changes settle. Greyed only with a light guide: `message`
+  sums; `stop` on a change, a drag, closing, or hiding it (`showEvent` starts it again). A view gone back to is not worked out again.
+  Notices (what to put right; where a scan has no spot) are `_notice` labels. Its plots ask for no height (`Ignored`), else the workspace takes it from the bench. Only while in front, after changes settle. Greyed only with a light guide: `message`
   says why there is nothing. `wait` is for tests.
 - `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
   against z, the waist a dot, its length a band (`c.light_sheet`).

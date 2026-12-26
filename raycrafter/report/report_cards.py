@@ -46,7 +46,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
 )
-from raycrafter.core.two_photon import light_text, spot_text
+from raycrafter.core.two_photon import light_text, missing_text, spot_text
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.report import (
     chart_specs,
@@ -172,12 +172,13 @@ def two_photon_cards(model: OpticalModel) -> list[str]:
     ]
     if len(model.state.fields) > 1 or has_scanners(model.state):
         scan = model.compute_two_photon_scan()
+        swung = f"Field {scan.field_index} swung"
         cards.append(
             analysis_card_html(
                 "two_photon_scan",
                 "Two-photon spot across the scan",
                 scan.unavailable_reason,
-                f"Field {scan.field_index} swung",
+                html.escape(". ".join(filter(None, [swung, missing_text(scan)]))),
                 lambda: figures.figure_to_inline_svg(draw_two_photon_scan(scan)),
                 "span-3",
             )
