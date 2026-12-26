@@ -58,7 +58,6 @@ def test_the_mirror_buttons_menu_places_a_cube_and_selects_it(application):
     settings.size_box.setValue(20.0)
     choose(settings.material_choice.material_box, "N-SF1")
     point = scene_point_on_axis(window.side_view, 200.0)
-    window.side_view.on_scene_mouse_moved(point)
     window.side_view.on_scene_clicked(FakeClick(point))
     window.recompute_and_redraw()
     placed = window.model.state.elements[1]
@@ -84,14 +83,16 @@ def test_the_bar_edits_the_part_whichever_way_through_it_is_selected(two_ways, i
     assert window.model.state.elements[4].cube.turn_deg == 90.0
 
 
-def test_a_refused_size_is_explained_and_the_box_shows_what_the_cube_has(two_ways):
+def test_a_refused_setting_is_explained_and_the_bar_shows_what_the_cube_has(two_ways):
     window = two_ways
-    window.model.set_source_gap_locked(True)
-    window.model.set_gap_locked(0, True)
     window.side_view.set_selected_element(0)
-    window.context_bar.cube_settings.size_box.setValue(150.0)
-    assert window.statusBar().currentMessage()
-    assert window.context_bar.cube_settings.size_box.value() == 25.4
+    settings = window.context_bar.cube_settings
+    settings.size_box.blockSignals(True)
+    settings.size_box.setValue(30.0)
+    settings.size_box.blockSignals(False)
+    settings.settings_changed.emit({"size_mm": 30.0, "side_deg": 45.0})
+    assert "one of its four sides" in window.statusBar().currentMessage()
+    assert settings.size_box.value() == 25.4
     assert window.model.state.elements[0].thickness == 25.4
 
 
@@ -151,12 +152,15 @@ def test_the_cubes_page_fits_the_smallest_window(application):
 
 
 def test_the_diagonal_is_drawn_on_the_bench(two_ways):
-    graphics = two_ways.side_view.element_graphics[0]
-    lines = [
-        curve.getData()
-        for curve in vars(graphics).values()
-        if hasattr(curve, "getData") and curve.getData()[0] is not None
-    ]
-    assert any(
-        np.ptp(z) == pytest.approx(25.4) and np.ptp(y) == pytest.approx(25.4) for z, y in lines
+    outline = next(
+        item
+        for item in two_ways.side_view.getPlotItem().items
+        if getattr(item, "getData", None) is not None
+        and item.getData()[0] is not None
+        and len(item.getData()[0]) > 2
+        and item.getData()[0][0] == pytest.approx(30.0)
     )
+    z, y = (np.asarray(values) for values in outline.getData())
+    ends = {(round(z_mm, 6), round(y_mm, 6)) for z_mm, y_mm in zip(z[-3:], y[-3:])}
+    # Light coming back along -z is turned to +y by a diagonal from the top left to the bottom right
+    assert {(30.0, 12.7), (55.4, -12.7)} <= ends
