@@ -39,8 +39,8 @@ _AZIMUTHS = np.deg2rad([22.5, 67.5, 112.5, 157.5])
 PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0, 0.0]
 PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0, 0.0]
 PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0, 0.0]
-_WEIGHTED = 12  # the rays that have a weight
-_CHIEF = -1  # the chief ray's place
+WEIGHTED_RAYS = 12  # the rays that have a weight
+CHIEF = -1  # the chief ray's place
 
 RELATIVE_FIELDS = (0.0, 0.5, 0.75, 1.0)
 NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
@@ -50,9 +50,9 @@ NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
 _radius_squared = PUPIL_X**2 + PUPIL_Y**2
 _shapes = np.stack(
     [_radius_squared**2, _radius_squared * PUPIL_Y, PUPIL_Y**2, _radius_squared, PUPIL_Y]
-)[:, :_WEIGHTED]
-_shapes = _shapes - (_shapes * PUPIL_WEIGHTS[:_WEIGHTED]).sum(axis=1, keepdims=True)
-SHAPE_COVARIANCE = (_shapes * PUPIL_WEIGHTS[:_WEIGHTED]) @ _shapes.T
+)[:, :WEIGHTED_RAYS]
+_shapes = _shapes - (_shapes * PUPIL_WEIGHTS[:WEIGHTED_RAYS]).sum(axis=1, keepdims=True)
+SHAPE_COVARIANCE = (_shapes * PUPIL_WEIGHTS[:WEIGHTED_RAYS]) @ _shapes.T
 
 
 @dataclass(frozen=True)
@@ -239,12 +239,34 @@ def _stack(lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray)
     return curvatures, thicknesses.reshape(count, -1), indices, clear
 
 
-def _rms_at_common_focus(
+def rms_at_common_focus(
     eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The RMS wavefront error [n, fields, wavelengths] in waves at the best common image plane,
     that plane's distance behind the last vertex, and ``Traced``'s ``focus_linear`` and
-    ``focus_square``.
+    ``focus_square``. Parameters as ``_at_common_focus``."""
+    residual, focus_mm, cosine = _at_common_focus(eikonal, sine, cosine, light)
+    weights = PUPIL_WEIGHTS
+    return (
+        np.sqrt((residual * residual * weights).sum(axis=-1)),
+        focus_mm,
+        (residual * cosine * weights).sum(axis=-1),
+        (cosine * cosine * weights).sum(axis=-1),
+    )
+
+
+def left_at_common_focus(
+    eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
+) -> np.ndarray:
+    """The wavefront error itself, in waves, by field, wavelength and ray, at that plane."""
+    return _at_common_focus(eikonal, sine, cosine, light)[0]
+
+
+def _at_common_focus(
+    eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """What is left of wavefronts at the best common image plane, in waves; that plane's distance
+    behind the last vertex; and what 1 mm of it does to each wavefront, tilt taken out.
 
     ``eikonal`` [n, fields, wavelengths, rays] is each ray's optical path to the last vertex
     plane less what a plane wave in its direction would add there; for light converging on a
@@ -278,13 +300,7 @@ def _rms_at_common_focus(
         return (a * b * weights).sum(axis=(1, 2, 3))
 
     focus_mm = -over_all(eikonal, cosine) / over_all(cosine, cosine)
-    residual = eikonal + focus_mm[:, None, None, None] * cosine
-    return (
-        np.sqrt((residual * residual * weights).sum(axis=-1)),
-        focus_mm,
-        (residual * cosine * weights).sum(axis=-1),
-        (cosine * cosine * weights).sum(axis=-1),
-    )
+    return eikonal + focus_mm[:, None, None, None] * cosine, focus_mm, cosine
 
 
 def trace(
@@ -314,75 +330,27 @@ def trace(
     """
     total = len(combination)
     pupil_distance = np.broadcast_to(np.asarray(pupil_distance_mm, dtype=float), (total,))
-    angles = np.deg2rad(light.field_deg * np.asarray(light.relative_fields))
-    field_count, wavelength_count, ray_count = len(angles), len(light.wavelengths_nm), len(PUPIL_X)
+    field_count, wavelength_count = len(light.relative_fields), len(light.wavelengths_nm)
     rms_parts, focus_parts, use_parts, height_parts, slope_parts = [], [], [], [], []
     linear_parts, square_parts = [], []
     for start in range(0, total, chunk):
         part = slice(start, start + chunk)
-        curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
-        count = len(curvatures)
-        shape = (count, field_count, wavelength_count, ray_count)
-        direction_x = np.zeros(shape)
-        direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
-        direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
-        x = np.broadcast_to(light.semi_diameter_mm * PUPIL_X, shape).copy()
-        y = np.broadcast_to(light.semi_diameter_mm * PUPIL_Y, shape).copy()
-        # z from the vertex of the surface that comes next; the rays start in the pupil plane
-        z = np.broadcast_to(-pupil_distance[part][:, None, None, None], shape).copy()
-        path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
-        index_before = np.ones((count, 1, wavelength_count, 1))
-        widest = np.zeros((count, field_count))
+        rays = rays_through(lenses, combination[part], gaps_mm[part], pupil_distance[part], light)
         with np.errstate(all="ignore"):
-            for slot in range(curvatures.shape[1]):
-                curvature = curvatures[:, slot][:, None, None, None]
-                index_after = indices[:, slot][:, None, :, None]
-                thickness = thicknesses[:, slot][:, None, None, None]
-                if not (
-                    np.any(curvatures[:, slot])
-                    or np.any(index_after != 1.0)
-                    or np.any(index_before != 1.0)
-                ):  # an empty slot in every combination: only the distance counts
-                    z = z - thickness
-                    continue
-                # To the vertex plane, then on to the sphere
-                step = -z / direction_z
-                x += step * direction_x
-                y += step * direction_y
-                path += index_before * step
-                along = direction_z - curvature * (x * direction_x + y * direction_y)
-                off_axis = curvature * (x * x + y * y)
-                step = off_axis / (along + np.sqrt(along * along - curvature * off_axis))
-                x += step * direction_x
-                y += step * direction_y
-                z = step * direction_z
-                path += index_before * step
-                radius = np.sqrt(x * x + y * y).max(axis=(2, 3))
-                widest = np.maximum(widest, radius / clear[:, slot][:, None])
-                # Refraction, with the surface normal (towards +z)
-                normal_x, normal_y, normal_z = -curvature * x, -curvature * y, 1.0 - curvature * z
-                cos_in = normal_x * direction_x + normal_y * direction_y + normal_z * direction_z
-                ratio = index_before / index_after
-                cos_out = np.sqrt(1.0 - ratio * ratio * (1.0 - cos_in * cos_in))
-                bend = cos_out - ratio * cos_in
-                direction_x = ratio * direction_x + bend * normal_x
-                direction_y = ratio * direction_y + bend * normal_y
-                direction_z = ratio * direction_z + bend * normal_z
-                z = z - thickness
-                index_before = index_after
-            eikonal = path - (direction_x * x + direction_y * y + direction_z * z)
-            rms, focus_mm, linear, square = _rms_at_common_focus(
-                eikonal, direction_y, direction_z, light
+            rms, focus_mm, linear, square = rms_at_common_focus(
+                rays.eikonal, rays.direction_y, rays.direction_z, light
             )
-            chief_slope = direction_y[..., _CHIEF].copy()  # else the whole array is kept
-            to_image = focus_mm[:, None, None] - z[..., _CHIEF]
-            height_parts.append(y[..., _CHIEF] + to_image * chief_slope / direction_z[..., _CHIEF])
+            chief_slope = rays.direction_y[..., CHIEF].copy()  # else the whole array is kept
+            to_image = focus_mm[:, None, None] - rays.z[..., CHIEF]
+            height_parts.append(
+                rays.y[..., CHIEF] + to_image * chief_slope / rays.direction_z[..., CHIEF]
+            )
             slope_parts.append(chief_slope)
         rms_parts.append(rms)
         focus_parts.append(focus_mm)
         linear_parts.append(linear)
         square_parts.append(square)
-        use_parts.append(np.where(np.isfinite(widest), widest, 9.0).max(axis=1))
+        use_parts.append(rays.rim_use)
     nothing = np.zeros((0, field_count, wavelength_count))
     rms = np.concatenate(rms_parts) if rms_parts else nothing
     return Traced(
@@ -394,6 +362,105 @@ def trace(
         np.concatenate(linear_parts) if linear_parts else nothing,
         np.concatenate(square_parts) if square_parts else nothing,
     )
+
+
+@dataclass
+class Rays:
+    """Rays behind the last surface of each combination, as arrays [n, fields, wavelengths, rays]
+    (``PUPIL_X``, ``PUPIL_Y``); not finite where a ray is lost.
+
+    Attributes
+    ----------
+    x, y, z : ndarray
+        Where each ray is, z from the last vertex plane.
+    direction_x, direction_y, direction_z : ndarray
+        Its direction cosines.
+    path : ndarray
+        Its optical path from the pupil, less that of the plane wave that enters it.
+    rim_use : ndarray [n]
+        As ``Traced.rim_use``; 9 where a ray is lost.
+    """
+
+    x: np.ndarray
+    y: np.ndarray
+    z: np.ndarray
+    direction_x: np.ndarray
+    direction_y: np.ndarray
+    direction_z: np.ndarray
+    path: np.ndarray
+    rim_use: np.ndarray
+
+    @property
+    def eikonal(self) -> np.ndarray:
+        """The path to the last vertex less what a plane wave in the ray's own direction adds."""
+        return self.path - (
+            self.direction_x * self.x + self.direction_y * self.y + self.direction_z * self.z
+        )
+
+
+def rays_through(
+    lenses: OrientedLenses,
+    combination: np.ndarray,
+    gaps_mm: np.ndarray,
+    pupil_distance_mm: np.ndarray,
+    light: Light,
+) -> Rays:
+    """Real rays through each combination, all at once (the caller bounds how many). Parameters
+    as ``trace``, with ``pupil_distance_mm`` an array [n]."""
+    angles = np.deg2rad(light.field_deg * np.asarray(light.relative_fields))
+    field_count, wavelength_count, ray_count = len(angles), len(light.wavelengths_nm), len(PUPIL_X)
+    curvatures, thicknesses, indices, clear = _stack(lenses, combination, gaps_mm)
+    count = len(curvatures)
+    shape = (count, field_count, wavelength_count, ray_count)
+    direction_x = np.zeros(shape)
+    direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
+    direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
+    x = np.broadcast_to(light.semi_diameter_mm * PUPIL_X, shape).copy()
+    y = np.broadcast_to(light.semi_diameter_mm * PUPIL_Y, shape).copy()
+    # z from the vertex of the surface that comes next; the rays start in the pupil plane
+    z = np.broadcast_to(-pupil_distance_mm[:, None, None, None], shape).copy()
+    path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
+    index_before = np.ones((count, 1, wavelength_count, 1))
+    widest = np.zeros((count, field_count))
+    with np.errstate(all="ignore"):
+        for slot in range(curvatures.shape[1]):
+            curvature = curvatures[:, slot][:, None, None, None]
+            index_after = indices[:, slot][:, None, :, None]
+            thickness = thicknesses[:, slot][:, None, None, None]
+            if not (
+                np.any(curvatures[:, slot])
+                or np.any(index_after != 1.0)
+                or np.any(index_before != 1.0)
+            ):  # an empty slot in every combination: only the distance counts
+                z = z - thickness
+                continue
+            # To the vertex plane, then on to the sphere
+            step = -z / direction_z
+            x += step * direction_x
+            y += step * direction_y
+            path += index_before * step
+            along = direction_z - curvature * (x * direction_x + y * direction_y)
+            off_axis = curvature * (x * x + y * y)
+            step = off_axis / (along + np.sqrt(along * along - curvature * off_axis))
+            x += step * direction_x
+            y += step * direction_y
+            z = step * direction_z
+            path += index_before * step
+            radius = np.sqrt(x * x + y * y).max(axis=(2, 3))
+            widest = np.maximum(widest, radius / clear[:, slot][:, None])
+            # Refraction, with the surface normal (towards +z)
+            normal_x, normal_y, normal_z = -curvature * x, -curvature * y, 1.0 - curvature * z
+            cos_in = normal_x * direction_x + normal_y * direction_y + normal_z * direction_z
+            ratio = index_before / index_after
+            cos_out = np.sqrt(1.0 - ratio * ratio * (1.0 - cos_in * cos_in))
+            bend = cos_out - ratio * cos_in
+            direction_x = ratio * direction_x + bend * normal_x
+            direction_y = ratio * direction_y + bend * normal_y
+            direction_z = ratio * direction_z + bend * normal_z
+            z = z - thickness
+            index_before = index_after
+    rim_use = np.where(np.isfinite(widest), widest, 9.0).max(axis=1)
+    return Rays(x, y, z, direction_x, direction_y, direction_z, path, rim_use)
 
 
 def third_order(
