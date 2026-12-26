@@ -81,7 +81,7 @@ def test_the_bar_edits_the_part_whichever_way_through_it_is_selected(two_ways, i
     window = two_ways
     window.side_view.set_selected_element(index)
     settings = window.context_bar.cube_settings
-    assert settings.going_in_box.currentText() == "straight on"
+    assert settings.going_in_box.currentText() == "straight"
     assert settings.coming_back_box.currentText() == "turned"
     choose(settings.side_box, 270.0)
     window.recompute_and_redraw()

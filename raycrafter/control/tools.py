@@ -44,6 +44,7 @@ from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
+from raycrafter.control.polarisation_tools import PolarisationTools, plate_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
 from raycrafter.control.scanner_tools import ScannerTools
@@ -71,6 +72,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    PolarisationKind,
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
@@ -189,6 +191,7 @@ def _element_properties(element: AnyElement) -> dict:
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
         "beam_splitter_cube": cube_properties(element),
+        "polarisation_plate": plate_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -217,6 +220,7 @@ class DesignTools(
     WavefrontTools,
     WindowTools,
     CubeTools,
+    PolarisationTools,
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
@@ -306,8 +310,10 @@ class DesignTools(
         its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
         ``material_label``, ``coating``); ``window`` is null for any other element. A
         beam splitter cube (``add_beam_splitter_cube``) is a square window whose
-        ``beam_splitter_cube`` holds ``size_mm``, ``side_deg``, ``turns`` and ``turns_back`` (null for
-        any other element). Each
+        ``beam_splitter_cube`` holds ``size_mm``, ``side_deg``, ``turns``, ``turns_back`` and how it
+        shares the light, and a wave plate or polariser (``add_polarisation_plate``) a round one
+        whose ``polarisation_plate`` holds ``kind``, ``axis_deg``, ``design_wavelength_nm`` and
+        ``extinction_ratio`` (both null for any other element). Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
@@ -419,6 +425,12 @@ class DesignTools(
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
+            "source_polarisation": {
+                "kind": str(state.source_polarisation.kind),
+                "angle_deg": state.source_polarisation.angle_deg
+                if state.source_polarisation.kind == PolarisationKind.LINEAR
+                else None,
+            },
             **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),

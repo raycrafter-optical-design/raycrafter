@@ -18,6 +18,7 @@ from raycrafter.core import (
     lens_coating,
     obstructions,
     plate_tilt,
+    polarisation_plates,
     scanners,
     windows,
 )
@@ -166,6 +167,30 @@ BEAM_SPLITTER_CUBE_KEYS = [
     "turn_deg",
     "turns",
     "turns_back",
+    "kind",
+    "turned_share",
+    "p_transmitted",
+    "s_turned",
+]
+# How a cube shares the light: in a file from before it was kept, half and half (no release wrote one).
+ADDED_BEAM_SPLITTER_CUBE_KEYS: dict[str, object] = {
+    "kind": "split",
+    "turned_share": 0.5,
+    "p_transmitted": 0.95,
+    "s_turned": 0.995,
+}
+# A wave plate or polariser (#592, ``raycrafter.core.polarisation_plates``).
+POLARISATION_PLATE_KEYS = [
+    "type",
+    "front_z_mm",
+    "kind",
+    "axis_deg",
+    "design_wavelength_nm",
+    "extinction_ratio",
+    "diameter_mm",
+    "thickness_mm",
+    "material",
+    "coating",
 ]
 # Window keys added without a new format version (#425, #23): as ``ADDED_GLASS_LENS_KEYS``. A
 # rectangular window's "diameter_mm" is null.
@@ -329,6 +354,18 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "turn_deg": element.cube.turn_deg,
             "turns": element.cube.turns,
             "turns_back": element.cube.turns_back,
+            "kind": str(element.cube.kind),
+            "turned_share": element.cube.turned_share,
+            "p_transmitted": element.cube.p_transmitted,
+            "s_turned": element.cube.s_turned,
+        }
+    elif element.polarisation is not None:
+        settings = polarisation_plates.plate_settings(element)
+        data = {
+            "type": "polarisation_plate",
+            "front_z_mm": element.z,
+            **settings,
+            "kind": str(settings["kind"]),
         }
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
@@ -426,6 +463,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
         "beam_splitter_cube": BEAM_SPLITTER_CUBE_KEYS,
+        "polarisation_plate": POLARISATION_PLATE_KEYS,
         "black_box": BLACK_BOX_KEYS,
         "objective": OBJECTIVE_KEYS,
     }
@@ -439,6 +477,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         data = {**ADDED_GLASS_LENS_KEYS, **data}
     elif element_type == "window":
         data = {**ADDED_WINDOW_KEYS, **data}
+    elif element_type == "beam_splitter_cube":
+        data = {**ADDED_BEAM_SPLITTER_CUBE_KEYS, **data}
     elif element_type == "aperture":
         data = {**ADDED_APERTURE_KEYS, **data}
     check_keys(data, expected_keys + (BENCH_KEYS if on_bench else ROLE_KEYS), where)
@@ -455,6 +495,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _window_from_dict(data, where)
     elif element_type == "beam_splitter_cube":
         element = _beam_splitter_cube_from_dict(data, where)
+    elif element_type == "polarisation_plate":
+        element = _polarisation_plate_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
     elif element_type == "objective":
@@ -597,6 +639,24 @@ def _beam_splitter_cube_from_dict(data: dict, where: str) -> PlacedLens:
             turns_back=read_boolean(data["turns_back"], f"{where} turns_back"),
             z=read_number(data["front_z_mm"], f"{where} front_z_mm"),
             turn_deg=turn_deg,
+            kind=read_text(data["kind"], f"{where} kind"),
+            turned_share=read_number(data["turned_share"], f"{where} turned_share"),
+            p_transmitted=read_number(data["p_transmitted"], f"{where} p_transmitted"),
+            s_turned=read_number(data["s_turned"], f"{where} s_turned"),
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _polarisation_plate_from_dict(data: dict, where: str) -> PlacedLens:
+    in_words = ("kind", "material", "coating")
+    settings: dict = {name: read_text(data[name], f"{where} {name}") for name in in_words}
+    for name in POLARISATION_PLATE_KEYS[2:]:
+        if name not in in_words:
+            settings[name] = read_number(data[name], f"{where} {name}")
+    try:
+        return polarisation_plates.make_plate(
+            z=read_number(data["front_z_mm"], f"{where} front_z_mm"), **settings
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error

@@ -81,6 +81,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `set_gap`, `set_gap_locked` | F, of the gap it is on the first pass; S from the last return element on |
 | `set_source_gap`, `set_source_z`, `set_source_gap_locked` | S: the whole design moves, or only the SP |
 | `flip_lens`, `set_window`, `set_cube` (side and ways as seen on the pass it is asked on), `set_lens_coating`, `set_lens_rotation`, `set_paraxial_lens`, `set_aperture_diameter`, `set_aperture_rectangle`, `set_obstruction` | F: the part, so both passes |
+| `set_polarisation_plate` | F; the axis is the same number on both passes (x and y are the same directions) |
 | `set_plate_tilt`, `set_mirror` (`turn_deg`, `offset_mm`) | F, sign as seen on the pass it is asked on |
 | `set_mirror` on the return mirror | its size, `tilt_deg` (0 to 5) and `turn_deg` are free; incidence, curvature: refused, "delete the return mirror first" |
 | `set_mirror_scan`, `set_lens_aberrations`, `set_objective` | F; refused for the mirror and in the run |
@@ -114,7 +115,7 @@ A new OM method that can change elements must be guarded and added to `_HANDLERS
 (`test_every_guarded_method_knows_what_to_do_with_a_return_pass`).
 
 ## What may be met twice
-Glass lenses, cylinders, windows and tilted plates, beam splitter cubes, ideal lenses, black boxes, flat folds, apertures,
+Glass lenses, cylinders, windows and tilted plates, wave plates and polarisers, beam splitter cubes, ideal lenses, black boxes, flat folds, apertures,
 obstructions, the stop (the way back has an ordinary aperture of its size).
 Refused, with the reason: a scanner, a curved mirror, another mirror at incidence 0, a datasheet objective or a
 lens with given aberrations (one way only), cage cubes, live instruments, a curved or scanning return

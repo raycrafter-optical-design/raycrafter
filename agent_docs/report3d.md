@@ -188,7 +188,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`MtfResult.geometric`, #551) names its curves "(geometric)" (`draw_mtf`, `mtf_chart`, `draw_colour_mtf`) and its
   cards "Geometric MTF" / "Polychromatic geometric MTF"; the header's Strehl reading gives a bound (`strehl_text`).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
-  `glass_cards`: the tiles and the two cards with their tables, only with real glass;
+  `glass_cards`; with `r.polarisation_report` (`polarisation_card`, #592: a table per wavelength, only for a design with something polarised;
+  `polarisation_rows` are the window's too): the tiles and the two cards with their tables, only with real glass;
   the objective left out by default, with it behind a checkbox (`c.transmission.objective_to_leave_out`, #429; CSS only), also in
   the header, and in the comparison table and the window's footer (#527);
   card titled "Glass and coating transmission", its table one row per lens: coating

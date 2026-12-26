@@ -595,3 +595,8 @@ W: half of the limits were behind a dialog, and nothing showed what a value mean
 ### 261226 The x-z view of benches with mirrors and scanners (#576)
 D: the whole bench is turned a quarter turn about the axis on the drawing copy and drawn by the y-z code, for every kind of part; the rays are the design's own, drawn by their x. The folded view draws x-z where every fold stays in it, else it stays y-z (the pill greyed); a bench folded to the side opens there in x-z by itself.
 W: one rigid turn cannot show a part turning in a plane it does not turn in, and no part needs drawing code of its own. Rejected: projecting an out-of-plane fold flat (lengths and angles would be wrong).
+
+### 261226 Wave plates share the Window button; polarisation is a readout of its own (#592)
+D: one tool for the three plates, the kind chosen in the bar; the share in the footer beside "Glass/coatings", not in it, so that turning a plate moves one number and not the other.
+W: they are windows with an axis; three more buttons would lengthen the palette. The state behind each part is a table in the window the footer opens, as it is about the same central ray.
+X: one drop-down for both ways through the cube, to save room (it would change the page people know): the boxes say "straight" and are narrower instead.

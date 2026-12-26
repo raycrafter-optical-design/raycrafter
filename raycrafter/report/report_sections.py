@@ -50,7 +50,7 @@ CARDS_OF_SECTION = {
         "phantom-radius",
         "detector",
     ),
-    "glass": ("transmission", "dispersion"),
+    "glass": ("transmission", "polarisation", "dispersion"),
 }
 OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost
 EVALUATION = ("evaluation", "At the evaluation plane")  # its own part, after the others

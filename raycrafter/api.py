@@ -83,6 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.cube_tools import cube_properties
 from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.polarisation_tools import plate_properties
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import cage_cubes, gaps, lens_coating, return_pass
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
@@ -126,6 +127,7 @@ from raycrafter.obstruction_methods import ObstructionMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
+from raycrafter.polarisation_methods import PolarisationMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.return_pass_methods import ReturnPassMethods
@@ -312,8 +314,12 @@ class ElementInfo:
         every other element.
     beam_splitter_cube : dict or None
         Of a beam splitter cube (#592, ``Bench.add_beam_splitter_cube``), which is also a square
-        window: its ``size_mm``, ``side_deg``, ``turns`` and ``turns_back``. None for every other
-        element.
+        window: its ``size_mm``, ``side_deg``, ``turns`` and ``turns_back``, and how it shares the light
+        (``kind``, ``turned_share``, ``p_transmitted``, ``s_turned``). None for every other element.
+    polarisation_plate : dict or None
+        Of a wave plate or polariser (#592, ``Bench.add_polarisation_plate``), which is also a round
+        window: its ``kind``, ``axis_deg``, ``design_wavelength_nm`` and ``extinction_ratio``. None
+        for every other element.
     outside_diameter_mm : float or None
         Of a lens: the outside diameter of its glass (#145), by which it is drawn, spaced and
         exported to CAD; ``clear_diameter_mm`` where no other is known. Of a rectangular one it
@@ -379,6 +385,7 @@ class ElementInfo:
     can_set_coating: bool = False
     return_of: str | None = None
     beam_splitter_cube: dict | None = None
+    polarisation_plate: dict | None = None
     outside_diameter_mm: float | None = None
 
 
@@ -483,6 +490,7 @@ class Bench(
     LensCoatingMethods,
     WindowMethods,
     CubeMethods,
+    PolarisationMethods,
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,
@@ -1214,6 +1222,7 @@ class Bench(
             mount_type=element.mount_type,
             is_window=element.window is not None,
             beam_splitter_cube=cube_properties(element),
+            polarisation_plate=plate_properties(element),
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,

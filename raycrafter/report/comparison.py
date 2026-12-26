@@ -27,7 +27,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from raycrafter.core import analysis, availability
+from raycrafter.core import analysis, availability, polarisation
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collimation import compute_collimation
@@ -186,6 +186,11 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if not collection.unavailable_reason:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
         rows[label] = headline_text(collection)
+    if polarisation.is_followed(state):  # (#592) the angle of a plate shows nowhere else
+        polarised = polarisation.compute_polarisation(state)
+        rows["Light left by cubes and polarisers"] = polarisation.share_words(
+            polarised.share, polarised.share_range
+        )
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows

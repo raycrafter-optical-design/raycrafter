@@ -220,6 +220,8 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
             element.flipped = not element.flipped
         if isinstance(element, PlacedLens) and element.tilt_x_deg != 0.0:
             element.tilt_x_deg = -element.tilt_x_deg  # turned about y, a lean about x reverses
+        if isinstance(element, PlacedLens) and element.polarisation is not None:
+            element.polarisation = element.polarisation.turned_round()
         if isinstance(element, PlacedObstruction):
             # Turned round about the vertical (y) axis, it is mirrored in x.
             element.centre_x_mm = -element.centre_x_mm
@@ -273,6 +275,8 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
         element.flipped = not element.flipped
         if element.tilt_x_deg != 0.0:
             element.tilt_x_deg = -element.tilt_x_deg  # turned about y, as ``_mirror`` turns it
+        if element.polarisation is not None:
+            element.polarisation = element.polarisation.turned_round()
 
 
 def overlap_when_turned(

@@ -53,6 +53,7 @@ from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.obstruction_settings import ObstructionSettings
 from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
+from raycrafter.gui.polarisation_settings import PolarisationPlateSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.scanner_settings import ScannerSettings
 from raycrafter.gui.side_readouts import draw_grid
@@ -281,6 +282,9 @@ class ContextBar(QToolBar):
         self.cube_page = self._new_page()
         self.cube_settings = CubeSettings()  # a beam splitter cube's (#592)
         self.cube_page.addWidget(self.cube_settings)
+        self.polarisation_page = self._new_page()
+        self.polarisation_settings = PolarisationPlateSettings()  # a wave plate's (#592)
+        self.polarisation_page.addWidget(self.polarisation_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
@@ -318,6 +322,7 @@ class ContextBar(QToolBar):
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
             Tool.ADD_BEAM_SPLITTER_CUBE: self.cube_page.parentWidget(),
+            Tool.ADD_POLARISATION_PLATE: self.polarisation_page.parentWidget(),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }

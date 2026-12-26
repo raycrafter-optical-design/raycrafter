@@ -10,8 +10,14 @@ other for light coming back (``BeamSplitterCube.turns``, ``turns_back``).
 length either way: the mirror image of the cube in its own diagonal is the cube itself. A straight
 line that goes in through one square end of the block and out of the other crosses the diagonal
 inside the glass, so the diagonal clips nothing the ends do not. Turned, the path also folds, at the
-middle of the block. Only geometry is here: how the diagonal shares the light between the two ways,
-and what it does to its polarisation, are not modelled.
+middle of the block.
+
+**How the diagonal shares the light** is its kind (``CubeKind``). A *split* turns one share of all light
+(``turned_share``), 50% unless told otherwise. A *polarising* cube lets p light straight on (the share
+``p_transmitted``, Tp) and turns s light (``s_turned``, Rs), where p is the field along the side it
+turns to and s the field across it. Either way what is not let straight on is turned, so the diagonal
+loses nothing. Makers may give extinction ratios instead (``shares_from_extinction``). What becomes
+of the light is worked out in ``raycrafter.core.polarisation``.
 
 **On the way back** of a return pass (``return_pass``) the light meets the same diagonal from the
 other side: it is turned the opposite way, and ``turns`` and ``turns_back`` change places. A cube
@@ -34,10 +40,10 @@ from raycrafter.core import replacement, windows
 from raycrafter.core.materials import CUBE_MATERIALS, material_label, model_glass_numbers
 from raycrafter.core.state import (
     BeamSplitterCube,
+    CubeKind,
     OpticalState,
     PlacedLens,
     WindowSpec,
-    is_beam_splitter_cube,
     turns_light,
 )
 from raycrafter.lenscatalog.catalog import UNCOATED
@@ -48,6 +54,8 @@ CUBE_NAME_PREFIX = "Beam splitter cube"
 UP_DEG = 90.0  # the side of a new cube: +y, up in the side view
 SIDE_NAMES = {0.0: "+x", 90.0: "+y", 180.0: "-x", 270.0: "-y"}
 SIDES_DEG = tuple(SIDE_NAMES)
+
+SHARING_NAMES = ("kind", "turned_share", "p_transmitted", "s_turned")  # of ``BeamSplitterCube``
 
 ZMX_REASON = (
     "{names} turns the light, which RayCrafter cannot write to a ZMX file yet: set it to let the "
@@ -67,9 +75,51 @@ def _turn_deg(side: float, turns: bool) -> float:
 
 def met_from_behind(cube: BeamSplitterCube) -> BeamSplitterCube:
     """The same cube as light coming back meets it (module docstring)."""
-    return BeamSplitterCube(
-        turn_deg=(cube.turn_deg + 180.0) % 360.0, turns=cube.turns_back, turns_back=cube.turns
+    return replace(
+        cube, turn_deg=(cube.turn_deg + 180.0) % 360.0, turns=cube.turns_back, turns_back=cube.turns
     )
+
+
+def shares_from_extinction(straight: float, turned: float) -> tuple[float, float]:
+    """Tp and Rs of a polarising cube that loses nothing, from the extinction ratios of the light it
+    lets straight on (Tp : Ts) and of the light it turns (Rs : Rp).
+
+    With Rp = 1 - Tp and Ts = 1 - Rs the two ratios fix all four.
+
+    Raises
+    ------
+    ValueError
+        If either is not above 1 and finite.
+    """
+    if not all(math.isfinite(ratio) and ratio > 1.0 for ratio in (straight, turned)):
+        raise ValueError(
+            "The extinction ratios of a polarising cube are above 1, as 1000 for 1000:1"
+        )
+    both = straight * turned - 1.0
+    return straight * (turned - 1.0) / both, turned * (straight - 1.0) / both
+
+
+def share_text(cube: BeamSplitterCube) -> str:
+    """How the diagonal shares the light, e.g. "50% turned" or "polarising, Tp 95%, Rs 99.5%"."""
+    if cube.kind == CubeKind.SPLIT:
+        return f"{100.0 * cube.turned_share:.4g}% turned"
+    return f"polarising, Tp {100.0 * cube.p_transmitted:.4g}%, Rs {100.0 * cube.s_turned:.4g}%"
+
+
+def _checked_shares(kind: str, shares: dict[str, float]) -> dict:
+    """``BeamSplitterCube``'s kind and shares, checked; the defaults for those not given."""
+    try:
+        cube_kind = CubeKind(kind.strip().casefold())
+    except ValueError:
+        raise ValueError(
+            f"{kind!r} is not a kind of beam splitter cube: choose from {', '.join(CubeKind)}"
+        ) from None
+    for name, share in shares.items():
+        if not 0.0 <= share <= 1.0:
+            raise ValueError(
+                f"A share of the light ({name}) is between 0 and 1 (0.95 for 95%), not {share:g}"
+            )
+    return {"kind": cube_kind, **{name: float(share) for name, share in shares.items()}}
 
 
 def make_cube(
@@ -81,6 +131,8 @@ def make_cube(
     turns_back: bool = True,
     z: float = 0.0,
     turn_deg: float | None = None,
+    kind: str = CubeKind.SPLIT,
+    **shares: float,
 ) -> PlacedLens:
     """A cube with its front face at ``z``, not yet on the bench.
 
@@ -98,12 +150,17 @@ def make_cube(
         Whether the diagonal turns the light going in, and light coming back.
     turn_deg : float, optional
         ``BeamSplitterCube.turn_deg`` itself, in place of ``side_deg`` (for a project file).
+    kind : str
+        How the diagonal shares the light: "split" or "polarising" (module docstring).
+    **shares : float
+        ``turned_share`` (of a split), ``p_transmitted`` and ``s_turned`` (of a polarising cube), 0
+        to 1; ``BeamSplitterCube`` has the defaults.
 
     Raises
     ------
     ValueError
-        If the size is not above 0, the glass or coating is not one offered, or the side is not
-        one of the four.
+        If the size is not above 0, the glass or coating is not one offered, the side is not
+        one of the four, or a share is not between 0 and 1.
     """
     if not (math.isfinite(size_mm) and size_mm > 0.0):
         raise ValueError("A beam splitter cube needs a size greater than 0 mm")
@@ -133,7 +190,9 @@ def make_cube(
         z=z,
         window=spec,
         rectangle_mm=square,
-        cube=BeamSplitterCube(_turn_deg(side, turns), turns, turns_back),
+        cube=BeamSplitterCube(
+            _turn_deg(side, turns), turns, turns_back, **_checked_shares(kind, shares)
+        ),
     )
 
 
@@ -146,9 +205,11 @@ def set_cube(
     side_deg: float | None = None,
     turns: bool | None = None,
     turns_back: bool | None = None,
+    **sharing: str | float | None,
 ) -> None:
     """Change a cube on the bench; a setting left out (None) stays as it is, the side the turned
-    light leaves by included. It keeps its place as a window does (``windows``).
+    light leaves by included. ``sharing`` is ``make_cube``'s ``kind`` and shares. It keeps its place
+    as a window does (``windows``).
 
     Raises
     ------
@@ -167,8 +228,17 @@ def set_cube(
         turns=old.cube.turns if turns is None else turns,
         turns_back=old.cube.turns_back if turns_back is None else turns_back,
         z=old.z,
+        **{  # type: ignore[arg-type]
+            **sharing_of(old.cube),
+            **{name: value for name, value in sharing.items() if value is not None},
+        },
     )
     replacement.replace_lens(state, element_index, new_cube)
+
+
+def sharing_of(cube: BeamSplitterCube) -> dict:
+    """How a cube shares the light, as keyword arguments of ``make_cube``."""
+    return {name: getattr(cube, name) for name in SHARING_NAMES}
 
 
 _side_of = side_deg  # the function, where a parameter has its name
@@ -229,16 +299,6 @@ def diagonal_corners_mm(cube_lens: PlacedLens) -> np.ndarray:
             middle + half_mm * (a * across + b * along)
             for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
         ]
-    )
-
-
-def light_share_note(state: OpticalState) -> str | None:
-    """What the light budget leaves out of the cubes on the bench; None without one."""
-    if not any(is_beam_splitter_cube(element) for element in state.elements):
-        return None
-    return (
-        "A beam splitter cube's diagonal is taken to lose nothing: how it shares the light "
-        "between straight on and out of the side is left out"
     )
 
 

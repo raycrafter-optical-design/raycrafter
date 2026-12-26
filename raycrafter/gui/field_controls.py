@@ -59,6 +59,7 @@ FIBRE_DRAWING_HEIGHT_PX = 110
 # padding, the border and a little room
 STYLED_BOX_EXTRA_PX = 30
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
+POLARISATION_BOX_WIDTH_PX = 128  # holds "Right circular", with room for Linux's serif
 PROFILE_BOX_WIDTH_PX = 105
 QWIDGETSIZE_MAX = 16_777_215  # Qt's "no maximum" (PyQt6 has no name for it)
 FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
