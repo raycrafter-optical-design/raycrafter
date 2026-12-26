@@ -19,6 +19,7 @@ named in each docstring, as functions of an ``OpticalState``:
   edits of a design that has it.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
+- ``gap_search``: setting several gaps at once for a task and its targets.
 - ``focusing``: autofocus, and the image of the source plane.
 - ``evaluation_plane``: the plane the image-plane analyses are worked out at; the analyses
   that follow it are given ``evaluated_state`` (the design cut off there).
@@ -50,7 +51,7 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,7 @@ from raycrafter.core import (
     focusing,
     fold_mirrors,
     gap_optimisation,
+    gap_search,
     gaps,
     image_surface,
     instruments,
@@ -105,6 +107,7 @@ from raycrafter.core import (
 from raycrafter.core.aim_memory import (
     AimMemory,
 )
+from raycrafter.core.design_request import DesignRequest
 from raycrafter.core.history import UndoHistory
 from raycrafter.core.model_analyses import ModelAnalyses
 from raycrafter.core.model_files import ModelFiles
@@ -650,6 +653,22 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     ) -> float | None:
         """Set the gap that was found (see ``gap_optimisation.apply_optimisation``)."""
         return gap_optimisation.apply_optimisation(self.state, result, lock, flip)
+
+    def optimise_gaps(
+        self,
+        request: DesignRequest,
+        progress: gap_search.Progress | None = None,
+        stop: Callable[[], bool] | None = None,
+    ) -> gap_search.GapsOptimisation:
+        """Find the best lengths of several gaps, changing nothing (``gap_search.optimise_gaps``)."""
+        return gap_search.optimise_gaps(self.state, request, progress, stop)
+
+    @keeps_instruments
+    def apply_optimised_gaps(
+        self, request: DesignRequest, changes: Sequence[gap_search.GapChange], design: str
+    ) -> None:
+        """Set the gaps that were found (see ``gap_search.apply_optimised_gaps``)."""
+        gap_search.apply_optimised_gaps(self.state, request, changes, design)
 
     # ---------------------------------------------------------------- the source plane
 

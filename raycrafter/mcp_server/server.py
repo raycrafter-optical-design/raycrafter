@@ -20,10 +20,17 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.gap_search_jobs import GapSearchJobs
+from raycrafter.control.gap_search_tools import request_for
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
+from raycrafter.core.design_request import (
+    MAGNIFICATION_TOLERANCE_PERCENT,
+    SMALLEST_GAP_MM,
+    checked_request,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
@@ -40,7 +47,7 @@ SERVER_INSTRUCTIONS = (
     "get_position_in_space says where a point is in space. "
     "The window's Lock focus keeps the image plane in focus after every edit. A tool that "
     "places the image plane itself (set_image_z, autofocus, set_gap behind the last element, "
-    "optimise_gap to focus) switches it off, and the result's notes say so. "
+    "optimise_gap to focus, apply_optimised_gaps to relay or focus) switches it off, and the result's notes say so. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
@@ -51,6 +58,12 @@ TOLERANCE_JOB_TOOL_NAMES = [
     "tolerance_status",
     "tolerance_result",
     "cancel_tolerance_analysis",
+]
+GAP_SEARCH_TOOL_NAMES = [
+    "start_gap_search",
+    "gap_search_status",
+    "gap_search_result",
+    "cancel_gap_search",
 ]
 
 
@@ -176,6 +189,18 @@ def _eyepiece_view_tool(get_png: Callable[..., bytes]) -> Callable:
     return get_eyepiece_view
 
 
+def _design_now(
+    tools: DesignTools, link_client: LinkClient, model_lock: threading.RLock
+) -> tuple[dict, str]:
+    """A copy of the design as ``state_to_dict`` data, for a background job, and where it comes
+    from: "window" or "headless"."""
+    try:
+        return cast(dict, link_client.call("get_state", {})), "window"
+    except LinkUnavailable:
+        with model_lock:
+            return state_to_dict(tools.model.state), "headless"
+
+
 def _tolerance_job_tools(
     tools: DesignTools,
     link_client: LinkClient,
@@ -214,15 +239,9 @@ def _tolerance_job_tools(
         and tolerance_result(job_id) once it says done; cancel_tolerance_analysis(job_id)
         stops it. At most two jobs run at once; they end with the server.
         """
-        try:
-            state_data = link_client.call("get_state", {})
-            connected_to = "window"
-        except LinkUnavailable:
-            with model_lock:
-                state_data = state_to_dict(tools.model.state)
-            connected_to = "headless"
+        state_data, connected_to = _design_now(tools, link_client, model_lock)
         scratch = DesignTools(OpticalModel(empty=True))
-        scratch.model.state = state_from_dict(cast(dict, state_data))
+        scratch.model.state = state_from_dict(state_data)
         state = scratch.changed_design(
             dict(
                 monte_carlo_builds=monte_carlo_builds,
@@ -270,6 +289,82 @@ def _tolerance_job_tools(
     return [start_tolerance_analysis, tolerance_status, tolerance_result, cancel_tolerance_analysis]
 
 
+def _gap_search_job_tools(
+    tools: DesignTools,
+    link_client: LinkClient,
+    jobs: GapSearchJobs,
+    model_lock: threading.RLock,
+) -> list[Callable]:
+    """The tools that search for the best gaps as a background job (#593): start, follow, fetch and
+    cancel it. ``DesignTools.apply_optimised_gaps`` sets what was found."""
+
+    def start_gap_search(
+        task: str,
+        gaps: list[int | str],
+        magnification: float | None = None,
+        magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT,
+        longest_mm: float | None = None,
+        smallest_gap_mm: float = SMALLEST_GAP_MM,
+    ) -> dict:
+        """Find the best lengths of several air gaps at once, the lenses staying as they are.
+        Runs in the background, seconds to minutes; returns a job_id at once, and changes
+        nothing. All the fields of the design are used, each at its wavelength.
+
+        task: "expand" (beams in, a collimated beam of another width out), "relay" (object points
+        to an image on the image plane), "focus" (to the smallest spot on the image plane) or
+        "collimate" (the light leaving the last lens). gaps: which may change, each by the
+        element in front (index or id); -1 is the gap from the source plane; for relay and focus
+        the last element's, to the image plane, may be one of them (else that plane stays where it is).
+        Locked gaps and those inside an assembly are refused.
+
+        Targets: magnification (expand: beam width out / in; relay: image / object size; no sign),
+        within magnification_tolerance_percent; longest_mm, the longest total length, from the object
+        plane or (beams) the first element, to the image plane (relay, focus) or the last element.
+        smallest_gap_mm is the least air between two elements. The best is then the smallest RMS
+        spot (relay, focus) or RMS angle, over all fields. No light that gets through now is
+        lost at a rim, and none comes to a focus inside glass.
+
+        Then gap_search_status(job_id) now and then, gap_search_result(job_id) once it is done, and
+        apply_optimised_gaps(task, gaps, design) with the result's own to set them.
+        cancel_gap_search(job_id) stops it, with no result. At most two run at once.
+        """
+        state_data, connected_to = _design_now(tools, link_client, model_lock)
+        state = state_from_dict(state_data)
+        request = request_for(
+            state,
+            task,
+            gaps,
+            magnification,
+            magnification_tolerance_percent,
+            longest_mm,
+            smallest_gap_mm,
+        )
+        checked_request(state, request)  # what cannot be done is refused at once
+        job_id = jobs.start(state_data, request)
+        return {"connected_to": connected_to, **jobs.status(job_id)}
+
+    def gap_search_status(job_id: str) -> dict:
+        """How a gap search stands: state (running, done, failed or cancelled), progress_percent,
+        what it is doing, elapsed_s and, while running, estimated_remaining_s (a rough guess)."""
+        return jobs.status(job_id)
+
+    def gap_search_result(job_id: str) -> dict:
+        """The result of a finished gap search: gaps (before_mm and after_mm of each), before and
+        after (quality and targets, each with met and text), improved (false: nothing better was
+        found) and notes to pass on: targets not met, gaps the request does not settle, starting
+        points that ended at other designs. Where the targets cannot be met, it is the design with
+        the best light of those nearest to them (within a tolerance, or a tenth of the miss), as far as the search has
+        found. The design is not changed: apply_optimised_gaps does that, unless it was changed
+        after the search began. An error says so if the job is still running, failed or was cancelled."""
+        return jobs.result(job_id)
+
+    def cancel_gap_search(job_id: str) -> dict:
+        """Stop a running gap search, with no result; returns its status."""
+        return jobs.cancel(job_id)
+
+    return [start_gap_search, gap_search_status, gap_search_result, cancel_gap_search]
+
+
 def build_server(
     model: OpticalModel | None = None, link_client: LinkClient | None = None
 ) -> MCPServer:
@@ -301,6 +396,10 @@ def build_server(
     for job_tool in _tolerance_job_tools(tools, link_client, jobs, model_lock):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.tolerance_jobs = jobs  # type: ignore[attr-defined]  # so that a test can look
+    searches = GapSearchJobs()
+    for job_tool in _gap_search_job_tools(tools, link_client, searches, model_lock):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.gap_search_jobs = searches  # type: ignore[attr-defined]
     return server
 
 
@@ -311,6 +410,7 @@ def main() -> None:
         server.run("stdio")
     finally:
         server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
+        server.gap_search_jobs.close()  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

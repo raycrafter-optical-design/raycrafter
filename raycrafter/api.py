@@ -110,6 +110,7 @@ from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
+from raycrafter.gap_search_methods import GapSearchMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
 from raycrafter.instrument_methods import InstrumentMethods
@@ -469,6 +470,7 @@ class Bench(
     ScannerMethods,
     ObstructionMethods,
     GapMethods,
+    GapSearchMethods,
     GlassMethods,
     FieldMethods,
     PlaneMethods,
