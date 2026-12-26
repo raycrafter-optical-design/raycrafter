@@ -46,7 +46,8 @@ DEFAULT_SIZE_MM = 25.4
 DEFAULT_MATERIAL = "N-BK7"
 CUBE_NAME_PREFIX = "Beam splitter cube"
 UP_DEG = 90.0  # the side of a new cube: +y, up in the side view
-SIDES_DEG = (0.0, 90.0, 180.0, 270.0)
+SIDE_NAMES = {0.0: "+x", 90.0: "+y", 180.0: "-x", 270.0: "-y"}
+SIDES_DEG = tuple(SIDE_NAMES)
 
 ZMX_REASON = (
     "{names} turns the light, which RayCrafter cannot write to a ZMX file yet: set it to let the "
@@ -194,6 +195,17 @@ def settings_from_behind(
         "turns": None if turns_back is None else seen.turns_back,
         "turns_back": None if turns is None else seen.turns,
     }
+
+
+def ways_text(cube: BeamSplitterCube) -> str:
+    """What a cube does to the light on each pass, e.g. "light in: straight on, light back: turned
+    to +y". ``cube`` is as the light going in meets it."""
+    side = side_deg(cube)
+    # Turned on both passes, the light coming back leaves by the face it came in at
+    back = "to where it came from" if cube.turns else f"to {SIDE_NAMES[side]}"
+    going_in = f"turned to {SIDE_NAMES[side]}" if cube.turns else "straight on"
+    coming_back = f"turned {back}" if cube.turns_back else "straight on"
+    return f"light in: {going_in}, light back: {coming_back}"
 
 
 def diagonal_corners_mm(cube_lens: PlacedLens) -> np.ndarray:

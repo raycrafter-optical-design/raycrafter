@@ -30,6 +30,7 @@ Choosing a tool shows its settings in the context bar and starts it:
   and leaves the catalogue open for another choice. Escape or V returns to Move.
 - Add window: the same as a mirror, for a window of the diameter, thickness, material and
   coating in the context bar (``window_settings``).
+- Add beam splitter cube (the Mirror button's menu, #592): the same as a window (``cube_actions``).
 - Add objective: a datasheet objective (#355) of the values in its own drawer, which opens
   again for a selected one (``objective_actions``, #587). Its principal plane is where the click
   is; the body is drawn out in front of it to the object's working distance.
@@ -79,6 +80,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.windows import is_window
+from raycrafter.gui.cube_actions import CubeActions
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
 from raycrafter.gui.lens_coating_actions import LensCoatingActions
@@ -141,6 +143,7 @@ class ToolActions:
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+        self.cube_tool = CubeActions(self)  # the Beam splitter cube tool (#592)
         self.objectives = ObjectiveActions(self)  # the Objective tool and its drawer (#587)
         self.lens_coating: LensCoatingActions = LensCoatingActions(
             self
@@ -242,6 +245,8 @@ class ToolActions:
             self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
+        elif tool == Tool.ADD_BEAM_SPLITTER_CUBE:
+            self.cube_tool.start_placement()
         elif tool == Tool.ADD_OBJECTIVE:
             self.objectives.start_placement()
         elif tool == Tool.ADD_MEDIUM:
@@ -341,6 +346,8 @@ class ToolActions:
         elif isinstance(element, PlacedObstruction):
             self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
             self.bar.obstruction_settings.show_obstruction(element)
+        elif self.cube_tool.show_for(element):
+            pass  # a beam splitter cube, which is a window too
         elif is_window(element):
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window

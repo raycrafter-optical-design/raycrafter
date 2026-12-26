@@ -11,7 +11,13 @@ from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
 from raycrafter.core.return_pass import is_met_twice, part_index
-from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
+from raycrafter.core.state import (
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+    PlacedObstruction,
+    is_beam_splitter_cube,
+)
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
@@ -91,6 +97,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
         )
         if isinstance(element, PlacedLens) and element.is_objective:
             flip_action.setToolTip("A datasheet objective has one way round")
+            menu.setToolTipsVisible(True)
+        if is_beam_splitter_cube(element) and not in_assembly:
+            flip_action.setEnabled(False)
+            flip_action.setToolTip("Choose the side the light leaves by instead (context bar)")
             menu.setToolTipsVisible(True)
         flip_action.triggered.connect(lambda: window.flip_lens(element_index))
         facing = black_box_facing(element) if isinstance(element, PlacedLens) else None
