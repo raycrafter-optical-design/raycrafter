@@ -63,6 +63,12 @@ class LightOutside:
         """The number of the beam with the largest share."""
         return int(np.argmax(self.fraction))
 
+    def short_text(self) -> str:
+        """``text`` in a few words, for the status bar, e.g. "12 % outside AC508-100-A's clear
+        aperture". Short enough to follow another warning there; ``text`` says the rest."""
+        share = 100.0 * self.fraction[self.worst]
+        return f"{share:.0f} % outside {self.name}'s clear aperture"
+
     def text(self) -> str:
         """The warning for the worst beam, e.g. "12 % of the light is outside AC508-100-A's clear
         aperture (45.7 mm); a mount may block it"."""

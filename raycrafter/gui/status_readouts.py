@@ -258,6 +258,10 @@ class StatusReadouts(QLabel):
         readouts: list[str] = [note.short for note in self._black_box_notes if note.short]
         if self._clashes:  # cut off as easily, and as hard to see elsewhere (#592)
             readouts.append(short_clash_text(self._clashes))
+        if self._outside_clear:  # likewise (#145): the lens with the most of it, in a few words
+            more = len(self._outside_clear) - 1
+            short = self._outside_clear[0].short_text()
+            readouts.append(short + (f" (and {more} more)" if more else ""))
         # (not the image plane's z: the ruler's zero is arbitrary, #454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
@@ -265,17 +269,14 @@ class StatusReadouts(QLabel):
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
         readouts += self._immersion_warnings + self._scanner_warnings
-        outside_clear = outside_clear_warnings(state, self._outside_clear)
-        if outside_clear:  # the lens with the most of it; the tooltip has them all
-            more = len(outside_clear) - 1
-            readouts.append(outside_clear[0] + (f" (and {more} more)" if more else ""))
         self.setText(READOUT_SEPARATOR.join(readouts))
         if collimated:
             tip = COLLIMATED_TOOLTIP
         else:
             tip = F_NUMBER_HELP if self._f_number is not None else ""
         in_full = [note.full for note in self._black_box_notes]
-        in_full += [clash_text(state, *pair) for pair in self._clashes] + outside_clear
+        in_full += [clash_text(state, *pair) for pair in self._clashes]
+        in_full += outside_clear_warnings(state, self._outside_clear)
         self.setToolTip("\n".join(in_full + ([tip] if tip else [])))
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:

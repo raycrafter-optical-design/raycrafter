@@ -426,6 +426,8 @@ choose, as Zemax's plot, else -1 to 1) and
   cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
   one per coating or polariser from the first that matters on (`_coatings_from_first_of`, `_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.
   Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.
+  A polarising cube set to turn, reached by light that is under `S_SHARE_MIN` s (not by the share turned: the typical Tp leaks 5 %), adds a note of the angle it turns and the one it lets through.
+  Shares shown as percentages go through `percent_of`, so one share rounds the same everywhere; `plot_geometry.field_of_view_sizes_mm` likewise shows a size that is rounding as 0.
   Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (ranges too; random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
@@ -453,7 +455,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`FastTrace.lit_outside_clear`; about 0.1 ms): does any ray already traced, blocked or not, land there? Only then
   `light_outside` traces 600 rays per fld and weighs them (`ray_weights`): share of the light launched that reaches the image after
   meeting any face of the lens outside the stated size (light an iris behind stops anyway is not counted), `LightOutside` per lens, from `LIGHT_SHARE_MIN` (1 %) up. Sentences:
-  `LightOutside.text`, `plot_geometry.outside_clear_warnings` (names the worst fld). Shown by `g.status_readouts` (not
+  `LightOutside.text` (`short_text` for the status bar: share and lens only), `plot_geometry.outside_clear_warnings` (names the worst fld). Shown by `g.status_readouts` (not
   weighed during a drag; a lens no longer lit there drops out), the report's ray diagram and vignetting card, `DesignSummary.warnings`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave` (the class and what is summed over its rays: `c.pupil_wave`): each ray's phase about the exit pupil's
