@@ -223,7 +223,6 @@ class CubeWaysMarks(pg.GraphicsObject):
         onwards = ahead[1] - ahead[0]
         if drawing.aside is not None:
             aside = self._to_pixels(np.column_stack(drawing.aside))
-
             aside_places = _beside(size(aside_text), aside[::-1], onwards, aside_px)
             away = aside[0] - aside[1]
         else:  # above or below the ring, clear of the light going on, which passes behind it
@@ -235,7 +234,14 @@ class CubeWaysMarks(pg.GraphicsObject):
 
         # Never further along: a lens may stand there, and the share is what reaches it
         ahead_places = _beside(size(ahead_text), ahead, away, ahead_px, cube_px)
+        if self._is_met_twice(drawing):  # outside a corner it would seem to be of another way out
+            ahead_places = ahead_places[:2]
         return [(aside_text, aside_places), (ahead_text, ahead_places)]
+
+    def _is_met_twice(self, drawing: CubeWaysDrawing) -> bool:
+        """Whether light on the way back leaves the same cube where it is drawn (the folded view)."""
+        same = [each for each in self.drawings if np.allclose(each.centre, drawing.centre)]
+        return len(same) > 1
 
     def _half_width_px(self, drawing: CubeWaysDrawing) -> tuple[float, float]:
         """Half the width of the light leaving the other way, and of that going on, in pixels."""

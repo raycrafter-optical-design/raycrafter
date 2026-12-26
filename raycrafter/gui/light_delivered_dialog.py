@@ -87,6 +87,11 @@ class _Table(QTableWidget):
                     )
                 self.setItem(row, column, item)
 
+    def show_whole(self) -> None:
+        """Never so low that a row must be scrolled to."""
+        rows_px = self.verticalHeader().length() + self.horizontalHeader().sizeHint().height()
+        self.setMinimumHeight(rows_px + 2 * self.frameWidth())
+
 
 class LightDeliveredDialog(QDialog):
     """Non-modal: it stays open and follows the design.
@@ -174,6 +179,7 @@ class LightDeliveredDialog(QDialog):
             f"Of the light field {light.field_index} sends in, at {light.wavelength_nm:g} nm"
         )
         self.shares.show_rows(share_rows(light))
+        self.shares.show_whole()
         self.places.setHorizontalHeaderLabels(["Where", "Of the light sent in"])
         places = [(place, percent_text(share)) for place, share in light.lost]
         self.places.show_rows(places or [("None", "")])

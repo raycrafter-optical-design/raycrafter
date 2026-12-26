@@ -89,6 +89,7 @@ def test_the_breakdown_counts_each_loss_once(window, application) -> None:
         "Light that lands",
         "Power, of 20.0 mW",
     ]
+    assert not table.verticalScrollBar().isVisible()
     glass = readout.dialog.glass
     assert "Polarisation" not in [glass.item(r, 0).text() for r in range(glass.rowCount())]
     readout.dialog.close()
@@ -152,6 +153,21 @@ def test_the_folded_view_says_which_shares_are_of_the_way_back(application) -> N
     (drawing,) = marks.drawings
     assert drawing.lines == [[]] and strength(drawing.ways.aside) > 0.0  # an arrow alone
     assert not window.folded.view.grab().isNull()
+
+
+def test_a_share_stands_by_its_own_way_out_of_a_cube_met_twice(application) -> None:
+    """The 95% going through stood over the cube, beside the light coming back out of its top."""
+    bench = double_pass(45.0, p_transmitted=0.95, s_turned=0.995)
+    window = shown(bench, application)
+    window.folded.show_folded()
+    window.recompute_and_redraw()
+    application.processEvents()
+    marks = window.folded.view.cube_ways
+    assert "back >99%" in words(marks) and "5%" in words(marks)
+    top_px = marks._to_pixels([[0.0, marks.drawings[0].half_cube_mm]])[0][1]
+    for label in marks.labels:
+        if label.text == "95%":
+            assert label.rect.center().y() > top_px
 
 
 def test_nothing_is_drawn_without_a_cube(application) -> None:
