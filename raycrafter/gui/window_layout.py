@@ -82,6 +82,7 @@ from raycrafter.gui.objective_panel import ObjectivePanel
 from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHARE
 from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.palette_frame import PaletteFrame
+from raycrafter.gui.parts_list_window import MENU_ENTRY as PARTS_ENTRY
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
@@ -549,6 +550,7 @@ class WindowLayout(_MainWindowPart):
         self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
 
         view_menu = menu_bar.addMenu("View")
+        self.parts_list_action = add_action(view_menu, PARTS_ENTRY, self.show_parts_window)
         self.image_simulation_action = add_action(
             view_menu, "Image simulation...", self.show_image_simulation, shortcut="Ctrl+I"
         )

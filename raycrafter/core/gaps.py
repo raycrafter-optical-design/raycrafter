@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import plate_tilt
+from raycrafter.core.materials import AIR
 from raycrafter.core.prescription import LensSurface, face_sag
 from raycrafter.core.state import (
     AnyElement,
@@ -32,6 +33,8 @@ from raycrafter.core.state import (
 )
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
+# ... or this far in water, oil or glass: a sample's depth under a cover glass is a real distance
+MIN_DEPTH_IN_MEDIUM_MM = 0.05
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
 GAP_TOLERANCE_MM = 1e-9  # gaps may differ by rounding
 SOURCE_GAP_INDEX = -1  # the element_index of the gap from the source plane to the first lens
@@ -324,15 +327,22 @@ def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, flo
     return element.surfaces_in_use()[surface_number], clear_radii[surface_number], element_radius
 
 
+def minimum_image_gap_mm(state: OpticalState) -> float:
+    """The nearest the image plane may be behind the last element (mm): MIN_IMAGE_GAP_MM in air,
+    MIN_DEPTH_IN_MEDIUM_MM in anything else, where it is a depth in the sample."""
+    return MIN_IMAGE_GAP_MM if state.image_medium() == AIR else MIN_DEPTH_IN_MEDIUM_MM
+
+
 def minimum_gap_mm(state: OpticalState, element_index: int) -> float:
     """The smallest vertex-to-vertex gap allowed behind an element (mm).
 
     Between two elements it is the gap at which their facing surfaces just touch, which is
-    more than zero if either surface is concave. Behind the last one it is MIN_IMAGE_GAP_MM.
+    more than zero if either surface is concave. Behind the last one it is
+    ``minimum_image_gap_mm``.
     """
     _check_element_index(state, element_index)
     if element_index == len(state.elements) - 1:
-        return MIN_IMAGE_GAP_MM
+        return minimum_image_gap_mm(state)
     return touching_gap_mm(state.elements[element_index], state.elements[element_index + 1])
 
 

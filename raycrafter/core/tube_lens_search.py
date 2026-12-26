@@ -45,6 +45,7 @@ from typing import TypeVar
 import numpy as np
 
 from raycrafter.core import fast_trace
+from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
@@ -54,6 +55,22 @@ from raycrafter.core.oriented_lenses import (
     glass_key,
     has_coating_for,
     lenses_for_search,
+)
+from raycrafter.core.search_finish import (
+    adjustments_share,
+    advise_designs,
+    compare_lens_counts,
+)
+from raycrafter.core.search_limits import (
+    compared_notes,
+    lenses_within_limits,
+    lenses_without_limits,
+    limit_sentences,
+    limits_in_the_way,
+    nothing_found_sentences,
+    space_and_pulse,
+    task_limits,
+    why_over_limits,
 )
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
@@ -67,7 +84,7 @@ from raycrafter.core.searched_design import (
     measure,
     refocus,
 )
-from raycrafter.core.tube_lens_request import TubeLensRequest, checked
+from raycrafter.core.tube_lens_request import LensChoice, TubeLensRequest, checked
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -77,6 +94,7 @@ from raycrafter.core.tube_lens_result import (
     WRONG_SIZE,
     FoundDesign,
     TubeLensResult,
+    bought_sentence,
     coverage_sentence,
     give_ranks,
     left_out_sentence,
@@ -159,7 +177,7 @@ def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
     return reason
 
 
-def refuse_unknown_parts(request: TubeLensRequest, catalog: LensCatalog) -> None:
+def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
     """``ValueError`` if a part to leave out is not in the catalogue: a slip of the pen, or the
     part would be used after all."""
     in_catalogue = {entry.part_number for entry in catalog.values()}
@@ -168,9 +186,12 @@ def refuse_unknown_parts(request: TubeLensRequest, catalog: LensCatalog) -> None
         raise ValueError(f"Not in the catalogue, so it cannot be left out: {', '.join(unknown)}")
 
 
-def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses:
-    """The lenses a request allows, as arrays at its wavelengths."""
-    return lenses_for_search(
+def _lenses_for(
+    request: TubeLensRequest, table: LensShapeTable, within_limits: bool = True
+) -> SearchLenses:
+    """The lenses a request allows, as arrays at its wavelengths; ``within_limits`` False for
+    those too that stretch a pulse too much."""
+    found = lenses_for_search(
         table,
         request.wavelengths_nm,
         _wanted(request),
@@ -179,6 +200,7 @@ def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses
         request.preferred_supplier,
         too_narrow=WRONG_SIZE,
     )
+    return lenses_within_limits(found, request) if within_limits else found
 
 
 def _light(request: TubeLensRequest) -> Light:
@@ -201,7 +223,18 @@ def _task(request: TubeLensRequest, lenses: OrientedLenses) -> SearchTask:
         pupil_distance_mm=request.pupil_distance_mm,
         longest_mm=request.longest_mm,
         least_room_behind_mm=request.least_room_behind_mm,
+        limits=task_limits(request, lenses, request.pupil_distance_mm),
     )
+
+
+def _limits_in_the_way(
+    request: TubeLensRequest, table: LensShapeTable, counts: list[int]
+) -> list[str]:
+    """``limits_in_the_way`` among all the lenses, those left out for a limit too."""
+    everything = _lenses_for(request, table, within_limits=False).oriented
+    if not len(everything):
+        return []
+    return limits_in_the_way(_task(request, everything), counts, request)
 
 
 @dataclass
@@ -226,7 +259,7 @@ class _Candidate:
 _AnyCandidate = TypeVar("_AnyCandidate", bound=_Candidate)  # a scan lens's has more to it
 
 
-def _candidates(found: Found, lenses: SearchLenses, request: TubeLensRequest) -> list[_Candidate]:
+def _candidates(found: Found, lenses: SearchLenses, request: LensChoice) -> list[_Candidate]:
     """The search's combinations as parts to buy, best first."""
     oriented = lenses.oriented
     candidates = []
@@ -303,7 +336,7 @@ def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundD
 
 def _designs_to_build(
     designs: list[FoundDesign],
-    request: TubeLensRequest,
+    request: LensChoice,
     promise: Callable[[FoundDesign], float] | None = None,
 ) -> list[FoundDesign]:
     """The most promising of the measured designs (given in that order), to be judged as built.
@@ -366,6 +399,7 @@ def _measured(
         spherical_sizes_waves=candidate.spherical_sizes_waves,
         measures=measures,
         notes=[*candidate.any_coating_notes, *_notes_on(candidate, measures, request)],
+        space_and_pulse=space_and_pulse(state, request),
         state=state,
     )
 
@@ -412,7 +446,8 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     off = abs(measures.focal_length_mm / request.focal_length_mm - 1.0)
     if not off <= 1.05 * request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
         return "the focal length is out of tolerance"
-    return ""
+    assert design.space_and_pulse is not None
+    return why_over_limits(design.space_and_pulse, request)
 
 
 def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
@@ -423,6 +458,14 @@ def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
     if len(wavelengths) > MOST_AS_BUILT_WAVELENGTHS:
         wavelengths = [wavelengths[0], wavelengths[len(wavelengths) // 2], wavelengths[-1]]
     return wavelengths
+
+
+def advice_for_image(
+    design: FoundDesign, request: TubeLensRequest, progress: Progress, stop: Stop
+) -> AdjustmentAdvice:
+    """What to make adjustable in a design with an image, judged as its builds are."""
+    assert design.state is not None
+    return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
 
 
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
@@ -543,6 +586,8 @@ def _single_achromat(
         return None, f"{_name(candidate.parts)} could not be set up for this light: {reason}"
     if note:
         design.notes = [note]  # it says more than the note on a focal length that is off
+    assert design.space_and_pulse is not None
+    design.notes += compared_notes(design.space_and_pulse, request)
     return design, ""
 
 
@@ -600,6 +645,8 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         "As built counts only errors in how the whole lens is mounted. Its maker's own "
         "tolerances and its transmission are not known"
     )
+    space = space_and_pulse(state, request)
+    notes += compared_notes(space, request)
     design = FoundDesign(
         kind=BOUGHT,
         name=entry.part_number,
@@ -613,12 +660,13 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
         spherical_sizes_waves=None,
         measures=measures,
         notes=notes,
+        space_and_pulse=space,
         state=state,
     )
     return design, ""
 
 
-def _apply_preference(designs: list[FoundDesign], request: TubeLensRequest) -> tuple[list, str]:
+def _apply_preference(designs: list[FoundDesign], request: LensChoice) -> tuple[list, str]:
     """With a preferred supplier: drop the designs with a lens of another supplier that do not
     beat the best design of the preferred one alone by the margin."""
     preferred = request.preferred_supplier
@@ -687,7 +735,11 @@ def find_tube_lenses(
     refuse_unknown_parts(request, catalog)
     lenses = _lenses_for(request, table)
     shape_count = len(lenses.oriented.shapes)
+    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
     if not len(lenses.oriented):
+        in_the_way = _limits_in_the_way(request, table, counts)
+        if in_the_way:
+            raise ValueError(" ".join(["No lens can be used.", *in_the_way]))
         raise ValueError(
             f"No lens of {' or '.join(request.suppliers)} can be used: the light is "
             f"{request.clear_diameter_needed_mm:.1f} mm wide at the first lens, and lenses up to "
@@ -711,12 +763,13 @@ def find_tube_lenses(
             if request.focal_tolerance_percent
             else "No design with another focal length is taken."
         ),
+        *limit_sentences(request),
     ]
 
     # What share of the time each part takes, roughly: the triples and the builds
-    as_built_share = 0.75 if request.as_built else 0.0
-    search_share = (1.0 - as_built_share) * 0.55
-    counts = list(range(request.fewest_lenses, request.most_lenses + 1))
+    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    as_built_share = 0.75 - adjust_share if request.as_built else 0.0
+    search_share = (1.0 - as_built_share - adjust_share) * 0.55
     weights = {1: 0.01, 2: 0.05, 3: 0.94}
     total_weight = sum(weights[count] for count in counts)
     coverage: list[Coverage] = []
@@ -755,7 +808,9 @@ def find_tube_lenses(
             )
 
     report(done, "Checking the best with RayCrafter's analyses")
-    achromat, achromat_note = _single_achromat(request, lenses, catalog)
+    # What the designs are compared with need not keep the limits
+    everything = lenses_without_limits(lenses, request, lambda: _lenses_for(request, table, False))
+    achromat, achromat_note = _single_achromat(request, everything, catalog)
     bought, bought_note = _bought_lens(request, catalog)
     comparison_notes = [note for note in (achromat_note, bought_note) if note]
 
@@ -774,7 +829,7 @@ def find_tube_lenses(
     shortlist.sort(key=_promise)
     if stopped:
         shortlist = shortlist[: request.designs]
-    check_share = (1.0 - as_built_share) - search_share
+    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     clearance_mm = 1.0
@@ -850,6 +905,7 @@ def find_tube_lenses(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
+    judged = list(designs)
     in_order = {design.name for design in designs[: request.designs]}
     designs = _first_with_each_count(designs, request.designs)
     if any(design.name not in in_order for design in designs):
@@ -865,7 +921,9 @@ def find_tube_lenses(
             "most promising one was looked at."
         )
     if not designs:
-        covered.append(nothing_found(request, coverage, dropped, stopped))
+        in_the_way = [] if stopped else _limits_in_the_way(request, table, counts)
+        reason = nothing_found(request, coverage, dropped, stopped)
+        covered += nothing_found_sentences(reason, in_the_way, request)
     elif request.as_built and not stopped:
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer "
@@ -874,8 +932,21 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+    if not stopped:
+        stopped = advise_designs(
+            designs,
+            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            (request.as_built, request.adjustments),
+            covered,
+            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            stop,
+        )
+    if designs and bought is not None:
+        assert bought.space_and_pulse is not None
+        limits = " ".join(compared_notes(bought.space_and_pulse, request))
+        covered.append(bought_sentence(designs[0], bought, limits=limits))
     report(1.0, "Done")
-    return TubeLensResult(
+    result = TubeLensResult(
         request=request,
         designs=designs,
         single_achromat=achromat,
@@ -886,3 +957,5 @@ def find_tube_lenses(
         stopped=stopped,
         seconds=time.monotonic() - started,
     )
+    compare_lens_counts(result, judged, [(achromat, "the best single achromat")], counts)
+    return result

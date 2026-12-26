@@ -40,6 +40,7 @@ import numpy as np
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.cylinders import is_shaped
+from raycrafter.core.materials import AIR
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AnyElement,
@@ -311,6 +312,11 @@ def replace_lenses(
 
     # What stands behind the run, with its gap free to grow, is pushed back as far as it must.
     push_mm = 0.0
+    # The image plane may already be nearer than usual, as in an imported design. Behind a cover
+    # glass, in water say, it keeps its depth.
+    image_gap_before_mm = state.image_z - state.last_back_z()
+    image_gap_mm = min(gaps.minimum_image_gap_mm(state), image_gap_before_mm)
+    keeps_depth = old_run[-1].window is not None and state.image_medium() != AIR
     if not end_is_last:
         push_mm = max(0.0, end_back_z - elements[end_index + 1].z)
         for front_index, front, back in changed:
@@ -349,11 +355,11 @@ def replace_lenses(
     for element in pushed:  # the gap in front of them grows; every gap beyond is as it was
         element.z += push_mm
     state.image_z += push_mm if pushed else 0.0
-    if image_moves_too:
+    if image_moves_too or (end_is_last and keeps_depth):
         state.image_z += growth_mm
     elif end_is_last:
         # The image plane stays put unless the last lens would now reach it.
-        state.image_z = max(state.image_z, elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM)
+        state.image_z = max(state.image_z, elements[-1].back_z + image_gap_mm)
     state.source_z = widened.source_z
 
 

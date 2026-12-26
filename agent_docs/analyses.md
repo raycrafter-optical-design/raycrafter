@@ -97,9 +97,10 @@ choose, as Zemax's plot, else -1 to 1) and
   be put) and gives a `FocusedLight`, the pupil wave as plane waves with vector fields (Richards-Wolf;
   Jones from `polarisation.jones_at_the_end`), z along its middle; `without_aberrations` is the same
   light in step ("best"). `filled_width_um`: `stated_numerical_aperture(state)` (a black box's
-  `whitebox.BOX_NUMERICAL_APERTURE`, a patent objective's; only with its sample
+  `whitebox.BOX_NUMERICAL_APERTURE`, a patent objective's, `cousa.NUMERICAL_APERTURE`; only with its sample
   side to the image) evenly filled, `evenly_filled_light`. `width_rows` is the table of all, for the panel,
-  the figure and `spot_text`. Where nothing but an ideal lens makes the cone its rays get an objective's
+  the figure and `spot_text`. `_collar_note`: a box's collar is fixed, `c.correction_collar`'s can be turned, and the
+  note says so where the glass and water differ from its mark and the spot suffers. Where nothing but an ideal lens makes the cone its rays get an objective's
   directions (`by_sine_condition`): the NA then differs from the other plots', and `included` says so.
   `_light_with_enough_points`: the further from the focus the sums go, the more rings and spokes, else
   false light; a spot over `LARGEST_SPOT_RMS` is refused. `_brightest_point`, `_widths_mm` on three

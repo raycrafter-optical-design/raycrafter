@@ -12,6 +12,7 @@ import math
 from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_splitter_cube import share_text, way_text
+from raycrafter.core.correction_collar import has_collar, setting_text
 from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
@@ -25,6 +26,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.lenscatalog import cousa
 
 AIR = "air"
 
@@ -43,6 +45,8 @@ def element_kind(element) -> str:
         return "curved mirror" if element.is_curved else "fold mirror"
     if element.is_black_box:
         return "black box"
+    if has_collar(element):
+        return "objective"
     if element.is_objective:
         return "objective (datasheet)"
     if element.is_paraxial:
@@ -95,6 +99,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
             notes += [f"light {way_text(element.cube)}", share_text(element.cube)]
         if element.polarisation is not None:
             notes.append(axis_text(element.polarisation))
+        if has_collar(element):
+            notes += [setting_text(element), cousa.CREDIT]
         if element.is_stop:
             notes.append("aperture stop")
     elif isinstance(element, PlacedMirror) and element.is_curved and element.is_stop:

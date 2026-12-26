@@ -11,7 +11,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 ## Map
 - `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; every
   packaged box). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
-  folded view or 3D.
+  folded view or 3D. `l.cousa`'s lenses are drawn in the same housing (`is_cut_open`: no knurling), which grows with
+  its collar.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
@@ -182,6 +183,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
   fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
+- `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
+  from 1, as the report's Parts table.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason. A geometric MTF

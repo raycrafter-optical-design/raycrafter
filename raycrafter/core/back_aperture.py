@@ -26,6 +26,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.lenscatalog import cousa
 
 
 def back_aperture_index(state: OpticalState) -> int | None:
@@ -52,6 +53,9 @@ def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | Non
         return element.half_width_mm if element.is_curved and not element.is_off_axis else None
     if not isinstance(element, PlacedLens):
         return None
+    in_front = len(element.surfaces) - 1 if element.flipped else 0
+    if cousa.is_cousa(element.part_number) and surface_number == in_front:
+        return cousa.INPUT_STOP_RADIUS_MM  # inside its first glass (``optic_apertures.PupilStop``)
     return element.surface_semi_apertures_mm()[surface_number]
 
 
