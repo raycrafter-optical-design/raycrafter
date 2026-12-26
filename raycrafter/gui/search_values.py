@@ -319,7 +319,9 @@ class ValuesPage(QWidget):
         for key, row in self.rows.items():
             is_wrong = key == wrong
             row.say(why if is_wrong else hints.get(key, row.row.hint), is_wrong)
-        self.more_words.setText(self.form.folded(values))
+        # What is wrong in a row that is folded away is said here
+        is_hidden = wrong in {row.key for row in self.form.more}
+        self.more_words.setText(why if is_hidden else self.form.folded(values))
         self.sketch.show_sketch(self.form.sketch(values))
         self.outlook.setText(
             "".join(

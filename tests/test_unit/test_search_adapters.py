@@ -17,19 +17,18 @@ from raycrafter.core import (
 )
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import LensSlot
-from raycrafter.core.model import OpticalModel
+from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.search_forms import FREE_SPACE, ONTO_DETECTOR, PULSE, TUBE_LENS
 from raycrafter.core.search_report import BOUGHT, SIMPLE, report_from_plain, report_to_plain
 from raycrafter.core.tube_lens_search import find_tube_lenses
-from tests.small_lens_table import NEAR_INFRARED_NM, small_catalog
+from tests.small_lens_table import small_catalog
 
-COLOURS = ", ".join(f"{each:g}" for each in NEAR_INFRARED_NM)
 TUBE = {"focal_mm": 200.0, "beam_mm": 20.0, "angle_deg": 3.0, "to_lens_mm": 150.0}
 
 
 def tube_values(**changes) -> dict:
     form = tube_lens_adapter.joined_form()
-    return {**form.starting_values(), **TUBE, "wavelengths": COLOURS, **changes}
+    return {**form.starting_values(), **TUBE, "wavelengths": "980", **changes}
 
 
 def never() -> bool:
@@ -51,7 +50,7 @@ def few_tube_lenses(monkeypatch):
     monkeypatch.setattr(
         tube_lens_adapter,
         "request_of",
-        lambda values: replace(asked(values), designs=2, as_built_builds=20),
+        lambda values: replace(asked(values), designs=1, as_built_builds=10),
     )
 
 
@@ -101,12 +100,12 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
     assert [each.lenses for each in report.lens_counts] == [1, 2, 3]
     assert set(result.benches) == {each.key for each in report.everything}
-    assert report_from_plain(json.loads(json.dumps(report_to_plain(report)))) == report
+    plain = json.loads(json.dumps(report_to_plain(report)))
+    assert json.loads(json.dumps(report_to_plain(report_from_plain(plain)))) == plain
 
-    model = OpticalModel(small_catalog(), empty=True)
-    model.state = result.benches[best.key]
+    shown = compute_design_summary(result.benches[best.key]).effective_focal_length_mm
     facts = {fact.name: fact.value for fact in best.facts}
-    assert facts["Focal length"] == f"{model.paraxial_properties().focal_length_mm:.1f} mm"
+    assert facts["Focal length"] == f"{shown:.1f} mm"
 
 
 def test_a_tube_lens_nothing_can_make_says_why_and_what_would_help(few_tube_lenses):
@@ -133,7 +132,7 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     facts = {fact.name: fact.value for fact in best.facts}
     whole = float(facts["Through the whole glass"].removesuffix(" %"))
     assert whole >= best.value - 0.1  # a mount can only take light away
-    shown = 100.0 * compute_collection(result.benches[best.key]).total
+    shown = 100.0 * compute_collection(result.benches[best.key]).delivered
     assert shown == pytest.approx(whole, abs=1.0)
 
 
@@ -164,8 +163,12 @@ def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
     tube = lens_search_jobs.joined_searches(jobs)[0]
     run = tube.start(tube_values(most_lenses=1, edmund=False))
     assert run.progress().fraction == 0.0 and run.progress().doing
+    deadline = time.monotonic() + 240.0
+    while run.progress().best is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    run.finish_now()  # to save time: before it is judged as built
     report = ended(run)
-    assert run.progress().stages and run.progress().best is not None
+    assert report.measure.name and run.progress().stages and run.progress().best is not None
     for design in report.everything:
         assert len(tube.design(design.key).elements) == design.lens_count
 

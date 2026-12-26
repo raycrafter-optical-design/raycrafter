@@ -44,6 +44,7 @@ STEPS = ("What to build", "Values", "Search", "Compare")
 CHOOSE, VALUES, SEARCH, COMPARE = range(4)
 USUAL_SIZE = QSize(1180, 720)
 SMALLEST_SIZE = QSize(1040, 640)
+ENDED_EARLY = "You ended the search early: there may be better designs."
 TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
 CHOOSE_TITLE = "What would you like to build?"
@@ -131,7 +132,7 @@ class SearchedPanel(QFrame):
         """Take the sentences of this report."""
         parts = []
         if report.stopped:
-            parts.append("<p><b>You ended the search early: there may be better designs.</b></p>")
+            parts.append(f"<p><b>{ENDED_EARLY}</b></p>")
         for heading, lines in (("Searched", report.searched), ("Left out", report.left_out)):
             if lines:
                 items = "".join(f'<p style="margin: 3px 0px 0px 0px;">{line}</p>' for line in lines)
@@ -186,7 +187,10 @@ class ComparePage(QWidget):
             if measure.mark is None
             else f"The dotted line is {measure.mark_name}: {measure.text(measure.mark)}."
         )
-        self.order_words.setText(" ".join(words for words in (mark, report.order_words) if words))
+        early = ENDED_EARLY if report.stopped else ""
+        self.order_words.setText(
+            " ".join(words for words in (early, mark, report.order_words) if words)
+        )
         self.designs.show_report(report)
 
     def _show_design(self, key: str) -> None:

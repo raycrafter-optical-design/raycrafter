@@ -111,6 +111,24 @@ def test_values_that_cannot_be_searched_with_stop_the_search_button(opened):
     assert window.main_button.isEnabled()
 
 
+def test_what_is_wrong_in_a_row_folded_away_is_said(opened):
+    window, _searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.values_page.set_values({"longest": 60.0, "room_mm": 70.0})
+    wrong, why = window.search.form.problem(window.values_page.values())
+    assert wrong in {row.key for row in window.search.form.more}
+    assert window.values_page.more_words.isVisible()
+    assert window.values_page.more_words.text() == why
+
+
+def test_a_list_of_a_search_ended_early_says_so(opened):
+    window, searches = opened
+    search = searches[forms.TUBE_LENS]
+    search.report = dataclasses.replace(search.report, stopped=True)
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert "ended the search early" in window.compare_page.order_words.text()
+
+
 def test_the_keyboard_alone_is_enough(opened, application):
     window, _searches = opened
     window.activateWindow()

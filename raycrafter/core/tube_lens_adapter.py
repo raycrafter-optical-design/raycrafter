@@ -49,11 +49,11 @@ USUAL_LOWEST = 0.7  # of the scale, unless a design is below it
 READ, FEW, THREES, CHECK, BUILD = "read", "few", "threes", "check", "build"
 # Each stage: its name, and about what share of the time it takes (f = 200 mm, three colours)
 STAGES = {
-    READ: ("Read the lenses", 0.03),
+    READ: ("Read the lenses", 0.01),
     FEW: ("Try every single lens and pair", 0.01),
-    THREES: ("Try groups of three", 0.20),
+    THREES: ("Try groups of three", 0.10),
     CHECK: ("Check the best in full", 0.08),
-    BUILD: ("Build the best on paper, many times", 0.68),
+    BUILD: ("Build the best on paper, many times", 0.80),
 }
 
 
