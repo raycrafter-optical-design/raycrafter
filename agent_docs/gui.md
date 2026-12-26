@@ -464,7 +464,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
-  `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
+  `bring_to_front` (on Windows by `_take_the_front`, else the taskbar button flashes, #113),
+  `frontmost_other_program`, `switch_to_program` (macOS and Windows). Tests: unit `test_window_switching`.
 - `element_clipboard`: `ElementClipboard` (`MW.clipboard`), Edit > Copy / Paste and the element
   menu's Copy: the selected element (else the hovered one), its asm or instrument with it
   (`c.user_parts.copy_from_bench`); paste is an ordinary placement ghost. Its own clipboard, not
