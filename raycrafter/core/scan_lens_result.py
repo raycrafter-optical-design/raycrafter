@@ -111,12 +111,12 @@ class ScanLensResult(TubeLensResult):
     achromat_pair : FoundDesign or None
         The best pair of one achromat facing itself (a Plossl) of the focal length: the scan
         lens one would build without a search.
-    others_to_buy : list of FoundDesign
+    others_to_buy : list of ScanDesign
         The catalogue's other scan lenses near the focal length, nearest first, each at its own.
     """
 
     achromat_pair: FoundDesign | None = None
-    others_to_buy: list[FoundDesign] = field(default_factory=list)
+    others_to_buy: list[ScanDesign] = field(default_factory=list)
 
     def compared(self) -> Iterator[FoundDesign]:
         """The designs that the found ones are compared with, those there are."""

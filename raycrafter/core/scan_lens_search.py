@@ -136,7 +136,7 @@ ROOM_TO_SPARE_MM = 2.0  # a design with less than this beyond the scanner's room
 MIRROR_TRIALS = (-0.9, -0.45, 0.0, 0.45, 0.9)
 COMPARED_BUILDS = 20  # of each design to compare with: enough for a median to 0.01
 # RayCrafter's own angle at the image (degrees) and error of the scan (per cent) may be over the
-# limits by this much: its plane is a little off the fast code's
+# limits by this much: it looks at more angles than the fast code's four
 LIMIT_SLACK = 0.03
 # RMS error as built for each wave of ``mounting_loss_waves``, the two added as squares. More than 1,
 # as higher orders and the worst wavelength add to the third order. From 74 designs for 50 and 75 mm,
@@ -438,6 +438,7 @@ def _set_up_bought(
     made_for = None
     if entry.vendor == whitebox.VENDOR_NAME:
         made_for_deg = whitebox.surrogate(entry.part_number).vendor_field_deg
+        assert request.field_deg is not None  # filled in by ``checked_scan``
         if made_for_deg is not None and request.field_deg > made_for_deg:
             own_light = _light(replace(request, field_deg=made_for_deg))
             made_for = _at_angle(
@@ -513,7 +514,7 @@ def _at_angle(state: OpticalState, light: Light, catalog: LensCatalog) -> AtAngl
 
 
 def _compared_with(
-    best: ScanDesign, bought: ScanDesign, request: ScanLensRequest, catalog: LensCatalog
+    best: FoundDesign, bought: ScanDesign, request: ScanLensRequest, catalog: LensCatalog
 ) -> str:
     """The first design against a bought lens, in words; at the bought lens's own angle too
     where it was made for less than is asked."""

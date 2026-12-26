@@ -208,7 +208,9 @@ def test_the_fast_numbers_are_raycrafters(task_and_lenses):
         # asked for: colour adds up to 0.25 % to that
         own = task.scan_error_percent(traced)[row]
         assert own - 0.25 < scan.f_theta_percent < own + 0.03
-        assert scan.telecentric_deg == pytest.approx(task.slope_deg(traced)[row], abs=0.005)
+        # RayCrafter looks at more angles, and the greatest slope may lie between the fast code's
+        slope_deg = task.slope_deg(traced)[row]
+        assert slope_deg - 0.001 < scan.telecentric_deg < slope_deg + scan_lens_search.LIMIT_SLACK
         checked += 1
     assert checked == 3
 
