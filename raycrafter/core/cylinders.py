@@ -148,6 +148,8 @@ def set_lens_rotation(state: OpticalState, index: int, rotation_deg: float) -> N
     element = state.elements[index]
     if not isinstance(element, PlacedLens) or not is_shaped(element):
         raise ValueError("Only a cylindrical or rectangular lens can be turned about the axis")
+    if element.cube is not None:
+        raise ValueError("A beam splitter cube is not turned: choose the side its light leaves by")
     if element.window is not None:
         raise ValueError("A rectangular window is not turned: swap its width and height instead")
     turn_deg = checked_rotation_deg(rotation_deg)

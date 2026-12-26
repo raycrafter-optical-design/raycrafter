@@ -74,6 +74,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_objective",
     "add_window",
     "set_window",
+    "add_beam_splitter_cube",
+    "set_beam_splitter_cube",
     "add_aperture",
     "set_aperture",
     "add_mirror",

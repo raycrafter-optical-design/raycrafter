@@ -167,7 +167,7 @@ def folded_drawing(
     mirrors_before = 0
     for index, element in enumerate(state.elements):
         if return_of(state, index) is not None:  # a part met again (#588) is one part: drawn once
-            mirrors_before += isinstance(element, PlacedMirror)
+            mirrors_before += fold_path.folds_path(element)
             continue
         if isinstance(element, PlacedCubeSection):
             # The real cut, not unfolded, drawn once on the front section (#450).
@@ -203,13 +203,12 @@ def folded_drawing(
         if isinstance(element, PlacedMirror):
             drawn.back = _back_of_mirror(legs_list, mirrors_before, element)
         elements.append(drawn)
-        if isinstance(element, PlacedMirror):
-            mirrors_before += 1
+        mirrors_before += fold_path.folds_path(element)
 
     rays = [_ray_polylines(rays_in_space(state, legs_list, paths)) for paths in field_paths]
 
     axis_end_z = max(state.image_z, state.last_back_z())
-    axis_z = [AXIS_START_Z, *(mirror.z for mirror in fold_path.mirrors_of(state)), axis_end_z]
+    axis_z = [AXIS_START_Z, *(fold.z for fold in fold_path.folds(state)), axis_end_z]
     axis_legs = np.minimum(np.arange(len(axis_z)), last_leg)  # a mirror's point is on both legs
     axis_x, axis_y, axis_space_z = fold_path.to_space(
         legs_list, 0.0, 0.0, np.array(axis_z, dtype=float), leg=axis_legs
@@ -219,7 +218,7 @@ def folded_drawing(
         max((lens.outside_semi_diameter_mm for lens in state.lenses), default=0.0),
         MINIMUM_PLANE_RADIUS_MM,
     )
-    source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+    source_leg = sum(fold.z < state.source_z for fold in fold_path.folds(state))
     source = []
     if state.has_finite_object or not (
         state.focusing_elements and state.source_z == state.first_lens_z()

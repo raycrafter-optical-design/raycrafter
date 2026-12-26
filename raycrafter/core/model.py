@@ -65,6 +65,7 @@ from raycrafter.core import (
     assemblies,
     back_aperture,
     beam_profile,
+    beam_splitter_cube,
     cylinders,
     detector,
     evaluation_plane,
@@ -343,6 +344,28 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             coating,
             width_mm,
             height_mm,
+        )
+
+    @staticmethod
+    def make_cube(z: float = INITIAL_LENS_Z, **settings: Any) -> PlacedLens:
+        """A beam splitter cube at ``z``, not yet on the bench (``beam_splitter_cube.make_cube``)."""
+        return beam_splitter_cube.make_cube(z=z, **settings)
+
+    @keeps_instruments
+    def set_cube(
+        self,
+        element_index: int,
+        size_mm: float | None = None,
+        material: str | None = None,
+        coating: str | None = None,
+        side_deg: float | None = None,
+        turns: bool | None = None,
+        turns_back: bool | None = None,
+    ) -> None:
+        """Change a beam splitter cube, or which way the light goes in it; None keeps a setting
+        (``beam_splitter_cube.set_cube``)."""
+        beam_splitter_cube.set_cube(
+            self.state, element_index, size_mm, material, coating, side_deg, turns, turns_back
         )
 
     @keeps_instruments

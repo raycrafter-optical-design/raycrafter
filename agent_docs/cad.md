@@ -12,6 +12,7 @@ Tests: unit `test_step_export` (curved mirrors: volume from the face formula, re
   lenses at their outside size (`PlacedLens.whole_glass`, #145);
   `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
+- A beam splitter cube (#592) is two glass prisms that meet at the diagonal (`_cube_prisms`), each a `polygon_plate` in space.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres
   and flats exact, conics and aspheres a spline through `ASPHERE_PROFILE_POINTS`; validity
   checked), `rods` (rays), `plate` (fold mirror), `polygon_plate` (a polygon face, #451), `mirror_solid` (a centred curved mirror, via

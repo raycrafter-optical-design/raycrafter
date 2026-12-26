@@ -127,6 +127,29 @@ class LensAberrations:
         return (self.w040_um, self.w131_um, self.w222_um, self.w220_um, self.w311_um)
 
 
+@dataclass(frozen=True)
+class BeamSplitterCube:
+    """What makes a square window a beam splitter cube (#592): its 45-degree diagonal, and which way
+    the light goes there (see ``raycrafter.core.beam_splitter_cube``, which has the rules).
+
+    Attributes
+    ----------
+    turn_deg : float
+        The direction light on this pass is turned towards by the diagonal, or would be: 0 (+x),
+        90 (+y), 180 (-x) or 270 (-y), as ``PlacedMirror.turn_deg``. Light coming back the other
+        way is turned the opposite way.
+    turns : bool
+        True if the diagonal turns the light on the pass this element stands for; False if the
+        light goes straight through.
+    turns_back : bool
+        The same for light coming back the other way.
+    """
+
+    turn_deg: float
+    turns: bool
+    turns_back: bool
+
+
 @dataclass
 class PlacedLens:
     """One lens on the optical axis: its prescription, position, orientation and size.
@@ -226,6 +249,9 @@ class PlacedLens:
         default) if they gave none. It counts only where the catalogue does not state the
         lens's coating, and changes how much light passes, not where the rays go. A window's
         is in ``window``.
+    cube : BeamSplitterCube or None
+        Set only for a beam splitter cube (#592), which is also a (square) ``window``: which way
+        its diagonal sends the light.
     """
 
     part_number: str
@@ -254,6 +280,7 @@ class PlacedLens:
     tilt_y_deg: float = 0.0
     coating: LensCoating | None = None
     outside_diameter_mm: float | None = None
+    cube: BeamSplitterCube | None = None
 
     @property
     def has_outside_size(self) -> bool:
@@ -394,6 +421,25 @@ def is_fold_mirror(element: AnyElement) -> bool:
     """True for a flat fold mirror, which bends no light: it only folds the path (and may
     block light outside its outline). False for a curved mirror, which focuses."""
     return isinstance(element, PlacedMirror) and element.radius_mm is None
+
+
+def is_beam_splitter_cube(element: AnyElement) -> bool:
+    """True for a beam splitter cube (#592, ``raycrafter.core.beam_splitter_cube``)."""
+    return isinstance(element, PlacedLens) and element.cube is not None
+
+
+def turns_light(element: AnyElement) -> bool:
+    """True for a beam splitter cube whose diagonal turns the light on the pass this element
+    stands for: the path folds at its middle (``fold_path``)."""
+    return isinstance(element, PlacedLens) and element.cube is not None and element.cube.turns
+
+
+def parts_light(element: AnyElement) -> bool:
+    """True for a beam splitter cube that sends light coming back another way than it came: that
+    light meets nothing in front of the cube again (``return_pass``)."""
+    if not isinstance(element, PlacedLens) or element.cube is None:
+        return False
+    return element.cube.turns != element.cube.turns_back
 
 
 def bends_nothing(element: AnyElement) -> bool:
@@ -956,17 +1002,21 @@ def _element_from_dict(data: dict) -> AnyElement:
         )
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
     window = None if data.get("window") is None else WindowSpec(**data["window"])
+    cube = None if data.get("cube") is None else BeamSplitterCube(**data["cube"])
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
     coating = data.get("coating")
     coating = None if coating is None else LensCoating(**coating)
     objective = data.get("objective")
     objective = None if objective is None else AplanaticObjective.from_dict(objective)
+    rectangle = data.get("rectangle_mm")
     return PlacedLens(
         **{
             **data,
             "surfaces": surfaces,
+            "rectangle_mm": None if rectangle is None else tuple(rectangle),
             "window": window,
+            "cube": cube,
             "aberrations": aberrations,
             "objective": objective,
             "coating": coating,
