@@ -80,6 +80,7 @@ def test_it_says_what_it_covered_and_left_out(result):
     assert "9 lens shapes" in text
     assert "All 324 pairs" in text and "All 5,832 triples" in text  # 18 lenses, each way round
     assert "first gap at 6 lengths" in text
+    assert f"the bought {result.bought_lens.name}" in text  # the first design against it, in words
     assert "focal length is held at 200 mm" in text
     assert "no coating made for these wavelengths" in text  # the lens coated for the visible
     assert "STOPPED" not in text and not result.stopped
