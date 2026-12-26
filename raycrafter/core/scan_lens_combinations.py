@@ -80,20 +80,19 @@ def no_designs(lens_count: int) -> Designs:
     )
 
 
-def representatives(lenses: OrientedLenses) -> np.ndarray:
-    """Indices of oriented lenses such that every other is nearly the same as one of them (the
-    same surfaces, glass and thickness within ``TWIN_...``). The widest of each kind is taken,
-    as it passes the light wherever another does."""
+def twins_of(lenses: OrientedLenses) -> np.ndarray:
+    """For each oriented lens [m], the one that stands for it: nearly the same (surfaces, glass
+    and thickness within ``TWIN_...``), and the widest of its kind, as that passes the light
+    wherever another does."""
     count = len(lenses)
     index = lenses.indices[:, :, lenses.indices.shape[2] // 2]
     steepest = np.abs(lenses.curvatures).max(axis=1)
     left = np.ones(count, dtype=bool)
-    taken = []
+    stands_for_it = np.zeros(count, dtype=int)
     for lens in np.argsort(-lenses.outer_radius, kind="stable"):
         if not left[lens]:
             continue
-        taken.append(lens)
-        twins = (
+        twins = left & (
             (
                 np.abs(lenses.curvatures - lenses.curvatures[lens]).max(axis=1)
                 <= TWIN_CURVATURE * steepest[lens]
@@ -104,8 +103,15 @@ def representatives(lenses: OrientedLenses) -> np.ndarray:
             )
             & (np.abs(index - index[lens]).max(axis=1) <= TWIN_INDEX)
         )
+        twins[lens] = True
+        stands_for_it[twins] = lens
         left &= ~twins
-    return np.sort(np.array(taken, dtype=int))
+    return stands_for_it
+
+
+def representatives(lenses: OrientedLenses) -> np.ndarray:
+    """Indices of oriented lenses such that every other is nearly the same as one of them."""
+    return np.unique(twins_of(lenses))
 
 
 def _best_sums(

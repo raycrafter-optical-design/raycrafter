@@ -233,7 +233,7 @@ drawn size came from the edge rays of the range, which the lens now stops, so th
 
 ### 261226 A scan lens searched for among catalogue lenses (#593, recipe C)
 D: at most three lenses. W: measured at f = 40, 50, 60, 75 mm (4 mm beam, 13 deg, 920 to 1040 nm), the worst Strehl ratio of
-the field on paper is .83/.92/.94/.98 with three and .87/.92/.95/.99 with four; the few built have medians .78/.88/-/.89
+the field on paper is .83/.92/.94/.98 with three and .87/.92/.95/.99 with four; the few built have medians .78/.88/-/.94
 against .83/.88/-/.80. A generator for four would pay, if at all, near 40 mm only.
 D: every triple of some 600 representative ways round, then swaps among all. W: triples grown from the best pairs miss the
 best (.79 against .92 at 50 mm).
@@ -244,6 +244,8 @@ D: the image plane is where the worst point is best, not the mean. W: an even fi
 D: the bought lens stands at its maker's mirror distance. W: at the others' distance the LSM04-BB lost 57 % of the light.
 D: a found design is "better than" a bought lens only with a lead over 0.1. W: the bought lens's own making errors are not
 known, and the found designs lose 0.04 to 0.13 to theirs.
+D: lenses that are nearly the same (`twins_of`: radii within 3 %, thickness 1.5 mm) count as one lens when designs are told
+apart. W: Edmund's 48795 and 67581 filled the first two places at 40 mm with one design.
 N: the room for the scanner, 18 mm, is an assumption: the scanner list has no housing.
 
 ### 261226 The found tube lens has the focal length asked for (#593, review)

@@ -18,6 +18,9 @@ from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan
 from raycrafter.core.scan_lens_result import bought_sentence
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.scan_lens_task import even_focus, polish
+from raycrafter.core.tube_lens_search import are_alike
+from raycrafter.lenscatalog.catalog import LensCatalog
+from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_scan_lens_table import small_scan_catalog
 
 ASKED = ScanLensRequest(50.0, designs=3, as_built=False)
@@ -142,6 +145,32 @@ def test_the_fast_numbers_are_raycrafters(task_and_lenses):
         assert measures.rms_wavefront_waves == pytest.approx(fast, rel=0.03, abs=0.002)
         checked += 1
     assert checked == 3
+
+
+def test_near_equal_lenses_count_as_one_whichever_way_round():
+    """The catalogues sell many lenses under two numbers: designs of those are not two."""
+    everything = load_catalog()
+    catalog = LensCatalog([everything.find(part) for part in ("48795", "67581", "65439")])
+    request = checked_scan(ASKED)
+    lenses = scan_lens_search._lenses_for(request, LensShapeTable(catalog))
+    ways = {
+        (lenses.parts[shape].part_number, bool(turned)): lens
+        for lens, (shape, turned) in enumerate(
+            zip(lenses.oriented.shape_index, lenses.oriented.reversed, strict=True)
+        )
+    }
+    pairs = [
+        [ways["65439", True], ways["48795", False]],
+        [ways["65439", False], ways["67581", True]],
+        [ways["48795", False], ways["67581", False]],
+    ]
+    designs = scan_lens_search.Designs(
+        np.array(pairs), np.full((3, 1), 10.0), np.full(3, 25.0), np.full(3, 0.1)
+    )
+    task = scan_lens_search._task(request, lenses.oriented)
+    one, same, other = scan_lens_search._of_designs(task, designs, lenses, request)
+    assert are_alike(one.glasses, same.glasses) and one.parts != same.parts
+    assert other.glasses[0] == other.glasses[1] != one.glasses[0]
 
 
 def test_the_plane_is_where_the_worst_point_is_best(task_and_lenses):

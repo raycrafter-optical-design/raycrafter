@@ -15,7 +15,7 @@ what is said of each design (``scan_lens_measures``).
 **Four lenses** are not searched. Measured for a 4 mm beam, 13 degrees each way, 920 to 1040 nm
 (#593): on paper the worst Strehl ratio of the field rises from 0.83 to 0.87 at f = 40 mm, and by
 0.00 to 0.01 from 50 mm up; as built the best of the few that were tried had a median of 0.83
-against 0.78 at 40 mm, 0.88 against 0.88 at 50 mm and 0.80 against 0.89 at 75 mm.
+against 0.78 at 40 mm, 0.88 against 0.88 at 50 mm and 0.80 against 0.94 at 75 mm.
 
 It has no Qt code.
 """
@@ -40,6 +40,7 @@ from raycrafter.core.scan_lens_combinations import (
     no_designs,
     polished,
     representatives,
+    twins_of,
 )
 from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
 from raycrafter.core.scan_lens_request import (
@@ -128,9 +129,16 @@ STAGE_WEIGHTS = {2: 0.05, 3: 1.0}
 
 @dataclass
 class _ScanCandidate(_Candidate):
-    """A combination the search found, with its mirror."""
+    """A combination the search found, with its mirror, and for each lens the one that stands
+    for it (``twins_of``): the catalogues have many lenses under several numbers, a few per cent
+    apart, and designs that differ by no more than that are not worth listing twice."""
 
     mirror_mm: float = 0.0
+    twins: tuple[int, ...] = ()
+
+    @property
+    def glasses(self) -> list[tuple]:
+        return [(twin,) for twin in self.twins]
 
 
 def _task(request: ScanLensRequest, lenses: OrientedLenses) -> ScanTask:
@@ -160,14 +168,23 @@ def _of_designs(
     if not len(designs):
         return []
     traced, merit = task.trace_at(designs.combination, designs.gaps_mm, designs.mirror_mm)
+    # One number for a lens and the same lens turned round: that of its first way round
+    stands_for_it = twins_of(task.lenses)
+    _, first_way = np.unique(task.lenses.shape_index, return_index=True)
+    twins = stands_for_it[first_way][task.lenses.shape_index]
     sizes = task.sums(designs.combination, designs.gaps_mm).spherical_sizes_waves
     found = Found(
         designs.combination, designs.gaps_mm, merit, traced.focus_mm, traced.rms_waves, sizes
     )
     return [
-        _ScanCandidate(**vars(candidate), mirror_mm=float(mirror_mm))
-        for candidate, mirror_mm in zip(
-            _candidates(found, lenses, request), designs.mirror_mm, strict=True
+        _ScanCandidate(
+            **vars(candidate), mirror_mm=float(mirror_mm), twins=tuple(twins[combination].tolist())
+        )
+        for candidate, mirror_mm, combination in zip(
+            _candidates(found, lenses, request),
+            designs.mirror_mm,
+            designs.combination,
+            strict=True,
         )
     ]
 

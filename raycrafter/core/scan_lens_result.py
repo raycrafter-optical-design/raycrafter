@@ -22,6 +22,7 @@ ACHROMAT_PAIR = "pair of achromats"
 # not explain away: the found designs of #593 lose 0.04 to 0.13 between paper and as built
 CLEAR_LEAD = 0.1
 
+FOCAL_LENGTH_APART = 0.05  # as a share: a bought lens further off is another task
 EVEN_FROM = 0.9  # a field whose lowest Strehl ratio is this share of its highest is even
 
 
@@ -184,6 +185,13 @@ def bought_sentence(best: FoundDesign, bought: FoundDesign) -> str:
         f"({bought.measures.focal_length_mm:.1f} mm) for this light: {how} {ours:.2f} against "
         f"{theirs:.2f}. What the bought lens loses in its making is not known"
     )
+    longer = bought.measures.focal_length_mm / best.measures.focal_length_mm - 1.0
+    if abs(longer) > FOCAL_LENGTH_APART:
+        text += (
+            ", and its focal length is longer, which gives larger spots and is easier"
+            if longer > 0.0
+            else ", and its focal length is shorter, which gives smaller spots and is harder"
+        )
     through = bought.measures.light_through
     if through < 0.999:
         text += f", and at full scan it passes {100.0 * through:.0f} % of the light"
