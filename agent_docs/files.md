@@ -566,6 +566,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
+- `project_elements.OUTSIDE_SIZE_KEY` (#145): a key of a lens's `part` that the version after 0.1.8 writes. 0.1.8 keeps it
+  (`PlacedLens.outside_diameter_mm`) and writes it back, and uses it for nothing, so it opens those designs.
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2

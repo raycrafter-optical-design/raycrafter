@@ -264,6 +264,19 @@ def test_data_a_newer_raycrafter_may_have_added_says_to_update(model):
         project_from_dict(data)
 
 
+def test_the_outside_size_a_newer_version_saves_is_kept_and_written_back(model):
+    # Newer versions save a lens's outside diameter where it is larger than its clear one (#145)
+    data = project_file.project_to_dict(model.state)
+    part = next(each["part"] for each in data["elements"] if each["type"] == "lens")
+    assert "outside_diameter_mm" not in part
+    part["outside_diameter_mm"] = 60.0
+    loaded = project_file.project_from_dict(data)
+    assert project_file.project_to_dict(loaded)["elements"] == data["elements"]
+    assert project_file.project_to_dict(state_from_dict(state_to_dict(loaded))) == (
+        project_file.project_to_dict(loaded)
+    )
+
+
 def test_a_design_key_added_later_takes_its_value_when_missing(model, monkeypatch):
     monkeypatch.setitem(project_file.ADDED_DESIGN_KEYS, "rays_per_field", 9)
     data = project_to_dict(model.state)

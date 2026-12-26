@@ -204,6 +204,10 @@ class PlacedLens:
         made with its power in y: along the cylinder's axis, and across it, in the power
         section); None for a round lens. Each surface is clipped to it, turned with the lens;
         ``semi_aperture`` is half the height.
+    outside_diameter_mm : float or None
+        The outside diameter of the glass (mm) in a file saved by a newer RayCrafter (#145), where
+        it is larger than what lets light through. Only kept and written back: nothing here
+        draws, spaces or traces with it. None otherwise.
     tilt_x_deg, tilt_y_deg : float
         How far a flat plate (a dichroic, filter or window) is tilted, in degrees: about the
         bench's x axis, then about its y axis, each by the right-hand rule (#425). It turns
@@ -242,6 +246,7 @@ class PlacedLens:
     tilt_x_deg: float = 0.0
     tilt_y_deg: float = 0.0
     coating: LensCoating | None = None
+    outside_diameter_mm: float | None = None
 
     @property
     def is_tilted(self) -> bool:
