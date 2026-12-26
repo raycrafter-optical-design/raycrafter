@@ -379,6 +379,10 @@ class LightMeasure(NamedTuple):
     # Each ray's distance from the mean, along x and along y, in the merit's unit and weighted
     # so that their squares add up to that of the merit; 0 for a ray that is blocked.
     deviations: np.ndarray
+    # The rays it was measured by, which are others than those given where the beam is heavily
+    # cut, and the light each stands for; 0 for a ray that is blocked.
+    rays: RealRays
+    weights: np.ndarray
 
 
 def measure_light(
@@ -418,9 +422,10 @@ def measure_light(
             through = transmitted(rays)
             light = fit.light_share * rays_launched
     deviations = np.zeros((2, pattern.size))
-    weights = pattern.weights(state, beam, pupil_x, pupil_y)[through]
+    weight_of_each = pattern.weights(state, beam, pupil_x, pupil_y) * through
+    weights = weight_of_each[through]
     if np.count_nonzero(weights) < collimation.MIN_FOCUS_RAYS:  # one ray looks perfect
-        return LightMeasure(math.nan, count, 0.0, deviations)
+        return LightMeasure(math.nan, count, 0.0, deviations, rays, weight_of_each)
     # For "collimate" the RMS angle to the mean direction, from the direction cosines (the
     # sines of the angles, which are small); for "focus" the RMS distance from the centroid.
     across, unit = ((rays.L, rays.M), 1e6) if goal == COLLIMATE else ((rays.x, rays.y), 1e3)
@@ -429,7 +434,7 @@ def measure_light(
         kept = np.asarray(values, dtype=float)[through]
         deviations[axis, through] = (kept - weighted_mean(kept, weights)) * share * unit
     merit = float(np.sqrt((deviations**2).sum()))
-    return LightMeasure(merit, count, light, deviations)
+    return LightMeasure(merit, count, light, deviations, rays, weight_of_each)
 
 
 class _GapTrials:

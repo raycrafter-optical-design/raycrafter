@@ -174,15 +174,16 @@ class PhantomTools:
         Each depth lists ``places`` in order along the axis: the objective front aperture
         (OFA), the objective back aperture (OBA: the light the objective collects), each
         element behind the objective ("<name> (element i)"), the image plane (inside its
-        clear opening, past the housing of a named detector) and the detector if there is one.
-        Each has ``fraction_of_emitted`` (of all the light, 4 pi) and ``fraction_of_oba`` (of the light leaving the objective),
-        with standard errors. ``losses`` is where the light leaving the objective is lost (as
-        shares of it), ``escape`` the tissue's tally (shares of the light emitted: escaped by
-        the top, lost by the sides or bottom, absorbed, totally reflected above the tissue,
-        stopped by a window's rim; ``mean_scatter_count`` of the light escaping), and
-        ``outside_fit`` the light outside the fit of a black box in the objective. The shares
-        are geometric: no glass, coating or Fresnel loss at the design's surfaces. ``notes``
-        say what was assumed; ``note`` why there is no result, if there is none.
+        clear opening, past the housing of a named detector) and the detector if there is
+        one. Each has ``fraction_of_emitted`` (of all the light, 4 pi) and
+        ``fraction_of_oba`` (of the light leaving the objective), with standard errors.
+        ``losses`` is where the light leaving the objective is lost (as shares of it),
+        ``escape`` the tissue's tally (shares of the light emitted: escaped by the top, lost
+        by the sides or bottom, absorbed, totally reflected above the tissue, stopped by a
+        window's rim; ``mean_scatter_count`` of the light escaping), and ``outside_fit`` the
+        light outside the fit of a black box in the objective. The shares are geometric: no
+        glass, coating or Fresnel loss at the design's surfaces. ``notes`` say what was
+        assumed; ``note`` why there is no result, if there is none.
         """
         result = self.model.compute_scattered_collection(
             depths_um, photons=photons, replicates=replicates

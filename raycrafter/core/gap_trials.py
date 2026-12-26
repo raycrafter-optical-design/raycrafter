@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -24,16 +25,17 @@ from raycrafter.core.design_check import (
     FOCUS_FACTOR,
     SHARP_MM,
     TARGET_SHARE,
-    blur_of_focus,
+    FocusMeasure,
+    blur_of_spots,
     collimated_target,
     depths_of_foci_in_glass,
     field_nearest_axis,
     focused_target,
     length_target,
     magnification_target,
-    moments_of,
+    measure_focus,
     order_of,
-    too_wide_for_a_focus_mm,
+    spots_within_airy_radius,
     total_length_mm,
 )
 from raycrafter.core.design_request import EXPAND, DesignRequest
@@ -42,17 +44,20 @@ from raycrafter.core.gap_descent import Limits, Place
 from raycrafter.core.gap_optimisation import (
     COLLIMATE,
     FOCUS,
+    LightMeasure,
     apply_gap,
     least_light_allowed,
     measure_light,
     set_air_thicknesses,
 )
 from raycrafter.core.grid_trace import apertures_seen_through
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_apertures import reach_over_rim_mm
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.spot_pupil import spot_pupil
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.spots import SpotResult, spot_from_rays
+from raycrafter.core.state import ObjectPoint, OpticalState
 
 # What the search makes small is the RMS spot (µm) or angle (µrad) plus these weights times how far
 # the limits (mm), the task (µm or µrad) and the targets (tolerances) are missed by. Each is far
@@ -226,7 +231,8 @@ class GapTrials:
         )
 
         light, merits = np.zeros(field_count), np.zeros(field_count)
-        deviations, moments, too_wide_mm = [], [], []
+        deviations: list[np.ndarray] = []
+        measures: list[LightMeasure] = []
         for number, field in enumerate(trial.fields):
             own = rows[number]
             whole = self.least_light[number] >= self.whole_beam
@@ -237,10 +243,9 @@ class GapTrials:
             passed = float(through[own][self.pattern.drawn].sum())
             light[number] = min(measure.light, passed) if whole else measure.light
             deviations.append(measure.deviations[:, ~self.pattern.drawn].ravel())
-            field_moments, field_too_wide_mm = self._focus(trial, field, rays, own, seen)
-            moments.append(field_moments)
-            too_wide_mm.append(field_too_wide_mm)
+            measures.append(measure)
         quality = float(np.sqrt(np.mean(merits**2)))
+        focus = self._focus(trial, measures) if math.isfinite(quality) else []
 
         request = self.request
         reached = math.nan
@@ -264,11 +269,16 @@ class GapTrials:
         if request.goal == FOCUS:
             image_gap_short_mm = trial.last_back_z() + gaps.MIN_IMAGE_GAP_MM - trial.image_z
         limits_mm.append(np.array([image_gap_short_mm + MARGIN_MM]))
-        rows_of_moments, widths_mm = np.array(moments), np.array(too_wide_mm)
         return Trial(
             gaps_mm=np.array(gaps_mm, dtype=float),
             quality=quality,
-            order=self._order(quality, rows_of_moments, widths_mm, reached, length_mm),
+            order=self._order(
+                quality,
+                focus,
+                lambda: spots_within_airy_radius(trial, self._spots(trial, measures)),
+                reached,
+                length_mm,
+            ),
             light=light,
             over_rims_mm=over_rims_mm,
             allowed=(
@@ -279,7 +289,7 @@ class GapTrials:
             ),
             deviations=np.concatenate(deviations) / math.sqrt(field_count),
             limits_mm=np.concatenate(limits_mm),
-            task_excess=self._task_excess(quality, rows_of_moments, widths_mm),
+            task_excess=self._task_excess(quality, focus),
             task_weight=TASK_WEIGHT[request.goal],
             magnification_miss=self._magnification_miss(reached),
             length_excess=-math.inf
@@ -295,38 +305,43 @@ class GapTrials:
         )
         return launch_as_described(trial, light, self.optic, np.zeros(1), np.ones(1))
 
-    def _focus(
-        self,
-        trial: OpticalState,
-        field: AnyField,
-        rays: RealRays,
-        own: np.ndarray,
-        seen: np.ndarray,
-    ) -> tuple[np.ndarray, float]:
-        """The field's row for ``design_check.blur_of_focus``, and by how much its light is too wide
-        on the image plane for a focus (mm; ``design_check.too_wide_for_a_focus_mm``). Zeros where
-        the light is to be collimated, or too little of it is seen."""
-        weights = self.pattern.weights(trial, field) * seen[own]
-        lit = weights > 0.0
-        if self.request.goal != FOCUS or lit.sum() < 2:
-            return np.zeros(3), 0.0
-        x, y, dx, dy, dz = (np.asarray(getattr(rays, n), dtype=float)[own][lit] for n in "xyLMN")
-        slope_x, slope_y, share = dx / dz, dy / dz, weights[lit] / weights[lit].sum()
-        back_mm = trial.last_back_z_ignoring_mirrors() - trial.image_z
-        widths_mm = [
-            2.0 * float(np.hypot(at_x - at_x @ share, at_y - at_y @ share).max())
-            for at_x, at_y in ((x, y), (x + back_mm * slope_x, y + back_mm * slope_y))
-        ]
-        moments = moments_of(x, y, slope_x, slope_y, weights[lit])
-        return moments, too_wide_for_a_focus_mm(*widths_mm)
+    def _focus(self, trial: OpticalState, measures: list[LightMeasure]) -> list[FocusMeasure]:
+        """Each field's light on the image plane, by the rays its quality was measured by; empty
+        where the light is to be collimated."""
+        if self.request.goal != FOCUS:
+            return []
+        focus = []
+        for measure in measures:
+            lit = measure.weights > 0.0
+            x, y, dx, dy, dz = (
+                np.asarray(getattr(measure.rays, name), dtype=float)[lit] for name in "xyLMN"
+            )
+            focus.append(measure_focus(trial, x, y, dx / dz, dy / dz, measure.weights[lit]))
+        return focus
 
-    def _task_excess(
-        self, quality: float, moments: np.ndarray, too_wide_mm: np.ndarray
-    ) -> np.ndarray:
+    def _spots(self, trial: OpticalState, measures: list[LightMeasure]) -> Iterator[SpotResult]:
+        """The fields' spots, one after the other, from the same rays."""
+        for field, measure in zip(trial.fields, measures, strict=True):
+            yield spot_from_rays(
+                measure.rays,
+                field.wavelength_nm * 1e-3,
+                weights=measure.weights,
+                drawn=self.pattern.drawn,
+                gaussian_radii=self.pattern.gaussian_radii(trial, field),
+                image_index=image_index(trial, field.wavelength_nm),
+                image_shape=image_shape(trial),
+            )
+
+    def _task_excess(self, quality: float, focus: list[FocusMeasure]) -> np.ndarray:
         """How far the light is from doing the task (µm or µrad); at most 0 where it does."""
         if self.request.goal == COLLIMATE:
             return np.array([quality - TASK_SHARE * COLLIMATED_DIVERGENCE_URAD])
-        spread, tilt, slope = moments.sum(axis=0) / len(moments)
+        if not focus:
+            return np.array([math.nan])
+        spread, tilt, slope = (
+            sum(getattr(measure, name) for measure in focus) / len(focus)
+            for name in ("spread", "tilt", "slope")
+        )
         if slope <= 0.0:
             return np.array([math.nan])
         # The spot is the best there is (squared: spread - tilt^2 / slope) and, from the image plane
@@ -334,13 +349,14 @@ class GapTrials:
         best_mm = math.sqrt(max(0.0, spread - tilt**2 / slope))
         out_of_place_mm = abs(tilt) / math.sqrt(slope)
         allowed_mm = math.sqrt(FOCUS_FACTOR**2 - 1.0) * best_mm + SHARP_MM
+        too_wide_mm = np.array([measure.too_wide_mm for measure in focus])
         return 1e3 * np.append(too_wide_mm + MARGIN_MM, out_of_place_mm - TASK_SHARE * allowed_mm)
 
     def _order(
         self,
         quality: float,
-        moments: np.ndarray,
-        too_wide_mm: np.ndarray,
+        focus: list[FocusMeasure],
+        within_airy_radius: Callable[[], bool],
         reached: float,
         length_mm: float,
     ) -> tuple[float, float, float]:
@@ -348,8 +364,7 @@ class GapTrials:
         if self.request.goal == COLLIMATE:
             task = collimated_target(quality)
         else:
-            narrow = (too_wide_mm <= 0.0).all()
-            task = focused_target(blur_of_focus(moments) if narrow else math.inf)
+            task = focused_target(blur_of_spots(focus, within_airy_radius))
         others = 0.0
         if self.request.magnification is not None:
             others += magnification_target(self.request, reached).miss

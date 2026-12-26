@@ -6,7 +6,7 @@ Tests (#375): gui `test_scanning_mirror` (the Scan box, flds and list).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
-file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
+file per area: ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
 report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
@@ -57,7 +57,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Status bar: MW.statusBar() returns the status bar in the central column's footer, which runs under the tool palette. `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). With a light guide: "core image RMS" (its points' on the fast path, the whole core's from `show_settled`), no image height or Airy radius (#331). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
-  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
+  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`. `GapsWindow` does so itself.
 
 ## Map (one line each; details in module docstrings)
 - `main_window`: MW; update path (`recompute_and_redraw` `update_slow_plots`); undo
@@ -400,6 +400,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
   scripting.md); `AgentLink` wires it. A report reopened from the submenu (`reopen`) takes its
   place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
+- `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Edit > Optimise several gaps…
+  and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
+  `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
+  open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
+  it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

@@ -22,7 +22,12 @@ In focus
 --------
 A design that is to focus does so if moving the image plane alone would not make the spots
 (their RMS over the fields) less than 1 / FOCUS_FACTOR of what they are, or they are within the Airy
-radius already; and if the light is narrower there than half its width at the last lens.
+radius already; and if each field's light is brought together there by the rule of autofocus
+(``focusing.real_focus_z``): its RMS radius is less than FOCUS_SHRINK of what it is as it leaves the
+last lens or, with a cylindrical lens, its RMS width across the line is. ``blur_of_spots`` is the
+one place that decides it, for the full check and for each quick trial of the search
+(``gap_trials``): when each had its own way of measuring how wide the light is, the search
+could end on a design that the full check then called out of focus.
 
 A focus inside glass
 --------------------
@@ -35,7 +40,7 @@ lenses have no glass, and what happens inside a black box is not known, so both 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -44,8 +49,10 @@ from optiland.optic import Optic
 from raycrafter.core import focusing
 from raycrafter.core.analysis import system_summary, trace_fast, transmitted
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, compute_collimation
-from raycrafter.core.design_request import EXPAND, DesignRequest
+from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.design_request import EXPAND, RELAY, DesignRequest
 from raycrafter.core.gap_optimisation import COLLIMATE, FOCUS
+from raycrafter.core.image_surface import image_shape, on_shifted_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.spot_pupil import quadrature_pupil
@@ -143,6 +150,11 @@ class DesignCheck:
         For each field, how many rays of its drawn pattern get through, and are launched.
     glass_foci : frozenset of int
         The elements with a focus inside their glass.
+    magnification : float
+        For EXPAND and RELAY, whether or not one was asked for: what it is, without its sign; NaN
+        for the other tasks, or if it cannot be measured.
+    length_mm : float
+        The total length, as ``DesignRequest.longest_mm`` has it.
     """
 
     quality: float
@@ -152,6 +164,8 @@ class DesignCheck:
     rays_through: tuple[int, ...]
     rays_launched: tuple[int, ...]
     glass_foci: frozenset[int]
+    magnification: float = math.nan
+    length_mm: float = math.nan
 
     @property
     def missed(self) -> tuple[TargetResult, ...]:
@@ -175,11 +189,12 @@ class DesignCheck:
 
 def order_of(does_task: bool, other_misses: float, quality: float) -> tuple[float, float, float]:
     """``DesignCheck.order``, from its parts; what could not be measured is the worst. Of designs
-    that do not do the task, the one with the best light is the nearest to doing it."""
+    that do not do the task, the one with the best light is the nearest to doing it; however good
+    its light, it is well behind (by 1) every design that does."""
     if not math.isfinite(quality):
         return (math.inf, math.inf, math.inf)
     return (
-        0.0 if does_task else quality,
+        0.0 if does_task else 1.0 + quality,
         other_misses if math.isfinite(other_misses) else math.inf,
         quality,
     )
@@ -218,7 +233,7 @@ def collimated_target(quality_urad: float) -> TargetResult:
 
 def focused_target(blur: float) -> TargetResult:
     """Whether the light is in focus, given how many times larger the spots are than at their
-    best focus (``blur_of_focus``)."""
+    best focus (``blur_of_spots``)."""
     return TargetResult(FOCUSED, FOCUS_FACTOR, blur, 0.0, "x", _over(blur, FOCUS_FACTOR))
 
 
@@ -262,23 +277,98 @@ def field_nearest_axis(state: OpticalState) -> int:
     return int(np.argmin(angles))
 
 
-def too_wide_for_a_focus_mm(width_mm: float, width_at_last_lens_mm: float) -> float:
-    """By how much light is too wide on the image plane to be a focus; at most 0 if it is not. An
-    image plane just behind the last lens may be as near the best place as can be, and still have
-    the whole beam on it."""
-    return width_mm - focusing.FOCUS_SHRINK * width_at_last_lens_mm
+@dataclass(frozen=True)
+class FocusMeasure:
+    """One field's light on the image plane, as far as a focus goes (``measure_focus``).
 
-
-def blur_of_focus(moments: np.ndarray) -> float:
-    """How many times larger the spots are than with the image plane at its best place.
-
-    ``moments`` has a row for each field: the variances of its rays' positions (mm^2), their
-    covariance with the slopes (mm), and the variance of the slopes, each summed over x and y.
-    With the plane moved by d the spots' mean square is a parabola in d. inf for parallel
-    light, which has no focus.
+    Attributes
+    ----------
+    spread, tilt, slope : float
+        The variance of its rays' positions (mm^2), their covariance with the slopes (mm), and the
+        variance of the slopes, each summed over x and y. With the image plane moved by d, the
+        mean square of the spot is spread + 2 d tilt + d^2 slope.
+    width_mm, width_at_lens_mm : float
+        Its RMS radius on the image plane and as it leaves the last lens; with a cylindrical lens,
+        its RMS width at both across the direction in which it is narrowest on the image plane.
     """
-    spread, tilt, slope = moments.sum(axis=0)
-    if spread <= SHARP_MM**2 * len(moments):
+
+    spread: float
+    tilt: float
+    slope: float
+    width_mm: float
+    width_at_lens_mm: float
+
+    @property
+    def too_wide_mm(self) -> float:
+        """By how much it is too wide on the image plane for a focus; below 0 if it is not. An
+        image plane just behind the last lens may be as near the best place as can be, and still
+        have the whole beam on it."""
+        return self.width_mm - focusing.FOCUS_SHRINK * self.width_at_lens_mm
+
+
+def measure_focus(
+    state: OpticalState,
+    x: np.ndarray,
+    y: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+    weights: np.ndarray,
+) -> FocusMeasure:
+    """Measure one field's rays where they meet the image plane (mm, and dx/dz and dy/dz), each
+    counted by its weight."""
+    share = weights / weights.sum()
+    shape = image_shape(state)
+    to_lens_mm = state.last_back_z_ignoring_mirrors() - state.image_z
+    x_at_lens, y_at_lens, _rate_x, _rate_y = on_shifted_image(
+        shape, x, y, slope_x, slope_y, to_lens_mm
+    )
+    if not shape.is_flat:  # how fast the spot changes as the plane moves
+        x, y, slope_x, slope_y = on_shifted_image(shape, x, y, slope_x, slope_y, 0.0)
+
+    def from_mean(across_x: np.ndarray, across_y: np.ndarray) -> np.ndarray:
+        return np.stack([across_x - across_x @ share, across_y - across_y @ share])
+
+    here, there = from_mean(x, y), from_mean(x_at_lens, y_at_lens)
+    slopes = from_mean(slope_x, slope_y)
+    spread = float(((here**2) @ share).sum())
+    width_sq, width_at_lens_sq = spread, float(((there**2) @ share).sum())
+    if has_cylinders(state) and math.isfinite(width_at_lens_sq):
+        variances, directions = np.linalg.eigh((here * share) @ here.T)  # the narrowest first
+        width_sq = float(variances[0])
+        width_at_lens_sq = float((directions[:, 0] @ there) ** 2 @ share)
+    # (The weights of rays that take a thin vane's shadow off are below 0.)
+    return FocusMeasure(
+        spread=max(0.0, spread),
+        tilt=float(((here * slopes) @ share).sum()),
+        slope=float(((slopes**2) @ share).sum()),
+        width_mm=math.sqrt(max(0.0, width_sq)),
+        width_at_lens_mm=math.sqrt(max(0.0, width_at_lens_sq)),
+    )
+
+
+def blur_of_spots(
+    measures: Sequence[FocusMeasure], within_airy_radius: Callable[[], bool]
+) -> float:
+    """How many times larger the spots are than with the image plane at its best place: in focus if
+    no more than FOCUS_FACTOR (``focused_target``; see the module docstring).
+
+    inf where a field's light is not brought together, or where none could be measured.
+    ``within_airy_radius`` says whether every spot is; as that takes longer, it is asked only where
+    it decides.
+    """
+    if not measures or not all(measure.too_wide_mm <= 0.0 for measure in measures):  # or NaN
+        return math.inf
+    blur = blur_of_focus(measures)
+    return 1.0 if blur > FOCUS_FACTOR and within_airy_radius() else blur
+
+
+def blur_of_focus(measures: Sequence[FocusMeasure]) -> float:
+    """How many times larger the spots, in all, are than with the image plane at its best place;
+    inf for parallel light, which has none."""
+    spread = sum(measure.spread for measure in measures)
+    tilt = sum(measure.tilt for measure in measures)
+    slope = sum(measure.slope for measure in measures)
+    if spread <= SHARP_MM**2 * len(measures):
         return 1.0
     if slope <= 0.0:
         return math.inf
@@ -288,20 +378,13 @@ def blur_of_focus(moments: np.ndarray) -> float:
     return math.sqrt(max(1.0, spread / best))
 
 
-def moments_of(
-    x: np.ndarray, y: np.ndarray, slope_x: np.ndarray, slope_y: np.ndarray, weights: np.ndarray
-) -> np.ndarray:
-    """One field's row for ``blur_of_focus``."""
-    share = weights / weights.sum()
-    x, y = x - x @ share, y - y @ share
-    slope_x, slope_y = slope_x - slope_x @ share, slope_y - slope_y @ share
-    return np.array(
-        [
-            (x * x + y * y) @ share,
-            (x * slope_x + y * slope_y) @ share,
-            (slope_x**2 + slope_y**2) @ share,
-        ]
-    )
+def spots_within_airy_radius(state: OpticalState, spots: Iterable[SpotResult]) -> bool:
+    """True if every spot's RMS radius is within its Airy radius."""
+    for spot in spots:
+        airy_mm = single_airy_radius(state, spot)
+        if airy_mm is None or not spot.rms_radius <= airy_mm:
+            return False
+    return True
 
 
 # --------------------------------------------------------------- a focus inside glass
@@ -393,7 +476,7 @@ def depths_of_foci_in_glass(
 def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
     """Measure a design against a request (``design_request.checked_request`` has passed)."""
     spots = trace_fast(state).spots
-    targets = []
+    magnification = math.nan
     if request.goal == COLLIMATE:
         outputs = [
             compute_collimation(replace(state, selected_field_index=number))
@@ -401,20 +484,23 @@ def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
         ]
         quality = _rms([output.divergence_urad for output in outputs])
         task = collimated_target(quality)
-        if request.task == EXPAND and request.magnification is not None:
-            ratio = outputs[field_nearest_axis(state)].diameter_ratio
-            targets.append(magnification_target(request, ratio))
+        if request.task == EXPAND:
+            magnification = abs(outputs[field_nearest_axis(state)].diameter_ratio)
     else:
         quality = _rms([float(spot.rms_radius) * 1e3 for spot in spots])
         task = focused_target(_blur(state, spots))
-        if request.magnification is not None:
+        if request.task == RELAY:
             # At the wavelength of the same field, whichever is selected.
             one = replace(state, selected_field_index=field_nearest_axis(state))
             summary = system_summary(one, build_optic(one))
-            reached = math.nan if summary is None else summary.magnification
-            targets.append(magnification_target(request, math.nan if reached is None else reached))
+            if summary is not None and summary.magnification is not None:
+                magnification = abs(summary.magnification)
+    length_mm = total_length_mm(state, request)
+    targets = []
+    if request.magnification is not None:
+        targets.append(magnification_target(request, magnification))
     if request.longest_mm is not None:
-        targets.append(length_target(request, total_length_mm(state, request)))
+        targets.append(length_target(request, length_mm))
     return DesignCheck(
         quality=quality,
         quality_unit=request.quality_unit,
@@ -423,6 +509,8 @@ def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
         rays_through=tuple(int(spot.pattern_rays_through) for spot in spots),
         rays_launched=tuple(drawn_rays_launched(state, light) for light in state.fields),
         glass_foci=_traced_glass_foci(state),
+        magnification=magnification,
+        length_mm=length_mm,
     )
 
 
@@ -432,40 +520,16 @@ def _rms(values: Sequence[float]) -> float:
 
 
 def _blur(state: OpticalState, spots: list[SpotResult]) -> float:
-    """``blur_of_focus`` of the spots, 1 if they are within the Airy radius; inf if the light is
-    not brought together at all."""
+    """``blur_of_spots`` of a design's spots; NaN if a field's light does not get through."""
     if any(spot.measuring_ray_count < 1 for spot in spots):
         return math.nan
-    for spot in spots:
-        widest_mm = 2.0 * float(np.hypot(*_centred(spot)).max())
-        width_at_lens_mm = focusing.beam_width_at_last_lens_mm(state, spot)
-        if not too_wide_for_a_focus_mm(widest_mm, width_at_lens_mm) <= 0.0:
-            return math.inf
-    airy_radii_mm = [single_airy_radius(state, spot) for spot in spots]
-    if all(
-        airy_mm is not None and spot.rms_radius <= airy_mm
-        for airy_mm, spot in zip(airy_radii_mm, spots, strict=True)
-    ):
-        return 1.0
-    return blur_of_focus(
-        np.array(
-            [
-                moments_of(
-                    spot.position_x, spot.position_y, spot.slope_x, spot.slope_y, spot.weight
-                )
-                for spot in spots
-            ]
+    measures = [
+        measure_focus(
+            state, spot.position_x, spot.position_y, spot.slope_x, spot.slope_y, spot.weight
         )
-    )
-
-
-def _centred(spot: SpotResult) -> tuple[np.ndarray, np.ndarray]:
-    """The x and y (mm) of a spot's rays from its centroid."""
-    share = spot.weight / spot.weight.sum()
-    return (
-        spot.position_x - spot.position_x @ share,
-        spot.position_y - spot.position_y @ share,
-    )
+        for spot in spots
+    ]
+    return blur_of_spots(measures, lambda: spots_within_airy_radius(state, spots))
 
 
 def _traced_glass_foci(state: OpticalState) -> frozenset[int]:

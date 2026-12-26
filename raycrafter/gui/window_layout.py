@@ -67,6 +67,7 @@ from raycrafter.gui.focus_guide_lines import guides_shown_setting
 from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
 from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
+from raycrafter.gui.gaps_window import MENU_ENTRY as GAPS_ENTRY
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
@@ -531,6 +532,7 @@ class WindowLayout(_MainWindowPart):
         self.clipboard = ElementClipboard(self)
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
+        self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
 
         view_menu = menu_bar.addMenu("View")
         self.image_simulation_action = add_action(
