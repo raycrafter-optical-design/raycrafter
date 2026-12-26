@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -126,8 +126,9 @@ class GapsOptimisation:
         """True if every starting point ended at the best design or one as good."""
         return self.same_design == self.starting_points
 
-    def notes(self) -> list[str]:
-        """What the user should know about the result, in sentences."""
+    def notes(self, gap_names: Mapping[int, str] | None = None) -> list[str]:
+        """What the user should know about the result, in sentences. ``gap_names`` has what to
+        call the gaps, by the element in front; without it they are called by its number."""
         notes = [f"Target not met: {target.describe()}" for target in self.after.missed]
         if self.after.task.met and self.after.missed:
             notes.append(
@@ -145,7 +146,7 @@ class GapsOptimisation:
         if self.unsettled_gaps:
             notes.append(
                 "Equally good designs have other lengths for "
-                f"{_gap_list(self.unsettled_gaps)}: what was asked does not settle them"
+                f"{_gap_list(self.unsettled_gaps, gap_names)}: what was asked does not settle them"
             )
         if self.starting_points > 1 and not self.starts_agree:
             notes.append(
@@ -153,14 +154,19 @@ class GapsOptimisation:
                 f"{self.starting_points} ended at the best"
             )
         if self.gaps_at_limit:
-            notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit)}")
+            notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit, gap_names)}")
         return notes
 
 
-def _gap_list(indices: tuple[int, ...]) -> str:
+def _gap_list(indices: tuple[int, ...], gap_names: Mapping[int, str] | None) -> str:
     """Gaps in words, e.g. "the source gap and gap 1"."""
     names = [
-        "the source gap" if index == gaps.SOURCE_GAP_INDEX else f"gap {index}" for index in indices
+        gap_names[index]
+        if gap_names is not None
+        else "the source gap"
+        if index == gaps.SOURCE_GAP_INDEX
+        else f"gap {index}"
+        for index in indices
     ]
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 

@@ -95,6 +95,21 @@ class DesignRequest:
         return len(state.elements) - 1 in self.gap_indices
 
 
+def task_problem(state: OpticalState, task: str) -> str | None:
+    """Why this design cannot do a task at all, or None if it may."""
+    if task == EXPAND and state.has_finite_object:
+        return (
+            'Only beams can be expanded, and this design has object points: use "relay" to '
+            'image them or "collimate" to collimate their light'
+        )
+    if task == RELAY and not state.has_finite_object:
+        return (
+            'Only object points can be relayed, and this design has beams: use "focus" to '
+            'focus them or "expand" to keep them collimated'
+        )
+    return None
+
+
 def checked_request(state: OpticalState, request: DesignRequest) -> DesignRequest:
     """The request with its gaps in order, each once, and a gap the light meets on its way back
     (#588) given as that of the first pass.
@@ -109,16 +124,9 @@ def checked_request(state: OpticalState, request: DesignRequest) -> DesignReques
     _check_numbers(request)
     if request.magnification is not None and request.task not in (EXPAND, RELAY):
         raise ValueError(f'A magnification can be asked for with "{EXPAND}" and "{RELAY}" only')
-    if request.task == EXPAND and state.has_finite_object:
-        raise ValueError(
-            'Only beams can be expanded, and this design has object points: use "relay" to '
-            'image them or "collimate" to collimate their light'
-        )
-    if request.task == RELAY and not state.has_finite_object:
-        raise ValueError(
-            'Only object points can be relayed, and this design has beams: use "focus" to '
-            'focus them or "expand" to keep them collimated'
-        )
+    problem = task_problem(state, request.task)
+    if problem is not None:
+        raise ValueError(problem)
     if not request.gap_indices:
         raise ValueError("Say which gaps may change")
     places = return_pass.layout(state)

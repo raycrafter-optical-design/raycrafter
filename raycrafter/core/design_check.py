@@ -44,7 +44,7 @@ from optiland.optic import Optic
 from raycrafter.core import focusing
 from raycrafter.core.analysis import system_summary, trace_fast, transmitted
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, compute_collimation
-from raycrafter.core.design_request import EXPAND, DesignRequest
+from raycrafter.core.design_request import EXPAND, RELAY, DesignRequest
 from raycrafter.core.gap_optimisation import COLLIMATE, FOCUS
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
@@ -143,6 +143,11 @@ class DesignCheck:
         For each field, how many rays of its drawn pattern get through, and are launched.
     glass_foci : frozenset of int
         The elements with a focus inside their glass.
+    magnification : float
+        For EXPAND and RELAY, whether or not one was asked for: what it is, without its sign; NaN
+        for the other tasks, or if it cannot be measured.
+    length_mm : float
+        The total length, as ``DesignRequest.longest_mm`` has it.
     """
 
     quality: float
@@ -152,6 +157,8 @@ class DesignCheck:
     rays_through: tuple[int, ...]
     rays_launched: tuple[int, ...]
     glass_foci: frozenset[int]
+    magnification: float = math.nan
+    length_mm: float = math.nan
 
     @property
     def missed(self) -> tuple[TargetResult, ...]:
@@ -393,7 +400,7 @@ def depths_of_foci_in_glass(
 def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
     """Measure a design against a request (``design_request.checked_request`` has passed)."""
     spots = trace_fast(state).spots
-    targets = []
+    magnification = math.nan
     if request.goal == COLLIMATE:
         outputs = [
             compute_collimation(replace(state, selected_field_index=number))
@@ -401,20 +408,23 @@ def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
         ]
         quality = _rms([output.divergence_urad for output in outputs])
         task = collimated_target(quality)
-        if request.task == EXPAND and request.magnification is not None:
-            ratio = outputs[field_nearest_axis(state)].diameter_ratio
-            targets.append(magnification_target(request, ratio))
+        if request.task == EXPAND:
+            magnification = abs(outputs[field_nearest_axis(state)].diameter_ratio)
     else:
         quality = _rms([float(spot.rms_radius) * 1e3 for spot in spots])
         task = focused_target(_blur(state, spots))
-        if request.magnification is not None:
+        if request.task == RELAY:
             # At the wavelength of the same field, whichever is selected.
             one = replace(state, selected_field_index=field_nearest_axis(state))
             summary = system_summary(one, build_optic(one))
-            reached = math.nan if summary is None else summary.magnification
-            targets.append(magnification_target(request, math.nan if reached is None else reached))
+            if summary is not None and summary.magnification is not None:
+                magnification = abs(summary.magnification)
+    length_mm = total_length_mm(state, request)
+    targets = []
+    if request.magnification is not None:
+        targets.append(magnification_target(request, magnification))
     if request.longest_mm is not None:
-        targets.append(length_target(request, total_length_mm(state, request)))
+        targets.append(length_target(request, length_mm))
     return DesignCheck(
         quality=quality,
         quality_unit=request.quality_unit,
@@ -423,6 +433,8 @@ def check_design(state: OpticalState, request: DesignRequest) -> DesignCheck:
         rays_through=tuple(int(spot.pattern_rays_through) for spot in spots),
         rays_launched=tuple(drawn_rays_launched(state, light) for light in state.fields),
         glass_foci=_traced_glass_foci(state),
+        magnification=magnification,
+        length_mm=length_mm,
     )
 
 
