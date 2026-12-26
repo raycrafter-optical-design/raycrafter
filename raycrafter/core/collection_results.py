@@ -6,15 +6,17 @@ with a statement of what the search covered.
 - tunes their gaps again with many rays and the detector's true, sharp edge, and scores them:
   the share of the guide's light on the detector, with each ray's own losses in glass and at
   coatings, as assumed and with the least and the most that the coatings may lose at an angle
-  (``face_reflection``): the *coating range*;
+  (``face_reflection``): the *coating range*. Each design has two shares. **In a mount**, only
+  light inside every lens's stated clear aperture counts: designs are searched, tuned and ordered
+  by this one. **Through the whole glass**, light may pass out to each lens's edge, as on the bench;
 - adds **a person's first try**, its gaps tuned as hard (``first_try``);
 - makes each an ordinary RayCrafter design (``design_state``: the guide, the lenses, the cage
   cubes as live instruments, the detector) and has ``collection`` check it: the full
-  calculation, which the fast score must agree with;
+  calculation through the whole glass, which the fast share through the whole glass must agree with;
 - gives **ties** one rank: designs that deliver within ``SAME_SHARE`` of the best of them, with the
   same assumption about the coatings. Within a tie they are ordered by **room for error**: the share they
   keep, at the same gaps, if every lens passes light only over ``ROOM_LENS_SHARE`` of its clear
-  diameter and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
+  aperture and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
   the last millimetre of a lens or of the detector has little room for a lens off centre or a
   gap set wrongly;
 - says what was searched and what was not (``statement``). Nothing is called proven: the bounds
@@ -105,9 +107,13 @@ class FoundDesign:
     length_mm : float
         From the guide's end to the detector's active area.
     score : float
-        The share of the guide's light on the detector, with losses, coatings as assumed.
+        In a mount: the share of the guide's light on the detector that passes every lens inside
+        its clear aperture, with losses, coatings as assumed.
     score_range : (float, float)
-        With the most and the least that the coatings may lose at an angle.
+        ``score`` with the most and the least that the coatings may lose at an angle.
+    whole_glass_score : float
+        Through the whole glass: the same share if light may use each lens out to its edge. The
+        opened design shows this one.
     ranking : float
         The score less the margins of suppliers who are not the preferred one.
     room_for_error : float
@@ -116,9 +122,11 @@ class FoundDesign:
         Its place in the result, from 1. Designs too close to call share one (``in_order``); 0
         for the person's first try.
     checked, checked_range, checked_error : float, (float, float), float
-        What ``collection`` gives for the design, and its sampling error; NaN if not checked.
+        What ``collection`` gives for the design, through the whole glass, and its sampling
+        error; NaN if not checked.
     notes : list of str
-        Parts whose coating or glass data are guessed, and light outside a stated clear aperture.
+        Parts whose coating or glass data are guessed, or whose clear aperture is not stated, and
+        light outside a stated clear aperture.
     state : OpticalState
         The design itself.
     project_file : str
@@ -142,6 +150,7 @@ class FoundDesign:
     notes: list[str] = field(default_factory=list)
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
+    whole_glass_score: float = float("nan")
 
     @property
     def safe_name(self) -> str:
@@ -317,6 +326,7 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
     )
     detector = prepared.path.detector.copy()
     detector[:2] *= ROOM_DETECTOR_SHARE
+    whole_glass = scores(prepared.whole_glass, prepared.path, rays, chosen, gaps, ASSUMED)
     room = scores(narrowed, prepared.path._replace(detector=detector), rays, chosen, gaps, ASSUMED)
     lengths = prepared.length_of(chosen, gaps)
     cubes = tuple(part.part for part in scene.parts if isinstance(part, CageCube))
@@ -330,6 +340,11 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
             if catalog[row.part_number].discontinued
         ]
         notes += [f"{row.part_number}: {row.coating_note}" for row in rows if row.coating_note]
+        notes += [
+            f"{row.part_number}: {row.clear_aperture_note}"
+            for row in rows
+            if row.clear_aperture_note
+        ]
         notes += [
             f"{row.part_number}: no absorption data for {', '.join(row.glasses_without_absorption)}; taken as clear"
             for row in rows
@@ -350,6 +365,7 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
                 room_for_error=float(room[number]),
                 notes=list(dict.fromkeys(notes)),
                 state=design_state(prepared, lenses, gaps[number]),
+                whole_glass_score=float(whole_glass[number]),
             )
         )
     return designs
@@ -550,7 +566,7 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
         return (
             f"The search was stopped after {outcome.seconds:.0f} s, so a better pair may exist. "
             f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched; one of "
-            f"the others could deliver up to {left:.1f} %{counted}."
+            f"the others could deliver up to {left:.1f} % in a mount{counted}."
         )
     searched = "A pair whose gaps were searched may do better at gaps that the search did not find."
     if outcome.tried == outcome.combinations:
@@ -564,7 +580,7 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     return (
         f"Every one of the {outcome.combinations:,} pairs of these lenses was considered. "
         f"{outcome.tried:,} had their gaps searched. By our upper bound each of the others delivers "
-        f"at most {left:.1f} %{counted}, {compared}. The bound is not a mathematical proof; it held "
+        f"at most {left:.1f} % in a mount{counted}, {compared}. The bound is not a mathematical proof; it held "
         f"in {BOUND_CHECKS:,} checks. {searched}"
     )
 
@@ -574,8 +590,10 @@ def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
     notes = [
         f"Lens mounts are not modelled: glass stays {scene.clearance_mm:g} mm clear of the guide, "
         "the cubes, the detector's housing and other lenses.",
-        "Light may use a lens out to its edge, as the vendor's file has it: each design says how much "
-        "passes outside the stated clear aperture, where a mount may block it.",
+        "Each design has two shares. In a mount: only light inside every lens's stated clear aperture "
+        "counts, as a mount may block the rest; the search and the order go by this one. Through the "
+        "whole glass: light may use each lens out to its edge, as on the bench, so the opened design "
+        "shows this one.",
         "Lenses are taken as perfectly centred, the guide as even over its core and within its NA.",
         f"Designs with the same rank deliver within {100 * SAME_SHARE:g} point of each other: choose "
         "among them by room for error (they are in that order), length or lenses to buy.",
@@ -622,8 +640,9 @@ def design_to_plain(design: FoundDesign) -> dict:
         "cubes": list(design.cubes),
         "gaps_mm": [round(gap, 2) for gap in design.gaps_mm],
         "length_mm": round(design.length_mm, 1),
-        "delivered": number(design.score),
-        "delivered_range": [number(each) for each in design.score_range],
+        "delivered_in_mount": number(design.score),
+        "delivered_in_mount_range": [number(each) for each in design.score_range],
+        "delivered_through_whole_glass": number(design.whole_glass_score),
         "ranking": number(design.ranking),
         "room_for_error": number(design.room_for_error),
         "checked_by_collection": number(design.checked),
@@ -660,8 +679,8 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
             "lens 1 to the cubes, the cubes to lens 2, ..., last lens to the detector's active area"
         ),
         "room_for_error_explained": (
-            f"the share delivered at the same gaps if each lens passes light over only "
-            f"{100 * ROOM_LENS_SHARE:.0f} % of its clear diameter and the detector is "
+            f"the share delivered in a mount at the same gaps if each lens passes light over only "
+            f"{100 * ROOM_LENS_SHARE:.0f} % of its clear aperture and the detector is "
             f"{100 * ROOM_DETECTOR_SHARE:.0f} % of its size"
         ),
     }

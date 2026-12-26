@@ -6,6 +6,12 @@ each slot, the cubes' openings, the detector and the guide's rays, all as arrays
 Every lens comes once for each way round (a *row*), as the shape table has it
 (``lens_shapes``): one row per optical shape, with the part to buy that passes most.
 
+**In a mount.** ``Prepared.lenses`` pass light only inside the clear aperture stated for each lens
+(``clear_aperture.clear_diameter_in_mount``), on every face: a mount may cover the glass outside
+it, and its quality is not guaranteed there. Everything that searches, bounds or ranks uses these.
+``Prepared.whole_glass`` are the same lenses with light passing out to the edge, as on the bench;
+it only tells what an opened design will show.
+
 **Gaps and clearance.** Gaps run between vertices and faces (``collection_trace``). The least
 gap keeps the scene's clearance between the glass, which may stand out beyond a vertex, and
 what is next to it (``least_gaps``). Lens mounts are not known: the clearance stands for them.
@@ -23,6 +29,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
+from raycrafter.core.clear_aperture import USUAL_CLEAR_SHARE, clear_diameter_in_mount
 from raycrafter.core.collection_scene import (
     CageCube,
     CollectionScene,
@@ -88,6 +95,8 @@ class LensRow:
         Why the part is taken as uncoated though it is coated; empty if it is not.
     glasses_without_absorption : tuple of str
         Its glasses that are taken as clear because their absorption is not known.
+    clear_aperture_note : str
+        What its clear aperture is taken as, if none is stated; empty if one is.
     """
 
     shape_number: int
@@ -98,6 +107,7 @@ class LensRow:
     diameter_mm: float
     coating_note: str
     glasses_without_absorption: tuple[str, ...]
+    clear_aperture_note: str
 
 
 @dataclass(frozen=True, eq=False)
@@ -110,7 +120,9 @@ class Prepared:
         With every cube named.
     rows : tuple of LensRow
     lenses, path, rays
-        For ``collection_trace``.
+        For ``collection_trace``; the lenses pass light inside their clear apertures only.
+    glass_semi_diameter_mm : (R, surfaces)
+        How far out each surface passes light on the bench (``whole_glass``).
     ranking_rays : Rays
         Many more than ``rays``, and others: designs are ranked by them (``true_scores``).
     back_path : PathData
@@ -140,6 +152,7 @@ class Prepared:
     scene: CollectionScene
     rows: tuple[LensRow, ...]
     lenses: LensData
+    glass_semi_diameter_mm: np.ndarray
     path: PathData
     back_path: PathData
     rays: Rays
@@ -159,6 +172,11 @@ class Prepared:
     @property
     def slot_count(self) -> int:
         return len(self.slot_rows)
+
+    @property
+    def whole_glass(self) -> LensData:
+        """The lenses with light passing out to the edge of the glass, as on the bench."""
+        return self.lenses._replace(semi_diameter_mm=self.glass_semi_diameter_mm)
 
     def length_of(self, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
         """Each design's length, from the guide's end to the detector's active area (mm)."""
@@ -228,6 +246,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
                     part.outer_diameter_mm,
                     _coating_note(part, wavelengths),
                     shape.glasses_without_absorption(wavelengths),
+                    _clear_aperture_note(part),
                 )
             )
         return row_of[key]
@@ -256,6 +275,9 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         ]
     )
     lenses, head_on, most_passed = _lens_data(arrays, shapes, parts, turned, wavelengths)
+    glass_mm = lenses.semi_diameter_mm
+    clear_mm = 0.5 * np.array([clear_diameter_in_mount(part)[0] for part in parts])
+    lenses = lenses._replace(semi_diameter_mm=np.minimum(glass_mm, clear_mm[:, None]))
     count = arrays.surface_count
     every = np.arange(len(rows))
     outer_mm = np.array([0.5 * shape.outer_diameter_mm for shape in shapes])
@@ -267,6 +289,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         scene=scene,
         rows=tuple(rows),
         lenses=lenses,
+        glass_semi_diameter_mm=glass_mm,
         path=_path_data(spacers, detector),
         back_path=_path_data([_turned_round(spacers[-1])], detector),
         rays=guide_rays(scene.source, len(wavelengths), ray_count, SEARCH_SEED),
@@ -349,6 +372,15 @@ def _coating_note(part: CatalogEntry, wavelengths_nm: list[float]) -> str:
     if part.suits_wavelengths(without):
         return f"what the coating reflects at {where} nm is not known; taken as uncoated there"
     return f"the coating is not made for {where} nm; taken as uncoated there"
+
+
+def _clear_aperture_note(part: CatalogEntry) -> str:
+    """What a lens's clear aperture is taken as, if none is stated; empty if one is."""
+    clear_mm, is_stated = clear_diameter_in_mount(part)
+    if is_stated:
+        return ""
+    share = f"{100 * USUAL_CLEAR_SHARE:.0f} %"
+    return f"no clear aperture is stated; taken as {share} of its diameter ({clear_mm:.1f} mm)"
 
 
 def _check_glasses(part: CatalogEntry, shape: LensShape, wavelengths_nm: list[float]) -> None:
@@ -656,10 +688,11 @@ def evaluate(
 
 
 def true_scores(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
-    """What designs are ranked by: the share of the light on the detector with its true, sharp
-    edge, for ``Prepared.ranking_rays``. The score that ``evaluate`` returns is 1 to 5 points
-    too high, and more for one design than for another, as the gaps have been fitted to its few
-    rays. A design that must be longer than the scene allows scores 0."""
+    """What designs are ranked by: the share of the light on the detector in a mount (only light
+    inside the lenses' clear apertures counts), with the detector's true, sharp edge, for
+    ``Prepared.ranking_rays``. The score that ``evaluate`` returns is 1 to 5 points too high, and
+    more for one design than for another, as the gaps have been fitted to its few rays. A design
+    that must be longer than the scene allows scores 0."""
     score = scores(prepared.lenses, prepared.path, prepared.ranking_rays, chosen, gaps, ASSUMED)
     score[is_too_long(prepared, chosen)] = 0.0
     return score

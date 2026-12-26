@@ -255,7 +255,7 @@ def test_the_fast_score_agrees_with_collection(prepared):
         prepared, chosen, collection_problem.pair_starts(prepared, chosen, 0, 0)
     )
     rays = collection_problem.guide_rays(prepared.scene.source, 1, 8192, 3)
-    fast = scores(prepared.lenses, prepared.path, rays, chosen, gaps)
+    fast = scores(prepared.whole_glass, prepared.path, rays, chosen, gaps)
     for lenses, gap, share in zip(chosen[:3], gaps, fast):
         full = compute_collection(collection_results.design_state(prepared, lenses, gap))
         assert share == pytest.approx(full.delivered, abs=0.01)
@@ -348,7 +348,7 @@ def test_the_search_finds_the_best_pair_and_claims_no_proof(found, prepared):
 
 def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     for design in [*found.designs, found.first_try]:
-        assert design.checked == pytest.approx(design.score, abs=0.01)
+        assert design.checked == pytest.approx(design.whole_glass_score, abs=0.01)
         assert design.score_range[0] <= design.score <= design.score_range[1]
         assert design.room_for_error <= design.score
     state = found.designs[0].state
@@ -366,7 +366,7 @@ def test_several_wavelengths_are_searched_together_and_agree_with_collection():
     result = collection_results.finish(search_collection(scene))
     design = result.designs[0]
     assert len(design.state.fields) == 6  # the guide's three points at both wavelengths
-    assert design.checked == pytest.approx(design.score, abs=0.01)
+    assert design.checked == pytest.approx(design.whole_glass_score, abs=0.01)
 
 
 def test_only_designs_within_a_point_of_the_best_of_them_are_a_tie():

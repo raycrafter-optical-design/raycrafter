@@ -468,7 +468,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`FastTrace.lit_outside_clear`; about 0.1 ms): does any ray already traced, blocked or not, land there? Only then
   `light_outside` traces 600 rays per fld and weighs them (`ray_weights`): share of the light launched that reaches the image after
   meeting any face of the lens outside the stated size (light an iris behind stops anyway is not counted), `LightOutside` per lens, from `LIGHT_SHARE_MIN` (1 %) up. Sentences:
-  `LightOutside.text` (`short_text` for the status bar: share and lens only), `plot_geometry.outside_clear_warnings` (names the worst fld). Shown by `g.status_readouts` (not
+  `LightOutside.text` (`short_text` for the status bar: share and lens only), `plot_geometry.outside_clear_warnings` (names the worst fld). `clear_diameter_in_mount(part)`: the aperture the light collection search counts on (collection.md). Shown by `g.status_readouts` (not
   weighed during a drag; a lens no longer lit there drops out), the report's ray diagram and vignetting card, `DesignSummary.warnings`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave` (the class and what is summed over its rays: `c.pupil_wave`): each ray's phase about the exit pupil's

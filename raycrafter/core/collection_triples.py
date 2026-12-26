@@ -400,7 +400,7 @@ def search_triples(
         done = SIFT_SHARE + (1.0 - SIFT_SHARE) * min(1.0, (start - last_change) / QUIET_TRIPLES)
         report(
             min(done, 0.99),
-            f"{outcome.tried} triples tried, best {100 * best:.1f} %",
+            f"{outcome.tried} triples tried, best {100 * best:.1f} % in a mount",
         )
 
 
