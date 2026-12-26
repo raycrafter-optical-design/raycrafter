@@ -28,6 +28,7 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLe
 from raycrafter.core.stop import stop_radius_mm
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.lenscatalog import cousa, vendors
+from raycrafter.report.report_linked import element_kind, row_values
 
 BOX = "Pacific Optica Cousa"
 FRONT_Z_MM = 100.0
@@ -272,3 +273,10 @@ def test_the_two_photon_spot_says_when_to_turn_the_collar():
     assert mended.notes == []
     assert mended.width_um[2] == pytest.approx(spot.width_um[2], rel=0.02)
     assert abs(mended.focus_offset_um) < 6.0
+
+
+def test_the_report_gives_the_setting_and_the_credit():
+    notes = row_values(objective(cousa.PART_NUMBER), 920.0)["notes"]
+    assert "collar at 0.17 mm of cover glass" in notes
+    assert "CC BY 4.0" in notes
+    assert element_kind(objective(cousa.PART_NUMBER)) == "objective"

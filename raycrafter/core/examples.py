@@ -582,7 +582,7 @@ def two_photon_cousa() -> OpticalState:
     is 20 mm across. The objective's correction collar is at its mark for 0.17 mm. The distances
     are those that ``optimise_gap`` gave for the lenses, and the sample is where the light focuses.
     """
-    beams = [
+    beams: list[AnyField] = [
         BeamField(diameter_mm=5.0, angle_deg=angle, wavelength_nm=TWO_PHOTON_NM)
         for angle in (-7.5, 0.0, 7.5)
     ]

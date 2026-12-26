@@ -134,15 +134,15 @@ def optiland_trace(part_number, turned, x, y, cosine_x, cosine_y, wavelength_nm)
 def test_counts():
     """The prototype (#593) had 3,367 shapes of the same 10,620 lenses: it counted the image
     distance behind the last surface (206 shapes too many) and rounding beyond the tenth digit
-    (51 too many), but not the outer diameter (10 too few)."""
+    (51 too many), but not the outer diameter (10 too few). The published Cousa came after it."""
     table = lens_shape_table()
     parts = [part for shape in table.shapes for part in shape.parts]
     lenses = [entry for entry in load_catalog().values() if not entry.is_mirror]
-    assert len(parts) == len(lenses) == 10620
+    assert len(parts) == len(lenses) == 10621
     assert {(each.vendor, each.part_number) for each in parts} == {
         (each.vendor, each.part_number) for each in lenses
     }
-    assert len(table.shapes) == 3120
+    assert len(table.shapes) == 3121
     usual = [shape for shape in table.shapes if shape.kind in USUAL_KINDS]
     assert len(usual) == 2101
     assert sum(shape.is_symmetric for shape in usual) == 298

@@ -254,6 +254,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
+- `collar_settings` / `collar_actions`: the context bar's page for an objective with a correction collar
+  (`show_collar_page`): cover glass, gap, "Set for this bench" (`c.correction_collar`). A run of steps is one undo step.
+  `lens_shapes` draws its lenses inside its housing (`BoxShell.is_cut_open`). Tests: gui `test_collar_gui`.
 - `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
   objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
   limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or

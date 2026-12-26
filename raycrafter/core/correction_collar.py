@@ -98,16 +98,16 @@ class CollarSetting:
 
     @property
     def text(self) -> str:
-        """The setting in a sentence."""
+        """The setting in a sentence, short enough for the status bar."""
         if self.is_as_it_was:
             return (
-                f"The collar is at its best for {self.wavelength_nm:g} nm: gap {self.gap_mm:.3f} mm, "
-                f"wavefront error {self.rms_waves:.3f} waves RMS"
+                f"Collar already at its best: wavefront error {self.rms_waves:.3f} waves RMS over "
+                "the fields"
             )
-        end = " (the end of its range)" if self.is_at_end else ""
+        end = " (end of range)" if self.is_at_end else ""
         return (
-            f"Collar gap {self.gap_mm:.3f} mm{end}, best at {self.wavelength_nm:g} nm: wavefront "
-            f"error {self.rms_waves:.3f} waves RMS, from {self.rms_before_waves:.3f}"
+            f"Collar gap {self.gap_mm:.3f} mm{end}: wavefront error {self.rms_before_waves:.3f} "
+            f"\u2192 {self.rms_waves:.3f} waves RMS over the fields"
         )
 
 

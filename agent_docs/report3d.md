@@ -11,7 +11,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 ## Map
 - `c.box_shells`: the housing outline of a black box, from the maker's drawing or STEP file (`box_shell`; every
   packaged box). Picture only; drawn by the side view and the report's ray diagram, not yet by SVG,
-  folded view or 3D.
+  folded view or 3D. `l.cousa`'s lenses are drawn in the same housing (`is_cut_open`: no knurling), which grows with
+  its collar.
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
