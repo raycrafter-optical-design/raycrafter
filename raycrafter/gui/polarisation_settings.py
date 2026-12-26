@@ -16,7 +16,14 @@ from raycrafter.core.polarisation_plates import KIND_NAMES, WAVELENGTH_RANGE_NM,
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
 from raycrafter.gui.aperture_settings import show_value
-from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
+from raycrafter.gui.bar_controls import (
+    HALF_TURN_DEG,
+    DirectionBox,
+    drop_down,
+    group,
+    number_box,
+    page_row,
+)
 from raycrafter.gui.cube_settings import NARROW_COATING_BOX_WIDTH_PX
 from raycrafter.gui.material_choice import MaterialChoice
 from raycrafter.gui.window_settings import SIZE_RANGE_MM, THICKNESS_RANGE_MM
@@ -57,8 +64,7 @@ class PolarisationPlateSettings(QWidget):
         )
         layout.addWidget(self.kind_box)
 
-        self.axis_box = number_box(AXIS_BOX_WIDTH_PX, (0.0, 180.0), 1, "°")
-        self.axis_box.setWrapping(True)  # an axis at 180 is one at 0
+        self.axis_box = number_box(AXIS_BOX_WIDTH_PX, (0.0, HALF_TURN_DEG), 1, "°", DirectionBox())
         self.axis_box.setSingleStep(AXIS_STEP_DEG)
         self._report(self.axis_box, "axis_deg")
         layout.addWidget(group("axis", self.axis_box))

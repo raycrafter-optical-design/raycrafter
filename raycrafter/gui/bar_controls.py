@@ -29,6 +29,8 @@ CONTROL_GAP_PX = 6  # between the controls of one group
 GROUP_GAP_PX = 12  # between groups
 RIGHT_ALIGNED = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
+HALF_TURN_DEG = 180.0  # after which a direction without front or back is itself again
+
 
 def number_box(
     width_px: int,
@@ -61,6 +63,22 @@ def number_box(
     box.setFixedSize(width_px, BOX_HEIGHT_PX)
     box.setProperty(SLIM_PROPERTY, True)
     return box
+
+
+class DirectionBox(QDoubleSpinBox):
+    """A box for a direction without front or back (a plate's axis, linear light), in degrees.
+
+    180 can be typed, and is shown as the 0 it is. So one step below 0 is one step below 180: Qt's
+    own wrapping goes to 180, which is 0 again, and the arrows would never leave it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWrapping(True)  # both arrows work at either end
+
+    def stepBy(self, steps: int) -> None:  # noqa: N802
+        self.setValue((self.value() + steps * self.singleStep()) % HALF_TURN_DEG)
+        self.selectAll()  # as Qt does, so that typing replaces the number
 
 
 def drop_down(width_px: int) -> CurrentFirstComboBox:

@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from raycrafter.core.state import PolarisationKind, SourcePolarisation
+from raycrafter.gui.bar_controls import HALF_TURN_DEG, DirectionBox
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
@@ -51,9 +52,8 @@ class SourcePolarisationRow(QWidget):
             self.kind_box.setItemData(row, tip, Qt.ItemDataRole.ToolTipRole)
         self.kind_box.setToolTip("Polarisation of the light, for every field")
         self.kind_box.activated.connect(lambda _row: self._report())
-        self.angle_box = QDoubleSpinBox()
-        self.angle_box.setRange(0.0, 180.0)
-        self.angle_box.setWrapping(True)  # light along 180 is light along 0
+        self.angle_box = DirectionBox()
+        self.angle_box.setRange(0.0, HALF_TURN_DEG)
         self.angle_box.setDecimals(1)
         self.angle_box.setSingleStep(ANGLE_STEP_DEG)
         self.angle_box.setSuffix("°")
