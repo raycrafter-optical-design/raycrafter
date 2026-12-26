@@ -189,7 +189,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (`GAP_SEARCH_TOOL_NAMES`), as for tolerance jobs. Only the window stops one with the best so far (`finish_early`: a
   file the worker looks for before each trial). `ct.gap_search_tools`: `request_for`, `result_to_plain`, and the
   editing tool `apply_optimised_gaps(task, gaps, design)`, one undo step. Bench side: `raycrafter.gap_search_methods`
-  `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share.
+  `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share;
+  a window has a worker stand by with `keep_ready` until `let_go` (loading OL takes some 10 s); agents' jobs do not.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

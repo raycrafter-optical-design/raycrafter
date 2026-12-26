@@ -260,7 +260,7 @@ def test_stop_ends_the_search_with_the_best_so_far(application):
     wait_until(lambda: not dialog.is_running)
     assert "It was stopped before it was done" in dialog.message.text()
     assert dialog.apply_button.isEnabled()
-    process.wait(10.0)
+    assert ready_process(dialog) is process  # it stands by for the next search
     # At the very start there is nothing to give.
     dialog.optimise_button.click()
     process = worker_of(dialog)
@@ -376,3 +376,137 @@ def test_the_source_gap_can_be_one_of_them(application):
     window, dialog = opened(application, three_lens_relay())
     assert dialog.request().gap_indices == (SOURCE_GAP_INDEX, 0, 1, 2)
     window.close()
+
+
+def ready_process(dialog: GapsWindow):
+    """The worker process that stands by for the next search, or None."""
+    ready = dialog.jobs._ready
+    return None if ready is None else ready._process
+
+
+@pytest.mark.parametrize("what", ["dialog", "main window"])
+def test_a_process_stands_by_while_the_window_is_open(application, what):
+    """Loading the optics takes some 10 s, so it begins when the window opens, and happens once."""
+    window, dialog = opened(application, expander())
+    process = ready_process(dialog)
+    assert process is not None and process.poll() is None
+    for _search in range(2):
+        search(dialog)
+        assert dialog.result is not None and ready_process(dialog) is process
+    dialog.optimise_button.click()  # one stopped at once ends its process, and another stands by
+    assert worker_of(dialog) is process
+    dialog.stop_button.click()
+    second = ready_process(dialog)
+    assert process.poll() is not None and second is not process and second.poll() is None
+    (dialog if what == "dialog" else window).close()
+    assert second.poll() is not None and ready_process(dialog) is None
+    window.close()
+
+
+def test_the_keyboard_goes_through_the_window_in_order_and_applies_nothing_by_accident(application):
+    window, dialog = opened(application, expander())
+    dialog.activateWindow()
+    dialog.task_box.setFocus()
+    reached = []
+    for _step in range(9):
+        reached.append(application.focusWidget())
+        QTest.keyClick(application.focusWidget(), Qt.Key.Key_Tab)
+    expected = [dialog.task_box, dialog.magnification_box, dialog.longest_box, dialog.smallest_box]
+    expected += [dialog.table, dialog.rows[1].tick, dialog.message_area]
+    expected += [dialog.optimise_button, dialog.close_button]
+    assert reached == expected
+
+    dialog.optimise_button.setFocus()
+    QTest.keyClick(dialog.optimise_button, Qt.Key.Key_Space)
+    assert dialog.is_running and application.focusWidget() is dialog.stop_button
+    wait_until(lambda: not dialog.is_running)
+    # Not on Close, which Stop would hand it to as it is greyed out: the result would be lost.
+    assert application.focusWidget() is dialog.optimise_button
+    dialog.magnification_box.setFocus()
+    QTest.keyClick(dialog.magnification_box, Qt.Key.Key_Return)
+    assert dialog.result is not None and dialog.apply_button.isEnabled()
+    assert window.model.air_gaps()[0].width_mm == 180.0
+    QTest.keyClick(dialog.magnification_box, Qt.Key.Key_Escape)
+    assert not dialog.isVisible()
+    window.close()
+
+
+def test_a_number_still_being_typed_counts(application):
+    """On a Mac a click on a button does not take the keyboard from the box."""
+    window, dialog = opened(application, expander())
+    dialog.magnification_box.selectAll()
+    QTest.keyClicks(dialog.magnification_box, "3")
+    assert dialog.magnification_box.value() != 3.0
+    dialog.optimise()
+    assert dialog.asked.magnification == 3.0
+    wait_until(lambda: not dialog.is_running)
+    dialog.magnification_box.selectAll()
+    QTest.keyClicks(dialog.magnification_box, "2")
+    dialog.apply()  # the result is for 3x, and 2x is asked now
+    assert window.model.air_gaps()[0].width_mm == 180.0 and dialog.result is None
+    window.close()
+
+
+def test_the_redo_keys_of_the_edit_menu_work_in_it(application):
+    window, dialog = opened(application, expander())
+    window.model.set_gap(0, 190.0)
+    window.request_update()
+    settle(window)
+    for keys in window.redo_action.shortcuts():
+        window.undo()
+        settle(window)
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(180.0)
+        dialog.activateWindow()
+        QTest.keySequence(dialog, keys)
+        settle(window)
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(190.0), keys.toString()
+    window.close()
+
+
+def test_another_file_starts_the_form_anew(application):
+    """What was typed for one bench was asked of the next, and searched for."""
+    window, dialog = opened(application, expander())
+    dialog.magnification_box.setValue(3.0)
+    dialog.longest_box.setValue(250.0)
+    search(dialog)
+    assert dialog.result is not None
+    window.model.state = three_lens_relay().state
+    window.side_view.rebuild_element_graphics()
+    window.request_update()
+    settle(window)
+    assert dialog.task == RELAY and len(dialog.rows) == 4 and dialog.result is None
+    assert dialog.longest_box.value() == 0.0
+    assert dialog.magnification_box.value() == pytest.approx(dialog.now["magnification"], abs=1e-3)
+    window.close()
+
+
+@pytest.mark.parametrize("stretch_percent", [100, 115])
+def test_long_names_and_wide_fonts_cut_nothing_off(application, stretch_percent):
+    """Linux and macOS draw the text wider than Windows. With a scroll bar beside it, the table was
+    wider than its room, and the values found were cut off at the right."""
+    usual = application.font()
+    wide = application.font()
+    wide.setStretch(stretch_percent)
+    application.setFont(wide)
+    try:
+        model = expander()
+        for element in model.state.elements:
+            element.label = "A lens with a very long name that somebody gave it"
+        model.state.elements += [
+            make_paraxial_lens(1000.0 + number, 300.0 + 20.0 * number) for number in range(6)
+        ]
+        window, dialog = opened(application, model)
+        assert dialog.table.verticalScrollBar().isVisible()
+        content = dialog.table.widget()
+        assert content.width() <= dialog.table.viewport().width()
+        labels = [label for row in dialog.rows for label in (row.now, row.found)]
+        labels += [label for pair in dialog.design_values.values() for label in pair]
+        for label in labels:
+            assert label.width() >= label.sizeHint().width()
+        for row in dialog.rows:
+            assert row.tick.width() >= row.tick.sizeHint().width()
+        for button in (dialog.optimise_button, dialog.stop_button, dialog.apply_button):
+            assert button.width() >= button.sizeHint().width()
+        window.close()
+    finally:
+        application.setFont(usual)

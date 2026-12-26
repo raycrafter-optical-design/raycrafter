@@ -9,7 +9,10 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter import Bench
+from raycrafter.control.gap_search_jobs import GapSearchJobs
+from raycrafter.core.design_request import DesignRequest
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import state_to_dict
 from raycrafter.mcp_server.server import build_server
 
 
@@ -116,3 +119,47 @@ def test_bench_can_ask_without_applying_and_stop():
     stopped = bench.optimise_gaps("expand", [0], 3.0, stop=lambda: True)
     assert stopped.stopped and not stopped.improved
     assert bench.elements[0].gap_after_mm == first_gap_mm
+
+
+def test_a_worker_stands_by_between_jobs_until_it_is_let_go():
+    """A window keeps one ready while it is open; agents' jobs each start their own."""
+    state = Bench(empty=True)
+    for focal_length_mm in (50.0, 150.0):
+        state.add_paraxial_lens(focal_length_mm)
+    data, request = state_to_dict(state._state()), DesignRequest("expand", (0,), 3.0)
+    jobs = GapSearchJobs()
+
+    def run() -> dict:
+        job_id = jobs.start(data, request)
+        while jobs.status(job_id)["state"] == "running":
+            time.sleep(0.05)
+        return jobs.result(job_id)
+
+    first = run()
+    assert jobs._ready is None  # none was asked for
+    jobs.keep_ready()
+    process = jobs._ready._process
+    jobs.keep_ready()  # one is enough
+    assert jobs._ready._process is process
+    assert run() == first and jobs._ready._process is process
+    process.kill()  # if it is lost, a job starts one of its own
+    process.wait(10.0)
+    assert run() == first
+    process = jobs._ready._process
+    assert process.poll() is None
+    jobs.let_go()
+    assert process.poll() is not None and jobs._ready is None
+    jobs.keep_ready()
+    process = jobs._ready._process
+    jobs.close()
+    assert process.poll() is not None
+
+
+def test_a_worker_that_stands_by_ends_if_raycrafter_is_killed():
+    """Which closes the pipe to it, perhaps while it is still loading the optics."""
+    jobs = GapSearchJobs()
+    jobs.keep_ready()
+    process = jobs._ready._process
+    process.stdin.close()
+    process.wait(60.0)
+    jobs.close()

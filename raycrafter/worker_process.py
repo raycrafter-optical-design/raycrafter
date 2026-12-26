@@ -74,10 +74,10 @@ class WorkerProcess:
         RuntimeError
             If the worker stopped. A new one is started for the next request.
         """
+        self.start()
         process = self._process
-        if process is None or process.poll() is not None:
-            self.close()
-            process = self._start()
+        if process is None:  # closed by another thread at this very moment
+            raise RuntimeError(self.stopped_message)
         assert process.stdin is not None and process.stdout is not None
 
         timed_out = threading.Event()
@@ -109,6 +109,18 @@ class WorkerProcess:
                 raise TimeoutError(f"No reply within {timeout_s:g} s")
             raise RuntimeError(self.stopped_message)
         return json.loads(answer)
+
+    def start(self) -> None:
+        """Start the worker process now, if none runs, so that it is ready (it takes seconds to
+        load Optiland) by the first request. It is not waited for."""
+        if not self.is_running:
+            self.close()
+            self._start()
+
+    @property
+    def is_running(self) -> bool:
+        """True if there is a worker process, and it has not ended."""
+        return self._process is not None and self._process.poll() is None
 
     def close(self) -> None:
         """Stop the worker process, if there is one, even in the middle of a request."""

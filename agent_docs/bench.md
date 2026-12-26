@@ -411,13 +411,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - Several gaps at once, lenses fixed (#593 step 1; window: `g.gaps_window`). `c.design_request`: the form (`DesignRequest`:
   task, gaps, magnification, longest length, smallest gap) and `checked_request` (refusals; which gap can move is
   `gap_optimisation.check_can_optimise`). `c.design_check`: the full check (`check_design` -> `DesignCheck`: quality,
-  `TargetResult`s, light, `glass_foci`), and `best_of`, which alone decides what is better: the task, then the
+  `TargetResult`s, light, `glass_foci`); `blur_of_spots`, the one rule for "in focus" (autofocus's: RMS width, or
+  across a line focus, under `FOCUS_SHRINK` of that at the last lens), for it and for each quick trial, by the rays its
+  quality is measured by; and `best_of`, which alone decides what is better: the task, then the
   nearest to the other targets (`as_near`: within `NEAR` tolerances or `NEAR_SHARE` of the miss), then the best light.
   `c.gap_trials`: one quick trial (`GapTrials.evaluate`; rims seen through) -> `Trial`: residuals and, as smooth
   numbers, how far each limit is kept or broken (`Trial.place(Aims)`). `c.gap_descent` `descend`: numbers only,
   Gauss-Newton steps with the limits made linear, in groups (limits, task, targets). `c.first_order_gaps`: starting points
   that do the task and have the magnification to first order. `c.gap_search`: `optimise_gaps(OS, request, progress,
-  stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none).
+  stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none). Its best ends are
+  checked in full, and more designs if none does there what its quick trial said (`_checked_in_full`).
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`. Tests `test_design_form`.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way

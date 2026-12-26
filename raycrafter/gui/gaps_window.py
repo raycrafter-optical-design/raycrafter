@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QKeySequence, QShortcut, QStandardItemModel
+from PyQt6.QtGui import QResizeEvent, QShortcut, QStandardItemModel
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -60,7 +61,6 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.gap_optimiser import format_merit
-from raycrafter.gui.style import check_box
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
 if TYPE_CHECKING:
@@ -93,14 +93,34 @@ MUCH_LONGER_HINT = "This is more than twice as long as now: a longest total leng
 NOTHING = "\u2014"  # in the table where there is no value
 
 WINDOW_WIDTH_PX = 590
+NAME_GAP_PX = 10  # between a tick box and its name, and a little over
 BOX_WIDTH_PX = 110
 TASK_WIDTH_PX = 170
 VALUE_WIDTH_PX = 112
-NAME_WIDTH_PX = 300
-TABLE_HEIGHT_PX = 296  # room for five gaps or so; more are scrolled to
-MESSAGE_HEIGHT_PX = 96  # room for the longest usual notes; more are scrolled to
+TABLE_HEIGHT_PX = 320  # room for five gaps or so; more are scrolled to
+MESSAGE_HEIGHT_PX = 116  # room for the longest usual notes; more are scrolled to
 POLL_MS = 100
 PROGRESS_STEPS = 1000
+
+
+class _NameTick(QCheckBox):
+    """The tick box of a gap, with as much of its name as there is room for beside the values."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)  # as ``style.check_box``
+        self.name = name
+        self.setToolTip(name)
+        # It takes the room there is, and asks for none.
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Shorten the name to the new width, in the middle: both its ends name a part."""
+        super().resizeEvent(event)
+        self.setText("")
+        room_px = self.width() - self.sizeHint().width() - NAME_GAP_PX
+        name = self.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideMiddle, room_px)
+        self.setText(name.replace("&", "&&"))
 
 
 @dataclass
@@ -108,7 +128,7 @@ class _GapRow:
     """One gap's widgets in the table."""
 
     choice: GapChoice
-    tick: QCheckBox
+    tick: _NameTick
     now: QLabel
     found: QLabel
 
@@ -126,7 +146,8 @@ class GapsWindow(QDialog):
         super().__init__(window)
         self.main_window = window
         self.setWindowTitle("Optimise several gaps")
-        self.jobs: GapSearchJobs | None = None  # made for the first search
+        # Its worker process, which takes seconds to load the optics, stands by while this is open.
+        self.jobs = GapSearchJobs()
         self.job_id: str | None = None  # of the search under way
         self.asked: DesignRequest | None = None  # what the search, or its result, is for
         self.result: dict | None = None  # ``gap_search_tools.result_to_plain``'s
@@ -187,7 +208,7 @@ class GapsWindow(QDialog):
         self.message.setWordWrap(True)
         self.message.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.message.setTextFormat(Qt.TextFormat.RichText)
-        message_area = QScrollArea()
+        self.message_area = message_area = QScrollArea()
         message_area.setObjectName("gapsMessage")
         message_area.setWidgetResizable(True)
         message_area.setFrameShape(QFrame.Shape.NoFrame)
@@ -246,11 +267,10 @@ class GapsWindow(QDialog):
         # The main window's own keys do not reach this one.
         for box in (self.magnification_box, self.longest_box, self.smallest_box):
             leave_undo_keys_to_window(box)
-        for keys, step in (
-            (QKeySequence(QKeySequence.StandardKey.Undo), self.main_window.undo),
-            (QKeySequence("Ctrl+Shift+Z"), self.main_window.redo),
-        ):
-            QShortcut(keys, self, activated=step)
+        window = self.main_window
+        for action, step in ((window.undo_action, window.undo), (window.redo_action, window.redo)):
+            for keys in action.shortcuts():
+                QShortcut(keys, self, activated=step)
 
     @property
     def _state(self) -> OpticalState:
@@ -267,18 +287,33 @@ class GapsWindow(QDialog):
         """Show the window. Unless it was filled in for the bench as it is, it starts anew."""
         self.main_window.finish_pending_redraw()
         if not self.is_running and self.design != design_fingerprint(self._state):
-            self.result, self.last_words = None, ""
-            self.magnification_is_the_users = False
-            self._set_quietly(self.longest_box, 0.0)
-            self._set_quietly(self.smallest_box, SMALLEST_GAP_MM)
-            self._read_bench(choose_task=True)
+            self._start_anew()
         self.show()
         self.raise_()
         self.activateWindow()
+        self.jobs.keep_ready()
+
+    def _start_anew(self) -> None:
+        """Fill the form in for the bench as it is, with nothing left of what was typed."""
+        self.result, self.last_words = None, ""
+        self.magnification_is_the_users = False
+        self._set_quietly(self.longest_box, 0.0)
+        self._set_quietly(self.smallest_box, SMALLEST_GAP_MM)
+        self._read_bench(choose_task=True)
+
+    def _is_another_bench(self) -> bool:
+        """True if none of the parts the form lists are on the bench, and others are."""
+        listed = {row.choice.front_id for row in self.rows} - {""}
+        there = {element.element_id for element in self._state.elements}
+        return bool(listed) and bool(there) and not listed & there
 
     def bench_settled(self) -> None:
-        """A change of the bench has settled: show it, or that the result is no longer for it."""
+        """A change of the bench has settled: show it, or that the result is no longer for it. For
+        another bench (another file was opened) the form starts anew."""
         if not self.isVisible() or self.is_running:
+            return
+        if self._is_another_bench():
+            self._start_anew()
             return
         design = design_fingerprint(self._state)
         if self.words_are_new:
@@ -422,13 +457,7 @@ class GapsWindow(QDialog):
         self.shared_reason = reasons.pop() if len(reasons) == 1 else None  # said once, below
         row = 1
         for choice in choices:
-            tick = check_box("")
-            tick.setText(
-                tick.fontMetrics()
-                .elidedText(choice.name, Qt.TextElideMode.ElideMiddle, NAME_WIDTH_PX - 24)
-                .replace("&", "&&")
-            )
-            tick.setToolTip(choice.name)
+            tick = _NameTick(choice.name)
             tick.setEnabled(choice.problem is None)
             tick.setChecked(
                 choice.problem is None and ticked.get(choice.front_id, choice.suggested)
@@ -470,6 +499,12 @@ class GapsWindow(QDialog):
         if old is not None:
             old.deleteLater()
         self.table.setWidget(content)
+        # The new boxes come after the table for the Tab key, not after the window's last button.
+        before: QWidget = self.table
+        for each in self.rows:
+            self.setTabOrder(before, each.tick)
+            before = each.tick
+        self.setTabOrder(before, self.message_area)
 
     def _show_design(self, check: dict | None, column: int) -> None:
         """Write what a design does in one column (0: now, 1: as found)."""
@@ -560,6 +595,7 @@ class GapsWindow(QDialog):
 
     def optimise(self) -> None:
         """Start the search on the bench as it is."""
+        self._finish_typing()
         if self.is_running:
             return
         self.main_window.finish_pending_redraw()
@@ -567,19 +603,26 @@ class GapsWindow(QDialog):
         self._read_bench()
         if self._problem() is not None:  # the bench has changed; the window says what is wrong
             return
-        if self.jobs is None:
-            self.jobs = GapSearchJobs()
         self.asked = self.request()
         names = {row.choice.index: row.choice.name for row in self.rows}
         self.job_id = self.jobs.start(state_to_dict(self._state), self.asked, names)
         self.progress.setValue(0)
         self._say(STARTING)
+        had_keyboard = self.optimise_button.hasFocus()
         self._show_state()
+        if had_keyboard:
+            self.stop_button.setFocus()
         self.poll_timer.start()
+
+    def _finish_typing(self) -> None:
+        """Take a number that is still being typed: on a Mac a click on a button does not take the
+        keyboard from its box, which is what ends the typing elsewhere."""
+        for box in (self.magnification_box, self.longest_box, self.smallest_box):
+            box.interpretText()
 
     def _poll(self) -> None:
         """Show how far the search is, and its result once there is one."""
-        if self.jobs is None or self.job_id is None:
+        if self.job_id is None:
             self.poll_timer.stop()
             return
         status = self.jobs.status(self.job_id)
@@ -598,37 +641,50 @@ class GapsWindow(QDialog):
     def _search_ended(self) -> None:
         self.job_id = None
         self.poll_timer.stop()
+        # Greyed out, Stop would hand the keyboard on to Close, where the space bar loses the result.
+        had_keyboard = self.focusWidget() in (self.stop_button, self.message_area)
         if self.result is None:
             self._read_bench()  # it may have changed meanwhile
         else:
             self._show_state()
+        if had_keyboard:
+            self.optimise_button.setFocus()
 
     def stop_early(self) -> None:
         """End the search with the best design so far, or with nothing if it has hardly begun."""
-        if self.jobs is None or self.job_id is None:
+        if self.job_id is None:
             return
         if self.jobs.status(self.job_id)["progress_percent"] == 0.0:
             self.stop()
+            self.jobs.keep_ready()  # another one: that search's has ended with it
             self.last_words = STOPPED_EARLY
             self._show_state()
             return
         self.jobs.finish_early(self.job_id)
+        if self.focusWidget() is self.stop_button:
+            self.message_area.setFocus()  # until the result is there (``_search_ended``)
         self.stop_button.setEnabled(False)
         self._say(STOPPING)
 
     def stop(self) -> None:
-        """End the search at once, with nothing, and its process: the window closes."""
-        if self.jobs is not None and self.job_id is not None:
+        """End the search under way at once, with nothing, and its process."""
+        if self.job_id is not None:
             self.jobs.cancel(self.job_id)
             self._search_ended()
 
+    def leave_no_process(self) -> None:
+        """End the search and every process: this window or RayCrafter closes."""
+        self.jobs.let_go()
+        self.stop()
+
     def done(self, code: int) -> None:
         """Closed, by its button, its frame or Escape: a search under way ends with it."""
-        self.stop()
+        self.leave_no_process()
         super().done(code)
 
     def apply(self) -> None:
         """Set the gaps that were found, as one undo step."""
+        self._finish_typing()  # which changes what is asked, so that the result is gone
         result, asked = self.result, self.asked
         if result is None or asked is None:
             return

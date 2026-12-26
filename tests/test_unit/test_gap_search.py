@@ -9,9 +9,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import assemblies, examples, gaps, return_pass
+from raycrafter.core import assemblies, examples, gap_search, gaps, return_pass
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.design_check import best_of, check_design
+from raycrafter.core.design_check import DesignCheck, TargetResult, best_of, check_design
 from raycrafter.core.design_request import (
     COLLIMATE_SOURCE,
     EXPAND,
@@ -24,11 +24,13 @@ from raycrafter.core.gap_descent import descend
 from raycrafter.core.gap_optimisation import COLLIMATE, FOCUS, optimise_gap
 from raycrafter.core.gap_search import apply_optimised_gaps, optimise_gaps
 from raycrafter.core.gap_trials import Aims, GapTrials, set_gaps
+from raycrafter.core.image_surface import set_image_radius
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.lenscatalog import thorlabs
 from tests.return_pass_benches import double_pass_bench
+from tests.test_unit.test_cylinders import plano_convex
 
 
 @pytest.fixture(scope="module")
@@ -408,6 +410,8 @@ def test_a_scan_relay_with_a_scanner_keeps_its_scan():
     model.apply_optimised_gaps(request, result.changes, result.design)
     assert result.after.order <= result.before.order
     assert model.state.fields == fields_before
+    # Where the scanner is imaged is not looked at, and the user is told so.
+    assert result.improved == any("scanned beams cross" in note for note in result.notes())
 
 
 def test_a_gap_of_a_return_pass_moves_both_passes():
@@ -671,3 +675,107 @@ def test_a_rim_that_is_not_round_brings_a_search_back_too(catalogue):
 
     descend(look, start, np.array([0.5, 0.5, 1.0]), np.array([400.0, 400.0, 400.0]))
     assert ends and min(ends) < 5.0
+
+
+# ------------------------------- the quick trial and the full check agree on what a focus is
+
+
+def quick_and_full(state: OpticalState, request: DesignRequest, gaps_mm) -> tuple[bool, bool]:
+    """Whether the design with these gaps does the task: by a quick trial, and by the full check."""
+    trial = GapTrials(state, request, frozenset()).evaluate(np.array(gaps_mm))
+    applied = copy.deepcopy(state)
+    set_gaps(applied, request, np.array(gaps_mm))
+    return trial.order[0] == 0.0, check_design(applied, request).task.met
+
+
+def test_a_design_out_of_focus_by_the_full_check_is_not_found_by_the_search(catalogue):
+    """With its first gap locked this relay ended at a design at the very edge of what the quick
+    trial took for a focus (39.54, 99.43 and 7.65 mm), which the full check, measuring how wide the
+    light is by other rays, called out of focus: the result was a target missed."""
+    state = three_lens_relay(catalogue)
+    state.source_gap_locked = False
+    state.elements[0].locked_to_next = True
+    state.elements[1].z += 5.0
+    request = DesignRequest(RELAY, (-1, 1, 2), 2.0)
+    result = optimise_gaps(state, request)
+    assert result.after.missed == ()
+    assert result.after.quality < 29.5
+    quick, full = quick_and_full(state, request, [39.54, 99.43, 7.65])
+    assert quick == full
+
+
+@pytest.mark.parametrize(
+    "gaps_mm",
+    [
+        (40.1, 110.26, 455.55, 411.41),  # in focus
+        (50.0, 100.0, 60.0, 155.0),  # not
+        (350.7, 189.0, 110.0, 108.3),  # a beam so heavily cut that other rays are traced for it
+        (339.0, 50.2, 293.6, 75.9),  # the same, with no more than a ray or two of the first left
+    ],
+)
+@pytest.mark.parametrize("image_radius_mm", [None, -60.0])
+def test_the_quick_trial_and_the_full_check_agree_on_a_focus(catalogue, gaps_mm, image_radius_mm):
+    state = three_lens_relay(catalogue)
+    state.source_gap_locked = False
+    set_image_radius(state, image_radius_mm)
+    quick, full = quick_and_full(state, DesignRequest(RELAY, (-1, 0, 1, 2), 2.0), gaps_mm)
+    assert quick == full
+
+
+def test_a_line_focus_is_a_focus():
+    """Autofocus puts the image plane on the line focus of a cylindrical lens, where the light is as
+    wide as ever along the line; the optimiser used to say that it comes to no focus there."""
+    model = OpticalModel(empty=True)
+    model.state = OpticalState(elements=[plano_convex(True, z=50.0)], fields=[BEAM], image_z=60.0)
+    request = DesignRequest(FOCUS_TO_SPOT, ())
+    assert not check_design(model.state, request).task.met
+    model.autofocus()
+    assert check_design(model.state, request).task.met
+
+
+# ------------------------------------------ what passes the full check wins over what fails it
+
+
+def checked(gap_mm: float, met: bool, quality: float, rays: int = 127, magnification_miss=0.0):
+    """A design with one gap, as if it had been checked in full."""
+    task = TargetResult("focused", 2.0, 1.0 if met else np.inf, 0.0, "x", 0.0 if met else np.inf)
+    target = TargetResult("magnification", 2.0, 2.0, 0.02, "x", magnification_miss)
+    check = DesignCheck(quality, "µm", task, (target,), (rays,), (127,), frozenset())
+    return np.array([gap_mm]), check
+
+
+def test_a_design_that_fails_its_full_check_never_wins_over_one_that_passes():
+    before, passes = checked(10.0, False, 900.0, rays=80), checked(20.0, True, 50.0, rays=80)
+    fails = checked(30.0, False, 1e-9, rays=80)
+    assert gap_search._best_checked([before, fails, passes]) == passes
+    # Nor by letting more light through, which counts before the quality for one gap.
+    lighter = checked(40.0, False, 1.0, rays=127)
+    assert gap_search._best_checked([before, lighter, passes]) == passes
+    further_off = checked(50.0, True, 1.0, rays=127, magnification_miss=9.0)
+    assert gap_search._best_checked([before, further_off, passes]) == passes
+    lighter_too = checked(60.0, True, 60.0, rays=127)
+    assert gap_search._best_checked([before, passes, lighter_too]) == lighter_too
+    # The bench as it is stays, if it passes and what was found does not.
+    assert gap_search._best_checked([passes, fails, lighter]) == passes
+
+
+def test_more_designs_are_checked_where_the_best_ends_fail_the_full_check(catalogue, monkeypatch):
+    """Whatever the quick trials say: here the full check will have none of the designs that the
+    searches end at."""
+    lenses = (("AC254-050-A", 50.0, True), ("AC254-100-A", 200.0, False))
+    state = doublets(catalogue, *lenses, fields=POINTS, image_z=290.0)
+    request = DesignRequest(RELAY, (0, 1), 2.0)
+    ends_mm = after_mm(optimise_gaps(state, request))
+    real, refused = check_design, []
+
+    def check(design: OpticalState, asked: DesignRequest) -> DesignCheck:
+        found = real(design, asked)
+        if gaps.air_gaps(design)[0].width_mm == pytest.approx(ends_mm[0], abs=0.05):
+            refused.append(design)
+            return replace(found, task=replace(found.task, reached=np.inf, miss=np.inf))
+        return found
+
+    monkeypatch.setattr(gap_search, "check_design", check)
+    result = optimise_gaps(state, request)
+    assert refused and result.improved
+    assert result.after.task.met

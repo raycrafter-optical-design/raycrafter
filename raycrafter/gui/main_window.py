@@ -428,7 +428,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.tolerancing.stop()
             self.psf_panel.stop_light_sheet()
             if self.gaps_window is not None:
-                self.gaps_window.stop()
+                self.gaps_window.leave_no_process()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
