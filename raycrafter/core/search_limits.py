@@ -512,35 +512,42 @@ def space_and_pulse(state: OpticalState, request: SearchLimits) -> SpaceAndPulse
     return measured
 
 
-def why_over_limits(measured: SpaceAndPulse, request: SearchLimits) -> str:
-    """Why a finished design does not keep the limits; "" if it does."""
+def limits_not_kept(measured: SpaceAndPulse, request: SearchLimits) -> list[str]:
+    """Each limit that a finished design does not keep, in words."""
+    over = []
     if request.free_space_mm is not None:
         place = request.free_space_at
-        free_mm = {
-            BEFORE: measured.free_before_mm,
-            BEHIND: measured.free_behind_mm,
-            BETWEEN: max(measured.free_between_mm, default=0.0),
-        }.get(place)
-        if free_mm is None:
+        between = measured.free_between_mm
+        if place == BEFORE:
+            free_mm = measured.free_before_mm
+        elif place == BEHIND:
+            free_mm = measured.free_behind_mm
+        elif place == BETWEEN:
+            free_mm = max(between, default=0.0)
+        else:
             number = _gap_number(place) - 1
-            between = measured.free_between_mm
             free_mm = between[number] if number < len(between) else 0.0
         if free_mm < request.free_space_mm - ROUNDING_MM:
-            return f"less than {request.free_space_mm:g} mm is free {place_words(place)}"
+            over.append(f"less than {request.free_space_mm:g} mm is free {place_words(place)}")
     largest = request.gdd_limit_fs2
     if largest is not None:
         if measured.gdd_fs2 is None:
-            return "its pulse stretching is not known"
-        if abs(measured.gdd_fs2) > largest * (1.0 + 1e-6):
-            return "it stretches the pulse more than allowed"
-    return ""
+            over.append("its pulse stretching is not known")
+        elif abs(measured.gdd_fs2) > largest * (1.0 + 1e-6):
+            over.append("it stretches the pulse more than allowed")
+    return over
+
+
+def why_over_limits(measured: SpaceAndPulse, request: SearchLimits) -> str:
+    """Why a finished design does not keep the limits, the first reason; "" if it does."""
+    return next(iter(limits_not_kept(measured, request)), "")
 
 
 def compared_notes(measured: SpaceAndPulse, request: SearchLimits) -> list[str]:
     """What to say of a design that the found ones are only compared with, and that need not
     keep the limits."""
-    over = why_over_limits(measured, request)
-    return [f"It does not keep the limits asked for: {over}"] if over else []
+    over = limits_not_kept(measured, request)
+    return [f"It does not keep the limits asked for: {', and '.join(over)}"] if over else []
 
 
 # ---------------------------------------------------------------------- in words
