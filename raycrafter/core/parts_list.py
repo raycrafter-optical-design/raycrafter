@@ -53,7 +53,12 @@ DESIGN_ONLY_VENDOR = "Other"
 
 # Supplier -> page address, "{part}" being the part number as the catalogue has it. Only a
 # pattern opened by hand for three parts of the supplier, which each showed the right part.
-LINK_PATTERNS: dict[str, str] = {}
+LINK_PATTERNS: dict[str, str] = {
+    # Goes on to the part's page; a "/" in the number is handled ("DFM1/M").
+    "Thorlabs": "https://www.thorlabs.com/thorproduct.cfm?partnumber={part}",
+    # A search by stock number, which goes on to the part's page (also of one no longer sold).
+    "Edmund Optics": "https://www.edmundoptics.com/search/?criteria={part}",
+}
 
 
 @dataclass(frozen=True)
