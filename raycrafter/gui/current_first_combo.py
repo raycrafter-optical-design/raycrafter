@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+TEXT_MARGIN_PX = 2  # that Qt leaves on the text's sides
+
 
 class CurrentFirstComboBox(QComboBox):
     """A drop-down with a styled list, the same width as the box, in a fixed order.
@@ -56,6 +58,16 @@ class CurrentFirstComboBox(QComboBox):
         option.textAlignment = self.text_alignment
         if self.currentIndex() < 0:
             option.currentText = self.placeholderText()
+        if self.list_shows_whole_entries:  # too long a text keeps its start, and ends in "…"
+            room = self.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                option,
+                QStyle.SubControl.SC_ComboBoxEditField,
+                self,
+            )
+            option.currentText = self.fontMetrics().elidedText(
+                option.currentText, Qt.TextElideMode.ElideRight, room.width() - TEXT_MARGIN_PX
+            )
         painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 

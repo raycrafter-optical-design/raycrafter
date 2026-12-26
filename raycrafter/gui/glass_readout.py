@@ -1,6 +1,7 @@
 """The readout at the right of the status bar: what the glass and coatings transmit along the
-central ray (#88; not what rims and apertures stop, which ``collection_readout`` gives, #301) and
-the GDD the glass adds (#87), for the selected field. Pressing it opens the window of numbers."""
+central ray (#88; not what rims and apertures stop, which ``collection_readout`` gives, #301), the
+share that polarising parts leave (#592) and the GDD the glass adds (#87), for the selected field.
+Pressing it opens the window of numbers."""
 
 from __future__ import annotations
 
@@ -10,9 +11,15 @@ from PyQt6.QtWidgets import QPushButton, QWidget
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.polarisation import share_words
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
+
+POLARISATION_TOOLTIP = (
+    "Polarisation: how much of the selected field's light is left behind the wave plates, polarisers "
+    "and beam splitter cubes. Press for the light behind each part."
+)
 
 
 class GlassReadout(QPushButton):
@@ -69,20 +76,31 @@ class GlassReadout(QPushButton):
         # Each number on its own: a black box gives the GDD from its surrogate, but no
         # transmission (#289). Say why a "-" is one, in the tooltip and beside it for a box.
         reasons = [r for r in (transmission.unavailable_reason, dispersion.unavailable_reason) if r]
-        transmitted = percent_text(transmission.total)
+        transmitted = percent_text(transmission.glass_and_coatings)
+        if transmission.unavailable_reason:
+            transmitted = percent_text(transmission.total)
+        # Its own readout, as it changes with a turn of a plate and the glass does not (#592)
+        polarised = model.compute_polarisation()
+        share = ""
+        if polarised:  # as in the total, without what is left out of that
+            ours = transmission.polarisation or polarised[0]
+            share = f"   Polarisation {share_words(ours.share, ours.share_range)} left"
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
         elif objective:
             transmitted += " (objective not counted)"
-        self.setText(f"Glass/coatings {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
+        self.setText(f"Glass/coatings {transmitted}{share}   GDD {gdd_text(dispersion.gdd_fs2)}")
         if reasons:
             self.setToolTip("\n".join(dict.fromkeys(reasons)))
         elif transmission.black_boxes:  # what a box passes and where that comes from (#289)
             self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
         else:
             self.setToolTip(self.normal_tooltip)
+        if polarised:
+            warned = dict.fromkeys(each for result in polarised for each in result.warnings)
+            self.setToolTip("\n".join([*warned, POLARISATION_TOOLTIP, self.toolTip()]))
         if self.dialog is not None:
-            self.dialog.show_results(transmission, dispersion)
+            self.dialog.show_results(transmission, dispersion, polarised)
         return dispersion.pieces
 
     def show_dialog(self) -> None:

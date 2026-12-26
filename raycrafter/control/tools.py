@@ -21,6 +21,7 @@ from dataclasses import asdict
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.cube_tools import CubeTools, cube_properties
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.field_tools import FieldTools, field_properties
@@ -43,6 +44,7 @@ from raycrafter.control.obstruction_tools import ObstructionTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
+from raycrafter.control.polarisation_tools import PolarisationTools, plate_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
 from raycrafter.control.scanner_tools import ScannerTools
@@ -57,6 +59,7 @@ from raycrafter.core import cage_cubes, gap_optimisation, return_pass
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.element_drawing import black_box_facing
+from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
@@ -69,6 +72,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    PolarisationKind,
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
@@ -186,6 +190,8 @@ def _element_properties(element: AnyElement) -> dict:
         "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
+        "beam_splitter_cube": cube_properties(element),
+        "polarisation_plate": plate_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -213,6 +219,8 @@ class DesignTools(
     SweepTools,
     WavefrontTools,
     WindowTools,
+    CubeTools,
+    PolarisationTools,
     PolychromaticTools,
     ImageTools,
     ToleranceTools,
@@ -290,7 +298,8 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        mirror, or a beam splitter cube that turns the light. ``instruments`` lists
+        the live instruments (``add_instrument``): each one's
         ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
         ``results``. ``return_passes`` says where a mirror sends the light back through the
         elements in front of it (``send_light_back``): ``mirror_index``, ``first_pass_indices`` and
@@ -299,7 +308,12 @@ class DesignTools(
 
         A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
         its ``window`` spec (``diameter_mm``, null if it has a ``rectangle_mm``, ``thickness_mm``, ``material``,
-        ``material_label``, ``coating``); ``window`` is null for any other element. Each
+        ``material_label``, ``coating``); ``window`` is null for any other element. A
+        beam splitter cube (``add_beam_splitter_cube``) is a square window whose
+        ``beam_splitter_cube`` holds ``size_mm``, ``side_deg``, ``turns``, ``turns_back`` and how it
+        shares the light, and a wave plate or polariser (``add_polarisation_plate``) a round one
+        whose ``polarisation_plate`` holds ``kind``, ``axis_deg``, ``design_wavelength_nm`` and
+        ``extinction_ratio`` (both null for any other element). Each
         element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
@@ -377,7 +391,7 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
-            "folded": any(isinstance(element, PlacedMirror) for element in state.elements),
+            "folded": is_folded(state),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
@@ -411,6 +425,12 @@ class DesignTools(
             "light_guide": light_guide_properties(self.model),
             "beam_profile": str(state.beam_profile),
             "gaussian_fill_factor": state.gaussian_fill_factor,
+            "source_polarisation": {
+                "kind": str(state.source_polarisation.kind),
+                "angle_deg": state.source_polarisation.angle_deg
+                if state.source_polarisation.kind == PolarisationKind.LINEAR
+                else None,
+            },
             **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),

@@ -105,6 +105,7 @@ from raycrafter.gui.field_controls import (
     PAIRED_ROW_LABELS,
     PAIRED_ROWS,
     PHANTOM_LIGHT,
+    POLARISATION_BOX_WIDTH_PX,
     PROFILE_BOX_WIDTH_PX,
     PROFILES,
     RAYS_BOX_WIDTH_PX,
@@ -130,6 +131,7 @@ from raycrafter.gui.field_table import (
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import ScaledSlider
+from raycrafter.gui.source_polarisation_row import SourcePolarisationRow
 from raycrafter.gui.style import check_box, section_label
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
@@ -243,6 +245,7 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         self.settings_profile_slot = QVBoxLayout()
         self.settings_layout.insertLayout(0, self.settings_profile_slot)
         self.settings_profile_slot.addWidget(self.profile_row)
+        self.settings_profile_slot.addWidget(self.polarisation_row)
         # Every kind of light has one layout (#454): the table (or a guide's wavelengths) on
         # top, then its values and settings in a column beside its drawing.
         self.values_settings_slot.addWidget(self.settings_panel)
@@ -407,6 +410,11 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         page_layout.setContentsMargins(0, 6, 0, 0)  # room under the table's rule
         self.profile_row = QWidget()  # put among the settings by __init__
         self.profile_row.setLayout(profile_row)
+        self.polarisation_row = SourcePolarisationRow()  # there too (#592)
+        _size_drop_down(self.polarisation_row.kind_box)
+        _size_box(self.polarisation_row.angle_box)
+        _keep_wide_enough(self.polarisation_row.kind_box, POLARISATION_BOX_WIDTH_PX)
+        self.polarisation_row.changed.connect(self.on_polarisation_changed)
         self.form_panel = QWidget()
         self.form_panel.setLayout(self.form)
         self.sketch_panel = QWidget()
@@ -681,6 +689,12 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         """Another fill factor was typed or stepped to."""
         self.model.set_gaussian_fill_factor(value)
         self.fields_changed.emit(None)
+
+    def on_polarisation_changed(self, kind: str, angle_deg: float | None) -> None:
+        """Another polarisation of the light was chosen, or another angle of linear light."""
+        self.model.set_source_polarisation(kind, angle_deg)
+        self.show_profile()
+        self.fields_changed.emit(("source polarisation", kind))
 
     def set_stop_fill_fraction(self, percent: int) -> None:
         """The "Fill ... % of the stop" box was changed."""

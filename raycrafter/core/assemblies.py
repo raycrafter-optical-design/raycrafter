@@ -22,9 +22,14 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     PlacedObstruction,
+    is_beam_splitter_cube,
 )
 
 PLOSSL_NAME = "Plossl pair"
+CUBE_TURN_REASON = (
+    "A beam splitter cube, or an assembly that holds one, cannot be turned round: choose the side "
+    "its light leaves by, or which way the light goes, in its settings"
+)
 
 
 def assembly_indices(state: OpticalState, element_index: int) -> list[int]:
@@ -175,6 +180,8 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
         raise ValueError(curved_mirror_turn_reason(curved[0], alone=len(members) == 1))
     if mirrors:
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
+    if any(is_beam_splitter_cube(state.elements[index]) for index in members):
+        raise ValueError(CUBE_TURN_REASON)
     if any(getattr(state.elements[index], "objective", None) for index in members):
         raise ValueError(
             "A datasheet objective, or an assembly that holds one, cannot be turned round"
@@ -213,6 +220,8 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
             element.flipped = not element.flipped
         if isinstance(element, PlacedLens) and element.tilt_x_deg != 0.0:
             element.tilt_x_deg = -element.tilt_x_deg  # turned about y, a lean about x reverses
+        if isinstance(element, PlacedLens) and element.polarisation is not None:
+            element.polarisation = element.polarisation.turned_round()
         if isinstance(element, PlacedObstruction):
             # Turned round about the vertical (y) axis, it is mirrored in x.
             element.centre_x_mm = -element.centre_x_mm
@@ -257,6 +266,8 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
         raise ValueError(curved_mirror_turn_reason(element))
     if isinstance(element, PlacedLens) and element.is_objective:
         raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
+    if is_beam_splitter_cube(element):
+        raise ValueError(CUBE_TURN_REASON)
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
         problem = overlap_when_turned(state, [element_index])
         if problem is not None:
@@ -264,6 +275,8 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
         element.flipped = not element.flipped
         if element.tilt_x_deg != 0.0:
             element.tilt_x_deg = -element.tilt_x_deg  # turned about y, as ``_mirror`` turns it
+        if element.polarisation is not None:
+            element.polarisation = element.polarisation.turned_round()
 
 
 def overlap_when_turned(

@@ -226,6 +226,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
+- Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
+  (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
+  (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
+- Wave plates and polarisers (#592): `Tool.ADD_POLARISATION_PLATE` in the Window button's menu (`WINDOW_FAMILY`; no key), `polarisation_actions`
+  (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
+  (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
+  How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
+  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
+  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With
@@ -598,11 +607,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
-- `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`,
+- `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
   `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction); Lens, Objective (#587), Window and Immersion have
-  buttons of their own (Rob 261220); chosen by corner click or right-click,
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the Window button `WINDOW_FAMILY` (window, wave plate or polariser, #592), the Mirror
+  button `MIRROR_FAMILY`; Lens, Objective (#587) and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their

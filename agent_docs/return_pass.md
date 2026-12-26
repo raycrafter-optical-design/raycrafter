@@ -31,6 +31,15 @@ turned round (`flipped`; not an ideal one or a window, for which files keep no w
 back has the medium and lock of the first pass's. The gap behind the last return element: own
 width and lock, medium of the gap in front of the run.
 
+## A beam splitter cube in the way (#592)
+`turn_deg` + 180, `turns` and `turns_back` change places. A cube whose two ways differ *parts* the light (`state.parts_light`): the light
+coming back goes elsewhere, so
+- it is always the first element of the run (`how_far_back` stops at it, `ends_at_a_cube`);
+- one put or changed in the way of the light coming back becomes the start of the run (`_first_met_again`);
+- nothing met twice may go in front of it;
+- what is behind keeps its distance from the cube's side, not from A (`_shift_behind`, `last_element_moves_by`, `shift_behind_mm`).
+A cube that does the same on both passes is an ordinary part of the run.
+
 ## The mirror's own tilt
 `PlacedMirror.tilt_deg` (0 to 5, towards `turn_deg`; `incidence_deg` stays 0): the light leaves by twice the
 tilt, the axis goes straight back, so the return elements stay the mirror images they are. A setting of the
@@ -71,7 +80,8 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `move_to` (exact, key planes) | as a drag, but refused if it cannot be exact |
 | `set_gap`, `set_gap_locked` | F, of the gap it is on the first pass; S from the last return element on |
 | `set_source_gap`, `set_source_z`, `set_source_gap_locked` | S: the whole design moves, or only the SP |
-| `flip_lens`, `set_window`, `set_lens_coating`, `set_lens_rotation`, `set_paraxial_lens`, `set_aperture_diameter`, `set_aperture_rectangle`, `set_obstruction` | F: the part, so both passes |
+| `flip_lens`, `set_window`, `set_cube` (side and ways as seen on the pass it is asked on), `set_lens_coating`, `set_lens_rotation`, `set_paraxial_lens`, `set_aperture_diameter`, `set_aperture_rectangle`, `set_obstruction` | F: the part, so both passes |
+| `set_polarisation_plate` | F; the axis is the same number on both passes (x and y are the same directions) |
 | `set_plate_tilt`, `set_mirror` (`turn_deg`, `offset_mm`) | F, sign as seen on the pass it is asked on |
 | `set_mirror` on the return mirror | its size, `tilt_deg` (0 to 5) and `turn_deg` are free; incidence, curvature: refused, "delete the return mirror first" |
 | `set_mirror_scan`, `set_lens_aberrations`, `set_objective` | F; refused for the mirror and in the run |
@@ -105,7 +115,7 @@ A new OM method that can change elements must be guarded and added to `_HANDLERS
 (`test_every_guarded_method_knows_what_to_do_with_a_return_pass`).
 
 ## What may be met twice
-Glass lenses, cylinders, windows and tilted plates, ideal lenses, black boxes, flat folds, apertures,
+Glass lenses, cylinders, windows and tilted plates, wave plates and polarisers, beam splitter cubes, ideal lenses, black boxes, flat folds, apertures,
 obstructions, the stop (the way back has an ordinary aperture of its size).
 Refused, with the reason: a scanner, a curved mirror, another mirror at incidence 0, a datasheet objective or a
 lens with given aberrations (one way only), cage cubes, live instruments, a curved or scanning return
@@ -159,7 +169,7 @@ the wash and caption of the way back in SV.
 ## Not done
 - Changing how far back the light goes: undo, or delete the mirror and put in a new one (not
   `release_return_pass` and send again: the released lenses stay, so the light would meet them too).
-- Two return passes, curved or scanning return mirrors, polarisation (a PBS is only a fold or a window).
+- Two return passes, curved or scanning return mirrors, polarisation (a beam splitter cube is only geometry, #592 step 1).
 
 ## Log
 `log/return_pass.md`

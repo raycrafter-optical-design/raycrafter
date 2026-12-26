@@ -15,6 +15,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core import obstructions
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
 from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.fold_mirrors import (
     face_profile_mm,
@@ -86,8 +87,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
     opening. A cylindrical or rectangular lens is drawn as its y-z section
-    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``. A
-    lens is drawn at its outside size (``PlacedLens.whole_glass``, #145).
+    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``, a
+    beam splitter cube with its diagonal. A lens is drawn at its outside size (``PlacedLens.whole_glass``, #145).
 
     Parameters
     ----------
@@ -119,6 +120,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     if lens.is_tilted:  # a flat plate (#425): cut through its centre, its far rims faint
         section = plate_section(lens, point_count)
         return LensOutline([section.body], [section.body, *section.near_rims], section.far_rims)
+    if lens.cube is not None:
+        return _cube_outline(lens, point_count)
     lens = side_section(lens)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
@@ -150,6 +153,21 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
     return LensOutline(bodies, lines)
+
+
+def _cube_outline(cube: PlacedLens, point_count: int) -> LensOutline:
+    """A beam splitter cube (#592): its square section, with its diagonal. One that turns the light
+    out of the plane of the drawing is cut across, so it shows as a faint line at the middle."""
+    outline = _single_body_outline(cube, point_count)
+    corners = diagonal_corners_mm(cube)
+    low, high = 0.5 * (corners[0] + corners[1]), 0.5 * (corners[2] + corners[3])
+    if abs(high[1] - low[1]) > 0.0:  # turned up or down: the diagonal is seen from its edge
+        outline.lines.append((np.array([low[2], high[2]]), np.array([low[1], high[1]])))
+    else:
+        half_mm = 0.5 * cube.thickness
+        middle_z = np.full(2, cube.z + half_mm)
+        outline.faint_lines.append((middle_z, np.array([-half_mm, half_mm])))
+    return outline
 
 
 STAMP_ALPHA = 0.25  # a black box's name is stamped across it this opaque (75% transparent)

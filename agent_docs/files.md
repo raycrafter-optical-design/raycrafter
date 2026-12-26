@@ -536,6 +536,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
+- A beam splitter cube (#592) is its own element type, `beam_splitter_cube` (`front_z_mm`, `size_mm`, `material`, `coating`,
+  `turn_deg`, `turns`, `turns_back`, and how it shares the light: `ADDED_BEAM_SPLITTER_CUBE_KEYS`), not a window with more keys: 0.1.8 would open such a window and drop the diagonal. It refuses the
+  type as made by a later version. ZMX: a cube that turns the light on either pass is refused (`beam_splitter_cube.zmx_problem`);
+  one that lets it straight through is written as its block of glass, with a note.
+- A wave plate or polariser is an element type, `polarisation_plate`, for the same reason. The design key `source_polarisation` is written only for
+  polarised light (as `return_passes`), so 0.1.8 opens every other design. ZMX: the plates' glass, with a note (`c.zmx_left_out`).
 - `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older
   RaCr opens every other file; it refuses this one as made by a later version.
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to

@@ -39,7 +39,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
-  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `evaluate_errors` = what-if of one set of errors against the design (the source's under `SOURCE_INDEX`; `notes` only when a
+  given error of the source changes nothing). A tilt of a finite object is left out, and `OBJECT_TILT_NOTE` says so (#257). With a separate EP:
   `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
   and the report, GUI tooltip and summary name the EP as the refocused plane.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
@@ -64,6 +65,8 @@ integration `test_tolerance_run` (Monte Carlo, report).
   against Zemax: evaluation `cylinder_crossed_pair` `perturbed`.
   The source (#254) is "element -1" in terms and errors: never index a list with a term's
   `element_index` (-1 is the last element); `ToleranceResult.name_of`.
+- A beam splitter cube (#592) has no error of its own but the gap behind it: the others are zero in a set, refused if given
+  (`set_element_tolerances`, `perturbed`), and the results say so (`CUBE_NOTE`).
 - A design with a return pass (return_pass.md, #588) has one set of errors per part, met
   on both passes with the right signs (`c.return_pass_errors`): never give errors to a return element.
 

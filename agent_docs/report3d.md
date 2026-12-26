@@ -39,6 +39,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
   any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
+- Beam splitter cubes (#592): `fold_path.folds` lists the mirrors and the cubes that turn the light (`Fold`; `folds_path`). OL has no
+  surface at a cube's diagonal, so `scene.rays_in_space` adds the point where each ray meets it (`_with_diagonal_row`).
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `is_mirror_shadow` (an obstruction where a tilted mirror of another leg is, e.g. a Newtonian's diagonal:
@@ -186,7 +188,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`MtfResult.geometric`, #551) names its curves "(geometric)" (`draw_mtf`, `mtf_chart`, `draw_colour_mtf`) and its
   cards "Geometric MTF" / "Polychromatic geometric MTF"; the header's Strehl reading gives a bound (`strehl_text`).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
-  `glass_cards`: the tiles and the two cards with their tables, only with real glass;
+  `glass_cards`; with `r.polarisation_report` (`polarisation_card`, #592: a table per wavelength, only for a design with something polarised;
+  `polarisation_rows` are the window's too): the tiles and the two cards with their tables, only with real glass;
   the objective left out by default, with it behind a checkbox (`c.transmission.objective_to_leave_out`, #429; CSS only), also in
   the header, and in the comparison table and the window's footer (#527);
   card titled "Glass and coating transmission", its table one row per lens: coating

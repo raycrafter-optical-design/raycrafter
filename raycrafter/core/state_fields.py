@@ -12,6 +12,33 @@ from typing import NamedTuple
 DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
 
 
+class PolarisationKind(StrEnum):
+    """How the light leaves the source (``raycrafter.core.polarisation``, #592)."""
+
+    UNPOLARISED = "unpolarised"
+    LINEAR = "linear"
+    RIGHT_CIRCULAR = "right_circular"  # clockwise, as seen looking back at the source
+    LEFT_CIRCULAR = "left_circular"
+
+
+@dataclass(frozen=True)
+class SourcePolarisation:
+    """The polarisation of the light of every field (#592). It changes how much light goes where,
+    not where the rays go.
+
+    Attributes
+    ----------
+    kind : PolarisationKind
+        Unpolarised, the default, for every design that says nothing else.
+    angle_deg : float
+        Of linear light: the direction its electric field swings along, from +x towards +y, 0 up
+        to 180 (90, the default, is up in the side view). Always 90 for the other kinds.
+    """
+
+    kind: PolarisationKind = PolarisationKind.UNPOLARISED
+    angle_deg: float = 90.0
+
+
 class BeamProfile(StrEnum):
     """How bright a beam is across itself (see ``raycrafter.core.beam_profile``)."""
 

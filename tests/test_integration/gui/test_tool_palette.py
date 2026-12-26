@@ -130,9 +130,8 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
 
 
 def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
-    """#368: W, I and O (#587) are the buttons' own shortcuts; U (in the Custom button's menu)
-    is a shortcut of its own, as a hidden action takes none. Custom mirror has no key."""
-    assert palette.tool_actions[Tool.ADD_WINDOW].shortcut().toString() == "W"
+    """#368: I and O (#587) are the buttons' own shortcuts; U and W (#592), of buttons with a menu
+    of tools, are shortcuts of their own, as a hidden action takes none. Custom mirror has no key."""
     assert palette.tool_actions[Tool.ADD_MEDIUM].shortcut().toString() == "I"
     assert palette.tool_actions[Tool.ADD_OBJECTIVE].shortcut().toString() == "O"
     chosen = []
@@ -142,6 +141,10 @@ def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
     }
     family_keys["U"].activated.emit()
     assert chosen[-1] == Tool.ADD_CUSTOM_LENS
+    palette.tool_actions[Tool.ADD_POLARISATION_PLATE].trigger()  # the button now shows this one
+    palette.show_in_button(Tool.ADD_POLARISATION_PLATE)
+    family_keys["W"].activated.emit()
+    assert chosen[-1] == Tool.ADD_WINDOW
     assert "O" not in family_keys  # one way to it, not two that would cancel each other
     assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
     assert "" not in family_keys

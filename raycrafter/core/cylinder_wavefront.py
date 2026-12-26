@@ -54,7 +54,7 @@ product's phase changes by more than ``pupil_wave.LARGEST_PHASE_STEP_WAVES`` bet
 samples (``resolved_shift_count``). Across a line focus that is near zero frequency; along it,
 nowhere below the cutoff. Near a telecentric section the pupil seen from the image is far
 narrower one way than the other (1.2 mrad in x against 0.1 in y on ``cylinder_pcx`` 0.6 mm
-from it): the MTF's even grid is then made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``), since
+from it): the MTF's even grid is then made finer across it (``mtf_pupil.FEWEST_SAMPLES_ACROSS``), since
 the MTF along the wide way sums over the narrow one. (Without a cylinder the check is made only
 where the rays do not resolve the whole wavefront, far from focus, and otherwise than here:
 ``shifted_pupil``, #440.) The PSF and Strehl ratio sum the whole wavefront, so they still need
@@ -81,7 +81,7 @@ NOT_FOCUSED_REASON = (
 # row, a column or a diagonal of the grid) for its phase to be interpolated between them. Linear
 # interpolation along a step whose second difference is d is off by at most d / 8 in its middle,
 # so within 0.06 waves here. The diagonals are checked as well as the rows and columns since the
-# interpolation is over triangles (``mtf._resampled_pupil``), whose long sides may run
+# interpolation is over triangles (``mtf_pupil.resampled_pupil``), whose long sides may run
 # diagonally: their second difference includes the cross term (astigmatism at 45 deg).
 LARGEST_PHASE_CURVATURE_WAVES = 0.5
 

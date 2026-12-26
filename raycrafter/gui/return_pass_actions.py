@@ -24,7 +24,14 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import return_pass
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    is_beam_splitter_cube,
+    parts_light,
+)
 from raycrafter.gui.bar_controls import drop_down
 from raycrafter.gui.style import colour_with_alpha
 
@@ -101,6 +108,9 @@ class ReturnPassSketch(QWidget):
             painter.drawLine(QPointF(x, y - half), QPointF(x, y + half))
             for step in range(-half, half, 8):
                 painter.drawLine(QPointF(x, y + step + 8), QPointF(x + 6, y + step))
+        elif is_beam_splitter_cube(element):
+            painter.drawRect(QRectF(x - 13, y - 13, 26, 26))
+            painter.drawLine(QPointF(x - 13, y - 13), QPointF(x + 13, y + 13))
         elif isinstance(element, PlacedLens) and element.thickness > 0.0:
             path = QPainterPath(QPointF(x, y - half))
             path.quadTo(x + 15, y, x, y + half)
@@ -136,7 +146,8 @@ class ReturnPassSketch(QWidget):
         """Out above the axis to the mirror, and back below it past the last part met again."""
         out_y, back_y = middle - LINE_OFFSET_PX, middle + LINE_OFFSET_PX
         mirror_x, start_x = x_of[self.mirror_index], 8.0
-        end_x = x_of[self.first_index] - 30.0
+        leaves_by_the_side = parts_light(self.state.elements[self.first_index])  # a cube's (#592)
+        end_x = x_of[self.first_index] - (0.0 if leaves_by_the_side else 30.0)
         painter.setPen(QPen(pen_colour(palette.RAY), 2.0))
         painter.setBrush(pen_colour(palette.RAY))
         painter.drawLine(QPointF(start_x, out_y), QPointF(mirror_x, out_y))
@@ -145,7 +156,13 @@ class ReturnPassSketch(QWidget):
         middle_x = 0.5 * (x_of[max(self.mirror_index - 1, self.first_index)] + mirror_x)
         arrow_head(painter, middle_x, out_y, 1.0)
         arrow_head(painter, middle_x, back_y, -1.0)
-        arrow_head(painter, end_x, back_y, -1.0)
+        if leaves_by_the_side:
+            tip = QPointF(end_x, middle + PART_HALF_HEIGHT_PX + 4.0)
+            painter.drawLine(QPointF(end_x, back_y), tip)
+            back = [tip + QPointF(-4.0, -9.0), tip + QPointF(4.0, -9.0)]
+            painter.drawPolygon(QPolygonF([tip, *back]))
+        else:
+            arrow_head(painter, end_x, back_y, -1.0)
         if has_more:
             painter.setPen(pen_colour(palette.TEXT_MUTED))
             painter.drawText(QPointF(12.0, out_y - 8.0), "\u2026")

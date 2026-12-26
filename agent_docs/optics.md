@@ -209,7 +209,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   subclasses) keeping the misalignments of the lenses kept (#253). Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
-  fields traced (`moved_light`: a beam's offset/angle, an object point's position).
+  fields traced (`moved_light`: a beam's offset/angle/vergence, turned as one body with its source about the axis at the SP (`_turned_beam`, #257),
+  not tilt added to its two angles; an object point's position, its tilt left out).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `RectangularOpening` (#365; `rectangles_seen_through`: traced as if none cut, to find whether one does); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris (round or rectangular, #23) is a flat surface,

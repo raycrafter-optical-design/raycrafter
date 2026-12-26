@@ -51,7 +51,13 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.paraxial_path import ParaxialDomainWarning
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    PlacedMirror,
+    is_polarisation_plate,
+)
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
 ROOM_TOLERANCE_MM = 1e-6  # a tilted rim may come this near a neighbour
@@ -66,10 +72,13 @@ warnings.filterwarnings("ignore", _PARAXIAL_IGNORES_TILTS, ParaxialDomainWarning
 
 def is_flat_plate(element: object) -> bool:
     """True for a lens that can be tilted: glass between flat faces, traced surface by surface
-    (not an ideal lens, black box or datasheet objective), with no cylinder or asphere."""
+    (not an ideal lens, black box, datasheet objective, beam splitter cube, wave plate or
+    polariser), with no cylinder or asphere."""
     if not isinstance(element, PlacedLens):
         return False
     if element.is_paraxial or element.is_black_box or len(element.surfaces) < 2:
+        return False
+    if element.cube is not None or element.polarisation is not None:  # square to the light (#592)
         return False
     return all(
         surface.is_flat and not surface.is_cylinder and not surface.aspheric_coefficients
@@ -83,6 +92,13 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
         return "A plate is tilted by finite angles"
     if tilt_x_deg == 0.0 and tilt_y_deg == 0.0:
         return ""
+    if isinstance(element, PlacedLens) and element.cube is not None:
+        return "A beam splitter cube stands square to the light and cannot be tilted"
+    if isinstance(element, PlacedLens) and is_polarisation_plate(element):
+        return (
+            "A wave plate or polariser stands square to the light and cannot be tilted: what it does "
+            "to the polarisation then is not modelled"
+        )
     if not is_flat_plate(element):
         return "Only a flat plate (a window, filter or dichroic) can be tilted"
     if tilt_x_deg != 0.0 and tilt_y_deg != 0.0:

@@ -1,8 +1,8 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.spots` `c.mtf` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
+`c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.glass_path` `c.transmission` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -12,7 +12,7 @@
 Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
-`test_availability` `test_mtf` `test_mtf_frequencies` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
+`test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
 `test_wavefront_map` `test_zernike` `test_cylinder_wavefront` `test_wavefront_edge_rays` `test_rim_quadrature` `test_pupil_quadrature` `test_sweep_strehl` `test_cut_pupil_quadrature` `test_shadow_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_cut_beam_airy_radius` `test_pupil_density` `test_footprint_diagram` `test_alignment_card` `test_height_colours` `test_star_pictures` `test_vane_shares` `test_ray_fan_vanes` `test_eyepiece_view` `test_seeing` `test_tangent_plane`; gui `test_report_3d` (distortion in the field of view and beside the field curvature), `test_availability`, `test_mtf_views`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -142,8 +142,8 @@ choose, as Zemax's plot, else -1 to 1) and
   within 0.5 mm of the telecentric lens place (z = 50); just outside it the tangential MTF
   equals z = 20's to 0.005, Strehl an independent trace's to 5%, EE limit a stretched Airy's.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
-  (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`: a
-  `_PupilSurface`, the interpolation, on its even `_PupilGrid`, filled a triangle at a time, `_by_triangles`;
+  (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`resampled_pupil`: a
+  `PupilSurface`, the interpolation, on its even `PupilGrid`, filled a triangle at a time, `_by_triangles`;
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
   sphere, as the PSF's (`PupilWave.mtf_cosines` = `psf_cosines`, #558: h / R, R the exit pupil to the IP, or
   the sphere `c.summed_sphere.summed_radius_mm` picks), with the phases on that sphere (`summed_phase_mm`);
@@ -155,7 +155,7 @@ choose, as Zemax's plot, else -1 to 1) and
   perimeter, a ring's R - r; wide vanes count too; at most `MOST_MTF_PUPIL_SAMPLES` 385, 0.4 s a
   wavelength); then `with_pupil_edge`: a pupil with no ray stopped (`rays_stopped` False) gets
   `PupilWave.edge`, `EDGE_RAYS_PER_SAMPLE` x samples rays traced at radius 1 (`trace_pupil_points`
-  with the wave's chief), added to `_resampled_pupil`'s interpolation (`_edge_samples`: amplitude
+  with the wave's chief), added to `resampled_pupil`'s interpolation (`_edge_samples`: amplitude
   scaled as the nearest grid ray's). Without, the pupil stopped at the grid's outer rays: a strip
   lost round the rim, its width set by where the circle fell among them, so the MTF went up and
   down with the grid (annulus eps 0.66: 0.0056 off at 129, 0.0076 at 167, 0.0027 at 191; perfect
@@ -188,12 +188,24 @@ choose, as Zemax's plot, else -1 to 1) and
   frequency, so these give the default curves bit for bit; else step f / ceil(f / default step), no coarser). f below the
   default step makes (default step / f)^2 x 40 000 samples: summed in strips of rows (`_grid_transfers`, `STRIP_SAMPLES`), never
   the grid in one piece (#440: that took some 430 bytes a sample, 26 GB for one array on a slow lens; now < 200 MB; alike to 1e-13).
-  Most cells are whole in both pupils: `_strip_products` sums all as whole, then corrects those the outline cuts. A geometric MTF
+  Most cells are whole in both pupils: `strip_products` sums all as whole, then corrects those the outline cuts. A geometric MTF
   asks for the limit alone (`limit_only`: no phase). Below 1 / `FINEST_GRID` (50) of the step, where one f is 10^8 samples or more:
   a shift by part of a step on a grid `PART_STEP_GRID` (10) x finer than the default (within 5e-6 of the
   strips; on the default grid itself 2e-4 off, so not for higher f). The diffraction
   limit likewise (also under a geometric MTF, `_geometric_at`, where the default reads it off its own grid: 0.0003 apart);
   0 beyond the cutoff; on the sphere NaN from the first unresolved one (`_diffraction_at`).
+- `c.mtf_pupil`: the pupil between the rays (`PupilSurface`), its cells (`PupilGrid`, `PupilSamples`, `resampled_pupil`, `smooth_pupil`) and the sums of two of them (`strip_products`);
+  `c.mtf` has the tracing, the frequencies and the curves. Patch `FEWEST_SAMPLES_ACROSS`, `PUPIL_OVERSAMPLING` and `SHARE_COLUMNS` there.
+- `c.mtf_points` (#440): where the default diffraction curves get points between the 101 even ones, which stay with their values. So default
+  frequencies are uneven out of focus: read a result by `np.interp`, never by index. `is_well_drawn` (lines within `WELL_DRAWN` 0.004 of the
+  curve, else `c.mtf._add_points`; a curve that passes is the same to the last bit). The curve between: `curve_between`, a degree 7 spline through
+  complex OTF / limit, even about 0. How closely the OTF must be known: `parts_of_a_step`, from the farthest ray's landing place (`geometric_mtf.farthest_ray_mm`)
+  x the step, at most 1/3 cycle; parts of a step are summed on the default grid, or it and the same moved by part of a cell (`_between_steps`).
+  Where that needs parts, the usual points cannot judge the curve (two colours a turn apart per step: 1 at each, 0 between), so `_add_points` works
+  them out first and then judges. More than 8 parts (across a line focus; colours mm apart): `_until_faded`, `c.shifted_pupil`'s sums at
+  `swinging_frequencies` from 0 until the curve has faded, lines to the usual points after; a note if it has not after 90. A narrow pupil's
+  curve has a corner where its light ends (`_corners`): a point there if the lines miss it. `points_to_draw` adds the fewest that bring the
+  lines within 0.001, for both curves and limits together. `points_to_send`: the few points `get_mtf` (25) and `get_polychromatic_mtf` (11) give.
 - `c.shifted_pupil` (#440): the diffraction MTF far from focus, frequency by frequency, for a wave that fails `is_resolved` but whose
   phase less its quadratic bends <= `LARGEST_PHASE_CURVATURE_WAVES` (no cylinder). `c.mtf._by_frequency` decides: None, so the
   geometric MTF, if a curve would stop before the geometric one does. Phase in three parts: `QuadraticPart` and `SmoothPart`
@@ -224,10 +236,10 @@ choose, as Zemax's plot, else -1 to 1) and
   counts half a cell on a straight side, a whole one on a round rim, in between by the widths of the outer two
   lines, plus the strip between the box and the light's edge (`LightBox.left_outside`). `PupilWave.side_share`, in `ray_light`, `psf_ray_weights`, the Parseval total and `fraction_through` (so PSF,
   Strehl, EE, geometric MTF, star test, tolerancing); NOT in `cosine_amplitude` (the diffraction MTF gives its edge
-  cells their share itself, `mtf._share_inside`) nor in `nodes` (RMS). 8 x 4 mm, 33 rays: Strehl 0.272 -> 0.312 (0.311).
+  cells their share itself, `mtf_pupil._share_inside`) nor in `nodes` (RMS). 8 x 4 mm, 33 rays: Strehl 0.272 -> 0.312 (0.311).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
   `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
-  obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
+  obstruction's shadow); `c.mtf_pupil.resampled_pupil` masks them (else the interpolation fills the
   hole), and `c.encircled_energy` then takes its limit numerically from the same pupil, unaberrated
   (also for vanes weighed in, `open_share`). `grid_derivative`: finite differences over a grid with holes.
   `c.encircled_energy` radii: `RADII` out to the reach plus `NEAR_RADII` within 10 Airy radii, and the
@@ -250,7 +262,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `cosine_amplitude`, `nodes`), the light (`ray_light`: `fraction_through`, geometric EE) and the
   Parseval total once; the MTF's zero-shift term is the light, not |phasor|^2
   (`ResampledPupil.power`). A cell covered whole is dropped (a hole) but kept as
-  `PupilWave.shaded` (only those next to a lit ray), which `c.mtf._resampled_pupil` adds with no light, so the pupil falls to 0
+  `PupilWave.shaded` (only those next to a lit ray), which `c.mtf_pupil.resampled_pupil` adds with no light, so the pupil falls to 0
   across a cell at the body's edge, not at a step. Accuracy on 200 mm f/5, 4 x 1 mm vanes: vanes'
   effect on MTF within 0.002 of an exact mask (0.0003 beyond the first steps), EE within 0.001; a
   spike blurred by the cell's sinc far out (0.7 of its intensity at 50 um on the 65 grid). Annulus
@@ -404,6 +416,17 @@ choose, as Zemax's plot, else -1 to 1) and
   `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
   neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
   far as it can be told), so a box among them need not have one (#429).
+- `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
+  `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.
+  **Frame rule** (derived in its docstring): the vector is in the unfolded path's x, y, so a mirror leaves it as it is, a plate's axis is the same number
+  on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
+  `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
+  light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
+  **Unknown phases** (a coating's, s against p): a mirror and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05); what a polariser or polarising
+  cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
+  one per coating or polariser from the first that matters on (`_coatings_from_first_of`, `_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.
+  Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.
+  Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (ranges too; random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
@@ -830,7 +853,7 @@ add `airy_radius_name`.
   at the chief ray's point) holds the unit normal n and the axes e1 = unit(x - (x.n)n), e2 = n x e1 (= unit(y -
   (y.n)n) where n has no x or no y part). `psf_cosines`, `mtf_cosines` and `ray_cosines` (the rays' own) are the
   waves' (L, M, N) dotted with them; `intensity(x, y)` and `psf_centre_mm` are offsets along them; the MTF's
-  lateral-colour shift is moved onto them too (`TangentPlane.offsets`, in `mtf._resampled_pupil`). A frequency along
+  lateral-colour shift is moved onto them too (`TangentPlane.offsets`, in `mtf_pupil.resampled_pupil`). A frequency along
   the tilt scales by k = cos(chief ray, normal) / cos(chief ray, z) (the sagittal one by 1); N of the obliquity
   weights is along the normal. `tangent` is None for a flat image and for P at a bowl's vertex (gradient exactly 0):
   every result is then untouched, bit for bit. `numerical_aperture` / the Airy radius are the larger spread of

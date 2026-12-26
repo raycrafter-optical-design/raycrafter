@@ -29,6 +29,10 @@ passes that, and counts as a row of its own (``TransmissionResult.black_boxes``)
 a box without one has no transmission (#289). Light reflected more than once (ghosts) is
 counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
+What wave plates, polarisers and beam splitter cubes do to the light, by its polarisation, is worked
+out in ``polarisation`` (#592), and the total is multiplied by the share of the light that is left
+(``TransmissionResult.polarisation``). A design with none of them, in unpolarised light, has none.
+
 A microscope objective's own losses can be left out (``leave_out``, ``objective_elements``), as
 the report does unless asked (#429): its coatings are rarely known, and taken as bare glass it
 would swamp the rest.
@@ -59,6 +63,13 @@ from raycrafter.core.glass_path import (
 )
 from raycrafter.core.lens_coating import CalculatedCoating, CoatingSource, coating_source
 from raycrafter.core.materials import material_label
+from raycrafter.core.polarisation import (
+    PolarisationResult,
+    compute_polarisation,
+    is_followed,
+    share_spectrum,
+    share_words,
+)
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
 from raycrafter.lenscatalog import vendors, whitebox
@@ -195,14 +206,24 @@ class TransmissionResult:
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     black_boxes: list[BlackBoxLoss] = field(default_factory=list)  # measured, whole box (#289)
+    # The light's polarisation, whose share is in ``total`` (#592); None if nothing is polarised
+    polarisation: PolarisationResult | None = None
+
+    @property
+    def glass_and_coatings(self) -> float:
+        """The total without the share left by polarisation: what glass and coatings pass."""
+        passed = [lens.total for lens in self.lenses]
+        passed += [medium.internal_transmission for medium in self.media]
+        passed += [box.transmission for box in self.black_boxes]
+        return float(np.prod(passed))
 
 
 @dataclass
 class TransmissionSpectrum:
     """The transmission against wavelength, along the path of the field's own wavelength.
 
-    ``total`` is ``surfaces`` times ``glass`` times ``black_box``, each from 0 to 1. Empty with
-    nothing to give.
+    ``total`` is ``surfaces`` times ``glass`` times ``black_box`` times ``polarisation``, each from 0
+    to 1. Empty with nothing to give.
     """
 
     wavelengths_nm: np.ndarray
@@ -213,6 +234,8 @@ class TransmissionSpectrum:
     # What the black boxes pass alone (#289): NaN outside their range, 1 with none
     black_box: np.ndarray = field(default_factory=lambda: np.empty(0))
     notes: list[str] = field(default_factory=list)
+    # What wave plates, polarisers and cubes leave of the light (#592); None if there are none
+    polarisation: np.ndarray | None = None
 
     @property
     def has_black_box(self) -> bool:
@@ -360,6 +383,14 @@ def compute_transmission(
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         notes.append(f"{mirrors_word(state)} are taken as perfect: they lose no light")
+    polarised = None
+    if is_followed(state):
+        polarised = compute_polarisation(state, path.wavelength_nm, leave_out)
+        notes.append(
+            "The total includes the share of the light that wave plates, polarisers and beam "
+            f"splitter cubes leave, {share_words(polarised.share, polarised.share_range)}: see the "
+            "polarisation"
+        )
     if media:
         notes.append(
             "A lens face against a medium reflects as bare glass against it; the medium's "
@@ -380,6 +411,8 @@ def compute_transmission(
         * np.prod([medium.internal_transmission for medium in media])
         * np.prod([box.transmission for box in boxes])
     )
+    if polarised is not None:
+        total = total * polarised.share
     return TransmissionResult(
         path.field_index,
         path.wavelength_nm,
@@ -390,6 +423,7 @@ def compute_transmission(
         media,
         list(dict.fromkeys(notes)),
         black_boxes=boxes,
+        polarisation=polarised,
     )
 
 
@@ -473,8 +507,12 @@ def compute_transmission_spectrum(
     for box in path.black_boxes:
         boxes *= _box_transmission(box).at(wavelengths_nm)
     notes = [_black_box_note(box, path.wavelength_nm) for box in path.black_boxes]
+    total = surfaces * absorbed * boxes
+    shares = share_spectrum(state, wavelengths_nm, leave_out) if is_followed(state) else None
+    if shares is not None:
+        total = total * shares
     return TransmissionSpectrum(
-        wavelengths_nm, surfaces * absorbed * boxes, surfaces, absorbed, "", boxes, notes
+        wavelengths_nm, total, surfaces, absorbed, "", boxes, notes, polarisation=shares
     )
 
 

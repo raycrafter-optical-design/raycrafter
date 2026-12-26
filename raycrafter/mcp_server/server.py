@@ -352,8 +352,8 @@ def _gap_search_job_tools(
         """The result of a finished gap search: gaps (before_mm and after_mm of each), before and
         after (quality, magnification, length_mm and targets, each with met and text), improved
         (false: nothing better was found) and notes to pass on: targets not met, gaps the request
-        does not settle, starting points that ended at other designs. Where the targets cannot be met, it is the design with
-        the best light of those nearest to them (within a tolerance, or a tenth of the miss), as far as the search has
+        does not settle, starting points that ended at other designs. Where the targets cannot be
+        met, it is the design with the best light of those nearest to them (within a tolerance, or a tenth of the miss), as far as the search has
         found. The design is not changed: apply_optimised_gaps does that, unless it was changed
         after the search began. An error says so if the job is still running, failed or was cancelled."""
         return jobs.result(job_id)

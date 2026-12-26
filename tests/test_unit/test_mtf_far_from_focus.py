@@ -10,12 +10,16 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import mtf, shifted_pupil
+from raycrafter.core import mtf, mtf_pupil, shifted_pupil
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from tests.test_unit.test_geometric_mtf import oap_at
 from tests.test_unit.test_mtf import defocused_circular_pupil
-from tests.test_unit.test_mtf_frequencies import WAVELENGTH_NM, defocused_lens
+from tests.test_unit.test_mtf_frequencies import (
+    WAVELENGTH_NM,
+    defocused_lens,
+    usual_frequencies,
+)
 from tests.test_unit.test_vane_shares import telescope
 
 CURVES = ("tangential", "sagittal", "limit_tangential", "limit_sagittal")
@@ -84,8 +88,8 @@ def waves_of(state) -> list:
 
 def far(wave, step: float, obstructed: bool = False) -> shifted_pupil.FarFromFocus:
     """The wave's sums at any frequency, on a grid for the frequency ``step``."""
-    surface = mtf._PupilSurface(wave, wave.chief_point_mm, obstructed, with_quadratic=True)
-    return shifted_pupil.FarFromFocus(lambda finer: mtf._smooth_pupil(surface, step, finer))
+    surface = mtf_pupil.PupilSurface(wave, wave.chief_point_mm, obstructed, with_quadratic=True)
+    return shifted_pupil.FarFromFocus(lambda finer: mtf_pupil.smooth_pupil(surface, step, finer))
 
 
 # ---------------------------------------------------------------------- against exact curves
@@ -219,20 +223,23 @@ def test_a_whole_number_of_samples_gives_the_usual_sums(shape):
     if shape == "vanes":
         state = telescope()
     else:
-        bench = defocused_lens(200.5)
+        bench = defocused_lens(200.3)
         if shape == "rectangle":
             bench.add_aperture(front_z_mm=90.0, width_mm=8.0, height_mm=3.0)
         state = bench.state()
     obstructed = shape == "vanes"
     waves = waves_of(state)
     usual = mtf.mtf_of_waves(waves, obstructed)
-    assert not usual.geometric and usual.frequency.size == mtf.MTF_FREQUENCIES
-    ours = far(waves[0], usual.frequency[1], obstructed)
+    assert not usual.geometric
+    # Without the point at the corner of the rectangle's curve (``mtf_points``).
+    frequency = usual_frequencies(usual)
+    kept = np.isin(usual.frequency, frequency)
+    ours = far(waves[0], frequency[1], obstructed)
     for axis, name in ((0, "tangential"), (1, "sagittal")):
-        transfer, limit, resolved = ours.transfers(usual.frequency, axis)
-        assert resolved == usual.frequency.size
-        assert np.abs(transfer) == pytest.approx(getattr(usual, name), abs=1e-3)
-        assert limit == pytest.approx(getattr(usual, f"limit_{name}"), abs=1e-3)
+        transfer, limit, resolved = ours.transfers(frequency, axis)
+        assert resolved == frequency.size
+        assert np.abs(transfer) == pytest.approx(getattr(usual, name)[kept], abs=1e-3)
+        assert limit == pytest.approx(getattr(usual, f"limit_{name}")[kept], abs=1e-3)
 
 
 # ------------------------------------------------------------------------- frequencies given

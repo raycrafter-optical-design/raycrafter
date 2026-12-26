@@ -32,7 +32,7 @@ from raycrafter.core.model_glass import D_LINE_UM
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount, mount_preset
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.return_pass import layout, part_index
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_beam_splitter_cube
 from raycrafter.core.tolerance_set import (
     DEFAULT_RETURN_MIRROR_TILT_DEG,
     DEFAULT_SOURCE_DECENTRE_MM,
@@ -182,6 +182,7 @@ OWN_BASIS = "set for this lens"
 BLACK_BOX_BASIS = "a black box is known only as fitted"
 # What a black box's own errors would change, which its surrogate cannot: always 0
 BLACK_BOX_FIXED = ("focal_length_percent", "centre_thickness_mm", "wedge_deg")
+CUBE_BASIS = "a beam splitter cube is taken as perfectly made and placed"
 # The source's (#254): its defaults' assumptions, as ``tolerance_set`` explains them.
 SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
@@ -195,7 +196,10 @@ SOURCE_DEFAULTS = {
 }
 SOURCE_OWN_BASIS = "set for the design's source"
 STOP_FILLED_BASIS = "the fields fill the stop: the light is a scene, not a placed source"
-OBJECT_TILT_BASIS = "an object point fills the pupil whatever its tilt"
+OBJECT_TILT_BASIS = (
+    "left out: it changes nothing for one point, but would bring points off the axis nearer or "
+    "further, by their height times the tilt"
+)
 SOURCE_ON_LENS_BASIS = "the source plane is on the first lens"
 TURN_BASIS = "assumed: its axis set to 30′ (by eye, or against its holder's flat)"
 ROUND_TURN_BASIS = "a round lens: turning it changes nothing"
@@ -316,6 +320,11 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         "turn_deg": (DEFAULT_TURN_DEG, TURN_BASIS) if is_shaped(lens) else (0.0, ROUND_TURN_BASIS),
     }
     values, basis = {}, {}
+    if is_beam_splitter_cube(lens):  # its diagonal would turn the light (#592): only its gap
+        for name in TOLERANCE_NAMES:
+            if name != "gap_mm":
+                defaults[name] = (0.0, CUBE_BASIS)
+        own = ElementTolerances(gap_mm=own.gap_mm)
     for name in TOLERANCE_NAMES:
         own_value = getattr(own, name)
         if lens.is_black_box and name in BLACK_BOX_FIXED:
@@ -354,7 +363,7 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
     tilt and its distance to the first lens (as ``gap_mm``, the gap behind it). One that means
     nothing for the design is 0, with the reason as its basis: all of them while beams fill the
     stop (a scene at infinity, aimed through the stop: it has no place to be off), the tilt of
-    an object point (its rays fill the pupil whatever way it faces), and the distance while the
+    an object (left out: every object point is on the one source plane), and the distance while the
     source plane is on the first lens. Focal length, thickness and wedge are always 0."""
     tolerances = state.tolerances
     values = {name: 0.0 for name in TOLERANCE_NAMES}
@@ -519,6 +528,13 @@ def set_element_tolerances(
             raise ValueError(
                 f"{lens.name} is a black box, known only as fitted: its {', '.join(fixed)} "
                 "cannot be toleranced, only how it is mounted"
+            )
+    if is_beam_splitter_cube(lens):
+        others = [name for name, value in values.items() if name != "gap_mm" and value]
+        if others:
+            raise ValueError(
+                f"{CUBE_BASIS[0].upper()}{CUBE_BASIS[1:]}, as a fold mirror is: only the gap behind "
+                f"it (gap_mm) has a tolerance, not {', '.join(others)}"
             )
     own = dict(state.tolerances.element_tolerances)
     if reset:
