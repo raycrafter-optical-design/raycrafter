@@ -37,6 +37,25 @@ def _times_when_found(folder: Path) -> dict[str, int] | None:
         return None
 
 
+def remove_unless_saved_again(folder: Path) -> None:
+    """Remove the temporary folder of a kind of search (a folder of projects for each search,
+    and stop files), but for any project saved again since ``note_times_when_found``."""
+    for stop_file in folder.glob("*.stop"):
+        stop_file.unlink(missing_ok=True)
+    for search_folder in folder.iterdir():
+        as_found = _times_when_found(search_folder)
+        if as_found is None:  # stopped before its designs were all saved
+            shutil.rmtree(search_folder, ignore_errors=True)
+            continue
+        for file_path in search_folder.iterdir():
+            if as_found.get(file_path.name) == file_path.stat().st_mtime_ns:
+                file_path.unlink()
+        (search_folder / FOUND_TIMES_FILE).unlink()
+    for emptied in (*folder.iterdir(), folder):
+        with contextlib.suppress(OSError):  # a design was kept there
+            emptied.rmdir()
+
+
 class TubeLensJobs(BackgroundJobs):
     """Starts, follows and stops searches for a tube lens. Thread-safe.
 
@@ -95,22 +114,8 @@ class TubeLensJobs(BackgroundJobs):
         that was saved again since, as someone who opened it there may have done."""
         super().close()
         folder, self._temporary = self._temporary, None
-        if folder is None or not folder.exists():
-            return
-        for stop_file in folder.glob("*.stop"):
-            stop_file.unlink(missing_ok=True)
-        for search_folder in folder.iterdir():
-            as_found = _times_when_found(search_folder)
-            if as_found is None:  # stopped before its designs were all saved
-                shutil.rmtree(search_folder, ignore_errors=True)
-                continue
-            for file_path in search_folder.iterdir():
-                if as_found.get(file_path.name) == file_path.stat().st_mtime_ns:
-                    file_path.unlink()
-            (search_folder / FOUND_TIMES_FILE).unlink()
-        for emptied in (*folder.iterdir(), folder):
-            with contextlib.suppress(OSError):  # a design was kept there
-                emptied.rmdir()
+        if folder is not None and folder.exists():
+            remove_unless_saved_again(folder)
 
     def _temporary_folder(self) -> Path:
         with self._lock:

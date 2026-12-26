@@ -80,6 +80,7 @@ from raycrafter.aberrated_lens_methods import AberratedLensMethods
 from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
+from raycrafter.collection_search_methods import CollectionSearchMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.cube_tools import cube_properties
 from raycrafter.control.link import LinkClient, LinkUnavailable
@@ -479,6 +480,7 @@ class Bench(
     ObstructionMethods,
     GapMethods,
     GapSearchMethods,
+    CollectionSearchMethods,
     TubeLensMethods,
     GlassMethods,
     FieldMethods,

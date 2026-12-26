@@ -98,7 +98,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   scan lenses). `LensShapeTable.choose(wavelengths_nm, kinds=, vendors=, focal_length_ranges_mm=, ...)` ->
   `LensChoice`: the best part of each shape by coating, its transmission, marks where a coating's range or a
   glass's absorption is unknown, and every shape left out by reason. A glass outside its dispersion formula's
-  range is refused (silicon in the visible).
+  range is refused (silicon in the visible), and so is a part no longer sold unless `allow_discontinued`.
 - `c.lens_shape_arrays`: `surface_arrays` (padded numpy arrays of many lenses, either way round) and `lens_faces`
   (each face's `face_reflection.Face` with a part's coating). No tracing.
 - A design made of catalogue lenses, searched for (#593 recipe E, the tube lens; scan lenses next). Bench / MCP side:

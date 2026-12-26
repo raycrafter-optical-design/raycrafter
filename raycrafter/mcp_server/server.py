@@ -22,6 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import request_for
 from raycrafter.control.link import LinkClient, LinkUnavailable
@@ -37,6 +38,7 @@ from raycrafter.core.design_request import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
 from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
 
@@ -467,6 +469,10 @@ def build_server(
     for job_tool in _gap_search_job_tools(tools, link_client, searches, model_lock):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.gap_search_jobs = searches  # type: ignore[attr-defined]
+    collection_searches = CollectionSearchJobs()
+    for job_tool in collection_search_job_tools(collection_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.collection_search_jobs = collection_searches  # type: ignore[attr-defined]
     tube_lens_searches = TubeLensJobs()
     for job_tool in tube_lens_job_tools(tube_lens_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
@@ -482,6 +488,7 @@ def main() -> None:
     finally:
         server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
         server.gap_search_jobs.close()  # type: ignore[attr-defined]
+        server.collection_search_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
 
 

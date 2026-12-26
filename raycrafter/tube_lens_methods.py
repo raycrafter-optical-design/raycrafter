@@ -20,6 +20,7 @@ from raycrafter.core.tube_lens_search import find_tube_lenses
 
 if TYPE_CHECKING:
     from raycrafter.control.tools import DesignTools
+    from raycrafter.core.collection_results import FoundDesign as FoundCollectionDesign
     from raycrafter.lenscatalog.catalog import LensCatalog
 
 
@@ -174,9 +175,11 @@ class TubeLensMethods:
             result.save_projects(save_folder)
         return result
 
-    def open_found_design(self, design: FoundDesign, discard_unsaved: bool = False) -> dict:
-        """Put a design that ``find_tube_lens`` found on the bench, in place of what is there,
-        as ``load_project`` does. Returns the design.
+    def open_found_design(
+        self, design: FoundDesign | FoundCollectionDesign, discard_unsaved: bool = False
+    ) -> dict:
+        """Put a design that ``find_tube_lens`` or ``find_collection_lenses`` found on
+        the bench, in place of what is there, as ``load_project`` does. Returns the design.
 
         A design that has not been saved (``FoundDesign.save_project``) has no project file on
         the bench either. In a connected window it has one, in a temporary folder: save it
