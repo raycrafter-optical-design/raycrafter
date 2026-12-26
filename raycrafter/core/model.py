@@ -20,6 +20,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``gap_search``: setting several gaps at once for a task and its targets.
+- ``lens_swap``: a better lens from the catalogue in the place of one.
 - ``focusing``: autofocus, and the image of the source plane.
 - ``evaluation_plane``: the plane the image-plane analyses are worked out at; the analyses
   that follow it are given ``evaluated_state`` (the design cut off there).
@@ -83,6 +84,7 @@ from raycrafter.core import (
     key_planes,
     labels,
     lens_coating,
+    lens_swap,
     light_guide,
     media,
     moving,
@@ -696,6 +698,21 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     ) -> None:
         """Set the gaps that were found (see ``gap_search.apply_optimised_gaps``)."""
         gap_search.apply_optimised_gaps(self.state, request, changes, design)
+
+    @keeps_instruments
+    def apply_lens_swap(
+        self,
+        request: DesignRequest,
+        element_index: int,
+        lens: PlacedLens | None,
+        flipped: bool,
+        changes: Sequence[gap_search.GapChange],
+        design: str,
+    ) -> None:
+        """Put a lens that was found in the place of another (see ``lens_swap.apply_lens_swap``)."""
+        lens_swap.apply_lens_swap(
+            self.state, request, element_index, lens, flipped, changes, design
+        )
 
     # ---------------------------------------------------------------- the source plane
 

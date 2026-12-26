@@ -154,6 +154,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "autofocus",
     "optimise_gap",
     "apply_optimised_gaps",
+    "apply_lens_swap",
     "set_tolerances",
     "set_element_tolerances",
     "save_design",

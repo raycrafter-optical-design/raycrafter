@@ -1,0 +1,125 @@
+"""The search for a better lens (#593) as agents and scripts use it: a background job over MCP, the
+tool that puts a lens on the bench, and ``Bench``."""
+
+import json
+import time
+
+import anyio
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from raycrafter import Bench
+from raycrafter.core.design_request import EXPAND
+from raycrafter.core.model import OpticalModel
+from raycrafter.mcp_server.server import build_server
+
+# Few lenses, so that a whole search takes seconds.
+FEW = {"suppliers": ["Thorlabs"], "focal_lengths_mm": [145.0, 155.0]}
+
+
+def call(server, name: str, arguments: dict) -> dict:
+    result = anyio.run(server.call_tool, name, arguments)
+    return json.loads(result.content[0].text)
+
+
+def expander_bench(bench: Bench) -> Bench:
+    bench.add_lens("AC254-050-A")
+    bench.add_lens("AC508-150-A")
+    bench.set_gap(0, 183.0)
+    return bench
+
+
+@pytest.fixture
+def server():
+    model = OpticalModel(empty=True)
+    for part, z in (("AC254-050-A", 100.0), ("AC508-150-A", 280.0)):
+        model.insert_element(model.make_lens(part, z))
+    built = build_server(model)
+    yield built
+    built.lens_swap_jobs.close()
+    built.gap_search_jobs.close()
+    built.tolerance_jobs.close()
+
+
+def wait_for(server, job_id: str, until) -> dict:
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        status = call(server, "lens_swap_search_status", {"job_id": job_id})
+        if until(status):
+            return status
+        time.sleep(0.2)
+    raise AssertionError(f"the job is still {status}")
+
+
+def test_a_job_finds_lenses_and_another_tool_puts_one_on_the_bench(server):
+    before = call(server, "get_design", {})
+    asked = {"element": 1, "task": EXPAND, "magnification": 3.0, **FEW}
+    started = call(server, "start_lens_swap_search", asked)
+    assert started["state"] == "running" and started["connected_to"] == "headless"
+    assert (started["task"], started["magnification"]) == (EXPAND, 3.0)
+    done = wait_for(server, started["job_id"], lambda status: status["state"] != "running")
+    assert done["state"] == "done"
+    result = call(server, "lens_swap_search_result", {"job_id": started["job_id"]})
+    assert call(server, "get_design", {}) == before
+    best = result["alternatives"][0]
+    assert best["part_number"] != "AC508-150-A" and not best["is_present_lens"]
+    assert result["better_than_present"] >= 1 and best["place"] == 1
+    assert sum(each["is_present_lens"] and not each["turned_round"]
+               for each in result["alternatives"]) == 1  # fmt: skip
+    assert "supplier" in " ".join(result["notes"])  # it says what was left out
+
+    chosen = {
+        "element": before["elements"][1]["id"],
+        "alternative": best,
+        "task": result["task"],
+        "design": result["design"],
+    }
+    design = call(server, "apply_lens_swap", chosen)
+    assert design["elements"][1]["part_number"] == best["part_number"]
+    assert design["elements"][0]["gap_after_mm"] == pytest.approx(best["gaps"][0]["after_mm"])
+    with pytest.raises(ToolError, match="has changed since"):
+        call(server, "apply_lens_swap", chosen)
+    with pytest.raises(ToolError, match="The alternative needs flipped"):
+        call(server, "apply_lens_swap", {**chosen, "alternative": {
+            name: value for name, value in best.items() if name != "flipped"}})  # fmt: skip
+
+
+def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_process(server):
+    asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
+    job_id = call(server, "start_lens_swap_search", asked)["job_id"]
+    wait_for(server, job_id, lambda status: status["progress_percent"] > 10.0)
+    call(server, "finish_lens_swap_search", {"job_id": job_id})
+    assert wait_for(server, job_id, lambda each: each["state"] != "running")["state"] == "done"
+    result = call(server, "lens_swap_search_result", {"job_id": job_id})
+    assert result["stopped"] and "best so far" in result["notes"][0]
+    assert len(result["alternatives"]) >= 1
+
+    job_id = call(server, "start_lens_swap_search", asked)["job_id"]
+    wait_for(server, job_id, lambda status: status["progress_percent"] > 0.0)
+    process = server.lens_swap_jobs._jobs[job_id].worker._process
+    assert call(server, "cancel_lens_swap_search", {"job_id": job_id})["state"] == "cancelled"
+    assert process.poll() is not None
+    with pytest.raises(ToolError, match="cancelled"):
+        call(server, "lens_swap_search_result", {"job_id": job_id})
+
+
+def test_what_cannot_be_done_is_refused_at_once(server):
+    with pytest.raises(ToolError, match="Only object points can be relayed"):
+        call(server, "start_lens_swap_search", {"element": 1, "task": "relay"})
+    call(server, "make_assembly", {"first_element": 0, "last_element": 1})
+    with pytest.raises(ToolError, match="part of an assembly"):
+        call(server, "start_lens_swap_search", {"element": 1})
+    with pytest.raises(ToolError, match="no lens swap search job 'nope'"):
+        call(server, "lens_swap_search_status", {"job_id": "nope"})
+
+
+def test_bench_finds_lenses_and_puts_one_in():
+    bench = expander_bench(Bench(empty=True))
+    asked = {"magnification": 3.0, "task": EXPAND, "same_kind": True, "suppliers": ["Thorlabs"]}
+    found = bench.find_better_lenses(1, focal_lengths_mm=(145.0, 155.0), **asked)
+    assert bench.elements[1].part_number == "AC508-150-A"
+    best = found.alternatives[0]
+    bench.apply_lens_swap(found, best)
+    assert bench.elements[1].part_number == best.part_number
+    again = bench.optimise_gaps(EXPAND, [0], 3.0, apply=False)
+    assert again.before.quality == pytest.approx(best.check.quality)

@@ -33,7 +33,7 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, placement
+from raycrafter.core import gaps
 from raycrafter.core.design_check import DesignCheck, best_of, check_design
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest, checked_request
@@ -61,6 +61,7 @@ from raycrafter.core.gap_search import (
 from raycrafter.core.gap_trials import MARGIN_MM, Aims, GapTrials, Trial
 from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import (
+    OTHER_KIND,
     USUAL_KINDS,
     LensChoice,
     LensShapeTable,
@@ -88,6 +89,7 @@ MORE_DESCENTS = 2
 SPARE = 2  # lenses given the full search beyond those listed
 SAME_PLACE_PERCENT = 2.0  # designs whose light differs by no more share a place in the list
 GAP_FITS_MM = 1e-6
+ROOM_MM = 1000.0  # made on both sides of a lens while it is replaced
 
 # Why a lens was left out, beside the reasons of ``lens_shapes``
 WRONG_MAGNIFICATION = "cannot give the magnification, to first order"
@@ -262,6 +264,8 @@ class LensSwapResult:
         for reason, count in shares:
             if low_high is not None and reason.startswith("focal length"):
                 reason = f"focal length outside {low_high[0]:.4g} to {low_high[1]:.4g} mm"
+            elif reason == OTHER_KIND and not self.request.same_kind:
+                reason = "of a kind not looked at (such as cylinders and camera lenses)"
             reasons.append(f"{count} {reason}")
         text = f"Tried {self.shapes_searched} of {self.shapes_in_catalogue} lens shapes"
         return text + (f"; left out: {'; '.join(reasons)}" if reasons else "")
@@ -309,38 +313,34 @@ def put_lens(
     ValueError
         If the lens does not fit.
     """
-    old = state.elements[element_index]
+    elements = state.elements
+    old = elements[element_index]
     assert isinstance(old, PlacedLens)
-    kept = [
-        gap
-        for gap in (element_index - 1, element_index)
-        if 0 <= gap < len(state.elements) - 1 and gap not in request.gap_indices
-    ]
-    is_first_lens = state.focusing_elements[0] is old
-    if is_first_lens and gaps.SOURCE_GAP_INDEX not in request.gap_indices:
-        kept.insert(0, gaps.SOURCE_GAP_INDEX)
-    lengths_mm = {gap: current_gap_mm(state, gap) for gap in kept}
-    shortest_mm = {gap: _shortest_mm(state, gap) for gap in kept}
-    image_z = state.image_z
+    last_index = len(elements) - 1
+    beside = [gap for gap in (element_index - 1, element_index) if 0 <= gap <= last_index]
+    lengths_mm = {gap: current_gap_mm(state, gap) for gap in beside}
+    overlaps_mm = {gap: gaps.minimum_gap_mm(state, gap) - lengths_mm[gap] for gap in beside}
+    source_z, front_z, image_z = state.source_z, old.z, state.image_z
     image_stays = request.goal == FOCUS and not request.moves_image_gap(state)
 
     if lens is not None:
         lens = copy.deepcopy(lens)
         lens.flipped = flipped
-        replace_lenses(state, element_index, element_index, [lens])
+        _replace_with_room(state, element_index, lens)
     elif flipped != old.flipped:
         old.flipped = flipped
-    for gap, length_mm in lengths_mm.items():
-        overlap_mm = _shortest_mm(state, gap) - length_mm
-        overlap_before_mm = shortest_mm[gap] - length_mm  # (as in an imported design)
-        if overlap_mm > max(0.0, overlap_before_mm) + GAP_FITS_MM:
-            raise ValueError(DOES_NOT_FIT)
-        if current_gap_mm(state, gap) == length_mm:
+    # The front of the lens stays where it was, and what stands behind follows at the same gap.
+    new = elements[element_index]
+    new.z = front_z
+    _move_behind(state, element_index, lengths_mm[element_index])
+    state.source_z = source_z
+    for gap in beside:
+        overlap_mm = gaps.minimum_gap_mm(state, gap) - lengths_mm[gap]
+        if overlap_mm <= max(0.0, overlaps_mm[gap]) + GAP_FITS_MM:  # as an imported design may have
             continue
-        if gap == gaps.SOURCE_GAP_INDEX:
-            gaps.set_source_gap(state, length_mm)
-        else:
-            placement.set_gap(state, gap, length_mm)
+        if gap not in request.gap_indices:
+            raise ValueError(DOES_NOT_FIT)
+        _move_behind(state, gap, lengths_mm[gap] + overlap_mm)
     if image_stays:
         _make_room(state, request, image_z)
         state.image_z = image_z
@@ -348,9 +348,37 @@ def put_lens(
         set_design_gaps(state, request, gaps_mm)
 
 
-def _shortest_mm(state: OpticalState, gap: int) -> float:
-    """The shortest a gap can be; the one from the source plane is not looked at here."""
-    return 0.0 if gap == gaps.SOURCE_GAP_INDEX else gaps.minimum_gap_mm(state, gap)
+def _move_behind(state: OpticalState, gap: int, length_mm: float) -> None:
+    """Give a gap a length by moving all that stands behind it, locks or no locks."""
+    behind = state.elements[gap + 1 :]
+    shift_mm = state.elements[gap].back_z + length_mm - (behind[0].z if behind else state.image_z)
+    for element in behind:
+        element.z += shift_mm
+    state.image_z += shift_mm
+
+
+def _replace_with_room(state: OpticalState, element_index: int, lens: PlacedLens) -> None:
+    """``replacement.replace_lenses`` with much room on both sides and the gaps beside unlocked for
+    the time being: where the lens is to stand is ``put_lens``'s business, and what is refused
+    there is that it does not fit in the end."""
+    elements = state.elements
+    old = elements[element_index]
+    in_front = elements[element_index - 1] if element_index > 0 else None
+    locks = state.source_gap_locked, state.image_gap_locked, old.locked_to_next
+    lock_in_front = in_front is not None and in_front.locked_to_next
+    state.source_gap_locked = state.image_gap_locked = old.locked_to_next = False
+    if in_front is not None:
+        in_front.locked_to_next = False
+    for element in elements[element_index:]:
+        element.z += ROOM_MM
+    for element in elements[element_index + 1 :]:
+        element.z += ROOM_MM
+    state.image_z += 2.0 * ROOM_MM
+    replace_lenses(state, element_index, element_index, [lens])
+    state.source_gap_locked, state.image_gap_locked, lock_behind = locks
+    state.elements[element_index].locked_to_next = lock_behind
+    if in_front is not None:
+        in_front.locked_to_next = lock_in_front
 
 
 def _make_room(state: OpticalState, request: DesignRequest, image_z: float) -> None:

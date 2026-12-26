@@ -2,10 +2,10 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
-`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
@@ -433,7 +433,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   Gauss-Newton steps with the limits made linear, in groups (limits, task, targets). `c.first_order_gaps`: starting points
   that do the task and have the magnification to first order. `c.gap_search`: `optimise_gaps(OS, request, progress,
   stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none). Its best ends are
-  checked in full, and more designs if none does there what its quick trial said (`_checked_in_full`).
+  checked in full, and more designs if none does there what its quick trial said (`checked_in_full`).
+- A lens swapped for a better one (#593 step 2). `c.lens_swap_request`: `LensSwapRequest` (only the lens is needed),
+  `complete_request` (task read off the bench where safe, gaps beside the lens and the last, magnification now, default
+  range of focal lengths), `swap_problem` (what is refused: assembly, return pass, cylinder, black box, objective, plate).
+  `c.lens_swap_first_order` `BenchFirstOrder`: each element as a 2 x 2 matrix measured with two rays, `solve` for
+  thousands of lenses at once (starting gaps, least miss of the magnification, share of the lens the light needs).
+  `c.lens_swap` `find_better_lenses(OS, request, progress, stop, table)` -> `LensSwapResult`: present lens and turned
+  round by the full gap search, then `c.lens_shapes` sifted, one descent each, more for the best 40, full search for the
+  best; every candidate held to the light of the bench as it was (`_HeldTrials`). `put_lens` is the one function that puts a
+  lens and its gaps on a bench: the listed figures are measured on what it makes, and `apply_lens_swap` uses it.
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
   the task by the full check, else any). Tests `test_design_form`.
@@ -674,6 +683,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `recompute_and_redraw`), so a drag = one step; `undo_merge_key` merges spun values.
 - `gap_optimisation` builds the OL system once per search and changes thicknesses; never call it
   on the fast path. `gap_search` does the same and takes seconds to a minute: a worker or a script only.
+- `lens_swap`: whatever a swap is to do on the bench goes in `put_lens`, or the list no longer shows what
+  applying gives.
 - `gap_search`: a rule about one gap (limits, what moves, how light is measured) belongs in `gap_optimisation`,
   which it calls; a new target needs a `TargetResult` in `check_design` and an entry in `Trial.place`'s targets,
   a new limit an entry in `Trial.limits_mm` that is smooth on both sides of 0 (never inf where it is broken).

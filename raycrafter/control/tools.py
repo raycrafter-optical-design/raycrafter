@@ -33,6 +33,7 @@ from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
 from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.lens_coating_tools import LensCoatingTools, coating_properties
+from raycrafter.control.lens_swap_tools import LensSwapTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties, says_where_medium_ends
 from raycrafter.control.mirror_tools import (
     MirrorTools,
@@ -229,6 +230,7 @@ class DesignTools(
     CylinderTools,
     PlateTiltTools,
     GapSearchTools,
+    LensSwapTools,
     FieldTools,
     UserPartTools,
     FileTools,

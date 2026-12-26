@@ -308,9 +308,7 @@ def optimise_gaps(
         raise ValueError("Too little light gets through to measure, with any gaps that were tried")
 
     report(0.95, "Checking the best designs in full")
-    chosen, after = _best_checked(
-        checked_in_full(state, request, current, before, search, stopped)
-    )
+    chosen, after = _best_checked(checked_in_full(state, request, current, before, search, stopped))
     same, unsettled = _agreement(search.ends, chosen)
     at_limit = np.minimum(chosen - shortest, longest - chosen) < AT_BOUND_TOLERANCE_MM
     report(1.0, "Done")
