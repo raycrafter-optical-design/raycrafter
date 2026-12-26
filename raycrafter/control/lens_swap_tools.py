@@ -91,6 +91,7 @@ def _alternative_to_plain(alternative: LensAlternative) -> dict:
     del plain["changes"]
     transmission = alternative.transmission
     return {
+        "name": alternative.name,
         **plain,
         "same_shape": list(alternative.same_shape),
         "transmission": transmission if math.isfinite(transmission) else None,
@@ -111,6 +112,7 @@ def swap_result_to_plain(result: LensSwapResult) -> dict:
     """A result as plain data, for JSON."""
     request = result.request
     return {
+        "request": asdict(request),
         "task": request.task,
         "element_index": request.element_index,
         "design": result.design,

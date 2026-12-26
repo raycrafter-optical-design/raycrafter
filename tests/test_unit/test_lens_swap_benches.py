@@ -1,0 +1,159 @@
+"""Swapping a lens (#593) with other things on the bench: a fold, a scanner, a tilted plate, an
+objective, a black box, a cylinder, a medium, the stop on the lens itself. Each must find a lens
+no worse than the present one, and give the listed figures once it is applied, or be refused."""
+
+import copy
+
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core import examples
+from raycrafter.core.design_check import check_design
+from raycrafter.core.design_request import COLLIMATE_SOURCE, EXPAND
+from raycrafter.core.fold_mirrors import make_mirror
+from raycrafter.core.lens_shapes import LensShapeTable
+from raycrafter.core.lens_swap import find_better_lenses
+from raycrafter.core.lens_swap_bench import apply_lens_swap
+from raycrafter.core.lens_swap_request import LensSwapRequest, swap_problem
+from raycrafter.core.placement import make_lens
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.lenscatalog.catalog import LensCatalog
+from raycrafter.lenscatalog.vendors import load_catalog
+from tests.return_pass_benches import double_pass_bench
+from tests.test_unit.test_black_box_part import bench as black_box_bench
+from tests.test_unit.test_cylinders import plano_convex
+from tests.test_unit.test_lens_swap import expander, lens
+
+
+def table_of(*parts: str) -> LensShapeTable:
+    catalog = load_catalog()
+    return LensShapeTable(LensCatalog([catalog.find(part) for part in parts]))
+
+
+def with_a_fold() -> OpticalState:
+    state = expander()
+    state.elements.insert(1, make_mirror(180.0))
+    return state
+
+
+def with_a_tilted_plate() -> OpticalState:
+    bench = Bench(empty=True)
+    bench._tools.model.state = expander()
+    bench.add_window(330.0)
+    bench.set_plate_tilt(2, 30.0)
+    return bench._state()
+
+
+def with_the_stop_on_the_lens() -> OpticalState:
+    state = expander()
+    state.elements[1].is_stop = True
+    return state
+
+
+def with_a_medium_and_a_locked_gap() -> OpticalState:
+    state = expander()
+    state.elements[0].medium_after = "Water"
+    state.elements.append(lens("LB1757-A", 330.0))
+    state.elements[1].locked_to_next = True
+    state.image_z = 450.0
+    return state
+
+
+def with_a_cylinder() -> OpticalState:
+    state = expander()
+    state.fields = state.fields[:1]
+    state.elements.append(plano_convex(True, z=330.0))
+    return state
+
+
+def with_a_beam_off_the_axis() -> OpticalState:
+    state = expander()
+    state.fields = [
+        BeamField(diameter_mm=4.0, wavelength_nm=wavelength_nm, angle_deg=angle_deg)
+        for wavelength_nm in (486.0, 656.0)
+        for angle_deg in (0.0, 0.5)
+    ]
+    return state
+
+
+BENCHES = {
+    "a fold": (with_a_fold, 2, (1,)),
+    "a tilted plate": (with_a_tilted_plate, 1, (0,)),
+    "the stop on it": (with_the_stop_on_the_lens, 1, (0,)),
+    "a medium and a locked gap": (with_a_medium_and_a_locked_gap, 1, (0,)),
+    "a cylinder": (with_a_cylinder, 1, (0,)),
+    "several fields": (with_a_beam_off_the_axis, 1, (0,)),
+}
+
+
+def check_it(state: OpticalState, asked: LensSwapRequest, table: LensShapeTable):
+    """Search, and apply every lens of the list."""
+    before = copy.deepcopy(state)
+    result = find_better_lenses(state, asked, table=table)
+    assert state == before
+    assert result.alternatives[0].check.order <= result.present.check.order
+    assert result.present.check.order <= result.before.order
+    request = result.request.design_request()
+    for each in result.alternatives:
+        applied = copy.deepcopy(state)
+        entry = None if each.is_present_lens else load_catalog().find(each.part_number)
+        new = None if entry is None else make_lens(entry)
+        element_index = asked.element_index
+        apply_lens_swap(
+            applied, request, element_index, new, each.flipped, each.changes, result.design
+        )
+        check = check_design(applied, request)
+        assert check.quality == each.check.quality and check.length_mm == each.check.length_mm
+        assert check.rays_through == each.check.rays_through
+    return result
+
+
+@pytest.mark.parametrize("name", BENCHES)
+def test_a_swap_with_other_things_on_the_bench(name):
+    make, element_index, gap_indices = BENCHES[name]
+    asked = LensSwapRequest(element_index, EXPAND, gap_indices)
+    result = check_it(make(), asked, table_of("AC508-150-A", "ACA254-150-A"))
+    assert len(result.alternatives) >= 3
+
+
+def test_a_lens_that_the_light_meets_twice_is_refused():
+    state = double_pass_bench(behind=False).model.state
+    lens_index = next(i for i, each in enumerate(state.elements) if isinstance(each, PlacedLens))
+    assert "meets a lens twice" in swap_problem(state, lens_index)
+
+
+def test_an_objective_or_a_black_box_is_refused():
+    bench = Bench(empty=True)
+    bench.add_objective(10.0, 0.3)
+    assert "datasheet objective" in swap_problem(bench._state(), 0)
+    assert "black-box" in swap_problem(black_box_bench(0.0), 0)
+
+
+def test_the_scan_lens_of_a_galvo_pair():
+    state = examples.galvo_pair_scan_tube_catalogue()
+    index = next(i for i, each in enumerate(state.elements) if each.name == "AC508-100-A")
+    state.elements[index].locked_to_next = False
+    if state.elements[index].assembly_id is not None:
+        with pytest.raises(ValueError, match="part of an assembly"):
+            find_better_lenses(state, LensSwapRequest(index))
+        return
+    asked = LensSwapRequest(index, COLLIMATE_SOURCE, (index,))
+    result = check_it(state, asked, table_of("AC508-100-A", "AC508-100-B", "AC254-100-A"))
+    assert any("scanned beams cross" in note for note in result.notes())
+
+
+def test_the_tube_lens_of_a_datasheet_objective():
+    bench = Bench(empty=True)
+    bench.add_objective(10.0, 0.3, front_z_mm=50.0)
+    bench.add_lens("AC254-200-A", front_z_mm=150.0)
+    state = bench._state()
+    state.source_z = state.elements[0].z - 10.0
+    state.fields = [ObjectPoint(height_y_mm=each, numerical_aperture=0.3) for each in (0.0, 0.2)]
+    bench.autofocus()
+    result = check_it(
+        bench._state(),
+        LensSwapRequest(1, focal_lengths_mm=(150.0, 250.0)),
+        table_of("AC254-200-A", "ACA254-200-A", "LA1708-A"),
+    )
+    assert result.request.magnification == pytest.approx(20.0, rel=0.02)
+    assert result.better

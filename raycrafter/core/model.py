@@ -84,7 +84,7 @@ from raycrafter.core import (
     key_planes,
     labels,
     lens_coating,
-    lens_swap,
+    lens_swap_bench,
     light_guide,
     media,
     moving,
@@ -709,8 +709,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         changes: Sequence[gap_search.GapChange],
         design: str,
     ) -> None:
-        """Put a lens that was found in the place of another (see ``lens_swap.apply_lens_swap``)."""
-        lens_swap.apply_lens_swap(
+        """Put a lens that was found in the place of another (see ``lens_swap_bench.apply_lens_swap``)."""
+        lens_swap_bench.apply_lens_swap(
             self.state, request, element_index, lens, flipped, changes, design
         )
 

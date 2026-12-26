@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import gaps
+from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.design_check import field_nearest_axis
 from raycrafter.core.design_request import DesignRequest
 from raycrafter.core.field_launch import local_z, rays_through_reference
@@ -37,7 +38,7 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import shortest_source_gap_mm
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.ray_launch import launch_fields, trace_rays
-from raycrafter.core.state import ObjectPoint, OpticalState
+from raycrafter.core.state import ObjectPoint, OpticalState, PlacedLens
 
 RAY_HEIGHT_MM = 1e-3  # of the rays that measure the elements, and
 RAY_SLOPE = 1e-5  # their slope: both close to the axis
@@ -147,6 +148,10 @@ class BenchFirstOrder:
     """
 
     def __init__(self, state: OpticalState, request: DesignRequest, element_index: int) -> None:
+        if any(isinstance(each, PlacedLens) and is_shaped(each) for each in state.elements):
+            raise FirstOrderUnavailable(
+                "A cylindrical lens has another matrix along x than along y"
+            )
         self.state, self.request, self.element_index = state, request, element_index
         self.light = state.fields[field_nearest_axis(state)]
         self.wavelength_nm = self.light.wavelength_nm

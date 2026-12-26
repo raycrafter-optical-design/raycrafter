@@ -19,13 +19,11 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.lens_swap import (
-    DOES_NOT_FIT,
     TOO_SMALL,
     WRONG_MAGNIFICATION,
-    apply_lens_swap,
     find_better_lenses,
-    put_lens,
 )
+from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, apply_lens_swap, put_lens
 from raycrafter.core.lens_swap_first_order import (
     BenchFirstOrder,
     index_of,

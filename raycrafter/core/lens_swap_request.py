@@ -23,7 +23,7 @@ What was left out is said in the result. It has no Qt code.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 from raycrafter.core import gaps
 from raycrafter.core.cylinders import is_shaped
@@ -106,16 +106,13 @@ class LensSwapRequest:
     alternatives: int = ALTERNATIVES
 
     def design_request(self) -> DesignRequest:
-        """The task, targets and gaps, once they are filled in (``complete_request``)."""
+        """The task, targets and gaps, once they are filled in (``complete_request``). A limit
+        added to ``DesignRequest`` is passed on once it has a field of the same name here."""
         assert self.task is not None and self.gap_indices is not None
-        return DesignRequest(
-            task=self.task,
-            gap_indices=self.gap_indices,
-            magnification=self.magnification,
-            magnification_tolerance_percent=self.magnification_tolerance_percent,
-            longest_mm=self.longest_mm,
-            smallest_gap_mm=self.smallest_gap_mm,
-        )
+        shared = {each.name for each in fields(DesignRequest)} & {
+            each.name for each in fields(self)
+        }
+        return DesignRequest(**{name: getattr(self, name) for name in shared})
 
 
 def swap_problem(state: OpticalState, element_index: int) -> str | None:
