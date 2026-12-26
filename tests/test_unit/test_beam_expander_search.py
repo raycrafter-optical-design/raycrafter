@@ -112,8 +112,12 @@ def test_the_fast_code_agrees_with_raycrafter(result):
     rays = task.trace(np.array([ways]), np.array([design.gaps_mm]))
     assert rays.rms_waves[0] == pytest.approx(design.expander.rms_wavefront_waves, abs=2e-3)
     assert abs(rays.gap_change_mm[0]) < 0.02  # RayCrafter set it to the same place
-    gaps_mm, ratio = task.solved(np.array([ways]))
-    assert ratio[0] == pytest.approx(3.0)
+    # The edge of the beam has the ratio asked for, so the light near the axis has another one
+    assert rays.ratio[0] == pytest.approx(3.0, rel=1e-3)
+    on_axis = 3.0
+    for _time in range(3):
+        gaps_mm, _ = task.solved(np.array([ways]), ratio=on_axis)
+        on_axis *= 3.0 / task.trace(np.array([ways]), gaps_mm).ratio[0]
     assert gaps_mm[0] == pytest.approx(design.gaps_mm, abs=0.3)
     assert FAN_HEIGHTS[-1] == 1.0
 
