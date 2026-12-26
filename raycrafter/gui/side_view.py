@@ -773,7 +773,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.update_plane_labels_hover(None)
             self.detector.set_hovered(False)
             if self.detector.placing:
-                self.detector.ghost.hide()
+                self.detector.hide_ghost()
             elif self.placement is not None:
                 self.placement.set_visible(False)
                 assert self.guide is not None  # made with the plot

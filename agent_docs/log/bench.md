@@ -585,6 +585,8 @@ X: refusing the edit (the user may be half way through a move); the same for fol
 ### 261226 A named detector's housing belongs to the detector, not to the bench (#593)
 D: the openings are looked up from `Detector.part_number` and tested by going back along each ray from the image; no elements are added.
 W: the user cannot move or lose them, they go with the IP, and a design without a named detector is traced exactly as before.
-N: the PMT5101/M's photocathode depth was not found (file, maker's pages); it is taken at the flat face at 7.13 mm, the least it can be. At NA 0.6 and below
-neither housing stops light heading for the active area, so the depth matters more than the openings.
+N: the PMT5101/M's photocathode depth (8.64 mm) is derived from the maker's drawing: 64.7° in full from each edge of the photocathode past the window's front edge
+(8.8 mm wide, 5.64 mm deep). The drawing's 8.9 mm is the housing's foot (8.89 mm in the STEP file); the flat face at 7.14 mm there is the window's back. No refraction at the window, as in the
+maker's angle: 1.5 mm of glass would move the focus back by 0.5 to 0.6 mm and pass the photocathode's edge up to about NA 0.63.
+Edge clipped from NA 0.535, centre from NA 0.82; evenly lit photocathode loses 0.2 / 3.3 / 24 % at NA 0.59 / 0.7 / 0.9. PDA45: corner from NA 0.69, centre from NA 0.86.
 X: aperture elements in front of the IP; saving the openings in the project (a corrected number would not reach old files).

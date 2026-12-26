@@ -29,6 +29,7 @@ def detector_properties(detector: Detector | None) -> dict | None:
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
         "part_number": detector.part_number,
         "housing_front_mm": None if part is None else part.active_depth_mm,
+        "housing_front_is_known": None if part is None else part.active_depth_is_known,
     }
 
 
@@ -67,7 +68,8 @@ class DetectorTools:
 
         Each has its ``maker``, ``description``, ``shape`` and size, ``wavelength_range_nm``,
         ``active_depth_mm`` (how far the active area is behind the housing's front;
-        ``active_depth_is_known`` false: an estimate), ``openings`` (the round holes in front
+        ``active_depth_is_known`` false: derived, not stated by the maker),
+        ``acceptance_angle_deg`` (the maker's, in full; null: not stated), ``openings`` (the round holes in front
         of the active area, by depth behind the front), ``notes`` (what is not known: tell the
         user) and ``sources`` (where each number is from).
         """
@@ -101,8 +103,9 @@ class DetectorTools:
 
         ``part_number`` chooses a maker's detector (one of ``list_detectors``, e.g. "PDA45"):
         its shape and size are then fixed, and the openings of its housing clip the light on it.
-        The housing begins ``housing_front_mm`` in front of the image plane; keep lenses out of
-        it (``get_summary`` warns). "custom" frees the shape and size again.
+        The housing begins ``housing_front_mm`` in front of the image plane
+        (``housing_front_is_known`` false: derived, not stated by the maker; tell the user); keep
+        lenses out of it (``get_summary`` warns). "custom" frees the shape and size again.
         """
         self.model.set_detector(
             shape,

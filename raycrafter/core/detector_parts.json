@@ -7,24 +7,26 @@
       "description": "GaAsP photomultiplier module",
       "shape": "round",
       "diameter_mm": 5.0,
-      "active_depth_mm": 7.13,
+      "active_depth_mm": 8.64,
       "active_depth_is_known": false,
+      "acceptance_angle_deg": 64.7,
       "front_width_mm": 40.6,
       "openings": [
         {"from_mm": 0.0, "to_mm": 2.92, "diameter_mm": 25.6},
-        {"from_mm": 3.81, "to_mm": 5.63, "diameter_mm": 13.97},
-        {"from_mm": 5.63, "to_mm": 7.13, "diameter_mm": 8.8}
+        {"from_mm": 3.81, "to_mm": 5.64, "diameter_mm": 13.97},
+        {"from_mm": 5.64, "to_mm": 7.14, "diameter_mm": 8.8}
       ],
       "wavelength_range_nm": [300.0, 740.0],
       "notes": [
-        "No statement of how deep the photocathode is was found. It is taken to be at the flat face that closes the housing's last opening, 7.1 mm behind the front, the least it can be. If it is deeper, less light at steep angles reaches it than is shown.",
-        "No acceptance angle and no window material were found. Reflection at the window is not counted."
+        "The maker does not state how deep the photocathode is. 8.6 mm follows from the stated acceptance angle and window; the maker's drawing, measured, agrees within 0.1 mm.",
+        "The window (8.8 mm wide, its front 5.6 mm behind the housing's, about 1.5 mm thick) is only an opening here, as in the maker's angle. Its reflection is not counted, nor its refraction, which would put the focus about 0.5 mm further back and let slightly steeper light reach the edge of the photocathode."
       ],
       "sources": {
-        "active area": "Thorlabs' product page: photocathode active area 5 mm in diameter (https://www.thorlabs.com/photomultiplier-modules-pmts)",
-        "wavelength range": "the same page: 300 to 740 nm",
-        "openings and front": "measured in Thorlabs' STEP file PMT5101_M-E0W (2026-05-13)",
-        "depth of the active area": "ESTIMATED: the flat face at 7.13 mm in the STEP file, which has no photocathode in it"
+        "active area": "Thorlabs' drawing PMT5101/M (rev A, 2026-02-16) and product page: photocathode 5.0 mm in diameter (https://www.thorlabs.com/photomultiplier-modules-pmts)",
+        "wavelength range": "the same product page: 300 to 740 nm",
+        "openings and front": "measured in Thorlabs' STEP file PMT5101_M-E0W (2026-05-13); the drawing states the same window: 8.8 mm wide, its front 5.6 mm behind the housing's",
+        "acceptance angle": "Thorlabs' drawing, section A-A: 64.7 degrees in full, from each edge of the photocathode past the same side's edge of the window's front",
+        "depth of the active area": "DERIVED from that angle and the window: 5.64 mm + (8.8 - 5.0) mm / 2 / tan(64.7 degrees / 2) = 8.64 mm. In the drawing the photocathode's line measures 8.6 mm"
       }
     },
     {
@@ -36,18 +38,20 @@
       "height_mm": 3.0,
       "active_depth_mm": 3.36,
       "active_depth_is_known": true,
+      "acceptance_angle_deg": null,
       "front_width_mm": 26.3,
       "openings": [
         {"from_mm": 0.0, "to_mm": 0.36, "diameter_mm": 14.25},
-        {"from_mm": 0.66, "to_mm": 1.25, "diameter_mm": 9.9}
+        {"from_mm": 0.36, "to_mm": 0.66, "diameter_mm": 10.0},
+        {"from_mm": 1.16, "to_mm": 1.25, "diameter_mm": 9.9}
       ],
       "wavelength_range_nm": [320.0, 900.0],
       "notes": [
         "No window is in the STEP file, and no acceptance angle was found. Reflection at a window is not counted."
       ],
       "sources": {
-        "active area": "Thorlabs' product page: 3 mm x 3 mm (https://www.thorlabs.com/silicon-photomultiplier-sipm-amplified-detectors); the STEP file agrees",
-        "wavelength range": "the same page: 320 to 900 nm",
+        "active area": "Thorlabs' product page: 3 mm x 3 mm (https://www.thorlabs.com/silicon-photomultiplier-sipm-amplified-detectors) (read in a search engine's extract of the page on 2026-12-26: the page itself could not be loaded); the STEP file agrees",
+        "wavelength range": "the same extract: 320 to 900 nm",
         "openings and front": "measured in Thorlabs' STEP file TTN305143-E0W (2023-07-19)",
         "depth of the active area": "measured in the same file: a 3.0 x 3.0 mm face 3.36 mm behind the front ring"
       }

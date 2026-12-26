@@ -40,6 +40,9 @@ class DetectorInfo:
         The maker's detector it is (one of ``list_detectors``); None for a custom one.
     housing_front_mm : float or None
         How far in front of the image plane a named detector's housing begins.
+    housing_front_is_known : bool or None
+        False if the maker does not state that and it was derived (``list_detectors`` says
+        how); None for a custom detector.
     """
 
     shape: str
@@ -50,6 +53,7 @@ class DetectorInfo:
     acceptance_half_angle_deg: float | None = None
     part_number: str | None = None
     housing_front_mm: float | None = None
+    housing_front_is_known: bool | None = None
 
 
 class DetectorMethods:
@@ -142,7 +146,8 @@ class DetectorMethods:
         list of dict
             Each has ``maker``, ``part_number``, ``description``, ``shape``, its size,
             ``active_depth_mm`` (behind the housing's front) and whether it is known,
-            ``openings``, ``wavelength_range_nm``, ``notes`` (what is not known) and ``sources``.
+            ``acceptance_angle_deg`` (the maker's, in full; None: not stated), ``openings``,
+            ``wavelength_range_nm``, ``notes`` (what is not known) and ``sources``.
 
         Example
         -------

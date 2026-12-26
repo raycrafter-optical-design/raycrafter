@@ -171,8 +171,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `contains`. `c.analysis` traces them.
 - `c.detector_parts` (#593): detectors by name (`Detector.part_number`, None = custom): the packaged list
   `detector_parts.json` (sizes, housing openings by depth, wavelengths, notes, a source for every number,
-  estimates marked). `clears_housing(state, x, y, directions)`: goes back along each ray from where it lands and
-  tests it at both ends of every opening; used by `analysis._detector_light`, `collection` (loss `DETECTOR_HOUSING`),
+  derived ones marked). `clears_housing(state, x, y, directions)`: goes back along each ray from where it lands and
+  tests it at both ends of every opening (those in front of the back of the last element that bends light are left out, and `housing_warnings` says so); used by `analysis._detector_light`, `collection` (loss `DETECTOR_HOUSING`),
   `scattered_collection` and `phantom_footprint`, NOT by spots, MTF or other image analyses. `housing_warnings`
   (summary, report, status bar), `housing_lines` / `housing_profile_mm` (SV, folded view, report, SVG, 3D).
   How to add a detector: an entry in the JSON (numbers only, never a maker's file or drawing), its front and

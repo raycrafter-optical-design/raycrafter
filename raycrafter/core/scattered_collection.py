@@ -828,12 +828,12 @@ def _replicate_counts(
         name = f"{_LABEL_PREFIX}{index}"
         going -= lost.get(name, 0) + lost.get(f"{name} ({OUTSIDE_FIT})", 0)
         counts.append((_element_place(state, index), elements[index].z, going))
-    going -= lost.get(MISSED_IMAGE, 0) + lost.get(OUTSIDE_IMAGE_OPENING, 0)
+    going -= sum(
+        lost.get(place, 0) for place in (DETECTOR_HOUSING, MISSED_IMAGE, OUTSIDE_IMAGE_OPENING)
+    )
     counts.append((IMAGE_PLANE, state.image_z, going))
     if state.detector is not None:
-        missed = sum(
-            lost.get(place, 0) for place in (DETECTOR_HOUSING, BESIDE_DETECTOR, OUTSIDE_DETECTOR_NA)
-        )
+        missed = lost.get(BESIDE_DETECTOR, 0) + lost.get(OUTSIDE_DETECTOR_NA, 0)
         counts.append((DETECTOR, state.image_z, going - missed))
     return counts
 
@@ -1296,6 +1296,13 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
         notes.append(
             f"Up to {100.0 * rim:.1f}% of the light emitted is stopped by the rim of a window in "
             "front of the objective"
+        )
+    housing = max((each.losses.get(DETECTOR_HOUSING, 0.0) for each in result.depths), default=0.0)
+    if housing > 0.0:
+        assert state.detector is not None  # only a named one has a housing
+        notes.append(
+            f"The housing of the {state.detector.part_number} stops {100.0 * housing:.1f}% of the "
+            "light collected, just in front of the image plane: it does not count as reaching it"
         )
     outside = max((each.outside_fit for each in result.depths), default=0.0)
     if outside > 0.0:
