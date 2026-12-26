@@ -321,6 +321,22 @@ def test_a_start_a_hair_over_a_rim_is_searched_from():
         assert tried.check.quality < 8.6
 
 
+def test_a_lens_whose_first_search_misses_the_target_is_searched_again_at_once(monkeypatch):
+    """35996 in a three-lens expander does as well as the best, but the start that looks best ends
+    at 2.85x. It came 44th of 45 after that, got no second look, and was not listed."""
+    monkeypatch.setattr(lens_swap, "SECOND_LOOK", 0)
+    monkeypatch.setattr(lens_swap, "SPARE", -1)  # nor the full search
+    state = expander()
+    state.elements.insert(1, lens("AC254-100-A", 180.0))
+    state.elements[2].z, state.image_z = 320.0, 500.0
+    table = LensShapeTable(LensCatalog([load_catalog().find("35996")]))
+    asked = LensSwapRequest(1, EXPAND, (0, 1), 3.0, designs=1)
+    result = find_better_lenses(state, asked, table=table)
+    best = result.designs[0]
+    assert best.name == "35996, turned round" and best.check.quality < 125.0
+    assert not best.searched_fully and not best.check.missed
+
+
 def test_only_the_leaders_of_the_quick_trace_are_searched(monkeypatch):
     monkeypatch.setattr(lens_swap, "LEADERS", 2)
     monkeypatch.setattr(lens_swap, "LEADERS_FOR_EACH_LISTED", 0)
@@ -331,6 +347,19 @@ def test_only_the_leaders_of_the_quick_trace_are_searched(monkeypatch):
 
 
 # ------------------------------------------------------------------------ the list
+
+
+def test_the_full_search_ends_once_it_gains_nothing(monkeypatch):
+    """It takes most of the time, and hardly betters a lens that had its second look."""
+    monkeypatch.setattr(lens_swap, "NO_GAIN_IN_A_ROW", 1)
+    monkeypatch.setattr(lens_swap, "NEXT_TO_NOTHING", 1.0)  # whatever it gains is too little
+    asked = LensSwapRequest(1, RELAY, (0, 1), 2.0)
+    catalog = load_catalog()
+    parts = [catalog.find(part) for part in ("AC254-100-A", "ACA254-100-A", "LA1509-A")]
+    result = find_better_lenses(relay(), asked, table=LensShapeTable(LensCatalog(parts)))
+    others = [each for each in result.designs if not each.is_present_lens]
+    assert len(others) > 1 and sum(each.searched_fully for each in others) == 1
+    assert result.present.searched_fully
 
 
 def test_designs_as_good_share_a_rank():

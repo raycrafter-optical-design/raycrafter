@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import uuid
 from dataclasses import asdict
@@ -28,8 +27,9 @@ class LensSwapJobs(BackgroundJobs):
             "lens_swap_search_status",
             "cancel_lens_swap_search",
         )
-        self._temporary: Path | None = None  # made for the first search, removed by ``close``
-        self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
+        # By job: a search ends once its file exists. None is there before it is asked to, so that
+        # nothing is left behind if this program is killed.
+        self._stop_files: dict[str, Path] = {}
 
     def start(self, state_data: dict, request: LensSwapRequest) -> str:
         """Start a search on a design (``state_to_dict`` data) and return its job id.
@@ -39,7 +39,7 @@ class LensSwapJobs(BackgroundJobs):
         ValueError
             If ``background_jobs.MAX_RUNNING_JOBS`` are running already.
         """
-        stop_file = self._temporary_folder() / f"{uuid.uuid4().hex}.stop"
+        stop_file = Path(tempfile.gettempdir()) / f"raycrafter_lens_swap_{uuid.uuid4().hex}.stop"
         asked = {"state": state_data, "request": asdict(request), "stop_file": str(stop_file)}
         job_id = self.start_job(asked, state_data)
         self._stop_files[job_id] = stop_file
@@ -50,17 +50,10 @@ class LensSwapJobs(BackgroundJobs):
         return {"best_so_far": None, **super().status(job_id)}
 
     def close(self) -> None:
-        """Cancel every running search and remove the temporary folder."""
+        """Cancel every running search and remove what it was asked to end by."""
         super().close()
-        folder, self._temporary = self._temporary, None
-        if folder is not None:
-            shutil.rmtree(folder, ignore_errors=True)
-
-    def _temporary_folder(self) -> Path:
-        with self._lock:
-            if self._temporary is None or not self._temporary.exists():  # cleared by the system
-                self._temporary = Path(tempfile.mkdtemp(prefix="raycrafter_lens_swap_"))
-            return self._temporary
+        for stop_file in self._stop_files.values():
+            stop_file.unlink(missing_ok=True)
 
     def finish_early(self, job_id: str) -> dict:
         """Have a running search end now with the best lenses so far (its ``result`` follows within
@@ -73,7 +66,5 @@ class LensSwapJobs(BackgroundJobs):
         """
         status = self.status(job_id)
         if status["state"] == "running":
-            stop_file = self._stop_files[job_id]
-            stop_file.parent.mkdir(exist_ok=True)  # the system may have cleared it
-            stop_file.touch()
+            self._stop_files[job_id].touch()
         return status

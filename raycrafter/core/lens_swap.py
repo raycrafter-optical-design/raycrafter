@@ -23,10 +23,13 @@ The search
    kind first (``FIRST_OF_EACH_KIND``).
 4. Each of these gets one search downhill from its best starting point, the most promising lens
    first, so that the best so far is soon a good one. With several gaps, the best ``SECOND_LOOK``
-   get ``MORE_DESCENTS`` more.
+   get ``MORE_DESCENTS`` more, and at once a lens whose first search does not reach the targets.
    With several gaps the magnification is held at the one asked for (``HELD_PERCENT``); only a
    lens that cannot have it with any gaps that were tried may use the tolerance on it.
-5. The best get the full search. Each design is checked in full before it is ranked.
+5. The best get the full search. With several gaps it ends once it has gained next to nothing for
+   ``NO_GAIN_IN_A_ROW`` lenses: it takes the longest of all, and those behind had their second look
+   (on 24 lenses it gained up to 1 %, and never changed the best; measured, #593). Each design is
+   checked in full before it is ranked.
 6. The designs listed are made once more from the bench as it was, by the very function that applies
    them (``put_lens``), and what is listed is measured on that.
 """
@@ -118,6 +121,8 @@ FIRST_OF_EACH_KIND = 4  # lenses tried before the others, where there is no quic
 SECOND_LOOK = 24  # lenses searched from more starting points, where several gaps are free
 MORE_DESCENTS = 2
 SOON_BACK_MM = 0.3  # how far over a limit a good starting point may be
+NO_GAIN_IN_A_ROW = 3  # full searches that better a lens by less than
+NEXT_TO_NOTHING = 0.01  # this share, after which the rest are left as they are
 SPARE = 2  # lenses given the full search beyond those listed
 HELD_PERCENT = 0.02  # how near the magnification is held to the one asked for
 
@@ -419,6 +424,9 @@ class _LensSwap:
             text = f"Lens {number + 1} of {len(candidates)}"
             self._progress(done(number), text, leader)
             self.search_briefly(candidate, 1)
+            if several and not self._meets(candidate.check, self.asked):
+                # First-order optics says that it can be done: another start may lead there.
+                self.search_briefly(candidate, MORE_DESCENTS)
             leader = self.best([*leader, candidate], 1)
         if second:
             again = self.best(candidates, SECOND_LOOK)
@@ -428,12 +436,20 @@ class _LensSwap:
                 self.search_briefly(candidate, MORE_DESCENTS)
                 leader = self.best([*leader, candidate], 1)
         last = self.best(candidates, listed)
+        without_gain = 0
         for number, candidate in enumerate(last):
+            if several and without_gain >= NO_GAIN_IN_A_ROW:
+                break
             text = f"The full search for the best, {number + 1} of {len(last)}"
             steps = len(candidates) + second + fully * number / len(last)
             self._progress(done(steps), text, leader)
+            earlier = candidate.check
             self.search_fully(candidate)
             leader = self.best([*leader, candidate], 1)
+            assert earlier is not None and candidate.check is not None  # as ``best`` chose it
+            gained = candidate.check.quality < (1.0 - NEXT_TO_NOTHING) * earlier.quality
+            gained |= len(candidate.check.missed) < len(earlier.missed)
+            without_gain = 0 if gained else without_gain + 1
 
     def best(self, candidates: Iterable[_Candidate], count: int) -> list[_Candidate]:
         """The best few of the candidates that have a design, best first."""

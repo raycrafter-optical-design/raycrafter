@@ -3,6 +3,7 @@ objective, a black box, a cylinder, a medium, the stop on the lens itself. Each 
 no worse than the present one, and give the listed figures once it is applied, or be refused."""
 
 import copy
+import math
 
 import pytest
 
@@ -185,7 +186,9 @@ def test_the_light_of_a_light_guide():
     judged = [each for each in search.sift().candidates if each.starts]
     trial = search.searcher(judged[0], search.asked).evaluate(judged[0].starts[0])
     assert judged[0].quick == pytest.approx(trial.quality, rel=0.03)
-    assert check_it(state, asked, parts).better
+    found = check_it(state, asked, parts)
+    assert math.isnan(found.gdd_fs2)  # as a guide is not one field
+    assert "fs²" not in found.in_words(found.designs[0])
 
 
 def test_a_lens_that_the_light_meets_twice_is_refused():

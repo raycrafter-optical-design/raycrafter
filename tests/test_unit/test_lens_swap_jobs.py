@@ -3,7 +3,9 @@ tool that puts a lens on the bench, and ``Bench``."""
 
 import json
 import math
+import tempfile
 import time
+from pathlib import Path
 
 import anyio
 import pytest
@@ -123,7 +125,7 @@ def test_the_best_so_far_is_data_from_the_start(server):
 
 
 def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
-    assert server.lens_swap_jobs._temporary is None  # made for the first search
+    left_before = set(Path(tempfile.gettempdir()).glob("raycrafter_lens_swap_*"))
     asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
     processes = []
     for _number in range(2):
@@ -138,10 +140,11 @@ def test_a_worker_that_dies_or_a_program_that_closes_leaves_nothing(server):
             status = wait_for(server, job_id, lambda each: each["state"] != "running")
             assert status["state"] == "failed"
             assert "lens swap search process stopped" in status["error"]
-    folder = server.lens_swap_jobs._temporary
-    assert folder.exists()
+    left = Path(tempfile.gettempdir())
+    assert set(left.glob("raycrafter_lens_swap_*")) <= left_before  # also if it is killed now
+    server.lens_swap_jobs.finish_early(job_id)
     server.lens_swap_jobs.close()
-    assert not folder.exists()
+    assert set(left.glob("raycrafter_lens_swap_*")) <= left_before
     assert all(process.poll() is not None for process in processes)
 
 

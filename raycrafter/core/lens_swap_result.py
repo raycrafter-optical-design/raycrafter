@@ -76,7 +76,8 @@ class LensAlternative:
         How much the whole design stretches a short pulse (group delay dispersion), at
         ``LensSwapResult.gdd_wavelength_nm``; NaN if it is not known.
     searched_fully : bool
-        False if only the short search was done, as it was stopped.
+        False if only the short searches were done: it was stopped, or the full search had gained
+        next to nothing for the lenses in front of it.
     notes : tuple of str
         What to know about this design, e.g. a magnification that is not the one asked for.
     """

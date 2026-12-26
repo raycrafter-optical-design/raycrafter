@@ -36,9 +36,8 @@ def test_every_tool_is_listed_with_a_description():
         TOOL_NAMES
         + TOLERANCE_JOB_TOOL_NAMES
         + GAP_SEARCH_TOOL_NAMES
-        + COLLECTION_SEARCH_TOOL_NAMES
         + LENS_SWAP_TOOL_NAMES
-        + TUBE_LENS_TOOL_NAMES
+        + COLLECTION_SEARCH_TOOL_NAMES
         + TUBE_LENS_TOOL_NAMES
         + SCAN_LENS_TOOL_NAMES
         + BEAM_EXPANDER_TOOL_NAMES
