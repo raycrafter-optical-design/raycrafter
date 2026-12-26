@@ -60,6 +60,8 @@ EXAMPLES = {
     "through_focus": "How spot radius changes through focus.",
     "mtf": "Contrast transferred at each spatial frequency.",
     "psf": "The diffraction image of a point source.",
+    "two_photon": "Where two-photon excitation happens, in three dimensions.",
+    "two_photon_scan": "Its size and signal across the scan.",
     "ray_fan": "Ray error across the pupil.",
     "focal_rays": "How rays converge near the focus.",
     "detector": "Where light lands on and around the detector.",

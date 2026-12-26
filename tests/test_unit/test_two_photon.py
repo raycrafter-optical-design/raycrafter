@@ -123,9 +123,7 @@ def test_a_narrow_gaussian_beam_has_its_closed_form():
     range_um = np.pi * waist_um**2 / wavelength_um
     assert spot.width_um[0] == pytest.approx(waist_um * np.sqrt(np.log(2.0)), rel=0.015)
     assert spot.width_um[1] == pytest.approx(spot.width_um[0], rel=1e-6)
-    assert spot.width_um[2] == pytest.approx(
-        2.0 * range_um * np.sqrt(np.sqrt(2.0) - 1.0), rel=0.02
-    )
+    assert spot.width_um[2] == pytest.approx(2.0 * range_um * np.sqrt(np.sqrt(2.0) - 1.0), rel=0.02)
 
 
 def test_an_ideal_lens_gives_its_own_best_spot_wherever_the_image_plane_is():
@@ -167,7 +165,7 @@ def test_a_focus_in_water_is_longer_than_in_air():
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        (lambda state: setattr(state.fields[0], "wavelength_nm", 550.0), "longer than 700 nm"),
+        (lambda state: setattr(state.fields[0], "wavelength_nm", 550.0), "more than 700 nm"),
         (lambda state: state.elements.clear(), "No lens"),
         (
             lambda state: setattr(state, "elements", [make_paraxial_lens(-50.0, z=20.0)]),

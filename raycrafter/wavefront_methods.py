@@ -17,6 +17,13 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core.light_sheet import LightSheetResult, compute_light_sheet
 from raycrafter.core.seidel import SeidelResult, compute_seidel
+from raycrafter.core.two_photon import (
+    SCAN_POINTS,
+    TwoPhotonScan,
+    TwoPhotonSpot,
+    compute_two_photon_scan,
+    compute_two_photon_spot,
+)
 from raycrafter.core.wavefront import WAVEFRONT_POINTS
 from raycrafter.core.wavefront_results import (
     PsfResult,
@@ -64,6 +71,45 @@ class WavefrontMethods:
             If there is no such field.
         """
         return compute_psf(self._evaluated(field_index), pixel_um)
+
+    def two_photon_spot(self, field_index: int | None = None) -> TwoPhotonSpot:
+        """The spot in which two-photon excitation happens, of one field (default: selected).
+
+        For light of more than 700 nm brought to a focus. The result has ``width_um``, the full
+        widths at half maximum of the squared intensity in x, y and z (z along the light),
+        ``best_width_um`` (the same light with no aberrations), ``peak_share``,
+        ``focus_offset_um`` (how far behind the image plane it is brightest),
+        ``numerical_aperture``, ``included`` (what is and is not counted) and its pictures
+        ``face_on`` and ``side_on`` over ``across_um`` and ``along_um``. With none,
+        ``unavailable_reason`` says why. The method: ``raycrafter.core.two_photon``.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+        """
+        return compute_two_photon_spot(self._evaluated(field_index))
+
+    def two_photon_scan(
+        self,
+        field_index: int | None = None,
+        max_angle_deg: float | None = None,
+        points: int = SCAN_POINTS,
+    ) -> TwoPhotonScan:
+        """The two-photon spot for angles from 0 to ``max_angle_deg`` (default: the design's
+        largest), one field swung as for ``footprint``.
+
+        The result has ``angles_deg``, ``width_um`` and ``best_width_um`` (rows x, y and z),
+        ``signal`` (from a large fluorescent object, for the same laser power, 1 at the first
+        angle), ``peak_signal`` (from one smaller than the spot) and ``light_through``. With
+        none, ``unavailable_reason`` says why.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field, or the angle or the number of points is not possible.
+        """
+        return compute_two_photon_scan(self._evaluated(field_index), max_angle_deg, points)
 
     def light_sheet(self, field_index: int | None = None) -> LightSheetResult:
         """The light sheet of one field (default: selected): its profile across the line focus

@@ -691,6 +691,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `undo_keys`.
+- `two_photon_panel` (#595): `TwoPhotonPanel`, the "Two-photon" tab: `SpotView` (widths beside the best, and
+  `SpotPictures` at one scale) or `ScanView`, by the heading's buttons. `refresh` traces, then a `_Worker` thread
+  sums; `stop` on a change, a drag or closing. Only while in front, after changes settle. Never greyed: `message`
+  says why there is nothing. `wait` is for tests.
 - `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
   against z, the waist a dot, its length a band (`c.light_sheet`).
 - `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,

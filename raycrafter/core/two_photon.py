@@ -1,50 +1,51 @@
-"""The spot in which two-photon excitation happens: its size in x, y and z, and across the scan (#595).
+"""The spot in which two-photon excitation happens: its size in x, y, z and across the scan (#595).
 
-Two-photon excitation goes as the square of the light's intensity, so it happens only close to
-the focus. This module gives the full width at half maximum of the squared intensity across the
-light (x, y) and along it (z), in the medium the light is focused in, beside the widths the same
-light would have with no aberrations at all.
+Two-photon excitation goes as the square of the light's intensity, so it happens only close to the
+focus. This module gives the full width at half maximum of the squared intensity across the light
+(x, y) and along it (z), in the medium the light is focused in, beside the widths the same light
+would have with no aberrations at all.
 
 **The light at the focus.** The rays of ``wavefront`` stand for plane waves, one for each point of
 the pupil, with the direction, phase and strength it has worked out. Their sum is the field
-anywhere near the focus, not only on the image plane as for the PSF. The waves are taken where the focus is:
-if it is off the image plane by more than ``REFOCUS_DEPTHS`` of the depth of focus the field is
-traced again to a plane at the focus (``evaluation_plane.cut_off``).
+anywhere near the focus, not only on the image plane as for the PSF. The waves are taken where the
+focus is: if it is off the image plane by more than ``REFOCUS_DEPTHS`` of the depth of focus the
+field is traced again to a plane at the focus (``evaluation_plane.cut_off``).
 
 **The field is a vector.** In a wide cone the field of each wave points across that wave's own
-direction, so the waves from the sides of the pupil do not all pull the same way, and the spot is longer along
-the light's polarisation. The scalar sum of the PSF knows nothing of it. Against the scalar sum
-the squared spot is, for an evenly filled pupil in water, along x, y and z:
+direction, so the waves from the sides of the pupil do not all pull the same way, and the spot is
+longer along the light's polarisation. The scalar sum of the PSF knows nothing of it. Against the
+scalar sum the squared spot is, for an evenly filled pupil in water, along x, y and z:
 
-    ======  =====================  =======================
-    NA      linear light along x   circular or unpolarised
-    ======  =====================  =======================
-    0.5     +3 %, 0, 0             +1 %, +1 %, 0
-    0.8     +9 %, -1 %, 0          +4 %, +4 %, 0
-    1.05    +20 %, -2 %, 0         +8 %, +8 %, 0
-    ======  =====================  =======================
+====== ============================ ==========================
+NA     linear polarisation, along x circular or unpolarised
+====== ============================ ==========================
+0.5    +3 %, 0, 0                   +1 %, +1 %, 0
+0.8    +9 %, -1 %, 0                +4 %, +4 %, 0
+1.05   +20 %, -2 %, 0               +8 %, +8 %, 0
+====== ============================ ==========================
 
 So the sum is over vectors (Richards and Wolf's integral): each wave's field is the light's own
 (``polarisation.jones_at_the_end``) turned by the smallest turn that takes the middle of the light
-to the wave's direction, as a lens turns it. Unpolarised light is two halves
-that do not interfere; its mean intensity is that of circular light.
+to the wave's direction, as a lens turns it. Unpolarised light is two halves that do not
+interfere; its mean intensity is that of circular light.
 
-**Where the axes are.** z is along the middle of the light, from its mean direction. x and y are the bench's,
-turned with it. Under a microscope objective that is the axis of the objective.
+**Where the axes are.** z is along the middle of the light, from its mean direction. x and y are
+the bench's, turned with it. Under a microscope objective that is the axis of the objective.
 
-**Checks** (``test_two_photon``). Against the published fits to the evenly filled objective (Zipfel, Williams and
-Webb 2003, Nature Biotechnology 21, 1369), unpolarised light agrees to 3 % from NA 0.3 to 1.05,
-the fits being no closer than that; against a Gaussian beam's closed form at low NA to 1 %.
+**Checks** (``test_two_photon``). Against the published fits to the evenly filled objective
+(Zipfel, Williams and Webb 2003, Nature Biotechnology 21, 1369), unpolarised light agrees to 3 %
+from NA 0.3 to 1.05, the fits being no closer than that; against a Gaussian beam's closed form at
+low NA to 1 %.
 
-**The signal.** ``signal`` is the squared intensity summed over all of the volume the light goes through, for the
-same laser power: what a fluorescent object much bigger than the spot gives. ``peak_signal`` is the
-square of the intensity at the brightest point: what an object much smaller than
-the spot gives. Aberrations spread the light and lower the second much more than the first. Light cut
-off on the way lowers both, as the square of what is left.
+**The signal.** ``signal`` is the squared intensity summed over all of the volume the light goes
+through, for the same laser power: what a fluorescent object much bigger than the spot gives.
+``peak_signal`` is the square of the intensity at the brightest point: what an object much smaller
+than the spot gives. Aberrations spread the light and lower the second much more than the first.
+Light cut off on the way lowers both, as the square of what is left.
 
-**Pulses** are taken at their central wavelength. The 12 nm of a 100 fs pulse at 920 nm change the spot
-of a perfect lens by less than 0.1 %; a lens whose focus moves with
-wavelength spreads it more (``PULSE_NOTE``).
+**Pulses** are taken at their central wavelength. The 12 nm of a 100 fs pulse at 920 nm change the
+spot of a perfect lens by less than 0.1 %; a lens whose focus moves with wavelength spreads it
+more.
 
 It has no Qt code.
 """
@@ -58,8 +59,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import scanners
-from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER
 from raycrafter.core.evaluation_plane import cut_off
@@ -68,6 +69,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focusing import behind_last_element_z
 from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.materials import material_in_text
 from raycrafter.core.polarisation import compute_polarisation, jones_at_the_end
 from raycrafter.core.pupil_density import (
     SMALLEST_JACOBIAN_FRACTION,
@@ -77,13 +79,14 @@ from raycrafter.core.pupil_density import (
 )
 from raycrafter.core.pupil_quadrature import fitted_jacobian, polar_jacobian, polar_nodes
 from raycrafter.core.pupil_wave import PupilWave
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.state import AnyField, OpticalState, PlacedLens
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
     trace_wavefronts,
     with_quadrature,
 )
+from raycrafter.core.windows import is_window
 
 SHORTEST_WAVELENGTH_NM = 700.0  # two-photon excitation is offered for light longer than this
 # The points of the pupil the waves come from: more than the Strehl ratio needs, as the sum over the
@@ -114,12 +117,12 @@ LINE_DOUBLINGS = 6
 # spot's own widths; across it they are never less than this share of the half size along.
 PICTURE_WIDTHS_ALONG = 1.3
 PICTURE_WIDTHS_ACROSS = 2.2
-PICTURE_SHAPE = 0.36
-PICTURE_POINTS = 161
+PICTURE_SHAPE = 0.5
+PICTURE_POINTS = 241
 # The sum over the volume: points across the light this far apart (wavelength / NA; the squared
 # intensity has no detail finer than a quarter of that, so its sum over them is exact), out to
-# the edge of the cone and this much further (wavelength / NA), on planes over so many expected widths of
-# the spot each way.
+# the edge of the cone and this much further (wavelength / NA), on planes over so many expected
+# widths of the spot each way.
 VOLUME_POINT_STEP = 0.23
 VOLUME_MARGIN = 2.5
 VOLUME_MOST_POINTS = 60
@@ -131,16 +134,34 @@ SMALLEST_FRESNEL_NUMBER = 10.0
 
 NO_LENS_REASON = "No lens on the bench"
 WAVELENGTH_REASON = (
-    "Only for light longer than {limit:g} nm, which two-photon excitation needs: this beam is at {wavelength:g} nm"
+    "Two-photon excitation needs light of more than {limit:g} nm, and this beam is at "
+    "{wavelength:g} nm"
 )
 PARALLEL_REASON = "The light leaves the last lens parallel, so there is no focus to excite in"
 NO_FOCUS_REASON = "The light comes to no focus behind the last lens"
-LINE_FOCUS_REASON = "The light comes to a line, not a spot: a cylindrical lens focuses it one way only"
-TOO_ABERRATED_REASON = (
-    "The light is too far from a sharp focus to work out a spot: the spot diagram is the better guide"
+LINE_FOCUS_REASON = (
+    "The light comes to a line, not a spot: a cylindrical lens focuses it one way only"
 )
-PULSE_NOTE = "Worked out at the central wavelength: a pulse of 100 fs or longer changes it little"
-SLOW_LIGHT_NOTE = "The beam is so narrow for its distance to the focus that the sizes are approximate"
+TOO_ABERRATED_REASON = (
+    "The light is too far from a sharp focus to have a spot: see the spot diagram instead"
+)
+TISSUE_NOTE = "Aberrations the tissue adds are not counted"
+IDEAL_LENS_NOTE = (
+    "The ideal lens adds no aberrations of its own, nor does the tissue: a real spot is larger"
+)
+BLACK_BOX_NOTE = (
+    "{name} counts as its maker designed it: put its cover glass, if any, on the bench as a "
+    "window. Aberrations the tissue adds are not counted"
+)
+IDEAL_NA_NOTE = "It gives this beam NA {own:.2f}, where an objective would give about {real:.2f}"
+NA_WORTH_A_NOTE = 0.05  # the share by which those differ, above which it is said
+SLOW_LIGHT_NOTE = (
+    "The beam is so narrow for its distance to the focus that the sizes are approximate"
+)
+
+
+def _go_on() -> bool:
+    return False
 
 
 class TwoPhotonStopped(Exception):
@@ -168,8 +189,12 @@ class TwoPhotonSpot:
         Of the light at the focus, out to its edge.
     index : float
         Refractive index of the medium the focus is in.
+    medium : str
+        Its name.
     polarisation : str
         The light's polarisation there, in words.
+    included : str
+        What the spot does and does not count of the aberrations, in words.
     across_um, along_um : numpy.ndarray
         Where the pictures' points are, from the brightest point (um).
     face_on : numpy.ndarray
@@ -191,7 +216,9 @@ class TwoPhotonSpot:
     focus_offset_um: float = math.nan
     numerical_aperture: float = math.nan
     index: float = 1.0
+    medium: str = "air"
     polarisation: str = ""
+    included: str = ""
     across_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     along_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     face_on: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
@@ -262,6 +289,7 @@ class FocusedLight:
     numerical_aperture: float = math.nan
     index: float = 1.0
     focus_offset_mm: float = 0.0  # of the origin behind the image surface
+    should_stop: Callable[[], bool] = _go_on  # asked before each plane
 
     @property
     def expected_widths_mm(self) -> np.ndarray:
@@ -284,7 +312,10 @@ class FocusedLight:
     ) -> np.ndarray:
         """The intensity over a plane through ``at_mm``: shape (v, u), with u along axis ``first``
         and v along axis ``second`` (0, 1, 2: x, y, z), both from ``at_mm``.
-        ``single_precision`` halves the time, for sums that need 1e-5 at best."""
+        ``single_precision`` halves the time, for sums that need 1e-5 at best.
+        Raises ``TwoPhotonStopped`` if ``should_stop`` says so."""
+        if self.should_stop():
+            raise TwoPhotonStopped
         wave_number = 2.0 * np.pi / self.wavelength_mm
         phase = np.exp(1j * wave_number * (self.phase_mm + self.cosines @ at_mm))
         along_u = np.exp(1j * wave_number * np.outer(self.cosines[:, first], u_mm))
@@ -307,8 +338,9 @@ class FocusedLight:
 def _pupil_samples(
     state: OpticalState, light: AnyField, wave: PupilWave
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
-    """A wave's samples of the pupil: phase (mm), direction cosines L and M, J = |d(L, M)/d(px, py)|,
-    the light and the area of the unit pupil each stands for, and the share of the light that gets through.
+    """A wave's samples of the pupil: phase (mm), direction cosines L and M,
+    J = |d(L, M)/d(px, py)|, the light and the area of the unit pupil each stands for, and the
+    share of the light that gets through.
 
     Over the points of ``pupil_quadrature`` or ``cut_pupil_quadrature`` where the wave has them and
     they are close enough together, else over its grid of rays."""
@@ -467,7 +499,9 @@ def _at_focus(state: OpticalState, lights: list[AnyField]) -> list[FocusedLight 
             found.append(reason)
             continue
         focused = _focused_light(plane, light, wave)
-        sag_mm = float(image_sag_mm(image_shape(state), *map(np.atleast_1d, wave.chief_point_mm))[0])
+        sag_mm = float(
+            image_sag_mm(image_shape(state), *map(np.atleast_1d, wave.chief_point_mm))[0]
+        )
         focused.focus_offset_mm = offset_mm - (sag_mm if math.isfinite(sag_mm) else 0.0)
         found.append(focused)
     return found
@@ -502,13 +536,13 @@ def _brightest_point(light: FocusedLight) -> tuple[np.ndarray, float]:
     half = np.maximum(SEARCH_WIDTHS * widths, [spot_mm, spot_mm, spot_mm / slope])
     counts = 2 * np.ceil(half / (SEARCH_STEP_WIDTHS * widths)).astype(int) + 1
     counts = np.minimum(counts, SEARCH_MOST_POINTS)
-    centre, best = np.zeros(3), 0.0
-    for _look in range(SEARCH_CLOSER + 1):
+    centre = np.zeros(3)
+    for look in range(SEARCH_CLOSER + 1):
         u, v, along = (np.linspace(-h, h, count) for h, count in zip(half, counts))
-        found = centre
+        found, best = centre, 0.0  # anew: the first look is in single precision
         for z_mm in along:
             at = centre + np.array([0.0, 0.0, z_mm])
-            values = light.intensity(0, 1, u, v, at)
+            values = light.intensity(0, 1, u, v, at, single_precision=look == 0)
             row, column = np.unravel_index(np.argmax(values), values.shape)
             if values[row, column] > best:
                 best = float(values[row, column])
@@ -564,7 +598,8 @@ def _whole_signal(light: FocusedLight, longer: float = 1.0) -> float:
 
     Plane by plane over ``VOLUME_WIDTHS`` expected widths each way from the best focus, times how
     much ``longer`` than expected the spot is. Further out the light is the
-    rays', whose planes' sums fall as one over the square of the distance (``far_sum_mm``)."""
+    rays', whose planes' sums fall as one over the square of the distance (``far_sum_mm``).
+    Good to 1 % for a spot near its best and to about 10 % for one spread out many times."""
     half_cone = 0.5 * float(np.ptp(light.cosines[:, :2], axis=0).max())
     step_mm = VOLUME_POINT_STEP * light.wavelength_mm / half_cone
     half_along = VOLUME_WIDTHS * float(light.expected_widths_mm[2])
@@ -602,15 +637,53 @@ def two_photon_reason(state: OpticalState) -> str:
     return light_guide_reason(state, "two_photon")
 
 
+@dataclass
+class TwoPhotonSpotPlan:
+    """The selected field's light at its focus, traced and ready to be measured
+    (``finish_two_photon_spot``)."""
+
+    result: TwoPhotonSpot
+    light: FocusedLight | None = None
+
+
 def compute_two_photon_spot(state: OpticalState) -> TwoPhotonSpot:
     """The two-photon spot of the selected field: its sizes and its pictures."""
+    return finish_two_photon_spot(prepare_two_photon_spot(state))
+
+
+def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
+    """Trace what ``compute_two_photon_spot`` needs. The rest needs no Optiland, so may be done on
+    another thread."""
     reason = two_photon_reason(state)
     result = TwoPhotonSpot(state.selected_field_index, state.selected_field.wavelength_nm)
     if reason:
-        return replace(result, unavailable_reason=reason)
+        return TwoPhotonSpotPlan(replace(result, unavailable_reason=reason))
     (light,) = _at_focus(state, [state.selected_field])
     if isinstance(light, str):
-        return replace(result, unavailable_reason=light)
+        return TwoPhotonSpotPlan(replace(result, unavailable_reason=light))
+    result.numerical_aperture, result.index = light.numerical_aperture, light.index
+    result.medium = state.image_medium()
+    result.polarisation = compute_polarisation(state).final.text
+    result.included = _what_is_included(state, light)
+    if light.fresnel_number < SMALLEST_FRESNEL_NUMBER:
+        result.notes.append(SLOW_LIGHT_NOTE)
+    return TwoPhotonSpotPlan(result, light)
+
+
+def finish_two_photon_spot(
+    plan: TwoPhotonSpotPlan, should_stop: Callable[[], bool] = _go_on
+) -> TwoPhotonSpot:
+    """Measure and draw the spot of a plan.
+
+    Raises
+    ------
+    TwoPhotonStopped
+        If ``should_stop`` says so.
+    """
+    result, light = plan.result, plan.light
+    if light is None:
+        return result
+    light = replace(light, should_stop=should_stop)
     at_mm, peak = _brightest_point(light)
     widths = _widths_mm(light, at_mm, peak)
     perfect = light.without_aberrations()
@@ -618,27 +691,49 @@ def compute_two_photon_spot(state: OpticalState) -> TwoPhotonSpot:
     best_widths = _widths_mm(perfect, at_middle, best_peak)
     if not np.isfinite([widths, best_widths]).all():
         return replace(result, unavailable_reason=TOO_ABERRATED_REASON)
-    result.width_um = tuple(1000.0 * widths)
-    result.best_width_um = tuple(1000.0 * best_widths)
-    result.peak_share = (peak / best_peak) ** 2
-    result.focus_offset_um = 1000.0 * (light.focus_offset_mm + float(at_mm[2]) * light.direction[2])
-    result.numerical_aperture, result.index = light.numerical_aperture, light.index
-    result.polarisation = compute_polarisation(state).final.text
     half_along = PICTURE_WIDTHS_ALONG * widths[2]
     half_across = max(PICTURE_WIDTHS_ACROSS * widths[:2].max(), PICTURE_SHAPE * half_along)
     across = np.linspace(-half_across, half_across, PICTURE_POINTS)
     along = np.linspace(-half_along, half_along, PICTURE_POINTS)
-    result.across_um, result.along_um = 1000.0 * across, 1000.0 * along
-    result.face_on = (light.intensity(0, 1, across, across, at_mm) / peak) ** 2
-    result.side_on = (light.intensity(2, 0, along, across, at_mm) / peak) ** 2
-    if light.fresnel_number < SMALLEST_FRESNEL_NUMBER:
-        result.notes.append(SLOW_LIGHT_NOTE)
-    return result
+    return replace(
+        result,
+        width_um=_in_um(widths),
+        best_width_um=_in_um(best_widths),
+        peak_share=(peak / best_peak) ** 2,
+        focus_offset_um=1000.0 * (light.focus_offset_mm + float(at_mm[2] * light.direction[2])),
+        across_um=1000.0 * across,
+        along_um=1000.0 * along,
+        face_on=(light.intensity(0, 1, across, across, at_mm) / peak) ** 2,
+        side_on=(light.intensity(2, 0, along, across, at_mm) / peak) ** 2,
+    )
+
+
+def _in_um(widths_mm: np.ndarray) -> tuple[float, float, float]:
+    x, y, z = (1000.0 * float(width) for width in widths_mm)
+    return x, y, z
+
+
+def _what_is_included(state: OpticalState, light: FocusedLight) -> str:
+    """What the spot does and does not count, in a sentence or two: it depends on what the last
+    lens is, which under a microscope is the objective."""
+    lenses = [element for element in state.focusing_elements if not is_window(element)]
+    last = lenses[-1] if lenses else None
+    if not isinstance(last, PlacedLens) or not (last.is_paraxial or last.is_black_box):
+        return TISSUE_NOTE
+    if last.is_black_box:
+        return BLACK_BOX_NOTE.format(name=last.name)
+    # The same beam through a lens that obeys the sine condition, as an objective does: a beam of
+    # radius h makes NA = h / f, where an ideal lens makes n h / sqrt((n f)^2 + h^2)
+    own = light.numerical_aperture
+    real = own / math.sqrt(max(1.0 - (own / light.index) ** 2, 1e-6))
+    if last.aberrations is None and real > (1.0 + NA_WORTH_A_NOTE) * own:
+        return f"{IDEAL_LENS_NOTE}. {IDEAL_NA_NOTE.format(own=own, real=real)}"
+    return IDEAL_LENS_NOTE
 
 
 @dataclass
 class TwoPhotonScanPlan:
-    """The light at each angle of a sweep, traced and ready to be measured (``finish_two_photon_scan``)."""
+    """The light at each angle of a sweep, traced and ready for ``finish_two_photon_scan``."""
 
     result: TwoPhotonScan
     lights: list[FocusedLight | str] = field(default_factory=list)
@@ -681,9 +776,9 @@ def prepare_two_photon_scan(
 
 
 def finish_two_photon_scan(
-    plan: TwoPhotonScanPlan, should_stop: Callable[[], bool] = lambda: False
+    plan: TwoPhotonScanPlan, should_stop: Callable[[], bool] = _go_on
 ) -> TwoPhotonScan:
-    """Measure the spot at each angle of a plan. ``should_stop`` is asked before each angle.
+    """Measure the spot at each angle of a plan. ``should_stop`` is asked before each plane.
 
     Raises
     ------
@@ -697,10 +792,9 @@ def finish_two_photon_scan(
     widths, best = np.full((3, count), np.nan), np.full((3, count), np.nan)
     signal, peak_signal, through = (np.full(count, np.nan) for _each in range(3))
     for number, light in enumerate(plan.lights):
-        if should_stop():
-            raise TwoPhotonStopped
         if isinstance(light, str):
             continue
+        light = replace(light, should_stop=should_stop)
         at_mm, peak = _brightest_point(light)
         measured = _widths_mm(light, at_mm, peak)
         if not np.isfinite(measured).all():
@@ -721,3 +815,39 @@ def finish_two_photon_scan(
         peak_signal=peak_signal / peak_signal[seen[0]],
         light_through=through,
     )
+
+
+# ------------------------------------------------------------------------- in words
+
+
+def size_text(size_um: float) -> str:
+    """A size to three figures, in um below a millimetre, e.g. "0.847 µm" or "1.24 mm"."""
+    if not math.isfinite(size_um):
+        return "-"
+    size, unit = (size_um, "µm") if size_um < 1000.0 else (size_um / 1000.0, "mm")
+    decimals = max(0, 2 - math.floor(math.log10(size))) if size > 0.0 else 2
+    return f"{size:.{min(decimals, 3)}f} {unit}"
+
+
+def spot_text(result: TwoPhotonSpot) -> str:
+    """The spot's sizes in a line, or why there are none."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    sizes, best = (
+        " x ".join(size_text(width) for width in widths)
+        for widths in (result.width_um, result.best_width_um)
+    )
+    return f"{sizes} in x, y and z (at best {best})"
+
+
+def light_text(result: TwoPhotonSpot) -> str:
+    """The light that makes the spot, e.g. "920 nm, NA 0.49 in air, unpolarised"; and how far the
+    spot is from the image plane, where that is more than half its length."""
+    text = (
+        f"{result.wavelength_nm:g} nm, NA {result.numerical_aperture:.2f} in "
+        f"{material_in_text(result.medium)}, {result.polarisation}"
+    )
+    if abs(result.focus_offset_um) > 0.5 * result.width_um[2]:
+        side = "behind" if result.focus_offset_um > 0.0 else "in front of"
+        text += f". Brightest {size_text(abs(result.focus_offset_um))} {side} the image plane"
+    return text

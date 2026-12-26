@@ -51,6 +51,7 @@ from raycrafter.core.spots import SpotResult
 from raycrafter.core.star_field import star_field_reason
 from raycrafter.core.star_test import star_test_reason
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
+from raycrafter.core.two_photon import two_photon_reason
 
 # With a collimated output, an effective focal length more than this many times the longest of
 # the lenses' own is what is left of their powers cancelling, not a focal length.
@@ -69,6 +70,8 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "footprint_diagram",
     "rms_vs_field",
     "psf",
+    "two_photon",
+    "two_photon_scan",
     "wavefront_vs_field",
     "wavefront_map",
     "zernike",
@@ -313,6 +316,8 @@ def unavailable_reasons(
         "through_focus": through_focus_reason(state, spot),
         "field_curvature": field_curvature_reason(state),
         "psf": psf_reason(state, wave),
+        "two_photon": two_photon_reason(state),
+        "two_photon_scan": two_photon_reason(state) or why_no_sweep(state),
         "mtf": mtf_reason(state, wave),
     }
     # The star pictures' own rules, then those of the PSF and of an image at all (#379).

@@ -817,3 +817,14 @@ N: each face takes the light as unpolarised: s and p kept apart give up to 0.35 
 D: `c.rim_diffraction` names each rim that cuts a field's light, or comes within 1 / sqrt(N) pupil radii of its edge, with a Fresnel number N under 1000, in the notes of the MTF, PSF and Strehl sweep, with the size of the error by N. No number changes. An agent decided this, on the recommendation of #581's study; the operator has not been asked and may change it.
 W: Zemax's POP confirmed the effect (fold_periscope 2 deg: MTF 0.031 off); carrying the wave to each rim would be some 500 lines, 0.25 to 4 s a field, and would move RaCr away from Zemax's Huygens MTF, which cuts the pupil sharply too. N from one field's rays (the growth of Y / y along the path, Lagrange's invariant), not a second, tilted field: nothing to aim, so finite objects, folds, light sent back and scanners need no code. It gives the study's N within 3 % but on the two periscopes (45 and 43 for 49 and 47): there N is counted from the sphere RaCr sums from, laid through the pupil near the axis, 39 mm from the image, while the 2 deg beam's own pupil, the study's, is at 41 mm (N 48).
 N: the MTF speaks on 14 of 157 designs (evaluation's and the examples; 37 of 597 fields), the sweep also on a few with a collimated output (lumplfln40xw, uplsapo10x, double_pass_relay_1300nm). #581's prototype has the error above 0.005 on 9 of the fields it measured, at 0.001 on others (the obstruction and the aperture at 390 and 909 zones). The sizes are the review's own sweep (210 cases at each of 17 N: rim at least half the beam, up to a wave of defocus and spherical aberration): the worst, "usually less". Its Strehl errors are 1.3 to 2 times the MTF's, so half the MTF's, taken first from two designs, was wrong. Rejected: "more than 0.03" under 30 zones (0.005 on send_light_back_tilted): the range seen in tests instead.
+
+### 261226 Two-photon spot: a vector sum, beside the same light's best (#595)
+D: sum of plane waves with vector fields, not the PSF's scalar sum. "Best" is the same light with no
+aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is never
+greyed: it says in a sentence why there is no spot.
+W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
+under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
+paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa
+scan engine's by 0.2 %, so the central wavelength is enough. An ideal lens follows the tangent law, so
+it gives a wide beam less NA than an objective: the panel gives both numbers. A black box does bring its maker's
+aberrations: the Cousa needs its 0.17 mm cover glass on the bench (z 6.2 um with it, 10.2 without).
