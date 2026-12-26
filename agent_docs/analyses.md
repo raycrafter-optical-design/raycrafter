@@ -512,19 +512,22 @@ choose, as Zemax's plot, else -1 to 1) and
   grid's reference via `ChiefRay`) and `PupilWave.nodes` integrates over them (`quadrature`, `quadrature_share`);
   not for a cut pupil (edge rays, or `c.cut_pupil_quadrature`) or one with jumps from ray to ray (`has_no_jumps`: largest grid step over 4 RMS; 2.7 at worst on smooth wavefronts, 5 to 13 on twinkle_collection and 4f_scan_system). PSF and MTF stay on the grid; the sweep's Strehl is summed over these points where the wavefront is not too steep for them (next entry, #571). GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 - `c.rim_diffraction` (#581): a note, no number changed. `diffracting_rims(state, lights)` -> `DiffractingRim`s per light
-  (element, name, `fresnel_number`, `cuts_light`, `share_cut`, `mtf_error` / `strehl_error` from `ERROR_BANDS`):
-  each rim, aperture, mirror or obstruction edge that cuts the light, or whose shadow comes within 1 / sqrt(N) pupil
-  radii of its edge, with N < `LARGEST_FRESNEL_NUMBER` (1000). N = 1 / (the shadow's shift over the pupil, in pupil
+  (element, name, `fresnel_number`, `cuts_light`, `share_cut`, `share_left`, `mtf_error` / `strehl_error` from
+  `ERROR_BANDS`: the worst of a Fresnel sweep, repeated in part by its test; no limit under 30 zones, only what tests
+  showed): each rim, aperture, mirror or obstruction edge that cuts the light, or whose shadow comes within 1 / sqrt(N)
+  pupil radii of its edge, with N < `LARGEST_FRESNEL_NUMBER` (1000). N = 1 / (the shadow's shift over the pupil, in pupil
   radii, for a field tilt of one wave per pupil radius), from the chief ray and two rays near it: sum over the gaps
-  from the pupil of wavelength x L / (n y1 y2), y the ray's height above the chief ray (Lagrange's invariant; the
-  pupil is the sphere `summed_sphere` picks); shadows from `grid_trace`'s rays, a cubic along each spoke. Unknown
-  beyond a black box. `rim_notes(state, lights, "mtf" | "psf" | "strehl")`: one sentence, in `MtfResult.notes`
+  from the pupil of wavelength x L / (n y1 y2), y the ray's height above the chief ray (Lagrange's invariant; 2 x 2
+  matrices, the worst direction counts; the pupil is the sphere `summed_sphere` picks). Gaps the light crosses in one
+  straight line are summed as one, so a pinhole in a focus does no harm; unknown (silent) in front of a lens exactly in a
+  focus and beyond a black box. Shadows from `grid_trace`'s rays, a cubic along each spoke through those that met the surface.
+  `rim_notes(state, lights, "mtf" | "psf" | "strehl")`: one sentence, in `MtfResult.notes`
   (`compute_mtf`, not the geometric one), `PolychromaticMtfResult.notes`, `PsfResult.notes`, `WavefrontVsFieldResult.notes`
-  (not collimated), so in the report, tools and the panels' tooltips; none within `without_rim_notes` (MW's live
+  (a collimated output's too), so in the report, tools and the panels' tooltips; none within `without_rim_notes` (MW's live
   plots while the EP is dragged). The sweep checks its angles at the longest wavelength only (fewest zones). One trace
-  of 219 rays a light, no cache: 3 ms a result on most benches (131 designs: 90 % under 8 ms), 0.1 to 0.2 s where a
-  field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s). Not in: encircled energy,
-  star test, image simulation, status bar.
+  of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
+  field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
+  each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the
@@ -992,8 +995,8 @@ add `airy_radius_name`.
   `misses_sphere`, not `is_resolved` (geometric MTF, no PSF), as on planes beside it; cylinders: plane waves.
   An aberrated beam under some 20 zones is right to 0.02 to 0.25 of the peak only: no choice of sphere does better.
   Not modelled, but said in a note (`c.rim_diffraction`, #581): light cut by a rim far from that sphere, whose own
-  diffraction is then left out. MTF up to 0.03 off and Strehl ratio 0.015 at 35 to 50 zones (fold_periscope 2 deg,
-  shown by Zemax's POP); more with fewer: a beam a later lens's rim cuts with the pupil close to the focus (2.8
+  diffraction is then left out. MTF up to 0.03 off and Strehl ratio 0.015 in designs of 35 to 50 zones (fold_periscope
+  2 deg, shown by Zemax's POP), 0.07 and 0.12 at worst in a sweep; more with fewer: a beam a later lens's rim cuts with the pupil close to the focus (2.8
   zones: 0.17 of the peak off in a test), an aperture elsewhere that cuts a cone (0.05 to 0.16). Neither modelled
   nor said: a field lens next to the image as the last lens.
   `ChiefRay` carries radius and zero phase to added rays (edge, quadrature).

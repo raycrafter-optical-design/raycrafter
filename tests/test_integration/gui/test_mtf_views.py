@@ -103,8 +103,10 @@ def test_a_rim_far_from_the_pupil_is_named_on_hovering_but_not_worked_out_during
     window.show_tab(window.mtf_panel)
     window.update_slow_plots()
     panel = window.mtf_panel
-    assert "The edge of Aperture Ø3 mm (element 0) cuts the light" in panel.toolTip()
-    assert "the MTF can be about 0.03 off" in panel.toolTip()
+    on_one_line = panel.toolTip().replace("\n", " ")
+    assert "at the edge of Aperture Ø3 mm (element 0), which cuts the light" in on_one_line
+    assert "it can be off, by up to about 0.05" in on_one_line
+    assert max(len(line) for line in panel.toolTip().split("\n")) <= 90  # Qt does not wrap it
 
     monkeypatch.setattr(window.side_view.evaluation_plane, "is_dragging", lambda: True)
     window.plot_update_ms.clear()  # quick enough to follow the drag
@@ -113,4 +115,4 @@ def test_a_rim_far_from_the_pupil_is_named_on_hovering_but_not_worked_out_during
 
     monkeypatch.undo()
     window.update_slow_plots()
-    assert "Fresnel number 68" in panel.toolTip()
+    assert "Fresnel number 68" in panel.toolTip().replace("\n", " ")

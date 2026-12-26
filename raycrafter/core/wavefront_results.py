@@ -298,7 +298,7 @@ def compute_wavefront_vs_field(
     # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
     # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
     summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
-    if summed.size and not collimated:
+    if summed.size:
         result.notes += rim_notes(state, [swept[number] for number in summed], "strehl")
     if unfocused:
         result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")

@@ -24,7 +24,12 @@ length L by wavelength x L / (n y1 y2), with y1 and y2 the ray's heights at the 
 (of opposite signs past a focus), and does not change at a surface. It is 0 at the pupil. The
 sum over the gaps from there to the rim is Lambda. It needs one ray near the chief ray in each
 of x and y, traced with the field as it is launched: so a finite object, a fold, light sent
-back and a scanner need nothing of their own. The larger Lambda of the two counts.
+back and a scanner need nothing of their own. The heights and Lambda are 2 x 2 matrices, for
+light that a cylindrical lens or a slanted surface narrows in one direction; the direction in
+which the shadow moves most counts. The pupil is the sphere the light is summed from, so off
+the axis, where the field's own pupil can lie elsewhere, N is that of the cut as it is made
+(45 on ``fold_periscope`` at 2 degrees, whose own pupil is 2 mm further from the image: 48).
+Nothing is known in front of a lens that stands exactly in a focus.
 
 **Which rims.** One that cuts the field's light, or whose shadow comes within 1 / sqrt(N) pupil
 radii of the light's edge (a rim that only touches the beam was 0.011 off in MTF on
@@ -32,9 +37,15 @@ radii of the light's edge (a rim that only touches the beam was 0.011 off in MTF
 lies is read from the grid of ``grid_trace`` (its rays go on through every rim), with a cubic
 along each spoke, which also carries it a little way beyond the pupil.
 
-The size of the error is taken from a sweep of one round rim (#581: 156 combinations of cut,
-rim size and aberration at each N; ``ERROR_BANDS``). Under ``FAR_LARGER_BELOW`` nothing was
-swept, and with the pupil close to the image the PSF has been seen 0.17 of its peak off (#558).
+**How large the error is** (``ERROR_BANDS``): the most found in a sweep of one round rim at
+each N, 210 combinations of its size (from half the beam's), its place and up to a wave of
+defocus and of spherical aberration, carried to the rim and back by Fresnel's integral. The
+largest are for a rim just the size of the beam and a whole wave; half the cases are below a
+quarter of them. #581's own sweep gave 0.033, 0.022, 0.013, 0.011 and 0.005 in the MTF at 50,
+100, 200, 400 and 800, and its designs, at 35 to 49, up to 0.025 in the MTF and 0.015 in the
+Strehl ratio. Where less than a quarter of the light is left, that is smaller than the pupil N
+is counted in, and the bands are read at a lower N. Under ``NOT_BOUNDED_BELOW`` the note gives
+only what tests showed.
 """
 
 from __future__ import annotations
@@ -53,24 +64,30 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.pupil_grid_map import GRID_RINGS, SPOKES, unit_nodes
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.summed_sphere import first_lens_cuts, first_lens_landing, summed_radius_mm
 
-# A rim that cuts the light with more zones than this is at most about 0.005 off in the MTF (#581).
+# A rim that cuts the light with more zones than this is at most about 0.003 off in the MTF (one
+# just the size of the beam, 0.008).
 LARGEST_FRESNEL_NUMBER = 1000.0
-# Fewer zones than this were not swept; the PSF has been seen 0.17 of its peak off (N about 3).
-FAR_LARGER_BELOW = 30.0
-# The MTF's and the Strehl ratio's largest error for a Fresnel number of at least the first
-# value. The MTF's is the worst of the sweep at 50, 100, 200, 400 and 800 (0.033, 0.022, 0.013,
-# 0.011, 0.005), rounded up. The Strehl ratio's is half of it: 0.015 where the MTF's was 0.025
-# (N of 47 and 49), the only cases measured.
+# With fewer zones than this no limit is given, only ``ERRORS_IN_TESTS``.
+NOT_BOUNDED_BELOW = 30.0
+# The largest error of the MTF and of the Strehl ratio for at least this many zones (module
+# docstring), rounded up.
 ERROR_BANDS = (
-    (600.0, 0.005, 0.003),
-    (300.0, 0.01, 0.005),
-    (150.0, 0.015, 0.01),
-    (75.0, 0.02, 0.01),
-    (FAR_LARGER_BELOW, 0.03, 0.015),
+    (800.0, 0.01, 0.015),
+    (400.0, 0.015, 0.02),
+    (200.0, 0.02, 0.03),
+    (100.0, 0.03, 0.05),
+    (50.0, 0.05, 0.08),
+    (40.0, 0.06, 0.09),
+    (NOT_BOUNDED_BELOW, 0.07, 0.12),
 )
+# The least and the most found under ``NOT_BOUNDED_BELOW``: on ``send_light_back_tilted`` (17
+# zones, #581), and in the sweep at 10.
+ERRORS_IN_TESTS = {"mtf": "0.005 to 0.2", "psf": "0.01 to 0.6", "strehl": "0.01 to 0.6"}
+# With less than this share of the light left the bands are read at a lower N, in proportion.
+SMALL_SHARE_LEFT = 0.25
 # The pupil radius of the two rays that give the beam's width along the path: near the chief
 # ray, so that no rim stops them, and far enough for the width to be well above rounding.
 NEAR_CHIEF = 0.1
@@ -78,6 +95,11 @@ NEAR_CHIEF = 0.1
 # a spoke is not trusted farther.
 BEYOND_PUPIL = 0.35
 STEPS_ALONG_SPOKE = 20  # samples of a spoke for each 0.25 pupil radii
+# A pupil at infinity (telecentric) is taken as this far from the image.
+TELECENTRIC_MM = 1e9
+# Rays this close (mm) to the chief ray are in a focus: less than rounding allows to divide by.
+IN_FOCUS_MM = 1e-5
+SAME_DIRECTION = 1e-9  # slopes no more different than this are of one straight line
 _LEADING = 3  # the rays in front of each field's grid: the chief ray and the two near it
 
 # Set within ``without_rim_notes``; a context variable, as ``light_cut_policy``'s.
@@ -102,27 +124,35 @@ class DiffractingRim:
 
     element_index: int
     name: str  # the element's (``label`` or its usual name)
-    is_lens: bool  # a lens's rim; else the edge of an aperture, a mirror or an obstruction
     fresnel_number: float
     cuts_light: bool  # False: its shadow only comes close to the light's edge
     share_cut: float  # of the pupil's area, that this rim's shadow covers
+    share_left: float  # of the pupil's area, that every rim lets by
 
     @property
     def mtf_error(self) -> float:
-        """About the most the MTF can be off by; infinite under ``FAR_LARGER_BELOW``."""
-        return _errors(self.fresnel_number)[0]
+        """About the most the MTF can be off by; infinite where no limit is known."""
+        return self._errors()[0]
 
     @property
     def strehl_error(self) -> float:
-        """About the most the Strehl ratio can be off by; infinite under ``FAR_LARGER_BELOW``."""
-        return _errors(self.fresnel_number)[1]
+        """About the most the Strehl ratio can be off by; infinite where no limit is known."""
+        return self._errors()[1]
+
+    def _errors(self) -> tuple[float, float]:
+        """The largest error of the MTF and of the Strehl ratio (``ERROR_BANDS``)."""
+        zones = self.fresnel_number * min(1.0, self.share_left / SMALL_SHARE_LEFT)
+        for at_least, mtf_error, strehl_error in ERROR_BANDS:
+            if zones >= at_least:
+                return mtf_error, strehl_error
+        return float("inf"), float("inf")
 
 
 def diffracting_rims(state: OpticalState, lights: Sequence[AnyField]) -> list[list[DiffractingRim]]:
     """For each light (a field of ``state``, or one like it), the rims whose own diffraction
     the PSF, the Strehl ratio and the MTF leave out (see the module docstring), the one with the
     fewest zones first: at most one for each element. One trace of 219 rays a light: about
-    3 ms for a bench of a few lenses, 0.1 to 0.2 s where the light is aimed at a stop inside an
+    4 ms for a bench of a few lenses, 0.1 to 0.2 s where the light is aimed at a stop inside an
     objective of many surfaces.
 
     Empty for a light with nothing to judge by: no lens on the bench, or a chief ray that
@@ -194,63 +224,46 @@ def _together(one: DiffractingRim, other: DiffractingRim) -> DiffractingRim:
         fresnel_number=min(one.fresnel_number, other.fresnel_number),
         cuts_light=one.cuts_light or other.cuts_light,
         share_cut=max(one.share_cut, other.share_cut),
+        share_left=min(one.share_left, other.share_left),
     )
 
 
 def note_text(rims: Sequence[DiffractingRim], quantity: str = "mtf") -> str:
     """The sentence of ``rim_notes`` for these rims, the one with the fewest zones first."""
-    first = rims[0]
-    names = _listed(
-        [
-            f"{'the rim' if rim.is_lens else 'the edge'} of {rim.name} (element {rim.element_index})"
-            for rim in rims[:3]
-        ]
-    )
+    names = [f"{rim.name} (element {rim.element_index})" for rim in rims[:3]]
     if len(rims) > 3:
-        names += f" and {len(rims) - 3} more"
+        names.append(f"{len(rims) - 3} more")
     several = len(rims) > 1
-    if any(rim.cuts_light for rim in rims):
-        what = "cut the light" if several else "cuts the light"
+    if all(rim.cuts_light for rim in rims):
+        what = "which cut the light" if several else "which cuts the light"
+    elif any(rim.cuts_light for rim in rims):
+        what = "which cut the light or nearly do"
     else:
-        what = "come close to the light's edge" if several else "comes close to the light's edge"
-    start = (
-        f"At some of the angles {names}" if quantity == "strehl" else names[0].upper() + names[1:]
+        what = "which the light only just passes"
+    errors = [rim.mtf_error if quantity == "mtf" else rim.strehl_error for rim in rims]
+    if np.isfinite(errors).all():
+        size = f"by up to about {max(errors):g}, usually less"
+    else:
+        size = f"by {ERRORS_IN_TESTS[quantity]} in tests"
+    result, number = _RESULTS[quantity]
+    return (
+        f"{result} {LEFT_OUT}{'s' if several else ''} of {_listed(names)}, {what}: "
+        f"{number} can be off, {size} (Fresnel number {_rounded(rims[0].fresnel_number)})"
     )
-    text = (
-        f"{start} {what} far from the pupil (Fresnel number {_rounded(first.fresnel_number)}). "
-        f"{'Their' if several else 'Its'} {LEFT_OUT}: "
-    )
-    mtf_error, strehl_error = _errors(first.fresnel_number)
-    if not np.isfinite(mtf_error):
-        _, mtf_error, strehl_error = ERROR_BANDS[-1]
-        most = mtf_error if quantity == "mtf" else strehl_error
-        return text + (
-            f"the {_QUANTITY[quantity]} can be more than {most:g} off (the PSF was 0.17 of its "
-            "peak off in a test)"
-        )
-    if quantity == "mtf":
-        return text + f"the MTF can be about {mtf_error:g} off"
-    return text + f"the Strehl ratio can be about {strehl_error:g} off"
 
 
-LEFT_OUT = "own diffraction is left out"  # in every sentence of ``note_text``, and no other note
+# What leaves the diffraction out, and what is off, for each ``quantity``.
+_RESULTS = {
+    "mtf": ("The MTF", "it"),
+    "psf": ("The PSF", "its Strehl ratio"),
+    "strehl": ("At some of the angles the Strehl ratio", "it"),
+}
+LEFT_OUT = "leaves out the diffraction at the edge"  # in every such sentence, and no other note
 
 
 def is_rim_note(note: str) -> bool:
     """True for a sentence of ``rim_notes`` among a result's notes."""
     return LEFT_OUT in note
-
-
-_QUANTITY = {"mtf": "MTF", "psf": "PSF and the Strehl ratio", "strehl": "Strehl ratio"}
-
-
-def _errors(fresnel_number: float) -> tuple[float, float]:
-    """About the most the MTF and the Strehl ratio can be off by for a rim of this Fresnel
-    number (``ERROR_BANDS``); infinite under ``FAR_LARGER_BELOW``."""
-    for at_least, mtf_error, strehl_error in ERROR_BANDS:
-        if fresnel_number >= at_least:
-            return mtf_error, strehl_error
-    return float("inf"), float("inf")
 
 
 def _rounded(fresnel_number: float) -> str:
@@ -291,13 +304,12 @@ def _spoke_radii() -> np.ndarray:
 def _shadows(crossings: list[Crossing]) -> list[_Shadow]:
     """Each rim's ``_Shadow``, from where one field's rays (the chief ray, the two near it, then
     the grid) crossed it. Along each spoke the crossing point is a cubic in the pupil radius,
-    fitted to the chief ray and the spoke's rays. A spoke with a ray that met no surface
-    (beyond a rim it can miss the next lens) is taken as let by: nothing is known there."""
+    fitted to the chief ray and the spoke's rays. A ray that misses a surface (one beyond a
+    rim, or beside a steep lens) tells nothing from there on: the cubic then goes through those
+    farther in (a parabola or a line through fewer than four). With the chief ray alone
+    the spoke is taken as let by."""
     ring_radii = np.concatenate([[0.0], np.sqrt(unit_nodes(GRID_RINGS))])
     radii = _spoke_radii()
-    # Least squares for the cubic's coefficients, and the cubic at the sampled radii.
-    fit = np.linalg.pinv(np.vander(ring_radii, 4))
-    sample = np.vander(radii, 4)
     shadows = []
     for crossing in crossings:
         inside = np.ones((SPOKES, radii.size), dtype=bool)
@@ -305,14 +317,27 @@ def _shadows(crossings: list[Crossing]) -> list[_Shadow]:
         for values in (crossing.x, crossing.y):
             on_spokes = values[_LEADING:].reshape(SPOKES, GRID_RINGS)
             with_chief = np.column_stack([np.full(SPOKES, values[0]), on_spokes])
-            along.append(with_chief @ fit.T @ sample.T)
-        known = np.isfinite(along[0]).all(axis=1) & np.isfinite(along[1]).all(axis=1)
-        if known.any():
-            inside[known] = np.asarray(
-                crossing.aperture.contains(along[0][known], along[1][known]), dtype=bool
+            along.append(with_chief)
+        met = np.isfinite(along[0]) & np.isfinite(along[1])
+        # How many rays of each spoke, from the middle out, met the surface.
+        reached = np.where(met.all(axis=1), met.shape[1], np.argmin(met, axis=1))
+        for count in np.unique(reached[reached > 1]):
+            spokes = reached == count
+            carry = _carried_along_a_spoke(int(count), ring_radii, radii)
+            inside[spokes] = np.asarray(
+                crossing.aperture.contains(*(each[spokes, :count] @ carry.T for each in along)),
+                dtype=bool,
             )
         shadows.append(_Shadow(crossing.aperture, inside))
     return shadows
+
+
+def _carried_along_a_spoke(count: int, ring_radii: np.ndarray, radii: np.ndarray) -> np.ndarray:
+    """What takes the values at the first ``count`` of ``ring_radii`` to those at ``radii``: the
+    least squares cubic through them, or a curve of lower degree through fewer than four."""
+    terms = min(count, 4)
+    fit = np.linalg.pinv(np.vander(ring_radii[:count], terms))
+    return np.vander(radii, terms) @ fit
 
 
 def _summed_radius_mm(
@@ -360,61 +385,139 @@ def _fresnel_numbers(
     """The Fresnel number of a rim on each surface of ``optic`` for one field (see the module
     docstring), from where its chief ray and the two rays near it (``points``'s first three)
     met the surfaces; ``radius_mm`` is that of the sphere the light is summed from, about the
-    chief ray's image point. Infinite on the pupil; NaN where it cannot be told."""
-    count = points.shape[0]
-    chief = points[:, 0]
-    wavelength_um = wavelength_nm * 1e-3
-    indices = np.array(
-        [
-            float(np.ravel(np.asarray(surface.material_post.n(wavelength_um), dtype=float))[0])
-            for surface in optic.surfaces.surfaces[:-1]
-        ]
-    )
-    lambdas = np.zeros(count)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        steps = chief[1:] - chief[:-1]
-        lengths = np.linalg.norm(steps, axis=1)
-        headings = steps / lengths[:, None]
-        for ray in (1, 2):
-            # The ray's height above the chief ray at each end of each gap, across the chief
-            # ray: along the ray's own line through the gap, to the plane across the chief ray
-            # (a tilted surface, a fold mirror's, is met at another distance along it).
-            ray_steps = points[1:, ray] - points[:-1, ray]
-            along = np.einsum("ij,ij->i", ray_steps, headings)
-
-            def across(offset: np.ndarray) -> np.ndarray:
-                return (
-                    offset - ray_steps * (np.einsum("ij,ij->i", offset, headings) / along)[:, None]
-                )
-
-            at_start = across(points[:-1, ray] - chief[:-1])
-            at_end = across(points[1:, ray] - chief[1:])
-            at_start, at_end = at_start / NEAR_CHIEF, at_end / NEAR_CHIEF
-            # Y / y grows by this along each gap (over the wavelength).
-            growth = lengths / (indices * np.einsum("ij,ij->i", at_start, at_end))
-            growth[lengths == 0.0] = 0.0
-            # What happens inside a black box is not known: nor is N for a rim beyond one.
-            growth[[is_black_box(surface) for surface in optic.surfaces.surfaces[:-1]]] = np.nan
-            # From the pupil back to the last surface in front of the image: the pupil is
-            # ``radius_mm`` in front of the image along the chief ray, on the last gap's line.
-            slope = (at_end[-1] - at_start[-1]) / lengths[-1]
-            distance = radius_mm - lengths[-1]  # from the pupil on to that surface
-            if np.isfinite(distance):
-                at_pupil = at_start[-1] - distance * slope
-                ratio = distance / (indices[-1] * float(at_pupil @ at_start[-1]))
-                if distance == 0.0:
-                    ratio = 0.0
-            else:  # a pupil at infinity (telecentric): the limit
-                ratio = -1.0 / (indices[-1] * float(slope @ at_start[-1]))
-            ratios = np.full(count, np.nan)
-            ratios[-2] = ratio
-            for surface in range(count - 3, -1, -1):
-                ratios[surface] = ratios[surface + 1] - growth[surface]
-            lambdas = np.maximum(lambdas, np.abs(ratios) * wavelength_nm * 1e-6)
-    with np.errstate(divide="ignore"):
-        zones = 1.0 / lambdas
-    zones[-1] = np.nan  # the image itself
+    chief ray's image point. Infinite on the pupil, 0 in a focus; NaN where it cannot be told."""
+    zones = np.full(points.shape[0], np.nan)
+    if not np.isfinite(points[:, :_LEADING]).all() or np.isnan(radius_mm):
+        return zones
+    gaps = _gaps(optic, points, wavelength_nm)
+    after = gaps[-1]  # the gap behind the surface in hand that has a length
+    if after.length_mm == 0.0:
+        return zones
+    # The shadow's shift is known at one place (``far``) on each straight line of the light:
+    # first at the pupil, where it is 0 and which is ``radius_mm`` in front of the image.
+    to_far_mm = after.length_mm - min(radius_mm, TELECENTRIC_MM)
+    far = after.at_start + to_far_mm * after.slope
+    known = np.zeros((2, 2))
+    shift = known - _growth(after.at_start, far, to_far_mm, after.index_per_mm)
+    zones[-2] = _zones(shift)
+    for surface in range(len(gaps) - 2, -1, -1):
+        gap = gaps[surface]
+        if gap.length_mm != 0.0:
+            if gap.runs_on_in(after):
+                to_far_mm += gap.length_mm
+            else:  # the light bends here: a new line, with the shift known at its far end
+                known = shift if np.isfinite(shift).all() else np.full((2, 2), np.nan)
+                far, to_far_mm = gap.at_end, gap.length_mm
+            shift = known - _growth(gap.at_start, far, to_far_mm, gap.index_per_mm)
+            after = gap
+        zones[surface] = _zones(shift)
     return zones
+
+
+@dataclass(frozen=True)
+class _Gap:
+    """The light between two surfaces. ``at_start`` and ``at_end`` (2 x 2, mm): how far the two
+    rays near the chief ray are from it at each end, across it, scaled to the pupil's edge; a
+    column for each ray."""
+
+    at_start: np.ndarray
+    at_end: np.ndarray
+    length_mm: float  # along the chief ray
+    index_per_mm: float  # the medium's index over the wavelength; NaN inside a black box
+    heading: np.ndarray  # the chief ray's direction
+
+    @property
+    def slope(self) -> np.ndarray:
+        """How fast the two rays part from the chief ray along it."""
+        return (self.at_end - self.at_start) / self.length_mm
+
+    def runs_on_in(self, after: _Gap) -> bool:
+        """True if the light goes on into the gap ``after`` in one straight line, as through an
+        aperture. Such gaps are taken as one: where the rays come to a focus on the surface
+        between them the shift is endless, and in front of it an ordinary number again."""
+        return (
+            self.index_per_mm == after.index_per_mm
+            and np.abs(self.heading - after.heading).max() < SAME_DIRECTION
+            and np.abs(self.slope - after.slope).max() < SAME_DIRECTION
+        )
+
+
+def _gaps(optic: Optic, points: np.ndarray, wavelength_nm: float) -> list[_Gap]:
+    """The ``_Gap`` behind each surface but the image, from where the chief ray and the two rays
+    near it (``points``'s first three) met the surfaces."""
+    gaps = []
+    for number, surface in enumerate(optic.surfaces.surfaces[:-1]):
+        start, end = points[number, :_LEADING], points[number + 1, :_LEADING]
+        step = end[0] - start[0]
+        length_mm = float(np.linalg.norm(step))
+        if length_mm == 0.0:
+            gaps.append(_Gap(np.eye(2), np.eye(2), 0.0, np.nan, step))
+            continue
+        heading = step / length_mm
+        ray_steps = end[1:] - start[1:]
+        along = ray_steps @ heading
+        # Two directions across the chief ray, the first of them square to the axis it is
+        # farthest from.
+        first = np.cross(heading, np.eye(3)[np.argmin(np.abs(heading))])
+        first /= np.linalg.norm(first)
+        axes = np.array([first, np.cross(heading, first)])
+
+        def across(offsets: np.ndarray) -> np.ndarray:
+            """``offsets`` of the two rays from the chief ray, carried along each ray's own line
+            to the plane across the chief ray (a tilted surface is met elsewhere on it)."""
+            carried = offsets - ray_steps * ((offsets @ heading) / along)[:, None]
+            return axes @ carried.T / NEAR_CHIEF
+
+        # What happens inside a black box is not known: nor is N for a rim beyond one.
+        index = np.nan
+        if not is_black_box(surface):
+            index = float(np.ravel(surface.material_post.n(wavelength_nm * 1e-3))[0])
+        gaps.append(
+            _Gap(
+                across(start[1:] - start[0]),
+                across(end[1:] - end[0]),
+                length_mm,
+                index / (wavelength_nm * 1e-6),
+                heading,
+            )
+        )
+    return gaps
+
+
+def _growth(
+    at_start: np.ndarray, at_end: np.ndarray, length_mm: float, index_per_mm: float
+) -> np.ndarray:
+    """How much the shadow's shift (pupil radii, for a tilt of a wave per pupil radius) grows
+    along a stretch of straight light: wavelength x L / (n y1 y2), with y1 and y2 as 2 x 2
+    matrices so that light of two widths, or two foci, is right in every direction (a
+    cylindrical lens). Endless if either end is in a focus."""
+    start_area, end_area = _determinant(at_start), _determinant(at_end)
+    for heights, area in ((at_start, start_area), (at_end, end_area)):
+        if abs(area) <= IN_FOCUS_MM * np.abs(heights).max():
+            return np.full((2, 2), np.inf)
+    # inverse(at_start) @ transpose(inverse(at_end)), written out: it is needed for every gap.
+    (xx, xy), (yx, yy) = at_start
+    adjugate_start = np.array([[yy, -xy], [-yx, xx]])
+    (xx, xy), (yx, yy) = at_end
+    adjugate_end = np.array([[yy, -xy], [-yx, xx]])
+    products = adjugate_start @ adjugate_end.T
+    return length_mm / index_per_mm / (start_area * end_area) * products
+
+
+def _determinant(matrix: np.ndarray) -> float:
+    """The determinant of a 2 x 2 matrix."""
+    return float(matrix[0, 0] * matrix[1, 1] - matrix[0, 1] * matrix[1, 0])
+
+
+def _zones(shift: np.ndarray) -> float:
+    """The Fresnel number of a rim whose shadow shifts by ``shift``: in the direction in which
+    it moves most."""
+    if np.isnan(shift).any():
+        return float("nan")
+    if np.isinf(shift).any():
+        return 0.0
+    largest = float(np.linalg.norm(shift, 2))
+    return 1.0 / largest if largest > 0.0 else float("inf")
 
 
 def _judged(
@@ -455,10 +558,10 @@ def _judged(
     return DiffractingRim(
         element_index,
         state.elements[element_index].name,
-        isinstance(state.elements[element_index], PlacedLens),
         float(fresnel_number),
         cuts,
         float(np.sum(area * cut) / np.sum(area)),
+        float(np.sum(area * lit) / np.sum(area)),
     )
 
 

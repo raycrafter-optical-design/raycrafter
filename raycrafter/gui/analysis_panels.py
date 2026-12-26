@@ -53,6 +53,7 @@ from raycrafter.gui.style import (
     add_legend,
     check_box,
     label_axes_inside,
+    notes_tooltip,
     plot_choices,
     style_plot,
 )
@@ -613,7 +614,7 @@ class MtfPanel(pg.PlotWidget):
         # legend's text out of view (#297); it is the tooltip.
         _show_availability(self, mtf.unavailable_reason, "No MTF (hover for why)")
         if not mtf.unavailable_reason:  # a rim whose own diffraction is left out (#581)
-            self.setToolTip("\n".join(note for note in mtf.notes if is_rim_note(note)))
+            self.setToolTip(notes_tooltip(note for note in mtf.notes if is_rim_note(note)))
         # A curve that stops short (NaN, a cylindrical lens's, #400) says so in the legend, not
         # over the curves; MtfResult.notes say where and why (report, scripts).
         for name, curve, values in (

@@ -45,7 +45,14 @@ from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.core.zernike import ZernikeResult, zernike_terms, zernike_text
 from raycrafter.gui.light_sheet_plot import LightSheetPlot
-from raycrafter.gui.style import SquareView, add_legend, label_axes_inside, plot_choices, style_plot
+from raycrafter.gui.style import (
+    SquareView,
+    add_legend,
+    label_axes_inside,
+    notes_tooltip,
+    plot_choices,
+    style_plot,
+)
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
 from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
@@ -228,7 +235,7 @@ class PsfPanel(_SwitchedPanel):
         )
         strehl = f"Strehl {result.strehl:.3f}" if np.isfinite(result.strehl) else "Strehl -"
         plot.setTitle(f"{field_name(result.field_index)}: {strehl}", size="10pt")
-        self.setToolTip("\n".join([psf_text(result), *result.notes]))
+        self.setToolTip("\n".join([psf_text(result), notes_tooltip(result.notes)]).strip())
 
 
 class WavefrontVsFieldPanel(pg.PlotWidget):
@@ -306,7 +313,7 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
         )
         if not against:
             plot.setLabel("bottom", f"{result.angle_label} · {field_name(result.field_index)}")
-        self.setToolTip("\n".join(result.notes))
+        self.setToolTip(notes_tooltip(result.notes))
 
 
 # The views of the "Quality" tab, in the order of its buttons.

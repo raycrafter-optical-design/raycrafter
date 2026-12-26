@@ -36,8 +36,8 @@ class WavefrontTools:
         else null. rms_wavefront_waves
         the wavefront error with mean and tilt removed, and peak_um where the peak is from
         the chief ray. See get_plot("psf") for the picture. note says why there is none. notes
-        name a rim far from the pupil that cuts the light: its own diffraction is left out, and
-        they say about how large the error can be.
+        name a part whose edge cuts the light far from the pupil: the PSF leaves out the
+        diffraction there, and they say about how far off the Strehl ratio can be.
         """
         result = self.model.compute_psf()
         return {
@@ -128,8 +128,8 @@ class WavefrontTools:
         ratio of 0.8 or more is diffraction limited; strehl_bound is as in get_psf (null where
         the Strehl ratio is worked out). Focus first (autofocus). With a
         collimated output (collimated is true; nothing to focus) each wavefront is compared
-        with a plane wave. notes name a rim far from the pupil that cuts the light at some of the
-        angles: its own diffraction is left out of the Strehl ratio.
+        with a plane wave. notes name a part whose edge cuts the light far from the pupil at
+        some of the angles: the Strehl ratio leaves out the diffraction there.
         """
         result = self.model.compute_wavefront_vs_field(max_angle_deg, points)
         return {
