@@ -126,6 +126,7 @@ from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.objective_methods import ObjectiveMethods
 from raycrafter.obstruction_methods import ObstructionMethods
+from raycrafter.parts_list_methods import PartsListMethods
 from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
@@ -504,6 +505,7 @@ class Bench(
     PhantomMethods,
     CylinderMethods,
     PlateTiltMethods,
+    PartsListMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -521,7 +523,8 @@ class Bench(
     ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
     fold mirrors, and where a point of the folded path is in space, in
     ``raycrafter.fold_mirror_methods``; the paraxial lens with aberrations, for teaching, in
-    ``raycrafter.aberrated_lens_methods``; glass windows in ``raycrafter.window_methods``;
+    ``raycrafter.aberrated_lens_methods``; what to buy for the design in
+    ``raycrafter.parts_list_methods``; glass windows in ``raycrafter.window_methods``;
     the coating of a lens the catalogue does not know in ``raycrafter.lens_coating_methods``;
     immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
     the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
