@@ -1,0 +1,379 @@
+"""A design that a search over catalogue lenses found, as an ordinary RayCrafter design, and what
+RayCrafter's own analyses say of it (#593).
+
+The fast code (``fast_trace``) only ranks. Whatever a recipe returns is built here as a bench
+(``build_design``: the catalogue parts on the axis, the pupil as the source plane, a beam at the
+axis, at half and at full field for every wavelength, the image plane) and measured with the
+analyses a user would open (``measure``): spot and Strehl ratio, field curvature, lateral colour,
+lengths, what the glass and coatings pass, and the quality as built from the tolerance analysis
+with the design's default tolerances (``as_built``). The same is done for a lens that is bought
+whole (``build_bought_lens``), so that the two stand side by side.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core import focusing
+from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.fast_trace import Light
+from raycrafter.core.focus_curves import compute_field_curvature
+from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerances import with_tolerances
+from raycrafter.core.transmission import compute_transmission
+from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.lenscatalog.catalog import LensCatalog
+
+REPORTED_FIELDS = (0.0, 0.5, 1.0)  # the axis, half field and full field
+AS_BUILT_BUILDS = 60  # of the Monte Carlo behind ``AsBuilt``
+GOOD_STREHL = 0.8  # a build at or above this counts as good
+# The image plane is put where the mean square wavefront error over the fields is least, from
+# three planes this many depths of focus (wavelength x f-number squared) apart.
+PLANE_STEP_DEPTHS_OF_FOCUS = 2.0
+
+
+@dataclass(frozen=True)
+class PlacedPart:
+    """One catalogue part of a design: which, and which way round."""
+
+    vendor: str
+    part_number: str
+    reversed: bool = False
+
+
+@dataclass
+class AsBuilt:
+    """A design's quality when it is built with its default tolerances (``tolerance_analyses``:
+    the Monte Carlo's worst Strehl ratio over the field of each build, refocused).
+
+    Attributes
+    ----------
+    median_strehl, low_strehl : float
+        The median, and the value that nine builds in ten reach.
+    share_good : float
+        The share of builds whose worst Strehl ratio is at least ``GOOD_STREHL``.
+    design_strehl : float
+        The same measure of the design without errors.
+    builds : int
+    wavelengths_nm : list of float
+        The wavelengths the builds were judged at.
+    shimmed_gap : bool
+        True if the analysis chose a gap to be set at assembly (its default).
+    """
+
+    median_strehl: float
+    low_strehl: float
+    share_good: float
+    design_strehl: float
+    builds: int
+    wavelengths_nm: list[float]
+    shimmed_gap: bool
+
+
+@dataclass
+class DesignMeasures:
+    """What RayCrafter's analyses say of a design, at the axis, half field and full field
+    (``REPORTED_FIELDS``), each the worst of the wavelengths.
+
+    Attributes
+    ----------
+    focal_length_mm : float
+        At the middle wavelength.
+    rms_spot_um, strehl, rms_wavefront_waves : list of float
+        By field. A Strehl ratio too low to work out is given as its upper bound.
+    airy_radius_um : float
+        At the middle wavelength.
+    tangential_focus_mm, sagittal_focus_mm : float or None
+        Field curvature: the thin-pencil focus at full field less that on the axis, along z.
+    lateral_colour_um : float
+        How far apart the wavelengths' chief rays land at full field.
+    length_mm : float
+        From the first glass to the image plane.
+    room_behind_mm : float
+        From the last glass to the image plane.
+    transmission : list of float or None
+        What glass and coatings pass at each wavelength (0 to 1); None where it is unknown.
+    transmission_notes : list of str
+    light_through : float
+        The least share of a field's rays that reach the image (1: none is cut).
+    smallest_air_mm : float or None
+        The least air between two lenses, where they come closest; None for one lens.
+    warnings : list of str
+        The design summary's.
+    as_built : AsBuilt or None
+        None until it has been worked out.
+    """
+
+    focal_length_mm: float
+    rms_spot_um: list[float]
+    strehl: list[float]
+    rms_wavefront_waves: list[float]
+    airy_radius_um: float
+    tangential_focus_mm: float | None
+    sagittal_focus_mm: float | None
+    lateral_colour_um: float
+    length_mm: float
+    room_behind_mm: float
+    transmission: list[float | None]
+    transmission_notes: list[str]
+    light_through: float
+    smallest_air_mm: float | None
+    warnings: list[str] = field(default_factory=list)
+    as_built: AsBuilt | None = None
+
+    def to_plain(self) -> dict:
+        """As plain data, for JSON (NaN becomes None)."""
+        return _plain(asdict(self))
+
+
+def _plain(value):
+    """A value for JSON: no NaN, no numpy types."""
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, (float, np.floating)):
+        return float(value) if math.isfinite(value) else None
+    return value
+
+
+def _set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
+    """Give a model the task's beams: one field per reported angle and wavelength, defined in
+    the pupil, ``pupil_distance_mm`` in front of the first lens."""
+    model.set_source_gap_locked(False)
+    model.set_source_gap(float(pupil_distance_mm))
+    while len(model.state.fields) > 1:
+        model.remove_fields([len(model.state.fields) - 1])
+    for number, share in enumerate(REPORTED_FIELDS):
+        if number:
+            model.add_field()
+        model.set_field_values(
+            number,
+            {
+                "diameter_mm": 2.0 * light.semi_diameter_mm,
+                "angle_deg": share * light.field_deg,
+                "wavelength_nm": float(light.wavelengths_nm[light.reference]),
+                "vergence_dioptres": 0.0,
+                "offset_mm": 0.0,
+            },
+        )
+    if len(light.wavelengths_nm) > 1:
+        model.set_field_wavelengths([float(w) for w in light.wavelengths_nm])
+    model.select_field(0)
+
+
+def _last_glass_z(state: OpticalState) -> float:
+    return max(element.back_z for element in state.elements)
+
+
+def build_design(
+    catalog: LensCatalog,
+    parts: Sequence[PlacedPart],
+    gaps_mm: Sequence[float],
+    pupil_distance_mm: float,
+    light: Light,
+    image_behind_mm: float,
+) -> OpticalState:
+    """The design of catalogue parts as a bench.
+
+    Parameters
+    ----------
+    catalog : LensCatalog
+        Where the parts are.
+    parts : sequence of PlacedPart
+        Front to back.
+    gaps_mm : sequence of float
+        The gaps between them, vertex to vertex.
+    pupil_distance_mm : float
+        From the pupil (the source plane, where the beams are defined) to the first lens.
+    light : Light
+        The beam, its field and wavelengths.
+    image_behind_mm : float
+        Where the image plane goes, behind the last vertex; ``refocus`` then finds the best.
+
+    Raises
+    ------
+    ValueError
+        If a part is not in the catalogue, or the lenses cannot be placed like this.
+    """
+    model = OpticalModel(catalog, empty=True)
+    for part in parts:
+        lens = model.add_lens(part.part_number, part.vendor)
+        if part.reversed:
+            model.flip_lens(model.state.elements.index(lens))
+    for index, gap_mm in enumerate(gaps_mm):
+        model.set_gap(index, float(gap_mm))
+    _set_light(model, light, pupil_distance_mm)
+    model.set_image_z(_last_glass_z(model.state) + float(image_behind_mm))
+    return model.state
+
+
+def build_bought_lens(
+    catalog: LensCatalog, vendor: str, part_number: str, pupil_distance_mm: float, light: Light
+) -> OpticalState:
+    """A lens that is bought whole (a tube lens, a scan lens), set up for the same light, the
+    way round its maker means it, and focused on the axis.
+
+    Raises
+    ------
+    ValueError
+        If it is not in the catalogue or cannot be focused.
+    """
+    model = OpticalModel(catalog, empty=True)
+    # A black box is refused while a beam is at a wavelength it is not known at
+    reference_nm = float(light.wavelengths_nm[light.reference])
+    model.set_field_values(0, {"wavelength_nm": reference_nm})
+    lens = model.add_lens(part_number, vendor)
+    if lens.flipped:
+        # A black-box tube lens is placed for light that comes from its image side
+        # (``whitebox.is_usually_flipped``); here the light comes from the objective.
+        model.flip_lens(0)
+    _set_light(model, light, pupil_distance_mm)
+    model.autofocus(move_source=False, criterion=focusing.FOCUS_ON_WAVEFRONT)
+    return model.state
+
+
+def _each_field(state: OpticalState) -> list[OpticalState]:
+    """The design with each of its fields selected in turn."""
+    return [_selected(state, number) for number in range(len(state.fields))]
+
+
+def _selected(state: OpticalState, field_index: int) -> OpticalState:
+    return replace(state, selected_field_index=field_index)
+
+
+def _mean_square_wavefront(state: OpticalState) -> float:
+    """The mean over the fields of the squared RMS wavefront error, in waves squared."""
+    values = [compute_psf(each).rms_wavefront_waves for each in _each_field(state)]
+    return float(np.mean(np.square(values)))
+
+
+def refocus(state: OpticalState, light: Light) -> float:
+    """Put the image plane where the mean square wavefront error over all fields and
+    wavelengths is least (a parabola through three planes), and return its z. This is the one
+    flat image plane the search ranks by, found with RayCrafter's own wavefronts."""
+    summary = compute_design_summary(state)
+    f_number = summary.f_number or 10.0
+    wavelength_mm = light.wavelengths_nm[light.reference] * 1e-6
+    step_mm = PLANE_STEP_DEPTHS_OF_FOCUS * wavelength_mm * f_number**2
+    middle = state.image_z
+    offsets = np.array([-step_mm, 0.0, step_mm])
+    errors = []
+    for offset in offsets:
+        focusing.set_image_z(state, middle + offset)
+        errors.append(_mean_square_wavefront(state))
+    curve = np.polyfit(offsets, errors, 2)
+    if np.all(np.isfinite(curve)) and curve[0] > 0.0:
+        best = middle + float(np.clip(-curve[1] / (2.0 * curve[0]), -3.0 * step_mm, 3.0 * step_mm))
+    else:  # no minimum near here: the plane with the least error of the three
+        best = middle + float(offsets[int(np.nanargmin(errors))])
+    focusing.set_image_z(state, best)
+    return best
+
+
+def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Callable) -> list[float]:
+    """Per reported field, the worst of its wavelengths. The fields are ordered by position,
+    then by wavelength (``_set_light``)."""
+    table = np.asarray(values, dtype=float).reshape(len(REPORTED_FIELDS), wavelength_count)
+    return [float(worst(row)) for row in table]
+
+
+def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
+    """What RayCrafter's analyses say of a design built by ``build_design`` or
+    ``build_bought_lens`` (its fields must be those ``_set_light`` gives)."""
+    wavelength_count = len(light.wavelengths_nm)
+    summary = compute_design_summary(state)
+    psfs = [compute_psf(each) for each in _each_field(state)]
+    # Where the Strehl ratio is too low to work out, the most it can be says as much
+    strehls = [
+        psf.strehl if math.isfinite(psf.strehl) else psf.strehl_bound if math.isfinite(psf.strehl_bound) else 0.0
+        for psf in psfs
+    ]
+    full_field = _selected(state, (len(REPORTED_FIELDS) - 1) * wavelength_count + light.reference)
+    curvature = compute_field_curvature(full_field)
+    tangential = sagittal = None
+    if len(curvature.tangential_shift):
+        tangential = float(curvature.tangential_shift[-1] - curvature.tangential_shift[0])
+        sagittal = float(curvature.sagittal_shift[-1] - curvature.sagittal_shift[0])
+    chief_y_mm = np.array([chief[1] for chief in summary.chief_ray_image_mm]).reshape(
+        len(REPORTED_FIELDS), wavelength_count
+    )
+    transmissions, notes = [], []
+    for number in range(wavelength_count):
+        passed = compute_transmission(state, number, catalog)
+        known = not passed.unavailable_reason and math.isfinite(passed.total)
+        transmissions.append(float(passed.total) if known else None)
+        for note in [passed.unavailable_reason, *passed.notes]:
+            if note and note not in notes:
+                notes.append(note)
+    lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
+    air = [
+        gap.width_mm + closest_sag_difference_mm(front, back)
+        for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
+    ]
+    through = [
+        passed / launched if launched else 0.0
+        for passed, launched in zip(summary.rays_transmitted, summary.rays_launched, strict=True)
+    ]
+    reference_field = light.reference
+    return DesignMeasures(
+        focal_length_mm=float(summary.effective_focal_length_mm or float("nan")),
+        rms_spot_um=_worst_by_field(summary.rms_spot_radius_um, wavelength_count, np.max),
+        strehl=_worst_by_field(strehls, wavelength_count, np.min),
+        rms_wavefront_waves=_worst_by_field(
+            [psf.rms_wavefront_waves for psf in psfs], wavelength_count, np.max
+        ),
+        airy_radius_um=float(psfs[reference_field].airy_radius_um),
+        tangential_focus_mm=tangential,
+        sagittal_focus_mm=sagittal,
+        lateral_colour_um=float(np.ptp(chief_y_mm[-1]) * 1000.0),
+        length_mm=float(state.image_z - min(lens.z for lens in lenses)),
+        room_behind_mm=float(state.image_z - _last_glass_z(state)),
+        transmission=transmissions,
+        transmission_notes=notes,
+        light_through=float(min(through)) if through else 0.0,
+        smallest_air_mm=float(min(air)) if air else None,
+        warnings=list(summary.warnings),
+    )
+
+
+def as_built(
+    state: OpticalState,
+    wavelengths_nm: Sequence[float],
+    builds: int = AS_BUILT_BUILDS,
+    progress: Callable[[float, str], None] | None = None,
+) -> AsBuilt:
+    """The quality of a design as built: the tolerance analysis's Monte Carlo with the design's
+    default tolerances and mount, judged at ``wavelengths_nm``. The holder spec is left out
+    (``run_tolerance_analysis(holder_spec=False)``), which changes none of these numbers.
+
+    Raises
+    ------
+    ValueError
+        If the design cannot be toleranced.
+    """
+    settings = {"monte_carlo_builds": int(builds), "wavelengths_nm": [float(w) for w in wavelengths_nm]}
+    result = run_tolerance_analysis(with_tolerances(state, settings), progress, holder_spec=False)
+    monte_carlo = result.monte_carlo
+    assert monte_carlo is not None
+    strehls = monte_carlo.worst_strehl[np.isfinite(monte_carlo.worst_strehl)]
+    if not len(strehls):
+        raise ValueError("No build of the design could be judged")
+    return AsBuilt(
+        median_strehl=float(np.percentile(strehls, 50)),
+        low_strehl=float(np.percentile(strehls, 10)),
+        share_good=float(np.mean(monte_carlo.worst_strehl >= GOOD_STREHL)),
+        design_strehl=float(result.nominal_compensated.worst_strehl),
+        builds=int(monte_carlo.builds),
+        wavelengths_nm=[float(w) for w in wavelengths_nm],
+        shimmed_gap=bool(result.compensator_gaps),
+    )

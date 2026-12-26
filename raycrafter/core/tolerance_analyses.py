@@ -516,6 +516,7 @@ def run_tolerance_analysis(
     monte_carlo: bool = True,
     on_partial: Callable[[ToleranceResult], None] | None = None,
     partial_every: int = PARTIAL_EVERY_BUILDS,
+    holder_spec: bool = True,
 ) -> ToleranceResult:
     """The whole tolerance analysis of a design, as its tolerance set asks (module docstring).
 
@@ -533,6 +534,10 @@ def run_tolerance_analysis(
         updated before the end. Not called with the final result, which is returned.
     partial_every : int
         How many builds between the results handed to ``on_partial``.
+    holder_spec : bool
+        False to leave the holder spec out (``ToleranceResult.holder_limits`` is then empty):
+        it takes about half the time, and a search that only ranks designs by their builds
+        (``searched_design``, #593) has no use for it.
 
     Raises
     ------
@@ -553,7 +558,7 @@ def run_tolerance_analysis(
     work = _Work(
         report,
         2 * len(terms) * (2 if chosen_gaps or settings.auto_pick_gap else 1)
-        + 10 * len(terms)
+        + (10 * len(terms) if holder_spec else 0)
         + 2 * builds
         + 1,
     )
@@ -582,7 +587,11 @@ def run_tolerance_analysis(
         _sensitivity_row(term, pair, pair_ro, nominal, nominal_compensated)
         for term, pair, pair_ro in zip(terms, compensated, refocus_only, strict=True)
     ]
-    limits = _holder_spec(state, grid, terms, sensitivity, gaps, nominal_compensated, work)
+    limits = (
+        _holder_spec(state, grid, terms, sensitivity, gaps, nominal_compensated, work)
+        if holder_spec
+        else []
+    )
     notes = []
     if not is_round(state, grid):
         notes.append("The design is not round, so errors in x and y were searched separately")
