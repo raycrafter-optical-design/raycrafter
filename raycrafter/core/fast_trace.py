@@ -178,8 +178,15 @@ def front_matrix(
     lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
 ) -> np.ndarray:
     """The paraxial matrix [n, 4] of all lenses but the last, with the gaps between them."""
+    return whole_matrix(lenses, combination[:, :-1], gaps_mm[:, :-1], wavelength)
+
+
+def whole_matrix(
+    lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
+) -> np.ndarray:
+    """The paraxial matrix [n, 4] of each combination, first vertex to last."""
     matrix = lenses.matrices[combination[:, 0], wavelength]
-    for place in range(1, combination.shape[1] - 1):
+    for place in range(1, combination.shape[1]):
         matrix = multiply(
             lenses.matrices[combination[:, place], wavelength],
             with_gap(matrix, gaps_mm[:, place - 1]),
@@ -202,12 +209,7 @@ def focal_and_back_focal_length(
     lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray, wavelength: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """The focal length and the back focal length (last vertex to focus) of each combination."""
-    matrix = lenses.matrices[combination[:, 0], wavelength]
-    for place in range(1, combination.shape[1]):
-        matrix = multiply(
-            lenses.matrices[combination[:, place], wavelength],
-            with_gap(matrix, gaps_mm[:, place - 1]),
-        )
+    matrix = whole_matrix(lenses, combination, gaps_mm, wavelength)
     with np.errstate(all="ignore"):
         return -1.0 / matrix[:, 2], -matrix[:, 0] / matrix[:, 2]
 

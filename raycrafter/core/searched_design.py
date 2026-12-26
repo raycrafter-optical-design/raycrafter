@@ -28,7 +28,7 @@ from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerance_analyses import ToleranceResult, run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf
@@ -38,6 +38,8 @@ REPORTED_FIELDS = (0.0, 0.5, 1.0)  # the axis, half field and full field
 AS_BUILT_BUILDS = 60  # of the Monte Carlo behind ``AsBuilt``
 GOOD_STREHL = 0.8  # a build at or above this counts as good
 TRIALS_BETWEEN_COLLECTIONS = 8  # of the tolerance analysis, between two ``gc.collect()``
+FEWEST_BUILDS = 20  # before a design may be given up as clearly behind (``as_built``)
+LIKELY_ERRORS = 1.96  # standard errors either side that hold the true value 19 times in 20
 # The image plane is put where the mean square wavefront error over the fields is least, from
 # three planes this many depths of focus (wavelength x f-number squared) apart.
 PLANE_STEP_DEPTHS_OF_FOCUS = 2.0
@@ -61,11 +63,15 @@ class AsBuilt:
     ----------
     median_strehl, low_strehl : float
         The median, and the value that nine builds in ten reach.
+    median_error : float
+        The standard error of the median: how far that of so few builds is likely to be from
+        that of very many. Designs closer than this allows are a tie (``tube_lens_result``).
     share_good : float
         The share of builds whose worst Strehl ratio is at least ``GOOD_STREHL``.
     design_strehl : float
         The same measure of the design without errors.
     builds : int
+        Fewer than asked for if the design was given up as clearly behind the best.
     wavelengths_nm : list of float
         The wavelengths the builds were judged at.
     shimmed_gap : bool
@@ -73,6 +79,7 @@ class AsBuilt:
     """
 
     median_strehl: float
+    median_error: float
     low_strehl: float
     share_good: float
     design_strehl: float
@@ -84,7 +91,8 @@ class AsBuilt:
 @dataclass
 class DesignMeasures:
     """What RayCrafter's analyses say of a design, at the axis, half field and full field
-    (``REPORTED_FIELDS``), each the worst of the wavelengths.
+    (``reported_fields``: the axis alone if no field was asked for), each the worst of the
+    wavelengths.
 
     Attributes
     ----------
@@ -148,6 +156,12 @@ def _plain(value):
     return value
 
 
+def reported_fields(light: Light) -> tuple[float, ...]:
+    """The field angles a design is measured at, as shares of the largest: ``REPORTED_FIELDS``,
+    or the axis alone if the light has no field."""
+    return REPORTED_FIELDS if light.field_deg > 0.0 else REPORTED_FIELDS[:1]
+
+
 def _set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
     """Give a model the task's beams: one field per reported angle and wavelength, defined in
     the pupil, ``pupil_distance_mm`` in front of the first lens."""
@@ -155,7 +169,7 @@ def _set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> N
     model.set_source_gap(float(pupil_distance_mm))
     while len(model.state.fields) > 1:
         model.remove_fields([len(model.state.fields) - 1])
-    for number, share in enumerate(REPORTED_FIELDS):
+    for number, share in enumerate(reported_fields(light)):
         if number:
             model.add_field()
         model.set_field_values(
@@ -285,7 +299,7 @@ def refocus(state: OpticalState, light: Light) -> float:
 def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Callable) -> list[float]:
     """Per reported field, the worst of its wavelengths. The fields are ordered by position,
     then by wavelength (``_set_light``)."""
-    table = np.asarray(values, dtype=float).reshape(len(REPORTED_FIELDS), wavelength_count)
+    table = np.asarray(values, dtype=float).reshape(-1, wavelength_count)
     return [float(worst(row)) for row in table]
 
 
@@ -293,6 +307,7 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
     """What RayCrafter's analyses say of a design built by ``build_design`` or
     ``build_bought_lens`` (its fields must be those ``_set_light`` gives)."""
     wavelength_count = len(light.wavelengths_nm)
+    field_count = len(reported_fields(light))
     # The focal length is that of the selected beam's wavelength: the middle one
     summary = compute_design_summary(_selected(state, light.reference))
     psfs = [compute_psf(each) for each in _each_field(state)]
@@ -305,14 +320,15 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
         else 0.0
         for psf in psfs
     ]
-    full_field = _selected(state, (len(REPORTED_FIELDS) - 1) * wavelength_count + light.reference)
-    curvature = compute_field_curvature(full_field)
     tangential = sagittal = None
-    if len(curvature.tangential_shift):
-        tangential = float(curvature.tangential_shift[-1] - curvature.tangential_shift[0])
-        sagittal = float(curvature.sagittal_shift[-1] - curvature.sagittal_shift[0])
+    if field_count > 1:
+        full_field = _selected(state, (field_count - 1) * wavelength_count + light.reference)
+        curvature = compute_field_curvature(full_field)
+        if len(curvature.tangential_shift):
+            tangential = float(curvature.tangential_shift[-1] - curvature.tangential_shift[0])
+            sagittal = float(curvature.sagittal_shift[-1] - curvature.sagittal_shift[0])
     chief_y_mm = np.array([chief[1] for chief in summary.chief_ray_image_mm]).reshape(
-        len(REPORTED_FIELDS), wavelength_count
+        field_count, wavelength_count
     )
     transmissions, notes = [], []
     for number in range(wavelength_count):
@@ -353,20 +369,79 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
     )
 
 
+class Stopped(Exception):
+    """``as_built`` was told to stop, and has no result."""
+
+
+class _GivenUp(Exception):
+    """The tolerance analysis has enough builds of a design that is clearly behind."""
+
+    def __init__(self, result: ToleranceResult) -> None:
+        super().__init__()
+        self.result = result
+
+
+def median_error(values: np.ndarray) -> float:
+    """The standard error of the median of independent values, whatever their distribution: from
+    the two values between which the true median lies 19 times in 20 (order statistics)."""
+    reach_percent = 50.0 * LIKELY_ERRORS / math.sqrt(len(values))
+    low, high = np.percentile(
+        values, [max(50.0 - reach_percent, 0.0), min(50.0 + reach_percent, 100.0)]
+    )
+    return float(high - low) / (2.0 * LIKELY_ERRORS)
+
+
+def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> AsBuilt:
+    """What a tolerance analysis's builds so far say of a design."""
+    monte_carlo = result.monte_carlo
+    assert monte_carlo is not None
+    strehls = monte_carlo.worst_strehl  # 0 for a build no light gets through, never NaN
+    return AsBuilt(
+        median_strehl=float(np.percentile(strehls, 50)),
+        median_error=median_error(strehls),
+        low_strehl=float(np.percentile(strehls, 10)),
+        share_good=float(np.mean(strehls >= GOOD_STREHL)),
+        design_strehl=float(result.nominal_compensated.worst_strehl),
+        builds=int(monte_carlo.builds),
+        wavelengths_nm=[float(w) for w in wavelengths_nm],
+        shimmed_gap=bool(result.compensator_gaps),
+    )
+
+
 def as_built(
     state: OpticalState,
     wavelengths_nm: Sequence[float],
     builds: int = AS_BUILT_BUILDS,
     progress: Callable[[float, str], None] | None = None,
+    stop: Callable[[], bool] | None = None,
+    is_behind: Callable[[AsBuilt], bool] | None = None,
 ) -> AsBuilt:
     """The quality of a design as built: the tolerance analysis's Monte Carlo with the design's
-    default tolerances and mount, judged at ``wavelengths_nm``. The holder spec is left out
-    (``run_tolerance_analysis(holder_spec=False)``), which changes none of these numbers.
+    default tolerances and mount, judged at ``wavelengths_nm``. Only the builds are worked out
+    (``run_tolerance_analysis(builds_only=True)``), which changes none of these numbers.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    wavelengths_nm : sequence of float
+        Where each build is judged.
+    builds : int
+        How many builds.
+    progress : callable, optional
+        Called with the fraction done (0 to 1) and what is being done.
+    stop : callable, optional
+        Asked before every few builds; once it returns True, ``Stopped`` is raised.
+    is_behind : callable, optional
+        Asked of the numbers so far after every ``FEWEST_BUILDS`` builds; True ends it there, to
+        save the time of a design that is clearly behind another.
 
     Raises
     ------
     ValueError
         If the design cannot be toleranced.
+    Stopped
+        See ``stop``.
     """
     settings = {
         "monte_carlo_builds": int(builds),
@@ -375,11 +450,17 @@ def as_built(
     steps = [0]
 
     def tidy_and_tell(fraction: float, text: str) -> None:
+        if stop is not None and stop():
+            raise Stopped
         steps[0] += 1
         if steps[0] % TRIALS_BETWEEN_COLLECTIONS == 0:
             gc.collect()
         if progress is not None:
             progress(fraction, text)
+
+    def give_up_if_behind(so_far: ToleranceResult) -> None:
+        if is_behind is not None and is_behind(_as_built_of(so_far, wavelengths_nm)):
+            raise _GivenUp(so_far)
 
     # Every trial builds an Optiland optic, whose parts refer to each other. Python frees such
     # objects only now and then, and with their rays the analyses of one search, one after
@@ -388,22 +469,15 @@ def as_built(
     gc.freeze()
     try:
         result = run_tolerance_analysis(
-            with_tolerances(state, settings), tidy_and_tell, holder_spec=False
+            with_tolerances(state, settings),
+            tidy_and_tell,
+            on_partial=give_up_if_behind,
+            partial_every=FEWEST_BUILDS,
+            builds_only=True,
         )
+    except _GivenUp as given_up:
+        result = given_up.result
     finally:
-        gc.collect()
         gc.unfreeze()
-    monte_carlo = result.monte_carlo
-    assert monte_carlo is not None
-    strehls = monte_carlo.worst_strehl[np.isfinite(monte_carlo.worst_strehl)]
-    if not len(strehls):
-        raise ValueError("No build of the design could be judged")
-    return AsBuilt(
-        median_strehl=float(np.percentile(strehls, 50)),
-        low_strehl=float(np.percentile(strehls, 10)),
-        share_good=float(np.mean(monte_carlo.worst_strehl >= GOOD_STREHL)),
-        design_strehl=float(result.nominal_compensated.worst_strehl),
-        builds=int(monte_carlo.builds),
-        wavelengths_nm=[float(w) for w in wavelengths_nm],
-        shimmed_gap=bool(result.compensator_gaps),
-    )
+        gc.collect()
+    return _as_built_of(result, wavelengths_nm)

@@ -8,16 +8,18 @@ it found on the bench, in a connected window too.
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from raycrafter.core.tube_lens_request import SUPPLIERS, TubeLensRequest
-from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.tube_lens_request import SUPPLIERS, TubeLensRequest, as_list
+from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult, made_folder
 from raycrafter.core.tube_lens_search import find_tube_lenses
 
 if TYPE_CHECKING:
+    from raycrafter.control.tools import DesignTools
     from raycrafter.lenscatalog.catalog import LensCatalog
 
 
@@ -26,6 +28,8 @@ class TubeLensMethods:
 
     if TYPE_CHECKING:  # provided by Bench
         _catalog: LensCatalog
+
+        _tools: DesignTools | None
 
         def _call(self, tool_name: str, **arguments) -> dict: ...
 
@@ -58,14 +62,14 @@ class TubeLensMethods:
     ) -> TubeLensResult:
         """Find a tube lens made of 1 to 3 catalogue lenses that is better than one achromat.
 
-        It takes 10 to 25 minutes, most of it the tolerance analysis of each design (some 100 s
-        for three lenses at three wavelengths), and 2 or 3 minutes with ``as_built=False``. The
-        bench is neither used nor changed.
+        It takes 5 to 15 minutes, most of it the builds of the tolerance analysis for each design,
+        and about 2 with ``as_built=False``. The bench is neither used nor changed.
 
         Parameters
         ----------
         focal_length_mm : float
-            Of the tube lens, at the middle wavelength.
+            Of the tube lens, at the middle wavelength. Every design has it, wherever a gap
+            between its lenses can give it.
         beam_diameter_mm : float
             Of the collimated beam at the pupil (the objective's back aperture).
         field_deg : float
@@ -76,7 +80,8 @@ class TubeLensMethods:
             True if the wavelengths form one image at once, so that lateral colour counts;
             False if they are used one at a time.
         focal_tolerance_percent : float
-            How far from the focal length a design may be.
+            How far from the focal length a design may be where no gap gives it (one lens, or
+            lenses as close as they go). Its notes then say so. 0 for none of those.
         pupil_distance_mm, longest_mm, least_room_behind_mm : float, optional
             From the pupil to the first lens (default 0.75 x focal length); the greatest length
             from the first glass to the image (1.5 x); the least distance from the last glass
@@ -100,28 +105,33 @@ class TubeLensMethods:
         as_built : bool
             False to skip each design's tolerance analysis and rank on paper only.
         as_built_builds : int
-            The builds of each design's Monte Carlo.
+            The builds of each design's Monte Carlo; a design clearly behind the best after 20
+            gets no more.
         save_folder : str or Path, optional
             Where to save every design as a project (``TubeLensResult.save_projects``).
         progress : callable, optional
             Called with the fraction done (0 to 1) and what is being done.
         stop : callable, optional
-            Asked often; once it returns True the search ends soon with the best so far.
+            Asked often; once it returns True the search ends within seconds with the best so
+            far.
 
         Returns
         -------
         TubeLensResult
-            ``designs``, best first by the median Strehl ratio as built, each a
+            ``designs``, best first by the median Strehl ratio as built (those with the same
+            ``rank`` are a tie), each a
             ``FoundDesign`` with its parts, gaps and ``measures`` (RayCrafter's own analyses:
             spot, Strehl ratio, field curvature, lateral colour, lengths, transmission,
             ``as_built``); ``single_achromat`` and ``bought_lens`` to compare with; ``covered``,
             the sentences that say what was searched and what was left out (with no design:
-            why). ``open_found_design`` puts one on the bench.
+            why); ``table()``, a line for each design, to print. ``open_found_design`` puts one on the
+            bench.
 
         Raises
         ------
         ValueError
-            If the request makes no sense, or no lens of the catalogue can be used for it.
+            If the request makes no sense, ``save_folder`` cannot be made, or no lens of the
+            catalogue can be used for it.
 
         Example
         -------
@@ -130,6 +140,7 @@ class TubeLensMethods:
         >>> result = bench.find_tube_lens(  # doctest: +SKIP
         ...     200.0, beam_diameter_mm=20.0, field_deg=3.0, wavelengths_nm=[920, 980, 1040]
         ... )
+        >>> print(result.table())  # doctest: +SKIP
         >>> best = result.designs[0]  # doctest: +SKIP
         >>> _ = bench.open_found_design(best)  # doctest: +SKIP
         """
@@ -137,7 +148,7 @@ class TubeLensMethods:
             focal_length_mm=focal_length_mm,
             beam_diameter_mm=beam_diameter_mm,
             field_deg=field_deg,
-            wavelengths_nm=tuple(wavelengths_nm),
+            wavelengths_nm=as_list(wavelengths_nm),
             colours_together=colours_together,
             focal_tolerance_percent=focal_tolerance_percent,
             pupil_distance_mm=pupil_distance_mm,
@@ -145,17 +156,19 @@ class TubeLensMethods:
             least_room_behind_mm=least_room_behind_mm,
             fewest_lenses=fewest_lenses,
             most_lenses=most_lenses,
-            suppliers=tuple(suppliers),
+            suppliers=as_list(suppliers),
             preferred_supplier=preferred_supplier,
             preference_margin_percent=preference_margin_percent,
             smallest_diameter_mm=smallest_diameter_mm,
             largest_diameter_mm=largest_diameter_mm,
             any_coating=any_coating,
-            leave_out=tuple(leave_out),
+            leave_out=as_list(leave_out),
             designs=designs,
             as_built=as_built,
             as_built_builds=as_built_builds,
         )
+        if save_folder is not None:
+            save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later
         result = find_tube_lenses(request, self._catalog, progress, stop)
         if save_folder is not None:
             result.save_projects(save_folder)
@@ -163,17 +176,33 @@ class TubeLensMethods:
 
     def open_found_design(self, design: FoundDesign, discard_unsaved: bool = False) -> dict:
         """Put a design that ``find_tube_lens`` found on the bench, in place of what is there,
-        as ``load_project`` does with its project file (saved to a temporary folder first if
-        the design has none yet). Returns the design.
+        as ``load_project`` does. Returns the design.
+
+        A design that has not been saved (``FoundDesign.save_project``) has no project file on
+        the bench either. In a connected window it has one, in a temporary folder: save it
+        somewhere else to keep it.
 
         Raises
         ------
         ValueError
             If the bench has unsaved changes and ``discard_unsaved`` is False.
         """
-        if not design.project_file:
-            folder = Path(tempfile.mkdtemp(prefix="raycrafter_found_design_"))
-            design.save_project(folder / design.safe_name)
-        return self._call(
-            "load_project", file_path=design.project_file, discard_unsaved=discard_unsaved
-        )
+        if design.project_file:
+            return self._call(
+                "load_project", file_path=design.project_file, discard_unsaved=discard_unsaved
+            )
+        folder = Path(tempfile.mkdtemp(prefix="raycrafter_found_design_"))
+        try:
+            file_path = design.save_project(folder / f"{design.safe_name}.raycrafter")
+            opened = self._call(
+                "load_project", file_path=str(file_path), discard_unsaved=discard_unsaved
+            )
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        finally:
+            design.project_file = ""  # that one was only to open it
+        if self._tools is not None:  # a window's own Save would write to the file, so it stays
+            shutil.rmtree(folder, ignore_errors=True)
+            self._tools.model.project_path = None
+        return opened

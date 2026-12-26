@@ -3,12 +3,15 @@
 The Monte Carlo is slow and is checked in ``tests/test_integration/test_tolerance_run.py``.
 """
 
+import json
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core import tolerance_analyses
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, errors_from_plain
 from raycrafter.core.state import ObjectPoint
@@ -138,17 +141,36 @@ def test_a_holder_limit_is_where_the_strehl_ratio_has_dropped_by_the_allowed_los
         assert nominal - worst == pytest.approx(0.02, abs=0.002)
 
 
-def test_the_holder_spec_can_be_left_out_and_nothing_else_changes(mounting_result):
-    state, whole = mounting_result
-    told = []
-    without = run_tolerance_analysis(
-        state, lambda fraction, text: told.append(fraction), monte_carlo=False, holder_spec=False
+@pytest.mark.parametrize("gain", [1.0, -1.0])  # no gap is shimmed, one is
+def test_the_builds_alone_are_the_same_builds(monkeypatch, gain):
+    monkeypatch.setattr(tolerance_analyses, "AUTO_PICK_GAIN", gain)
+    state = doublet_pair_state()
+    set_tolerances(
+        state,
+        included_tolerances=["focal_length_percent", "gap_mm", "decentre_mm"],
+        monte_carlo_builds=6,
     )
-    assert without.holder_limits == [] and whole.holder_limits
-    assert [row.strehl_change for row in without.sensitivity] == [
-        row.strehl_change for row in whole.sensitivity
-    ]
+    whole = run_tolerance_analysis(state)
+    told, so_far = [], []
+    alone = run_tolerance_analysis(
+        state,
+        lambda fraction, text: told.append(fraction),
+        on_partial=so_far.append,
+        partial_every=4,
+        builds_only=True,
+    )
+    assert alone.compensator_gaps == whole.compensator_gaps == ([0] if gain < 0.0 else [])
+    assert alone.gap_pick_scores == whole.gap_pick_scores
+    np.testing.assert_array_equal(alone.monte_carlo.worst_strehl, whole.monte_carlo.worst_strehl)
+    assert alone.nominal_compensated.worst_strehl == whole.nominal_compensated.worst_strehl
+    assert whole.sensitivity and whole.holder_limits
+    assert alone.sensitivity == [] and alone.holder_limits == []
+    assert alone.monte_carlo.refocus_only_worst_strehl is None
+    np.testing.assert_array_equal(
+        so_far[0].monte_carlo.worst_strehl, whole.monte_carlo.worst_strehl[:4]
+    )
     assert told == sorted(told) and told[-1] <= 1.0
+    json.dumps(alone.to_dict())
 
 
 def test_a_round_design_searches_y_errors_once_as_x(mounting_result):

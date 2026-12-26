@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, TextIO
 
+from raycrafter.control.tube_lens_jobs import note_times_when_found
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
@@ -39,7 +40,9 @@ def _answer(request: dict, replies: TextIO) -> dict:
         )
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
-    result.save_projects(request["save_folder"])
+    saved = result.save_projects(request["save_folder"])
+    if request["is_temporary"]:
+        note_times_when_found(Path(request["save_folder"]), saved)
     return {"result": result.to_plain()}
 
 

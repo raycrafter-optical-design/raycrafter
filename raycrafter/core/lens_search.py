@@ -12,9 +12,13 @@ nothing of RayCrafter's bench: the recipe turns what it finds into designs and c
   (``SearchTask.first_gap_shares``) and the second set by the focal length, has its third-order
   aberrations summed; the best ``TRACED_TRIPLES`` sums are traced.
 
-Then the gaps of the best of each (``REFINED``) are moved with real rays (``refine``), the focal
-length free within its tolerance. ``Coverage`` says how much was looked at, and whether the
-search was stopped before the end.
+Then the first gap of the best triples (``REFINED``) is moved with real rays (``refine``).
+``Coverage`` says how much was looked at, and whether the search was stopped before the end.
+
+**The focal length is held at the value asked for** wherever a gap can reach it (``complete``,
+``reach``). The tolerance is for the rest: one lens has no gap to set, and some pairs and triples
+have another focal length even with their lenses as close as they go. A slower beam is easier, so
+if the tolerance were free to use, every design would end at its long end (measured, #593).
 
 **For another recipe.** ``SearchTask`` holds what a combination must do. A subclass changes where
 the pupil is (``pupil_distances``: a scan lens puts its mirror where the lens is telecentric) and
@@ -39,15 +43,21 @@ Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
 
 TRACED_TRIPLES = 20_000  # the best third-order sums that are traced
-KEPT_PER_FIRST_LENS = 3000  # the best sums kept of the triples that start with one lens
-REFINED = {1: 0, 2: 600, 3: 1500}  # how many have their gaps moved, by number of lenses
+# How many of the best go on, by number of lenses (0: all): of triples, to have the first gap
+# moved. A pair's one gap is set by the focal length already.
+REFINED = {1: 0, 2: 600, 3: 1500}
 REFINE_ROUNDS = 36
+FIRST_STEP_SHARE = 0.04  # of the focal length: the first step of a gap that is moved
 RIM_USE_BY_SUMS = 1.05  # paraxial rays may say a little over 1 and real rays still pass
 ROWS_AT_A_TIME = 150_000  # combinations held at once, which bounds the memory
 # For three lenses, where the first gap starts, as shares of the focal length (0: the smallest
 # gap the two lenses allow). The gaps of the best are then moved freely.
 FIRST_GAP_SHARES = (0.0, 0.04, 0.125, 0.25, 0.45, 0.65)
 NOT_ALLOWED = 99.0  # added to the merit of a combination that breaks a limit
+# Added while gaps are moved, to the merit of one whose focal length is within its tolerance but
+# not the one asked for: any gap that gives the right one is better
+FOCAL_LENGTH_OFF = 40.0
+SAME_FOCAL_LENGTH = 1e-6  # focal lengths this near one another, as a share, are the same
 
 
 @dataclass
@@ -63,7 +73,8 @@ class SearchTask:
     focal_length_mm : float
         Of the combination, at the middle wavelength.
     focal_tolerance : float
-        How far from it a combination may be, as a share (0.01 is 1 %).
+        How far from it a combination may be, as a share (0.01 is 1 %), where no gap gives the
+        focal length itself.
     pupil_distance_mm : float
         From the pupil to the first vertex.
     longest_mm : float
@@ -133,7 +144,9 @@ class SearchTask:
         focal_length_mm: np.ndarray | float | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Set each combination's last gap for the focal length (the others as given, but none
-        under the smallest), and say which are then allowed.
+        under the smallest), and say which are then allowed. Where that would need a last gap
+        under the smallest, it is the smallest, and the focal length is another one: allowed if
+        it is within the tolerance (``has_focal_length`` and ``reach`` tell and mend that).
 
         Returns
         -------
@@ -153,6 +166,64 @@ class SearchTask:
         last_gap = np.where(np.isfinite(last_gap), last_gap, -1.0)
         gaps_mm[:, -1] = np.maximum(last_gap, smallest[:, -1])
         return self.allowed(combination, gaps_mm), gaps_mm
+
+    def has_focal_length(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
+        """True where a combination has the focal length asked for, not one near it."""
+        focal, _ = fast_trace.focal_and_back_focal_length(
+            self.lenses, combination, gaps_mm, self.light.reference
+        )
+        return np.abs(focal / self.focal_length_mm - 1.0) <= SAME_FOCAL_LENGTH
+
+    def reach(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
+        """The gaps [n, k - 1] that give each combination the focal length asked for, where any
+        allowed ones do; the given gaps where they do already, or where none was found.
+
+        Tried in turn, each with the last gap set by the focal length: every other gap at the
+        steps of ``first_gap_shares``; then, with the last gap at its smallest, every other gap
+        set by the focal length instead. Of those that do, the nearest to the gaps given.
+        """
+        gaps_mm = gaps_mm.copy()
+        lens_count = combination.shape[1]
+        off = np.where(~self.has_focal_length(combination, gaps_mm))[0]
+        if lens_count < 3 or not len(off):  # the one gap of a pair is set already
+            return gaps_mm
+        some, given = combination[off], gaps_mm[off]
+        smallest = self.smallest_gaps(some)
+        nearest = np.full(len(off), np.inf)
+        found = given.copy()
+        for place in range(lens_count - 2):
+            tries = []
+            for share in self.first_gap_shares:
+                trial = given.copy()
+                trial[:, place] = share * self.focal_length_mm
+                tries.append(trial)
+            trial = given.copy()
+            trial[:, -1] = smallest[:, -1]
+            trial[:, place] = self._gap_for_focal_length(some, trial, place)
+            fits = trial[:, place] >= smallest[:, place]
+            tries.append(np.where(fits[:, None], trial, given))
+            for trial in tries:
+                allowed, trial = self.complete(some, trial)
+                change = np.abs(trial - given).sum(axis=1)
+                better = allowed & self.has_focal_length(some, trial) & (change < nearest)
+                found[better], nearest[better] = trial[better], change[better]
+        gaps_mm[off] = found
+        return gaps_mm
+
+    def _gap_for_focal_length(
+        self, combination: np.ndarray, gaps_mm: np.ndarray, place: int
+    ) -> np.ndarray:
+        """The gap behind lens ``place`` that gives the focal length, the others as given; -1
+        where none does."""
+        reference = self.light.reference
+        in_front = fast_trace.whole_matrix(
+            self.lenses, combination[:, : place + 1], gaps_mm[:, :place], reference
+        )
+        behind = fast_trace.whole_matrix(
+            self.lenses, combination[:, place + 1 :], gaps_mm[:, place + 1 :], reference
+        )
+        gap = fast_trace.last_gap_for_focal_length(in_front, behind, self.focal_length_mm)
+        return np.where(np.isfinite(gap), gap, -1.0)
 
     def sums(self, combination: np.ndarray, gaps_mm: np.ndarray) -> Sums:
         """The third-order sums of each combination, with ``penalty`` added to the merit."""
@@ -211,13 +282,13 @@ class Coverage:
     lenses : int
         The lenses to choose from, each way round counted.
     combinations : int
-        All there are: every choice of lenses in every orientation (times the grid of the
-        first gap, for three).
+        All there are: every choice of lenses in every orientation and order.
     looked_at : int
-        Of those, how many were put through first-order optics. Fewer than ``combinations``
-        only if the search was stopped.
+        Of those, how many were put through first-order optics (three lenses at each first gap
+        of the grid). Fewer than ``combinations`` only if the search was stopped.
     allowed : int
-        Those with the focal length, the room behind and the length.
+        Those with the focal length, the room behind and the length (a triple once for each
+        first gap at which it has them).
     summed, traced, refined : int
         How many had their third-order aberrations summed, were traced with real rays, and had
         their gaps moved with real rays.
@@ -259,6 +330,11 @@ class _Candidates:
         order = np.argsort(score, kind="stable")[:count]
         return combination[order], gaps_mm[order], score[order]
 
+    def only_best(self, count: int) -> _Candidates:
+        """These with only the ``count`` lowest scores kept."""
+        lens_count = self.combination[0].shape[1]
+        return _Candidates(*([part] for part in self.best(count, lens_count)))
+
 
 def _never() -> bool:
     return False
@@ -271,11 +347,12 @@ def refine(
     rounds: int = REFINE_ROUNDS,
     stop: Stop = _never,
 ) -> tuple[np.ndarray, np.ndarray, Traced]:
-    """Move the gaps of each combination for the best merit by real rays.
+    """Move the gaps of each combination for the best merit by real rays, at the focal length.
 
-    A pattern search, all combinations at once, on every gap but the last and on the focal
-    length within its tolerance; the last gap follows from the focal length. A step that
-    helped grows, one that did not shrinks.
+    A pattern search, all combinations at once, on every gap but the last, which follows from the
+    focal length (with one or two lenses there is nothing to move). A step that helped grows, one
+    that did not shrinks. A combination keeps a focal length that is only within the tolerance if
+    no gap was found that gives the one asked for (``SearchTask.reach``).
 
     Returns
     -------
@@ -286,44 +363,45 @@ def refine(
         At those gaps.
     """
     count, lens_count = combination.shape
-    target = task.focal_length_mm
 
-    def cost(parameters: np.ndarray) -> tuple[np.ndarray, np.ndarray, Traced]:
-        gaps = np.concatenate([parameters[:, :-1], np.zeros((count, 1))], axis=1)
-        allowed, gaps = task.complete(combination, gaps, parameters[:, -1])
+    def cost(front_gaps: np.ndarray) -> tuple[np.ndarray, np.ndarray, Traced]:
+        gaps = np.concatenate([front_gaps, np.zeros((count, 1))], axis=1)
+        allowed, gaps = task.complete(combination, gaps)
         traced, merit = task.trace(combination, gaps)
+        off = ~task.has_focal_length(combination, gaps)
+        merit = np.where(off, FOCAL_LENGTH_OFF + np.minimum(merit, NOT_ALLOWED), merit)
         return np.where(allowed, merit, NOT_ALLOWED + np.minimum(merit, NOT_ALLOWED)), gaps, traced
 
-    if lens_count == 1:
+    if lens_count <= 2:
         traced, merit = task.trace(combination, gaps_mm)
         return merit, gaps_mm, traced
-    focal, _ = fast_trace.focal_and_back_focal_length(
-        task.lenses, combination, gaps_mm, task.light.reference
-    )
-    low, high = target * (1.0 - task.focal_tolerance), target * (1.0 + task.focal_tolerance)
-    parameters = np.concatenate([gaps_mm[:, :-1], np.clip(focal, low, high)[:, None]], axis=1)
-    merit, gaps, traced = cost(parameters)
-    steps = np.tile(np.r_[np.full(lens_count - 2, 0.04 * target), 0.005 * target], (count, 1))
+    merit, gaps, traced = cost(gaps_mm[:, :-1])
+
+    def take(better: np.ndarray, others: tuple[np.ndarray, np.ndarray, Traced]) -> None:
+        merit[better], gaps[better] = others[0][better], others[1][better]
+        for name in ("rms_waves", "focus_mm", "rim_use"):
+            getattr(traced, name)[better] = getattr(others[2], name)[better]
+
+    reached = cost(task.reach(combination, gaps_mm)[:, :-1])
+    take(reached[0] < merit, reached)  # not where light is at a rim there
+    front_gaps = gaps[:, :-1].copy()
+    steps = np.full(front_gaps.shape, FIRST_STEP_SHARE * task.focal_length_mm)
     for _ in range(rounds):
         if stop():
             break
-        for column in range(parameters.shape[1]):
+        for column in range(front_gaps.shape[1]):
             helped = np.zeros(count, dtype=bool)
             for sign in (1.0, -1.0):
-                trial = parameters.copy()
+                trial = front_gaps.copy()
                 trial[:, column] += sign * steps[:, column]
-                if column == parameters.shape[1] - 1:
-                    trial[:, column] = np.clip(trial[:, column], low, high)
-                trial_merit, trial_gaps, trial_traced = cost(trial)
-                better = trial_merit < merit - 1e-7
-                parameters[better] = trial[better]
-                merit[better] = trial_merit[better]
-                gaps[better] = trial_gaps[better]
-                for name in ("rms_waves", "focus_mm", "rim_use"):
-                    getattr(traced, name)[better] = getattr(trial_traced, name)[better]
+                tried = cost(trial)
+                better = tried[0] < merit - 1e-7
+                take(better, tried)
+                front_gaps[better] = gaps[better, :-1]
                 helped |= better
             steps[:, column] = np.where(helped, steps[:, column] * 1.3, steps[:, column] * 0.45)
-    return merit, gaps, traced
+    off = (merit >= FOCAL_LENGTH_OFF) & (merit < NOT_ALLOWED)
+    return np.where(off, merit - FOCAL_LENGTH_OFF, merit), gaps, traced
 
 
 def _all_single(task: SearchTask, coverage: Coverage) -> _Candidates:
@@ -400,7 +478,6 @@ def _all_triples(
             combination, first_gap = combination[fits], first_gap[fits]
             gaps_mm = np.stack([first_gap, np.zeros(len(first_gap))], axis=1)
             allowed, gaps_mm = task.complete(combination, gaps_mm)
-            coverage.looked_at += len(second)
             coverage.allowed += int(allowed.sum())
             combination, gaps_mm = combination[allowed], gaps_mm[allowed]
             if not len(combination):
@@ -409,7 +486,9 @@ def _all_triples(
             coverage.summed += len(combination)
             score = np.where(sums.rim_use < RIM_USE_BY_SUMS, sums.merit, NOT_ALLOWED)
             kept.add(combination, gaps_mm, score)
-        by_sums.add(*kept.best(KEPT_PER_FIRST_LENS, 3))
+        by_sums.add(*kept.best(TRACED_TRIPLES, 3))
+        by_sums = by_sums.only_best(TRACED_TRIPLES)
+        coverage.looked_at += count**2
         if first % 5 == 0:
             progress((first + 1) / count, "Three lenses: third-order sums of every triple")
     combination, gaps_mm, score = by_sums.best(TRACED_TRIPLES, 3)
@@ -488,18 +567,19 @@ def search(
         candidates = _all_single(task, coverage)
     elif lens_count == 2:
         coverage = Coverage(2, count, count**2)
-        candidates = _all_pairs(task, coverage, lambda f, text: progress(0.5 * f, text), stop)
+        candidates = _all_pairs(task, coverage, progress, stop)
     elif lens_count == 3:
-        coverage = Coverage(3, count, count**3 * len(task.first_gap_shares))
+        coverage = Coverage(3, count, count**3)
         candidates = _all_triples(task, coverage, lambda f, text: progress(0.6 * f, text), stop)
     else:
         raise ValueError("Only one, two or three lenses can be searched")
     kept = REFINED[lens_count] or count
     combination, gaps_mm, merit = candidates.best(kept, lens_count)
-    if lens_count == 1 or stop():
+    if lens_count < 3 or stop():
+        gaps_mm = task.reach(combination, gaps_mm)
         traced, merit = task.trace(combination, gaps_mm)
     else:
-        text = f"{'Two' if lens_count == 2 else 'Three'} lenses: moving the gaps of the best"
+        text = "Three lenses: moving the gaps of the best"
         progress(0.6, text)
         rounds_done = [0]
 

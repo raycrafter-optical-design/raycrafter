@@ -84,3 +84,6 @@ D: the tube lens job saves each design as a `.raycrafter` file and `load_project
 data. W: the window's link needs no new design-replacing tool, and the files are what a person keeps.
 D: `finish_tube_lens_search` is an agent tool. W: the tolerance analyses take most of the time, and the search's
 ranking on paper is already an answer.
+D: without `save_folder` the files are in a temporary folder that `TubeLensJobs.close` removes, but for a project written
+again since (its time differs from `as_found.json`). W: a window's Save writes to the file it opened, and that work must
+outlast the server.
