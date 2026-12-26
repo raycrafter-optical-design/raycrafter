@@ -11,6 +11,7 @@ import math
 from dataclasses import asdict, replace
 
 from raycrafter.core import (
+    beam_splitter_cube,
     cage_cubes,
     cylinders,
     fold_mirrors,
@@ -155,6 +156,16 @@ WINDOW_KEYS = [
     "tilt_x_deg",
     "tilt_y_deg",
     "rectangle_mm",
+]
+BEAM_SPLITTER_CUBE_KEYS = [
+    "type",
+    "front_z_mm",
+    "size_mm",
+    "material",
+    "coating",
+    "turn_deg",
+    "turns",
+    "turns_back",
 ]
 # Window keys added without a new format version (#425, #23): as ``ADDED_GLASS_LENS_KEYS``. A
 # rectangular window's "diameter_mm" is null.
@@ -307,6 +318,18 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "part_number": element.black_box,
             "flipped": element.flipped,
         }
+    elif element.cube is not None and element.window is not None:
+        # Made again from these (``beam_splitter_cube``), as a window is from its spec
+        data = {
+            "type": "beam_splitter_cube",
+            "front_z_mm": element.z,
+            "size_mm": element.thickness,
+            "material": element.window.material,
+            "coating": element.window.coating,
+            "turn_deg": element.cube.turn_deg,
+            "turns": element.cube.turns,
+            "turns_back": element.cube.turns_back,
+        }
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
         data = {
@@ -402,6 +425,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "cube_section": CUBE_SECTION_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
+        "beam_splitter_cube": BEAM_SPLITTER_CUBE_KEYS,
         "black_box": BLACK_BOX_KEYS,
         "objective": OBJECTIVE_KEYS,
     }
@@ -429,6 +453,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
         element = _window_from_dict(data, where)
+    elif element_type == "beam_splitter_cube":
+        element = _beam_splitter_cube_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
     elif element_type == "objective":
@@ -558,6 +584,22 @@ def _window_from_dict(data: dict, where: str) -> PlacedLens:
         raise ProjectFileError(f"{where}: {error}.") from error
     window.tilt_x_deg, window.tilt_y_deg = _plate_tilt_from_dict(window, data, where)
     return window
+
+
+def _beam_splitter_cube_from_dict(data: dict, where: str) -> PlacedLens:
+    turn_deg = read_number(data["turn_deg"], f"{where} turn_deg")
+    try:
+        return beam_splitter_cube.make_cube(
+            size_mm=read_number(data["size_mm"], f"{where} size_mm"),
+            material=read_text(data["material"], f"{where} material"),
+            coating=read_text(data["coating"], f"{where} coating"),
+            turns=read_boolean(data["turns"], f"{where} turns"),
+            turns_back=read_boolean(data["turns_back"], f"{where} turns_back"),
+            z=read_number(data["front_z_mm"], f"{where} front_z_mm"),
+            turn_deg=turn_deg,
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
 
 
 def _black_box_from_dict(data: dict, where: str) -> PlacedLens:

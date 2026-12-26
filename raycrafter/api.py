@@ -81,6 +81,7 @@ from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
+from raycrafter.control.cube_tools import cube_properties
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import cage_cubes, gaps, lens_coating, return_pass
@@ -102,6 +103,7 @@ from raycrafter.core.state import (
     plain_reference,
     state_from_dict,
 )
+from raycrafter.cube_methods import CubeMethods
 from raycrafter.cylinder_methods import CylinderMethods
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
@@ -307,6 +309,10 @@ class ElementInfo:
         Of an element met again on the way back from a mirror (#588, ``Bench.send_light_back``):
         the id of the same part on the first pass, which an edit of either changes. None for
         every other element.
+    beam_splitter_cube : dict or None
+        Of a beam splitter cube (#592, ``Bench.add_beam_splitter_cube``), which is also a square
+        window: its ``size_mm``, ``side_deg``, ``turns`` and ``turns_back``. None for every other
+        element.
     outside_diameter_mm : float or None
         Of a lens: the outside diameter of its glass (#145), by which it is drawn, spaced and
         exported to CAD; ``clear_diameter_mm`` where no other is known. Of a rectangular one it
@@ -371,6 +377,7 @@ class ElementInfo:
     coating: str | None = None
     can_set_coating: bool = False
     return_of: str | None = None
+    beam_splitter_cube: dict | None = None
     outside_diameter_mm: float | None = None
 
 
@@ -473,6 +480,7 @@ class Bench(
     LabelMethods,
     LensCoatingMethods,
     WindowMethods,
+    CubeMethods,
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,
@@ -1203,6 +1211,7 @@ class Bench(
             vendor=element.vendor,
             mount_type=element.mount_type,
             is_window=element.window is not None,
+            beam_splitter_cube=cube_properties(element),
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,

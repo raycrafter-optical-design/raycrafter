@@ -25,6 +25,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedCubeSection,
     PlacedMirror,
+    is_beam_splitter_cube,
 )
 from raycrafter.core.tolerance_set import ToleranceSet
 from raycrafter.core.zmx_export import file_pivot_z_mm
@@ -86,6 +87,12 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         # (#451) Zemax takes a polygon aperture only from a .uda file, which is not written.
         left_out.append(
             "the shape of scanner mirrors' plates (each is written as the rectangle that holds it)"
+        )
+    if any(is_beam_splitter_cube(element) for element in state.elements):
+        # (#592) Only those the light goes straight through are written (``zmx_problem``).
+        left_out.append(
+            "the diagonal of beam splitter cubes (each is written as the block of glass it is for "
+            "light going straight through, and comes back as a square window)"
         )
     if state.detector is not None:
         left_out.append("the detector")

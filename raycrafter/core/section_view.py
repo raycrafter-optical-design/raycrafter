@@ -70,6 +70,9 @@ def x_section_element(element: AnyElement) -> AnyElement:
         )
     if isinstance(element, PlacedCubeSection):
         return replace(element, roll=(element.roll + 1) % CUBE_ROLLS)
+    if isinstance(element, PlacedLens) and element.cube is not None:  # square: only its diagonal
+        turn_deg = (element.cube.turn_deg + QUARTER_TURN_DEG) % 360.0
+        return replace(element, cube=replace(element.cube, turn_deg=turn_deg))
     if isinstance(element, PlacedLens) and element.is_tilted:
         # A plate tilts about x or about y, never both (``plate_tilt``): the tilt's axis is
         # turned with it, x to y and y to -x.

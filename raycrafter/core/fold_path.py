@@ -16,6 +16,9 @@ are those of ``PlacedMirror``:
   So after an odd number of mirrors the axes are left-handed. This is intended: it
   equals Zemax's local x and y axes after a fold.
 
+A beam splitter cube that turns the light (#592) folds the path too, as a mirror at 45 degrees in
+the middle of its glass: ``folds`` lists both kinds.
+
 A point with path coordinates ``(x, y, z)`` on a leg is at
 ``origin + frame @ (x, y, z - anchor_z)`` in space.
 """
@@ -26,7 +29,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.state import OpticalState, PlacedMirror, PlacedObstruction
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedMirror,
+    PlacedObstruction,
+    turns_light,
+)
 
 # How far a leg's z axis may stray from the y-z plane of the side view (a direction cosine).
 SIDE_PLANE_TOLERANCE = 1e-9
@@ -60,12 +69,45 @@ class Leg:
     frame: np.ndarray
 
 
-def mirrors_of(state: OpticalState) -> list[PlacedMirror]:
-    """The mirrors of a design (flat and curved), in order along the path."""
-    return [element for element in state.elements if isinstance(element, PlacedMirror)]
+@dataclass(frozen=True)
+class Fold:
+    """Where the path turns: a mirror, or the diagonal of a cube that turns the light.
+
+    Attributes
+    ----------
+    element_index : int
+        The mirror or cube, in ``OpticalState.elements``.
+    z : float
+        Where the axis meets the reflecting face (mm, along the path): the middle of a cube.
+    incidence_deg, turn_deg : float
+        As ``PlacedMirror``'s; 45 degrees for a cube.
+    """
+
+    element_index: int
+    z: float
+    incidence_deg: float
+    turn_deg: float
 
 
-def _mirror_normal_in_leg(mirror: PlacedMirror) -> np.ndarray:
+def folds_path(element: AnyElement) -> bool:
+    """True for an element behind which a new leg starts: a mirror, or a cube that turns the
+    light (it is drawn on the leg in front, as both agree on where it is)."""
+    return isinstance(element, PlacedMirror) or turns_light(element)
+
+
+def folds(state: OpticalState) -> list[Fold]:
+    """Every fold of the path, in the order the light meets them."""
+    found = []
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror):
+            found.append(Fold(index, element.z, element.incidence_deg, element.turn_deg))
+        elif turns_light(element):
+            middle_z = element.z + 0.5 * element.thickness
+            found.append(Fold(index, middle_z, 45.0, element.cube.turn_deg))
+    return found
+
+
+def _mirror_normal_in_leg(mirror: PlacedMirror | Fold) -> np.ndarray:
     """The mirror's unit normal in the axes of the leg in front of it."""
     incidence = np.radians(mirror.incidence_deg)
     turn = np.radians(mirror.turn_deg)
@@ -84,15 +126,14 @@ def legs(state: OpticalState) -> list[Leg]:
     Elements may touch, so two mirrors may be at the same z: the leg between them then has no
     length, and the order of the elements is the order of the folds.
     """
-    mirrors = mirrors_of(state)
     start_z = -np.inf
     anchor_z = 0.0
     origin = np.zeros(3)
     frame = np.eye(3)
     result: list[Leg] = []
-    for mirror in mirrors:
+    for mirror in folds(state):
         result.append(Leg(start_z, mirror.z, anchor_z, origin, frame))
-        # The axis point at the mirror, then the frame behind it.
+        # The axis point at the mirror (or the middle of a cube), then the frame behind it.
         origin = origin + frame @ np.array([0.0, 0.0, mirror.z - anchor_z])
         normal_in_space = frame @ _mirror_normal_in_leg(mirror)
         frame = (np.eye(3) - 2.0 * np.outer(normal_in_space, normal_in_space)) @ frame
@@ -103,13 +144,13 @@ def legs(state: OpticalState) -> list[Leg]:
 
 
 def is_folded(state: OpticalState) -> bool:
-    """True if the design has at least one fold mirror."""
-    return bool(mirrors_of(state))
+    """True if the design's path folds: at a mirror, or in a cube that turns the light."""
+    return bool(folds(state))
 
 
 def image_is_turned_over(state: OpticalState) -> bool:
     """True if an odd number of mirrors turns the image over (left-handed axes at the end)."""
-    return len(mirrors_of(state)) % 2 == 1
+    return len(folds(state)) % 2 == 1
 
 
 # The plots (``report.figures.PLOT_KINDS``) with a picture whose orientation matters: they carry
@@ -139,8 +180,10 @@ def image_orientation_text(state: OpticalState) -> str:
     """
     if not image_is_turned_over(state):
         return ""
+    cubes = " and cubes that turn the light" if any(map(turns_light, state.elements)) else ""
     return (
-        "Axes are those of the unfolded design. With an odd number of mirrors (fold or curved) "
+        "Axes are those of the unfolded design. With an odd number of mirrors (fold or curved)"
+        f"{cubes} "
         "the real image is mirrored compared with this one: with y up, x runs the other way."
     )
 
@@ -156,10 +199,13 @@ def is_mirror_shadow(state: OpticalState, obstruction: PlacedObstruction) -> boo
     for element in state.elements:
         if element is obstruction:
             break
-        own_leg += isinstance(element, PlacedMirror)
+        own_leg += folds_path(element)
     place = np.array(to_space(legs_list, 0.0, 0.0, obstruction.z, leg=own_leg))
-    for number, mirror in enumerate(mirrors_of(state)):
+    for number, fold in enumerate(folds(state)):
         # The mirror ends leg ``number`` and starts the next one.
+        mirror = state.elements[fold.element_index]
+        if not isinstance(mirror, PlacedMirror):  # a cube, which is glass and shades nothing
+            continue
         if own_leg in (number, number + 1) or mirror.is_curved or mirror.is_normal_incidence:
             continue
         mirror_place = np.array(to_space(legs_list, 0.0, 0.0, mirror.z, leg=number))
@@ -273,9 +319,9 @@ def directions_to_space(
 
 
 def mirror_face_point_z(
-    mirror: PlacedMirror, x: float | np.ndarray, y: float | np.ndarray
+    mirror: PlacedMirror | Fold, x: float | np.ndarray, y: float | np.ndarray
 ) -> np.ndarray:
-    """The path z (mm) of the point of the mirror's face plane at transverse ``x``, ``y``.
+    """The path z (mm) of the point of the mirror's face plane (or a cube's diagonal) at transverse ``x``, ``y``.
 
     From ``n . (p - p0) = 0`` with ``p0 = (0, 0, mirror.z)`` and the normal of the mirror in
     the axes in front of it. Light arriving along +z, in front of the mirror's axis point,

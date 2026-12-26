@@ -51,7 +51,13 @@ from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.return_pass import layout, return_of
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_fold_mirror
+from raycrafter.core.state import (
+    BeamField,
+    OpticalState,
+    PlacedLens,
+    is_beam_splitter_cube,
+    is_fold_mirror,
+)
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
     SOURCE_KIND,
@@ -88,6 +94,10 @@ EVALUATION_PLANE_NOTE = (
 RETURN_PASS_NOTE = (
     "The light is sent back through the same lenses: each has one set of errors, met on both "
     "passes. A tilt of the mirror that sends it back turns the light by twice as much"
+)
+CUBE_NOTE = (
+    "Beam splitter cubes are taken as perfectly made and placed, as fold mirrors are: only the "
+    "gaps beside them have errors"
 )
 UNCONVERGED_NOTE = (
     "The refocus did not converge for {count} of the {total} builds judged (the plane is too "
@@ -557,6 +567,8 @@ def run_tolerance_analysis(
         notes.append("The design is not round, so errors in x and y were searched separately")
     if state.return_passes:
         notes.append(RETURN_PASS_NOTE)
+    if any(map(is_beam_splitter_cube, state.elements)):
+        notes.append(CUBE_NOTE)
     evaluation_z_mm = evaluation_z(state)
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))

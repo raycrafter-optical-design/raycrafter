@@ -237,6 +237,8 @@ def set_window(
     window = state.elements[element_index]
     if not is_window(window):
         raise ValueError(f"{window.name} is not a window")
+    if window.cube is not None:  # type: ignore[union-attr]  # as is_window found
+        raise ValueError(f"{window.name} is a beam splitter cube: change it with its own settings")
     assert isinstance(window, PlacedLens) and window.window is not None  # as is_window found
     if width_mm is None and height_mm is None and diameter_mm is None:  # its size is kept
         if window.rectangle_mm is None:
