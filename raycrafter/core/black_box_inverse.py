@@ -290,7 +290,7 @@ def beyond_fit(
     A box turned round is met by light from any angle, and a ray it cannot send out is stopped.
     Most such light is beyond what the lens accepts, and starts beyond the stop or far beyond
     the images the inverse was fitted to (``TARGET_REACH``): it is truly stopped. A ray from a
-    point beyond the fitted field (the Cousa beyond 7 degrees), or one the fitted beam is too
+    point beyond the fitted field (the Cousa beyond 8.5 degrees), or one the fitted beam is too
     narrow for, is not known to be stopped: the fit has no rays there (#299 review).
     """
     targets = np.asarray(targets, dtype=float)

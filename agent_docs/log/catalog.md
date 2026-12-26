@@ -202,3 +202,11 @@ replacement, ZMX match) list parts still sold first, but a search that starts th
 does not put them last, where `search_lenses`' limit would drop them.
 W: the operator's users have them. The ACT508 lenses are other designs, so none is named as a
 substitute. Ordinary browsing keeps its order by focal length.
+
+### 261226 Five black boxes fitted over wider angles (#575)
+D: new fits: Cousa to 8.5 deg (was 7), SL50-2P2 16.5 (13.8; beam radius 6 mm, was 5), TL200-2P2 5 (3.8; 16 mm, was 13),
+LSM04-BB 16 (12.7), LSM54-850 21 (17.4). Order one higher (8; Cousa 12), clipping order 7 (was 4). The FTH100-1064's record is kept
+as it was. Drawn sizes are fixed (`whitebox.BOX_DRAWN_SEMI_APERTURE_MM`) at what they were.
+W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10 times smaller than before and the rim is
+followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
+drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).

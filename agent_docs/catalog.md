@@ -77,7 +77,9 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
   `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths, `CatalogEntry.gaps_nm` the gaps between a surrogate's bands that do not meet (none for the packaged boxes; the browser's wavelength filter leaves a box out for a beam in one).
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
-  each named in `KNOWN_BLACK_BOXES` (maker, category, family).
+  each named in `KNOWN_BLACK_BOXES` (maker, category, family). Fitted to (deg, beam radius mm): Cousa 8.5, 13;
+  FTH100-1064 24, 9; LSM04-BB 16, 5; LSM54-850 21, 6; SL50-2P2 16.5, 6; TL200-2P2 5, 16. The drawn size is fixed in
+  `BOX_DRAWN_SEMI_APERTURE_MM`, not taken from the fit (log 261226).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
   Tree groups by `size_key` (a diameter, or a rectangle's width and height), labelled by

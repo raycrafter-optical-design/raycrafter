@@ -114,7 +114,7 @@ def test_the_bench_and_agents_are_told_the_stop():
     bench = Bench.from_project(SCAN_ENGINE_DESIGN)
     cousa = bench.elements[-1]
     assert cousa.is_black_box and cousa.input_stop_diameter_mm == 20.0
-    # the drawn size: the widest the fitted beam is, now to 7 degrees (it was 40.68 mm to 5.5)
+    # the drawn size, which stays the same however far the fit goes
     assert cousa.clear_diameter_mm == pytest.approx(43.27, abs=0.01)
     assert all(element.input_stop_diameter_mm is None for element in bench.elements[:-1])
 

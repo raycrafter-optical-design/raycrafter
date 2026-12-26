@@ -291,12 +291,12 @@ def test_every_ray_the_box_sends_out_is_let_back_through(surrogate, wavelength_u
 
 
 def test_a_point_beyond_the_fitted_field_is_said_to_be_outside_the_fit_not_vignetted():
-    """Review of 0.0.11: the Cousa was fitted to 7 degrees (about 2.4 mm at its focus). Light
-    from a point 3 mm off the axis is stopped by the reversed box, as the surrogate has no ray
+    """Review of 0.0.11: the Cousa is fitted to 8.5 degrees (about 3 mm at its focus). Light
+    from a point 4 mm off the axis is stopped by the reversed box, as the surrogate has no ray
     for it, but that is not the lens's doing, and the bench says so, as it does forwards; the
     points inside the fitted field are not named."""
     bench = collection_bench(height_mm=1.5)
-    bench.add_field(height_y_mm=3.0)
+    bench.add_field(height_y_mm=4.0)
     warnings = black_box_warnings(bench.state())
     assert len(warnings) == 1 and warnings[0].startswith("Field 2: ")  # the third
     assert "100 % of its light" in warnings[0] and "fitted to" in warnings[0]
