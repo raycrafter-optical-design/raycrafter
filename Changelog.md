@@ -61,6 +61,7 @@ Each release also has a release message on
 - **The tool palette and its drawers** have a new look, floating over the window's left edge. An element being placed casts a soft shadow on the bench until it is put down.
 - **Black-box lenses** show which way round they go, with a small ray trace under the name. The TL200-2P2 tube lens is placed image side to the light, also by `add_lens`, and it and the FTH100-1064 have their real housings.
 - **"Switch to RayCrafter"** on a lesson's page brings RayCrafter to the front on Windows; it stayed behind the browser ([#113](https://github.com/raycrafter-optical-design/raycrafter/issues/113)).
+- **A scanner in front of a curved mirror** is no longer called "off F" of a lens behind that mirror, as in the *Parabolic scan engine* example.
 - **Black-box lenses in the list** are all shown; those the beams' wavelengths cannot use are faded. One used beyond its fitted range says which limit and by how much ([#575](https://github.com/raycrafter-optical-design/raycrafter/issues/575)).
 - **Dragging** is several times faster on a bench that scans many beams: only the selected field's clipped spot is measured until you let go.
 - **Smaller changes:** scan beams take the side view's colours, the plane captions are faint until pointed at, and *File > New from Example* is gone (use *Help > Examples*). *Re-import Original ZMX* asks before dropping coatings and other edits ([#544](https://github.com/raycrafter-optical-design/raycrafter/issues/544)).
