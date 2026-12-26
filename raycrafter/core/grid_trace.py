@@ -17,7 +17,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.field_launch import transmitted
-from raycrafter.core.optic_apertures import ObstructionAperture
+from raycrafter.core.optic_apertures import ObstructionAperture, tested_points
 from raycrafter.core.pupil_grid_map import GRID_RINGS, SPOKES, spoke_angles, unit_nodes
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting
 from raycrafter.core.state import AnyField, OpticalState
@@ -26,7 +26,7 @@ from raycrafter.core.state import AnyField, OpticalState
 @dataclass(frozen=True)
 class Crossing:
     """Where each ray of a trace crossed one rim or obstruction: x and y (mm) in the
-    surface's own coordinates, as its ``aperture`` tests them."""
+    surface's own coordinates, as its ``aperture`` tests them (``optic_apertures.tested_points``)."""
 
     aperture: BaseAperture
     x: np.ndarray
@@ -87,8 +87,7 @@ def apertures_seen_through(optic: Optic) -> Iterator[list[Crossing]]:
 
     def recorder(aperture: BaseAperture) -> Callable[[RealRays], None]:
         def record(rays: RealRays) -> None:
-            x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
-            crossings.append(Crossing(aperture, x, y))
+            crossings.append(Crossing(aperture, *tested_points(aperture, rays)))
 
         return record
 

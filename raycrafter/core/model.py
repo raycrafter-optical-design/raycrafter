@@ -67,6 +67,7 @@ from raycrafter.core import (
     back_aperture,
     beam_profile,
     beam_splitter_cube,
+    correction_collar,
     cylinders,
     detector,
     evaluation_plane,
@@ -397,6 +398,23 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_polarisation_plate(self, element_index: int, settings: dict[str, Any]) -> None:
         """Change a wave plate or polariser (``polarisation_plates.set_plate``)."""
         polarisation_plates.set_plate(self.state, element_index, **settings)
+
+    @keeps_instruments
+    def set_collar(
+        self, element_index: int, cover_glass_mm: float | None = None, gap_mm: float | None = None
+    ) -> None:
+        """Turn an objective's correction collar to a mark, or to a gap
+        (``correction_collar.set_cover_glass``, ``set_gap``)."""
+        if gap_mm is not None:
+            correction_collar.set_gap(self.state, element_index, gap_mm)
+        elif cover_glass_mm is not None:
+            correction_collar.set_cover_glass(self.state, element_index, cover_glass_mm)
+
+    @keeps_instruments
+    def set_collar_for_bench(self, element_index: int) -> correction_collar.CollarSetting:
+        """Turn the collar to its best for the glass and water on the bench, and focus again
+        (``correction_collar.set_for_bench``)."""
+        return correction_collar.set_for_bench(self.state, element_index)
 
     @keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:

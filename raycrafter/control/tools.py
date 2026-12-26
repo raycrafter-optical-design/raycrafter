@@ -20,6 +20,7 @@ from dataclasses import asdict
 
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
+from raycrafter.control.collar_tools import CollarTools, collar_properties
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.cube_tools import CubeTools, cube_properties
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
@@ -62,6 +63,7 @@ from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_apertures import input_stop_diameter_mm
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
@@ -76,7 +78,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CYLINDRICAL_LENSES, CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.report import figures
@@ -188,10 +190,11 @@ def _element_properties(element: AnyElement) -> dict:
         "discontinued": vendors.is_discontinued(element.part_number, element.vendor),
         "reversed": element.is_black_box and element.flipped,
         "facing": black_box_facing(element),
-        "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
+        "input_stop_diameter_mm": input_stop_diameter_mm(element),
         "window": window_properties(element),
         "beam_splitter_cube": cube_properties(element),
         "polarisation_plate": plate_properties(element),
+        "correction_collar": collar_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -201,6 +204,7 @@ class DesignTools(
     AberratedLensTools,
     ObjectiveTools,
     AnalysisTools,
+    CollarTools,
     CollimationTools,
     DetectorTools,
     FoldMirrorTools,
@@ -336,8 +340,13 @@ class DesignTools(
         "datasheet-only"; both are null for any other element.
 
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
-        its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
+        its diameter as ``input_stop_diameter_mm`` (so has the Cousa from its published lenses;
+        null for any other element): rays beyond
         it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
+
+        The Cousa from its published lenses has a ``correction_collar`` (``set_correction_collar``):
+        the ``cover_glass_mm`` at its mark and the ``gap_mm`` it stands for, with their ranges; null
+        for every other element.
 
         ``evaluation_plane`` is where the image-plane analyses are worked out (see
         ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it

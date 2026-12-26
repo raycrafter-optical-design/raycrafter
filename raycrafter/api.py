@@ -80,8 +80,10 @@ from raycrafter.aberrated_lens_methods import AberratedLensMethods
 from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
+from raycrafter.collar_methods import CollarMethods
 from raycrafter.collection_search_methods import CollectionSearchMethods
 from raycrafter.collimation_methods import CollimationMethods
+from raycrafter.control.collar_tools import collar_properties
 from raycrafter.control.cube_tools import cube_properties
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.polarisation_tools import plate_properties
@@ -93,6 +95,7 @@ from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_apertures import input_stop_diameter_mm
 from raycrafter.core.state import (
     BeamField,
     ColourRule,
@@ -118,7 +121,7 @@ from raycrafter.image_methods import ImageMethods
 from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
 from raycrafter.lens_coating_methods import LensCoatingMethods
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
@@ -318,6 +321,9 @@ class ElementInfo:
         Of a beam splitter cube (#592, ``Bench.add_beam_splitter_cube``), which is also a square
         window: its ``size_mm``, ``side_deg``, ``turns`` and ``turns_back``, and how it shares the light
         (``kind``, ``turned_share``, ``p_transmitted``, ``s_turned``). None for every other element.
+    correction_collar : dict or None
+        Of an objective with a correction collar (``Bench.set_correction_collar``): the
+        ``cover_glass_mm`` at its mark, the ``gap_mm`` that is, and the range of each.
     polarisation_plate : dict or None
         Of a wave plate or polariser (#592, ``Bench.add_polarisation_plate``), which is also a round
         window: its ``kind``, ``axis_deg``, ``design_wavelength_nm`` and ``extinction_ratio``. None
@@ -388,6 +394,7 @@ class ElementInfo:
     return_of: str | None = None
     beam_splitter_cube: dict | None = None
     polarisation_plate: dict | None = None
+    correction_collar: dict | None = None
     outside_diameter_mm: float | None = None
 
 
@@ -473,6 +480,7 @@ class Bench(
     AssemblyMethods,
     InstrumentMethods,
     ReturnPassMethods,
+    CollarMethods,
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
@@ -518,6 +526,7 @@ class Bench(
     fold mirrors, and where a point of the folded path is in space, in
     ``raycrafter.fold_mirror_methods``; the paraxial lens with aberrations, for teaching, in
     ``raycrafter.aberrated_lens_methods``; glass windows in ``raycrafter.window_methods``;
+    an objective's correction collar in ``raycrafter.collar_methods``;
     the coating of a lens the catalogue does not know in ``raycrafter.lens_coating_methods``;
     immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
     the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
@@ -1227,12 +1236,13 @@ class Bench(
             is_window=element.window is not None,
             beam_splitter_cube=cube_properties(element),
             polarisation_plate=plate_properties(element),
+            correction_collar=collar_properties(element),
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,
             reversed=element.is_black_box and element.flipped,
             facing=black_box_facing(element),
-            input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
+            input_stop_diameter_mm=input_stop_diameter_mm(element),
             aberrations=None if element.aberrations is None else asdict(element.aberrations),
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),

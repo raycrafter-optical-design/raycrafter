@@ -40,7 +40,7 @@ from raycrafter.core.wavefront import (
     with_quadrature,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import cousa, vendors, whitebox
 
 # The points of the pupil the waves come from: more than the Strehl ratio needs, as the sum over the
 # volume goes to where the light is far out of focus.
@@ -373,6 +373,8 @@ def stated_numerical_aperture(state: OpticalState) -> float:
         return math.nan
     if last.black_box is not None:  # its input is its back aperture
         stated = None if last.flipped else whitebox.numerical_aperture(last.black_box)
+    elif cousa.is_cousa(last.part_number):  # its front is its back aperture, as a black box's
+        stated = None if last.flipped else cousa.NUMERICAL_APERTURE
     elif not last.flipped:  # a catalogue design's front is its sample side
         stated = None
     else:

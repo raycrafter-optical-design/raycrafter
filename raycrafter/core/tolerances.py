@@ -47,6 +47,7 @@ from raycrafter.core.tolerance_set import (
     ElementTolerances,
     ToleranceSet,
 )
+from raycrafter.lenscatalog import cousa
 
 THORLABS = "Thorlabs"
 EDMUND = "Edmund Optics"
@@ -180,6 +181,7 @@ FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
 BLACK_BOX_BASIS = "a black box is known only as fitted"
+BOUGHT_OBJECTIVE_BASIS = "a bought objective is taken as well made"
 # What a black box's own errors would change, which its surrogate cannot: always 0
 BLACK_BOX_FIXED = ("focal_length_percent", "centre_thickness_mm", "wedge_deg")
 CUBE_BASIS = "a beam splitter cube is taken as perfectly made and placed"
@@ -282,6 +284,16 @@ def glass_count(lens: PlacedLens) -> int:
     return sum(surface.material_after != "air" for surface in lens.surfaces[:-1])
 
 
+def is_known_only_as_a_whole(lens: PlacedLens) -> bool:
+    """True for a lens whose insides are not toleranced, only how it is mounted: a black box, and the
+    objective from its published lenses (``cousa``), which is bought as one aligned body."""
+    return lens.is_black_box or cousa.is_cousa(lens.part_number)
+
+
+def _whole_basis(lens: PlacedLens) -> str:
+    return BLACK_BOX_BASIS if lens.is_black_box else BOUGHT_OBJECTIVE_BASIS
+
+
 def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     """The tolerances of one lens: its own where set, else the defaults (module docstring).
 
@@ -299,9 +311,10 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     tolerances = state.tolerances
     own = tolerances.element_tolerances.get(lens.element_id, ElementTolerances())
     vendor = vendor_tolerances(lens)
-    # A black box's own errors are not known: only how it is mounted is toleranced
-    fixed = (0.0, BLACK_BOX_BASIS) if lens.is_black_box else (0.0, IDEAL_BASIS)
-    ideal = lens.is_paraxial or lens.is_black_box
+    # A bought objective's own errors are not known: only how it is mounted is toleranced
+    is_bought_whole = is_known_only_as_a_whole(lens)
+    fixed = (0.0, _whole_basis(lens)) if is_bought_whole else (0.0, IDEAL_BASIS)
+    ideal = lens.is_paraxial or is_bought_whole
     has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
     thickness = (vendor.centre_thickness_mm, vendor.thickness_basis)
     defaults = {
@@ -310,7 +323,7 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     } | {
         "focal_length_percent": (
             fixed
-            if lens.is_black_box
+            if is_bought_whole
             else (vendor.focal_length_percent, vendor.focal_length_basis)
             if has_power
             else (0.0, FLAT_BASIS)
@@ -327,7 +340,7 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         own = ElementTolerances(gap_mm=own.gap_mm)
     for name in TOLERANCE_NAMES:
         own_value = getattr(own, name)
-        if lens.is_black_box and name in BLACK_BOX_FIXED:
+        if is_bought_whole and name in BLACK_BOX_FIXED:
             own_value = None  # not applied (``perturbation._changed_lens``), so not shown
         if name == "turn_deg" and not is_shaped(lens):
             own_value = None  # a round lens turned is the same lens
@@ -522,12 +535,17 @@ def set_element_tolerances(
         _set_return_mirror_tolerances(state, reset, values)
         return
     lens = _lens(state, part_index(state, element_index))  # one lens met twice has one set
-    if lens.is_black_box:
+    if is_known_only_as_a_whole(lens):
         fixed = [name for name in BLACK_BOX_FIXED if values.get(name)]
         if fixed:
+            what = (
+                "is a black box, known only as fitted"
+                if lens.is_black_box
+                else "is one bought objective, whose lenses are aligned by its maker"
+            )
             raise ValueError(
-                f"{lens.name} is a black box, known only as fitted: its {', '.join(fixed)} "
-                "cannot be toleranced, only how it is mounted"
+                f"{lens.name} {what}: its {', '.join(fixed)} cannot be toleranced, only how it is "
+                "mounted"
             )
     if is_beam_splitter_cube(lens):
         others = [name for name, value in values.items() if name != "gap_mm" and value]

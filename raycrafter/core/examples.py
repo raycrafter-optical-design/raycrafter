@@ -20,12 +20,14 @@ from raycrafter.core import (
     all_fields,
     apertures,
     assemblies,
+    correction_collar,
     focusing,
     fold_mirrors,
     gap_optimisation,
     gaps,
     key_planes,
     light_guide,
+    media,
     oap_parts,
     optiland_json,
     phantom_settings,
@@ -33,6 +35,7 @@ from raycrafter.core import (
     plossl,
     scanner_parts,
     scanners,
+    windows,
 )
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
@@ -48,7 +51,7 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.lenscatalog import off_axis_parabolas, vendors
+from raycrafter.lenscatalog import cousa, off_axis_parabolas, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.catalog import LensCatalog
 
@@ -59,6 +62,13 @@ LASER_DIAMETER_MM = 2.5
 TELESCOPE_FIELD_ANGLE_DEG = 1.5  # of the tilted beam into either telescope
 LENS_SIZE_MARGIN = 1.05  # an Optiland sample's lens is this much wider than its light
 REVERSE_TELEPHOTO_FOCAL_LENGTH_MM = 50.0  # Optiland's is 2 mm
+TWO_PHOTON_NM = 920.0
+COUSA_SCAN_MIRROR_Z_MM = 8.15
+COUSA_SCAN_LENS_Z_MM = 61.075  # of one lens; its Plossl pair is about the same centre
+COUSA_TUBE_LENS_Z_MM = 314.246
+COUSA_OBJECTIVE_Z_MM = 526.865
+COUSA_TO_COVER_GLASS_MM = 20.002  # where the light focuses 0.35 mm behind the glass
+COVER_GLASS_SIZE_MM = 12.0
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
 
 
@@ -562,6 +572,48 @@ def relay_4f_galvos_catalogue() -> OpticalState:
     return state
 
 
+def two_photon_cousa() -> OpticalState:
+    """A two-photon microscope's scan engine with the Cousa from its published lenses
+    (``lenscatalog.cousa``), its sample under 0.17 mm of cover glass and 0.35 mm of sea water.
+
+    The source plane is the scan mirrors, which turn a 5 mm Gaussian beam of 920 nm through 7.5
+    degrees either way. The scan lens is a Plossl pair of two AC508-100-B (f 50 mm), the tube lens
+    an ACT508-200-B, and together they make the beam 20 mm wide at the objective, whose input stop
+    is 20 mm across. The objective's correction collar is at its mark for 0.17 mm. The distances
+    are those that ``optimise_gap`` gave for the lenses, and the sample is where the light focuses.
+    """
+    beams = [
+        BeamField(diameter_mm=5.0, angle_deg=angle, wavelength_nm=TWO_PHOTON_NM)
+        for angle in (-7.5, 0.0, 7.5)
+    ]
+    state = OpticalState(
+        fields=beams,
+        selected_field_index=1,
+        beam_profile=BeamProfile.GAUSSIAN,
+        source_z=COUSA_SCAN_MIRROR_Z_MM,
+        source_gap_locked=False,
+    )
+    state.elements = [
+        make_lens(vendors.load_catalog().find("AC508-100-B", "Thorlabs"), COUSA_SCAN_LENS_Z_MM)
+    ]
+    plossl.make_plossl(state, 0)
+    tube_lens = _catalogue_lens("ACT508-200-B", flipped=True)
+    tube_lens.z = COUSA_TUBE_LENS_Z_MM
+    objective = _catalogue_lens(cousa.PART_NUMBER, vendor="Other")
+    objective.z = COUSA_OBJECTIVE_Z_MM
+    correction_collar.set_cover_glass_of(objective, cousa.USUAL_COVER_GLASS_MM)
+    glass = windows.make_window(
+        COVER_GLASS_SIZE_MM,
+        cousa.USUAL_COVER_GLASS_MM,
+        "N-BK7",
+        z=objective.back_z + COUSA_TO_COVER_GLASS_MM,
+    )
+    state.elements += [tube_lens, objective, glass]
+    state.image_z = glass.back_z + cousa.WATER_BEHIND_GLASS_MM
+    media.set_gap_medium(state, len(state.elements) - 1, "SEAWATER")
+    return state
+
+
 def cooke_triplet() -> OpticalState:
     """Optiland's Cooke triplet (``optiland.samples.objectives.CookeTriplet``), as in its
     through-focus spot diagram example.
@@ -659,6 +711,7 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Parabolic scan engine": parabolic_scan_engine_catalogue,
     "Galvo pair, scan and tube lens": galvo_pair_scan_tube_catalogue,
     "4f relay between two galvos": relay_4f_galvos_catalogue,
+    "Two-photon microscope, Cousa objective": two_photon_cousa,
     "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
     "Relay imaging an optical fibre": light_guide_relay,

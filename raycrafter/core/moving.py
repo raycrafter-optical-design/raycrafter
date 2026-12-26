@@ -146,7 +146,7 @@ def _move_single_aperture(
         return None  # refused before anything changed
     state.fields_fill_stop = saved[4]  # it is the same aperture, if it is the stop
     front_z = placement.free_front_z(
-        state, [aperture], requested_z, max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM
+        state, [aperture], requested_z, max_back_z=state.image_z - gaps.minimum_image_gap_mm(state)
     )
     try:
         if front_z is None:
@@ -193,7 +193,7 @@ def _move_apertures(
         rest,
         block,
         block[0].z + shift_wanted,
-        max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM,
+        max_back_z=state.image_z - gaps.minimum_image_gap_mm(state),
         into_locked_gaps=False,  # a drag does not capture it in a locked gap
     )
     if front_z is None:
@@ -245,7 +245,7 @@ def _slide_or_swap(
     image_moves_too = is_last_block and state.image_gap_locked
     if not image_moves_too:
         if is_last_block:
-            next_front_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
+            next_front_z = state.image_z - gaps.minimum_image_gap_mm(state)
         else:
             behind = elements[last + 1]
             next_front_z = behind.z - clearances.gap_mm(block[-1], behind)
@@ -378,7 +378,7 @@ def _fit_between_neighbours(
         behind = elements[last + 1]
         highest_back_z = behind.z - clearances.gap_mm(run[-1], behind)
     elif not state.image_gap_locked:
-        highest_back_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
+        highest_back_z = state.image_z - gaps.minimum_image_gap_mm(state)
     highest_z = highest_back_z - (run[-1].back_z - run[0].z)
     if highest_z < lowest_z - placement.Z_TOLERANCE_MM:
         return False

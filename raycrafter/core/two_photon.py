@@ -75,6 +75,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import scanners
+from raycrafter.core.correction_collar import collar_gap_mm, cover_glass_mm, has_collar
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
@@ -92,6 +93,7 @@ from raycrafter.core.two_photon_light import (
     lights_at_focus,
     stated_numerical_aperture,
 )
+from raycrafter.lenscatalog.cousa import COLLAR_RANGE_MM, SHORT_NAME, WATER_BEHIND_GLASS_MM
 from raycrafter.lenscatalog.whitebox import (
     collar_setting_mm,
     is_microscope_objective,
@@ -155,9 +157,22 @@ COLLAR_WRONG_NOTE = (
     "({glass:g} mm of glass, {water:g} mm of water). On the real {name} you would turn the collar, "
     "and could get a smaller spot"
 )
+COLLAR_SET_NOTE = "Correction collar at {glass:.2f} mm of cover glass"
+COLLAR_TURN_NOTE = (
+    "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not the "
+    "glass and water on the bench. Select {name}, then Set for this bench"
+)
+COLLAR_AT_END_NOTE = (
+    "The glass and water on the bench are {more} than {name}'s correction collar can put right"
+)
 COLLAR_GOOD_PEAK_SHARE = 0.8  # below it, the spot is no longer near the best
 COLLAR_GLASS_LEEWAY_MM = 0.05  # so near the setting, neither makes a spot poor
 COLLAR_WATER_LEEWAY_MM = 0.15
+# A collar that turns: water has this share of the effect of as much glass, and the mark is right
+# to this much glass from 850 to 1300 nm.
+WATER_AS_GLASS = 0.92
+COLLAR_MARK_LEEWAY_MM = 0.12
+COLLAR_END_LEEWAY_MM = 0.005  # a gap this near an end of its range is at it
 NA_WORTH_A_NOTE = 0.05  # the share by which those differ, above which it is said
 SLOW_LIGHT_NOTE = (
     "The beam is so narrow for its distance to the focus that the sizes are approximate"
@@ -488,6 +503,10 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
     be the user's own spot. Both depend on what the last lens is: under a microscope, the
     objective."""
     last = last_lens(state)
+    if last is not None and has_collar(last):
+        if state.image_medium() == AIR:
+            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=SHORT_NAME)]
+        return f"{TISSUE_NOTE}. {COLLAR_SET_NOTE.format(glass=cover_glass_mm(last))}", []
     if last is None or not (last.is_paraxial or last.is_black_box):
         return TISSUE_NOTE, []
     if last.is_black_box:
@@ -512,16 +531,30 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
 
 def _collar_note(state: OpticalState) -> str:
     """That the glass and water behind an objective are not those its black box's correction collar
-    is fixed for, or "". The real objective's collar can be turned, the box's cannot."""
+    is fixed for, or its own collar is turned to, or "". A box's collar cannot be turned."""
     last = last_lens(state)
     if last is None or state.image_medium() == AIR:
         return ""
+    turns = has_collar(last) and not last.flipped
     setting = collar_setting_mm(last.black_box or "")
-    if setting is None:
+    if setting is None and not turns:
         return ""
     behind = [element for element in state.elements if element.back_z > last.back_z]
     glass_mm = sum(element.thickness for element in behind)
     water_mm = state.image_z - max([last.back_z, *(element.back_z for element in behind)])
+    if turns:
+        set_for_mm = cover_glass_mm(last)
+        as_glass_mm = glass_mm + WATER_AS_GLASS * (water_mm - WATER_BEHIND_GLASS_MM)
+        if abs(as_glass_mm - set_for_mm) <= COLLAR_MARK_LEEWAY_MM:
+            return ""
+        end_mm = COLLAR_RANGE_MM[1 if as_glass_mm > set_for_mm else 0]
+        if abs(collar_gap_mm(last) - end_mm) <= COLLAR_END_LEEWAY_MM:
+            more = "more" if as_glass_mm > set_for_mm else "less"
+            return COLLAR_AT_END_NOTE.format(more=more, name=SHORT_NAME)
+        return COLLAR_TURN_NOTE.format(
+            glass=set_for_mm, water=WATER_BEHIND_GLASS_MM, name=SHORT_NAME
+        )
+    assert setting is not None
     if (
         abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
         and abs(water_mm - setting[1]) <= COLLAR_WATER_LEEWAY_MM
