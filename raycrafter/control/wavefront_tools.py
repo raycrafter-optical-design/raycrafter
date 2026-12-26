@@ -12,6 +12,7 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
 from raycrafter.core.beam_profile import airy_name
+from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
 from raycrafter.core.zernike import compute_zernike
@@ -22,12 +23,30 @@ def _number(value: float, digits: int = 4) -> float | None:
     return round(float(value), digits) if np.isfinite(value) else None
 
 
+def _far_field_numbers(far: FarField | None) -> dict | None:
+    """The angles of light that leaves the design parallel; None for light with an image."""
+    if far is None:
+        return None
+    return {
+        "airy_radius_urad": _number(far.airy_radius_urad),
+        "airy_half_widths_urad": [_number(half) for half in far.airy_half_widths_urad],
+        "fwhm_x_urad": _number(far.fwhm_x_urad),
+        "fwhm_y_urad": _number(far.fwhm_y_urad),
+        "peak_urad": [_number(value, 3) for value in far.peak_urad],
+        "strehl_refocused": _number(far.strehl_refocused),
+        "rms_refocused_waves": _number(far.rms_refocused_waves),
+        "vergence_x_dioptres": _number(far.vergence_x_dioptres, 6),
+        "vergence_y_dioptres": _number(far.vergence_y_dioptres, 6),
+        "focal_length_mm": far.focal_length_mm,
+    }
+
+
 class WavefrontTools:
     """PSF, Strehl and wavefront error, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
-    def get_psf(self) -> dict:
+    def get_psf(self, focal_length_mm: float | None = None) -> dict:
         """The point spread function of the selected field on the image plane, in numbers.
 
         strehl is the peak over that of a perfect wavefront (0.8 or more is diffraction
@@ -38,8 +57,19 @@ class WavefrontTools:
         the chief ray. See get_plot("psf") for the picture. note says why there is none. notes
         name a part whose edge cuts the light far from the pupil: the PSF leaves out the
         diffraction there, and they say about how far off the Strehl ratio can be.
+
+        Light that leaves the design parallel (a beam expander) has no image: far_field (else
+        null) gives its PSF as an angle, in urad: the Airy angle (airy_half_widths_urad: along x
+        and y, which differ with a cylindrical lens), the full widths at half maximum along x and
+        y (null where the Strehl ratio is under 0.1), and the peak from the chief ray's
+        direction. strehl is that of the light as it is; strehl_refocused the best that taking
+        out some of its divergence can give (vergence_x_dioptres and vergence_y_dioptres, 1/m,
+        + converging; the same without a cylindrical lens): a large difference says the spacing
+        is off, not the lenses. Give
+        focal_length_mm for the sizes in um behind a perfect lens of that focal length (only for
+        such light); they are null otherwise.
         """
-        result = self.model.compute_psf()
+        result = self.model.compute_psf(focal_length_mm)
         return {
             "field_index": result.field_index,
             "wavelength_nm": result.wavelength_nm,
@@ -49,6 +79,7 @@ class WavefrontTools:
             "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
             "peak_um": [_number(value, 3) for value in result.peak_um],
+            "far_field": _far_field_numbers(result.far_field),
             "fraction_through": _number(result.fraction_through),
             **orientation_key(self.model.state),
             "notes": result.notes,

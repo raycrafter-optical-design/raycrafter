@@ -16,6 +16,7 @@ from raycrafter.core.expander_task import FAN_HEIGHTS
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.state import BeamField
 from raycrafter.core.wavefront import trace_wavefronts, with_quadrature
+from raycrafter.core.wavefront_results import compute_psf
 from tests.small_expander_table import PARTS, small_expander_catalog
 
 NEAR_INFRARED_NM = (920.0, 980.0, 1040.0)
@@ -71,6 +72,15 @@ def test_a_design_is_the_same_built_by_ordinary_bench_calls(result):
         strehl, _ = wave.strehl(over_quadrature=True)
         assert strehl == pytest.approx(design.expander.strehl[1], abs=1e-3)
         assert bench.dispersion().gdd_fs2 == pytest.approx(design.space_and_pulse.gdd_fs2)
+
+
+def test_the_strehl_ratio_is_that_of_the_psf_of_parallel_light(result):
+    # ``core.far_field`` (#596) is what the PSF tab shows of the design once it is opened
+    design = result.designs[0]
+    for number, strehl in enumerate(design.expander.strehl):
+        shown = compute_psf(replace(design.state, selected_field_index=number))
+        assert shown.far_field is not None
+        assert shown.strehl == pytest.approx(strehl, abs=2e-3)
 
 
 def test_the_programs_own_galilean_pair_is_found_at_its_gap():

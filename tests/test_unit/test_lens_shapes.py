@@ -246,6 +246,12 @@ def test_an_unknown_coating_range_is_marked_and_can_be_left_out():
     assert len(unknown) == 2087
 
 
+def test_a_part_no_longer_sold_is_chosen_only_if_asked_for():
+    assert best_part("AC508-200-A", [GREEN_NM]) == lens_shapes.NO_LONGER_SOLD
+    assert best_part("AC508-200-A", [GREEN_NM], allow_discontinued=True)[0] == "AC508-200-A"
+    assert not any(part.discontinued for part in lens_shape_table().choose([GREEN_NM]).parts)
+
+
 def test_silicon_and_germanium_are_refused_in_the_visible():
     opaque = [
         shape

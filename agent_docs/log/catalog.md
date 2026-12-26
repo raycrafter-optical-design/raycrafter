@@ -234,6 +234,7 @@ drawn size came from the edge rays of the range, which the lens now stops, so th
 ### 261226 A beam expander searched for among catalogue lenses (#593)
 D: the gaps follow from the task and are not searched: two lenses have one gap that leaves the light parallel, three have two that
 give the exact ratio too. W: closed form; 228 million triples in about 10 s, and nothing is left for a polish to trade against the ratio.
+D: the ratio is that of the edge of the beam, so three lenses aim beside it near the axis. W: spherical aberration put 5x up to 1.6 % off.
 D: designs expected to be within 0.02 waves are taken as equally good: the ratio, fewer lenses and length then decide.
 W: at 3x, 4 mm, 920 to 1040 nm all of the first ten had a Strehl ratio of 1.00, and the list was of long triples while a pair of 105 mm did as well.
 D: no focus between the lenses unless asked for. W: longer, and a strong pulse can ionise air there (the operator, #593).

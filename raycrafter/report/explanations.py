@@ -66,7 +66,11 @@ EXPLANATIONS = {
             "its brightness, and the perfect system is lit the same way; the dashed circle stays that of "
             "an evenly lit aperture.",
             "Both are for the current image plane: defocus lowers them.",
-            "There is no PSF for a <b>collimated</b> output, and none where the image plane is "
+            "Light that leaves <b>collimated</b> (a beam expander) has no image: its PSF is then the "
+            "<b>far field</b>, an angle, as a perfect lens behind the design would show it (Zemax's "
+            "afocal image space). A slight divergence stays in it; the Strehl ratio "
+            "<b>refocused</b>, given where it is higher, is the best that taking it out can give.",
+            "There is no PSF where the image plane is "
             "so far from a focus, or the aberrations are so large, that the wavefront changes too "
             "fast for a diffraction calculation; the RMS wavefront error is still given, as in Zemax.",
             "The Strehl ratio is then given as <b>≈ 0 (&lt; 0.01)</b> where it is surely that small: "
