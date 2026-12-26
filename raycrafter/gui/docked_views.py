@@ -244,7 +244,8 @@ class DockedViews(QObject):
     def refresh_3d(self) -> None:
         """Bring the 3D view up to date, if it is shown. Not for the fast path (it traces)."""
         if self.shown is DockedView.VIEW_3D and self.view_3d is not None:
-            self.view_3d.show_scene(self.window.model.build_scene())
+            switched_on = self.window.side_view.cube_ways.switched_on
+            self.view_3d.show_scene(self.window.model.build_scene(switched_on))
 
 
 class DockedViewButtons(QWidget):

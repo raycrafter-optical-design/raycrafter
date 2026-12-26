@@ -114,7 +114,9 @@ def test_a_hidden_view_costs_nothing_and_the_3d_view_waits_for_the_slow_path(
     window = shown_window(application)
     scenes = []
     build_scene = window.model.build_scene
-    monkeypatch.setattr(window.model, "build_scene", lambda: scenes.append(1) or build_scene())
+    monkeypatch.setattr(
+        window.model, "build_scene", lambda *shown: scenes.append(1) or build_scene(*shown)
+    )
 
     window.docked.show_view(DockedView.BENCH)
     viewer = window.docked.bench_viewer

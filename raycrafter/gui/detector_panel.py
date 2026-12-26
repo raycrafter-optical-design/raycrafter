@@ -142,7 +142,8 @@ class DetectorPanel(pg.PlotWidget):
         half_width = detector_view_half_width_mm(detector, light)
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
 
-        title = f"{detector_fraction_text(light[selected_index].fraction)} on the detector"
+        # Rays alone: with the glass and polarisation it is the footer's number (#592)
+        title = f"{detector_fraction_text(light[selected_index].fraction)} of rays on the detector"
         lines = []
         if names is not None:
             overall = sum(each.fraction for each in light) / len(light)

@@ -420,7 +420,7 @@ UNGUARDED_METHODS = {
     **dict.fromkeys(
         [
             "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
-            "set_source_polarisation",
+            "set_source_polarisation", "set_source_power",
             "set_fields_value", "set_field_values",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",

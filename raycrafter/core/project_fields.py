@@ -20,6 +20,7 @@ from raycrafter.core.project_values import (
     read_optional_text,
     read_text,
 )
+from raycrafter.core.source_power import check_power
 from raycrafter.core.state import (
     AnyField,
     BeamField,
@@ -283,5 +284,21 @@ def source_polarisation_from_file(data: object, where: str) -> SourcePolarisatio
     angle_deg = read_number(data["angle_deg"], f"{where} angle_deg")
     try:
         return make_source(kind, angle_deg if kind == PolarisationKind.LINEAR else None)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def source_power_from_file(data: object, where: str) -> float | None:
+    """The power of each beam in mW (#592); None if the file gives none.
+
+    Raises
+    ------
+    ProjectFileError
+        If it is not a positive number.
+    """
+    if data is None:
+        return None
+    try:
+        return check_power(read_number(data, where))
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error

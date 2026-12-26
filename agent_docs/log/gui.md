@@ -604,3 +604,8 @@ X: one drop-down for both ways through the cube, to save room (it would change t
 ### 261226 Wave plates and polarisers have a button of their own (#592; supersedes "Wave plates share the Window button")
 D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
 W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
+
+### 261226 The other way out of a cube is a stub with a share, not a second arm (#592, operator)
+D: 15 mm of dashed light with an arrow, fading with its share, and both shares in whole percent beside the cube; of the light at the diagonal, so they add up to 100 on each pass. A range of more than 10 points is given by its ends ("0 to 95%"), a smaller one as "about 25%".
+W: it says what the cube does where one looks for it, without the clutter of an arm that is not there. In the folded view the shares of the way back say "back"; the straight view has each pass at its own cube.
+X: percentages of the light sent in: on the way back they would not add up to anything one can check by eye. Words in the 3D views: neither viewer draws text.

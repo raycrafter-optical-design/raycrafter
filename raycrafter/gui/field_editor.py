@@ -132,6 +132,7 @@ from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.phantom_editor import PhantomEditor
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.source_polarisation_row import SourcePolarisationRow
+from raycrafter.gui.source_power_row import SourcePowerRow
 from raycrafter.gui.style import check_box, section_label
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 
@@ -246,6 +247,7 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         self.settings_layout.insertLayout(0, self.settings_profile_slot)
         self.settings_profile_slot.addWidget(self.profile_row)
         self.settings_profile_slot.addWidget(self.polarisation_row)
+        self.settings_profile_slot.addWidget(self.power_row)
         # Every kind of light has one layout (#454): the table (or a guide's wavelengths) on
         # top, then its values and settings in a column beside its drawing.
         self.values_settings_slot.addWidget(self.settings_panel)
@@ -415,6 +417,9 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         _size_box(self.polarisation_row.angle_box)
         _keep_wide_enough(self.polarisation_row.kind_box, POLARISATION_BOX_WIDTH_PX)
         self.polarisation_row.changed.connect(self.on_polarisation_changed)
+        self.power_row = SourcePowerRow()
+        _size_box(self.power_row.power_box)
+        self.power_row.changed.connect(self.on_power_changed)
         self.form_panel = QWidget()
         self.form_panel.setLayout(self.form)
         self.sketch_panel = QWidget()
@@ -695,6 +700,11 @@ class FieldEditor(FieldEditorDisplay, QWidget):
         self.model.set_source_polarisation(kind, angle_deg)
         self.show_profile()
         self.fields_changed.emit(("source polarisation", kind))
+
+    def on_power_changed(self, power_mw: float | None) -> None:
+        """The power of each beam was given, changed or taken away."""
+        self.model.set_source_power(power_mw)
+        self.fields_changed.emit(("source power",))
 
     def set_stop_fill_fraction(self, percent: int) -> None:
         """The "Fill ... % of the stop" box was changed."""
