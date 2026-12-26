@@ -56,6 +56,13 @@ def test_a_click_on_a_row_selects_its_elements_in_turn(application):
     assert window.side_view.selected_index == 2
 
 
+def test_a_row_of_several_elements_says_to_click_again(application):
+    window, parts_window = opened(bench())
+
+    assert "Click again" in parts_window.table.item(1, 0).toolTip()
+    assert parts_window.table.item(3, 0).toolTip() == ""
+
+
 def test_a_click_in_the_page_column_opens_the_suppliers_page(application, monkeypatch):
     opened_pages = []
     monkeypatch.setattr(

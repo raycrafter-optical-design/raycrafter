@@ -21,7 +21,9 @@ class PartsListTools:
         """Everything to buy for the design, with links to the suppliers' pages.
 
         ``to_order`` has one row for equal parts: ``quantity``, ``supplier``, ``part_number``,
-        ``description``, ``elements`` (indices on the bench; empty for the detector),
+        ``catalogue_number`` (the number as the catalogue and ``add_lens`` have it, where
+        ``part_number`` is as the supplier prints it), ``description``,
+        ``elements`` (indices on the bench; empty for the detector),
         ``link`` (null where the supplier's page address does not follow from the number),
         ``discontinued`` and ``replacement`` (null: the catalogue names none; do not guess one).
 

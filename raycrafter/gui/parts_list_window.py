@@ -52,6 +52,7 @@ MENU_ENTRY = "Parts list\u2026"
 HEADINGS = ("Qty", "Supplier", "Part", "Description", "Elements", "Page")
 QUANTITY_COLUMN, PART_COLUMN, DESCRIPTION_COLUMN, PAGE_COLUMN = 0, 2, 3, 5
 OPEN_PAGE = "Open \u2197"
+NEXT_ELEMENT_TIP = "Click again for the next of its elements"
 WINDOW_SIZE_PX = (900, 520)
 
 
@@ -221,6 +222,8 @@ class PartsListWindow(QDialog):
                 else Qt.AlignmentFlag.AlignLeft
             )
             item.setTextAlignment(side | Qt.AlignmentFlag.AlignVCenter)
+            if len(elements) > 1:
+                item.setToolTip(NEXT_ELEMENT_TIP)
             self.table.setItem(row, column, item)
         self._row_elements[row] = [self._element_ids[index] for index in elements]
         return row

@@ -10,13 +10,16 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.parts_list import (
     COLUMNS,
+    FAMILY_NAMES,
     OTHER_HEADING,
     OrderRow,
     OtherRow,
     PartsList,
     csv_text,
+    element_texts,
     link_for,
     parts_list,
+    printed_number,
     tab_separated_text,
 )
 from raycrafter.mcp_server.server import build_server
@@ -169,13 +172,46 @@ def test_the_window_of_a_laser_diode_comes_with_the_diode():
     assert "laser diode" in parts.not_to_order[0].reason
 
 
+def test_an_edmund_number_is_written_as_edmund_prints_it():
+    model = empty_model()
+    model.add_lens("08068")
+
+    (row,) = listed(model).to_order
+
+    assert (row.part_number, row.catalogue_number) == ("#08-068", "08068")
+    assert row.link.endswith("criteria=%2308-068")
+    assert "#08-068" in csv_text(listed(model))
+    assert printed_number("Edmund Optics", "32064000") == "32064000"
+    assert printed_number("Thorlabs", "12345") == "12345"
+
+
+def test_every_family_of_the_catalogue_has_a_name_for_one_part():
+    families = {entry.family for entry in empty_model().catalog.values()}
+
+    assert families - set(FAMILY_NAMES) == set()
+
+
+def test_a_description_names_one_part_and_begins_with_a_capital():
+    model = empty_model()
+    model.add_lens(SINGLET)
+    model.set_detector(part_number="PDA45")
+
+    lens, detector = listed(model).to_order
+
+    assert lens.description.startswith("Plano-convex lens, ")
+    assert detector.description.startswith("Silicon photomultiplier (SiPM)")
+    assert element_texts(detector.elements) == "detector"
+
+
 def test_links_are_only_for_suppliers_that_were_seen_to_work():
     assert link_for("Edmund Optics", "08068").endswith("criteria=08068")
     assert link_for("ScannerMAX", "Saturn 5B-5mm") is None
 
 
 def example_list() -> PartsList:
-    order = OrderRow(2, "Maker, Inc.", '=cmd|"x"', "-1 lens\twith\na break", (0, 1), "http://a")
+    order = OrderRow(
+        2, "Maker, Inc.", '=cmd|"x"', "x", "-1 lens\twith\na break", (0, 1), "http://a"
+    )
     other = OtherRow(1, "@name", (2,), 100.0, "\u230025 mm", "N-BK7", "+1 reason")
     return PartsList((order,), (other,))
 

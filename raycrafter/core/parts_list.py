@@ -16,6 +16,9 @@ as is the observer's eye of a telescope.
 No prices, stock or mounts. The catalogue names no replacement for a discontinued part, so
 ``OrderRow.replacement`` is None until it does.
 
+A part is named as one thing (``FAMILY_NAMES``), and an Edmund Optics stock number is written
+as Edmund prints it (``printed_number``).
+
 ``link_for`` gives a supplier's page from the part number alone, and only for suppliers whose
 address pattern was seen to show the right part (``LINK_PATTERNS``). Nothing here goes on the
 network. It has no Qt code.
@@ -60,7 +63,76 @@ BLACK_BOX_MAKERS = ("Pacific Optica", "Thorlabs")
 # Catalogue designs from patents and books: there is nothing to order.
 DESIGN_ONLY_VENDOR = "Other"
 
-# Supplier -> page address, "{part}" being the part number as the catalogue has it. Only a
+# The catalogue's family names are of a whole family ("Plano-convex lenses"); a row of the list is
+# one kind of part. Every family of the catalogue is here (a test checks).
+FAMILY_NAMES: dict[str, str] = {
+    "Achromatic doublets": "Achromatic doublet",
+    'Achromatic doublets, \u00d82" long focal length': 'Achromatic doublet, \u00d82" long focal length',
+    "Acylindrical lenses": "Acylindrical lens",
+    "Air-spaced achromatic triplets": "Air-spaced achromatic triplet",
+    "Air-spaced doublets": "Air-spaced doublet",
+    "Air-spaced doublets (high power)": "Air-spaced doublet (high power)",
+    "Aspheric condenser lenses": "Aspheric condenser lens",
+    'Aspheric lenses, \u00d81"': 'Aspheric lens, \u00d81"',
+    "Ball and half-ball lenses": "Ball or half-ball lens",
+    "Best form lenses": "Best form lens",
+    "Bi-concave lenses": "Bi-concave lens",
+    "Bi-convex lenses": "Bi-convex lens",
+    "Camera lens": "Camera lens",
+    "Collimator": "Collimator",
+    "Coma corrector": "Coma corrector",
+    "Compact camera lens": "Compact camera lens",
+    "Condenser lenses": "Condenser lens",
+    "Convex mirrors": "Convex mirror",
+    "Cylindrical achromatic doublets": "Cylindrical achromatic doublet",
+    "Double Gauss": "Double Gauss",
+    "Double Gauss variant": "Double Gauss variant",
+    "Doublet": "Doublet",
+    "Dry objective": "Dry objective",
+    "Eyepiece": "Eyepiece",
+    "Eyepieces and relay lenses": "Eyepiece or relay lens",
+    "Fisheye lens": "Fisheye lens",
+    "Hastings achromatic triplets": "Hastings achromatic triplet",
+    "Infrared aspheres": "Infrared asphere",
+    "Macro lens": "Macro lens",
+    "Matched achromatic pairs": "Matched achromatic pair",
+    "Meniscus lenses": "Meniscus lens",
+    "Microscope objective": "Microscope objective",
+    "Mobile imaging lens": "Mobile imaging lens",
+    "Modified triplet": "Modified triplet",
+    "Molded glass aspheres": "Moulded glass asphere",
+    "Molded glass aspheres (N series)": "Moulded glass asphere (N series)",
+    "Molded glass aspheres (numbered, e.g. 354xxx)": "Moulded glass asphere (numbered, e.g. 354xxx)",
+    "Molded glass aspheres, mounted (C series)": "Moulded glass asphere, mounted (C series)",
+    "Molded glass aspheres, unmounted (A series)": "Moulded glass asphere, unmounted (A series)",
+    "Nearly symmetric": "Nearly symmetric",
+    "Negative achromatic doublets": "Negative achromatic doublet",
+    "Negative meniscus lenses": "Negative meniscus lens",
+    "Off-axis parabolas": "Off-axis parabola",
+    "Other cylindrical lenses": "Other cylindrical lens",
+    "Parabolic mirrors": "Parabolic mirror",
+    "Petzval": "Petzval",
+    "Plano-concave cylindrical lenses": "Plano-concave cylindrical lens",
+    "Plano-concave lenses": "Plano-concave lens",
+    "Plano-convex cylindrical lenses": "Plano-convex cylindrical lens",
+    "Plano-convex lenses": "Plano-convex lens",
+    "Portrait lens": "Portrait lens",
+    "Positive meniscus lenses": "Positive meniscus lens",
+    "Precision aspheric lenses": "Precision aspheric lens",
+    "Rod and drum lenses": "Rod or drum lens",
+    "SLR lens": "SLR lens",
+    "Scan lens": "Scan lens",
+    "Soft focus lens": "Soft focus lens",
+    "Spherical mirrors": "Spherical mirror",
+    "Steinheil achromatic triplets": "Steinheil achromatic triplet",
+    "Symmetric": "Symmetric",
+    "Triplet": "Triplet",
+    "Tube lens": "Tube lens",
+    "Vital mid-IR aspheres": "Vital mid-IR asphere",
+    "Water-immersion objective": "Water-immersion objective",
+}
+
+# Supplier -> page address, "{part}" being the part number as the list shows it. Only a
 # pattern opened by hand for three parts of the supplier, which each showed the right part.
 LINK_PATTERNS: dict[str, str] = {
     # Goes on to the part's page; a "/" in the number is handled ("DFM1/M").
@@ -79,7 +151,9 @@ class OrderRow:
     quantity : int
         How many to buy.
     supplier, part_number, description : str
-        Who sells it, under what number, and what it is in a few words.
+        Who sells it, under what number as the supplier prints it, and what it is in a few words.
+    catalogue_number : str
+        The number as RayCrafter's catalogue has it, e.g. "08068" for Edmund's "#08-068".
     elements : tuple of int
         The indices of the bench elements it is; empty for the detector, which is not one.
     link : str or None
@@ -93,6 +167,7 @@ class OrderRow:
     quantity: int
     supplier: str
     part_number: str
+    catalogue_number: str
     description: str
     elements: tuple[int, ...]
     link: str | None = None
@@ -142,6 +217,13 @@ class PartsList:
     def is_empty(self) -> bool:
         """True if the design holds no part at all."""
         return not self.to_order and not self.not_to_order
+
+
+def printed_number(supplier: str, part_number: str) -> str:
+    """The number as the supplier prints it: Edmund Optics' five digits "08068" as "#08-068"."""
+    if supplier == "Edmund Optics" and len(part_number) == 5 and part_number.isdigit():
+        return f"#{part_number[:2]}-{part_number[2:]}"
+    return part_number
 
 
 def link_for(supplier: str, part_number: str) -> str | None:
@@ -284,28 +366,35 @@ def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> No
         for maker in BLACK_BOX_MAKERS:
             if part_number.startswith(maker + " "):
                 supplier, part_number = maker, part_number.removeprefix(maker + " ")
+    shown = printed_number(supplier, part_number)
     rows.add_order(
         (supplier, part_number),
         (index,),
         supplier=supplier,
-        part_number=part_number,
+        part_number=shown,
+        catalogue_number=part_number,
         description=_entry_description(entry),
-        link=link_for(supplier, part_number),
+        link=link_for(supplier, shown),
         discontinued=entry.discontinued,
     )
 
 
 def _entry_description(entry: CatalogEntry) -> str:
-    """E.g. "Achromatic doublets, f = 200 mm, \u230050.8 mm, A: 400-700 nm"."""
+    """E.g. "Achromatic doublet, f = 200 mm, \u230050.8 mm, A: 400-700 nm"."""
     if entry.rectangle_mm is not None:
         size = f"{entry.rectangle_mm[0]:g} x {entry.rectangle_mm[1]:g} mm"
     else:
         size = f"\u2300{entry.outside_diameter_mm or 2.0 * entry.semi_aperture:g} mm"
-    words = [entry.family]
+    words = [FAMILY_NAMES.get(entry.family, entry.family)]
     if math.isfinite(entry.focal_length) and entry.focal_length != 0.0:
         words.append(f"f = {entry.focal_length:.4g} mm")
     words += [size, "" if entry.coating == COATING_NOT_STATED else entry.coating]
     return ", ".join(word for word in words if word)
+
+
+def _capitalised(description: str) -> str:
+    """With a capital first letter; the rest as it is ("SiPM" stays)."""
+    return description[:1].upper() + description[1:]
 
 
 def _lens_size_text(lens: PlacedLens) -> str:
@@ -393,7 +482,8 @@ def _add_scanners(
                 indices if unit == 0 else (),
                 supplier=maker,
                 part_number=part_number,
-                description="Scanner" if entry is None else entry.description,
+                catalogue_number=part_number,
+                description="Scanner" if entry is None else _capitalised(entry.description),
                 link=link_for(maker, part_number),
             )
 
@@ -411,6 +501,7 @@ def _add_cage_cubes(
                 indices if unit == 0 else (),
                 supplier=CAGE_CUBE_SUPPLIER,
                 part_number=part_number,
+                catalogue_number=part_number,
                 description=f"Cage cube, {load_part(part_number).cage}",
                 link=link_for(CAGE_CUBE_SUPPLIER, part_number),
             )
@@ -443,7 +534,8 @@ def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: Optical
             quantity=1,
             supplier=part.maker,
             part_number=part.part_number,
-            description=part.description,
+            catalogue_number=part.part_number,
+            description=_capitalised(part.description),
             elements=(),
             link=link_for(part.maker, part.part_number),
         )
@@ -451,9 +543,9 @@ def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: Optical
 
 
 def element_texts(elements: tuple[int, ...], first: int = 0) -> str:
-    """The element numbers as shown in a list, e.g. "0, 3", counting from ``first``; "image"
-    for the detector, which is on the image plane."""
-    return ", ".join(str(index + first) for index in elements) if elements else "image"
+    """The element numbers as shown in a list, e.g. "0, 3", counting from ``first``; "detector"
+    for the detector, which is no element."""
+    return ", ".join(str(index + first) for index in elements) if elements else "detector"
 
 
 # ---------------------------------------------------------------------------- as a table
