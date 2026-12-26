@@ -158,8 +158,8 @@ class GapsOptimisation:
             )
         if self.starting_points > 1 and not self.starts_agree:
             notes.append(
-                f"The starting points did not all end at designs as good: {self.same_design} of "
-                f"{self.starting_points} ended at the best"
+                f"Of {self.starting_points} searches from different gaps, {self.same_design} ended at "
+                "a design as good as this: there may be a better one that none of them found"
             )
         if self.scanner_not_imaged and self.improved:
             notes.append(

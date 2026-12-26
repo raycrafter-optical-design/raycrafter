@@ -13,7 +13,8 @@ ends when its input does, so it does not outlive RayCrafter, even if RayCrafter 
 its pool workers are left behind when the program is killed.)
 
 The users are ``raycrafter.report.report_process`` (reports) and
-``raycrafter.control.tool_process`` (agents' analyses).
+``raycrafter.control.tool_process`` (agents' analyses), and ``raycrafter.control.background_jobs``
+(tolerance analyses for agents, and searches for the best gaps).
 """
 
 from __future__ import annotations

@@ -3,7 +3,8 @@
 A small form says what the design is to do (the task, and if wanted the magnification and the
 longest total length), and which gaps may change. **Optimise** looks for the best lengths of them
 all together (``raycrafter.core.gap_search``) in a worker process, as the agents' searches run
-(``raycrafter.control.gap_search_jobs``), so the main window stays usable. **Stop** ends the
+(``raycrafter.control.gap_search_jobs``), so the main window stays usable. The process starts when
+the window opens and stands by until it closes, as it takes seconds to load the optics. **Stop** ends the
 search with the best design so far. What was found stands beside the bench as it is, in one
 table, with what the search says about it. **Apply** sets the gaps, as one undo step; until then
 nothing on the bench changes. A result is for the bench it was found for: once that has changed it
@@ -90,6 +91,7 @@ STOPPING = "Stopping, and checking the best design so far"
 STOPPED_EARLY = "Stopped before anything was found."
 MUCH_LONGER = 2.0  # times the length of the bench as it is
 MUCH_LONGER_HINT = "This is more than twice as long as now: a longest total length would limit it."
+NOW, BEFORE = "Now", "Before"  # what the column of the bench is headed
 NOTHING = "\u2014"  # in the table where there is no value
 
 WINDOW_WIDTH_PX = 590
@@ -436,13 +438,16 @@ class GapsWindow(QDialog):
         for column in (1, 2):
             grid.setColumnMinimumWidth(column, VALUE_WIDTH_PX)
 
-        def add_heading(row: int, texts: tuple[str, ...]) -> None:
+        def add_heading(row: int, texts: tuple[str, ...]) -> list[QLabel]:
+            headings = []
             for column, text in enumerate(texts):
                 heading = QLabel(text)
                 heading.setObjectName("gapsHeading")
                 heading.setIndent(0)  # in line with the values: a bordered label is set in
                 side = Qt.AlignmentFlag.AlignRight if column else Qt.AlignmentFlag.AlignLeft
                 grid.addWidget(heading, row, column, side)
+                headings.append(heading)
+            return headings
 
         def add_values(row: int) -> tuple[QLabel, QLabel]:
             values = QLabel(NOTHING), QLabel(NOTHING)
@@ -451,7 +456,7 @@ class GapsWindow(QDialog):
                 grid.addWidget(value, row, column, side)
             return values
 
-        add_heading(0, ("Gaps that may change", "Now", "Best found"))
+        self.now_heading = add_heading(0, ("Gaps that may change", NOW, "Best found"))[1]
         self.rows = []
         reasons = {choice.problem for choice in choices}
         self.shared_reason = reasons.pop() if len(reasons) == 1 else None  # said once, below
@@ -535,6 +540,8 @@ class GapsWindow(QDialog):
         self.optimise_button.setText("Optimise" if result is None else "Optimise again")
         stale = result is not None and result["design"] != design_fingerprint(self._state)
         self.apply_button.setEnabled(result is not None and result["improved"] and not stale)
+        if self.rows:  # the column is of the bench that the result is for
+            self.now_heading.setText(BEFORE if stale else NOW)
         if running:
             self.optimise_button.setEnabled(False)
             return  # the message is the progress's
@@ -643,7 +650,9 @@ class GapsWindow(QDialog):
         self.poll_timer.stop()
         # Greyed out, Stop would hand the keyboard on to Close, where the space bar loses the result.
         had_keyboard = self.focusWidget() in (self.stop_button, self.message_area)
-        if self.result is None:
+        if self._is_another_bench():  # another file was opened meanwhile
+            self._start_anew()
+        elif self.result is None:
             self._read_bench()  # it may have changed meanwhile
         else:
             self._show_state()

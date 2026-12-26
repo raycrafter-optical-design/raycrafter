@@ -463,17 +463,22 @@ def test_the_redo_keys_of_the_edit_menu_work_in_it(application):
     window.close()
 
 
-def test_another_file_starts_the_form_anew(application):
+@pytest.mark.parametrize("during_the_search", [False, True])
+def test_another_file_starts_the_form_anew(application, during_the_search):
     """What was typed for one bench was asked of the next, and searched for."""
     window, dialog = opened(application, expander())
     dialog.magnification_box.setValue(3.0)
     dialog.longest_box.setValue(250.0)
-    search(dialog)
-    assert dialog.result is not None
+    if during_the_search:
+        dialog.optimise_button.click()
+    else:
+        search(dialog)
+        assert dialog.result is not None
     window.model.state = three_lens_relay().state
     window.side_view.rebuild_element_graphics()
     window.request_update()
     settle(window)
+    wait_until(lambda: not dialog.is_running)
     assert dialog.task == RELAY and len(dialog.rows) == 4 and dialog.result is None
     assert dialog.longest_box.value() == 0.0
     assert dialog.magnification_box.value() == pytest.approx(dialog.now["magnification"], abs=1e-3)
@@ -510,3 +515,30 @@ def test_long_names_and_wide_fonts_cut_nothing_off(application, stretch_percent)
         window.close()
     finally:
         application.setFont(usual)
+
+
+def test_it_acts_on_the_design_that_is_on_the_bench(application):
+    """Of two named designs, a result is for the one it was found for, and is there again with it."""
+    window, dialog = opened(application, expander())
+    window.model.add_named_design("near", "")
+    window.model.set_gap(0, 170.0)
+    window.model.add_named_design("nearer", "")
+    window.request_update()
+    settle(window)
+    search(dialog)
+    assert dialog.rows[1].now.text() == "170.000 mm" and dialog.apply_button.isEnabled()
+    assert dialog.now_heading.text() == "Now"
+    window.design_bar.choose("near")
+    settle(window)
+    assert STALE in dialog.message.text() and not dialog.apply_button.isEnabled()
+    assert dialog.now_heading.text() == "Before"  # 170 mm is not what this bench has
+    window.design_bar.choose("nearer")
+    settle(window)
+    assert dialog.apply_button.isEnabled()
+    dialog.apply_button.click()
+    settle(window)
+    window.design_bar.choose("near")
+    settle(window)
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(180.0)
+    assert dialog.rows[1].now.text() == "180.000 mm"
+    window.close()

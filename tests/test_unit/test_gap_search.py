@@ -125,7 +125,7 @@ def test_a_4f_relay_with_the_object_on_the_focus_does_not_settle_the_lens_gap():
     assert result.unsettled_gaps == (0,)
     assert result.starts_agree  # at designs as good, which is what counts
     assert any("does not settle" in note for note in result.notes())
-    assert not any("did not all end" in note for note in result.notes())
+    assert not any("searches from different gaps" in note for note in result.notes())
 
 
 # --------------------------------------------------------- as today's optimisation of one gap
@@ -555,7 +555,7 @@ def test_a_three_lens_expander_is_searched_from_enough_places(catalogue):
     assert result.after.missed == ()
     assert result.after.quality < 375.0
     assert not result.starts_agree
-    assert any("designs as good" in note for note in result.notes())
+    assert any("searches from different gaps" in note for note in result.notes())
 
 
 def test_of_the_designs_nearest_to_the_targets_the_best_light_is_taken():
