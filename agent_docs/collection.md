@@ -8,7 +8,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
-  `scattered_collection` (loss `DETECTOR_HOUSING`; the count at the image plane is before it, `phantom_footprint`'s arrivals after it).
+  `scattered_collection` (loss `DETECTOR_HOUSING`): what it stops never reaches the IP, in the count at the image plane as in
+  `phantom_footprint`'s arrivals.
 - `c.collection` (#301): `compute_collection` -> `CollectionResult` ("Light delivered"): of the light the
   objective collects from the object field, the share reaching the detector (else the IP, inside its clear opening).
   Object = disc of radius of the farthest `ObjectPoint`, sunflower by area (`disc_points`); isotropic emitter, rays even

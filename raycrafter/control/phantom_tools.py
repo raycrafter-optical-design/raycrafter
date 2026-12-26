@@ -174,18 +174,18 @@ class PhantomTools:
         Each depth lists ``places`` in order along the axis: the objective front aperture
         (OFA), the objective back aperture (OBA: the light the objective collects), each
         element behind the objective ("<name> (element i)"), the image plane (inside its
-        clear opening) and the detector if there is one. Each has ``fraction_of_emitted``
-        (of all the light, 4 pi) and ``fraction_of_oba`` (of the light leaving the objective),
-        with standard errors: these are geometric, photons counted. ``with_losses`` gives the
-        same light less the glass and coating losses behind the objective (each photon's
+        clear opening, past the housing of a named detector) and the detector if there is one.
+        Each has ``fraction_of_emitted`` (of all the light, 4 pi) and ``fraction_of_oba`` (of
+        the light leaving the objective), with standard errors: these are geometric, photons
+        counted. ``with_losses`` gives the same light less the glass and coating losses behind the objective (each photon's
         reflection at each face at its own angle, absorption along the central ray; the
         objective's own are not counted): ``of_emitted``, ``of_oba`` and ``range_of_oba``, the
         least and most by how a maker's coating does at an angle; null in front of the OBA and
         where a loss is not known (``losses_note`` says why). ``losses`` is where the light
         leaving the objective is lost (as shares of it), ``escape`` the tissue's tally (shares
         of the light emitted: escaped by the top, lost by the sides or bottom, absorbed,
-        totally reflected above the tissue,
-        stopped by a window's rim; ``mean_scatter_count`` of the light escaping), and
+        totally reflected above the tissue, stopped by a window's rim;
+        ``mean_scatter_count`` of the light escaping), and
         ``outside_fit`` the light outside the fit of a black box in the objective. ``notes``
         say what was assumed; ``note`` why there is no result, if there is none.
         """

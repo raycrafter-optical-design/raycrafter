@@ -1,5 +1,6 @@
 """GUI tests: the detector: the toolbar tool, the side view, its settings and its tab."""
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QEvent, QPointF, Qt
 
@@ -303,6 +304,8 @@ def test_a_named_detector_is_chosen_at_the_start_of_the_settings_and_fixes_the_s
     assert settings.size_boxes["width_mm"].isVisible()
     assert settings.size_boxes["width_mm"].value() == 3.0
     assert not settings.size_boxes["width_mm"].isEnabled() and not settings.shape_box.isEnabled()
+    for box in (settings.shape_box, settings.size_boxes["width_mm"]):  # greyed, and says why
+        assert box.toolTip() == "Fixed for the PDA45; choose Custom to set it"
     assert settings.na_box.isEnabled() and settings.half_angle_box.isEnabled()
     z, y = housing.getData()
     assert min(z[~(z != z)]) == pytest.approx(window.model.state.image_z - 3.36)
@@ -311,6 +314,7 @@ def test_a_named_detector_is_chosen_at_the_start_of_the_settings_and_fixes_the_s
     detector = window.model.state.detector
     assert detector.part_number is None and detector.width_mm == 3.0
     assert settings.shape_box.isEnabled() and settings.size_boxes["width_mm"].isEnabled()
+    assert settings.size_boxes["width_mm"].toolTip() == "Width of the active area, along x"
     assert len(housing.getData()[0]) == 0
 
 
@@ -318,16 +322,31 @@ def test_a_named_detector_can_be_chosen_before_placing_and_undone(window):
     choose_detector_tool(window)
     box = window.context_bar.detector_settings.part_box
     box.activated.emit(box.findText("PMT5101/M"))
-    assert window.side_view.detector.pending.part_number == "PMT5101/M"
+    graphics = window.side_view.detector
+    assert graphics.pending.part_number == "PMT5101/M"
+    graphics.move_ghost(Click(window, 350.0).scenePos())
+    z, _ = graphics.ghost_housing.getData()  # the ghost shows the room its housing takes
+    assert graphics.ghost_housing.isVisible()
+    assert np.nanmin(z) == pytest.approx(graphics.ghost_z - 8.64)
     window.side_view.on_scene_clicked(Click(window, 350.0))
     window.recompute_and_redraw()
     assert window.model.state.detector.part_number == "PMT5101/M"
+    assert not graphics.ghost_housing.isVisible() and graphics.housing.isVisible()
     choose_part(window, "PDA45")
     window.undo()
     assert window.model.state.detector.part_number == "PMT5101/M"
+    window.redo()
+    assert window.model.state.detector.part_number == "PDA45"
+    window.undo()
     window.side_view.detector.set_selected(True)
     window.recompute_and_redraw()
     assert box.currentText() == "PMT5101/M"
+    # Its depth is not the maker's own figure: the window says so where it names the detector
+    assert box.toolTip() == "Which detector (depth derived, not stated)"
+    graphics.set_hovered(True)
+    assert (
+        "PMT5101/M, ⌀ 5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
+    )
 
 
 def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):
@@ -337,7 +356,7 @@ def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):
     window.model.state.image_z = window.model.state.elements[0].back_z + 3.0
     window.recompute_and_redraw()
     assert "Element 0 is inside the detector's housing" in window.status_label.text()
-    assert "4.1 mm inside the housing of the PMT5101/M" in window.status_label.toolTip()
+    assert "5.6 mm inside the housing of the PMT5101/M" in window.status_label.toolTip()
 
 
 def test_the_widest_settings_leave_room_for_the_named_designs_button(window):

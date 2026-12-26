@@ -136,7 +136,7 @@ class WavelengthCollection:
     rays: int  # traced, all replicates together
     collected_rays: int
     # Of the light collected, the share lost at each place (an element's name, or one of
-    # OUTSIDE_IMAGE_OPENING, DETECTOR_HOUSING, BESIDE_DETECTOR, MISSED_IMAGE), largest first
+    # OUTSIDE_IMAGE_OPENING, BESIDE_DETECTOR, DETECTOR_HOUSING, MISSED_IMAGE), largest first
     losses: dict[str, float] = field(default_factory=dict)
     # The light outside the beam a black box in the objective was fitted to, over the light
     # collected: counted as not collected, though the surrogate cannot say whether it would be
@@ -624,12 +624,14 @@ def _behind_objective(
         going = still
     x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
     reached = going & transmitted(rays)
+    # What the housing of a named detector stops never reaches the image plane
+    past_housing = clears_housing(state, x, y, np.array([rays.L, rays.M, rays.N], dtype=float))
+    lost_at[reached & ~past_housing] = DETECTOR_HOUSING
+    reached &= past_housing
     inside_opening = inside_image_aperture(state, x, y)
     on_detector = np.ones(x.shape, dtype=bool)
     within_na = np.ones(x.shape, dtype=bool)
-    past_housing = np.ones(x.shape, dtype=bool)
     if state.detector is not None:
-        past_housing = clears_housing(state, x, y, np.array([rays.L, rays.M, rays.N], dtype=float))
         on_detector = detector_module.contains(state.detector, x, y)
         wavelength_nm = 1000.0 * float(values["w"][0]) if values["w"].size else 0.0
         within_na = detector_module.within_acceptance(
@@ -637,14 +639,13 @@ def _behind_objective(
         )
     lost_at[reached & ~inside_opening] = OUTSIDE_IMAGE_OPENING
     at_detector = reached & inside_opening
-    lost_at[at_detector & ~past_housing] = DETECTOR_HOUSING
-    lost_at[at_detector & past_housing & ~on_detector] = BESIDE_DETECTOR
-    lost_at[at_detector & past_housing & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
+    lost_at[at_detector & ~on_detector] = BESIDE_DETECTOR
+    lost_at[at_detector & on_detector & ~within_na] = OUTSIDE_DETECTOR_NA
     at_image = np.array(
         [np.asarray(getattr(rays, name), dtype=float) for name in ("x", "y", "L", "M", "N")]
     )
     return _Traced(
-        at_detector & past_housing & on_detector & within_na,
+        at_detector & on_detector & within_na,
         lost_at,
         at_image,
         at_detector,

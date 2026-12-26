@@ -15,6 +15,7 @@ from raycrafter import palette
 from raycrafter.core import instruments, obstructions, return_pass
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.detector_parts import short_depth_note
 from raycrafter.core.element_drawing import (
     back_aperture_tag_text,
     black_box_side_text,
@@ -223,7 +224,7 @@ class SideViewHover(_SideViewPart):
         detector = self.model.state.detector
         if self.detector.hovered and detector is not None and not self.is_dragging():
             self._show_name_tag(
-                f"Detector {detector.size_text}",
+                f"Detector {detector.size_text}{short_depth_note(detector)}",
                 self.detector.z,
                 self.detector.z,
                 self.detector.half_height_mm,

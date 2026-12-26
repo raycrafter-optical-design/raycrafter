@@ -1,7 +1,7 @@
 """Detectors chosen by name (#593): a maker's active area, and the housing in front of it.
 
 A named detector (``Detector.part_number``) is one of the packaged list, ``detector_parts.json``,
-which gives the source of every number and says which are estimated. Its shape and size are the
+which gives the source of every number and says which are derived and not stated. Its shape and size are the
 part's. The openings of its housing belong to the detector: they are not elements of the bench,
 so they cannot be moved or lost, and go where the image plane goes.
 
@@ -10,16 +10,19 @@ another, depths being measured along the light from the housing's front. The act
 the image plane, so an opening is in front of that plane by the active area's depth less its own.
 A ray reaches the active area only if it is inside every opening at both ends (a straight ray
 inside both ends of a cylinder is inside all of it). The light is straight between the last
-element and the image, so where a ray was at an opening is found by going back along it from
-where it meets the image surface (``clears_housing``). The front of the housing is taken to block
-everything outside its first opening.
+element that bends it and the image, so where a ray was at an opening is found by going back along
+it from where it meets the image surface (``clears_housing``). The front of the housing is taken to
+block everything outside its first opening.
 
-An element standing inside the housing gets a warning (``housing_warnings``); an opening in front
-of the last element is then left out, as the ray was not straight from there on.
+An element standing inside the housing gets a warning (``housing_warnings``). An opening in front
+of the back of the last element that bends the light is then left out, as the ray was not straight
+from there on: that never happens without the warning.
 
 What is counted this way is the light *on the detector* (``analysis.compute_detector``,
-``collection``, ``phantom_footprint``, ``scattered_collection``). The analyses of the image itself (spots, MTF)
-do not know the housing. No window is modelled: the light has no loss or shift there.
+``collection``, ``phantom_footprint``, ``scattered_collection``; in the last three, light that the
+housing stops does not reach the image plane either). The analyses of the image itself (spots,
+MTF, the footprint of the fields' own rays) do not know the housing. A window counts only as an
+opening: the light has no loss or shift there.
 
 It has no Qt code.
 """
@@ -28,6 +31,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +46,8 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
+    bends_nothing,
 )
 
 CUSTOM = "custom"  # in place of a part number: a detector whose shape and sizes are free
@@ -76,7 +82,11 @@ class DetectorPart:
     active_depth_mm : float
         How far behind the housing's front the active area is.
     active_depth_is_known : bool
-        False if that depth is an estimate (``notes`` says how it was made).
+        False if the maker does not state that depth and it was worked out from other numbers
+        (``notes`` and ``sources`` say how).
+    acceptance_angle_deg : float or None
+        The full angle the maker states, for information: the openings give it. Light within
+        half of it of the axis reaches every part of the active area.
     front_width_mm : float
         How wide the front is drawn; it plays no part in what light gets through.
     openings : tuple of HousingOpening
@@ -98,6 +108,7 @@ class DetectorPart:
     height_mm: float | None
     active_depth_mm: float
     active_depth_is_known: bool
+    acceptance_angle_deg: float | None
     front_width_mm: float
     openings: tuple[HousingOpening, ...]
     wavelength_range_nm: tuple[float, float]
@@ -134,6 +145,7 @@ def _part_from_dict(entry: dict) -> DetectorPart:
         height_mm=entry.get("height_mm"),
         active_depth_mm=entry["active_depth_mm"],
         active_depth_is_known=entry["active_depth_is_known"],
+        acceptance_angle_deg=entry["acceptance_angle_deg"],
         front_width_mm=entry["front_width_mm"],
         openings=tuple(HousingOpening(**opening) for opening in entry["openings"]),
         wavelength_range_nm=(lowest_nm, highest_nm),
@@ -168,7 +180,25 @@ def part_of(detector: Detector | None) -> DetectorPart | None:
     return find_part(detector.part_number)
 
 
+def short_depth_note(detector: Detector | None) -> str:
+    """For a label that names the detector: that its depth in the housing is derived; "" if it is
+    known, or there is no housing."""
+    part = part_of(detector)
+    return "" if part is None or part.active_depth_is_known else " (depth derived, not stated)"
+
+
 # ------------------------------------------------------------------ the light
+
+
+def _straight_from_z(state: OpticalState) -> float:
+    """z behind which the light runs straight to the image: the back of the last element that
+    bends it. Apertures, obstructions, cage cubes and flat mirrors do not (the bench is traced
+    unfolded), but a tilted mirror that sends the light back does."""
+    for element in reversed(state.elements):
+        turns_it = isinstance(element, PlacedMirror) and element.is_tilted
+        if turns_it or not (bends_nothing(element) or isinstance(element, PlacedAperture)):
+            return element.back_z
+    return -np.inf
 
 
 def clears_housing(
@@ -196,7 +226,7 @@ def clears_housing(
     if part is None:
         return through
     front_z = state.image_z - part.active_depth_mm
-    last_back_z = state.last_back_z() if state.elements else -np.inf
+    straight_from_z = _straight_from_z(state)
     along_x, along_y, along_z = np.asarray(directions, dtype=float)
     landing_z = state.image_z + image_sag_mm(image_shape(state), x, y)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -204,9 +234,10 @@ def clears_housing(
         for opening in part.openings:
             for depth_mm in (opening.from_mm, opening.to_mm):
                 plane_z = front_z + depth_mm
-                if plane_z < last_back_z:
+                if plane_z < straight_from_z:
                     continue
-                travel = (plane_z - landing_z) / along_z
+                # Never on past where it lands: a curved image may lie in front of an opening.
+                travel = np.minimum(plane_z - landing_z, 0.0) / along_z
                 distance = np.hypot(x + travel * along_x, y + travel * along_y)
                 through &= distance <= 0.5 * opening.diameter_mm + RIM_TOLERANCE_MM
     return through
@@ -243,11 +274,19 @@ def housing_warnings(state: OpticalState) -> list[str]:
     if part is None:
         return []
     front_z = state.image_z - part.active_depth_mm
+    is_it = "is" if part.active_depth_is_known else "is taken to be"
+    straight_from_z = _straight_from_z(state)
+
+    def left_out(index: int) -> str:
+        """That openings are not counted, for the element whose glass they stand around."""
+        is_last_glass = state.elements[index].back_z == straight_from_z > front_z
+        return ". The openings in front of its back stop no light here" if is_last_glass else ""
+
     return [
         f"{state.elements[index].name} (element {index}) stands "
         f"{_furthest_back_z(state.elements[index]) - front_z:.1f} mm inside the housing of the "
-        f"{part.part_number}, whose front is {part.active_depth_mm:.1f} mm in front of the image "
-        f"plane: check that it fits"
+        f"{part.part_number}, whose front {is_it} {part.active_depth_mm:.1f} mm in front of the "
+        f"image plane: check that it fits{left_out(index)}"
         for index in elements_in_housing(state)
     ]
 
@@ -284,20 +323,34 @@ def housing_profile_mm(part: DetectorPart) -> tuple[np.ndarray, np.ndarray]:
 def housing_lines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray]]:
     """The detector's housing as the side view draws it: (z, y) of a line above the axis and
     one below; none for a custom detector or no detector."""
-    part = part_of(state.detector)
+    return housing_lines_at(state.detector, state.image_z)
+
+
+def housing_lines_at(
+    detector: Detector | None, image_z_mm: float
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """``housing_lines`` of a detector with its active area at ``image_z_mm``."""
+    part = part_of(detector)
     if part is None:
         return []
     offsets, heights = housing_profile_mm(part)
-    z = state.image_z + offsets
+    z = image_z_mm + offsets
     return [(z, heights), (z, -heights)]
 
 
 def housing_text(part: DetectorPart) -> str:
-    """One sentence about the housing, for the report."""
+    """A sentence or two about the housing, for the report."""
     is_it = "is" if part.active_depth_is_known else "is taken to be"
     narrowest = min(part.openings, key=lambda opening: opening.diameter_mm)
+    angle = (
+        ""
+        if part.acceptance_angle_deg is None
+        else f" The maker's acceptance angle is {part.acceptance_angle_deg:g}° in full (NA "
+        f"{math.sin(math.radians(part.acceptance_angle_deg / 2)):.3f}): steeper light reaches only "
+        "a part of the active area."
+    )
     return (
         f"The active area {is_it} {part.active_depth_mm:.1f} mm behind the front of the "
         f"housing, whose narrowest opening is {narrowest.diameter_mm:g} mm wide; light that "
-        "meets the housing is counted as lost."
+        f"meets the housing is counted as lost.{angle}"
     )

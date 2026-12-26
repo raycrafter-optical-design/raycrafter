@@ -11,13 +11,15 @@ from raycrafter.core.detector import (
     MAX_ACCEPTANCE_NA,
     MAX_DETECTOR_SIZE_MM,
 )
-from raycrafter.core.detector_parts import CUSTOM, detector_parts
+from raycrafter.core.detector_parts import CUSTOM, detector_parts, short_depth_note
 from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
 PART_BOX_WIDTH_PX = 118  # holds "PMT5101/M", with room for Linux's wider serif
 CUSTOM_LABEL = "Custom"
+PART_TOOLTIP = "Which detector"
+SHAPE_TOOLTIP = "Shape of the active area"
 SHAPE_BOX_WIDTH_PX = 102
 SIZE_BOX_WIDTH_PX = 110  # holds "1000.00 mm", with room for Linux's wider serif
 NA_BOX_WIDTH_PX = 80
@@ -47,7 +49,7 @@ class DetectorSettings(QWidget):
         layout = page_row(self)
 
         self.part_box = drop_down(PART_BOX_WIDTH_PX)
-        self.part_box.setToolTip("Which detector")
+        self.part_box.setToolTip(PART_TOOLTIP)
         self.part_box.addItem(CUSTOM_LABEL, CUSTOM)
         for part_number in detector_parts():
             self.part_box.addItem(part_number, part_number)
@@ -58,7 +60,7 @@ class DetectorSettings(QWidget):
 
         # No label of its own: "Round" and "Rectangle" say what it is, and the page is a wide one
         self.shape_box = drop_down(SHAPE_BOX_WIDTH_PX)
-        self.shape_box.setToolTip("Shape of the active area")
+        self.shape_box.setToolTip(SHAPE_TOOLTIP)
         for shape, label in SHAPE_LABELS.items():
             self.shape_box.addItem(label, shape)
         self.shape_box.activated.connect(
@@ -68,6 +70,7 @@ class DetectorSettings(QWidget):
 
         # Per size: its label and box in a group, and the shape that has it.
         self.size_boxes: dict[str, QDoubleSpinBox] = {}
+        self.size_tooltips: dict[str, str] = {}
         self.size_groups: list[tuple[QWidget, DetectorShape]] = []
         for key, text, shape, tooltip in (
             ("diameter_mm", "\u2300 =", DetectorShape.ROUND, "Diameter of the active area"),
@@ -81,6 +84,7 @@ class DetectorSettings(QWidget):
         ):
             box = number_box(SIZE_BOX_WIDTH_PX, (SMALLEST_SIZE_MM, MAX_DETECTOR_SIZE_MM), 2, " mm")
             box.setToolTip(tooltip)
+            self.size_tooltips[key] = tooltip
             box.valueChanged.connect(
                 lambda value, key=key: self.settings_changed.emit({key: value})
             )
@@ -122,9 +126,13 @@ class DetectorSettings(QWidget):
         self.remove_button.setVisible(on_bench)
         self.part_box.setCurrentIndex(self.part_box.findData(detector.part_number or CUSTOM))
         is_custom = detector.part_number is None  # a maker's has its own shape and size
+        self.part_box.setToolTip(PART_TOOLTIP + short_depth_note(detector))
+        fixed = f"Fixed for the {detector.part_number}; choose {CUSTOM_LABEL} to set it"
         self.shape_box.setEnabled(is_custom)
-        for box in self.size_boxes.values():
+        self.shape_box.setToolTip(SHAPE_TOOLTIP if is_custom else fixed)
+        for key, box in self.size_boxes.items():
             box.setEnabled(is_custom)
+            box.setToolTip(self.size_tooltips[key] if is_custom else fixed)
         self.shape_box.setCurrentIndex(self.shape_box.findData(detector.shape))
         for key, box in self.size_boxes.items():
             if box.value() != round(getattr(detector, key), box.decimals()):
