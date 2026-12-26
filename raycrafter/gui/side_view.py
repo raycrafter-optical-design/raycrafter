@@ -802,7 +802,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        curved = not image_shape(state).is_flat_in_side_view
+        curved = not image_shape(self.drawn_state).is_flat_in_side_view
         if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
         self.image_line_curved = curved

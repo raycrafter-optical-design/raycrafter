@@ -296,6 +296,20 @@ def test_a_scanner_swings_only_in_the_view_it_scans_in(application):
     window.close()
 
 
+def test_the_image_line_is_thick_where_the_image_is_flat_in_the_view(application):
+    """An image curved in y only: a thin line beside its curve in y-z, the plain line in x-z."""
+    model = folds(False)
+    model.state.image_tangential_radius_mm = -60.0
+    model.state.image_sagittal_radius_mm = float("inf")
+    window = shown(model, application, Y_SECTION)
+    view = window.side_view
+    for section, width_px in ((Y_SECTION, 1), (X_SECTION, 3), (Y_SECTION, 1)):
+        if view.section != section:
+            view.section_switch.button.click()
+        assert view.section == section and view.image_line.pen.width() == width_px
+    window.close()
+
+
 # ------------------------------------------------------------------ editing in the x-z view
 
 
