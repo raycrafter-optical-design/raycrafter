@@ -18,6 +18,7 @@ from PyQt6.QtCore import QPointF, Qt
 from raycrafter import palette
 from raycrafter.core.detector import place_detector
 from raycrafter.core.image_surface import image_profile, image_sag_mm, image_shape
+from raycrafter.core.section_view import drawn_detector
 from raycrafter.core.state import Detector
 from raycrafter.gui.style import colour_with_alpha
 
@@ -186,8 +187,8 @@ class SideDetector:
             self._draw_ghost()
 
     def _draw_ghost(self) -> None:
-        half_height_mm = self.pending.half_height_mm
-        state = self.view.model.state
+        half_height_mm = drawn_detector(self.pending, self.view.section).half_height_mm
+        state = self.view.drawn_state
         z, y = image_profile(state, half_height_mm)
         self.ghost.setData(z + (self.ghost_z - state.image_z), y)
         see_through = colour_with_alpha(palette.DETECTOR, GHOST_ALPHA)

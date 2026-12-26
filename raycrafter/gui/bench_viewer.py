@@ -106,7 +106,11 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             turns,
             *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
-    details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    details = [
+        element.vendor,
+        element.mount_type,
+        f"Ø{2.0 * element.outside_semi_diameter_mm:g} mm",
+    ]
     if vendors.is_discontinued(element.part_number, element.vendor):
         details.insert(1, DISCONTINUED)
     if element.is_black_box:

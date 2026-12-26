@@ -367,7 +367,7 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
     for element in state.elements:
         front_z, back_z = element.z, element.back_z
         if isinstance(element, PlacedLens):
-            half_height = element.semi_aperture
+            half_height = element.outside_semi_diameter_mm
             if element.is_objective:  # drawn from its front to its back aperture
                 shape = objective_shape(element)
                 front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
@@ -573,7 +573,7 @@ def draw_ray_diagram(
             top_mm = element.half_width_mm
         else:
             assert isinstance(element, PlacedLens)  # an obstruction is never the stop
-            top_mm = element.semi_aperture
+            top_mm = element.outside_semi_diameter_mm
         below = isinstance(element, PlacedMirror)
         axes.text(
             0.5 * (element.z + element.back_z),

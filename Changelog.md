@@ -6,9 +6,20 @@ Each release also has a release message on
 
 ## Unreleased
 
+**New**
+
+- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)).
+- **A warning when light falls outside a lens's stated clear aperture** ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)). Thorlabs guarantees a lens over about 90 % of its diameter, but light passes through all of the glass, as in its lens files, and RayCrafter traces it. Where 1 % or more of a field's light is outside and reaches the image, the status bar, the vignetting plot's notes, the report and the summary for scripts and agents name the lens and the share, as a mount may block that light. No result changes.
+- **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
+- **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
+
 **Results that change**
 
 - **The MTF far from focus**, or with large aberrations, is now the diffraction MTF where it fell back to the geometric one, unless the wavefront is too steep for that too: on 22 test fields the curves are within 0.004 of the exact ones, where they were up to 0.05 out ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
+
+**Fixes**
+
+- **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)

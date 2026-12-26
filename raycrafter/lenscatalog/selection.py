@@ -30,6 +30,7 @@ from raycrafter.lenscatalog.catalog import (
     UNCOATED,
     CatalogEntry,
 )
+from raycrafter.lenscatalog.outside_sizes import SIZE_TOLERANCE_MM
 
 MM_PER_INCH = 25.4
 # Diameters that are these fractions of an inch are labelled in inches too, e.g. 'Ø 25.4 mm (1")'.
@@ -170,7 +171,9 @@ def search_catalog(
     min_focal_length_mm, max_focal_length_mm : float, optional
         Limits on the *signed* focal length: a diverging lens has a negative one.
     min_diameter_mm : float, optional
-        Smallest acceptable clear diameter.
+        Smallest acceptable outside diameter, by which lenses are sold: 25.4 finds the 1 inch
+        ones. The lens's one size where no outside one is known; a rectangular lens's height
+        (``CatalogEntry.glass_diameter_mm``, #145). Less may be clear: ``clear_diameter_mm``.
     category : str, optional
         One of ``catalog.CATEGORY_ORDER``, e.g. ``"Achromats"`` (case does not matter).
 
@@ -204,7 +207,10 @@ def search_catalog(
             continue
         if max_focal_length_mm is not None and entry.focal_length > max_focal_length_mm:
             continue
-        if min_diameter_mm is not None and entry.clear_diameter_mm < min_diameter_mm:
+        if (
+            min_diameter_mm is not None
+            and entry.glass_diameter_mm < min_diameter_mm - SIZE_TOLERANCE_MM
+        ):
             continue
         if category is not None and entry.category.lower() != category.lower():
             continue

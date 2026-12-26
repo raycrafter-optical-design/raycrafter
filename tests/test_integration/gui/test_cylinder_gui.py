@@ -159,8 +159,9 @@ def test_the_bench_turns_to_its_x_z_section_and_back(application):
     window.close()
 
 
-def test_the_x_z_section_is_not_drawn_with_a_mirror(application):
-    from raycrafter.core.section_view import Y_SECTION
+def test_the_x_z_section_stays_when_a_mirror_is_added(application):
+    """#576: it used to go back to y-z, which was the only section drawn with mirrors."""
+    from raycrafter.core.section_view import X_SECTION
 
     model = cylinder_model()
     window = MainWindow(model)
@@ -173,8 +174,7 @@ def test_the_x_z_section_is_not_drawn_with_a_mirror(application):
     window.recompute_and_redraw()
 
     switch = window.side_view.section_switch
-    assert window.side_view.section == Y_SECTION
-    assert not switch.button.isEnabled() and switch.button.toolTip() == "Not with mirrors"
+    assert window.side_view.section == X_SECTION and switch.button.isEnabled()
     window.close()
 
 

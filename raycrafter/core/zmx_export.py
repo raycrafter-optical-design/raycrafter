@@ -51,6 +51,10 @@ A cage cube's openings are round apertures, the largest circle inside each, arou
 
 The front surface of a catalogue lens has its part number as the comment (``name_parts``).
 
+Where a lens lets light through is written as the aperture and the semi-diameter (``CLAP`` or
+``SQAP``, and ``DIAM``), and the outside size of its glass, where that is larger, as the mechanical
+semi-diameter (``MEMA``, ``write_outside_sizes``, #145).
+
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
 
@@ -100,6 +104,7 @@ from raycrafter.core.optic_builder import (
     object_distance_mm,
     unfilled_stop_element,
 )
+from raycrafter.core.prescription import surfaces_in_air
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
@@ -213,6 +218,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_filled_part_of_stop(lines, straight)
     lines = write_lens_toroids(lines, toroids)
     lines = write_rectangles(lines, rectangles)
+    lines = write_outside_sizes(lines, straight)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
@@ -745,6 +751,33 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
                 f'  DIAM {radius_mm!r} 1 0 0 1 ""',
                 f'  MEMA {radius_mm!r} 0 0 0 1 ""',
             ]
+        corrected += block
+    return corrected
+
+
+def write_outside_sizes(lines: list[str], state: OpticalState) -> list[str]:
+    """Give every glass face of a lens whose glass is larger than what lets light through
+    (``PlacedLens.has_outside_size``, #145) that size as its mechanical semi-diameter.
+
+    ``MEMA <radius> 1 0 0 1 ""``: the 1 marks it as fixed, or Zemax works out one of its own when it
+    opens the file. It stops no light (``CLAP`` does), and the importer reads it back
+    (``zmx_import_lenses.outside_diameter_mm``). ``lines`` has the surfaces of ``state`` in their
+    order, as for ``name_parts``.
+    """
+    outside_mm: dict[int, float] = {}  # by surface number
+    surface_number = 1
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.has_outside_size:
+            in_air = {number for number, _z in surfaces_in_air(element.surfaces_in_use())}
+            for number in range(element.surface_count):
+                if number not in in_air:
+                    outside_mm[surface_number + number] = element.outside_semi_diameter_mm
+        surface_number += element.surface_count
+    corrected: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in outside_mm:
+            fixed = f'  MEMA {outside_mm[number]!r} 1 0 0 1 ""'
+            block = [fixed if line.startswith("  MEMA ") else line for line in block]
         corrected += block
     return corrected
 

@@ -21,6 +21,7 @@ from raycrafter.core.beam_profile import (
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
+from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
@@ -124,7 +125,7 @@ def axis_ranges(
     elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in lenses), default=0.0)
+    tallest_semi_aperture = max((lens.outside_semi_diameter_mm for lens in lenses), default=0.0)
     for element in incoming:
         if isinstance(element, PlacedMirror):
             height_mm = float(np.abs(mirror_outline_mm(element)[1]).max())
@@ -317,6 +318,16 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
             "before the stop does"
         )
     return warnings
+
+
+def outside_clear_warnings(state: OpticalState, lights: list[LightOutside]) -> list[str]:
+    """A sentence for each lens that much light passes outside its stated clear aperture
+    (``clear_aperture.light_outside``, #145), naming the worst field where there are several."""
+    several = len(state.fields) > 1 and state.light_guide is None
+    return [
+        f"{field_name(light.worst)}: {light.text()}" if several else light.text()
+        for light in lights
+    ]
 
 
 def collimation_text(result: CollimationResult) -> str:
@@ -850,6 +861,8 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
         notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
     if result.illumination_note:
         notes.append(result.illumination_note)
+    for light in result.outside_clear:
+        notes.append(f"At {result.angles_deg[light.worst]:.4g} deg: {light.text()}")
     warning = unaimable_sweep_text(result.unaimable_angles_deg)
     if warning:
         notes.append(warning)

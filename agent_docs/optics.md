@@ -312,11 +312,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   tolerance (#402, tolerancing.md). The wavefront analyses and autofocus on the wavefront
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
-- `c.section_view` (#449): the side view from above. `x_section_view` (drawing only: shaped lenses
-  quarter-turned, image radii and detector sides swapped), `drawn_state(state, section)`,
-  `x_section_refusal` (mirrors, scanning, obstructions, cubes, tilted plates: all drawn in y-z only).
+- `c.section_view` (#449, #576): the side view from above. `x_section_view` (drawing only: every element
+  turned +90 deg about z, `x_section_element`; image radii and detector sides swapped),
+  `drawn_state(state, section)`, `drawn_element`, `drawn_paths` (for the folded view), `folded_refusal`
+  (a fold out of the section). A new element kind that is not round needs a line in `x_section_element`.
   The rays are a fan along x from `c.analysis.trace_fast(fan_along="x")`, drawn by their x
-  (`ray_polylines(paths, along)`); the fields are not turned. GUI side: `g.section_switch`.
+  (`ray_polylines(paths, along)`); the fields are not turned. That trace also launches 3 rays along y, which
+  the stop's values are read from. GUI side: `g.section_switch`. Tests: `test_section_view`,
+  `test_section_view_in_space` (against a folded OL system), gui `test_section_with_mirrors`.
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):

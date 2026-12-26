@@ -266,7 +266,9 @@ class SweepTools:
         blockers say what stops the rest. relative_illumination_percent is how bright the
         image of an evenly bright scene is compared with on the axis, with the aperture
         filled (null where there is none: see notes); with scanning mirrors, that of a scan at
-        an even rate with the beam as it is set. Glass and surface losses are not included
+        an even rate with the beam as it is set. outside_clear_aperture says how much of the
+        light passes a lens outside the clear aperture its vendor states: counted as transmitted,
+        but a mount may block it (only lenses where it is 1 % or more). Glass and surface losses are not included
         (get_transmission).
         """
         result = self.model.compute_vignetting(max_angle_deg, points)
@@ -282,6 +284,15 @@ class SweepTools:
                     "lost_percent": _rounded(100.0 * blocker.fraction, 2),
                 }
                 for blocker in result.blockers
+            ],
+            "outside_clear_aperture": [
+                {
+                    "name": light.name,
+                    "element_index": light.element_index,
+                    "clear_aperture_mm": _rounded(light.clear_mm, 4),
+                    "light_percent": _rounded(100.0 * light.fraction, 2),
+                }
+                for light in result.outside_clear
             ],
             "notes": vignetting_notes(result),
             "note": result.unavailable_reason,
