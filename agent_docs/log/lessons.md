@@ -24,3 +24,11 @@ lesson bar brings forward the program the page was in (noted when the page asks 
 macOS and Windows), or opens the address again if no page is listening. Rob chose buttons.
 W: on a laptop both are not in view. A browser inside the app or a lesson in the bottom panels
 left to a later issue. Opening the address each time would pile up tabs.
+
+### 261226 On Windows, "Switch to RayCrafter" takes the front by sharing the browser's input (#113)
+D: `bring_to_front` does on Windows what Qt's own `AlwaysActivateWindow` does (private, so not in PyQt): ask the
+window in front whether it answers, `AttachThreadInput` to it, `SetForegroundWindow`, detach. If RayCrafter
+is not in front afterwards, its taskbar button flashes. Rob chose this (option 1 of the research on #113).
+W: Windows obeys only the program that has the user's click, here the browser, so `activateWindow` left
+RayCrafter behind it. A browser that hangs is not joined, as it would hang RayCrafter too. The right browser
+tab, and Linux, are left as they were.

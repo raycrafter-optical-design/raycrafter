@@ -325,7 +325,7 @@ class Surrogate:
         does not hold it; ``lenscatalog.whitebox`` supplies it for the packaged boxes (#294).
     vendor_field_deg : float or None
         The largest field angle (degrees) of the vendor's own file, if the fit goes beyond it
-        (the SL50-2P2's fit was widened to 1.2 times the vendor's 11.5 degrees): the fit is
+        (the SL50-2P2's fit goes to 16.5 degrees, the vendor's file to 11.5): the fit is
         extrapolated between the two (``black_box_notes``, #575). None where it is not known.
     bands : tuple of Band or None
         The separate runs of wavelengths the file is interpolated in (format version 2: Cousa's
@@ -480,7 +480,9 @@ class Surrogate:
 
     def drawn_semi_aperture_mm(self, wavelength_um: float) -> float:
         """How wide (half, mm) to draw the box: the widest the fitted beam is, on the input
-        plane or where its edge rays leave the output plane (the box blocks none of them)."""
+        plane or where its edge rays leave the output plane. Only for a box that blocks none of
+        those rays: a fit over a wider range has its drawn size in
+        ``whitebox.BOX_DRAWN_SEMI_APERTURE_MM``."""
         radius, sine = self.domain.radius_mm, self.domain.sine
         edges = np.array(
             [[0.0, y, 0.0, m] for y in (-radius, 0.0, radius) for m in (-sine, 0.0, sine)]

@@ -60,6 +60,7 @@ PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # The key of a glass lens's part written only where its glass is larger than what lets light
 # through (#145): Edmund's lenses, and a few molded aspheres. A file without it holds lenses of one
 # size, as all did before, and RayCrafter 0.1.7, which refuses a key it does not know, opens it.
+# 0.1.8 opens both: it keeps the key and writes it back, but does not use it.
 OUTSIDE_SIZE_KEY = "outside_diameter_mm"
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a

@@ -214,9 +214,19 @@ passes light (`PlacedLens.outside_diameter_mm`). An untouched saved lens keeps i
 W: the mount holds the whole glass; Edmund's was drawn 0.5-2 mm too small.
 D: the stated aperture is looked up by vendor and part number, not saved with a lens.
 W: it changes no result; a design with Thorlabs lenses then needs no new key and 0.1.7 opens it; saved designs are warned
-about too, and a corrected value reaches them. A user's part never has a catalogue number, so it has nothing to lose.
+about too, and a corrected value reaches them. A user's own part never has a catalogue number, so it
+has nothing to lose; a catalogue lens saved as a user part keeps its number, and its warning.
 D: the warning starts at 1 % of a field's light: were it all blocked, 99 % would still arrive, which the report's
-"Light through" calls well within.
+"Light through" calls well within. Only light that reaches the image counts: a mount in the way of light an iris behind
+the lens stops anyway changes nothing.
 D: `search_lenses`' `min_diameter_mm` is the outside diameter (it was the clear one, #143), else the one size.
 W: 25.4 missed Edmund's 1 inch lenses, and is the number people and agents ask for.
 D: no size is guessed: an Edmund part that states one size keeps it, and its description says so.
+
+### 261226 Five black boxes fitted over wider angles (#575)
+D: new fits: Cousa to 8.5 deg (was 7), SL50-2P2 16.5 (13.8; beam radius 6 mm, was 5), TL200-2P2 5 (3.8; 16 mm, was 13),
+LSM04-BB 16 (12.7), LSM54-850 21 (17.4). Order one higher (8; Cousa 12), clipping order 7 (was 4). The FTH100-1064's record is kept
+as it was. Drawn sizes are fixed (`whitebox.BOX_DRAWN_SEMI_APERTURE_MM`) at what they were.
+W: on Zemax rays in neither fit, the RMS errors inside the old range are 3 to 10 times smaller than before and the rim is
+followed as well or better (evaluation log, 2026-12-26). At the usual orders they were up to twice as large inside the old range. The
+drawn size came from the edge rays of the range, which the lens now stops, so the TL200-2P2 came out 31 mm in half-width, wider than the lens (28 mm).

@@ -87,11 +87,11 @@ def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_le
     assert entry.focal_length == pytest.approx(20.004, abs=1e-3)
     surrogate = whitebox.surrogate(part)
     assert surrogate.paraxial(0.92)["effective_focal_length_mm"] == pytest.approx(20.0097, abs=1e-3)
-    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves: 11
-    # since the beam is 13 mm and 7 degrees over 405 to 1300 nm (9 gave 0.0029 waves)
+    # Fitted at polynomial order 12 to a 13 mm beam and 8.5 degrees over 405 to 1300 nm, so that
+    # its held-out path error is no larger than that of the earlier fit to 7 degrees (order 11)
     choice = surrogate.source["transfer_order"]
-    assert choice["order"] == 11
-    assert choice["path_max_waves_by_order"]["11"] <= choice["target_waves"] == 1e-3
+    assert choice["order"] == 12
+    assert choice["path_max_waves_by_order"]["12"] <= choice["target_waves"] == 1e-3
 
 
 def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
@@ -229,7 +229,7 @@ def test_a_scripts_summary_says_which_rays_a_box_does_not_trace_on():
     assert "100 % of its light" in warning
 
 
-SCAN_LENS = "Thorlabs SL50-2P2"  # fitted to 13.8 degrees, widened from the vendor file's 11.5
+SCAN_LENS = "Thorlabs SL50-2P2"  # fitted to 16.5 degrees, beyond the vendor file's 11.5
 
 
 def scan_lens_bench(*angles_deg: float, diameter_mm: float = 8.0) -> OpticalState:
@@ -249,13 +249,67 @@ def test_a_box_used_inside_the_vendors_range_has_no_note():
 
 
 def test_a_beam_beyond_the_fitted_field_names_the_box_the_limit_and_the_numbers():
-    """#575: the corner of a scan was at 14.11 degrees against a fit to 13.80, and the box was
-    dark without a word the status line could show."""
-    (note,) = black_box_notes(scan_lens_bench(14.1))
-    assert note.short == "SL50-2P2 field 14.1° > fit 13.8°"
-    assert note.full.startswith("Field 0: SL50-2P2: field 14.1° beyond the fitted 13.8°")
+    """#575: a beam beyond the fit was dark without a word the status line could show."""
+    (note,) = black_box_notes(scan_lens_bench(17.0))
+    assert note.short == "SL50-2P2 field 17.0° > fit 16.5°"
+    assert note.full.startswith("Field 0: SL50-2P2: field 17.0° beyond the fitted 16.5°")
     assert "100 % of its light" in note.full
     assert len(note.short) < 40  # it must fit the status line
+
+
+def test_the_corner_of_a_square_scan_of_ten_degrees_gets_through_the_scan_lens():
+    """#575: at 14.11 degrees it was beyond the fit (13.8), and nothing of it was traced."""
+    state = scan_lens_bench(14.11, diameter_mm=4.0)
+    assert [note.short for note in black_box_notes(state)] == [
+        "SL50-2P2 field 14.1° > vendor 11.5° (extrapolated)"
+    ]
+    optic = build_optic(state)
+    axis = np.linspace(-1.0, 1.0, 41)
+    pupil_x, pupil_y = (values.ravel() for values in np.meshgrid(axis, axis))
+    inside = np.hypot(pupil_x, pupil_y) <= 1.0
+    rays = trace_rays(
+        optic, launch_rays(state, state.fields[0], optic, pupil_x[inside], pupil_y[inside])
+    )
+    passed = np.isfinite(np.asarray(rays.y)) & (np.asarray(rays.i) > 0)
+    # Zemax passes 796 of 1289 rays of this beam, 62 %, at every wavelength near 0.92 um
+    assert passed.mean() == pytest.approx(0.62, abs=0.02)
+
+
+# The largest angle (degrees) and beam radius (mm) of the rays each box was fitted to
+FITTED_RANGE = {
+    "Pacific Optica Cousa": (8.5, 13.0),
+    "Thorlabs FTH100-1064": (24.0, 9.0),
+    "Thorlabs LSM04-BB": (16.0, 5.0),
+    "Thorlabs LSM54-850": (21.0, 6.0),
+    "Thorlabs SL50-2P2": (16.5, 6.0),
+    "Thorlabs TL200-2P2": (5.0, 16.0),
+}
+
+
+@pytest.mark.parametrize("part_number", sorted(whitebox.load_lenses()))
+def test_each_box_reaches_its_range_and_is_drawn_wide_enough_for_its_light(part_number):
+    surrogate = whitebox.surrogate(part_number)
+    domain = surrogate.domain
+    field_deg, radius_mm = FITTED_RANGE[part_number]
+    assert np.degrees(np.arcsin(domain.sine)) == pytest.approx(field_deg)
+    assert domain.radius_mm == pytest.approx(radius_mm)
+
+    generator = np.random.default_rng(575)
+    radius, sine = np.sqrt(generator.random((2, 50_000))) * [[domain.radius_mm], [domain.sine]]
+    along, across = 2.0 * np.pi * generator.random((2, 50_000))
+    rays = np.column_stack(
+        [
+            radius * np.cos(along),
+            radius * np.sin(along),
+            sine * np.cos(across),
+            sine * np.sin(across),
+        ]
+    )
+    middle = surrogate.wavelengths[len(surrogate.wavelengths) // 2]
+    rays = rays[~middle.clipping.blocked(rays)]
+    leaving, _ = middle.transfer(rays)
+    _, drawn_mm = whitebox.body(part_number)
+    assert np.hypot(leaving[:, 0], leaving[:, 1]).max() <= drawn_mm
 
 
 def test_a_beam_between_the_vendors_range_and_the_fit_is_said_to_be_extrapolated():
@@ -266,16 +320,16 @@ def test_a_beam_between_the_vendors_range_and_the_fit_is_said_to_be_extrapolated
 
 
 def test_the_worst_field_is_the_one_the_status_line_shows():
-    notes = black_box_notes(scan_lens_bench(14.0, 14.5))
+    notes = black_box_notes(scan_lens_bench(17.0, 17.5))
     assert [bool(note.short) for note in notes] == [False, True]
-    assert notes[1].short == "SL50-2P2 field 14.5° > fit 13.8°"
+    assert notes[1].short == "SL50-2P2 field 17.5° > fit 16.5°"
 
 
 def test_the_share_is_of_the_beams_light_not_of_a_count_of_its_rays():
-    """A beam 12 mm across into a pupil fitted to 10: the ring beyond the fit holds 1 - (5/6)^2
+    """A beam 14.4 mm across into a pupil fitted to 12: the ring beyond the fit holds 1 - (5/6)^2
     = 31 % of the light, but most of a hexapolar pattern's rays are near the centre."""
-    (note,) = black_box_notes(scan_lens_bench(0.0, diameter_mm=12.0))
-    assert "beam radius 6.0 mm beyond the fitted 5.0 mm" in note.full
+    (note,) = black_box_notes(scan_lens_bench(0.0, diameter_mm=14.4))
+    assert "beam radius 7.2 mm beyond the fitted 6.0 mm" in note.full
     share = float(note.full.split("; ")[1].split(" %")[0])
     assert share == pytest.approx(30.6, abs=1.5)
-    assert note.short == "SL50-2P2 aperture 6.0 mm > fit 5.0 mm"
+    assert note.short == "SL50-2P2 aperture 7.2 mm > fit 6.0 mm"

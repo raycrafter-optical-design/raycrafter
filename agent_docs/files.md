@@ -568,7 +568,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
 - Outside sizes in files (#145). Project: `project_elements.OUTSIDE_SIZE_KEY` in a lens's `part`, only where its glass is
   larger than what passes light (nearly all Edmund lenses, Thorlabs' molded aspheres and mounted cylinders); 0.1.7 refuses
-  the unknown key. The clear aperture Thorlabs states is never in a file (`c.clear_aperture`). ZMX out:
+  the unknown key, 0.1.8 keeps it and writes it back but does not use it. The clear aperture Thorlabs states is never in a file (`c.clear_aperture`). ZMX out:
   `write_outside_sizes` puts the outside size on every glass face as `MEMA <radius> 1` (fixed); a lens of one size keeps
   `MEMA <clear> 0`. ZMX in: MEMA never stops light. A catalogue match has the catalogue's sizes. An unmatched round lens
   takes the largest MEMA marked fixed on its glass faces (`zmx_import_lenses.outside_diameter_mm`) if larger than the

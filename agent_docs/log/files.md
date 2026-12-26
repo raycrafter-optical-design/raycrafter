@@ -436,3 +436,4 @@ D: `outside_diameter_mm` in the lens's part, written only where the glass is lar
 W: 0.1.7 refuses any key it does not know, at every level, so no added key can be made harmless to it. The way round, no key
 and the size looked up in the catalogue on opening, would redraw every saved Edmund lens larger, could make its saved gaps too
 small, and changes committed exports' MEMA. Thorlabs' whole-glass lenses need no key.
+N: 0.1.8 was given the key before its release (kept and written back, not used), so only 0.1.7 and older are cut off.
