@@ -52,6 +52,7 @@ from raycrafter.report import (
     footprint_figures,
 )
 from raycrafter.report.crossing_report import crossing_body
+from raycrafter.report.phantom_report import detector_notes_html
 from raycrafter.report.polychromatic_figures import (
     draw_colour_mtf,
     draw_colour_spot,
@@ -444,7 +445,8 @@ def detector_card(
         "detector",
         "Ballistic rays on the detector" if with_phantom else "Detector",
         with_orientation(state, f"{html.escape(state.detector.size_text)} &middot; {shown}"),
-        figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
+        figures.figure_to_inline_svg(figures.draw_detector(state, detector_light))
+        + detector_notes_html(state),
         "span-3",
     )
 

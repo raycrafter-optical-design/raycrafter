@@ -314,7 +314,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`ImageApertureSpinBox`, 0 = "none"; `set_aperture`, #225) and the bars at its edge on the SV
   (`SideImageSurface.opening`). The field editor shows a beam's vignetting factors read only
   (`FieldEditor.show_vignetting`, #222).
-- `detector_graphics`: the detector on the SV (`SideDetector`: bar on the image surface, hover, select,
+- `detector_graphics`: the detector on the SV (`SideDetector`: bar on the image surface, a named one's housing faintly, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld. With a phantom: its photons on
   the image plane (`request_phantom` from `MW.update_detector_tab`, slow path; `MW.show_detector_light` then draws nothing),
@@ -322,7 +322,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_density`: `PhantomJob` (one `c.phantom_footprint` run at a time on a `threading.Thread` on a deep copy of OS;
   `finished` only for the latest request, a newer one waits, an older result is dropped; `busy`; a waiting one is dropped while `is_paused` = `MW.is_dragging`: the slow path asks again), `DensityLayer`
   (log scale over `DECADES` below the densest bin, inferno reversed, empty bins transparent; `shown`).
-- `detector_settings`: the context bar's shape, size and Remove for a selected detector.
+- `detector_settings`: the context bar's page for a selected detector: which one (Custom or a named one, whose
+  shape and size are greyed), shape, size, acceptance, Remove.
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".

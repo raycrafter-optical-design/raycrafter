@@ -251,6 +251,9 @@ def test_agent_tools_report_the_detector():
         "height_mm": 8.0,
         "acceptance_na": None,  # light at any angle
         "acceptance_half_angle_deg": None,
+        "part_number": None,  # a custom one, with no housing
+        "housing_front_mm": None,
+        "housing_front_is_known": None,
     }
     result = tools.get_detector()
     assert result["fields"][0]["fraction_on_detector"] == 1.0

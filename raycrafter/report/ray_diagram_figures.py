@@ -18,6 +18,7 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     ENGRAVING_ALPHA,
     STAMP_ALPHA,
@@ -599,6 +600,8 @@ def draw_ray_diagram(
     for bar_z, bar_y in zip(*(array.reshape(-1, 2) for array in image_aperture_marks(state))):
         axes.plot(bar_z, bar_y, color=palette.IMAGE, linewidth=5, solid_capstyle="butt", zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
+        for housing_z, housing_y in housing_lines(state):  # a named one's, faintly
+            axes.plot(housing_z, housing_y, color=palette.DETECTOR_HOUSING, linewidth=1.5, zorder=4)
         half_height = state.detector.half_height_mm
         axes.plot(
             *image_profile(state, half_height),

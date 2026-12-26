@@ -88,7 +88,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `rim_points`); STEP writes the same solids (cad.md, #385). The axis bends at each mirror's axis point.
   A curved image (#191, #195) is a cap of its surface in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
-  surface in 3D (`scene.detector_object`), the ray diagram and the SV.
+  surface in 3D (`scene.detector_object`; a named one's housing: `housing_object`), the ray diagram and the SV.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.

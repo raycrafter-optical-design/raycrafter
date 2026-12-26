@@ -51,7 +51,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
-  format 35, #27, so older files load with null). A `fold_mirror` element has `radius_mm` (null = flat; a
+  format 35, #27, so older files load with null) and `part_number` (`DETECTOR_PART_KEY`, #593: a named detector,
+  written only for one, so 0.1.8 opens every other design and refuses this; one not in the list is refused; its size is the list's, not the file's). A `fold_mirror` element has `radius_mm` (null = flat; a
   curved mirror, #373), `conic` and `offset_mm` (a face off centre, #369) and `outline_mm` (null, or a list of [u, v]: a polygon face, #451),
   in `ADDED_FOLD_MIRROR_KEYS` (older files: flat, centred, no outline); an `aperture` has `rectangle_mm` ([width, height] or null, `ADDED_APERTURE_KEYS`, #23; with a `diameter_mm` or `is_stop` refused), a `window` too (`ADDED_WINDOW_KEYS`, its `diameter_mm` then null); `oap_part` (null, or {vendor, part_number} of a catalogue mirror, off axis #481 or on #534: a part not in the catalogue is refused; kept in user parts too) and `scan`
   (null, or `MIRROR_SCAN_KEYS`, #375; `part` {maker, part_number, mirror_index} is in `ADDED_MIRROR_SCAN_KEYS` (#451): older files have null = a plain scanner; a part not in the catalogue is refused). Fields have `scan_angles_deg` (a list, one per scanning mirror in
