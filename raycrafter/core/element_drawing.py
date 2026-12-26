@@ -87,8 +87,8 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     (a complete design, #146), each glass element is a body of its own, its narrower face
     flat out to the wider one's rim, and a surface in air is drawn as the blades about its
     opening. A cylindrical or rectangular lens is drawn as its y-z section
-    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``, a beam splitter cube with its diagonal. A
-    lens is drawn at its outside size (``PlacedLens.whole_glass``, #145).
+    (``cylinders.side_section``, #365), a tilted flat plate as ``plate_tilt.plate_section``, a
+    beam splitter cube with its diagonal. A lens is drawn at its outside size (``PlacedLens.whole_glass``, #145).
 
     Parameters
     ----------

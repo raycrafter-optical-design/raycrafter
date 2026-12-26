@@ -220,7 +220,10 @@ def diagonal_corners_mm(cube_lens: PlacedLens) -> np.ndarray:
     along = towards + np.array([0.0, 0.0, 1.0])  # further on, further towards the turn
     middle = np.array([0.0, 0.0, cube_lens.z + half_mm])
     return np.array(
-        [middle + half_mm * (a * across + b * along) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        [
+            middle + half_mm * (a * across + b * along)
+            for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
     )
 
 

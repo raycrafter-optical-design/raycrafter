@@ -16,8 +16,8 @@ two ways:
 
 ``agent_docs/return_pass.md`` lists every edit and which way it goes. What stands behind keeps its
 distance from where the two passes part: the element in front of the first one met twice, seen on the way
-back, or the side of a beam splitter cube that parts them (#592). If there is none, or the gap behind the return pass is locked, it keeps its distance from the
-last return element.
+back, or the side of a beam splitter cube that parts them (#592). If there is none, or the gap
+behind the return pass is locked, it keeps its distance from the last return element.
 
 An edit that cannot be made is refused with a ``ReturnPassRefusal`` (a ``ValueError``) and the
 bench is put back; a drag stops instead, as it does against a neighbour. A design without a return

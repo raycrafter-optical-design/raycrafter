@@ -44,7 +44,10 @@ def cube_page(window: MainWindow):
 def test_the_mirror_buttons_menu_places_a_cube_and_selects_it(application):
     window = new_window(application)
     menu = window.tool_palette.mirror_family_menu
-    assert [entry.text() for entry in menu.actions()] == ["Add mirror (M)", "Add beam splitter cube"]
+    assert [entry.text() for entry in menu.actions()] == [
+        "Add mirror (M)",
+        "Add beam splitter cube",
+    ]
     menu.actions()[1].trigger()
     assert window.tools.tool == Tool.ADD_BEAM_SPLITTER_CUBE
     shown = [tool for tool in MIRROR_FAMILY if window.tool_palette.tool_actions[tool].isVisible()]
@@ -154,4 +157,6 @@ def test_the_diagonal_is_drawn_on_the_bench(two_ways):
         for curve in vars(graphics).values()
         if hasattr(curve, "getData") and curve.getData()[0] is not None
     ]
-    assert any(np.ptp(z) == pytest.approx(25.4) and np.ptp(y) == pytest.approx(25.4) for z, y in lines)
+    assert any(
+        np.ptp(z) == pytest.approx(25.4) and np.ptp(y) == pytest.approx(25.4) for z, y in lines
+    )

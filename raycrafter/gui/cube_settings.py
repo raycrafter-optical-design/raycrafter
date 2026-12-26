@@ -27,8 +27,12 @@ COATING_BOX_WIDTH_PX = 150  # the list shows all of them whole
 SIDE_BOX_WIDTH_PX = 62
 WAY_BOX_WIDTH_PX = 92  # holds "straight on", with the same room
 SIZE_RANGE_MM = (0.1, 200.0)
-SIDES = ((90.0, "+y", "Up in the side view"), (270.0, "-y", "Down in the side view"))
-SIDES += ((0.0, "+x", "Across the side view"), (180.0, "-x", "Across the side view"))
+SIDES = (
+    (90.0, "+y", "Up in the side view"),
+    (270.0, "-y", "Down in the side view"),
+    (0.0, "+x", "Across the side view"),
+    (180.0, "-x", "Across the side view"),
+)
 WAYS = ((False, "straight on"), (True, "turned"))
 
 
@@ -100,9 +104,7 @@ class CubeSettings(QWidget):
 
     def _send(self, box: CurrentFirstComboBox, setting: str) -> None:
         """Report a choice from a drop-down as ``setting``."""
-        box.activated.connect(
-            lambda row: self.settings_changed.emit({setting: box.itemData(row)})
-        )
+        box.activated.connect(lambda row: self.settings_changed.emit({setting: box.itemData(row)}))
 
     def show_cube(self, cube: PlacedLens) -> None:
         """Show a cube's settings, without emitting ``settings_changed``."""

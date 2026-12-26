@@ -94,6 +94,7 @@ from raycrafter.lenscatalog.catalog import CatalogEntry
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QMenu
 
+    from raycrafter.gui.context_bar import ContextBar
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
@@ -116,7 +117,7 @@ class ToolActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.palette = window.tool_palette
-        self.bar = window.context_bar
+        self.bar: ContextBar = window.context_bar
         # True while a placement is replaced by a new one: the side view then reports the
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
@@ -143,7 +144,7 @@ class ToolActions:
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
-        self.cube_tool = CubeActions(self)  # the Beam splitter cube tool (#592)
+        self.cube_tool: CubeActions = CubeActions(self)  # the Beam splitter cube tool (#592)
         self.objectives = ObjectiveActions(self)  # the Objective tool and its drawer (#587)
         self.lens_coating: LensCoatingActions = LensCoatingActions(
             self

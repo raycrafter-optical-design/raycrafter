@@ -32,6 +32,7 @@ import numpy as np
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
+    PlacedLens,
     PlacedMirror,
     PlacedObstruction,
     turns_light,
@@ -101,7 +102,7 @@ def folds(state: OpticalState) -> list[Fold]:
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedMirror):
             found.append(Fold(index, element.z, element.incidence_deg, element.turn_deg))
-        elif turns_light(element):
+        elif isinstance(element, PlacedLens) and element.cube is not None and element.cube.turns:
             middle_z = element.z + 0.5 * element.thickness
             found.append(Fold(index, middle_z, 45.0, element.cube.turn_deg))
     return found

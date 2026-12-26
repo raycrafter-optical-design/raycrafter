@@ -292,7 +292,8 @@ class DesignTools(
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
-        mirror, or a beam splitter cube that turns the light. ``instruments`` lists the live instruments (``add_instrument``): each one's
+        mirror, or a beam splitter cube that turns the light. ``instruments`` lists
+        the live instruments (``add_instrument``): each one's
         ``id`` (its assembly's), ``kind``, ``name``, ``element_indices``, ``inputs`` and
         ``results``. ``return_passes`` says where a mirror sends the light back through the
         elements in front of it (``send_light_back``): ``mirror_index``, ``first_pass_indices`` and

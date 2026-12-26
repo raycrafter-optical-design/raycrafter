@@ -325,7 +325,11 @@ def random_cube_edit(rng: random.Random, state) -> tuple[str, dict]:
     if kind == 0:
         z = rng.uniform(5.0, state.image_z)
         ways = {"turns": rng.random() < 0.3, "turns_back": rng.random() < 0.7}
-        return "add_beam_splitter_cube", {"front_z_mm": z, "size_mm": rng.choice([10.0, 20.0]), **ways}
+        return "add_beam_splitter_cube", {
+            "front_z_mm": z,
+            "size_mm": rng.choice([10.0, 20.0]),
+            **ways,
+        }
     if kind < 3 and cubes:
         settings = {
             "size_mm": rng.choice([None, 12.0, 25.4]),
@@ -471,7 +475,9 @@ def test_zmx_refuses_a_cube_that_turns_the_light(tmp_path):
         tools.model.save_zmx(path)
     assert not path.exists()
     tools.set_beam_splitter_cube(0, turns_back=False)
-    assert any("diagonal of beam splitter cubes" in each for each in left_out_of_zmx(tools.model.state))
+    assert any(
+        "diagonal of beam splitter cubes" in each for each in left_out_of_zmx(tools.model.state)
+    )
     tools.model.save_zmx(path)
     model = OpticalModel()
     model.load_zmx(path)
@@ -482,9 +488,9 @@ def test_zmx_refuses_a_cube_that_turns_the_light(tmp_path):
 @pytest.mark.skipif(not step_export.step_available(), reason="needs the CAD library")
 @pytest.mark.parametrize("side_deg", SIDES_DEG)
 def test_step_file_has_the_two_prisms_in_their_place(tmp_path, side_deg):
+    from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
     from OCP.BRepGProp import BRepGProp
-    from OCP.Bnd import Bnd_Box
     from OCP.GProp import GProp_GProps
 
     from raycrafter.core import step_kernel
@@ -523,7 +529,9 @@ def test_the_diagonal_is_drawn_where_the_light_meets_it():
     assert np.allclose(fold_path.mirror_face_point_z(fold, *corners.T[:2]), corners[:, 2])
 
 
-@pytest.mark.parametrize(("side_deg", "section"), [(90.0, "y"), (270.0, "y"), (0.0, "x"), (180.0, "x")])
+@pytest.mark.parametrize(
+    ("side_deg", "section"), [(90.0, "y"), (270.0, "y"), (0.0, "x"), (180.0, "x")]
+)
 def test_the_folded_view_draws_the_section_the_light_leaves_in(side_deg, section):
     state = case_that_must_work(side_deg).model.state
     other = "x" if section == "y" else "y"
@@ -541,7 +549,9 @@ def test_the_3d_scene_has_the_cube_once_with_its_diagonal():
     scene = build_scene(case_that_must_work().model.state)
     cubes = [item for item in scene.objects if item.name.startswith("Beam splitter cube")]
     assert len(cubes) == 1
-    assert any(len(line) == 5 and np.ptp(line[:, 2]) == pytest.approx(25.4) for line in cubes[0].lines)
+    assert any(
+        len(line) == 5 and np.ptp(line[:, 2]) == pytest.approx(25.4) for line in cubes[0].lines
+    )
 
 
 def test_the_light_budget_says_that_the_share_is_left_out():

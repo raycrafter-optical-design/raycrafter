@@ -427,9 +427,7 @@ def send_light_back(
             raise ValueError(f"The light cannot be sent back that far: {problem}")
     for element in state.elements[first_index + 1 : mirror_index]:
         if parts_light(element):
-            raise ValueError(
-                f"The light cannot be sent back that far: {parting_reason(element)}"
-            )
+            raise ValueError(f"The light cannot be sent back that far: {parting_reason(element)}")
 
     places = ReturnPassLayout(first_index, mirror_index)
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
@@ -503,7 +501,9 @@ def last_element_moves_by(state: OpticalState, gap_index: int) -> float:
     gap = places.first_pass_gap(gap_index)
     if places.first <= gap < places.mirror:
         return 2.0
-    is_in_front_of_run = gap == places.first - 1 and gap >= 0 and not ends_at_a_cube(state)  # the source gap moves all
+    is_in_front_of_run = (
+        gap == places.first - 1 and gap >= 0 and not ends_at_a_cube(state)
+    )  # the source gap moves all
     follows_the_parting = (
         places.last < len(state.elements) - 1 and not state.elements[places.last].locked_to_next
     )

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core.return_pass import layout
-from raycrafter.core.state import PlacedLens, is_beam_splitter_cube
+from raycrafter.core.state import AnyElement, PlacedLens, is_beam_splitter_cube
 from raycrafter.gui.cube_settings import cube_settings_of
 from raycrafter.gui.tool_palette import Tool
 
@@ -44,9 +44,9 @@ class CubeActions:
         self.settings.show_cube(new_cube)
         self.tools._replace_placement([new_cube])
 
-    def show_for(self, element: object) -> bool:
+    def show_for(self, element: AnyElement | None) -> bool:
         """Show the page if a cube is selected; False if the element is something else."""
-        if not is_beam_splitter_cube(element):
+        if element is None or not is_beam_splitter_cube(element):
             return False
         self.tools.bar.show_page(Tool.ADD_BEAM_SPLITTER_CUBE)
         self._show(self.selected_index())
