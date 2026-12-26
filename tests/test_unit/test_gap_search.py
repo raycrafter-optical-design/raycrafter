@@ -722,6 +722,30 @@ def test_the_quick_trial_and_the_full_check_agree_on_a_focus(catalogue, gaps_mm,
     assert quick == full
 
 
+@pytest.mark.parametrize(
+    ("part", "flipped", "gaps_mm"),
+    [
+        ("ACN127-030-B", True, (80.18, 106.81, 10.40)),
+        ("LF1015", True, (69.67, 135.42, 7.27)),
+        ("LD7503-E3", False, (75.10, 120.77, 7.68)),
+    ],
+)
+def test_the_two_agree_where_another_lens_took_the_place_of_the_second(
+    catalogue, part, flipped, gaps_mm
+):
+    """Where the search ended with these lenses in a 4f relay: in focus by the quick trial alone."""
+    points = [
+        ObjectPoint(height_y_mm=height_mm, numerical_aperture=0.05, wavelength_nm=wavelength_nm)
+        for height_mm in (0.0, 2.0, 4.0)
+        for wavelength_nm in (486.0, 555.0, 656.0)
+    ]
+    lenses = (("AC254-050-A", 50.0, True), (part, 200.0, flipped))
+    state = doublets(catalogue, *lenses, fields=points, image_z=290.0)
+    state.source_gap_locked = False
+    quick, full = quick_and_full(state, DesignRequest(RELAY, (-1, 0, 1), 2.0), gaps_mm)
+    assert quick == full
+
+
 def test_a_line_focus_is_a_focus():
     """Autofocus puts the image plane on the line focus of a cylindrical lens, where the light is as
     wide as ever along the line; the optimiser used to say that it comes to no focus there."""
