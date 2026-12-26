@@ -124,11 +124,13 @@ class ScanTask(SearchTask):
 
     def scan_error_percent(self, traced: Traced) -> np.ndarray:
         """How far the spot is from where the law puts it, at the worst angle and wavelength,
-        in per cent of the law's height at the largest angle [n]."""
+        in per cent of the law's height there [n] (0 on the axis)."""
         angles = np.deg2rad(self.light.field_deg * np.asarray(self.light.relative_fields))
-        height_mm = by_law(self.scan_law, self.focal_length_mm, angles)
-        full = height_mm[-1] or 1.0
-        error = 100.0 * np.abs(np.abs(traced.height_mm) - height_mm[:, None]) / full
+        height_mm = by_law(self.scan_law, self.focal_length_mm, angles)[:, None]
+        off_axis = height_mm[:, 0] > 0.0
+        if not off_axis.any():
+            return np.zeros(len(traced.focus_mm))
+        error = 100.0 * np.abs(np.abs(traced.height_mm[:, off_axis]) / height_mm[off_axis] - 1.0)
         return error.max(axis=(1, 2))
 
     def slope_deg(self, traced: Traced) -> np.ndarray:
