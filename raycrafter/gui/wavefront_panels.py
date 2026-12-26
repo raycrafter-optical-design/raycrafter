@@ -228,10 +228,10 @@ class PsfPanel(_SwitchedPanel):
         plot.addItem(self.image)
         lines = [] if result.far_field is None else [FAR_FIELD_LINE]
         if np.isfinite(scale.peak[0]):
-            circle_x, circle_y = circle_outline(scale.airy_radius)
+            circle_x, circle_y = circle_outline(1.0)  # an ellipse of an elliptical beam
             plot.plot(
-                circle_x + scale.peak[0],
-                circle_y + scale.peak[1],
+                scale.peak[0] + scale.airy_half_widths[0] * circle_x,
+                scale.peak[1] + scale.airy_half_widths[1] * circle_y,
                 pen=pg.mkPen(palette.PAPER, style=Qt.PenStyle.DashLine),
             )
             if result.airy_note:

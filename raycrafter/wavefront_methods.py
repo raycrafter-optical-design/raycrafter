@@ -65,10 +65,12 @@ class WavefrontMethods:
 
         Light that leaves the design parallel (a beam expander) has no image: its PSF is the far
         field, as an angle (#596). ``far_field`` (None for light with an image) then has
-        ``x_urad``, ``y_urad``, ``peak_urad``, ``airy_radius_urad``, ``fwhm_x_urad`` and
-        ``fwhm_y_urad``. ``strehl`` is that of the light as it is, any slight divergence
-        included; ``far_field.strehl_refocused`` that with the divergence
-        (``far_field.vergence_dioptres``) taken out. The sizes in µm are empty unless
+        ``x_urad``, ``y_urad``, ``peak_urad``, ``airy_radius_urad``, ``airy_half_widths_urad``
+        (along x and y: an elliptical beam's differ), ``fwhm_x_urad`` and ``fwhm_y_urad`` (NaN
+        where the Strehl ratio is under 0.1). ``strehl`` is that of the light as it is, any
+        slight divergence included; ``far_field.strehl_refocused`` the best that taking out some
+        divergence can give (``far_field.vergence_x_dioptres`` and ``vergence_y_dioptres``, the
+        same without a cylindrical lens). The sizes in µm are empty unless
         ``focal_length_mm`` is given: they are then those in the focal plane of a perfect lens of
         that focal length behind the design.
 

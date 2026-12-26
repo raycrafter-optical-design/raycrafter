@@ -13,16 +13,22 @@ plane over its focal length is the angle. The Strehl ratio is the peak over that
 with no wavefront error, summed over the same points as the field sweep's
 (``wavefront_results.compute_wavefront_vs_field``), so the two agree.
 
-**A slight divergence is kept in:** the PSF and Strehl ratio are those of the light as it is.
-Zemax's are too: for evaluation's ``keplerian_telescope_no_eye``, whose light leaves with 0.27
-waves RMS, mostly spherical aberration and defocus, Zemax gives 0.209 and this 0.208; its grid
-agrees everywhere to 0.002 of a perfect peak. The Strehl ratio *refocused* is given beside it: the
-perfect lens's focal plane moved to where the RMS wavefront error is smallest (the program's
-measure of a best focus, ``PupilWave.best_focus_offset_mm``), which takes the divergence out and
-leaves the aberrations. A large difference says that the spacing of the design is off, not its
-lenses.
+**A slight divergence is kept in:** the PSF and Strehl ratio are those of the light as it is, as
+Zemax's are. Over the 28 fields of 14 of evaluation's designs whose light leaves parallel and
+that Zemax gave a Huygens PSF for, the Strehl ratios agree to 0.01 (0.209 and 0.208 for
+``keplerian_telescope_no_eye``, which leaves with 0.27 waves RMS). Zemax's patterns are 0.7 % wider
+where it was run with 128 points across the pupil and 0.1 % with 512, a perfect beam's too: its
+grid of points, not a difference of definition.
 
-Angles are in air, from the chief ray's direction. It has no Qt code.
+**Refocused** is the best Strehl ratio that taking out some divergence can give: the perfect lens's
+focal plane moved to where the peak is brightest, which leaves the aberrations. That is where the
+RMS wavefront error is smallest only for small aberrations: with 0.3 waves RMS the brightest focus
+can be twice as bright (``_brightest_moves``). With a cylindrical lens the light can diverge by
+different amounts along x and y, and moving a cylinder changes one of them, so each has its own
+focal plane. A large difference says that the spacing of the design is off, not its lenses.
+
+Angles are in air, from the chief ray's direction, and are strictly their sines: what a lens
+shows at focal length times sine. The two differ by 0.1 % at 80 mrad. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -34,9 +40,10 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from raycrafter.core import obstructions, wavefront
-from raycrafter.core.beam_profile import airy_name, airy_note
+from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.pupil_wave import (
+    PEAK_SEARCH_AIRY_RADII,
     PERFECT_LENS_FOCAL_LENGTH_MM,
     PupilWave,
     widest_without_aliasing_mm,
@@ -63,10 +70,25 @@ VANES_NOTE = "Spider vanes' diffraction spikes lie beyond this picture"
 
 # The Strehl ratio refocused is shown beside the one of the light as it is where they differ by more.
 REFOCUSED_DIFFERENCE = 0.01
+# The search for the brightest focus (``_brightest_moves``), where the smallest RMS wavefront error
+# leaves less than this Strehl ratio; above it the two are the same to 0.003.
+SMALL_ABERRATIONS_STREHL = 0.8
+# It looks this many times the RMS error left there to either side, in defocus of that RMS (strong
+# spherical aberration is brightest up to 3.9 times away, W020 = 0 or -2 W040), in steps of ...
+FOCUS_SEARCH_RMS = 4.0
+FOCUS_STEP_WAVES_RMS = 0.07  # a quarter of a wave of defocus at the rim
+FOCUS_CLOSER_LOOKS = 3
+EQUAL_FOCI_SHARE = 0.01  # peaks this near the brightest count as equal to it
+FOCUS_SEARCH_PIXELS = 33  # across ``PEAK_SEARCH_AIRY_RADII`` either side
+# Below this Strehl ratio the light is broken into rings or lobes, and the width of the brightest
+# says nothing of the whole: no width is given.
+SMALLEST_STREHL_WITH_WIDTH = 0.1
 # Offsets across the picture at which the width at half maximum is read, each way.
 WIDTH_SAMPLES = 257
 # Widths along x and y nearer than this share are shown as one.
 SAME_WIDTH_SHARE = 0.02
+# Light that comes together further off than 10 km is called parallel.
+PARALLEL_DIOPTRES = 1e-4
 # A picture reaching less than this from its middle is labelled in µrad, a wider one in mrad.
 LARGEST_IN_URAD = 1000.0
 ARCSEC_PER_URAD = math.degrees(1e-6) * 3600.0
@@ -80,22 +102,30 @@ class FarField:
 
     ``x_urad`` and ``y_urad`` are those of the columns and rows of ``PsfResult.intensity``, from
     the chief ray's direction (x near the design's x). ``airy_radius_urad`` is 0.61 wavelength
-    over the beam's radius: 1.22 wavelength over its diameter.
+    over the radius of the light that gets through, at its widest: 1.22 wavelength over its
+    diameter. With a cylindrical lens the beam can be wider along x than along y, and the first
+    dark ring is an ellipse: ``airy_half_widths_urad`` are its half widths along x and y (both
+    ``airy_radius_urad`` without one, as ``DesignSummary.airy_half_widths_um``).
     """
 
     x_urad: np.ndarray = field(default_factory=lambda: np.empty(0))
     y_urad: np.ndarray = field(default_factory=lambda: np.empty(0))
     peak_urad: tuple[float, float] = (float("nan"), float("nan"))
     airy_radius_urad: float = float("nan")
-    # The full widths at half of the peak, along x and y through it.
+    airy_half_widths_urad: tuple[float, float] = (float("nan"), float("nan"))
+    # The full widths at half of the peak, along x and y through it; NaN below
+    # ``SMALLEST_STREHL_WITH_WIDTH``.
     fwhm_x_urad: float = float("nan")
     fwhm_y_urad: float = float("nan")
-    # With the light's divergence taken out (see the module docstring); never less than ``strehl``.
+    # The best that taking out some divergence can give (see the module docstring), never less
+    # than ``strehl``, and the RMS wavefront error there.
     strehl_refocused: float = float("nan")
     rms_refocused_waves: float = float("nan")
-    # What that took out: 1 / the distance (m) to where the light would come together, positive
-    # if it converges (as a beam's own vergence).
-    vergence_dioptres: float = float("nan")
+    # What that took out, along x and along y (the same without a cylindrical lens): 1 / the
+    # distance (m) to where the light would come together, positive if it converges (as a beam's
+    # own vergence).
+    vergence_x_dioptres: float = float("nan")
+    vergence_y_dioptres: float = float("nan")
     # Of the perfect lens whose focal plane the result's sizes in µm are for, if one was asked for.
     focal_length_mm: float | None = None
 
@@ -110,7 +140,7 @@ class PictureScale(NamedTuple):
     x: np.ndarray
     y: np.ndarray
     peak: tuple[float, float]
-    airy_radius: float
+    airy_half_widths: tuple[float, float]  # of the dashed ring, along x and y
     x_label: str
     y_label: str
 
@@ -154,6 +184,9 @@ def fill_far_field(
     result.fraction_through = wave.fraction_through
     result.airy_note = airy_note(state)
     far.airy_radius_urad = wave.shown_airy_radius_mm * URAD_PER_MM
+    ring_mm = _airy_half_widths_mm(wave)
+    shown = airy_scale(wave.light_fill_factor) * URAD_PER_MM  # wider with Gaussian light
+    far.airy_half_widths_urad = (ring_mm[0] * shown, ring_mm[1] * shown)
     if wave.is_resolved:
         result.strehl, peak_mm = wave.strehl(over_quadrature=True)
     _add_refocused(wave, far, result.strehl)
@@ -164,7 +197,7 @@ def fill_far_field(
         return result
 
     half_width_mm = max(
-        wavefront.PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm,
+        wavefront.PSF_HALF_WIDTH_AIRY * max(ring_mm),
         wavefront.PSF_SPOT_MARGIN * wave.spot_rms_mm,
     )
     half_width_mm = min(half_width_mm, widest_without_aliasing_mm(wave))
@@ -180,9 +213,10 @@ def fill_far_field(
         result.strehl_on_grid = float(result.intensity.max())
     far.x_urad, far.y_urad = x_mm * URAD_PER_MM, y_mm * URAD_PER_MM
     far.peak_urad = (peak_mm[0] * URAD_PER_MM, peak_mm[1] * URAD_PER_MM)
-    far.fwhm_x_urad, far.fwhm_y_urad = (
-        width * URAD_PER_MM for width in _full_widths_mm(wave, peak_mm, half_width_mm)
-    )
+    if result.strehl >= SMALLEST_STREHL_WITH_WIDTH:
+        far.fwhm_x_urad, far.fwhm_y_urad = (
+            width * URAD_PER_MM for width in _full_widths_mm(wave, peak_mm, half_width_mm)
+        )
     if focal_length_mm is not None:
         _add_sizes(result, far, focal_length_mm)
     result.notes = [FAR_FIELD_NOTE]
@@ -202,35 +236,153 @@ def _against_plane_wave(wave: PupilWave) -> PupilWave:
     return replace(wave.against_plane_wave(), spot_rms_mm=spot_rms_mm)
 
 
+def _airy_half_widths_mm(wave: PupilWave) -> tuple[float, float]:
+    """The half widths (x, y) of the first dark ring in the perfect lens's focal plane: with a
+    cylindrical lens 0.61 wavelength over half the beam's width each way, else both
+    ``PupilWave.airy_radius_mm``."""
+    if not wave.has_cylinder:
+        return wave.airy_radius_mm, wave.airy_radius_mm
+    halves = [0.5 * float(np.ptp(cosine)) for cosine in (wave.cosine_l, wave.cosine_m)]
+    # As the airy radius of the wider one, whose width is measured to the very edge of the light.
+    to_edge = wave.numerical_aperture / max(halves)
+    x_mm, y_mm = (0.61 * wave.wavelength_mm / (half * to_edge) for half in halves)
+    return x_mm, y_mm
+
+
 def _add_refocused(wave: PupilWave, far: FarField, strehl: float) -> None:
-    """The Strehl ratio, RMS wavefront error and vergence of ``far`` for the perfect lens's focal
-    plane moved to the smallest RMS wavefront error.
+    """The best Strehl ratio of ``far`` with the light's divergence changed, and what was taken
+    out for it: the perfect lens's focal plane (one for each of x and y with a cylindrical lens)
+    moved to the smallest RMS wavefront error, or to the brightest focus where that is another
+    (``_brightest_moves``). ``strehl`` is that of the light as it is, NaN if not known; it is
+    kept if it is the best.
 
-    Moving it by t adds t N to each ray's phase (``PupilWave.focus_parabola``), and light of
-    vergence V comes together t = -V f^2 from the focal plane. Where the aberrations are so large
-    that the smallest RMS error is not the brightest focus, the light as it is may be better:
-    ``strehl`` is then kept."""
-    variance, cross, curvature = wave.focus_parabola()
-    moved_mm = wave.best_focus_offset_mm()
-    if not np.isfinite(moved_mm):
+    Light of vergence V comes together t = -V f^2 from the focal plane."""
+    moves_mm, rms_left_waves = _smallest_rms_moves(wave)
+    if not np.isfinite(moves_mm).all():
         return
-    far.vergence_dioptres = -1000.0 * moved_mm / PERFECT_LENS_FOCAL_LENGTH_MM**2
-    far.rms_refocused_waves = math.sqrt(max(variance - cross**2 / curvature, 0.0))
-    refocused = _with_plane_moved(wave, moved_mm)
-    if refocused.quadrature is not None:
-        refocused.quadrature = _with_plane_moved(refocused.quadrature, moved_mm)
-    if refocused.is_resolved:
-        best = refocused.strehl(over_quadrature=True)[0]
-        far.strehl_refocused = max(best, strehl) if np.isfinite(strehl) else best
+    tried = [np.zeros(2)] if np.isfinite(strehl) else []
+    strehls = [strehl] if np.isfinite(strehl) else []
+
+    def add(moves: np.ndarray) -> None:
+        refocused = _with_planes_moved(wave, moves)
+        if refocused.is_resolved:
+            tried.append(moves)
+            strehls.append(refocused.strehl(over_quadrature=True)[0])
+
+    add(moves_mm)
+    if not strehls:
+        return
+    if strehls[-1] < SMALL_ABERRATIONS_STREHL:
+        add(_brightest_moves(wave, moves_mm, rms_left_waves))
+    best = int(np.argmax(strehls))
+    far.strehl_refocused = float(strehls[best])
+    far.rms_refocused_waves = _with_planes_moved(wave, tried[best]).rms_waves
+    far.vergence_x_dioptres, far.vergence_y_dioptres = (
+        float(0.0 - 1000.0 * moved_mm / PERFECT_LENS_FOCAL_LENGTH_MM**2) for moved_mm in tried[best]
+    )
 
 
-def _with_plane_moved(wave: PupilWave, moved_mm: float) -> PupilWave:
-    """The wave in a plane ``moved_mm`` behind the perfect lens's focal plane."""
-    sine_squared = wave.cosine_l**2 + wave.cosine_m**2
-    # N - 1, without the rounding of a cosine next to 1; a constant is only piston.
-    along_axis = -sine_squared / (1.0 + np.sqrt(1.0 - sine_squared))
+def _smallest_rms_moves(wave: PupilWave) -> tuple[np.ndarray, float]:
+    """How far to move the perfect lens's focal plane for x and for y (mm) for the smallest RMS
+    wavefront error, and that error (waves). Without a cylindrical lens both move as one, as
+    ``PupilWave.best_focus_offset_mm``. NaNs where there is nothing to fit."""
+    nodes = wave.nodes
+    squares = 0.5 * np.column_stack([nodes.cosine_l**2, nodes.cosine_m**2])
+    if not wave.has_cylinder:
+        squares = squares.sum(axis=1, keepdims=True)
+    largest = squares.max(initial=0.0)
+    if largest <= 0.0:
+        return np.full(2, np.nan), float("nan")
+    basis = np.column_stack(
+        [np.ones_like(nodes.pupil_x), nodes.pupil_x, nodes.pupil_y, squares / largest]
+    )
+    weight = np.sqrt(nodes.weight)
+    fitted = np.linalg.lstsq(basis * weight[:, None], nodes.phase_mm * weight, rcond=None)[0]
+    left = (nodes.phase_mm - basis @ fitted) / wave.wavelength_mm
+    moves = np.empty(2)
+    moves[:] = fitted[3:] / largest
+    return moves, float(np.sqrt(np.average(left**2, weights=nodes.weight)))
+
+
+def _with_planes_moved(wave: PupilWave, moves_mm: np.ndarray) -> PupilWave:
+    """The wave with the perfect lens's focal plane moved back, by one distance for x and one for
+    y: a plane t further on adds -t (L^2 + M^2) / 2 to a ray's phase."""
+    defocus_mm = -0.5 * (moves_mm[0] * wave.cosine_l**2 + moves_mm[1] * wave.cosine_m**2)
+    quadrature = wave.quadrature
     # The spread of the rays is no longer known; the search for the peak then looks 4 Airy radii out.
-    return replace(wave, phase_mm=wave.phase_mm + moved_mm * along_axis, spot_rms_mm=float("nan"))
+    return replace(
+        wave,
+        phase_mm=wave.phase_mm + defocus_mm,
+        spot_rms_mm=float("nan"),
+        quadrature=None if quadrature is None else _with_planes_moved(quadrature, moves_mm),
+    )
+
+
+def _brightest_moves(wave: PupilWave, moves_mm: np.ndarray, rms_waves: float) -> np.ndarray:
+    """The moves of the focal plane (as ``_smallest_rms_moves``, whose result ``moves_mm`` and
+    ``rms_waves`` are) that make the peak brightest. With a cylindrical lens x and y are searched
+    in turn, twice."""
+    ways = ((1.0, 0.0), (0.0, 1.0)) * 2 if wave.has_cylinder else ((1.0, 1.0),)
+    for way in ways:
+        moves_mm = _brightest_along(wave, moves_mm, np.array(way), rms_waves)
+    return moves_mm
+
+
+def _brightest_along(
+    wave: PupilWave, moves_mm: np.ndarray, way: np.ndarray, rms_waves: float
+) -> np.ndarray:
+    """``moves_mm`` plus the multiple of ``way`` that makes the peak brightest, by looking every
+    ``FOCUS_STEP_WAVES_RMS`` and then more closely round the best. It sums over every second ray
+    of the grid each way where those still follow the phase."""
+    start = _thinned(_with_planes_moved(wave, moves_mm))
+    squares = 0.5 * (way[0] * start.cosine_l**2 + way[1] * start.cosine_m**2)
+    error = start.without_tilt(squares) / wave.wavelength_mm
+    waves_per_mm = float(np.sqrt(np.average(error**2, weights=start.amplitude)))
+    if waves_per_mm <= 0.0:
+        return moves_mm
+    centre_x, centre_y = start.psf_centre_mm()
+    half_width = PEAK_SEARCH_AIRY_RADII * wave.airy_radius_mm
+    offsets = np.linspace(-half_width, half_width, FOCUS_SEARCH_PIXELS)
+    wave_number = 2.0 * np.pi / wave.wavelength_mm
+    along_x = np.exp(1j * wave_number * np.outer(start.cosine_l, centre_x + offsets))
+    along_y = np.exp(1j * wave_number * np.outer(start.cosine_m, centre_y + offsets))
+    light = start.psf_ray_weights * np.exp(1j * wave_number * start.phase_mm)
+
+    def brightest(moved_mm: float) -> float:
+        waves = light * np.exp(-1j * wave_number * moved_mm * squares)
+        return float(np.abs((along_y * waves[:, None]).T @ along_x).max())
+
+    step = FOCUS_STEP_WAVES_RMS / waves_per_mm
+    steps = max(2, math.ceil(FOCUS_SEARCH_RMS * rms_waves / FOCUS_STEP_WAVES_RMS))
+    places = step * np.arange(-steps, steps + 1)
+    peaks = np.array([brightest(place) for place in places])
+    # Strong spherical aberration has two equal foci, one either side: the one nearer the light
+    # as it is, so that a dragged gap does not make the answer jump from one to the other.
+    as_good = places[peaks >= (1.0 - EQUAL_FOCI_SHARE) * peaks.max()]
+    best = float(as_good[np.argmin([np.linalg.norm(moves_mm + place * way) for place in as_good])])
+    for _look in range(FOCUS_CLOSER_LOOKS):
+        step /= 3.0
+        places = best + step * np.arange(-3, 4)
+        best = float(places[int(np.argmax([brightest(place) for place in places]))])
+    return moves_mm + best * way
+
+
+def _thinned(wave: PupilWave) -> PupilWave:
+    """Every second row and column of the grid of rays, if they are close enough to follow the
+    phase (``PupilWave.is_resolved``); else the wave. For searches: without the quadrature."""
+    kept = (wave.row % 2 == 0) & (wave.column % 2 == 0)
+    if np.count_nonzero(kept) < 3:
+        return wave
+    each = {
+        name: values[kept]
+        for name in ("phase_mm", "cosine_l", "cosine_m", "pupil_x", "pupil_y", "amplitude")
+        + ("open_share", "side_share")
+        if (values := getattr(wave, name)).size
+    }
+    thin = replace(
+        wave, row=wave.row[kept] // 2, column=wave.column[kept] // 2, quadrature=None, **each
+    )
+    return thin if thin.is_resolved else wave
 
 
 def _full_widths_mm(
@@ -270,17 +422,29 @@ def _add_sizes(result: PsfResult, far: FarField, focal_length_mm: float) -> None
 
 
 def refocused_note(far: FarField) -> str:
-    """The Strehl ratio without the light's divergence, and how far from parallel it is."""
-    distance_m = 1.0 / abs(far.vergence_dioptres) if far.vergence_dioptres else math.inf
-    where = (
-        f"comes together {distance_m:.3g} m on"
-        if far.vergence_dioptres > 0.0
-        else f"spreads as if from {distance_m:.3g} m back"
-    )
+    """The best Strehl ratio with the light's divergence taken out, and how far from parallel it
+    is."""
+    along_x, along_y = far.vergence_x_dioptres, far.vergence_y_dioptres
+    if along_x == along_y:
+        return (
+            f"Strehl ratio {far.strehl_refocused:.3f} if refocused: the light "
+            f"{_where_it_meets(along_x)}, which a small change of spacing can take out"
+        )
     return (
-        f"Strehl ratio {far.strehl_refocused:.3f} if refocused: the light {where}, which a "
-        "small change of spacing can take out"
+        f"Strehl ratio {far.strehl_refocused:.3f} if refocused along x and y apart: along x the "
+        f"light {_where_it_meets(along_x)}, along y it {_where_it_meets(along_y)}. A cylindrical "
+        "lens, moved, changes one of them"
     )
+
+
+def _where_it_meets(vergence_dioptres: float) -> str:
+    """Where light of a vergence comes together, or seems to come from."""
+    if abs(vergence_dioptres) < PARALLEL_DIOPTRES:
+        return "is parallel"
+    distance_m = 1.0 / abs(vergence_dioptres)
+    if vergence_dioptres > 0.0:
+        return f"comes together {distance_m:.3g} m on"
+    return f"spreads as if from {distance_m:.3g} m back"
 
 
 def angle_unit(far: FarField) -> tuple[str, float]:
@@ -296,14 +460,19 @@ def picture_scale(result: PsfResult) -> PictureScale:
     far = result.far_field
     if far is None:
         return PictureScale(
-            result.x_um, result.y_um, result.peak_um, result.airy_radius_um, "x (µm)", "y (µm)"
+            result.x_um,
+            result.y_um,
+            result.peak_um,
+            (result.airy_radius_um, result.airy_radius_um),
+            "x (µm)",
+            "y (µm)",
         )
     unit, urad = angle_unit(far)
     return PictureScale(
         far.x_urad / urad,
         far.y_urad / urad,
         (far.peak_urad[0] / urad, far.peak_urad[1] / urad),
-        far.airy_radius_urad / urad,
+        (far.airy_half_widths_urad[0] / urad, far.airy_half_widths_urad[1] / urad),
         f"x angle ({unit})",
         f"y angle ({unit})",
     )
@@ -324,13 +493,21 @@ def far_field_text(result: PsfResult) -> str:
     assert far is not None
     unit, urad = angle_unit(far)
     name = airy_name(result.airy_note).replace("radius", "angle")
-    width_x, width_y = far.fwhm_x_urad / urad, far.fwhm_y_urad / urad
-    width = f"{width_x:.3g}"
-    if abs(width_x - width_y) > SAME_WIDTH_SHARE * max(width_x, width_y):
-        width = f"{width_x:.3g} (x), {width_y:.3g} (y)"
-    return (
+    airy = _across_x_and_y(*(half / urad for half in far.airy_half_widths_urad))
+    text = (
         f"Strehl {result.strehl:.3f}{refocused_text(result)}   "
-        f"RMS wavefront {result.rms_wavefront_waves:.3f} waves   "
-        f"{name} {far.airy_radius_urad / urad:.3g} {unit} "
-        f"({far.airy_radius_urad * ARCSEC_PER_URAD:.3g}″)   FWHM {width} {unit}"
+        f"RMS wavefront {result.rms_wavefront_waves:.3f} waves   {name} {airy} {unit}"
     )
+    if "(x)" not in airy:
+        text += f" ({far.airy_radius_urad * ARCSEC_PER_URAD:.3g}″)"
+    if math.isfinite(far.fwhm_x_urad) and math.isfinite(far.fwhm_y_urad):
+        width = _across_x_and_y(far.fwhm_x_urad / urad, far.fwhm_y_urad / urad)
+        text += f"   FWHM {width} {unit}"
+    return text
+
+
+def _across_x_and_y(along_x: float, along_y: float) -> str:
+    """Two widths, or one number where they are nearly the same."""
+    if abs(along_x - along_y) > SAME_WIDTH_SHARE * max(along_x, along_y):
+        return f"{along_x:.3g} (x), {along_y:.3g} (y)"
+    return f"{along_x:.3g}"

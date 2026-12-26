@@ -29,12 +29,14 @@ def _far_field_numbers(far: FarField | None) -> dict | None:
         return None
     return {
         "airy_radius_urad": _number(far.airy_radius_urad),
+        "airy_half_widths_urad": [_number(half) for half in far.airy_half_widths_urad],
         "fwhm_x_urad": _number(far.fwhm_x_urad),
         "fwhm_y_urad": _number(far.fwhm_y_urad),
         "peak_urad": [_number(value, 3) for value in far.peak_urad],
         "strehl_refocused": _number(far.strehl_refocused),
         "rms_refocused_waves": _number(far.rms_refocused_waves),
-        "vergence_dioptres": _number(far.vergence_dioptres, 6),
+        "vergence_x_dioptres": _number(far.vergence_x_dioptres, 6),
+        "vergence_y_dioptres": _number(far.vergence_y_dioptres, 6),
         "focal_length_mm": far.focal_length_mm,
     }
 
@@ -57,10 +59,13 @@ class WavefrontTools:
         diffraction there, and they say about how far off the Strehl ratio can be.
 
         Light that leaves the design parallel (a beam expander) has no image: far_field (else
-        null) gives its PSF as an angle, in urad: the Airy angle, the full widths at half
-        maximum along x and y, and the peak from the chief ray's direction. strehl is that of the
-        light as it is; strehl_refocused that with its slight divergence (vergence_dioptres,
-        1/m, + converging) taken out: a large difference says the spacing is off. Give
+        null) gives its PSF as an angle, in urad: the Airy angle (airy_half_widths_urad: along x
+        and y, which differ with a cylindrical lens), the full widths at half maximum along x and
+        y (null where the Strehl ratio is under 0.1), and the peak from the chief ray's
+        direction. strehl is that of the light as it is; strehl_refocused the best that taking
+        out some of its divergence can give (vergence_x_dioptres and vergence_y_dioptres, 1/m,
+        + converging; the same without a cylindrical lens): a large difference says the spacing
+        is off, not the lenses. Give
         focal_length_mm for the sizes in um behind a perfect lens of that focal length (only for
         such light); they are null otherwise.
         """

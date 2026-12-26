@@ -45,8 +45,8 @@ def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
     if np.isfinite(scale.peak[0]):
         angles = np.linspace(0.0, 2.0 * np.pi, 120)
         axes.plot(
-            scale.peak[0] + scale.airy_radius * np.cos(angles),
-            scale.peak[1] + scale.airy_radius * np.sin(angles),
+            scale.peak[0] + scale.airy_half_widths[0] * np.cos(angles),
+            scale.peak[1] + scale.airy_half_widths[1] * np.sin(angles),
             color="white",
             linestyle="--",
             linewidth=1.0,

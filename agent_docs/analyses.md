@@ -529,12 +529,13 @@ choose, as Zemax's plot, else -1 to 1) and
   field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
   each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
 - `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
-  the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, FWHM along x and y, `strehl_refocused`,
-  `rms_refocused_waves`, `vergence_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a
+  the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, `airy_half_widths_urad` (x, y: an ellipse with a cylinder), FWHM
+  along x and y (NaN under Strehl 0.1), `strehl_refocused`, `rms_refocused_waves`, `vergence_x_dioptres`, `vergence_y_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a
   perfect lens behind) is asked for; that raises for light with an image. Strehl over the sweep's points
-  (`strehl(over_quadrature=True)`), so it is the sweep's to 1e-7. The light as it is, divergence in; refocused = the perfect
-  lens's plane moved by `best_focus_offset_mm`, shown where it differs by over `REFOCUSED_DIFFERENCE` (0.01). Drawn through `picture_scale`
-  (panel, report: µm or µrad / mrad), read by `far_field_text` (via `plot_geometry.psf_text`). Some 60 ms.
+  (`strehl(over_quadrature=True)`), so it is the sweep's to 1e-7. The light as it is, divergence in; refocused = the brightest
+  focus of the perfect lens (`_brightest_moves`, from the smallest RMS error, `_smallest_rms_moves`; searched only where that leaves
+  < 0.8; with a cylinder one focus for x and one for y), shown where it differs by over `REFOCUSED_DIFFERENCE` (0.01). Drawn through `picture_scale`
+  (panel, report: µm or µrad / mrad), read by `far_field_text` (via `plot_geometry.psf_text`). Some 60 ms, 100 with the search.
 - `c.strehl_bound` (#551): `strehl_upper_bound` of a wave too steep for the PSF: 2 x (most light in any 3 x 3 squares of
   side one (equivalent) Airy radius) / 0.838, at most 1; `bound_text` "≈ 0 (< 0.01)" or "< 0.03"; `bound_note`. An estimate:
   checked against fine FFT PSFs of 7 aberrations 0.5 to 16 waves RMS, open and obstructed pupils (estimate 0.87 to 60 x the

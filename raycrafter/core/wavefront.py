@@ -47,11 +47,11 @@ The PSF, Strehl ratio, encircled energy and MTF are summed from that same sphere
 point whose exit pupil lies close to the focus: then from one through the last lens, with the
 phases on it (``summed_sphere``, #558). The wavefront error keeps the exit pupil's, as Zemax's.
 
-For a collimated output the PSF is the far field, as an angle (``far_field``, #596). An image plane far from
-any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
-large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
-given only where the grid of rays can follow the phase (below); a plane far from focus usually
-has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
+For a collimated output the PSF is the far field, as an angle (``far_field``, #596). An image
+plane far from any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large
+defocus is a large error): the reference sphere is defined wherever the plane is. The PSF and
+Strehl ratio are given only where the grid of rays can follow the phase (below); a plane far from
+focus usually has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
 
 A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
 ratio (#114): its wavefront is compared with a plane wave travelling along the chief ray (as
@@ -165,7 +165,8 @@ COLLIMATED_IMAGE_REASON = (
 OUT_OF_FOCUS_PSF_REASON = (
     "No diffraction image: the image plane is far from any focus, so the wavefront changes too "
     "fast across the pupil for a diffraction calculation. The RMS wavefront error is given; the "
-    "spot diagram is the better guide"
+    "spot diagram is the better guide. (Light that leaves parallel, to 1 mrad RMS, has a PSF as "
+    "an angle instead)"
 )
 OUT_OF_FOCUS_NOTE = (
     "The image plane is far from any focus: the wavefront error is mostly defocus. Where "
@@ -1001,8 +1002,8 @@ def psf_unavailable_reason(state: OpticalState, wave: PupilWave | None = None) -
 
 
 def no_image_reason(wave: PupilWave) -> str:
-    """Why a pupil wave has no image, and no PSF on it to try ("" if it has): no light, or a collimated output. A
-    plane far from any focus has one to try, which may be too steep for the rays (#218)."""
+    """Why a pupil wave has no image, and no PSF on it to try ("" if it has): no light, or a
+    collimated output. A plane far from any focus has one to try, which may be too steep for the rays (#218)."""
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
     return COLLIMATED_IMAGE_REASON if wave.is_collimated else ""

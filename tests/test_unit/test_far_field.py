@@ -13,6 +13,7 @@ from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, examples, far_field, wavefront
 from raycrafter.core.aberrated_lens import from_waves
+from raycrafter.core.media import set_gap_medium
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.plot_geometry import psf_text
 from raycrafter.core.prescription import LensSurface
@@ -118,7 +119,8 @@ def test_a_known_divergence_stays_in_and_refocusing_takes_it_out(gap_error_mm):
     assert result.strehl == pytest.approx(float(np.sinc(waves)) ** 2, abs=5e-4)
     assert result.rms_wavefront_waves == pytest.approx(abs(waves) / math.sqrt(12.0), rel=1e-3)
     assert far.strehl_refocused == pytest.approx(1.0, abs=1e-3)
-    assert far.vergence_dioptres == pytest.approx(1000.0 * vergence_per_mm, rel=1e-3)
+    assert far.vergence_x_dioptres == pytest.approx(1000.0 * vergence_per_mm, rel=1e-3)
+    assert far.vergence_y_dioptres == far.vergence_x_dioptres
     assert far.differs_refocused(result.strehl)
     assert "refocused)" in psf_text(result)
     assert any("if refocused" in note for note in result.notes)
@@ -143,6 +145,62 @@ def test_a_known_coma_gives_its_strehl_ratio():
     assert 0.6 < expected < 0.9
     assert result.strehl == pytest.approx(expected, abs=0.003)
     assert not result.far_field.differs_refocused(result.strehl)
+
+
+@pytest.mark.parametrize("waves", [1.0, 2.0, 3.0])
+def test_refocused_is_the_brightest_focus_not_the_smallest_rms_error(waves):
+    """W040 of spherical aberration: on the axis the PSF is the square of the integral of
+    exp(2 pi i (W040 r^4 + W020 r^2)) over the disc, here at its largest over all W020. From 2.3
+    waves that is not at W020 = -W040, where the RMS error is smallest (0.12 of 0.26 at 3)."""
+    aberrations = from_waves({"W040": waves}, 1.0, WAVELENGTH_NM)
+    result = compute_psf(ideal_expander(aberrations=aberrations))
+    nodes, weights = np.polynomial.legendre.leggauss(200)
+    square = 0.5 * (nodes + 1.0)  # r^2, over which the disc's area is even
+
+    def peak(defocus_waves: float) -> float:
+        phase = 2.0 * np.pi * (waves * square**2 + defocus_waves * square)
+        return float(abs(np.exp(1j * phase) @ (0.5 * weights)) ** 2)
+
+    brightest = max(peak(-waves + each) for each in np.linspace(-3.0, 3.0, 1201))
+    far = result.far_field
+    assert far.strehl_refocused == pytest.approx(brightest, abs=0.002)
+    if waves == 3.0:
+        assert brightest > 2.0 * peak(-waves)
+        # Of its two equal foci, the one nearer the light as it is (whose W020 is 0).
+        rim_waves = 0.5e-3 * far.vergence_x_dioptres * (0.5 * BEAM_OUT_MM) ** 2 / WAVELENGTH_MM
+        assert abs(rim_waves) == pytest.approx(waves - 1.0, abs=0.1)
+
+
+def test_light_broken_into_rings_has_no_width():
+    """The width of the brightest lobe says nothing of light spread over many."""
+    result = compute_psf(ideal_expander(1.0))
+    assert result.strehl < far_field.SMALLEST_STREHL_WITH_WIDTH
+    assert math.isnan(result.far_field.fwhm_x_urad)
+    assert "FWHM" not in psf_text(result) and "nan" not in psf_text(result)
+
+
+def test_light_that_ends_in_water_has_the_angles_it_would_have_in_air():
+    """Snell: through a flat window its sines grow by the index, to those of the wave in air."""
+    state = ideal_expander(0.3)
+    in_air = compute_psf(state)
+    set_gap_medium(state, 1, "water")
+    in_water = compute_psf(state)
+    assert in_water.strehl == pytest.approx(in_air.strehl, abs=0.02)
+    assert in_water.far_field.airy_radius_urad == pytest.approx(
+        in_air.far_field.airy_radius_urad, rel=0.005
+    )
+    assert in_water.far_field.vergence_x_dioptres == pytest.approx(
+        in_air.far_field.vergence_x_dioptres, rel=0.02
+    )
+    sweep = compute_wavefront_vs_field(state, 0.5, 2)
+    assert sweep.strehl[0][0] == pytest.approx(in_water.strehl, abs=1e-4)
+
+
+def test_light_that_is_not_quite_parallel_is_told_of_the_limit():
+    """Past 1 mrad RMS the PSF is one on the image plane again, here far from any focus."""
+    just_parallel, past_it = compute_psf(ideal_expander(3.0)), compute_psf(ideal_expander(4.0))
+    assert just_parallel.far_field is not None and past_it.far_field is None
+    assert "to 1 mrad RMS, has a PSF as an angle" in past_it.unavailable_reason
 
 
 # --------------------------------------------------- the same design focused, and the sweep
@@ -181,9 +239,8 @@ def test_the_strehl_ratio_is_the_field_sweeps(make):
     assert result.rms_wavefront_waves == pytest.approx(sweep.rms_waves[0][0], rel=1e-3)
 
 
-def test_a_cylindrical_expander_is_narrow_only_where_it_widened_the_beam():
-    """N-BK7 cylinders that double the beam in y alone: an evenly lit ellipse, whose far field is
-    an Airy pattern stretched in x."""
+def cylindrical_expander(gap_error_mm: float = 0.0, times: float = 2.0) -> OpticalState:
+    """N-BK7 cylinders that widen a 4 mm beam in y alone."""
     index = 1.51509  # N-BK7 at 632.8 nm
     first_radius, thickness = 25.84, 5.0
     first = PlacedLens(
@@ -199,26 +256,63 @@ def test_a_cylindrical_expander_is_narrow_only_where_it_widened_the_beam():
         "S",
         [
             LensSurface(math.inf, thickness, "N-BK7"),
-            LensSurface(-2.0 * first_radius, 0.0, "air", is_cylinder=True),
+            LensSurface(-times * first_radius, 0.0, "air", is_cylinder=True),
         ],
-        12.7,
+        25.0,
         0.0,
     )
     focal_mm = first_radius / (index - 1.0)
-    second.z = first.back_z + 3.0 * focal_mm - 2.0 * thickness / index
+    second.z = first.back_z + (1.0 + times) * focal_mm - 2.0 * thickness / index + gap_error_mm
     state = lenses_alone([first, second], WAVELENGTH_NM)
     state.image_z = second.back_z + 200.0
     state.fields = [BeamField(diameter_mm=BEAM_IN_MM, wavelength_nm=WAVELENGTH_NM)]
+    return state
+
+
+def test_a_cylindrical_expander_is_narrow_only_where_it_widened_the_beam():
+    """The beam doubled in y alone is an evenly lit ellipse, whose far field is an Airy pattern
+    stretched in x: so is the dashed ring."""
+    state = cylindrical_expander()
     result = compute_psf(state)
     far = result.far_field
     assert not result.unavailable_reason
     assert result.strehl > 0.95  # what spherical aberration leaves
     assert far.fwhm_x_urad == pytest.approx(AIRY_FWHM * 1e6 * WAVELENGTH_MM / 4.0, rel=0.01)
     assert far.fwhm_y_urad == pytest.approx(AIRY_FWHM * 1e6 * WAVELENGTH_MM / 8.0, rel=0.03)
-    assert "(x)" in psf_text(result)
+    ring = far_field.picture_scale(result).airy_half_widths
+    assert ring[0] == pytest.approx(1.22 * 1e6 * WAVELENGTH_MM / 4.0, rel=0.01)
+    assert ring[1] == pytest.approx(1.22 * 1e6 * WAVELENGTH_MM / 8.0, rel=0.03)
+    assert ring[1] == pytest.approx(far.airy_radius_urad)
+    (drawn,) = draw_psf(result).axes[0].lines
+    assert np.ptp(drawn.get_xdata()) == pytest.approx(2.0 * ring[0], rel=1e-3)
+    assert np.ptp(drawn.get_ydata()) == pytest.approx(2.0 * ring[1], rel=1e-3)
+    text = psf_text(result)
+    assert text.count("(x)") == 2 and "\u2033" not in text
     assert not wavefront.psf_unavailable_reason(state)
     sweep = compute_wavefront_vs_field(state, 0.5, 2)
     assert sweep.strehl[0][0] == pytest.approx(result.strehl, abs=1e-4)
+
+
+def test_the_picture_of_a_very_elliptical_beam_reaches_past_its_wide_ring():
+    """Widened five times in y: five Airy radii of y alone would cut the pattern off in x."""
+    far = compute_psf(cylindrical_expander(times=5.0)).far_field
+    assert far.airy_half_widths_urad[0] > 4.5 * far.airy_half_widths_urad[1]
+    assert far.x_urad[-1] > 4.0 * far.airy_half_widths_urad[0]
+    assert math.isfinite(far.fwhm_x_urad) and math.isfinite(far.fwhm_y_urad)
+
+
+def test_divergence_in_one_direction_alone_is_taken_out_there():
+    """A cylinder out of place: a focus moved for x and y together would leave most of it."""
+    good, off = compute_psf(cylindrical_expander()), compute_psf(cylindrical_expander(0.8))
+    far = off.far_field
+    assert off.strehl < 0.6
+    assert far.strehl_refocused == pytest.approx(good.far_field.strehl_refocused, abs=0.005)
+    assert abs(far.vergence_x_dioptres) < 0.01 * far.vergence_y_dioptres
+    second_focal_mm = 2.0 * 25.84 / 0.51509
+    # Beyond what already makes the best of the lenses' own spherical aberration.
+    added = far.vergence_y_dioptres - good.far_field.vergence_y_dioptres
+    assert added == pytest.approx(1000.0 * 0.8 / second_focal_mm**2, rel=0.05)
+    assert "along x and y apart: along x the light" in far_field.refocused_note(far)
 
 
 # ------------------------------------------------------------------------------- Zemax
@@ -307,7 +401,7 @@ def test_a_wide_far_field_is_in_milliradians():
     result = compute_psf(state)
     scale = far_field.picture_scale(result)
     assert scale.x_label == "x angle (mrad)"
-    assert scale.airy_radius == pytest.approx(result.far_field.airy_radius_urad / 1000.0)
+    assert scale.airy_half_widths[0] == pytest.approx(result.far_field.airy_radius_urad / 1000.0)
     assert "mrad" in psf_text(result)
     axes = draw_psf(result).axes[0]
     assert axes.get_xlabel() == "x angle (mrad)"
