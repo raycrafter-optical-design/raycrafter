@@ -31,11 +31,12 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import replacement, windows
-from raycrafter.core.materials import material_label
+from raycrafter.core.materials import CUBE_MATERIALS, material_label, model_glass_numbers
 from raycrafter.core.state import (
     BeamSplitterCube,
     OpticalState,
     PlacedLens,
+    WindowSpec,
     is_beam_splitter_cube,
     turns_light,
 )
@@ -43,7 +44,6 @@ from raycrafter.lenscatalog.catalog import UNCOATED
 
 DEFAULT_SIZE_MM = 25.4
 DEFAULT_MATERIAL = "N-BK7"
-CUBE_GLASSES = ("N-BK7", "N-SF1")  # what catalogue cubes are mostly made of, offered first
 CUBE_NAME_PREFIX = "Beam splitter cube"
 UP_DEG = 90.0  # the side of a new cube: +y, up in the side view
 SIDES_DEG = (0.0, 90.0, 180.0, 270.0)
@@ -87,8 +87,10 @@ def make_cube(
     ----------
     size_mm : float
         The length of its edges.
-    material, coating : str
-        As a window's (``windows.make_window``).
+    material : str
+        One of ``materials.CUBE_MATERIALS`` or a model glass.
+    coating : str
+        Of the outer faces, as a window's (``windows.WINDOW_COATINGS``).
     side_deg : float
         The side the turned light leaves by: 0 (+x), 90 (+y), 180 (-x) or 270 (-y).
     turns, turns_back : bool
@@ -114,17 +116,24 @@ def make_cube(
         )
     size_mm = float(size_mm)
     turns, turns_back = bool(turns), bool(turns_back)
-    block = windows.make_window(
-        thickness_mm=size_mm,
-        material=material,
-        coating=coating,
+    spec = WindowSpec(material=material, thickness_mm=size_mm, coating=coating)
+    square = (size_mm, size_mm)
+    offered = [glass.name for glass in CUBE_MATERIALS]
+    if material not in offered and model_glass_numbers(material) is None:
+        raise ValueError(
+            f"{material} is not a glass RayCrafter offers for a beam splitter cube: choose from "
+            f"{', '.join(offered)}"
+        )
+    windows.check_spec(spec, size_mm, square, CUBE_MATERIALS)
+    return PlacedLens(
+        part_number=f"{CUBE_NAME_PREFIX} {material_label(material)} {size_mm:g} mm",
+        surfaces=windows.window_surfaces(spec),
+        semi_aperture=0.5 * size_mm,
         z=z,
-        width_mm=size_mm,
-        height_mm=size_mm,
+        window=spec,
+        rectangle_mm=square,
+        cube=BeamSplitterCube(_turn_deg(side, turns), turns, turns_back),
     )
-    block.part_number = f"{CUBE_NAME_PREFIX} {material_label(material)} {size_mm:g} mm"
-    block.cube = BeamSplitterCube(_turn_deg(side, turns), turns, turns_back)
-    return block
 
 
 def set_cube(

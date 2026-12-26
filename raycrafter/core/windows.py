@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from raycrafter.core import replacement
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.diode_windows import WINDOW_GLASSES
-from raycrafter.core.materials import WINDOW_MATERIALS, material_label
+from raycrafter.core.materials import WINDOW_MATERIALS, NamedMaterial, material_label
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -141,9 +141,12 @@ def window_name(
 
 
 def check_spec(
-    spec: WindowSpec, diameter_mm: float, rectangle_mm: tuple[float, float] | None = None
+    spec: WindowSpec,
+    diameter_mm: float,
+    rectangle_mm: tuple[float, float] | None = None,
+    materials: tuple[NamedMaterial, ...] = WINDOW_MATERIALS,
 ) -> None:
-    """Refuse a window that cannot be made.
+    """Refuse a window that cannot be made (``materials``: those offered for this kind of one).
 
     Raises
     ------
@@ -157,7 +160,7 @@ def check_spec(
         raise ValueError("A window needs a diameter greater than 0 mm")
     if not spec.thickness_mm > 0.0:
         raise ValueError("A window needs a thickness greater than 0 mm")
-    offered = {material.name for material in WINDOW_MATERIALS}
+    offered = {material.name for material in materials}
     # A laser diode's window keeps its maker's glass (BK7, K3, ZnSe; ``diode_windows``, #144),
     # though only the offered ones are listed to choose from.
     if (

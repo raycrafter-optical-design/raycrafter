@@ -92,7 +92,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         # (#592) Only those the light goes straight through are written (``zmx_problem``).
         left_out.append(
             "the diagonal of beam splitter cubes (each is written as the block of glass it is for "
-            "light going straight through, and comes back as a square window)"
+            "light going straight through, and comes back as a square plate)"
         )
     if state.detector is not None:
         left_out.append("the detector")

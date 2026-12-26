@@ -108,6 +108,14 @@ WINDOW_MATERIALS = (
     ),
 )
 
+# The glasses of a beam splitter cube (#592), in the order offered: what catalogue cubes are mostly
+# made of.
+CUBE_MATERIALS = (
+    NamedMaterial("N-BK7", "N-BK7"),
+    NamedMaterial("N-SF1", "N-SF1"),
+    NamedMaterial("SILICA", "UV fused silica"),
+)
+
 
 # The media that may fill a gap, in the order offered. Air first: the default.
 IMMERSION_MEDIA = (
@@ -131,7 +139,7 @@ IMMERSION_MEDIA = (
     ),
     NamedMaterial(GLYCEROL, "Glycerol", "Glycerol (Gupta et al. 2022), fitted from 400 to 710 nm."),
 )
-_NAMED_MATERIALS = WINDOW_MATERIALS + IMMERSION_MEDIA
+_NAMED_MATERIALS = WINDOW_MATERIALS + CUBE_MATERIALS + IMMERSION_MEDIA
 
 
 def optiland_source(name: str) -> MaterialSource | None:

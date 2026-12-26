@@ -85,7 +85,7 @@ class CubeTools:
         it stand at the cube's side, out of the light going in.
 
         ``size_mm`` (25.4 by default) is the length of its edges, ``material`` its glass (N-BK7 by
-        default; N-SF1 is the other common one; ``list_window_options``) and ``coating`` that of
+        default; N-SF1 is the other common one, SILICA is offered too) and ``coating`` that of
         the outer faces ("Uncoated" by default). With no ``front_z_mm`` it goes just after the last
         element; otherwise into the free position nearest that z.
 
