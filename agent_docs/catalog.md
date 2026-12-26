@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -24,6 +24,11 @@ ZMX round trips, transmission);
 gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places an OAP and an on-axis mirror). A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
+- `c.parts_list` (#594): `parts_list(state, catalog)` -> `PartsList` (`OrderRow`, `OtherRow`): what to buy
+  for a design. `LINK_PATTERNS` (supplier -> page address): add one only after opening it for three parts of
+  that supplier. `table_rows`, `tab_separated_text`, `csv_text`: what the window copies and saves. The
+  catalogue names no replacement, so `OrderRow.replacement` is None. Tests `test_parts_list`,
+  gui `test_parts_list_window`.
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states
   them, `numerical_aperture`, `working_distance_mm`, `immersion`, `apertures_derived`, `notes`,
   #318; `provenance`, one of `PROVENANCE_MEANINGS`: the fidelity tier of a design, below);

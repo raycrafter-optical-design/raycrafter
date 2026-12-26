@@ -84,6 +84,7 @@ class PartsListWindow(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # nor a frame round a current cell
         self.table.setWordWrap(True)
         self.table.cellClicked.connect(self._cell_clicked)
         # Widening or narrowing the description changes how many lines it takes.
@@ -181,7 +182,7 @@ class PartsListWindow(QDialog):
             self._add_heading(OTHER_HEADING)
         for other in self.parts.not_to_order:
             known = other_details(other)
-            description = f"{known}\n{other.reason}" if known else other.reason
+            description = f"{known}. {other.reason}" if known else other.reason
             self._add_row(
                 (
                     str(other.quantity),
