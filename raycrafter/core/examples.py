@@ -67,7 +67,7 @@ COUSA_SCAN_MIRROR_Z_MM = 8.15
 COUSA_SCAN_LENS_Z_MM = 61.075  # of one lens; its Plossl pair is about the same centre
 COUSA_TUBE_LENS_Z_MM = 314.246
 COUSA_OBJECTIVE_Z_MM = 526.865
-COUSA_TO_COVER_GLASS_MM = 20.002  # where the light focuses 0.35 mm behind the glass
+COUSA_TO_COVER_GLASS_MM = 20.004  # where the light focuses 0.35 mm behind the glass
 COVER_GLASS_SIZE_MM = 12.0
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
 
