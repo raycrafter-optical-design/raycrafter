@@ -6,13 +6,14 @@ import sys
 
 import pytest
 
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import CubeKind, PolarisationKind, PolarisationPlateKind
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.glass_dialog import POLARISATION_ROW
 from raycrafter.gui.light_delivered_dialog import glass_rows
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.material_choice import CUSTOM
-from raycrafter.gui.tool_palette import WINDOW_FAMILY, Tool
+from raycrafter.gui.tool_palette import POLARISATION_FAMILY, POLARISATION_KINDS, Tool
 from raycrafter.report.html_report import build_report_html
 from tests.test_unit.test_polarisation import double_pass, folded
 
@@ -53,23 +54,30 @@ def plate_indices(window: MainWindow) -> list[int]:
     return [row for row, each in enumerate(elements) if getattr(each, "polarisation", None)]
 
 
-def test_the_window_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(application):
+def shown_plate_tools(window: MainWindow) -> list[Tool]:
+    actions = window.tool_palette.tool_actions
+    return [tool for tool in POLARISATION_FAMILY if actions[tool].isVisible()]
+
+
+def test_the_plates_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(application):
     window = MainWindow()
     window.show()
     application.processEvents()
-    menu = window.tool_palette.window_family_menu
-    assert [entry.text() for entry in menu.actions()] == [
-        "Add window (W)",
-        "Add wave plate or polariser",
+    menu = window.tool_palette.polarisation_family_menu
+    entries = {entry.text(): entry for entry in menu.actions()}
+    assert list(entries) == [
+        "Add half-wave plate",
+        "Add quarter-wave plate",
+        "Add linear polariser",
     ]
-    menu.actions()[1].trigger()
-    assert window.tools.tool == Tool.ADD_POLARISATION_PLATE
-    visible = [tool for tool in WINDOW_FAMILY if window.tool_palette.tool_actions[tool].isVisible()]
-    assert visible == [Tool.ADD_POLARISATION_PLATE]
+    assert shown_plate_tools(window) == [Tool.ADD_QUARTER_WAVE_PLATE]
+    entries["Add half-wave plate"].trigger()
+    assert window.tools.tool == Tool.ADD_HALF_WAVE_PLATE
+    assert shown_plate_tools(window) == [Tool.ADD_HALF_WAVE_PLATE]
     settings = window.context_bar.polarisation_settings
+    assert settings.kind_box.currentData() == PolarisationPlateKind.HALF_WAVE
     assert settings.wavelength_box.value() == window.model.state.selected_field.wavelength_nm
     settings.axis_box.setValue(22.5)
-    choose(settings.kind_box, PolarisationPlateKind.HALF_WAVE)
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 200.0)))
     window.recompute_and_redraw()
     (index,) = plate_indices(window)
@@ -77,6 +85,50 @@ def test_the_window_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(a
     assert (placed.kind, placed.axis_deg) == (PolarisationPlateKind.HALF_WAVE, 22.5)
     assert window.tools.tool == Tool.MOVE and window.side_view.selected_index == index
     assert window.context_bar.pages.currentWidget() is settings.parentWidget()
+    assert shown_plate_tools(window) == [Tool.ADD_HALF_WAVE_PLATE]  # what the button adds next
+    window.undo()
+    assert plate_indices(window) == []
+
+
+@pytest.mark.parametrize("tool", POLARISATION_FAMILY)
+def test_each_plate_tool_places_its_own_kind_on_an_empty_bench(application, tool):
+    model = OpticalModel()
+    while model.state.elements:
+        model.delete_element(0)
+    window = MainWindow(model)
+    window.show()
+    application.processEvents()
+    window.tool_palette.tool_actions[tool].trigger()
+    (ghost,) = window.side_view.placement.elements
+    assert ghost.polarisation.kind == POLARISATION_KINDS[tool]
+    window.tools.escape()
+    assert window.side_view.placement is None and window.tools.tool == Tool.MOVE
+    window.tool_palette.tool_actions[tool].trigger()
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 50.0)))
+    (plate,) = window.model.state.elements
+    assert plate.polarisation.kind == POLARISATION_KINDS[tool]
+
+
+def test_another_kind_chosen_in_the_bar_while_placing_is_the_tool_on_the_button(application):
+    """The button shows what a click on the bench adds; a plate already there is only changed."""
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.tools.choose_tool(Tool.ADD_QUARTER_WAVE_PLATE)
+    choose(window.context_bar.polarisation_settings.kind_box, PolarisationPlateKind.POLARISER)
+    assert window.tools.tool == Tool.ADD_POLARISER
+    assert shown_plate_tools(window) == [Tool.ADD_POLARISER]
+    (ghost,) = window.side_view.placement.elements
+    assert ghost.polarisation.kind == PolarisationPlateKind.POLARISER
+    assert "polariser" in window.statusBar().currentMessage()
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 200.0)))
+    window.recompute_and_redraw()
+    choose(window.context_bar.polarisation_settings.kind_box, PolarisationPlateKind.HALF_WAVE)
+    (index,) = plate_indices(window)
+    kind = window.model.state.elements[index].polarisation.kind
+    assert kind == PolarisationPlateKind.HALF_WAVE
+    assert window.tools.tool == Tool.MOVE
+    assert shown_plate_tools(window) == [Tool.ADD_POLARISER]
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -200,7 +252,7 @@ def test_the_report_has_a_table_for_each_wavelength(window):
 
 
 @pytest.mark.parametrize(
-    "tool", [Tool.ADD_WINDOW, Tool.ADD_POLARISATION_PLATE, Tool.ADD_BEAM_SPLITTER_CUBE]
+    "tool", [Tool.ADD_WINDOW, Tool.ADD_QUARTER_WAVE_PLATE, Tool.ADD_BEAM_SPLITTER_CUBE]
 )
 def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool):
     window = MainWindow()
@@ -211,7 +263,7 @@ def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool
     bar = window.context_bar
     settings, changing_box = {
         Tool.ADD_WINDOW: (bar.window_settings, bar.window_settings.shape_box),
-        Tool.ADD_POLARISATION_PLATE: (
+        Tool.ADD_QUARTER_WAVE_PLATE: (
             bar.polarisation_settings,
             bar.polarisation_settings.kind_box,
         ),
