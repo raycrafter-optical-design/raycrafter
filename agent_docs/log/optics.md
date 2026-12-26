@@ -186,6 +186,13 @@ W: US08964096-2 lost 9 of 331 rays at 16 deg where the asphere in front of H-LAF
 rejects a root with t < 0 and takes the far side of the sphere (110 mm away). Zemax meets the point nearest the vertex plane, forward or back.
 Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itself (one place for all workarounds).
 
+### 261226 A steep ray meets a curved image nearest its vertex plane
+D: every curved IMG (sphere, conic, asphere, toroid) gets the rule of `c.image_optiland`: where a crossing is nearer the vertex plane
+than OL's pick, take it. Other rays keep OL's answer to the bit. Same rule as `image_surface.on_shifted_image`, and as Zemax.
+W: beyond 45 deg a ray aimed at the vertex of an IMG curved towards the lens first crosses the half sphere near its equator. OL takes that
+one: a 5 mm detector showed 73 % of a cone of NA 0.8 that lands on it whole. Lens faces have an aperture, which OL prefers a crossing inside of.
+Rejected: giving the IMG surface the detector's aperture (it would clip the trace; the detector is counted after it).
+
 ### 261204 Rim inset 2e-5 -> 1e-7, aiming tolerance 1e-6 -> 1e-8 (#239)
 D: `STOP_FILL_FRACTION` 1 - 1e-7 (was 1 - 2e-5); `AIM_TOLERANCE` 1e-8, `WARM_AIM_TOLERANCE` 3e-8, `MIN_AIM_TOLERANCE_MM` 1e-8 mm (were 1e-6, 1e-5, 1e-7). Rays stay moved, not clip-tested.
 W: the inset showed as 4 Partial rows against Zemax (AC254 position/slope, apodization_filled_stop slope and F/#: 1.1e-6 slope, 2e-5 F/#). The solver's actual error is ~1e-9 (Broyden is superlinear), far below its tolerance, so the tolerance can be tightened at no measurable cost (same solver trace counts on AC254 and apodization_filled_stop).

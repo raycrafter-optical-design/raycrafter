@@ -17,9 +17,11 @@ The search
    first few starting points all lead to designs as good that meet every target, the rest are left.
 4. If the targets cannot all be met, the search goes on from the nearest designs, for the best light
    among those as near (``design_check``). If the task cannot be done, it is for the best light.
-5. The best few ends are checked in full. One replaces the bench as it is only if it is better there
-   and breaks no limit, so the result is never worse than the start. (With one gap, more light
-   counts as better before the quality does, as it does in ``gap_optimisation``.)
+5. The best few ends are checked in full, and more of them if none of these does there what the
+   search said it does (``_checked_in_full``). One replaces the bench as it is only if it is better
+   by that check and breaks no limit, so the result is never worse than the start, and one that
+   fails its check never wins over one that passes. (With one gap, of designs that do as well by the
+   task and the targets, more light counts before the quality does, as in ``gap_optimisation``.)
 
 Ends that are equally good but have different gaps mean that the request does not settle those
 gaps; ends that are worse are other valleys, each the best for some way around. The result says both.
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -50,6 +52,7 @@ from raycrafter.core.gap_optimisation import (
     place_planes_for_collimated_output,
 )
 from raycrafter.core.gap_trials import FREE_TOLERANCE, Aims, GapTrials, Trial, set_gaps
+from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import OpticalState
 
 SAMPLES_PER_GAP = 30  # lengths tried to choose the starting points from, of each of two kinds
@@ -60,6 +63,7 @@ SAME_GAPS_MM = 0.1  # ends whose gaps differ by no more are the same design
 SAME_QUALITY_FRACTION = 0.01  # ends whose qualities differ by no more are equally good
 SAME_QUALITY = 0.01  # or by no more than this (µm or µrad)
 ENDS_CHECKED = 4  # different ends that are checked in full
+MOST_CHECKED = 24  # designs, if none of those does by the full check what the search said
 SAMPLE_SEED = 593  # the same request always gives the same result
 
 Progress = Callable[[float, str], None]
@@ -102,6 +106,9 @@ class GapsOptimisation:
         How many designs were traced.
     design : str
         The ``design_fingerprint`` of the bench it was worked out for.
+    scanner_not_imaged : bool
+        True if light from a scanner is to leave collimated: only its angles were looked at then, not
+        where behind the lenses the scanned beams cross.
     """
 
     request: DesignRequest
@@ -115,6 +122,7 @@ class GapsOptimisation:
     gaps_at_limit: tuple[int, ...]
     trials: int
     design: str
+    scanner_not_imaged: bool = False
 
     @property
     def improved(self) -> bool:
@@ -126,8 +134,9 @@ class GapsOptimisation:
         """True if every starting point ended at the best design or one as good."""
         return self.same_design == self.starting_points
 
-    def notes(self) -> list[str]:
-        """What the user should know about the result, in sentences."""
+    def notes(self, gap_names: Mapping[int, str] | None = None) -> list[str]:
+        """What the user should know about the result, in sentences. ``gap_names`` has what to
+        call the gaps, by the element in front; without it they are called by its number."""
         notes = [f"Target not met: {target.describe()}" for target in self.after.missed]
         if self.after.task.met and self.after.missed:
             notes.append(
@@ -145,22 +154,31 @@ class GapsOptimisation:
         if self.unsettled_gaps:
             notes.append(
                 "Equally good designs have other lengths for "
-                f"{_gap_list(self.unsettled_gaps)}: what was asked does not settle them"
+                f"{_gap_list(self.unsettled_gaps, gap_names)}: what was asked does not settle them"
             )
         if self.starting_points > 1 and not self.starts_agree:
             notes.append(
-                f"The starting points did not all end at designs as good: {self.same_design} of "
-                f"{self.starting_points} ended at the best"
+                f"Of {self.starting_points} searches from different gaps, {self.same_design} ended at "
+                "a design as good as this: there may be a better one that none of them found"
+            )
+        if self.scanner_not_imaged and self.improved:
+            notes.append(
+                "Where the scanned beams cross behind the lenses was not looked at, and may have moved"
             )
         if self.gaps_at_limit:
-            notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit)}")
+            notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit, gap_names)}")
         return notes
 
 
-def _gap_list(indices: tuple[int, ...]) -> str:
+def _gap_list(indices: tuple[int, ...], gap_names: Mapping[int, str] | None) -> str:
     """Gaps in words, e.g. "the source gap and gap 1"."""
     names = [
-        "the source gap" if index == gaps.SOURCE_GAP_INDEX else f"gap {index}" for index in indices
+        gap_names[index]
+        if gap_names is not None
+        else "the source gap"
+        if index == gaps.SOURCE_GAP_INDEX
+        else f"gap {index}"
+        for index in indices
     ]
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
@@ -290,14 +308,9 @@ def optimise_gaps(
         raise ValueError("Too little light gets through to measure, with any gaps that were tried")
 
     report(0.95, "Checking the best designs in full")
-    checked = [(current, before)]
-    for candidate in _different(_ranked(search, stopped))[:ENDS_CHECKED]:
-        applied = copy.deepcopy(state)
-        _set(applied, request, candidate.gaps_mm)
-        check = check_design(applied, request)
-        if check.keeps_limits_of(before):
-            checked.append((candidate.gaps_mm, check))
-    chosen, after = _best_checked(checked)
+    chosen, after = _best_checked(
+        _checked_in_full(state, request, current, before, search, stopped)
+    )
     same, unsettled = _agreement(search.ends, chosen)
     at_limit = np.minimum(chosen - shortest, longest - chosen) < AT_BOUND_TOLERANCE_MM
     report(1.0, "Done")
@@ -316,7 +329,48 @@ def optimise_gaps(
         gaps_at_limit=tuple(np.array(request.gap_indices)[at_limit].tolist()),
         trials=trials.count,
         design=design,
+        scanner_not_imaged=request.goal == COLLIMATE and has_scanners(state),
     )
+
+
+def _checked_in_full(
+    state: OpticalState,
+    request: DesignRequest,
+    current: np.ndarray,
+    before: DesignCheck,
+    search: _Search,
+    stopped: bool,
+) -> list[tuple[np.ndarray, DesignCheck]]:
+    """The gaps and the full check of the bench as it is, and of the best designs found that keep
+    its limits.
+
+    The quick trials and the full check are to agree, but where a beam is cut they measure it by
+    other rays. So if none of the best ends does the task, or comes as near to the targets, as the
+    search said the best does, more designs are checked: the other ends, and then those that
+    were the best before them, the latest first.
+    """
+    checked = [(current, before)]
+    ranked = _ranked(search, stopped)
+    if not ranked:
+        return checked
+    said = ranked[0].order
+    first = min(len(_different(ranked)), ENDS_CHECKED)
+    candidates = _different([*ranked, *reversed(search.seen[-MOST_CHECKED:])])[:MOST_CHECKED]
+    for number, candidate in enumerate(candidates):
+        if number >= first and any(_does_as_said(check, said) for _gaps, check in checked):
+            break
+        applied = copy.deepcopy(state)
+        _set(applied, request, candidate.gaps_mm)
+        check = check_design(applied, request)
+        if check.keeps_limits_of(before):
+            checked.append((candidate.gaps_mm, check))
+    return checked
+
+
+def _does_as_said(check: DesignCheck, said: tuple[float, float, float]) -> bool:
+    """True if a design does the task by the full check, and comes as near to the targets, as an
+    ``order`` from the quick trials has it."""
+    return (check.task.met or said[0] > 0.0) and as_near(check.order[1], said[1])
 
 
 def _best_checked(checked: list[tuple[np.ndarray, DesignCheck]]) -> tuple[np.ndarray, DesignCheck]:
@@ -328,18 +382,8 @@ def _best_checked(checked: list[tuple[np.ndarray, DesignCheck]]) -> tuple[np.nda
     merit. No target may be lost by it.
     """
     current, before = checked[0]
-    others = checked[1:]
     if current.size == 1:
-        missed = {target.name for target in before.missed}
-        lighter = [
-            each
-            for each in others
-            if sum(each[1].rays_through) > sum(before.rays_through)
-            and {target.name for target in each[1].missed} <= missed
-        ]
-        if lighter:
-            most = max(sum(check.rays_through) for _gaps, check in lighter)
-            checked = [each for each in lighter if sum(each[1].rays_through) == most]
+        checked = _with_most_light(checked)
     best = checked[best_of([check.order for _gaps, check in checked])]
     if best[1] is before:
         return best
@@ -356,6 +400,22 @@ def _best_checked(checked: list[tuple[np.ndarray, DesignCheck]]) -> tuple[np.nda
         as_good,
         key=lambda each: (-sum(each[1].rays_through), float(np.abs(each[0] - current).sum())),
     )
+
+
+def _with_most_light(
+    checked: list[tuple[np.ndarray, DesignCheck]],
+) -> list[tuple[np.ndarray, DesignCheck]]:
+    """For one gap: of the designs checked in full that do as well by the task and the targets as
+    any, those that let the most light through, if that is more than the bench as it is does."""
+    before = checked[0][1]
+    does_task = any(check.task.met for _gaps, check in checked)
+    left = [each for each in checked if each[1].task.met or not does_task]
+    nearest = min(check.order[1] for _gaps, check in left)
+    left = [each for each in left if as_near(each[1].order[1], nearest)]
+    most = max(sum(check.rays_through) for _gaps, check in left)
+    if most <= sum(before.rays_through):
+        return checked
+    return [each for each in left if sum(each[1].rays_through) == most]
 
 
 def _search_all(search: _Search, current: np.ndarray, report: Progress) -> int:

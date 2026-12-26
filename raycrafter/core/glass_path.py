@@ -42,6 +42,7 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"
+_K_SAMPLES = 200  # where a glass's absorption table is looked at for any absorption
 
 
 @dataclass(frozen=True)
@@ -136,26 +137,46 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         path.unavailable_reason = "The central ray of the field is blocked"
         return path
 
+    path.surfaces = surface_crossings(state)
     for index, lens in real_lenses:
+        first_number = state.surface_range(index)[0]
+        for position, surface in enumerate(lens.surfaces_in_use()[:-1]):
+            if surface.material_after != AIR:
+                here = first_number + position
+                length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
+                path.pieces.append(GlassPiece(index, lens.name, surface.material_after, length_mm))
+    path.media = _medium_pieces(state, points)
+    path.black_boxes = _black_box_crossings(state, optic, light.wavelength_nm)
+    return path
+
+
+def surface_crossings(state: OpticalState) -> list[SurfaceCrossing]:
+    """Every surface of the design's lenses of real glass at which the material changes, in the
+    order the light meets them. A lens's outer faces meet whatever fills the gap beside them.
+    Nothing is traced."""
+    crossings = []
+    for index, lens in enumerate(state.elements):
+        if not isinstance(lens, PlacedLens) or lens.is_paraxial or lens.is_black_box:
+            continue
         first_number = state.surface_range(index)[0]
         surfaces = lens.surfaces_in_use()
         before = state.medium_behind(index - 1)  # what fills the gap in front of the lens
         for position, surface in enumerate(surfaces):
-            here = first_number + position
             is_last = position == len(surfaces) - 1
             after = lens.medium_after if is_last else surface.material_after
             if before != after:
-                is_outer = position == 0 or is_last
-                path.surfaces.append(
-                    SurfaceCrossing(index, lens.name, here, before, after, is_outer=is_outer)
+                crossings.append(
+                    SurfaceCrossing(
+                        index,
+                        lens.name,
+                        first_number + position,
+                        before,
+                        after,
+                        is_outer=position == 0 or is_last,
+                    )
                 )
-            if not is_last and after != AIR:
-                length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
-                path.pieces.append(GlassPiece(index, lens.name, after, length_mm))
             before = after
-    path.media = _medium_pieces(state, points)
-    path.black_boxes = _black_box_crossings(state, optic, light.wavelength_nm)
-    return path
+    return crossings
 
 
 def _black_box_crossings(
@@ -186,30 +207,42 @@ def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
 
     ``points`` is where it met every surface (the object is surface 0, the image plane the
     last). The gap from the source plane is measured from where the ray crosses that plane,
-    not from the object surface, which may be far in front of it.
+    not from the object surface, which may be far in front of it; and a gap beside an open
+    aperture, which has no surface, from or to where the ray crosses the aperture's plane.
     """
     elements = state.elements
     image_number = len(points) - 1
     # Optiland's z is RayCrafter's shifted: the image surface's vertex is at state.image_z.
     end_x, end_y, end_z = points[image_number]
     z_shift = state.image_z + float(image_sag_mm(image_shape(state), end_x, end_y)) - end_z
+
+    def crossing(start: np.ndarray, end: np.ndarray, bench_z: float) -> np.ndarray:
+        """Where the ray between two points crosses the plane at ``bench_z``."""
+        if end[2] == start[2]:
+            return start
+        fraction = (bench_z - z_shift - start[2]) / (end[2] - start[2])
+        return start + float(np.clip(fraction, 0.0, 1.0)) * (end - start)
+
     pieces = []
     for gap_index in range(SOURCE_GAP_INDEX, len(elements)):
         medium = state.medium_behind(gap_index)
         if medium == AIR:
             continue
-        if gap_index == SOURCE_GAP_INDEX:
-            start_number, end_number = 0, state.surface_range(0)[0]
+        # The surfaces the gap lies between, and the planes it is cut off at, if any
+        is_first, is_last = gap_index == SOURCE_GAP_INDEX, gap_index == len(elements) - 1
+        start_number = 0 if is_first else state.surface_range(gap_index)[1]
+        end_number = image_number if is_last else state.surface_range(gap_index + 1)[0]
+        before, behind = points[start_number], points[end_number]
+        start, end = before, behind
+        if is_first:
             name = f"{material_label(medium)}, from the source plane"
+            start = crossing(before, behind, state.source_z)
         else:
-            start_number = state.surface_range(gap_index)[1]
-            last = gap_index == len(elements) - 1
-            end_number = image_number if last else state.surface_range(gap_index + 1)[0]
             name = f"{material_label(medium)}, behind {elements[gap_index].name}"
-        start, end = points[start_number], points[end_number]
-        if gap_index == SOURCE_GAP_INDEX and end[2] != start[2]:
-            fraction = (state.source_z - z_shift - start[2]) / (end[2] - start[2])
-            start = start + float(np.clip(fraction, 0.0, 1.0)) * (end - start)
+            if not elements[gap_index].surface_count:
+                start = crossing(before, behind, elements[gap_index].z)
+        if not is_last and not elements[gap_index + 1].surface_count:
+            end = crossing(before, behind, elements[gap_index + 1].z)
         length_mm = float(np.linalg.norm(end - start))
         if length_mm > 0.0:
             pieces.append(GlassPiece(gap_index, name, medium, length_mm))
@@ -237,12 +270,19 @@ def absorption_data(material: str) -> BaseMaterial:
     return Material(source.optiland_name, reference=source.reference)
 
 
+@functools.cache
 def absorption_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) over which Optiland has absorption data for a glass; None if it
-    has none."""
+    has none. A table that says the glass absorbs nothing at any wavelength is none: it is a
+    maker's catalogue with the column left at 1, as for B270, which does absorb (#540)."""
     if model_glass_numbers(material) is not None:
         return None  # two numbers say nothing about absorption
-    return _range_in_nm(absorption_data(material).spectral_range("k"))
+    data = absorption_data(material)
+    limits = data.spectral_range("k")
+    if limits is None:
+        return None
+    k = np.ravel(np.asarray(data.k(np.linspace(*limits, _K_SAMPLES)), dtype=float))
+    return _range_in_nm(limits) if np.any(k > 0.0) else None
 
 
 def dispersion_range_nm(material: str) -> tuple[float, float] | None:

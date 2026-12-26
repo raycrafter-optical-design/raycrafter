@@ -79,7 +79,7 @@ class ModelAnalyses:
         emitter, ``phantom_settings.design_phantom``)."""
         phantom, emitter = phantom_settings.design_phantom(self.state)
         return scattered_collection.compute_scattered_collection(
-            self.state, phantom, emitter, depths_um, **sampling
+            self.state, phantom, emitter, depths_um, catalog=self.catalog, **sampling
         )
 
     def compute_scattered_rays_at(

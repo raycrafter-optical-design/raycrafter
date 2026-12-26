@@ -6,6 +6,10 @@ A calculation may take many minutes, longer than an MCP client waits for one rep
 stops it. The design is copied when the job starts (it goes to the worker as ``state_to_dict``
 data), so later edits do not touch it. Each job has its own process, killed when it ends, is
 cancelled, or on ``close`` (also at exit); a worker also ends by itself if its parent dies.
+
+A process takes seconds to load Optiland (some 10 s on a slow or busy computer). A window that is
+likely to start a job calls ``keep_ready`` when it opens: one process then stands by for the next
+job, and goes back to standing by after it, until ``let_go``, when the window closes.
 ``tolerance_jobs`` and ``gap_search_jobs`` are the kinds there are. No Qt, no MCP library.
 """
 
@@ -64,7 +68,36 @@ class BackgroundJobs:
         self.status_tool, self.cancel_tool = status_tool, cancel_tool
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._keeps_ready = False  # between ``keep_ready`` and ``let_go``
+        self._ready: WorkerProcess | None = None  # the worker standing by
         atexit.register(self.close)
+
+    def keep_ready(self) -> None:
+        """Have a worker process stand by from now on, so that the next job starts at once."""
+        with self._lock:
+            self._keeps_ready = True
+            if self._ready is None or not self._ready.is_running:
+                self._ready = self._new_worker()
+                self._ready.start()
+
+    def let_go(self) -> None:
+        """End the worker process that stands by, and keep none any more. A job under way goes on."""
+        with self._lock:
+            self._keeps_ready = False
+            ready, self._ready = self._ready, None
+        if ready is not None:
+            ready.close()
+
+    def _new_worker(self) -> WorkerProcess:
+        return WorkerProcess(self.worker_command, f"The {self.what} process stopped")
+
+    def _finish_with(self, worker: WorkerProcess) -> None:
+        """A job is done with its worker: it stands by for the next one if that is wanted."""
+        with self._lock:
+            if self._keeps_ready and self._ready is None and worker.is_running:
+                self._ready = worker
+                return
+        worker.close()
 
     def start_job(self, request: dict, design: dict) -> str:
         """Start a job and return its id: ``request`` is what its worker is fed, and ``design``
@@ -81,11 +114,8 @@ class BackgroundJobs:
                     f"{MAX_RUNNING_JOBS} {self.what_plural} are running already: wait for one "
                     f"({self.status_tool}) or cancel one ({self.cancel_tool})"
                 )
-            job = Job(
-                uuid.uuid4().hex[:8],
-                WorkerProcess(self.worker_command, f"The {self.what} process stopped"),
-                design,
-            )
+            ready, self._ready = self._ready, None
+            job = Job(uuid.uuid4().hex[:8], ready or self._new_worker(), design)
             self._jobs[job.job_id] = job
             for old in [j for j in self._jobs.values() if j.state != "running"][:-MAX_KEPT_JOBS]:
                 del self._jobs[old.job_id]
@@ -146,6 +176,7 @@ class BackgroundJobs:
 
     def close(self) -> None:
         """Cancel every running job, so that no process is left behind."""
+        self.let_go()
         with self._lock:
             running = [job for job in self._jobs.values() if job.state == "running"]
         for job in running:
@@ -168,8 +199,10 @@ class BackgroundJobs:
                 job.worker.close()
 
         with self._lock:
-            if job.state != "running":  # cancelled before it began
-                return
+            cancelled = job.state != "running"
+        if cancelled:  # before it began
+            job.worker.close()
+            return
         state, result, error = "done", None, None
         try:
             reply = job.worker.exchange(request, on_progress=news)
@@ -182,8 +215,13 @@ class BackgroundJobs:
         except Exception as stopped:  # the worker stopped, or its reply made no sense
             # Any error must end the job, or it would count as running for good.
             state, error = "failed", str(stopped) or type(stopped).__name__
-        finally:
             job.worker.close()
+        with self._lock:
+            cancelled = job.state != "running"
+        if cancelled:
+            job.worker.close()
+        else:
+            self._finish_with(job.worker)
         with self._lock:
             if job.state == "running":  # not cancelled meanwhile
                 job.state, job.result, job.error = state, result, error

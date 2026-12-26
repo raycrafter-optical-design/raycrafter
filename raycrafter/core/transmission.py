@@ -217,6 +217,20 @@ class TransmissionResult:
         passed += [box.transmission for box in self.black_boxes]
         return float(np.prod(passed))
 
+    @property
+    def absorption(self) -> float:
+        """What the glass of the lenses and the media in the gaps pass, with no reflection."""
+        passed = [lens.glass for lens in self.lenses]
+        passed += [medium.internal_transmission for medium in self.media]
+        return float(np.prod(passed))
+
+    @property
+    def boxes_and_polarisation(self) -> float:
+        """What the black boxes pass and the share polarisation leaves: the losses that
+        ``ray_losses`` cannot follow ray by ray, so that they are multiplied in from here."""
+        share = 1.0 if self.polarisation is None else self.polarisation.share
+        return float(np.prod([box.transmission for box in self.black_boxes])) * share
+
 
 @dataclass
 class TransmissionSpectrum:
@@ -275,21 +289,24 @@ def objective_to_leave_out(state: OpticalState) -> frozenset[int]:
     return objective if others else frozenset()
 
 
+def gap_is_left_out(state: OpticalState, gap_index: int, leave_out: Collection[int]) -> bool:
+    """True for a gap (numbered by the element in front of it, -1 from the source plane) whose
+    medium is not counted when the elements ``leave_out`` are not: it is between two of them, or
+    between them and the sample (the object, or for beams the focus)."""
+    if gap_index == -1:
+        return state.has_finite_object and 0 in leave_out
+    if gap_index == len(state.elements) - 1:
+        return not state.has_finite_object and gap_index in leave_out
+    return gap_index in leave_out and gap_index + 1 in leave_out
+
+
 def _path_without(
     path: CentralRayPath, leave_out: Collection[int], state: OpticalState
 ) -> CentralRayPath:
-    """The path without the glass of the elements ``leave_out``, nor any medium between two of
-    them or between them and the sample (the object, or for beams the focus)."""
+    """The path without the glass of the elements ``leave_out``, nor the media of the gaps that
+    go with them (``gap_is_left_out``)."""
     if not leave_out:
         return path
-
-    def is_inside(gap_index: int) -> bool:
-        """True for a gap (numbered by the element in front of it) inside the part left out."""
-        if gap_index == -1:  # from the source plane
-            return state.has_finite_object and 0 in leave_out
-        if gap_index == len(state.elements) - 1:  # to the image plane
-            return not state.has_finite_object and gap_index in leave_out
-        return gap_index in leave_out and gap_index + 1 in leave_out
 
     names = [
         lens.name
@@ -300,7 +317,9 @@ def _path_without(
         path,
         surfaces=[each for each in path.surfaces if each.element_index not in leave_out],
         pieces=[each for each in path.pieces if each.element_index not in leave_out],
-        media=[each for each in path.media if not is_inside(each.element_index)],
+        media=[
+            each for each in path.media if not gap_is_left_out(state, each.element_index, leave_out)
+        ],
         black_boxes=[each for each in path.black_boxes if each.element_index not in leave_out],
         paraxial_lenses=names,
     )
@@ -351,8 +370,8 @@ def compute_transmission(
     notes: list[str] = []
     surfaces = []
     for crossing in path.surfaces:
-        source = _coating_source(state, crossing, catalog)
-        kind, coating, reflectance = _reflection(crossing, source, wavelength, notes)
+        source = coating_source_of(state, crossing, catalog)
+        kind, coating, reflectance = normal_reflection(crossing, source, wavelength, notes)
         surfaces.append(
             SurfaceLoss(
                 crossing.element_index,
@@ -433,7 +452,7 @@ def _glass_losses(
     """What each piece of glass or medium absorbs, noting where its data fall short."""
     losses = []
     for piece in pieces:
-        passed = float(_internal_transmission(piece, wavelength)[0])
+        passed = float(internal_transmission(piece, wavelength)[0])
         data_range = absorption_range_nm(piece.glass)
         name = material_label(piece.glass)
         if data_range is None:
@@ -498,11 +517,11 @@ def compute_transmission_spectrum(
     catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
-        source = _coating_source(state, crossing, catalog)
-        surfaces *= 1.0 - _reflection(crossing, source, wavelengths_nm, [])[2]
+        source = coating_source_of(state, crossing, catalog)
+        surfaces *= 1.0 - normal_reflection(crossing, source, wavelengths_nm, [])[2]
     absorbed = np.ones_like(wavelengths_nm)
     for piece in path.pieces + path.media:
-        absorbed *= _internal_transmission(piece, wavelengths_nm)
+        absorbed *= internal_transmission(piece, wavelengths_nm)
     boxes = np.ones_like(wavelengths_nm)
     for box in path.black_boxes:
         boxes *= _box_transmission(box).at(wavelengths_nm)
@@ -530,7 +549,7 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
     return ((index_before - index_after) / (index_before + index_after)) ** 2
 
 
-def _coating_source(
+def coating_source_of(
     state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
 ) -> CoatingSource | None:
     """What says how the lens a surface belongs to is coated: a window's own coating, else the
@@ -543,7 +562,7 @@ def _coating_source(
     return coating_source(lens, catalog)
 
 
-def _reflection(
+def normal_reflection(
     crossing: SurfaceCrossing,
     source: CoatingSource | None,
     wavelengths_nm: np.ndarray,
@@ -606,7 +625,7 @@ def _has_absorption_data(material: str, wavelengths_nm: np.ndarray) -> np.ndarra
     )
 
 
-def _internal_transmission(piece: GlassPiece, wavelengths_nm: np.ndarray) -> np.ndarray:
+def internal_transmission(piece: GlassPiece, wavelengths_nm: np.ndarray) -> np.ndarray:
     """The share of the light that a piece of glass passes at each wavelength."""
     passed = np.ones_like(wavelengths_nm)
     known = _has_absorption_data(piece.glass, wavelengths_nm)

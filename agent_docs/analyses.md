@@ -2,14 +2,14 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
 `c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
-Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
@@ -415,7 +415,20 @@ choose, as Zemax's plot, else -1 to 1) and
   wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
   `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
   neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
-  far as it can be told), so a box among them need not have one (#429).
+  far as it can be told), so a box among them need not have one (#429). All of it is the central ray, every
+  face head-on; `TransmissionResult.absorption` = glass and media only, `boxes_and_polarisation` = the part `c.ray_losses` leaves
+  to the central ray. A glass whose table is k = 0 throughout (B270) has no data (`glass_path.absorption_range_nm` None).
+- `c.face_reflection` (#540; numpy only): what a face reflects at an angle, unpolarised (mean of s and p at that face).
+  `Face` (indices, `normal_reflectance` as `c.transmission` has it, `model`): `FRESNEL` (bare, cemented, in a medium;
+  exact), `FILM` (one layer, `stack_reflectance_at` = characteristic matrices, exact for the layer; a maker's "MgF2" =
+  its limit + the layer's rise), `HELD` (user's fixed value, a dichroic's coating: same at every angle), `BROADBAND` (a
+  maker's coating, known only head-on: `face_reflectance` -> `ASSUMED`, `LEAST`, `MOST` = head-on + 1, 0.5, 2 x the rise; `reference_rise` = a quarter-half-quarter
+  design's band-averaged rise x `RISE_SCALE`, never below 0). `incidence_cosines`: the angle from the ray's directions before and
+  after the face (Snell in vectors), no surface needed. Every model = `normal_reflectance` head-on.
+- `c.ray_losses` (#540): `design_losses(state, wavelength_nm, catalog, leave_out)` -> `DesignLosses`: the `Face`s (`design_faces`, from
+  `glass_path.surface_crossings` and `transmission.normal_reflection`) and the `GlassRun`s (`glass_runs`: absorption per mm up to
+  a surface). `RayLosses(losses, rays).trace(number, surface, rays)` in place of the surface's own trace keeps `passed`
+  (3 x rays), `faces_passed` and `by_element`. Black boxes and polarisation stay the central ray's (counted once). Used by `c.collection` and `c.scattered_collection` (collection.md), never on the fast path.
 - `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
   `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.
   **Frame rule** (derived in its docstring): the vector is in the unfolded path's x, y, so a mirror leaves it as it is, a plate's axis is the same number

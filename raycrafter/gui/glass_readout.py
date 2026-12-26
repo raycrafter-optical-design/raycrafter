@@ -43,9 +43,9 @@ class GlassReadout(QPushButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.normal_tooltip = (
             "Transmission of the lenses' glass and coatings (reflection and absorption along "
-            "the selected field's central ray; light stopped by rims and apertures is not "
-            "counted) and their group delay dispersion. Press for each lens and for pulse "
-            "durations."
+            "the selected field's central ray, every face met head-on; light stopped by rims "
+            "and apertures is not counted) and their group delay dispersion. Press for each "
+            "lens and for pulse durations."
         )
         self.setToolTip(self.normal_tooltip)
         self._model_source = model_source

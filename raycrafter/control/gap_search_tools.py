@@ -9,7 +9,7 @@ where it is (``raycrafter.gap_search_methods``).
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from raycrafter.core.design_check import DesignCheck
@@ -74,15 +74,18 @@ def check_to_plain(check: DesignCheck) -> dict:
         ],
         "rays_through": list(check.rays_through),
         "rays_launched": list(check.rays_launched),
+        "magnification": _number(check.magnification),
+        "length_mm": _number(check.length_mm),
     }
 
 
-def result_to_plain(result: GapsOptimisation) -> dict:
-    """A result as plain data, for JSON."""
+def result_to_plain(result: GapsOptimisation, gap_names: Mapping[int, str] | None = None) -> dict:
+    """A result as plain data, for JSON. ``gap_names`` is for ``GapsOptimisation.notes``."""
     return {
         "task": result.request.task,
         "design": result.design,
         "improved": result.improved,
+        "stopped": result.stopped,
         "gaps": [
             {
                 "element": change.front_id or SOURCE_GAP_INDEX,
@@ -94,7 +97,7 @@ def result_to_plain(result: GapsOptimisation) -> dict:
         ],
         "before": check_to_plain(result.before),
         "after": check_to_plain(result.after),
-        "notes": result.notes(),
+        "notes": result.notes(gap_names),
         "starting_points": result.starting_points,
         "ended_at_this_design": result.same_design,
         "unsettled_gaps": list(result.unsettled_gaps),

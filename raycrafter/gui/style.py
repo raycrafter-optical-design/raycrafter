@@ -100,6 +100,13 @@ QCheckBox::indicator:hover:enabled, QCheckBox::indicator:focus { background: $ac
 QCheckBox#aberrationTitle { font-weight: 600; color: $text; }
 QToolButton#closeButton { border: none; border-radius: 4px; padding: 2px; }
 QToolButton#closeButton:hover { background: $accent_tint; }
+QScrollArea#gapsTable { border: 1px solid $border; border-radius: 5px; background: $paper; }
+QWidget#gapsTableContent { background: $paper; }
+QLabel#gapsHeading { font-weight: 600; color: $text_secondary; padding: 3px 0px; }
+QProgressBar#gapsBar { background: $paper; border: 1px solid $border; border-radius: 4px; }
+QProgressBar#gapsBar::chunk { background: $accent; border-radius: 3px; }
+QFrame#gapsRule { background: $border_soft; border: none; }
+QScrollArea#gapsMessage, QScrollArea#gapsMessage > QWidget > QWidget { background: transparent; }
 QScrollArea#figureList { border: 1px solid $border; border-radius: 5px; }
 QWidget#figureChoices { background: $paper; }
 QWidget#figureChoices QCheckBox { padding: 5px; border-radius: 4px; }
