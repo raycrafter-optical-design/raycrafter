@@ -4,11 +4,15 @@ import csv
 import io
 
 import anyio
+import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import diode_windows
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.parts_list import (
+    BLACK_BOX_MAKERS,
     COLUMNS,
     FAMILY_NAMES,
     OTHER_HEADING,
@@ -22,6 +26,7 @@ from raycrafter.core.parts_list import (
     printed_number,
     tab_separated_text,
 )
+from raycrafter.core.state import LensCoating
 from raycrafter.mcp_server.server import build_server
 from raycrafter.report.html_report import build_report_html
 
@@ -245,3 +250,171 @@ def test_the_agents_tool_and_the_report_list_the_same_parts():
     assert "get_parts_list" in tools
     report = build_report_html(model)
     assert 'id="card-parts_list"' in report and f"partnumber={DOUBLET}" in report
+
+
+# ------------------------------------------------------- found by the review of #594
+
+
+def test_equal_lenses_of_a_zmx_file_are_one_row_whichever_way_round(tmp_path):
+    """The import numbers the lenses it does not know, and gives each its surfaces as it stands."""
+    model = empty_model()
+    for _ in range(2):
+        lens = model.add_lens(SINGLET)
+        lens.vendor, lens.part_number = None, "Unknown glass"
+        lens.surfaces[0].radius *= 1.1
+    model.flip_lens(1)
+    path = str(tmp_path / "two.zmx")
+    model.save_zmx(path)
+    model.load_zmx(path)
+    first, second = model.state.elements
+    assert first.name != second.name and first.surfaces != second.surfaces
+
+    (row,) = listed(model).not_to_order
+
+    assert (row.quantity, row.description, row.elements) == (2, "Imported lens", (0, 1))
+
+
+def test_lenses_that_differ_only_in_shape_or_coating_are_not_equal():
+    model = empty_model()
+    for _ in range(3):
+        lens = model.add_lens(SINGLET)
+        lens.vendor, lens.part_number = None, "Mine"
+    model.state.elements[1].surfaces[0].radius *= 1.001
+    model.set_lens_coating(2, LensCoating("MgF2", 550.0))
+
+    rows = listed(model).not_to_order
+
+    assert [row.quantity for row in rows] == [1, 1, 1]
+    assert "MgF2" in rows[2].reason
+
+
+def test_windows_of_other_coatings_are_not_equal_and_say_so():
+    model = empty_model()
+    for z, coating in ((10.0, "Uncoated"), (30.0, "Thorlabs A"), (50.0, "Thorlabs A")):
+        model.insert_element(model.make_window(z=z, coating=coating))
+
+    plain, coated = listed(model).not_to_order
+
+    assert (plain.quantity, coated.quantity) == (1, 2)
+    assert "uncoated" in plain.reason and "Thorlabs A" in coated.reason
+
+
+def test_cubes_that_share_the_light_otherwise_are_told_apart():
+    bench = Bench(empty=True)
+    bench.add_beam_splitter_cube(size_mm=25.0)
+    bench.add_beam_splitter_cube(size_mm=25.0, kind="polarising")
+
+    split, polarising = bench.parts_list().not_to_order
+
+    assert "50% turned" in split.reason and "polarising" in polarising.reason
+
+
+@pytest.mark.parametrize(
+    ("part", "insert", "name", "size"),
+    [
+        ("C4W", "mirror", "Fold mirror", "\u230025.4 mm"),
+        ("C4W", "dichroic_passes", "Dichroic", "\u230025.4 mm, 1 mm thick"),
+        ("DFM1/M", "dichroic_reflects", "Dichroic", "25 x 36 mm"),
+        ("DFM1/M", "dichroic_passes", "Dichroic", "25 x 36 mm, 1 mm thick"),
+    ],
+)
+def test_the_optic_of_a_cage_cube_is_listed_in_the_size_the_cube_takes(part, insert, name, size):
+    """It is traced wider, as wide as the cube's bore needs."""
+    bench = Bench(empty=True)
+    bench.add_instrument("cage_cube", part=part, insert=insert)
+
+    (optic,) = bench.parts_list().not_to_order
+
+    assert (optic.description, optic.size, optic.elements) == (name, size, (1,))
+    assert part in optic.reason
+
+
+def test_a_cage_cube_and_a_splitter_cube_met_twice_are_counted_once():
+    bench = Bench(empty=True)
+    bench.add_instrument("cage_cube", insert="dichroic_passes")
+    bench.add_beam_splitter_cube(size_mm=25.0)
+    bench.add_mirror(incidence_deg=0.0)
+    elements = len(bench.elements)
+    bench.send_light_back(elements - 1)
+    assert len(bench.elements) > elements
+
+    parts = bench.parts_list()
+
+    assert [row.quantity for row in parts.to_order] == [1]
+    assert [row.quantity for row in parts.not_to_order] == [1, 1, 1]  # dichroic, cube, mirror
+
+
+def test_the_catalogue_number_of_a_black_box_finds_it_again():
+    model = empty_model()
+    model.set_field_value(0, "wavelength_nm", 900.0)
+    model.add_lens("Thorlabs SL50-2P2")
+
+    (row,) = listed(model).to_order
+
+    assert (row.supplier, row.part_number) == ("Thorlabs", "SL50-2P2")
+    assert model.catalog.get(row.catalogue_number) is not None
+
+
+def test_every_black_box_names_a_maker_the_list_knows():
+    entries = [entry for entry in empty_model().catalog.values() if entry.vendor == "Whitebox"]
+
+    for entry in entries:
+        assert entry.part_number.startswith(tuple(f"{maker} " for maker in BLACK_BOX_MAKERS))
+
+
+def test_a_lens_whose_catalogue_entry_is_gone_says_what_it_was():
+    model = empty_model()
+    model.add_lens(SINGLET).part_number = "LA0000-A"
+
+    parts = listed(model)
+
+    assert parts.to_order == ()
+    assert "Thorlabs LA0000-A, which is not in the catalogue" in parts.not_to_order[0].reason
+
+
+def test_a_family_with_no_name_for_one_part_keeps_the_catalogues(monkeypatch):
+    monkeypatch.delitem(FAMILY_NAMES, "Plano-convex lenses")
+    model = empty_model()
+    model.add_lens(SINGLET)
+
+    assert listed(model).to_order[0].description.startswith("Plano-convex lenses, f = ")
+
+
+def test_two_equal_objectives_are_one_row_and_the_eye_is_not_listed():
+    model = empty_model()
+    for z in (100.0, 300.0):
+        model.insert_element(model.make_objective(AplanaticObjective(9.0, 0.5), z))
+    assert [row.quantity for row in listed(model).not_to_order] == [2]
+
+    bench = Bench(empty=True)
+    bench.add_instrument("refractor", eyepiece="plossl", eyepiece_view="eye")
+    names = [row.description for row in bench.parts_list().not_to_order]
+    assert len(names) == 3 and "Ideal lens" not in names  # two lenses and the eyepiece
+
+
+def test_the_window_in_an_aspheres_file_is_looked_for_once(monkeypatch):
+    model = empty_model()
+    for _ in range(4):
+        model.add_lens("C230TMD-B")
+    calls = []
+    real = diode_windows.diode_window
+    monkeypatch.setattr(
+        diode_windows, "diode_window", lambda entry: calls.append(entry) or real(entry)
+    )
+
+    parts = listed(model)
+
+    assert [row.quantity for row in parts.not_to_order] == [4]
+    assert len(calls) == 1
+
+
+def test_a_pasted_cell_runs_no_formula_and_takes_in_no_other_cell():
+    row = OtherRow(1, "", (0,), None, "", "", "\n =1+1")
+    quoted = OrderRow(1, '"Best" lenses', "1", "1", "a", (0,))
+
+    cells = [
+        line.split("\t") for line in tab_separated_text(PartsList((quoted,), (row,))).splitlines()
+    ]
+
+    assert cells[1][1] == '"""Best"" lenses"'
+    assert cells[4][5] == "'=1+1"

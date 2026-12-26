@@ -8,16 +8,17 @@ lenses that match no catalogue part, designs from patents and books (vendor "Oth
 custom detectors, each with what is known and the reason.
 
 Equal parts are one row with a quantity, in the order of their first element; a detector comes
-last. The elements of a return pass (#588) are left out, so a part the light meets twice is
-counted once. A scanner pair is one unit, a cage cube one cube however many of its sections are
-on the path. Apertures, obstructions, tissue phantoms and fibres have no part and are left out,
-as is the observer's eye of a telescope.
+last. A lens is the same part whichever way round it is. The elements of a return pass (#588) are
+left out, so a part the light meets twice is counted once. A scanner pair is one unit, also where
+its mirrors are placed apart; a cage cube is one cube, not two sections, and the optic it holds
+is a part of its own, in the size the cube takes. Apertures, obstructions, tissue phantoms and
+fibres have no part and are left out, as is the observer's eye of a telescope.
 
 No prices, stock or mounts. The catalogue names no replacement for a discontinued part, so
 ``OrderRow.replacement`` is None until it does.
 
-A part is named as one thing (``FAMILY_NAMES``), and an Edmund Optics stock number is written
-as Edmund prints it (``printed_number``).
+A part is named as one thing (``FAMILY_NAMES``), and an Edmund Optics stock number of five digits
+is written as Edmund prints it (``printed_number``).
 
 ``link_for`` gives a supplier's page from the part number alone, and only for suppliers whose
 address pattern was seen to show the right part (``LINK_PATTERNS``). Nothing here goes on the
@@ -29,18 +30,32 @@ from __future__ import annotations
 import csv
 import io
 import math
+import re
 from collections.abc import Hashable
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 from urllib.parse import quote
 
-from raycrafter.core import detector_parts, diode_windows, replacement, return_pass
+from raycrafter.core import (
+    cage_cubes,
+    detector_parts,
+    diode_windows,
+    lens_coating,
+    polarisation_plates,
+    replacement,
+    return_pass,
+    windows,
+)
+from raycrafter.core.beam_splitter_cube import share_text
 from raycrafter.core.element_drawing import mirror_size_text
 from raycrafter.core.materials import material_label
+from raycrafter.core.prescription import LensSurface, flipped_prescription
 from raycrafter.core.state import (
+    Instrument,
     OpticalState,
     PlacedCubeSection,
     PlacedLens,
     PlacedMirror,
+    WindowSpec,
 )
 from raycrafter.lenscatalog import scanners, whitebox
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, CatalogEntry, LensCatalog
@@ -54,7 +69,7 @@ OTHER_HEADING = "Not to be ordered as they stand"
 # The columns of the table that is copied or saved; both groups fill the same ones.
 COLUMNS = ("Quantity", "Supplier", "Part number", "Description", "Elements", "Notes", "Link")
 # A spreadsheet runs a cell that starts with one of these as a formula.
-FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_STARTS = ("=", "+", "-", "@")
 
 # Cage cubes carry no maker of their own: every packaged one is Thorlabs' (raycrafter.optomech).
 CAGE_CUBE_SUPPLIER = "Thorlabs"
@@ -62,6 +77,9 @@ CAGE_CUBE_SUPPLIER = "Thorlabs"
 BLACK_BOX_MAKERS = ("Pacific Optica", "Thorlabs")
 # Catalogue designs from patents and books: there is nothing to order.
 DESIGN_ONLY_VENDOR = "Other"
+
+# How an import names a lens it does not know: numbered, though two may be the same lens.
+IMPORTED_NAME = re.compile(r"^(Imported lens) \d+$")
 
 # The catalogue's family names are of a whole family ("Plano-convex lenses"); a row of the list is
 # one kind of part. Every family of the catalogue is here (a test checks).
@@ -102,14 +120,14 @@ FAMILY_NAMES: dict[str, str] = {
     "Modified triplet": "Modified triplet",
     "Molded glass aspheres": "Moulded glass asphere",
     "Molded glass aspheres (N series)": "Moulded glass asphere (N series)",
-    "Molded glass aspheres (numbered, e.g. 354xxx)": "Moulded glass asphere (numbered, e.g. 354xxx)",
+    "Molded glass aspheres (numbered, e.g. 354xxx)": "Moulded glass asphere",
     "Molded glass aspheres, mounted (C series)": "Moulded glass asphere, mounted (C series)",
     "Molded glass aspheres, unmounted (A series)": "Moulded glass asphere, unmounted (A series)",
     "Nearly symmetric": "Nearly symmetric",
     "Negative achromatic doublets": "Negative achromatic doublet",
     "Negative meniscus lenses": "Negative meniscus lens",
     "Off-axis parabolas": "Off-axis parabola",
-    "Other cylindrical lenses": "Other cylindrical lens",
+    "Other cylindrical lenses": "Cylindrical lens",
     "Parabolic mirrors": "Parabolic mirror",
     "Petzval": "Petzval",
     "Plano-concave cylindrical lenses": "Plano-concave cylindrical lens",
@@ -153,7 +171,8 @@ class OrderRow:
     supplier, part_number, description : str
         Who sells it, under what number as the supplier prints it, and what it is in a few words.
     catalogue_number : str
-        The number as RayCrafter's catalogue has it, e.g. "08068" for Edmund's "#08-068".
+        The number as RayCrafter's catalogue has it, by which ``add_lens`` finds the part: e.g.
+        "08068" for Edmund's "#08-068", or "Thorlabs SL50-2P2" for a black box.
     elements : tuple of int
         The indices of the bench elements it is; empty for the detector, which is not one.
     link : str or None
@@ -266,12 +285,15 @@ def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
     layout = return_pass.layout(state)
     scanner_mirrors: dict[tuple[str, str], list[tuple[int, int]]] = {}
     cube_sections: dict[str, list[tuple[int, PlacedCubeSection]]] = {}
+    diode_plates = _DiodeWindows(state, catalog)
 
     for index, element in enumerate(state.elements):
         if layout is not None and layout.is_return(index):
             continue  # the same part, seen on the way back
         if isinstance(element, PlacedCubeSection):
             cube_sections.setdefault(element.part_number, []).append((index, element))
+        elif (cube := _cage_cube_of(state, element.assembly_id)) is not None:
+            _add_cage_cube_optic(rows, cube, index)
         elif isinstance(element, PlacedMirror):
             part = None if element.scan is None else element.scan.part
             if part is not None:
@@ -280,7 +302,7 @@ def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
             else:
                 _add_mirror(rows, catalog, index, element)
         elif isinstance(element, PlacedLens):
-            _add_lens(rows, catalog, state, index, element)
+            _add_lens(rows, catalog, state, diode_plates, index, element)
 
     _add_scanners(rows, scanner_mirrors)
     _add_cage_cubes(rows, cube_sections)
@@ -301,6 +323,7 @@ def _add_lens(
     rows: _Collector,
     catalog: LensCatalog,
     state: OpticalState,
+    diode_plates: _DiodeWindows,
     index: int,
     lens: PlacedLens,
 ) -> None:
@@ -318,14 +341,20 @@ def _add_lens(
     size = _lens_size_text(lens)
     focal_mm = _lens_focal_length_mm(state, lens)
     if lens.cube is not None:
-        reason = "A beam splitter cube given only by its size and glass."
+        reason = f"A beam splitter cube ({share_text(lens.cube)}) given only by its size and glass."
     elif lens.polarisation is not None:
-        reason = "A wave plate or polariser with no part number."
+        if polarisation_plates.is_wave_plate(lens.polarisation):
+            reason = "A wave plate with no part number."
+        else:
+            ratio = lens.polarisation.extinction_ratio
+            reason = f"A polariser (extinction ratio {ratio:g}:1) with no part number."
     elif lens.window is not None:
-        if _is_diode_window(state, catalog, lens):
+        coating = windows.coating_of(lens.window)
+        coated = "uncoated" if coating is None else f"coated {coating.coating}"
+        if diode_plates.has(lens):
             reason = "The window of the laser diode: it comes with the diode."
         else:
-            reason = "A window given only by its size and glass."
+            reason = f"A window given only by its size and glass, {coated}."
     elif lens.is_objective:
         name = lens.label or "Objective"
         reason = "An objective entered from a datasheet, with no part number."
@@ -337,17 +366,21 @@ def _add_lens(
     elif lens.vendor is not None:
         reason = f"Recorded as {lens.vendor} {name}, which is not in the catalogue."
     else:
+        name = IMPORTED_NAME.sub(r"\1", name)
         reason = "Matches no catalogue part (imported, saved by you or designed here)."
+    if lens.coating is not None:
+        reason += f" You gave its coating as: {lens_coating.coating_text(lens, catalog)}."
 
     key = (
         "lens",
         reason,
         name,
+        size,
         lens.semi_aperture,
-        lens.rectangle_mm,
         lens.paraxial_focal_length_mm,
-        lens.cube is not None and (lens.cube.kind, lens.cube.turned_share),
-        tuple(astuple(surface) for surface in lens.surfaces),
+        lens.objective,
+        # The same either way round, as a lens from a ZMX file has no way round of its own.
+        frozenset(map(_glass_shape, (lens.surfaces, flipped_prescription(lens.surfaces)))),
     )
     rows.add_other(
         key,
@@ -357,6 +390,27 @@ def _add_lens(
         size=size,
         glass=glass,
         reason=reason,
+    )
+
+
+def _glass_shape(surfaces: list[LensSurface]) -> tuple:
+    """What makes two lenses the same piece of glass: each surface's numbers, without rounding
+    noise, and its material."""
+
+    def rounded(value: float | None) -> str:
+        return "" if value is None else f"{value + 0.0:.9g}"  # + 0.0: no "-0"
+
+    return tuple(
+        (
+            "flat" if math.isinf(surface.radius) else rounded(surface.radius),
+            rounded(surface.thickness_after),
+            surface.material_after.lower(),
+            rounded(surface.conic),
+            tuple(map(rounded, surface.aspheric_coefficients)),
+            rounded(surface.semi_aperture_mm),
+            surface.is_cylinder,
+        )
+        for surface in surfaces
     )
 
 
@@ -372,7 +426,7 @@ def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> No
         (index,),
         supplier=supplier,
         part_number=shown,
-        catalogue_number=part_number,
+        catalogue_number=entry.part_number,
         description=_entry_description(entry),
         link=link_for(supplier, shown),
         discontinued=entry.discontinued,
@@ -421,18 +475,33 @@ def _lens_focal_length_mm(state: OpticalState, lens: PlacedLens) -> float | None
     return focal_mm if math.isfinite(focal_mm) else None
 
 
-def _is_diode_window(state: OpticalState, catalog: LensCatalog, plate: PlacedLens) -> bool:
-    """True if the window is the one in the file of a collimating asphere it is assembled with."""
-    if plate.assembly_id is None:
-        return False
-    for lens in state.lenses:
-        if lens.assembly_id != plate.assembly_id or lens.vendor is None:
-            continue
-        entry = catalog.get(lens.part_number, lens.vendor)
-        window = None if entry is None else diode_windows.diode_window(entry)
-        if window is not None and window.spec == plate.window:
-            return True
-    return False
+class _DiodeWindows:
+    """Which plates are the laser diode's window out of the file of a collimating asphere.
+
+    Finding the window in a catalogue lens's file takes about 10 ms, so it is done once for each
+    kind of lens.
+    """
+
+    def __init__(self, state: OpticalState, catalog: LensCatalog) -> None:
+        self.state = state
+        self.catalog = catalog
+        self._window_of_part: dict[tuple[str, str], WindowSpec | None] = {}
+
+    def has(self, plate: PlacedLens) -> bool:
+        """True if the plate is the window of an asphere it is assembled with."""
+        return plate.assembly_id is not None and any(
+            self._window_of(lens.vendor, lens.part_number) == plate.window
+            for lens in self.state.lenses
+            if lens.assembly_id == plate.assembly_id and lens.vendor is not None
+        )
+
+    def _window_of(self, vendor: str, part_number: str) -> WindowSpec | None:
+        key = (vendor, part_number)
+        if key not in self._window_of_part:
+            entry = self.catalog.get(part_number, vendor)
+            window = None if entry is None else diode_windows.diode_window(entry)
+            self._window_of_part[key] = None if window is None else window.spec
+        return self._window_of_part[key]
 
 
 # -------------------------------------------------------------------------------- mirrors
@@ -469,7 +538,7 @@ def _add_mirror(rows: _Collector, catalog: LensCatalog, index: int, mirror: Plac
 def _add_scanners(
     rows: _Collector, mirrors_of_part: dict[tuple[str, str], list[tuple[int, int]]]
 ) -> None:
-    """One unit for each mirror 0 (or mirror 1, if there are more of those): a pair is one."""
+    """One unit for each first mirror, or second if there are more of those: a pair is one."""
     catalogue = scanners.load_scanners()
     for (maker, part_number), mirrors in mirrors_of_part.items():
         entry = catalogue.get(part_number)
@@ -505,6 +574,36 @@ def _add_cage_cubes(
                 description=f"Cage cube, {load_part(part_number).cage}",
                 link=link_for(CAGE_CUBE_SUPPLIER, part_number),
             )
+
+
+def _cage_cube_of(state: OpticalState, assembly_id: int | None) -> Instrument | None:
+    """The cage cube this assembly is; None if it is another assembly, or none."""
+    instrument = None if assembly_id is None else state.instruments.get(assembly_id)
+    is_cube = instrument is not None and instrument.kind == cage_cubes.KIND_NAME
+    return instrument if is_cube else None
+
+
+def _add_cage_cube_optic(rows: _Collector, cube: Instrument, index: int) -> None:
+    """The mirror or dichroic in a cage cube, in the size the cube takes: what is traced is wider
+    where the cube's bore is (``cage_cubes.build``)."""
+    part_number, insert = str(cube.inputs["part"]), cube.inputs["insert"]
+    width_mm, length_mm, _thickness_mm = load_part(part_number).optic_mm
+    is_round = width_mm == length_mm  # as ``cage_cubes.build`` takes it
+    size = f"\u2300{width_mm:g} mm" if is_round else f"{width_mm:g} x {length_mm:g} mm"
+    glass = ""
+    if insert == cage_cubes.DICHROIC_PASSES:
+        size += f", {float(cube.inputs['dichroic_thickness_mm']):g} mm thick"
+        glass = cage_cubes.DICHROIC_GLASS
+    name = "Fold mirror" if insert == cage_cubes.MIRROR else "Dichroic"
+    rows.add_other(
+        ("cage cube optic", part_number, name, size),
+        (index,),
+        description=name,
+        focal_length_mm=None,
+        size=size,
+        glass=glass,
+        reason=f"The optic in the {part_number}, given only by its size.",
+    )
 
 
 # -------------------------------------------------------------------------------- detector
@@ -567,8 +666,7 @@ def other_details(row: OtherRow) -> str:
 
 def table_rows(parts: PartsList) -> list[list[str]]:
     """The list as rows of cells: ``COLUMNS``, the parts to order, then, after a blank row and a
-    heading, those not to be ordered. A cell a spreadsheet would run as a formula starts with
-    an apostrophe, which makes it text."""
+    heading, those not to be ordered."""
     rows = [list(COLUMNS)]
     for order in parts.to_order:
         rows.append(
@@ -589,22 +687,32 @@ def table_rows(parts: PartsList) -> list[list[str]]:
         rows.append(
             [str(other.quantity), "", "", details, element_texts(other.elements), other.reason, ""]
         )
-    return [[_as_text(cell) for cell in row] for row in rows]
+    return rows
 
 
 def tab_separated_text(parts: PartsList) -> str:
     """The list for the clipboard: pasted into a spreadsheet, each cell goes to its own."""
-    cells = ([" ".join(cell.split()) for cell in row] for row in table_rows(parts))
-    return "".join("\t".join(row) + "\n" for row in cells)
+    rows = ([_pasted(" ".join(cell.split())) for cell in row] for row in table_rows(parts))
+    return "".join("\t".join(row) + "\n" for row in rows)
 
 
 def csv_text(parts: PartsList) -> str:
     """The list as comma-separated text, quoted where needed (save it as "utf-8-sig", with a
     byte order mark, so that Excel reads it)."""
     text = io.StringIO()
-    csv.writer(text).writerows(table_rows(parts))
+    csv.writer(text).writerows([_as_text(cell) for cell in row] for row in table_rows(parts))
     return text.getvalue()
 
 
+def _pasted(cell: str) -> str:
+    """The cell as a spreadsheet reads it back from the clipboard: one that starts with a quote
+    would take in the cells after it, so it is quoted."""
+    if cell.startswith('"'):
+        return '"' + cell.replace('"', '""') + '"'
+    return _as_text(cell)
+
+
 def _as_text(cell: str) -> str:
-    return f"'{cell}" if cell.startswith(FORMULA_STARTS) else cell
+    """The cell, with an apostrophe in front if a spreadsheet would run it as a formula: that
+    makes it text."""
+    return f"'{cell}" if cell.lstrip().startswith(FORMULA_STARTS) else cell

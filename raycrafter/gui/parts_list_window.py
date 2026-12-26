@@ -2,7 +2,8 @@
 
 One table: the parts to order, then what cannot be ordered as it stands. A click on a row
 selects its element on the bench, and a further click the next one of the row; a click in the
-"Page" column opens the supplier's page in the web browser. **Copy** puts the list on the
+"Page" column opens the supplier's page in the web browser. With the keyboard, the arrow keys go
+through the table and Enter does what a click does. **Copy** puts the list on the
 clipboard for a spreadsheet, **Save as CSV…** writes it to a file.
 
 What is listed, and the text copied and saved, are ``raycrafter.core.parts_list``'s. The window
@@ -14,8 +15,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QDesktopServices, QGuiApplication, QShowEvent
+from PyQt6.QtCore import QModelIndex, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QGuiApplication, QKeyEvent, QShowEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -26,6 +27,9 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -56,6 +60,29 @@ NEXT_ELEMENT_TIP = "Click again for the next of its elements"
 WINDOW_SIZE_PX = (900, 520)
 
 
+class _PartsTable(QTableWidget):
+    """The table, which says when Enter is pressed on a cell."""
+
+    enter_pressed = pyqtSignal(int, int)  # the row and column of the current cell
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        """Enter is told; every other key does what it usually does."""
+        if event is not None and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.enter_pressed.emit(self.currentRow(), self.currentColumn())
+            return
+        super().keyPressEvent(event)
+
+
+class _NoCellFrame(QStyledItemDelegate):
+    """Draws no frame round the current cell: the chosen row is what counts."""
+
+    def initStyleOption(self, option: QStyleOptionViewItem | None, index: QModelIndex) -> None:
+        """As usual, but as if the table did not have the keyboard's focus."""
+        super().initStyleOption(option, index)
+        if option is not None:
+            option.state &= ~QStyle.StateFlag.State_HasFocus
+
+
 class PartsListWindow(QDialog):
     """The parts list of the bench, open beside the main window.
 
@@ -74,7 +101,7 @@ class PartsListWindow(QDialog):
         self._row_elements: dict[int, list[str]] = {}  # table row -> its elements' ids
         self._row_links: dict[int, str] = {}
 
-        self.table = QTableWidget(0, len(HEADINGS))
+        self.table = _PartsTable(0, len(HEADINGS))
         self.table.setHorizontalHeaderLabels(HEADINGS)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -85,9 +112,11 @@ class PartsListWindow(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
-        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # nor a frame round a current cell
+        self.table.setItemDelegate(_NoCellFrame(self.table))
+        self.table.setTabKeyNavigation(False)  # Tab goes on to the buttons
         self.table.setWordWrap(True)
         self.table.cellClicked.connect(self._cell_clicked)
+        self.table.enter_pressed.connect(self._cell_clicked)
         # Widening or narrowing the description changes how many lines it takes.
         header.sectionResized.connect(lambda *_: self.table.resizeRowsToContents())
 

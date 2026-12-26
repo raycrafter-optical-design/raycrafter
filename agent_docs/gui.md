@@ -407,7 +407,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
 - `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
-  click: the side view selects one), the Page column opens the link. Listed again by `bench_settled`
+  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces

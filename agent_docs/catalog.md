@@ -26,8 +26,9 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
 ## Map
 - `c.parts_list` (#594): `parts_list(state, catalog)` -> `PartsList` (`OrderRow`, `OtherRow`): what to buy
   for a design. `FAMILY_NAMES` (catalogue family -> one part's name: add each new family),
-  `printed_number` (Edmund's `#NN-NNN`), `LINK_PATTERNS` (supplier -> page address): add one only after opening it for three parts of
-  that supplier. `table_rows`, `tab_separated_text`, `csv_text`: what the window copies and saves. The
+  `printed_number` (Edmund's five digits as `#NN-NNN`), `LINK_PATTERNS` (supplier -> page address): add one only after
+  opening it for three parts of that supplier. Unmatched lenses are equal by their glass, either way round
+  (`_glass_shape`); a cage cube's optic has the size the cube takes, not the traced one. `table_rows`, `tab_separated_text`, `csv_text`: what the window copies and saves. The
   catalogue names no replacement, so `OrderRow.replacement` is None. Tests `test_parts_list`,
   gui `test_parts_list_window`.
 - `l.catalog`: `CatalogEntry` (incl. coating reflectances; for a design whose source states

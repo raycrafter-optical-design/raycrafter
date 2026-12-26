@@ -4,6 +4,7 @@ import csv
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
+from PyQt6.QtTest import QTest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.parts_list import COLUMNS, OTHER_HEADING
@@ -84,6 +85,57 @@ def test_the_list_follows_the_design_once_it_settles(application):
     window.update_slow_plots()
 
     assert "LA1509-A" in texts(parts_window, 2)
+
+
+def settle(window: MainWindow) -> None:
+    window.finish_pending_redraw()
+    window.update_slow_plots()
+
+
+def test_the_list_follows_the_detector_undo_and_an_emptied_bench(application):
+    window, parts_window = opened(bench())
+
+    window.model.set_detector(part_number="PDA45")
+    window.request_update()
+    settle(window)
+    assert "PDA45" in texts(parts_window, 2)
+    window.undo()
+    settle(window)
+    assert "PDA45" not in texts(parts_window, 2)
+    while window.model.state.elements:
+        window.model.delete_element(0)
+    window.show_new_design()
+    settle(window)
+    assert parts_window.pages.currentWidget() is parts_window.empty_label
+
+
+def test_a_click_after_the_design_has_changed_finds_the_same_element(application):
+    window, parts_window = opened(bench())
+
+    window.model.delete_element(0)  # the list has not followed yet
+    parts_window.table.cellClicked.emit(3, 3)
+    assert window.side_view.selected_index == 1  # the ideal lens, where it is now
+    while window.model.state.elements:
+        window.model.delete_element(0)
+    parts_window.table.cellClicked.emit(3, 3)  # nothing left to select
+
+
+def test_the_table_works_with_the_keyboard(application):
+    window, parts_window = opened(bench())
+    table = parts_window.table
+
+    table.setFocus()
+    table.setCurrentCell(1, 3)
+    QTest.keyClick(table, Qt.Key.Key_Return)
+    assert window.side_view.selected_index == 0
+    QTest.keyClick(table, Qt.Key.Key_Return)
+    assert window.side_view.selected_index == 1
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    QTest.keyClick(table, Qt.Key.Key_Enter)
+    assert window.side_view.selected_index == 2
+    QTest.keyClick(table, Qt.Key.Key_Escape)
+    assert not parts_window.isVisible()
 
 
 def test_a_closed_list_does_nothing(application, monkeypatch):
