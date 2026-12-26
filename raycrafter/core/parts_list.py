@@ -23,6 +23,8 @@ network. It has no Qt code.
 
 from __future__ import annotations
 
+import csv
+import io
 import math
 from collections.abc import Hashable
 from dataclasses import astuple, dataclass
@@ -43,6 +45,13 @@ from raycrafter.optomech import load_part
 
 MOUNTS_NOTE = "Mounts, posts and prices are not included."
 EMPTY_NOTE = "Nothing on the bench has to be bought yet."
+
+ORDER_HEADING = "To order"
+OTHER_HEADING = "Not to be ordered as they stand"
+# The columns of the table that is copied or saved; both groups fill the same ones.
+COLUMNS = ("Quantity", "Supplier", "Part number", "Description", "Elements", "Notes", "Link")
+# A spreadsheet runs a cell that starts with one of these as a formula.
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 # Cage cubes carry no maker of their own: every packaged one is Thorlabs' (raycrafter.optomech).
 CAGE_CUBE_SUPPLIER = "Thorlabs"
@@ -445,3 +454,65 @@ def element_texts(elements: tuple[int, ...], first: int = 0) -> str:
     """The element numbers as shown in a list, e.g. "0, 3", counting from ``first``; "image"
     for the detector, which is on the image plane."""
     return ", ".join(str(index + first) for index in elements) if elements else "image"
+
+
+# ---------------------------------------------------------------------------- as a table
+
+
+def order_notes(row: OrderRow) -> str:
+    """What to know before ordering: "Discontinued", and what replaces it if that is known."""
+    notes = ["Discontinued"] if row.discontinued else []
+    if row.replacement is not None:
+        notes.append(f"now sold: {row.replacement}")
+    return ", ".join(notes)
+
+
+def other_details(row: OtherRow) -> str:
+    """What is known of a part that cannot be ordered, e.g. "f = 100 mm, \u230050.8 mm"."""
+    focal = "" if row.focal_length_mm is None else f"f = {row.focal_length_mm:.4g} mm"
+    return ", ".join(word for word in (focal, row.size, row.glass) if word)
+
+
+def table_rows(parts: PartsList) -> list[list[str]]:
+    """The list as rows of cells: ``COLUMNS``, the parts to order, then, after a blank row and a
+    heading, those not to be ordered. A cell a spreadsheet would run as a formula starts with
+    an apostrophe, which makes it text."""
+    rows = [list(COLUMNS)]
+    for order in parts.to_order:
+        rows.append(
+            [
+                str(order.quantity),
+                order.supplier,
+                order.part_number,
+                order.description,
+                element_texts(order.elements),
+                order_notes(order),
+                order.link or "",
+            ]
+        )
+    if parts.not_to_order:
+        rows += [[], [OTHER_HEADING]]
+    for other in parts.not_to_order:
+        details = ", ".join(word for word in (other.description, other_details(other)) if word)
+        rows.append(
+            [str(other.quantity), "", "", details, element_texts(other.elements), other.reason, ""]
+        )
+    return [[_as_text(cell) for cell in row] for row in rows]
+
+
+def tab_separated_text(parts: PartsList) -> str:
+    """The list for the clipboard: pasted into a spreadsheet, each cell goes to its own."""
+    cells = ([" ".join(cell.split()) for cell in row] for row in table_rows(parts))
+    return "".join("\t".join(row) + "\n" for row in cells)
+
+
+def csv_text(parts: PartsList) -> str:
+    """The list as comma-separated text, quoted where needed (save it as "utf-8-sig", with a
+    byte order mark, so that Excel reads it)."""
+    text = io.StringIO()
+    csv.writer(text).writerows(table_rows(parts))
+    return text.getvalue()
+
+
+def _as_text(cell: str) -> str:
+    return f"'{cell}" if cell.startswith(FORMULA_STARTS) else cell
