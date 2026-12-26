@@ -21,6 +21,8 @@ from raycrafter.core.searched_design import GOOD_STREHL, LIKELY_ERRORS, _plain
 LENS_COUNTS = (1, 2, 3)
 AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
+A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
+NONE_JUDGED = "searched, but none was among the designs that were judged (ask for more designs)"
 COUNT_WORDS = {1: "one lens", 2: "two lenses", 3: "three lenses"}
 ORDINALS = {2: "second", 3: "third"}
 
@@ -138,7 +140,7 @@ def quality_by_lens_count(
         extra = [(each, what) for each, what in beside if len(each.parts) == count]
         known = [each for each in [*found, *(each for each, _ in extra)] if each is not None]
         if not known:
-            note = "no design of this many lenses was judged" if was_searched else "not searched"
+            note = NONE_JUDGED if was_searched else "not searched"
             rows.append(LensCountQuality(count, was_searched, note=note))
             continue
         highest = max(each.score for each in known)
@@ -182,7 +184,9 @@ def lens_count_advice(rows: Sequence[LensCountQuality]) -> str:
         elif gain <= LIKELY_ERRORS * error:
             said.append(f"{lens} may gain {gain:.2f} ({change}), too close to call: not worth it.")
         else:
-            needed = value(chosen) < GOOD_STREHL <= value(row)
+            needed = value(chosen) < GOOD_STREHL and (
+                value(row) >= GOOD_STREHL or gain >= A_NEEDED_LENS
+            )
             said.append(f"{lens} is {'needed' if needed else 'worth it'}: {change}.")
             chosen = row
     left_out = [row for row in rows if row.strehl is None or not row.searched]

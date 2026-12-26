@@ -223,6 +223,16 @@ D: `search_lenses`' `min_diameter_mm` is the outside diameter (it was the clear 
 W: 25.4 missed Edmund's 1 inch lenses, and is the number people and agents ask for.
 D: no size is guessed: an Edmund part that states one size keeps it, and its description says so.
 
+### 261226 What to make adjustable, and is another lens worth it (#593)
+D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
+costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and
+agreed with traced builds to 0.01 on good designs. It is out for very poor ones (Strehl ratio under some 0.2), which are traced.
+D: the ladder starts from the focus alone, though the ranking also lets one gap be set. W: asked for so; the
+ranking's assumption was not visible, and is now said in `covered` and in `as_built.adjusted_gap`.
+D: centring one lens counts as one adjustment (x and y). W: it is one mount. A gap that is nearly as good goes first: simpler to make.
+D: a further lens must add 0.05. W: more than an adjustment's 0.02, as it costs light, length, dispersion and money.
+D: no search with other numbers of lenses. W: a count left out is said to be "not searched"; a second search costs minutes.
+
 ### 261226 Five black boxes fitted over wider angles (#575)
 D: new fits: Cousa to 8.5 deg (was 7), SL50-2P2 16.5 (13.8; beam radius 6 mm, was 5), TL200-2P2 5 (3.8; 16 mm, was 13),
 LSM04-BB 16 (12.7), LSM54-850 21 (17.4). Order one higher (8; Cousa 12), clipping order 7 (was 4). The FTH100-1064's record is kept

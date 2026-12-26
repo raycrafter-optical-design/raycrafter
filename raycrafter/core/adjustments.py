@@ -438,7 +438,9 @@ def _advice(
             break
         limits = _travel_and_precision(comparison, [*chosen, best])
         values = comparison.strehl([*chosen, best], *limits)
-        if float(np.median(values)) - before < WORTH_STREHL:
+        usable_gain = float(np.median(values)) - before
+        if usable_gain < WORTH_STREHL:  # with no more travel and fineness than it needs
+            next_gain = usable_gain
             break
         chosen.append(best)
         travels, precisions = limits

@@ -40,6 +40,10 @@ def test_a_third_lens_is_compared_with_what_was_chosen_before():
     assert "A third lens gains nothing" in advice(design("a+b", 0.9), design("a+b+c", 0.8))
 
 
+def test_a_lens_that_adds_very_much_is_needed_even_if_it_is_not_enough():
+    assert "A second lens is needed: 0.07 → 0.74" in advice(design("a", 0.07), design("a+b", 0.74))
+
+
 def test_a_gain_that_so_few_builds_cannot_tell_goes_to_fewer_lenses():
     text = advice(design("a+b", 0.80, error=0.04), design("a+b+c", 0.87, error=0.04))
     assert "too close to call" in text and "Take two lenses" in text
