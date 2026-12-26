@@ -6,6 +6,7 @@ spots, and real lenses pinned to the values of the camera lens lesson (#99).
 
 import json
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,7 +20,12 @@ from raycrafter.core.field_sweep import (
     compute_rms_vs_field,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_of_view_text, footprint_view_half_width_mm
+from raycrafter.core.plot_geometry import (
+    field_of_view_sizes_mm,
+    field_of_view_text,
+    field_of_view_title,
+    footprint_view_half_width_mm,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, state_to_dict
 from tests.act508 import act508_bench, act508_model
 
@@ -312,3 +318,28 @@ def test_the_agent_tools_give_json_with_null_for_blocked_light():
     assert sweep["curves"][0]["rms_radius_um"] == [None, None, None]
     assert sweep["curves"][0]["vignetted_angles_deg"] == [0.0, 1.0, 2.0]
     json.dumps([footprint, sweep], allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "sizes, shown",
+    [
+        ((16.0, 2.17e-15), [16.0, 0.0]),  # rounding beside a real side
+        ((1.9e-16, 2.17e-15), [0.0, 0.0]),  # light on one point at every angle
+        ((16.0, 2e-7), [16.0, 2e-7]),  # small, but real
+        ((3e-5, 2e-5), [3e-5, 2e-5]),
+    ],
+)
+def test_a_field_of_view_that_is_zero_to_rounding_shows_as_zero(sizes, shown):
+    result = SimpleNamespace(field_of_view_x_mm=sizes[0], field_of_view_y_mm=sizes[1])
+    assert field_of_view_sizes_mm(result) == shown
+
+
+def test_the_texts_of_a_scan_that_stays_on_one_point_say_zero():
+    result = SimpleNamespace(
+        field_of_view_x_mm=1.9e-16,
+        field_of_view_y_mm=2.17e-15,
+        unavailable_reason="",
+        max_angle_deg=5.0,
+    )
+    assert field_of_view_text(result) == "x 0, y 0 mm over ±5 deg"
+    assert field_of_view_title(result, []) == "0 × 0 mm, ±5°"

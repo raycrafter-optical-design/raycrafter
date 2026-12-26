@@ -158,7 +158,9 @@ The window has no command that releases a return pass (the operator, log 2026-12
 mirror. So a refusal's remedy says `DELETE_MIRROR_FIRST`, true for scripts too.
 `g.folded_tags`: in the folded view, the hatched back of every mirror, and tags "image" and "return mirror"
 (tests: gui `test_folded_tags`).
-`SendBackDialog` offers only what `how_far_back` allows, with a sketch. `g.return_pass_marks`:
+`SendBackDialog` offers only what `how_far_back` allows, with a sketch (`ReturnPassSketch`: windows, wave plates
+and polarisers flat; the light leaves a parting cube by `way_out_deg`, up or down for +y and -y, else marked "away from
+you" / "towards you"). `g.return_pass_marks`:
 the wash and caption of the way back in SV.
 - A return element is dashed or paler; selecting it selects the part (`SV.set_selected_element`) and
   both glow; pointing at either darkens both. Its menu, flip, delete, copy, gap menu: the part's.

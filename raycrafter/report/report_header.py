@@ -20,7 +20,12 @@ import numpy as np
 
 from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
-from raycrafter.core.plot_geometry import f_number_text, focal_length_text, magnification_text
+from raycrafter.core.plot_geometry import (
+    f_number_text,
+    field_of_view_sizes_mm,
+    focal_length_text,
+    magnification_text,
+)
 from raycrafter.core.spots import SpotResult, airy_ring_of
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text, rounded_up
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
@@ -557,7 +562,7 @@ def field_of_view_tile(footprint) -> tuple[str, str]:
     """The field of view as (the big value, the line under it): the half angle of the scan, and
     the size of the image field, one number if x and y are equal (3 significant figures)."""
     value = f"±{footprint.max_angle_deg:.3g}°"
-    sizes = [footprint.field_of_view_x_mm, footprint.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(footprint)
     if not np.isfinite(sizes).any():
         return value, "chief ray blocked"
     x, y = (f"{size:.3g}" if np.isfinite(size) else "blocked" for size in sizes)

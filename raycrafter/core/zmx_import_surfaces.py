@@ -342,6 +342,8 @@ class SurfaceGrouping:
     diode_window_pairs : list of tuple
         Each catalogue lens and its laser diode's window (front one, back one, part number;
         ``diode_windows.join_imported_windows``, #144): ``zmx_import`` makes each an assembly.
+    unmatched_count : int
+        How many lenses are no catalogue part and keep a name of their own ("Imported lens 1").
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -355,6 +357,7 @@ class SurfaceGrouping:
     face_obscurations: list[tuple[AirAperture, int]] = field(default_factory=list)
     diode_window_pairs: list[tuple[PlacedLens, PlacedLens, str]] = field(default_factory=list)
     image_z: float = 0.0
+    unmatched_count: int = 0
 
     def first_element(self) -> tuple[float, int] | None:
         """The z (mm) and surface number of the front of the first lens or curved mirror (the

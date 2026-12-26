@@ -108,6 +108,13 @@ LEAK_NOTE = (
     "{names}: the phase of the little light of the other polarisation it leaks is unknown, so it is "
     "taken as out of step with the rest, which gives the middle of what is possible"
 )
+# Of the light reaching a polarising cube where it is set to turn: with less s than this, the light
+# is polarised the other way, and the note below says so
+S_SHARE_MIN = 0.01
+OTHER_WAY_NOTE = (
+    "{cube} turns light at {turned:g} deg and lets light at {straight:g} deg straight through: "
+    "turn the source or the plate"
+)
 TYPICAL_CUBE_NOTE = (
     "{names}: Tp 95% and Rs 99.5% are typical of a polarising cube, not a maker's values: put in "
     "those of yours"
@@ -557,6 +564,10 @@ def compute_polarisation(
     result = PolarisationResult(wavelength_nm, describe(source, right_handed))
     returned = _return_indices(state)
     leaky: list[str] = []
+    other_way: list[str] = []  # the notes of cubes the light is polarised the wrong way for
+    cube_count = sum(map(is_beam_splitter_cube, state.elements)) - sum(
+        is_beam_splitter_cube(state.elements[index]) for index in returned
+    )
     unknown: dict[Coating, str] = {}  # the coatings whose phase the light behind them has, by name
     share = np.ones(1)
     for passage in _passages(state, np.array([wavelength_nm])):
@@ -610,6 +621,9 @@ def compute_polarisation(
             )
             if cube.turns:
                 right_handed = not right_handed
+            if cube.turns and cube.kind == CubeKind.POLARISING and _has_no_s(before, cube):
+                which = "This cube" if cube_count == 1 else element.name
+                other_way.append(_other_way_note(which, cube))
             in_step = _s_p_coherence(_cube_matrices(cube)[0] @ before, cube.turn_deg)
             if in_step > IN_STEP:
                 unknown[_coating(state, index, element)] = element.name
@@ -620,7 +634,7 @@ def compute_polarisation(
         result.steps.append(replace(step, state=describe(behind, right_handed)))
     result.share = float(share[0])
     _find_ranges(state, result, unknown, leave_out)
-    result.notes = _notes(state, leaky)
+    result.notes = list(dict.fromkeys(other_way)) + _notes(state, leaky)
     return result
 
 
@@ -721,6 +735,21 @@ def _warn_if_mixed(
         )
 
 
+def _has_no_s(light: np.ndarray, cube: BeamSplitterCube) -> bool:
+    """True if there is light, and hardly any of it is s at this cube (``S_SHARE_MIN``): the light
+    its diagonal turns. Not the share it turns, which counts the p it leaks (5% with a Tp of 95%)."""
+    power = float(_power(light))
+    s_light = _along_and_across(cube.turn_deg)[1] @ light
+    return power > NO_LIGHT and float(_power(s_light)) < S_SHARE_MIN * power
+
+
+def _other_way_note(which: str, cube: BeamSplitterCube) -> str:
+    """Which angle of linear light a polarising cube turns (s: across the side it turns to), and
+    which it lets straight through (p: along it)."""
+    straight = cube.turn_deg % 180.0
+    return OTHER_WAY_NOTE.format(cube=which, turned=(straight + 90.0) % 180.0, straight=straight)
+
+
 def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
     """What is assumed about the parts this design has."""
     notes = [AXIS_NOTE]
@@ -753,11 +782,17 @@ def _has_typical_shares(element: AnyElement) -> bool:
 # ----------------------------------------------------------------------------- in words
 
 
+def percent_of(share: float) -> float:
+    """A share of the light in percent, without the last digits' noise: the same share worked out
+    two ways is then rounded the same way for display (47.75 is 47.749999999999996 one way)."""
+    return round(100.0 * share, 9)
+
+
 def share_percent(share: float) -> str:
     """A share of the light in percent. A share too small to see is not called zero."""
     if NO_LIGHT < share < 5e-4:
         return "< 0.05%"
-    return f"{100.0 * share:.1f}%"
+    return f"{percent_of(share):.1f}%"
 
 
 def share_words(share: float, limits: tuple[float, float]) -> str:
@@ -766,7 +801,7 @@ def share_words(share: float, limits: tuple[float, float]) -> str:
     low, high = limits
     if high - low <= RANGE_SHOWN:
         return share_percent(share)
-    return f"{share_percent(share)} ({100.0 * low:.1f} to {100.0 * high:.1f}%)"
+    return f"{share_percent(share)} ({percent_of(low):.1f} to {percent_of(high):.1f}%)"
 
 
 def step_name(step: PolarisationStep) -> str:
