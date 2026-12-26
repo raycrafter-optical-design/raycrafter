@@ -470,6 +470,10 @@ def trace_fast(
     spot_x, spot_y = pattern.x, pattern.y
     fan_ray_count = state.rays_per_field if ray_count is None else ray_count
     fan_x, fan_y = pupil_points(f"line_{fan_along}", fan_ray_count)
+    # What the stop sets and how wide an open aperture is are read from a fan along y. A fan
+    # drawn along x brings the ends and middle of one with it, so that no number depends on
+    # the section shown (#576).
+    ends_x, ends_y = (np.empty(0), np.empty(0)) if fan_along == "y" else pupil_points("line_y", 3)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
@@ -480,9 +484,12 @@ def trace_fast(
     grid_x, grid_y = np.empty(0), np.empty(0)
     if exact_lit_pupil and obstructions.has_obstructions(state):
         grid_x, grid_y = grid_trace.grid_pupil()
-    # Each field's rays are its spot's, then its fan's, its detector's (if any), its grid's.
-    pupil_x = np.concatenate([spot_x, fan_x, detector_x, grid_x])
-    pupil_y = np.concatenate([spot_y, fan_y, detector_y, grid_y])
+    # Each field's rays are its spot's, then its fan's, the ends of one along y (if the fan is
+    # not), its detector's (if any), its grid's.
+    pupil_x = np.concatenate([spot_x, fan_x, ends_x, detector_x, grid_x])
+    pupil_y = np.concatenate([spot_y, fan_y, ends_y, detector_y, grid_y])
+    fan_end = spot_x.size + fan_x.size
+    y_fan = slice(fan_end, fan_end + ends_x.size) if ends_x.size else slice(spot_x.size, fan_end)
     launched, unaimable = launch_fields_reporting(
         state,
         state.fields,
@@ -490,7 +497,7 @@ def trace_fast(
         pupil_x,
         pupil_y,
         memory,
-        drawn_in=slice(spot_x.size, spot_x.size + fan_x.size),
+        drawn_in=slice(spot_x.size, fan_end + ends_x.size),
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
@@ -512,9 +519,8 @@ def trace_fast(
         keep_pattern = pupil_fit.cut_only_inside_oap_stop(state, optic, drawn)
     stop_values: list[StopSetValues | None] = []
     if filled_stop(state) is not None:
-        fan = slice(spot_x.size, spot_x.size + fan_x.size)
         stop_values = [
-            None if number in unaimable else _stop_set_values(state, beam, launched[number], fan)
+            None if number in unaimable else _stop_set_values(state, beam, launched[number], y_fan)
             for number, beam in enumerate(state.fields)
         ]
 
@@ -525,7 +531,8 @@ def trace_fast(
         spot_rays = slice(first_ray, first_ray + spot_x.size)
         fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
         if detector_ray_count:
-            detector_rays = slice(fan_rays.stop, fan_rays.stop + detector_x.size)
+            first_detector_ray = fan_rays.stop + ends_x.size
+            detector_rays = slice(first_detector_ray, first_detector_ray + detector_x.size)
             detector_weights = ray_weights(state, beam, detector_x, detector_y)
             detector_light.append(
                 _detector_light(state, rays, getting_through, detector_rays, detector_weights)

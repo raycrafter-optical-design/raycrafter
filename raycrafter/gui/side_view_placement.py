@@ -53,7 +53,10 @@ class SideViewPlacement(_SideViewPart):
         self.cancel_placement()  # in case a previous placement is still going on
         self.close_gap_editor()
         placement = Placement(
-            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
+            elements=new_lenses,
+            assembly_name=assembly_name,
+            instrument=instrument,
+            section=self.section,
         )
         for element in new_lenses:
             ghost = shape_for(self.getPlotItem(), element)
@@ -118,6 +121,7 @@ class SideViewPlacement(_SideViewPart):
         placement.move_to(requested_front_z if preview.front_z is None else preview.front_z)
         self.guide.arrived(requested_front_z, preview.front_z)
 
+        placement.section = self.section  # it may be switched while placing
         placement.draw()
         placement.set_visible(True)
         placement.draw_met_again(preview.met_again)

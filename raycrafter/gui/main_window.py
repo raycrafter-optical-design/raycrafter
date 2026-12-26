@@ -553,7 +553,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # While dragged, the spots of cut beams are measured the quicker way, to about 1 %; the
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
-        self.side_view.section_switch.refresh(state)  # back to y-z where x-z is not drawn
+        self.side_view.section_switch.refresh(state, self.folded.is_shown())
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
             self.aberrations.drawn_ray_count(),

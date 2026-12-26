@@ -24,6 +24,7 @@ from raycrafter.core.element_drawing import (
 )
 from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
 from raycrafter.core.instruments import single_part_indices
+from raycrafter.core.section_view import drawn_element
 from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
@@ -82,7 +83,9 @@ class SideViewHover(_SideViewPart):
         found_index = found_thin_insert = None
         for index, element in enumerate(self.model.state.elements):
             if isinstance(element, PlacedMirror):
-                found = mirror_is_at(element, view_point, mm_per_pixel)
+                mirror = drawn_element(element, self.section)
+                assert isinstance(mirror, PlacedMirror)
+                found = mirror_is_at(mirror, view_point, mm_per_pixel)
             else:
                 front_z, back_z = drawn_extent_z(element)
                 margin_mm = grab_margin_mm if front_z == back_z else 0.0
@@ -101,7 +104,7 @@ class SideViewHover(_SideViewPart):
 
     def drawn_half_height_mm(self, index: int) -> float:
         """How far above the axis the element at ``index`` is drawn (mm)."""
-        element = self.drawn_state.elements[index]
+        element = drawn_element(self.model.state.elements[index], self.section)
         if isinstance(element, PlacedObstruction):
             reach_mm = obstructions.drawn_reach_mm(self.model.state, element)
             body, vanes = obstructions.side_profile_mm(element, reach_mm)
@@ -146,10 +149,9 @@ class SideViewHover(_SideViewPart):
     def refresh_element_colours(self) -> None:
         """Redraw the elements in their current colours (no re-trace needed), and the name
         tag."""
-        places = return_pass.layout(self.drawn_state)
-        for index, (element, graphics) in enumerate(
-            zip(self.drawn_state.elements, self.element_graphics)
-        ):
+        drawn = self.drawn_state  # made anew each time it is asked for in the x-z section
+        places = return_pass.layout(drawn)
+        for index, (element, graphics) in enumerate(zip(drawn.elements, self.element_graphics)):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
             if isinstance(graphics.shape, ObstructionShapeOnPlot):
@@ -211,7 +213,7 @@ class SideViewHover(_SideViewPart):
                     placement.name,
                     drawn_extent_z(placement.elements[0])[0],
                     drawn_extent_z(placement.elements[-1])[1],
-                    max(drawn_half_height_mm(element) for element in placement.elements),
+                    max(drawn_half_height_mm(element) for element in placement.drawn_elements()),
                     ghost_colour(placement),
                 )
             else:

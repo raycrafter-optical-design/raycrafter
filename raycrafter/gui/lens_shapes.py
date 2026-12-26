@@ -59,6 +59,7 @@ from raycrafter.core.element_drawing import (
     stamp_font_px,
 )
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
+from raycrafter.core.section_view import Y_SECTION, drawn_element
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -874,6 +875,8 @@ class Placement:
         What the name tag adds: that they are met twice, or why they cannot go there.
     shadow : GhostShadow or None
         The shadow under the ghosts, which makes them look lifted off the bench.
+    section : str
+        The section the side view shows (``core.section_view``), which the ghosts are drawn in.
     """
 
     elements: list[AnyElement]
@@ -884,6 +887,7 @@ class Placement:
     met_again: list[ElementShape] = field(default_factory=list)
     note: str = ""
     shadow: GhostShadow | None = None
+    section: str = Y_SECTION
 
     @property
     def name(self) -> str:
@@ -907,10 +911,14 @@ class Placement:
         for element in self.elements:
             element.z += shift
 
+    def drawn_elements(self) -> list[AnyElement]:
+        """The new elements as the side view draws them in its section."""
+        return [drawn_element(element, self.section) for element in self.elements]
+
     def draw(self) -> None:
         """Draw every ghost dashed, in blue where the lenses fit and red where they do not."""
         colour = ghost_colour(self)
-        for element, ghost in zip(self.elements, self.ghosts):
+        for element, ghost in zip(self.drawn_elements(), self.ghosts):
             ghost.draw(element, colour, dashed=True)
         if self.shadow is not None:
             self.shadow.follow(self.ghosts)
@@ -920,7 +928,7 @@ class Placement:
         for shape in self.met_again:
             shape.set_visible(bool(twins))
         for element, shape in zip(twins, self.met_again):
-            shape.draw(element, ghost_colour(self), dashed=True)
+            shape.draw(drawn_element(element, self.section), ghost_colour(self), dashed=True)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide the ghosts (those on the way back are shown by ``draw_met_again``)."""

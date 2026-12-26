@@ -4,6 +4,17 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## Unreleased
+
+**New**
+
+- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)).
+
+**Fixes**
+
+- **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
+
+
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)
 
 **New**
