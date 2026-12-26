@@ -346,8 +346,12 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
     assert (np.asarray(optic.surfaces.intensity[behind], dtype=float) > 0).any()
     assert not bench.flip_lens(0).flipped  # and back
 
-    # the round trip, on rays half the fitted beam's size
-    transfer = box_surrogate.at(wavelength_um).transfer
+    # The round trip, on rays half the fitted beam's size that the box lets through, solved as
+    # the program does: with the clipping. Without it the approximate inverse is fitted to the
+    # blocked rays too, where two can have one image (the Cousa's). It is then a poor start
+    # everywhere, and a few rays are not found, which ones hanging on the machine's rounding.
+    entry = box_surrogate.at(wavelength_um)
+    transfer, clipping = entry.transfer, entry.clipping
     domain = box_surrogate.domain
     rng = np.random.default_rng(5)
     start = np.column_stack(
@@ -356,7 +360,9 @@ def test_every_packaged_box_can_be_turned_round_and_traced_backwards(part_number
             rng.uniform(-0.5, 0.5, (200, 2)) * domain.sine,
         ]
     )
-    found, _, solved = solve_input_ray(transfer, transfer(start)[0])
+    start = start[~clipping.blocked(start)]
+    assert len(start) > 100
+    found, _, solved = solve_input_ray(transfer, transfer(start)[0], clipping)
     assert solved.all()
     assert found == pytest.approx(start, abs=1e-6)
 
