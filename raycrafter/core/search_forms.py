@@ -42,6 +42,7 @@ from raycrafter.core.search_sketch import (
     scan_and_tube,
 )
 from raycrafter.lenscatalog import edmund_optics, thorlabs
+from raycrafter.optomech import part_numbers
 
 # The searches, in the order of the first page
 TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE = "tube lens", "scan lens", "scan and tube lens"
@@ -51,6 +52,7 @@ NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
 FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
 GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length formula, for full widths at half maximum
+ANY_CUBE = "any"
 DETECTORS_MM = {"PMT5101/M": 5.0, "PDA45": 3.0}  # the width of each one's active area
 
 Ceiling = Callable[[Values], float | None]
@@ -258,6 +260,13 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
 def _minutes(most_lenses: int) -> str:
     """About how long a tube or scan lens search takes."""
     return {1: "less than a minute", 2: "about 5 minutes"}.get(most_lenses, "about 20 minutes")
+
+
+def _minutes_onto_detector(values: Values) -> str:
+    """About how long a search for the lenses onto a detector takes."""
+    if values["cubes"] and values["cube"] == ANY_CUBE:
+        return "about 10 minutes" if values["cubes"] == 1 else "about half an hour"
+    return "about 2 minutes" if values["most_lenses"] == 2 else "about 5 minutes"
 
 
 def _time_words(minutes: str) -> tuple[str, str]:
@@ -628,10 +637,12 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
         return {
             **shared_hints(values),
             "aperture": f"light leaves it at up to {half_deg:.0f}\u00b0",
+            "cubes": "the first turns the light" if values["cubes"] else "",
+            "lenses": "too many to try every group" if values["most_lenses"] > 2 else "",
         }
 
     def outlook(values: Values) -> list[tuple[str, str]]:
-        lines = [_time_words("one to three minutes")]
+        lines = [_time_words(_minutes_onto_detector(values))]
         most = ceiling(values)
         if most is not None:
             best = f"At best {100.0 * most:.0f} % of the light can land"
@@ -677,11 +688,13 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
                         "cube",
                         CHOICE,
                         "C4W",
-                        choices=(("any", "whichever is best"), ("C4W", "C4W"), ("DFM1", "DFM1")),
+                        choices=(
+                            (ANY_CUBE, "whichever is best"),
+                            *((name, name) for name in part_numbers()),
+                        ),
                         tip="Which cube",
                     ),
                 ),
-                "the first turns the light",
             ),
             Row(
                 "detector",
@@ -697,7 +710,19 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
                 ),
                 "its housing is kept clear",
             ),
-            lenses_row(3, 2, fewest=2),
+            Row(
+                "lenses",
+                "Lenses",
+                (
+                    Box(
+                        "most_lenses",
+                        JOINED,
+                        2,
+                        choices=((2, "2"), (3, "3")),
+                        tip="The number of lenses",
+                    ),
+                ),
+            ),
         ),
         more=(
             makers_row(),

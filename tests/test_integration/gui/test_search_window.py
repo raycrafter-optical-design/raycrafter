@@ -232,14 +232,15 @@ def test_when_nothing_is_found_each_advice_leads_to_its_value(opened):
     assert window.focusWidget() is not None and window.focusWidget().isVisible()
 
 
-def test_what_was_not_worked_out_is_not_called_unnecessary(opened):
+def test_nothing_is_said_of_adjustments_that_were_not_worked_out(opened):
     window, searches = opened
     search = searches[forms.TUBE_LENS]
     first = search.report.designs[0]
     unknown = dataclasses.replace(first, adjustments=(), adjustments_known=False)
     search.report = dataclasses.replace(search.report, designs=(unknown,), lens_counts=())
     search_to_the_end(window, forms.TUBE_LENS)
-    assert "not been worked out" in window.compare_page.pane.build.text()
+    pane = window.compare_page.pane
+    assert not pane.build.text() and not pane.build.isVisible()
 
 
 def test_the_time_left_is_said_in_round_numbers():

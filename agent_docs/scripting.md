@@ -206,6 +206,11 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
   far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
   `find_collection_lenses` (runs locally, on threads); `open_found_design` opens either search's designs.
+- The search window's searches (#593; `g.search_actions`, gui.md): `ct.lens_search_jobs` `LensSearchJobs` (one `BackgroundJobs`
+  for every kind of search, so that one worker stands by for all), `joined_searches` -> `WorkerSearch` / `WorkerRun` (a
+  `Search` and a `RunningSearch` of `c.search_report`), worker `ct.lens_search_worker` (`RUN`: which adapter each form has). It
+  sends `SearchProgress` as `news` of its progress lines (`BackgroundJobs.news`), the drawing of the best design only
+  when that is new. Designs travel as `state_to_dict` data, with no project files. Tests `test_search_adapters`.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

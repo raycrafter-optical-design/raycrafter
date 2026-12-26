@@ -286,7 +286,7 @@ def test_a_design_clearly_behind_gets_no_more_builds(result):
 
 def test_designs_too_close_to_call_share_a_rank(result):
     def built(median: float, error: float):
-        as_built = searched_design.AsBuilt(median, error, 0.8, 0.9, 0.95, 60, [980.0], False)
+        as_built = searched_design.AsBuilt(median, error, 0.8, 0.95, 0.9, 0.95, 60, [980.0], False)
         measures = replace(result.designs[0].measures, as_built=as_built)
         return replace(result.designs[0], measures=measures)
 

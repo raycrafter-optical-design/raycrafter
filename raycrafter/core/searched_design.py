@@ -61,8 +61,8 @@ class AsBuilt:
 
     Attributes
     ----------
-    median_strehl, low_strehl : float
-        The median, and the value that nine builds in ten reach.
+    median_strehl, low_strehl, high_strehl : float
+        The median, the value that nine builds in ten reach, and the one that one in ten reaches.
     median_error : float
         The standard error of the median: how far that of so few builds is likely to be from
         that of very many. Designs closer than this allows are a tie (``tube_lens_result``).
@@ -81,6 +81,7 @@ class AsBuilt:
     median_strehl: float
     median_error: float
     low_strehl: float
+    high_strehl: float
     share_good: float
     design_strehl: float
     builds: int
@@ -400,6 +401,7 @@ def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> As
         median_strehl=float(np.percentile(strehls, 50)),
         median_error=median_error(strehls),
         low_strehl=float(np.percentile(strehls, 10)),
+        high_strehl=float(np.percentile(strehls, 90)),
         share_good=float(np.mean(strehls >= GOOD_STREHL)),
         design_strehl=float(result.nominal_compensated.worst_strehl),
         builds=int(monte_carlo.builds),

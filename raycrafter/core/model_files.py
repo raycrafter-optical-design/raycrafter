@@ -191,6 +191,15 @@ class ModelFiles:
         self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
         self.chosen_design = name
 
+    def replace_bench(self, state: OpticalState) -> None:
+        """Put another design on the bench, to be recorded as one undo step, which brings back the
+        one that was there. The project's file and its named designs stay; the design left keeps
+        the bench's changes."""
+        self.keep_bench_in_design()
+        self.record_undo_step()  # anything not yet a step, so that undo returns to it
+        self.state = state
+        self.chosen_design = None
+
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
         # The fields follow the scanners, also after an edit that only reordered them.

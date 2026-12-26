@@ -135,6 +135,7 @@ from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
+from raycrafter.gui.search_actions import SearchActions
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -202,6 +203,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.next_redraw_counts_as_saved = False  # see show_replaced_design
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
+        # It was last switched for a design, not by the user: undo and redo then switch it too.
+        self.lock_focus_set_for_design = False
         self.lifted_to_top = False  # see showEvent
         # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
         # failed, and the errors of the parts of the update under way (None between updates).
@@ -220,6 +223,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
+        self.lens_searches = SearchActions(self)  # Edit > Find lenses
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -317,6 +321,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
+            if self.lock_focus_set_for_design:
+                self.suit_lock_focus_to_chosen_design()
             self.show_replaced_design()
 
     def finish_pending_redraw(self) -> None:
@@ -431,6 +437,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.two_photon_panel.stop()
             if self.gaps_window is not None:
                 self.gaps_window.leave_no_process()
+            self.lens_searches.stop()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
@@ -466,6 +473,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
         self.lock_focus_released = False  # the button now says what is wanted
+        self.lock_focus_set_for_design = False
         self.side_view.set_image_line_locked(locked)
         self.request_update()
 
@@ -537,6 +545,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             return ""
         self.lock_focus_button.setChecked(not moves)
         self.lock_focus_released = moves  # after the toggle, which forgets it
+        self.lock_focus_set_for_design = True
         return "Lock focus switched off" if moves else "Lock focus back on"
 
     # ------------------------------------------------------------------ redraw

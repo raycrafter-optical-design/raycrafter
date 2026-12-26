@@ -11,7 +11,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from raycrafter.core.search_sketch import Sketch
@@ -152,6 +152,29 @@ class SearchForm:
             for box in row.boxes:
                 values[box.key] = box.start
         return values
+
+
+def without_rows(form: SearchForm, *keys: str) -> SearchForm:
+    """The form without the rows of these keys, for a search that does not take them. What the form
+    says of its values is worked out as if they were left as they start."""
+    start = form.starting_values()
+
+    def filled(values: Values) -> dict[str, Any]:
+        return {**start, **values}
+
+    return replace(
+        form,
+        rows=tuple(row for row in form.rows if row.key not in keys),
+        more=tuple(row for row in form.more if row.key not in keys),
+        sketch=lambda values: form.sketch(filled(values)),
+        asked=lambda values: form.asked(filled(values)),
+        outlook=lambda values: form.outlook(filled(values)),
+        folded=lambda values: form.folded(filled(values)),
+        hints=lambda values: {
+            key: words for key, words in form.hints(filled(values)).items() if key not in keys
+        },
+        problem=lambda values: form.problem(filled(values)),
+    )
 
 
 def wavelengths_of(text: str) -> tuple[float, ...]:

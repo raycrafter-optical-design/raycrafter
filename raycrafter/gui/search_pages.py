@@ -9,7 +9,7 @@ import json
 from html import escape
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QEnterEvent, QFont, QKeyEvent, QPainter, QPaintEvent, QPen
 from PyQt6.QtWidgets import (
     QAbstractButton,
@@ -33,6 +33,8 @@ from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
 
 CARD_COLUMNS = 3
+LARGEST_CARD = QSize(440, 340)
+NO_DESIGN, NOTHING_YET = "No design does all of this", "Nothing found yet"
 PROGRESS_STEPS = 1000
 ARROW_STEPS: dict[int, int] = {  # from card to card
     Qt.Key.Key_Right: 1,
@@ -61,6 +63,7 @@ class ChoiceCard(QAbstractButton):
         self.setText(form.name)
         self.setAccessibleDescription(form.sentence)
         self.setMinimumSize(300, 190)
+        self.setMaximumSize(LARGEST_CARD)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -142,10 +145,11 @@ class ChoosePage(QWidget):
             drawing, pointed_out = drawings.get(form.key, (None, None))
             card = ChoiceCard(form, drawing, pointed_out)
             card.clicked.connect(lambda _checked, key=form.key: self.chosen.emit(key))
-            grid.addWidget(card, number // CARD_COLUMNS, number % CARD_COLUMNS)
+            grid.addWidget(card, number // CARD_COLUMNS, 1 + number % CARD_COLUMNS)
             self.cards.append(card)
-        for column in range(CARD_COLUMNS):
-            grid.setColumnStretch(column, 1)
+        columns = min(len(forms), CARD_COLUMNS)
+        for column in range(columns + 2):  # the outer two are empty: they keep a few cards together
+            grid.setColumnStretch(column, 100 if 0 < column <= columns else 1)
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
         """The arrow keys go from card to card."""
@@ -275,7 +279,7 @@ class RunningPage(QWidget):
         self.doing.setText(": ".join(escape(word) for word in (stage, progress.doing) if word))
         best = progress.best
         if best is None:
-            self.best_name.setText("None yet: the first ones come after the lenses are read.")
+            self.best_name.setText("None yet.")
             self.picture.show_design(None)
             return
         text = f"<b>{escape(best.name)}</b>"
@@ -313,10 +317,12 @@ class NothingPage(QWidget):
         inside = QVBoxLayout(paper)
         inside.setContentsMargins(30, 26, 30, 26)
         inside.setSpacing(12)
-        inside.addWidget(section_label("No design does all of this", 22))
+        self.title = section_label(NO_DESIGN, 22)
+        self.help_title = section_label("What would help", 17)
+        inside.addWidget(self.title)
         inside.addWidget(self.why)
         inside.addSpacing(8)
-        inside.addWidget(section_label("What would help", 17))
+        inside.addWidget(self.help_title)
         inside.addLayout(self.advice)
         inside.addSpacing(8)
         inside.addWidget(self.searched)
@@ -331,7 +337,9 @@ class NothingPage(QWidget):
 
     def show_report(self, report: SearchReport, names: dict[str, str]) -> None:
         """Say why, and what would help. ``names`` are those of the form's rows, by key."""
+        self.title.setText(NOTHING_YET if report.stopped else NO_DESIGN)
         self.why.setText(escape(report.why_nothing))
+        self.help_title.setVisible(bool(report.try_instead))
         self.searched.setText(" ".join(escape(line) for line in report.searched))
         while (item := self.advice.takeAt(0)) is not None:
             widget = item.widget()

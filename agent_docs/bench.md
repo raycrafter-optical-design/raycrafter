@@ -447,6 +447,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
   space to keep free, `greatest_gdd_fs2` for pulses). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`). Tests `test_search_forms`.
+- **Joining a search to the window**: an adapter module with `joined_form()` (its `SearchForm`; `without_rows` takes out
+  what the search has no choice for) and `run(values, news, stop)` -> `SearchResult` (the report, and each design's OS by
+  its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
+  `Teller`: progress as stages and shares of the time, measured on real searches). `c.tube_lens_adapter`,
+  `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
+  stage is never told. What a search does not work out is left out of the report, never filled in.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.

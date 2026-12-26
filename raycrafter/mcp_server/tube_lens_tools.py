@@ -121,7 +121,8 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         airy_radius_um, tangential_focus_mm and sagittal_focus_mm (field curvature at full
         field), lateral_colour_um, length_mm (first glass to image), room_behind_mm,
         transmission (glass and coatings, per wavelength; null if unknown) and as_built:
-        median_strehl, low_strehl (nine builds in ten reach it) and share_good (builds with
+        median_strehl, low_strehl (nine builds in ten reach it), high_strehl (one in ten
+        reaches it) and share_good (builds with
         a Strehl ratio of 0.8 or more) from the tolerance analysis with the default
         tolerances (covered says which errors that takes), median_error (standard error of
         the median), builds (fewer for a design clearly behind the best); a build counts by

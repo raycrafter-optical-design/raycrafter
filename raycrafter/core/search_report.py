@@ -174,7 +174,7 @@ class ReportedDesign:
     parts : tuple of Part
         The lenses, in the order the light meets them.
     value : float or None
-        The report's ``Measure``; None if it cannot be worked out.
+        The report's ``Measure``; None if it was not worked out, as when the search was ended first.
     low, high : float or None
         The range it is likely to be in: nine builds in ten, or what the coatings may do.
     drawing : FoldedDrawing
@@ -187,7 +187,7 @@ class ReportedDesign:
     adjustments : tuple of Adjustment
         The most useful first; empty if nothing needs to be adjustable.
     adjustments_known : bool
-        False if the search did not work out what to make adjustable: the window then says so.
+        False if the search did not work out what to make adjustable: nothing is said of it then.
     lengths : tuple of Length
         For the close look; empty for a design with a bent path.
     notes : tuple of str
@@ -338,6 +338,15 @@ class SearchProgress:
     can_finish: bool = False
 
 
+@dataclass(frozen=True)
+class SearchResult:
+    """What a search hands back when it ends: the report to show, and each of its designs, by its
+    key, as a bench to open."""
+
+    report: SearchReport
+    benches: dict[str, OpticalState]
+
+
 class RunningSearch(Protocol):
     """A search under way, in a process of its own; the window asks it for news as it runs."""
 
@@ -370,7 +379,13 @@ class Search(Protocol):
     form: SearchForm
 
     def start(self, values: Mapping[str, Any]) -> RunningSearch:
-        """Start to search. ``values`` has every value of the form, by its box's key."""
+        """Start to search. ``values`` has every value of the form, by its box's key.
+
+        Raises
+        ------
+        ValueError
+            If it cannot start with these values, with the reason in words for the user.
+        """
         ...
 
     def design(self, key: str) -> OpticalState:
@@ -467,6 +482,16 @@ def drawing_to_plain(drawing: FoldedDrawing) -> dict:
 def drawing_from_plain(plain: dict) -> FoldedDrawing:
     """The drawing that ``drawing_to_plain`` was given."""
     return _from_plain(FoldedDrawing, plain)
+
+
+def progress_to_plain(progress: SearchProgress) -> dict:
+    """A search's progress as plain data (see ``report_to_plain``)."""
+    return _to_plain(progress)
+
+
+def progress_from_plain(plain: dict) -> SearchProgress:
+    """The progress that ``progress_to_plain`` was given."""
+    return _from_plain(SearchProgress, plain)
 
 
 def _to_plain(value: Any) -> Any:

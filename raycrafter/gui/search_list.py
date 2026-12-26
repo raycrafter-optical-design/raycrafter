@@ -47,7 +47,9 @@ DRAWING_SHARE = 0.30
 NARROW_PX = 560
 SHORTEST_DRAWING_PX = 90
 DOT = " \u00b7 "
-ORDER_NAMES = ("Close behind", "Further behind", "Further still")
+CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are close behind it
+CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
+NOT_JUDGED = "Not judged: the search was ended first"
 
 
 def small_font(font: QFont) -> QFont:
@@ -87,11 +89,19 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     return " + ".join(first), DOT.join(word for word in second if word)
 
 
-def group_heading(group: int, count: int) -> str:
-    """What stands over the designs of a tie group."""
-    if group == 1:
+def heading_of(design: ReportedDesign, report: SearchReport) -> str:
+    """What a design stands under: the best ones, those close behind them, and the others."""
+    if not design.tie_group:
+        return "To compare with"
+    if design.value is None:
+        return NOT_JUDGED
+    if design.tie_group == 1:
+        count = sum(each.tie_group == 1 for each in report.designs)
         return "The best" if count == 1 else f"The best {count}: equally good"
-    return ORDER_NAMES[min(group - 2, len(ORDER_NAMES) - 1)]
+    best, measure = report.designs[0].value, report.measure
+    behind = math.inf if best is None else abs(design.value - best)
+    is_close = behind <= CLOSE_SHARE * (measure.highest - measure.lowest)
+    return CLOSE_BEHIND if design.tie_group == 2 and is_close else FURTHER_BEHIND
 
 
 def paint_scale(
@@ -284,12 +294,11 @@ class DesignList(QListWidget):
         """List this report's designs, and select the first."""
         self.report = report
         self.clear()
-        group = None
+        heading = ""
         for design in report.everything:
-            if design.tie_group != group:
-                group = design.tie_group
-                count = sum(each.tie_group == group for each in report.designs)
-                self._add_heading(group_heading(group, count) if group else "To compare with")
+            if heading_of(design, report) != heading:
+                heading = heading_of(design, report)
+                self._add_heading(heading)
             item = QListWidgetItem()
             item.setData(KEY_ROLE, design.key)
             item.setData(

@@ -39,7 +39,6 @@ PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
 NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
-NOT_WORKED_OUT = "What to make adjustable has not been worked out."
 
 
 def travel_text(length_mm: float) -> str:
@@ -153,7 +152,8 @@ class DesignPane(QFrame):
         column.addWidget(self.verdict)
         column.addWidget(rule())
         column.addWidget(self.facts)
-        column.addWidget(rule())
+        self.build_rule = rule()
+        column.addWidget(self.build_rule)
         column.addWidget(self.build)
         scroller = QScrollArea()
         scroller.setObjectName("searchScroller")
@@ -180,6 +180,8 @@ class DesignPane(QFrame):
         self.verdict.setText(verdict_words(report, design))
         self.facts.show_facts(design.facts[:FACTS_BESIDE])
         self.build.setText(build_words(design, brief=True))
+        for widget in (self.build_rule, self.build):
+            widget.setVisible(bool(self.build.text()))
 
 
 def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
@@ -201,13 +203,14 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
 
 
 def build_words(design: ReportedDesign, brief: bool) -> str:
-    """What to make adjustable, as rich text; with ``brief``, only the most useful."""
+    """What to make adjustable, as rich text; with ``brief``, only the most useful. Empty if that
+    was not worked out."""
     if design.adjustments:
         first = "Make adjustable: " if brief else ""
         chosen = design.adjustments[:1] if brief else design.adjustments
         lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
         return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
-    return NOTHING_TO_ADJUST if design.adjustments_known else NOT_WORKED_OUT
+    return NOTHING_TO_ADJUST if design.adjustments_known else ""
 
 
 class CloseLook(QWidget):
@@ -250,7 +253,7 @@ class CloseLook(QWidget):
         for heading, stretch, inside in (
             ("The parts", 11, self.parts),
             ("The figures", 9, self.facts),
-            ("When you build it", 9, None),
+            ("When you build it", 11, None),
         ):
             column = QVBoxLayout()
             column.setSpacing(8)
@@ -300,6 +303,7 @@ class CloseLook(QWidget):
         self._show_parts(design)
         self.facts.show_facts(design.facts)
         self.build.setText(build_words(design, brief=False))
+        self.build.setVisible(bool(self.build.text()))
         self.notes.setText("<br><br>".join(escape(note) for note in design.notes))
         self.notes.setVisible(bool(design.notes))
         self._share_height()

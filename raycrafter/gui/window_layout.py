@@ -86,6 +86,7 @@ from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
+from raycrafter.gui.search_actions import MENU_ENTRY as SEARCH_ENTRY
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.singlet_form import SingletForm
@@ -538,6 +539,7 @@ class WindowLayout(_MainWindowPart):
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
         self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
+        self.find_lenses_action = add_action(edit_menu, SEARCH_ENTRY, self.lens_searches.show)
 
         view_menu = menu_bar.addMenu("View")
         self.image_simulation_action = add_action(
