@@ -10,9 +10,13 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core.evaluation_plane import set_evaluation_plane
-from raycrafter.core.perturbation import SOURCE_INDEX
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, errors_from_plain
+from raycrafter.core.state import ObjectPoint
 from raycrafter.core.tolerance_analyses import (
+    OBJECT_TILT_NOTE,
+    STOP_FILLED_DECENTRE_NOTE,
     error_terms,
+    evaluate_errors,
     is_round,
     run_tolerance_analysis,
 )
@@ -72,6 +76,40 @@ def test_the_source_is_named_not_looked_up_as_an_element():
     # A tilted beam is a field off the grid's: it costs image quality at the edge.
     tilt = next(row for row in result.sensitivity if row.term.error == "tilt_x_deg")
     assert tilt.strehl_change < 0.0 and tilt.axis_image_um > 100.0
+
+
+def test_what_if_takes_the_errors_of_the_source():
+    """``evaluate_errors`` refused them as "no element -1", though the tool's help offers them."""
+    state = doublet_pair_state()
+    what_if = evaluate_errors(state, errors_from_plain({"source": {"tilt_x_deg": 0.1}}), [])
+    assert what_if["errors"] == {"source": {"tilt_x_deg": 0.1}}
+    assert what_if["axis_image_shift_um"] > 100.0 and "notes" not in what_if
+    with pytest.raises(ValueError, match="no element -2"):
+        evaluate_errors(state, {-2: ElementErrors(tilt_x_deg=0.1)}, [])
+
+
+def test_the_results_say_that_a_tilt_of_the_object_is_left_out():
+    """Points off the axis of a tilted object would be nearer or further; none is moved."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, front_z_mm=200.0)
+    state = bench.state()
+    state.source_gap_locked, state.source_z = False, 100.0
+    state.fields = [ObjectPoint(height_y_mm=2.0, numerical_aperture=0.02)]
+    state.image_z = 300.0
+    tilted = evaluate_errors(state, {SOURCE_INDEX: ElementErrors(tilt_x_deg=1.0)}, [])
+    assert tilted["notes"] == [OBJECT_TILT_NOTE] and tilted["worst_strehl_change"] == 0.0
+    assert "notes" not in evaluate_errors(state, {SOURCE_INDEX: ElementErrors(gap_mm=0.1)}, [])
+    set_tolerances(state, included_tolerances=["source"])
+    assert OBJECT_TILT_NOTE in run_tolerance_analysis(state, monte_carlo=False).notes
+
+
+def test_what_if_says_that_a_filled_stop_places_the_beams():
+    state = doublet_pair_state()
+    state.elements[0].is_stop = True
+    state.fields_fill_stop = True
+    decentred = evaluate_errors(state, {SOURCE_INDEX: ElementErrors(decentre_y_mm=0.5)}, [])
+    assert decentred["notes"] == [STOP_FILLED_DECENTRE_NOTE]
+    assert decentred["worst_strehl_change"] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_the_sensitivity_ranks_the_costliest_first(mounting_result):

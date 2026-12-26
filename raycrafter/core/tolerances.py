@@ -196,7 +196,10 @@ SOURCE_DEFAULTS = {
 }
 SOURCE_OWN_BASIS = "set for the design's source"
 STOP_FILLED_BASIS = "the fields fill the stop: the light is a scene, not a placed source"
-OBJECT_TILT_BASIS = "an object point fills the pupil whatever its tilt"
+OBJECT_TILT_BASIS = (
+    "left out: it changes nothing for one point, but would bring points off the axis nearer or "
+    "further, by their height times the tilt"
+)
 SOURCE_ON_LENS_BASIS = "the source plane is on the first lens"
 TURN_BASIS = "assumed: its axis set to 30′ (by eye, or against its holder's flat)"
 ROUND_TURN_BASIS = "a round lens: turning it changes nothing"
@@ -360,7 +363,7 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
     tilt and its distance to the first lens (as ``gap_mm``, the gap behind it). One that means
     nothing for the design is 0, with the reason as its basis: all of them while beams fill the
     stop (a scene at infinity, aimed through the stop: it has no place to be off), the tilt of
-    an object point (its rays fill the pupil whatever way it faces), and the distance while the
+    an object (left out: every object point is on the one source plane), and the distance while the
     source plane is on the first lens. Focal length, thickness and wedge are always 0."""
     tolerances = state.tolerances
     values = {name: 0.0 for name in TOLERANCE_NAMES}
