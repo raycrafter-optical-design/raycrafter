@@ -437,3 +437,9 @@ W: 0.1.7 refuses any key it does not know, at every level, so no added key can b
 and the size looked up in the catalogue on opening, would redraw every saved Edmund lens larger, could make its saved gaps too
 small, and changes committed exports' MEMA. Thorlabs' whole-glass lenses need no key.
 N: 0.1.8 was given the key before its release (kept and written back, not used), so only 0.1.7 and older are cut off.
+
+### 261226 A cube that turns the light is written as a fold mirror in its glass, and read back as a cube (#592)
+D: `c.zmx_cube` hands the fold export a bench with the diagonal as a mirror inside the block; the import makes a cube of exactly that shape again, one that turns all of the light (the file has no share), and says so.
+W: the fold export then needs no signs of its own for cubes. Reading back as glass and a mirror is not possible: no mirror stands inside an element on the bench.
+X: a marker comment that carries the share, kind and return pass: a second file format inside the ZMX, for a file meant for checking in Zemax.
+N: only a mirror with our comment on it is read as a cube: a right-angle prism has the same surfaces, and would become a cube without a word.

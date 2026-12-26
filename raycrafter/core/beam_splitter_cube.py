@@ -44,7 +44,6 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
     WindowSpec,
-    turns_light,
 )
 from raycrafter.lenscatalog.catalog import UNCOATED
 
@@ -56,11 +55,6 @@ SIDE_NAMES = {0.0: "+x", 90.0: "+y", 180.0: "-x", 270.0: "-y"}
 SIDES_DEG = tuple(SIDE_NAMES)
 
 SHARING_NAMES = ("kind", "turned_share", "p_transmitted", "s_turned")  # of ``BeamSplitterCube``
-
-ZMX_REASON = (
-    "{names} turns the light, which RayCrafter cannot write to a ZMX file yet: set it to let the "
-    "light straight through both ways, or leave it out"
-)
 
 
 def side_deg(cube: BeamSplitterCube) -> float:
@@ -300,9 +294,3 @@ def diagonal_corners_mm(cube_lens: PlacedLens) -> np.ndarray:
             for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
         ]
     )
-
-
-def zmx_problem(state: OpticalState) -> str | None:
-    """Why the design's cubes keep it from being written to a ZMX file; None if they do not."""
-    names = [element.name for element in state.elements if turns_light(element)]
-    return ZMX_REASON.format(names=", ".join(dict.fromkeys(names))) if names else None
