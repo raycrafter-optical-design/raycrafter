@@ -20,6 +20,7 @@ Each release also has a release message on
 **Fixes**
 
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
+- **`get_mtf` and `get_polychromatic_mtf`** gave agents their frequencies to 0.01 cycles/mm, too coarse for a large spot, and 0 for lower ones; now to 0.0001 ([#440](https://github.com/raycrafter-optical-design/raycrafter/issues/440)).
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)

@@ -782,9 +782,8 @@ W: 22 fields of the evaluation's designs, largest error of the drawn curve 0.003
 points: the MTF falls within a step or two); a grid of its own for each frequency (10^7 samples); evenly spaced frequencies (0.014 off near 0 on asphere_AL7560); the phase less its quadratic looked up as it is (0.0065 off where it bends 0.4 waves between
 rays: hence `SmoothPart`). Edge cells are continued from their neighbours, as scipy's interpolator takes 0.3 s to get ready.
 N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). Fields that pass the whole-curve check but whose MTF falls within the first step are still drawn badly between points
-(0.13 on mtf_far_from_focus_f10): untouched.
+(0.13 on mtf_far_from_focus_f10): untouched. `mtf.py` is over 1300 lines: the pupil's grid classes could be a module of their own.
 Review: against the overlap of analytic pupils (no rays; round, ring, rectangle, cut, coma, spherical, both sides of focus, finite object) 0.0024 at most.
 Values run on across the switch (1e-4), but the curve as drawn jumps there: at f/10, 8.2 mm out, the 101 straight lines are 0.1 off at 0.6 cycles/mm, at 8.3 mm the 801 are not.
-Time on a Mac (medians of 9, two rounds): most of the 22 fields 1.1 to 1.3 x the geometric MTF before, ideal_lens_behind_aberrated_singlet and virtual_stop_US08964096-2 field 2, which need the
-finer grid or more of it, 1.7 to 2 x (0.24 -> 0.45 s; on Windows 1.1 x at most). It is on the slow path only.
- `mtf.py` is over 1300 lines: the pupil's grid classes could be a module of their own.
+Time on a Mac, five of the fields (medians of 9, two rounds), against the geometric MTF before: oap_built_90deg 2 and sct_8in_f10_flat_corrector 1 1.2 x; ideal_lens_behind_aberrated_singlet 1 and 2 and
+virtual_stop_US08964096-2 2 1.4 to 2.1 x (0.17-0.24 -> 0.3-0.49 s; on Windows the author had 1.1 x at most). It is on the slow path only.
