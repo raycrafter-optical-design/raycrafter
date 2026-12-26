@@ -44,6 +44,7 @@ from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_profile import (
     ray_weights,
 )
+from raycrafter.core.clear_aperture import lenses_lit_outside
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_launch import (
     draws_guide_beams,
@@ -179,6 +180,9 @@ class FastTrace:
     # While the fields fill the stop: per field, what the stop sets (None for a field that
     # cannot fill it, and is launched as described). Empty otherwise.
     stop_values: list[StopSetValues | None] = field(default_factory=list)
+    # The lenses (element indices) that some ray meets outside the clear aperture their vendor
+    # states: whether there is a warning to work out (``clear_aperture.light_outside``, #145).
+    lit_outside_clear: list[int] = field(default_factory=list)
 
     @property
     def spot(self) -> SpotResult:
@@ -512,6 +516,7 @@ def trace_fast(
         state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
     )
     rays = trace_rays(optic, joined)
+    lit_outside_clear = lenses_lit_outside(state, optic)  # of this trace, not a later one
     keep_pattern = [False] * len(state.fields)
     only_obstructed = [False] * len(state.fields)  # no rim cuts the drawn rays (#546)
     if not exact_lit_pupil:  # read from this trace, before anything traces again
@@ -607,6 +612,7 @@ def trace_fast(
         open_diameters,
         detector_light if detector_ray_count else None,
         stop_values,
+        lit_outside_clear,
     )
 
 

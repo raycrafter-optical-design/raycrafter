@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 
+from raycrafter.lenscatalog import outside_sizes
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -221,10 +222,22 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
     if part_number in CORRECTED_COATING_CODES:
         lens_record = {**lens_record, "coating": CORRECTED_COATING_CODES[part_number]}
     coating_name, coating_range_nm, reflectance_bands = coating_of(lens_record)
+    # Edmund's files give the clear aperture and, for most lenses, the outside diameter (#145). A
+    # rectangular lens's give one rectangle, and as its mechanical size only a circle about it.
+    rectangle_mm = _rectangle(lens_record)
+    clear_diameter_mm = lens_record["max_clear_diameter_mm"]
+    outside_mm, size_note = None, outside_sizes.NOT_STATED_NOTE
+    if rectangle_mm is None:
+        outside_mm, size_note = outside_sizes.outside_diameter(
+            part_number,
+            lens_record["description"],
+            lens_record["mechanical_diameter_mm"],
+            clear_diameter_mm,
+        )
     return CatalogEntry(
         part_number=part_number,
         zmx_text=lens_record["zmx"],
-        semi_aperture=lens_record["max_clear_diameter_mm"] / 2.0,
+        semi_aperture=clear_diameter_mm / 2.0,
         focal_length=lens_record["efl_mm"],
         category=category_of(lens_record),
         family=lens_record["family"],
@@ -232,10 +245,11 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         vendor=VENDOR_NAME,
         coating_range_nm=coating_range_nm,
         reflectance_bands=reflectance_bands,
-        description=lens_record["description"],
+        description=outside_sizes.with_note(lens_record["description"], size_note),
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
         discontinued=lens_record.get("discontinued", False),  # absent means still sold
-        rectangle_mm=_rectangle(lens_record),
+        rectangle_mm=rectangle_mm,
+        outside_diameter_mm=outside_mm,
     )
 
 

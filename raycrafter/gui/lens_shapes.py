@@ -312,7 +312,9 @@ class LensShape(ElementShape):
             if (
                 len(shapes.bodies) == 1
                 and not element.is_tilted
-                and all(surface.semi_aperture_mm is None for surface in element.surfaces)
+                and all(
+                    surface.semi_aperture_mm is None for surface in element.whole_glass().surfaces
+                )
             ):
                 # The standard outline combines cemented pieces. Split at its actual
                 # surface arcs, skipping air gaps. The last two lines are the rims.
@@ -645,8 +647,10 @@ def drawn_half_height_mm(
     if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
         return shell.radius_mm
     if isinstance(element, PlacedLens) and element.rectangle_mm is not None:
-        return side_section(element).semi_aperture  # a turned rectangle, cut by y-z (#365)
-    return element.semi_aperture
+        return side_section(
+            element
+        ).outside_semi_diameter_mm  # a turned rectangle, cut by y-z (#365)
+    return element.outside_semi_diameter_mm
 
 
 def drawn_extent_z(element: AnyElement) -> tuple[float, float]:

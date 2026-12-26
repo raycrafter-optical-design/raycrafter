@@ -50,6 +50,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
     image_point_text,
     magnification_text,
+    outside_clear_warnings,
     rms_radius_text,
     stop_warnings,
     strehl_text,
@@ -357,6 +358,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         + black_box_warnings(state)
         + immersion_warnings(state)
         + scanner_warnings(state)
+        + outside_clear_warnings(
+            state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
+        )
     )
     ray_subtitle = " &middot; ".join(
         [element_names]

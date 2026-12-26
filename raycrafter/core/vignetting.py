@@ -35,6 +35,9 @@ show a loss the laser does not have. What misses the first scanner's face counts
 step to the side is the beam tilted across the scan about the fast scanner. (Where the fields
 fill a chosen stop, that is the beam, and the light is found as for a scene.)
 
+Light that passes a lens outside the clear aperture its vendor states is counted too
+(``outside_clear``, #145): it is not lost here, but a mount may block it.
+
 Losses in the glass and at surfaces (``transmission``) are not included.
 
 It has no Qt code.
@@ -51,6 +54,7 @@ from optiland.optic import Optic
 from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.clear_aperture import LightOutside, light_outside_in_trace
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import pivoted, swung_to_angle, tilted_across
@@ -114,6 +118,9 @@ class VignettingResult:
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    # Light not lost but outside a lens's stated clear aperture (#145), its share at each angle:
+    # the lenses with a share worth a warning at some angle, the largest first
+    outside_clear: list[LightOutside] = field(default_factory=list)
 
     def blocked_at(self, angle_index: int) -> list[tuple[str, float]]:
         """(name, share) of what stops light at one angle, the largest share first."""
@@ -238,6 +245,7 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     if remaining.any():  # reached the last element, but not the image plane
         add("misses the image plane", None, remaining)
     result.blockers = list(found.values())
+    result.outside_clear = light_outside_in_trace(state, optic, weights)
 
 
 def _find_scanned_illumination(state: OpticalState, result: VignettingResult) -> None:

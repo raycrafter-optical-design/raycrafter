@@ -372,7 +372,9 @@ def _unique_names(elements: list[PlacedLens] | list[PlacedMirror]) -> list[str]:
 
 
 def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
-    """(name, solid) for each glass element, with the lens's front vertex at z = 0."""
+    """(name, solid) for each glass element, with the lens's front vertex at z = 0, at the lens's
+    outside size (#145)."""
+    lens = lens.whole_glass()
     elements = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
     solids = []
     for number, element in enumerate(elements, start=1):
