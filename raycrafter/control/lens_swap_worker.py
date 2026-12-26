@@ -11,8 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TextIO
 
-from raycrafter.control.lens_swap_tools import request_from_plain, swap_result_to_plain
+from raycrafter.control.lens_swap_tools import (
+    best_so_far_to_plain,
+    request_from_plain,
+    swap_result_to_plain,
+)
 from raycrafter.core.lens_swap import find_better_lenses
+from raycrafter.core.lens_swap_result import BestSoFar
 from raycrafter.core.state import state_from_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
@@ -20,15 +25,24 @@ from raycrafter.worker_process import answer_requests, progress_line, run_worker
 def _answer(request: dict, replies: TextIO) -> dict:
     """Run one search, sending progress lines, and reply with its result."""
 
+    news: dict[str, dict] = {}
+
+    def on_best(best: BestSoFar) -> None:
+        news["best_so_far"] = best_so_far_to_plain(best)
+
     def progress(fraction: float, text: str) -> None:
-        replies.write(progress_line(fraction, text))
+        replies.write(progress_line(fraction, text, **news))
         replies.flush()
 
     state = state_from_dict(request["state"])
     stop_file = Path(request["stop_file"])
     try:
         result = find_better_lenses(
-            state, request_from_plain(request["request"]), progress, stop_file.exists
+            state,
+            request_from_plain(request["request"]),
+            progress,
+            stop_file.exists,
+            on_best=on_best,
         )
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}

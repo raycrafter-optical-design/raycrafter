@@ -22,6 +22,8 @@ from raycrafter.core.lens_swap import (
     NO_LONGER_SOLD,
     TOO_SMALL,
     WRONG_MAGNIFICATION,
+    _Candidate,
+    _LensSwap,
     find_better_lenses,
 )
 from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, apply_lens_swap, put_lens
@@ -180,6 +182,63 @@ def test_what_is_listed_is_what_the_bench_does_once_it_is_applied():
         assert check_design(state, request) == each.check
         assert state.elements[1].name == each.part_number
         assert state.elements[1].flipped == each.flipped
+
+
+def test_the_magnification_is_held_where_the_gaps_can():
+    """Two gaps of a relay give exactly 2x with the lens it is made for; one gap gives an expander
+    whatever magnification the lenses make, and the design says so."""
+    catalog = load_catalog()
+    parts = ("AC254-100-A", "LA1509-A")
+    table = LensShapeTable(LensCatalog([catalog.find(part) for part in parts]))
+    told = []
+    asked = LensSwapRequest(1, RELAY, (0, 1), 2.0)
+    result = find_better_lenses(relay(), asked, table=table, on_best=told.append)
+    for each in result.designs:
+        assert each.check.magnification == pytest.approx(2.0, rel=3e-4) and not each.notes
+    assert any("held at 2x where the gaps allow it" in note for note in result.notes())
+    assert not any("do not have it exactly" in note for note in result.notes())
+    best = result.designs[0]
+    assert (told[-1].name, told[-1].quality) == (best.name, best.check.quality)
+
+    off = [each for each in expander_result().designs if each.notes]
+    assert off and all("% off" in each.notes[0] for each in off)
+    assert all(abs(each.check.magnification / 3.0 - 1.0) > 0.001 for each in off)
+
+
+def test_the_best_design_at_the_edge_of_the_held_magnification_is_kept():
+    """Its full check has it a trace further off than the search did: it was refused, and the lens
+    was listed with a starting point (19.5 µm in place of 15.9)."""
+    state = relay()
+    request = complete_request(state, LensSwapRequest(1, RELAY, (0, 1), 2.0))
+    search = _LensSwap(state, request, None, None, small_table())
+    candidate = _Candidate(load_catalog().find("35996"), flipped=True)
+    search.search_fully(candidate)
+    assert candidate.check.quality < 16.5
+    assert candidate.check.magnification == pytest.approx(2.0, rel=2.1e-4)
+
+
+@pytest.mark.parametrize(
+    ("focal_length_mm", "wider"),
+    [(105.0, (50.0, 400.0)), (200.0, None), (370.0, (100.0, 800.0))],
+)
+def test_a_best_lens_near_an_end_of_the_range_names_a_wider_one(focal_length_mm, wider):
+    result = expander_result()
+    asked = replace(result.request, focal_lengths_mm=(100.0, 400.0))
+    best = replace(result.designs[0], focal_length_mm=focal_length_mm, is_present_lens=False)
+    changed = replace(result, request=asked, designs=(best, *result.designs[1:]))
+    assert changed.wider_focal_lengths_mm == wider
+    assert any("near the end of the range" in note for note in changed.notes()) == bool(wider)
+    narrow = replace(asked, focal_lengths_mm=(0.9 * focal_length_mm, 1.1 * focal_length_mm))
+    assert replace(changed, request=narrow).wider_focal_lengths_mm is None
+
+
+def test_lenses_of_the_present_kind_are_tried_first():
+    state = expander()
+    request = complete_request(state, ASKED)
+    sifted = _LensSwap(state, request, None, None, small_table()).sift()
+    kinds = [each.part.category for each in sifted.candidates]
+    count = kinds.count("Achromats")
+    assert 0 < count < len(kinds) and set(kinds[:count]) == {"Achromats"}
 
 
 def test_designs_as_good_share_a_rank():

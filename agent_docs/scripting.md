@@ -193,7 +193,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `optimise_gaps` (runs locally, `stop` and `progress` callables). `ct.background_jobs` `BackgroundJobs`: what both kinds share;
   a window has a worker stand by with `keep_ready` until `let_go` (loading OL takes some 10 s); agents' jobs do not.
 - A better lens in the place of one (#593, `c.lens_swap`): `ct.lens_swap_jobs` `LensSwapJobs` (`finish_early`: a stop
-  file), worker `ct.lens_swap_worker`; `m.lens_swap_tools` `lens_swap_job_tools`: `start_lens_swap_search`,
+  file), worker `ct.lens_swap_worker` (sends `best_so_far` with its progress, which `status` gives as data); `m.lens_swap_tools` `lens_swap_job_tools`: `start_lens_swap_search`,
   `lens_swap_search_status`, `lens_swap_search_result`, `finish_lens_swap_search`, `cancel_lens_swap_search`. `ct.lens_swap_tools`:
   `swap_request_for`, `swap_result_to_plain`, and the editing tool `apply_lens_swap(element, found_design, task,
   design)`, one undo step. Bench side: `raycrafter.lens_swap_methods` `find_better_lenses`, `apply_lens_swap`.

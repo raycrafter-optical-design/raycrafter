@@ -22,12 +22,12 @@ from raycrafter.core.design_request import (
 from raycrafter.core.gap_optimisation import FOCUS, current_gap_mm
 from raycrafter.core.gap_search import GapChange
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.lens_swap import LensAlternative, LensSwapResult
 from raycrafter.core.lens_swap_request import (
     DESIGNS_LISTED,
     PREFERENCE_MARGIN_PERCENT,
     LensSwapRequest,
 )
+from raycrafter.core.lens_swap_result import BestSoFar, LensAlternative, LensSwapResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
 
@@ -87,6 +87,12 @@ def request_from_plain(asked: Mapping[str, Any]) -> LensSwapRequest:
     return LensSwapRequest(**values)
 
 
+def best_so_far_to_plain(best: BestSoFar) -> dict:
+    """The best lens so far as plain data, for a job's status."""
+    known = math.isfinite(best.magnification)
+    return {**asdict(best), "magnification": best.magnification if known else None}
+
+
 def _alternative_to_plain(alternative: LensAlternative) -> dict:
     """One lens of the list as plain data; ``apply_lens_swap`` takes it as it is."""
     plain = asdict(alternative)
@@ -96,6 +102,7 @@ def _alternative_to_plain(alternative: LensAlternative) -> dict:
         "name": alternative.name,
         **plain,
         "same_shape": list(alternative.same_shape),
+        "notes": list(alternative.notes),
         "transmission": transmission if math.isfinite(transmission) else None,
         "gaps": [
             {
@@ -122,6 +129,9 @@ def swap_result_to_plain(result: LensSwapResult) -> dict:
         "focal_lengths_mm": None
         if request.focal_lengths_mm is None
         else list(request.focal_lengths_mm),
+        "wider_focal_lengths_mm": None
+        if result.wider_focal_lengths_mm is None
+        else list(result.wider_focal_lengths_mm),
         "before": check_to_plain(result.before),
         "designs": [_alternative_to_plain(each) for each in result.designs],
         "better_than_present": len(result.better),

@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING
 
 from raycrafter.control.lens_swap_tools import swap_request_for, swap_result_to_plain
 from raycrafter.core.design_request import MAGNIFICATION_TOLERANCE_PERCENT, SMALLEST_GAP_MM
-from raycrafter.core.lens_swap import LensAlternative, LensSwapResult, find_better_lenses
+from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.lens_swap_request import DESIGNS_LISTED, PREFERENCE_MARGIN_PERCENT
+from raycrafter.core.lens_swap_result import LensAlternative, LensSwapResult
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState

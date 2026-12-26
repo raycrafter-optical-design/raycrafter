@@ -88,6 +88,9 @@ def test_finished_early_it_gives_the_best_so_far_and_cancelled_it_leaves_no_proc
     asked = {"element": 1, "task": EXPAND, "magnification": 3.0}
     job_id = call(server, "start_lens_swap_search", asked)["job_id"]
     wait_for(server, job_id, lambda status: status["progress_percent"] > 10.0)
+    best = call(server, "lens_swap_search_status", {"job_id": job_id})["best_so_far"]
+    assert best["name"] and best["supplier"] and best["quality"] > 0.0
+    assert best["quality_unit"] == "µrad"
     call(server, "finish_lens_swap_search", {"job_id": job_id})
     assert wait_for(server, job_id, lambda each: each["state"] != "running")["state"] == "done"
     result = call(server, "lens_swap_search_result", {"job_id": job_id})

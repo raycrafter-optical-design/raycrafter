@@ -113,8 +113,9 @@ def lens_swap_job_tools(
 
     def lens_swap_search_status(job_id: str) -> dict:
         """How a lens swap search stands: state (running, done, failed or cancelled),
-        progress_percent, what it is doing with the best lens so far, elapsed_s and, while
-        running, estimated_remaining_s (a rough guess). Poll every 10 to 30 s."""
+        progress_percent, what it is doing, best_so_far (name, part_number, supplier, quality with
+        its unit, magnification, length_mm), elapsed_s and, while running, estimated_remaining_s
+        (a rough guess). Lenses of the present one's kind are tried first."""
         return jobs.status(job_id)
 
     def lens_swap_search_result(job_id: str) -> dict:
@@ -128,7 +129,10 @@ def lens_swap_job_tools(
         length_mm, targets, rays). The present lens is always among them (is_present_lens), with
         its gaps set again, so that what the gaps gain is not put down to a new lens; it is also
         tried turned round. better_than_present: how many have a better rank. before: the
-        design as it is. notes: sentences to pass on, with what was left out and why. The design is
+        design as it is. The magnification is held at the one asked for wherever several gaps can give
+        it; a design that uses the tolerance says so in its notes. wider_focal_lengths_mm: a range
+        to search next, if the best lens is near an end of this one (null if not). notes:
+        sentences to pass on, with what was left out and why. The design is
         not changed: apply_lens_swap does that. An error says so if the job is still running,
         failed or was cancelled."""
         return jobs.result(job_id)

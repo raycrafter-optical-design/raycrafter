@@ -41,6 +41,7 @@ class Job:
     state: str = "running"  # running, done, failed or cancelled
     fraction: float = 0.0
     text: str = "Starting"
+    best_so_far: dict | None = None  # from a search that tells it
     result: dict | None = None
     error: str | None = None
 
@@ -125,7 +126,8 @@ class BackgroundJobs:
     def status(self, job_id: str) -> dict:
         """How a job stands: state (running, done, failed, cancelled), progress_percent, what
         it is doing, elapsed_s, and (while running, a rough guess from the pace so far)
-        estimated_remaining_s; error says why a job failed."""
+        estimated_remaining_s; best_so_far, where the search tells it (its worker sends it with its
+        progress); error says why a job failed."""
         with self._lock:
             job = self._job(job_id)
             end = job.finished if job.finished is not None else time.monotonic()
@@ -139,6 +141,8 @@ class BackgroundJobs:
             }
             if job.state == "running" and job.fraction > 0.02:
                 status["estimated_remaining_s"] = round(elapsed * (1 - job.fraction) / job.fraction)
+            if job.best_so_far is not None:
+                status["best_so_far"] = job.best_so_far
             if job.error is not None:
                 status["error"] = job.error
             return status
@@ -193,6 +197,7 @@ class BackgroundJobs:
         def news(line: dict) -> None:
             with self._lock:
                 job.fraction, job.text = line["progress"], line["text"]
+                job.best_so_far = line.get("best_so_far", job.best_so_far)
                 cancelled = job.state != "running"
             if cancelled:
                 # Cancelled before its process had started, so ``cancel`` found none to stop.
