@@ -11,13 +11,15 @@ from optiland.rays import RealRays
 from raycrafter.core import lens_coating
 from raycrafter.core.face_reflection import ASSUMED, BROADBAND, FILM, FRESNEL, HELD
 from raycrafter.core.field_launch import local_z, transmitted
-from raycrafter.core.glass_path import refractive_index
+from raycrafter.core.glass_path import absorption_data, refractive_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.ray_losses import (
+    DesignLosses,
     RayLosses,
     design_faces,
-    has_unknown_coating,
+    design_losses,
+    glass_runs,
     normal_incidence_share,
 )
 from raycrafter.core.state import ObjectPoint, OpticalState
@@ -75,7 +77,7 @@ def traced_with_losses(state: OpticalState, starts, directions, faces=None):
     )
     if faces is None:
         faces = design_faces(state, WAVELENGTH_NM, CATALOG)
-    losses = RayLosses(faces, count)
+    losses = RayLosses(DesignLosses(tuple(faces)), count)
     for number, surface in enumerate(optic.surfaces.surfaces[:-1]):
         losses.trace(number, surface, rays)
     with np.errstate(invalid="ignore"):
@@ -87,9 +89,21 @@ def own_transmission(state: OpticalState, starts, directions) -> np.ndarray:
     independent trace (intersections, normals and Snell's law written out), with the Fresnel
     amplitudes of s and p at each face. NaN for a ray that misses a face or is totally
     reflected."""
+    return own_trace(state, starts, directions)[0]
+
+
+def own_trace(state: OpticalState, starts, directions, k_of=lambda _material: 0.0):
+    """The shares each ray keeps at the faces and in the glass (extinction coefficients
+    ``k_of(material)``), by an independent trace (``own_transmission``)."""
+    absorbance = np.zeros(starts.shape[1])
+    material_before = state.source_medium
     points, along = starts.astype(float).copy(), directions.astype(float).copy()
     passed = np.ones(points.shape[1])
-    index_before = 1.0
+    index_before = (
+        1.0
+        if material_before == "air"
+        else float(refractive_index(material_before, WAVELENGTH_NM)[0])
+    )
     with np.errstate(invalid="ignore", divide="ignore"):
         for lens in state.elements:
             vertex_z = lens.z
@@ -115,6 +129,9 @@ def own_transmission(state: OpticalState, starts, directions) -> np.ndarray:
                     points = points + distance * along
                     normals = (points - centre) / surface.radius
                     normals = normals * np.sign(np.sum(normals * along, axis=0))
+                k = 0.0 if material_before == "air" else k_of(material_before)
+                absorbance += 4.0 * np.pi * k * distance / (WAVELENGTH_NM * 1e-6)
+                material_before = material
                 cos_before = np.sum(normals * along, axis=0)
                 ratio = index_before / index_after
                 cos_after = np.sqrt(1.0 - ratio**2 * (1.0 - cos_before**2))  # NaN: no ray
@@ -136,7 +153,7 @@ def own_transmission(state: OpticalState, starts, directions) -> np.ndarray:
                 passed = passed * 0.5 * power * (s**2 + p**2)
                 index_before = index_after
                 vertex_z += surface.thickness_after
-    return passed
+    return passed, np.exp(-absorbance)
 
 
 def test_bare_lenses_pass_what_an_independent_trace_with_real_normals_gives():
@@ -195,7 +212,9 @@ def test_head_on_the_faces_pass_what_the_central_ray_transmission_has():
         central = compute_transmission(state, 0, CATALOG)
         surfaces = np.prod([1.0 - surface.reflectance for surface in central.surfaces])
         assert normal_incidence_share(faces) == pytest.approx(surfaces, rel=1e-12)
-        assert central.total == pytest.approx(surfaces * central.without_surfaces, rel=1e-12)
+        assert central.total == pytest.approx(
+            surfaces * central.absorption * central.boxes_and_polarisation, rel=1e-12
+        )
         # ... and so does a ray along the axis
         axis = np.array([[0.0], [0.0], [1.0]])
         losses, _through = traced_with_losses(state, np.zeros((3, 1)), axis, faces)
@@ -205,13 +224,13 @@ def test_head_on_the_faces_pass_what_the_central_ray_transmission_has():
 def test_each_face_gets_the_model_of_what_is_known_about_it():
     bare = design_faces(bench("LA1951"), WAVELENGTH_NM, CATALOG)
     assert [face.model for face in bare] == [FRESNEL, FRESNEL]
-    assert not has_unknown_coating(bare)
+    assert not DesignLosses(tuple(bare)).has_unknown_coating
 
     coated = design_faces(bench("AC254-050-A"), WAVELENGTH_NM, CATALOG)
     assert [face.model for face in coated] == [BROADBAND, FRESNEL, BROADBAND]  # cemented between
     assert coated[0].band_nm == (350.0, 700.0) and coated[0].normal_reflectance == 0.005
     assert coated[1].index_before > 1.5 and coated[1].index_after > 1.5
-    assert has_unknown_coating(coated)
+    assert DesignLosses(tuple(coated)).has_unknown_coating
 
     # Outside its coating's range a lens is taken as bare, as transmission takes it
     out_of_range = design_faces(bench("AC254-050-B"), WAVELENGTH_NM, CATALOG)
@@ -273,3 +292,75 @@ def test_a_window_has_its_own_coating_and_a_dichroic_is_held():
     dichroic = replace(window, window=replace(window.window, coating="Dichroic AR"))
     faces = design_faces(replace(state, elements=[dichroic]), 800.0, CATALOG)
     assert [face.model for face in faces] == [HELD, HELD]
+
+
+# ------------------------------------------------------------------- absorption
+
+
+def flint_bench() -> OpticalState:
+    """Two thick lenses of a glass that absorbs at 550 nm, the source in water, so that the path
+    in the water is measured from the source plane."""
+    state = bench("LA1951", "LA1951", source_medium="WATER")
+    for lens in state.elements:
+        lens.surfaces[0].material_after = "N-SF11"
+    return state
+
+
+def losses_along(state, starts, directions, of_rays) -> RayLosses:
+    """The rays' losses traced through the design with these of its losses."""
+    optic = build_optic(state)
+    count = starts.shape[1]
+    rays = RealRays(
+        x=starts[0].copy(),
+        y=starts[1].copy(),
+        z=np.full(count, local_z(state, optic, state.source_z)),
+        L=directions[0].copy(),
+        M=directions[1].copy(),
+        N=directions[2].copy(),
+        intensity=np.ones(count),
+        wavelength=np.full(count, WAVELENGTH_NM / 1000.0),
+    )
+    losses = RayLosses(of_rays, count)
+    for number, surface in enumerate(optic.surfaces.surfaces[:-1]):
+        losses.trace(number, surface, rays)
+    return losses
+
+
+def test_each_ray_is_absorbed_along_its_own_path_in_the_glass_and_the_media():
+    state = flint_bench()
+    starts, directions = cone_of_rays(half_angle_deg=30.0)
+    losses, through = traced_with_losses(state, starts, directions)
+    runs = glass_runs(state, WAVELENGTH_NM)
+    assert [run.surface_number for run in runs] == [1, 2, 4]  # the water, then each lens
+    assert [run.element_index for run in runs] == [0, 0, 1]
+
+    whole = losses_along(state, starts, directions, DesignLosses((), tuple(runs)))
+    k = {
+        material: float(np.ravel(absorption_data(material).k(WAVELENGTH_NM * 1e-3))[0])
+        for material in ("WATER", "N-SF11")
+    }
+    _faces, expected = own_trace(state, starts, directions, k.get)
+    assert through.sum() > 1000
+    assert whole.passed[ASSUMED][through] == pytest.approx(expected[through], rel=1e-9)
+    assert np.all(whole.faces_passed == 1.0)
+    # The rays near the rims have less glass to cross than the central one
+    assert expected[through].max() > expected[through].min() + 1e-3
+    assert np.array_equal(losses.faces_passed[through], losses.passed[ASSUMED][through])
+
+
+def test_along_the_axis_the_absorption_is_what_the_central_ray_transmission_has():
+    state = flint_bench()
+    axis = np.array([[0.0], [0.0], [1.0]])
+    losses = losses_along(
+        state, np.zeros((3, 1)), axis, design_losses(state, WAVELENGTH_NM, CATALOG)
+    )
+    central = compute_transmission(state, 0, CATALOG)
+    assert central.absorption < 0.999
+    assert losses.passed[ASSUMED, 0] / losses.faces_passed[0] == pytest.approx(
+        central.absorption, rel=1e-9
+    )
+
+
+def test_the_glass_of_an_objective_and_the_media_that_go_with_it_are_left_out():
+    runs = glass_runs(flint_bench(), WAVELENGTH_NM, leave_out=[0])
+    assert [(run.surface_number, run.element_index) for run in runs] == [(4, 1)]

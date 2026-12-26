@@ -823,15 +823,16 @@ def test_each_place_behind_the_objective_has_its_light_less_the_glass_and_coatin
     shares = [place.with_losses.of_oba for place in depth.places[1:]]
     assert shares == sorted(shares, reverse=True)
 
-    # Behind an objective the light is nearly parallel: at the image plane it is, to a tenth of
-    # a point, the photons counted times what the central ray's transmission gives
+    # Behind an objective the light is nearly parallel: at the image plane it is, to a third of
+    # a point, the photons counted times what the central ray's transmission gives. It is less:
+    # the flints of the achromats are thicker, and absorb more, away from the axis.
     marked = _with_objective(state)
     central, _ = central_shares(
         marked, phantom.wavelength_nm, range(objective_element_index(marked) + 1)
     )
     last = depth.places[-1]
     assert last.with_losses.of_oba == pytest.approx(
-        last.fraction_of_oba * central.result.total, abs=1e-3
+        last.fraction_of_oba * central.result.total, abs=3e-3
     )
     assert last.with_losses.of_oba <= last.fraction_of_oba * central.result.total + 1e-12
     low, high = last.with_losses.range_of_oba
@@ -873,7 +874,9 @@ def test_losses_that_are_not_known_leave_the_photons_counted_and_say_why(monkeyp
 def test_where_a_photon_stopped_is_numbered_in_the_order_of_the_places():
     from raycrafter.core.collection import (
         BESIDE_DETECTOR,
+        DETECTOR_HOUSING,
         MISSED_IMAGE,
+        OUTSIDE_DETECTOR_NA,
         OUTSIDE_FIT,
         OUTSIDE_IMAGE_OPENING,
     )
@@ -887,9 +890,22 @@ def test_where_a_photon_stopped_is_numbered_in_the_order_of_the_places():
             f"{_LABEL_PREFIX}1 ({OUTSIDE_FIT})",
             MISSED_IMAGE,
             OUTSIDE_IMAGE_OPENING,
+            DETECTOR_HOUSING,
             BESIDE_DETECTOR,
-            "anything else at the detector",
+            OUTSIDE_DETECTOR_NA,
         ],
         dtype=object,
     )
-    assert _stopped_at(state, lost_at).tolist() == [5, 2, 1, 3, 3, 4, 4]
+    assert _stopped_at(state, lost_at).tolist() == [5, 2, 1, 3, 3, 3, 4, 4]
+
+
+def test_what_a_detectors_housing_stops_is_gone_at_the_image_plane_with_losses_too():
+    # The image plane's light is what is past the housing, photons counted or with losses
+    state = relay()
+    state.detector = Detector(part_number="PMT5101/M", diameter_mm=5.0)
+    state.image_z += 30.0  # out of focus: wider than the openings
+    result = compute_scattered_collection(state, IN_AIR, POINT, photons=4096, replicates=2)
+    depth = result.depths[0]
+    assert depth.losses["the detector's housing"] > 0.05
+    for place in depth.places[1:]:  # ideal lenses lose nothing
+        assert place.with_losses.of_oba == pytest.approx(place.fraction_of_oba)

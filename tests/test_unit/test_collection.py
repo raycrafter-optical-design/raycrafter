@@ -159,7 +159,7 @@ def test_a_box_in_the_objective_without_a_measured_transmission_leaves_the_rest_
     assert result.transmission_included
     tube = compute_transmission(state, 0, leave_out={0}).lenses
     assert [lens.element_index for lens in tube] == [tube_lens.index]
-    assert result.wavelengths[0].transmission == pytest.approx(tube[0].total)
+    assert result.wavelengths[0].transmission == pytest.approx(tube[0].total, abs=1e-4)
     assert result.delivered < result.geometric
 
 
@@ -184,10 +184,10 @@ def test_the_losses_behind_the_objective_multiply_in_and_its_own_do_not():
     result = compute_collection(state)
     passed = compute_transmission(state, 0).total
     assert passed < 0.99  # the achromat loses some
-    # Each ray's own angles at the faces (#540) change no printed digit near the axis
-    assert result.wavelengths[0].transmission == pytest.approx(passed, abs=1e-5)
+    # Each ray's own way (#540) changes little near the axis: 0.01 points, by the paths in the glass
+    assert result.wavelengths[0].transmission == pytest.approx(passed, abs=2e-4)
     assert result.wavelengths[0].transmission <= passed
-    assert result.delivered == pytest.approx(result.geometric * passed, abs=1e-5)
+    assert result.delivered == pytest.approx(result.geometric * passed, abs=2e-4)
 
 
 def test_a_labelled_lens_has_the_coating_of_its_part():
@@ -376,7 +376,7 @@ def test_a_guides_first_lens_counts_unless_a_back_aperture_is_marked():
     assert list(collection.uncounted_elements(state)) == []
     both = bench.light_delivered()
     assert [lens.lens_name for lens in both.wavelengths[0].glass_behind.lenses] == ["ACL2520U"] * 2
-    assert any("a light guide has no objective" in note for note in both.notes)
+    assert any("of all the light the guide sends" in note for note in both.notes)
 
     state.elements[0].is_back_aperture = True  # now the first lens is an objective
     assert list(collection.uncounted_elements(state)) == [0]
@@ -417,7 +417,7 @@ def test_coated_condensers_come_with_the_range_of_what_the_coating_may_do_at_an_
     assert answer["wavelengths"][0]["transmission_range"] == pytest.approx([low, high], abs=1e-5)
 
 
-def test_near_the_axis_coated_lenses_change_no_printed_digit_and_show_no_range():
+def test_near_the_axis_the_angles_at_coated_faces_change_no_printed_digit_and_show_no_range():
     lenses = thorlabs_lenses()
     objective = make_paraxial_lens(FOCAL_LENGTH_MM, z=FOCAL_LENGTH_MM, diameter_mm=40.0)
     back_aperture = PlacedAperture(z=2 * FOCAL_LENGTH_MM, diameter_mm=10.0, is_back_aperture=True)
@@ -435,10 +435,10 @@ def test_near_the_axis_coated_lenses_change_no_printed_digit_and_show_no_range()
     result = compute_collection(state)
     (at_555,) = result.wavelengths
     assert at_555.has_unknown_coating
-    assert at_555.transmission == pytest.approx(at_555.glass_behind.total, abs=2e-5)
-    assert percent_text(result.delivered) == percent_text(
-        at_555.geometric * at_555.glass_behind.total
-    )
+    assert at_555.transmission == pytest.approx(at_555.glass_behind.total, abs=3e-4)
+    assert at_555.angle_share == pytest.approx(1.0, abs=2e-5)
+    head_on = at_555.geometric * at_555.glass_behind.total
+    assert percent_text(head_on * at_555.angle_share) == percent_text(head_on)
     assert not result.range_matters
     low, high = result.delivered_range
     assert high - low < 1e-4
@@ -454,3 +454,73 @@ def test_unknown_losses_leave_the_geometric_share_and_no_range(monkeypatch):
     assert result.delivered == result.geometric
     assert result.delivered_range == (result.geometric, result.geometric)
     assert not result.range_matters
+
+
+# ------------------------------------------------- what the share is of, with a light guide (#540)
+
+
+def test_a_first_lens_that_misses_much_of_a_guides_light_does_not_look_good():
+    """The share was of the light that got through the first lens, so that a lens too far from the
+    guide, or too small, delivered nearly all of it."""
+    bench = guide_through_condensers()
+    near = bench.light_delivered()
+    assert near.is_of_all_light and near.wavelengths[0].collected_of_all == pytest.approx(1.0)
+    bench.set_source_gap(25.0)  # the cone is 38 mm wide at a lens of 25 mm
+    far = bench.light_delivered()
+    (at_550,) = far.wavelengths
+    through = at_550.collected_of_all
+    assert 0.3 < through < 0.7
+    assert at_550.geometric <= through
+    assert at_550.losses["ACL2520U"] >= 1.0 - through - 1e-9
+    # All the light is delivered or lost somewhere
+    assert at_550.geometric + sum(at_550.losses.values()) == pytest.approx(1.0)
+
+    # The share of the light that gets through it is there for the asking
+    state = bench._tools.model.state
+    state.elements[0].is_back_aperture = True
+    marked = compute_collection(state, bench._tools.model.catalog)
+    assert not marked.is_of_all_light
+    assert marked.geometric == pytest.approx(far.geometric / through)
+    # and so it is, as ever, without a guide
+    assert not compute_collection(relay()).is_of_all_light
+
+
+def test_every_front_end_says_what_a_guides_share_is_of():
+    from raycrafter.report import collection_report
+
+    bench = guide_through_condensers()
+    result = bench.light_delivered()
+    shown = percent_text(result.delivered)
+    headline = f"{shown} of the light the guide sends reaches the detector"
+    assert collection_report.headline_text(result) == headline
+    value, note = collection_report.collection_tile(result)
+    assert value == shown and note.startswith("of the light the guide sends")
+    assert "of the light the guide sends" in collection_report.collection_card(result)["body"]
+    answer = bench._tools.get_light_delivered()
+    assert answer["share_of"] == "the light the guide sends"
+    assert answer["delivered"] == pytest.approx(result.delivered, abs=1e-5)
+    metrics = comparison_metrics.design_metrics(bench._tools.model.state)
+    assert comparison_metrics.LIGHT_DELIVERED not in metrics
+    assert metrics[comparison_metrics.GUIDE_LIGHT_DELIVERED] == 100.0 * result.delivered
+
+
+def test_a_cone_through_thick_condensers_is_absorbed_less_than_the_central_ray():
+    """The central ray crosses the thickest glass: at 350 nm it was 1.7 points too low."""
+    bench = guide_through_condensers()
+    state = bench._tools.model.state
+    for lens in state.elements:
+        for surface in lens.surfaces[:-1]:
+            surface.material_after = "N-BK7"
+    bench.set_field_wavelengths([350.0])
+    (at_350,) = bench.light_delivered().wavelengths
+    glass = at_350.glass_behind
+    assert glass.absorption == pytest.approx(0.923, abs=2e-3)
+    assert at_350.path_share * glass.absorption == pytest.approx(0.940, abs=3e-3)
+    assert at_350.transmission == pytest.approx(
+        glass.total * at_350.angle_share * at_350.path_share
+    )
+
+
+def test_a_glass_with_no_absorption_data_is_named():
+    result = guide_through_condensers().light_delivered()
+    assert any("No absorption data for B270 at 550 nm" in note for note in result.notes)

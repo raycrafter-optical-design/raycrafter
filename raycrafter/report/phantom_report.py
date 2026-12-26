@@ -17,6 +17,7 @@ from matplotlib.colors import LogNorm
 
 from raycrafter import palette
 from raycrafter.core.availability import NOT_FOR_AFOCAL_PHANTOM
+from raycrafter.core.collection import RANGE_SHOWN
 from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.phantom_footprint import (
@@ -123,7 +124,11 @@ def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
     ballistic = result.depths[0].escape.get("ballistic_of_oba", math.nan)
     known = math.isfinite(last.with_losses.of_emitted)
     of_emitted = last.with_losses.of_emitted if known else last.fraction_of_emitted
-    note = f"of the light collected, onto the {last.place} ({percent_text(of_emitted)} of emitted)"
+    losses = "less glass and coating losses" if known else "glass and coating losses unknown"
+    note = (
+        f"of the light collected, onto the {last.place}, {losses} "
+        f"({percent_text(of_emitted)} of emitted)"
+    )
     if math.isfinite(ballistic):
         note += f"; {percent_text(ballistic)} of that collected is ballistic"
     return percent_text(result.depths[0].last_share), note
@@ -189,7 +194,9 @@ def phantom_card(result: ScatteredCollection) -> dict:
     flux = last.with_losses
     if math.isfinite(flux.of_oba):
         low, high = flux.range_of_oba
-        spread = f" ({percent_text(low)} to {percent_text(high)})" if high - low >= 0.02 else ""
+        spread = (
+            f" ({percent_text(low)} to {percent_text(high)})" if high - low >= RANGE_SHOWN else ""
+        )
         rows.append(
             (
                 f"Reach {html.escape(last.place)}, less glass and coating losses behind the "

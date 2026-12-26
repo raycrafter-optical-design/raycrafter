@@ -18,13 +18,13 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   (`objective_element_index`), else the first element; collected = still going after its last surface. Rays leaving the
   objective are kept per objective (`_kept_result`, `KEPT_RESULTS`): a downstream edit traces only the rest
   (a reversed black box costs ~70 us/ray). Glass and coatings behind the objective (#540): each ray's reflection at
-  each face at its own angle (`c.ray_losses.RayLosses` in `_behind_objective`, `_Traced.passed`), times the rest from
-  `compute_transmission` (central ray of the fld nearest the axis, `leave_out` = `uncounted_elements`; kept as
+  each face at its own angle and absorption along its own path (`c.ray_losses.RayLosses` in `_behind_objective`,
+  `_Traced.passed`), times the black boxes and polarisation of `compute_transmission` (central ray of the fld nearest the axis, `leave_out` = `uncounted_elements`; kept as
   `WavelengthCollection.glass_behind`, head-on): `transmission` = mean over the delivered rays, `transmission_range` /
   `delivered_range` = least and most by how a maker's coating does at an angle, shown beside the share where >= `RANGE_SHOWN`
-  (`range_matters`, `r.collection_report.delivered_text`); `angle_share` = `transmission` over the head-on total. A light guide
-  with no back aperture marked has no objective: its first lens's losses count too (`uncounted_elements` empty; the objective's
-  faces traced in `_through_objective`, `_ObjectiveRays.passed`, in the kept key). NaN -> geometric only,
+  (`range_matters`, `r.collection_report.delivered_text`); `transmission` = the head-on total x `angle_share` x `path_share`. A light guide
+  with no back aperture marked has no objective (`is_of_all_light`): the share is of all the light it sends, what misses the first
+  lens is a loss under its name, and that lens's losses count too (`uncounted_elements` empty; its faces traced in `_through_objective`, `_ObjectiveRays.passed`, in the kept key). NaN -> geometric only,
   `transmission_included`. `REPLICATES` samplings, each turned and shifted at random (randomised QMC: a turn alone
   left a round system's on-axis field with an uncertainty of 0) -> `standard_error`; rays outside a black box's fit
   (`BlackBoxInteraction.outside_fit`): behind the objective a loss "<box> (outside the beam it was fitted to)"
@@ -87,7 +87,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   (`_numbered`); `lost_at` -> cumulative `PlaceArrival`s (OFA, OBA, "<name> (element i)" behind, `IMAGE_PLANE`,
   `DETECTOR`), of emitted and of OBA, SE from replicates: photons counted (geometric). `PlaceArrival.with_losses`
   (`c.scattered_flux.PlaceFlux`, #540): the same light less the glass and coating losses behind the objective, per photon at
-  each face (`_Traced.passed_by_element`, `_stopped_at` -> `place_fluxes`), the rest along the central ray at the phantom's
+  each face (`_Traced.passed_by_element`, `_stopped_at` -> `place_fluxes`), black boxes and polarisation along the central ray at the phantom's
   wavelength, cumulative per place (`CentralShares.up_to`); NaN in front of the OBA and where unknown
   (`DepthCollection.losses_reason`); `DepthCollection.last_share` is what the footer and the report's tile show. Traced
   at `phantom.wavelength_nm`. Ballistic against scattered (`KindStats`, #336 #339): per kind the survival at each

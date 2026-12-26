@@ -42,6 +42,7 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"
+_K_SAMPLES = 200  # where a glass's absorption table is looked at for any absorption
 
 
 @dataclass(frozen=True)
@@ -206,30 +207,42 @@ def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
 
     ``points`` is where it met every surface (the object is surface 0, the image plane the
     last). The gap from the source plane is measured from where the ray crosses that plane,
-    not from the object surface, which may be far in front of it.
+    not from the object surface, which may be far in front of it; and a gap beside an open
+    aperture, which has no surface, from or to where the ray crosses the aperture's plane.
     """
     elements = state.elements
     image_number = len(points) - 1
     # Optiland's z is RayCrafter's shifted: the image surface's vertex is at state.image_z.
     end_x, end_y, end_z = points[image_number]
     z_shift = state.image_z + float(image_sag_mm(image_shape(state), end_x, end_y)) - end_z
+
+    def crossing(start: np.ndarray, end: np.ndarray, bench_z: float) -> np.ndarray:
+        """Where the ray between two points crosses the plane at ``bench_z``."""
+        if end[2] == start[2]:
+            return start
+        fraction = (bench_z - z_shift - start[2]) / (end[2] - start[2])
+        return start + float(np.clip(fraction, 0.0, 1.0)) * (end - start)
+
     pieces = []
     for gap_index in range(SOURCE_GAP_INDEX, len(elements)):
         medium = state.medium_behind(gap_index)
         if medium == AIR:
             continue
-        if gap_index == SOURCE_GAP_INDEX:
-            start_number, end_number = 0, state.surface_range(0)[0]
+        # The surfaces the gap lies between, and the planes it is cut off at, if any
+        is_first, is_last = gap_index == SOURCE_GAP_INDEX, gap_index == len(elements) - 1
+        start_number = 0 if is_first else state.surface_range(gap_index)[1]
+        end_number = image_number if is_last else state.surface_range(gap_index + 1)[0]
+        before, behind = points[start_number], points[end_number]
+        start, end = before, behind
+        if is_first:
             name = f"{material_label(medium)}, from the source plane"
+            start = crossing(before, behind, state.source_z)
         else:
-            start_number = state.surface_range(gap_index)[1]
-            last = gap_index == len(elements) - 1
-            end_number = image_number if last else state.surface_range(gap_index + 1)[0]
             name = f"{material_label(medium)}, behind {elements[gap_index].name}"
-        start, end = points[start_number], points[end_number]
-        if gap_index == SOURCE_GAP_INDEX and end[2] != start[2]:
-            fraction = (state.source_z - z_shift - start[2]) / (end[2] - start[2])
-            start = start + float(np.clip(fraction, 0.0, 1.0)) * (end - start)
+            if not elements[gap_index].surface_count:
+                start = crossing(before, behind, elements[gap_index].z)
+        if not is_last and not elements[gap_index + 1].surface_count:
+            end = crossing(before, behind, elements[gap_index + 1].z)
         length_mm = float(np.linalg.norm(end - start))
         if length_mm > 0.0:
             pieces.append(GlassPiece(gap_index, name, medium, length_mm))
@@ -257,12 +270,19 @@ def absorption_data(material: str) -> BaseMaterial:
     return Material(source.optiland_name, reference=source.reference)
 
 
+@functools.cache
 def absorption_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) over which Optiland has absorption data for a glass; None if it
-    has none."""
+    has none. A table that says the glass absorbs nothing at any wavelength is none: it is a
+    maker's catalogue with the column left at 1, as for B270, which does absorb (#540)."""
     if model_glass_numbers(material) is not None:
         return None  # two numbers say nothing about absorption
-    return _range_in_nm(absorption_data(material).spectral_range("k"))
+    data = absorption_data(material)
+    limits = data.spectral_range("k")
+    if limits is None:
+        return None
+    k = np.ravel(np.asarray(data.k(np.linspace(*limits, _K_SAMPLES)), dtype=float))
+    return _range_in_nm(limits) if np.any(k > 0.0) else None
 
 
 def dispersion_range_nm(material: str) -> tuple[float, float] | None:

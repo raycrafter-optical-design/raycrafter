@@ -1,21 +1,24 @@
-"""What each traced ray loses by reflection at the glass faces it crosses (#540).
+"""What each traced ray loses in the glass it crosses and at its faces (#540).
 
 ``transmission`` gives one number for a field's central ray, with every face met head-on. Where
-light is counted ray by ray (``collection``, ``scattered_collection``), each ray's loss at each
-face is taken at its own angle of incidence instead (``face_reflection``):
+light is counted ray by ray (``collection``, ``scattered_collection``), each ray loses what it
+does on its own way instead:
 
-- ``design_faces`` lists the glass faces of a design at a wavelength, each with what is known
+- **Reflection** at each face, at the ray's own angle of incidence (``face_reflection``).
+  ``design_faces`` lists the glass faces of a design at a wavelength, each with what is known
   about its reflection. It asks ``transmission`` what the face is and what it reflects at
-  normal incidence, so the two never disagree there.
-- ``RayLosses`` goes with a bundle of rays through a trace, surface by surface, and keeps for
-  each ray the share that the faces have passed so far. The angle of incidence comes from the
-  ray's direction before and after the surface (``face_reflection.incidence_cosines``), so a
-  tilted, decentred or aspheric face needs nothing more.
+  normal incidence, so the two never disagree there. The angle comes from the ray's direction
+  before and after the surface (``face_reflection.incidence_cosines``), so a tilted,
+  decentred or aspheric face needs nothing more.
+- **Absorption** in each piece of glass, and in a medium that fills a gap, along the ray's own
+  path in it (``glass_runs``). The edge of a thick condenser is thin: through two of N-BK7 at
+  350 nm a cone of NA 0.59 loses 6 %, where the central ray loses 8 %.
 
-Only reflection is taken ray by ray. Absorption in the glass, black boxes and polarising parts
-stay as ``transmission`` has them along the central ray: the rays' different paths through
-the glass are not followed. A ray totally reflected inside the glass is stopped by the trace,
-as before.
+``design_losses`` gives both, and ``RayLosses`` goes with a bundle of rays through a trace,
+surface by surface, and keeps for each ray the share that is left. Black boxes and polarising
+parts are not followed: they stay as ``transmission`` has them for the central ray
+(``TransmissionResult.boxes_and_polarisation``). A ray totally reflected inside the glass is
+stopped by the trace.
 
 A maker's broadband coating is known only at normal incidence, so each ray carries three
 shares: the one assumed, and the least and most loss that is plausible
@@ -26,12 +29,13 @@ a coating. It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
 from raycrafter.core.face_reflection import (
+    ASSUMED,
     BROADBAND,
     FILM,
     FRESNEL,
@@ -41,10 +45,16 @@ from raycrafter.core.face_reflection import (
     face_reflectance,
     incidence_cosines,
 )
-from raycrafter.core.glass_path import refractive_index, surface_crossings
+from raycrafter.core.glass_path import AIR, GlassPiece, refractive_index, surface_crossings
 from raycrafter.core.lens_coating import CalculatedCoating, mgf2_index, quarter_wave_thickness_nm
-from raycrafter.core.state import OpticalState
-from raycrafter.core.transmission import COATED, coating_source_of, normal_reflection
+from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.transmission import (
+    COATED,
+    coating_source_of,
+    gap_is_left_out,
+    internal_transmission,
+    normal_reflection,
+)
 from raycrafter.core.windows import DICHROIC_COATING
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -137,49 +147,153 @@ def normal_incidence_share(faces: Sequence[Face]) -> float:
     return float(np.prod([1.0 - face.normal_reflectance for face in faces]))
 
 
-def has_unknown_coating(faces: Sequence[Face]) -> bool:
-    """True if any face has a maker's broadband coating, whose loss at an angle is assumed."""
-    return any(face.model == BROADBAND for face in faces)
+@dataclass(frozen=True)
+class GlassRun:
+    """The glass or medium that the light crosses in front of one surface of a design.
+
+    Attributes
+    ----------
+    surface_number : int
+        The surface at its end (``OpticalState.surface_range``).
+    element_index : int
+        The element whose loss it counts as: the one whose glass it is, or the one behind a
+        filled gap (``len(elements)`` for the gap in front of the image plane).
+    absorption_per_mm : float
+        The light left behind ``length`` mm of it is exp(-``absorption_per_mm`` x ``length``).
+    """
+
+    surface_number: int
+    element_index: int
+    absorption_per_mm: float
+
+
+def glass_runs(
+    state: OpticalState, wavelength_nm: float, leave_out: Collection[int] = ()
+) -> list[GlassRun]:
+    """The pieces of glass and the filled gaps of a design that absorb light at a wavelength.
+
+    The glass of the elements ``leave_out`` and the media of the gaps that go with them
+    (``transmission.gap_is_left_out``) are not listed.
+    """
+    runs = []
+
+    def add(number: int, element_index: int, material: str) -> None:
+        """List the material in front of a surface, if it absorbs."""
+        if material == AIR:
+            return
+        one_mm = GlassPiece(element_index, "", material, 1.0)
+        passed = float(internal_transmission(one_mm, np.array([float(wavelength_nm)]))[0])
+        if passed < 1.0:
+            runs.append(GlassRun(number, element_index, -float(np.log(passed))))
+
+    for index, element in enumerate(state.elements):
+        if not element.surface_count:  # an open aperture: the gap goes on behind it
+            continue
+        first_number = state.surface_range(index)[0]
+        if not gap_is_left_out(state, index - 1, leave_out):
+            add(first_number, index, state.medium_behind(index - 1))
+        if not isinstance(element, PlacedLens) or element.is_paraxial or element.is_black_box:
+            continue
+        if index not in leave_out:
+            for position, surface in enumerate(element.surfaces_in_use()[:-1]):
+                add(first_number + position + 1, index, surface.material_after)
+    count = len(state.elements)
+    if count and not gap_is_left_out(state, count - 1, leave_out):
+        image_number = state.surface_range(count - 1)[1] + 1
+        add(image_number, count, state.medium_behind(count - 1))
+    return runs
+
+
+@dataclass(frozen=True)
+class DesignLosses:
+    """What takes light from the rays of a design at one wavelength: its glass faces and the
+    glass between them."""
+
+    faces: tuple[Face, ...] = ()
+    runs: tuple[GlassRun, ...] = ()
+
+    @property
+    def has_unknown_coating(self) -> bool:
+        """True if a face has a maker's broadband coating, whose loss at an angle is assumed."""
+        return any(face.model == BROADBAND for face in self.faces)
+
+
+def design_losses(
+    state: OpticalState,
+    wavelength_nm: float,
+    catalog: LensCatalog | None = None,
+    leave_out: Collection[int] = (),
+) -> DesignLosses:
+    """The faces (``design_faces``) and the glass (``glass_runs``) of a design that take light
+    from its rays, without those of the elements ``leave_out``."""
+    return DesignLosses(
+        tuple(design_faces(state, wavelength_nm, catalog, leave_out)),
+        tuple(glass_runs(state, wavelength_nm, leave_out)),
+    )
 
 
 class RayLosses:
-    """The share of each ray's light that the glass faces have passed so far in a trace.
+    """The share of each ray's light that is left so far in a trace.
 
     Use ``trace`` in place of a surface's own, for every surface the rays cross.
 
     Attributes
     ----------
     passed : numpy.ndarray
-        Shape (``face_reflection.VARIANTS``, rays): the share passed as assumed, and with the
-        least and the most loss. 1 until a face is crossed. A ray the trace has stopped keeps
-        what it had.
+        Shape (``face_reflection.VARIANTS``, rays): the share left as assumed, and with the
+        least and the most loss at coated faces. 1 at the start. A ray the trace has stopped
+        keeps what it had.
     by_element : dict of int to numpy.ndarray
-        For each element with a face crossed so far, the share its own faces passed (the same
-        shape).
+        For each element that has taken light so far, the share it left (the same shape): its
+        faces, its glass and a medium in front of it.
+    faces_passed : numpy.ndarray
+        Shape (rays,): what reflection alone left, as assumed.
     """
 
-    def __init__(self, faces: Sequence[Face], ray_count: int) -> None:
-        self._faces = {face.surface_number: face for face in faces}
+    def __init__(self, losses: DesignLosses, ray_count: int) -> None:
+        self._faces = {face.surface_number: face for face in losses.faces}
+        self._runs = {run.surface_number: run for run in losses.runs}
         self.passed = np.ones((VARIANTS, ray_count))
         self.by_element: dict[int, np.ndarray] = {}
+        self.faces_passed = np.ones(ray_count)
+        self._launched_at: np.ndarray | None = None
 
     def trace(self, number: int, surface: Any, rays: Any) -> None:
         """Trace ``rays`` through the design's surface ``number`` (an Optiland surface), and
-        take off what it reflects if it is one of the faces."""
-        face = self._faces.get(number)
-        if face is None:
+        take off what the glass in front of it absorbs and what it reflects."""
+        face, run = self._faces.get(number), self._runs.get(number)
+        if number == 0:  # the object surface, which may be far in front of the source plane
+            self._launched_at = np.array([rays.x, rays.y, rays.z], dtype=float)
+        if face is None and run is None:
             surface.trace(rays, record=False)
             return
         before = np.array([rays.L, rays.M, rays.N], dtype=float)
+        start = np.array([rays.x, rays.y, rays.z], dtype=float)
+        if number == 1 and self._launched_at is not None:
+            start = self._launched_at
         surface.trace(rays, record=False)
-        after = np.array([rays.L, rays.M, rays.N], dtype=float)
-        with np.errstate(invalid="ignore"):
-            cos_before, cos_after = incidence_cosines(
-                face.index_before, face.index_after, before, after
-            )
-            reflected = face_reflectance(face, cos_before, cos_after)
-        # A ray with no direction left (stopped, or totally reflected) loses nothing more here
-        kept = np.where(np.isfinite(reflected), 1.0 - reflected, 1.0)
-        self.passed = self.passed * kept
-        earlier = self.by_element.get(face.element_index)
-        self.by_element[face.element_index] = kept if earlier is None else earlier * kept
+        if run is not None:
+            end = np.array([rays.x, rays.y, rays.z], dtype=float)
+            with np.errstate(invalid="ignore"):
+                # Signed, as the parts of one path in a medium may overlap (a step back)
+                length_mm = np.sum((end - start) * before, axis=0)
+                left = np.exp(-run.absorption_per_mm * length_mm)
+            left = np.where(np.isfinite(left), left, 1.0)
+            self._take(run.element_index, left)
+        if face is not None:
+            after = np.array([rays.L, rays.M, rays.N], dtype=float)
+            with np.errstate(invalid="ignore"):
+                cos_before, cos_after = incidence_cosines(
+                    face.index_before, face.index_after, before, after
+                )
+                reflected = face_reflectance(face, cos_before, cos_after)
+            # A ray with no direction left (stopped, or totally reflected) loses nothing more
+            left = np.where(np.isfinite(reflected), 1.0 - reflected, 1.0)
+            self.faces_passed = self.faces_passed * left[ASSUMED]
+            self._take(face.element_index, left)
+
+    def _take(self, element_index: int, left: np.ndarray) -> None:
+        """Leave each ray this share of its light, on account of an element."""
+        self.passed = self.passed * left
+        earlier = self.by_element.get(element_index, np.ones((VARIANTS, 1)))
+        self.by_element[element_index] = earlier * left

@@ -2,12 +2,12 @@
 (#540).
 
 ``scattered_collection`` counts the photons still going at each place: geometric shares. Here
-each photon also carries what the glass faces behind the objective have passed of it, at its own
-angle of incidence at each (``ray_losses``), so that the light at a place is the sum of what
-its photons still carry. The losses that are not worked out ray by ray (absorption in the
-glass and in filled gaps, black boxes with a measured transmission, polarising parts) multiply
-in as ``transmission`` has them along the central ray of the field nearest the axis, at the
-phantom's wavelength, each from the place behind its element on (``CentralShares``).
+each photon also carries what the glass behind the objective and its faces have left of it, on
+its own path and at its own angles (``ray_losses``), so that the light at a place is the sum of
+what its photons still carry. The losses that are not worked out ray by ray (black boxes with a
+measured transmission, polarising parts) multiply in as ``transmission`` has them along the
+central ray of the field nearest the axis, at the phantom's wavelength, each from the place
+behind its element on (``CentralShares``).
 
 As for the light delivered (``collection``), the objective's own losses are left out: the light
 at the objective's back aperture is what it lets through. Where a loss is not known (a black box
@@ -44,19 +44,11 @@ class CentralShares:
     result: TransmissionResult
 
     def up_to(self, element_index: int) -> float:
-        """What they pass from the objective to just behind an element: the glass of the
-        lenses and the black boxes up to it, the filled gaps in front of it, and the polarising
-        parts up to it."""
+        """What they pass from the objective to just behind an element: the black boxes and the
+        polarising parts up to it."""
         result = self.result
-        passed = [lens.glass for lens in result.lenses if lens.element_index <= element_index]
-        passed += [
+        passed = [
             box.transmission for box in result.black_boxes if box.element_index <= element_index
-        ]
-        # A filled gap has the index of the element in front of it
-        passed += [
-            medium.internal_transmission
-            for medium in result.media
-            if medium.element_index < element_index
         ]
         share = 1.0
         if result.polarisation is not None:
@@ -67,11 +59,6 @@ class CentralShares:
             ]
             share = behind[-1] if behind else 1.0
         return float(np.prod(passed)) * share
-
-    @property
-    def in_all(self) -> float:
-        """What they pass up to the image plane."""
-        return self.result.without_surfaces
 
 
 def central_shares(
@@ -136,7 +123,7 @@ class ReplicateLight:
         ``len(elements)`` if it was lost at the image plane, one more if at the detector, and
         two more if it was delivered.
     passed_by_element : dict of int to numpy.ndarray
-        What the faces of each element passed of each photon (``RayLosses.by_element``).
+        What each element left of each photon (``RayLosses.by_element``).
     """
 
     emitted: int

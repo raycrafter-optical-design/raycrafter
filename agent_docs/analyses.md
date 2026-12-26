@@ -416,18 +416,19 @@ choose, as Zemax's plot, else -1 to 1) and
   `black_box_reason` (the whole design: a total without the box would mislead). `leave_out=`: elements
   neither counted nor listed (`c.collection`: up to the objective; the report: `objective_elements`, the objective as
   far as it can be told), so a box among them need not have one (#429). All of it is the central ray, every
-  face head-on; `TransmissionResult.without_surfaces` = the total less the surfaces (what `c.ray_losses` multiplies in).
+  face head-on; `TransmissionResult.absorption` = glass and media only, `boxes_and_polarisation` = the part `c.ray_losses` leaves
+  to the central ray. A glass whose table is k = 0 throughout (B270) has no data (`glass_path.absorption_range_nm` None).
 - `c.face_reflection` (#540; numpy only): what a face reflects at an angle, unpolarised (mean of s and p at that face).
   `Face` (indices, `normal_reflectance` as `c.transmission` has it, `model`): `FRESNEL` (bare, cemented, in a medium;
   exact), `FILM` (one layer, `stack_reflectance_at` = characteristic matrices, exact for the layer; a maker's "MgF2" =
   its limit + the layer's rise), `HELD` (user's fixed value, a dichroic's coating: same at every angle), `BROADBAND` (a
-  maker's coating, known only head-on: `face_reflectance` -> `ASSUMED`, `LEAST`, `MOST`; `reference_rise` = a quarter-half-quarter
+  maker's coating, known only head-on: `face_reflectance` -> `ASSUMED`, `LEAST`, `MOST` = head-on + 1, 0.5, 2 x the rise; `reference_rise` = a quarter-half-quarter
   design's band-averaged rise x `RISE_SCALE`, never below 0). `incidence_cosines`: the angle from the ray's directions before and
   after the face (Snell in vectors), no surface needed. Every model = `normal_reflectance` head-on.
-- `c.ray_losses` (#540): `design_faces(state, wavelength_nm, catalog, leave_out)` -> the `Face`s (from
-  `glass_path.surface_crossings` and `transmission.normal_reflection`); `RayLosses(faces, rays).trace(number, surface, rays)`
-  in place of the surface's own trace keeps `passed` (3 x rays) and `by_element`. Reflection only: absorption, boxes and
-  polarisation stay the central ray's. Used by `c.collection` and `c.scattered_collection` (collection.md), never on the fast path.
+- `c.ray_losses` (#540): `design_losses(state, wavelength_nm, catalog, leave_out)` -> `DesignLosses`: the `Face`s (`design_faces`, from
+  `glass_path.surface_crossings` and `transmission.normal_reflection`) and the `GlassRun`s (`glass_runs`: absorption per mm up to
+  a surface). `RayLosses(losses, rays).trace(number, surface, rays)` in place of the surface's own trace keeps `passed`
+  (3 x rays), `faces_passed` and `by_element`. Black boxes and polarisation stay the central ray's (counted once). Used by `c.collection` and `c.scattered_collection` (collection.md), never on the fast path.
 - `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
   `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.
   **Frame rule** (derived in its docstring): the vector is in the unfolded path's x, y, so a mirror leaves it as it is, a plate's axis is the same number

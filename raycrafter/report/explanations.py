@@ -256,11 +256,17 @@ EXPLANATIONS = {
             "area, not at the drawn points. Each point emits equally in all directions, as a "
             "fluorophore does. The objective is everything up to the back aperture where one is "
             "marked, else the first element: the light it lets through is the light collected.",
-            "Every lens rim, aperture and black box behind it counts, and so do the edges of "
-            "the detector. The losses at the surfaces and in the glass behind the objective "
-            "multiply in, as worked out along the central ray (Glass and coating transmission); "
-            "where they are unknown (a black box without measured data) they are left out and "
-            "the page says so.",
+            "A light guide has no objective, so with one (and no back aperture marked) the share "
+            "is of all the light the guide sends: what misses the first lens is lost, and that "
+            "lens's glass and coatings count too.",
+            "Every lens rim, aperture and black box on the way counts, and so do the edges of "
+            "the detector. So do the losses in glass and at its faces: each ray loses what it "
+            "does at its own angle to each face and along its own path in the glass. (Glass and "
+            "coating transmission is for the central ray alone.) Where they are unknown (a "
+            "black box without measured data) they are left out and the page says so.",
+            "How much a maker's broadband coating reflects at an angle is <b>assumed</b>: makers "
+            "publish it at normal incidence. Where it matters, the range the share can be in is "
+            "given beside it.",
             "With several wavelengths the share is their mean. The rays are spread evenly and "
             "traced four times, each sampling moved at random, to give the sampling "
             "uncertainty. Scattering is not included.",

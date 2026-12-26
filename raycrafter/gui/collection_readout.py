@@ -1,6 +1,6 @@
 """The status bar's readout of the light delivered (#301): of the light the objective collects
-from the object field, the share that reaches the detector (``core.collection``). Pressing it opens
-the breakdown (``light_delivered_dialog``, #429)."""
+from the object field, or of all that a light guide sends, the share that reaches the detector
+(``core.collection``). Pressing it opens the breakdown (``light_delivered_dialog``, #429)."""
 
 from __future__ import annotations
 

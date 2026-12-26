@@ -177,8 +177,8 @@ class PhantomTools:
         clear opening, past the housing of a named detector) and the detector if there is one.
         Each has ``fraction_of_emitted`` (of all the light, 4 pi) and ``fraction_of_oba`` (of
         the light leaving the objective), with standard errors: these are geometric, photons
-        counted. ``with_losses`` gives the same light less the glass and coating losses behind the objective (each photon's
-        reflection at each face at its own angle, absorption along the central ray; the
+        counted. ``with_losses`` gives the same light less the glass and coating losses behind
+        the objective (each photon's reflection at each face at its own angle, absorption along its own path; the
         objective's own are not counted): ``of_emitted``, ``of_oba`` and ``range_of_oba``, the
         least and most by how a maker's coating does at an angle; null in front of the OBA and
         where a loss is not known (``losses_note`` says why). ``losses`` is where the light

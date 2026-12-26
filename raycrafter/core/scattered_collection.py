@@ -69,9 +69,9 @@ The rays leaving the objective are traced on by ``collection._behind_objective``
 Its losses (``lost_at``) are turned into the arrivals above. The shares ``fraction_of_emitted``
 and ``fraction_of_oba`` are geometric: photons counted, with no loss in glass or at its faces.
 Each place also has its light with the glass and coating losses behind the objective
-(``PlaceArrival.with_losses``, #540): every photon's loss at each face at its own angle, the
-rest along the central ray (``scattered_flux``); the objective's own are left out, as for the
-light delivered. The sampling uncertainty is the spread of ``replicates`` independent runs
+(``PlaceArrival.with_losses``, #540): every photon's own, at each face at its own angle and along
+its own path in the glass (``scattered_flux``); the objective's are left out, as for the light
+delivered. The sampling uncertainty is the spread of ``replicates`` independent runs
 (each its own Stage A seed).
 
 **Kept results** (``_kept``, least recently used first out, within KEPT_BYTES): each Stage A
@@ -112,7 +112,6 @@ from raycrafter.core.collection import (
     objective_element_index,
     objective_only,
 )
-from raycrafter.core.face_reflection import Face
 from raycrafter.core.field_launch import (
     local_z,
     transmitted,
@@ -123,7 +122,7 @@ from raycrafter.core.prescription import (
     D_LINE,
     model_glass_name,
 )
-from raycrafter.core.ray_losses import design_faces, has_unknown_coating
+from raycrafter.core.ray_losses import DesignLosses, design_losses
 from raycrafter.core.scattered_flux import (
     CentralShares,
     PlaceFlux,
@@ -931,10 +930,10 @@ def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
 
 @dataclass(frozen=True)
 class _GlassLosses:
-    """What says how much the glass and coatings behind the objective take: the faces, each
-    photon's loss at which is taken at its own angle, and the rest along the central ray."""
+    """What says how much the glass and coatings behind the objective take: what each photon
+    loses on its own way, and the rest along the central ray."""
 
-    faces: tuple[Face, ...]
+    of_rays: DesignLosses
     central: CentralShares
 
 
@@ -947,21 +946,23 @@ def _glass_losses(
     central, reason = central_shares(state, wavelength_nm, uncounted, catalog)
     if central is None:
         return None, reason
-    faces = design_faces(state, wavelength_nm, catalog, leave_out=uncounted)
-    return _GlassLosses(tuple(faces), central), ""
+    of_rays = design_losses(state, wavelength_nm, catalog, leave_out=uncounted)
+    return _GlassLosses(of_rays, central), ""
 
 
 def _stopped_at(state: OpticalState, lost_at: np.ndarray) -> np.ndarray:
     """For each photon leaving the objective, where it stopped, as ``ReplicateLight.stopped_at``
     numbers it (``lost_at`` as ``_behind_objective`` names the places of the numbered design)."""
     count = len(state.elements)
-    stage_of = {"": count + 2, MISSED_IMAGE: count, OUTSIDE_IMAGE_OPENING: count}
+    stage_of = {"": count + 2}
+    # The image plane's light is what is past a named detector's housing (``_replicate_counts``)
+    stage_of |= dict.fromkeys((DETECTOR_HOUSING, MISSED_IMAGE, OUTSIDE_IMAGE_OPENING), count)
+    stage_of |= dict.fromkeys((BESIDE_DETECTOR, OUTSIDE_DETECTOR_NA), count + 1)
     for index in range(count):
         name = f"{_LABEL_PREFIX}{index}"
         stage_of[name] = stage_of[f"{name} ({OUTSIDE_FIT})"] = index
     places, inverse = np.unique(lost_at.astype(str), return_inverse=True)
-    # Whatever else stops a photon that reached the image plane does so at the detector
-    stages = np.array([stage_of.get(place, count + 1) for place in places.tolist()])
+    stages = np.array([stage_of[place] for place in places.tolist()])
     return stages[inverse]
 
 
@@ -987,7 +988,7 @@ def _with_losses(
     )
     for place, flux in zip(behind_objective, fluxes):
         place.with_losses = flux
-    result.has_unknown_coating = has_unknown_coating(losses.faces)
+    result.has_unknown_coating = losses.of_rays.has_unknown_coating
 
 
 def _depth_collection(
@@ -1001,8 +1002,8 @@ def _depth_collection(
     """Turn each replicate's losses behind the objective into arrivals at each place; with
     ``losses``, each place's light with the glass and coating losses too."""
     numbered = _numbered(state)
-    faces = None if losses is None else losses.faces
-    downstream = [_behind_objective(numbered, optic, each.leaving, faces) for each in traced]
+    of_rays = None if losses is None else losses.of_rays
+    downstream = [_behind_objective(numbered, optic, each.leaving, of_rays) for each in traced]
     per_replicate = [
         _replicate_counts(state, each, _lost_counts(behind.lost_at))
         for each, behind in zip(traced, downstream)
@@ -1351,8 +1352,8 @@ def _losses_note(result: ScatteredCollection) -> str:
     return (
         "The shares of photons are geometric. The light with losses takes, behind the "
         "objective, every photon's reflection at each glass face at its own angle (unpolarised) "
-        "and the absorption in the glass along the central ray; the objective's own losses "
-        "are not counted"
+        "and its absorption along its own path in the glass; the objective's own losses are not "
+        "counted"
     )
 
 
@@ -1396,9 +1397,9 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
     ]
     if any(each.has_unknown_coating for each in result.depths):
         notes.append(
-            "A maker's broadband coating is known only at normal incidence: at an angle it is "
-            "assumed to rise as a typical three-layer coating does, and the range beside a "
-            "share is from the least to the most it could plausibly reflect"
+            "How much a maker's broadband coating reflects at an angle is assumed, not known: "
+            "makers publish it at normal incidence. It is taken to rise as a typical three-layer "
+            "coating's does, and the range beside a share is for half to twice that rise"
         )
     if top.not_coverslip:
         notes.append(

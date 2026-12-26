@@ -21,27 +21,32 @@ What is known differs from face to face, so each has one of four models:
     classic three layers (a quarter wave of magnesium fluoride, a half wave of zirconia, a
     quarter wave of alumina, on crown glass), averaged over the coating's band and scaled by
     ``RISE_SCALE`` to agree with what makers publish at an angle (``reference_rise``);
-  - ``LEAST``: the published value times the ratio by which bare glass rises with angle, as if
-    the coating were as good, in proportion, at every angle. A coating made for normal
-    incidence does not do better than this;
-  - ``MOST``: the published value plus ``MOST_RISE_FACTOR`` times the assumed rise, but never
-    more than the bare face reflects at that angle.
+  - ``LEAST`` and ``MOST``: the published value plus ``LEAST_RISE_FACTOR`` and
+    ``MOST_RISE_FACTOR`` times that rise: half and twice as much.
 
-  Thorlabs publishes four broadband coatings at 0 to 45 degrees (-C6, -C7, -C11, -C13; the
-  polarisation is not stated, and is taken to be none). Averaged over their bands they rise
-  by 0.11 to 0.20 points at 30 degrees and 0.72 to 0.97 at 45, where the unscaled reference
-  design rises by 0.06 to 0.09 and 0.62 to 0.69: ``RISE_SCALE`` is the mean ratio at 45
-  degrees. Nothing is published beyond 45 degrees: there the rise is the design's alone
-  (``tests/test_unit/test_face_reflection.py`` holds the published numbers).
+  None is more than the bare face reflects at that angle.
+
+  **What this rests on.** Thorlabs publishes four broadband coatings at 0 to 45 degrees (-C6,
+  -C7, -C11, -C13; the polarisation is not stated, and is taken to be none). Averaged over
+  their bands they rise by 0.11 to 0.20 points at 30 degrees and 0.72 to 0.97 at 45, where the
+  unscaled reference design rises by 0.06 to 0.09 and 0.62 to 0.69: ``RISE_SCALE`` is the mean
+  ratio at 45 degrees. **Beyond 45 degrees nothing is published**: there the rise is worked out,
+  not measured. As a check, 52 coatings of 3 to 8 layers of common materials were
+  optimised for normal incidence on crown glass (350 to 700 and 650 to 1050 nm). Their band averages
+  rise by 3.8 to 6.7 points at 60 degrees and 6.5 to 10.0 at 65, where 4.7 to 4.8 and 8.1 to
+  8.4 are assumed; all are within ``LEAST`` to ``MOST`` there (at 45 degrees the worst rises by 1.9
+  points, where ``MOST`` allows 1.6)
+  (``tests/test_unit/test_face_reflection.py`` holds the published numbers and some of these
+  designs). All of this is for the average over a coating's band. At one wavelength a coating
+  can do better or worse, worse mostly near the long-wave end: at 45 degrees -C7 reflects 3.1 %
+  at 700 nm, where ``MOST`` is 2.0 %.
 
 In every model the value at normal incidence is exactly what ``transmission`` has for the
 face, so a beam near the axis loses what it did. Light is taken to be unpolarised at every
 face: that one face polarises it a little for the next is left out. Keeping s and p apart,
 a point's light in a 40-degree cone through four bare faces is 0.35 points more than is given
-here (0.15 at 30 degrees, 0.02 at 20), and less through coated ones. ``LEAST``, ``ASSUMED`` and
-``MOST`` are three guesses, not strictly in that order at every angle: the range shown is from
-the smallest to the largest of them. Total internal reflection is 1 here, but the trace stops
-such a ray itself.
+here (0.15 at 30 degrees, 0.02 at 20), and less through coated ones. Total internal reflection
+is 1 here, but the trace stops such a ray itself.
 
 Everything works on arrays of rays at once. It has no Qt code.
 """
@@ -65,7 +70,8 @@ REFERENCE_LAYER_WAVES = (0.25, 0.5, 0.25)
 REFERENCE_GLASS_INDEX = 1.52
 # What makers publish at 45 degrees over the reference design's rise there (mean of four)
 RISE_SCALE = 1.25
-# ``MOST`` takes this many times the assumed rise with angle
+# ``LEAST`` and ``MOST`` take this many times the assumed rise with angle
+LEAST_RISE_FACTOR = 0.5
 MOST_RISE_FACTOR = 2.0
 # The reference rise is worked out once at this many angles (even steps in the squared sine of
 # the angle in air) and wavelengths across the band, and read off between them
@@ -360,13 +366,12 @@ def face_reflectance(face: Face, cos_before: np.ndarray, cos_after: np.ndarray) 
     # The coating is on the glass's face against air, whichever way the light crosses it
     cos_in_air = cos_before if face.index_before <= face.index_after else cos_after
     rise = reference_rise(face.band_nm, cos_in_air)
-    bare_at_normal = fresnel_reflectance_at(face.index_before, face.index_after, np.ones(1))[0]
     published = face.normal_reflectance
     ceiling = np.maximum(bare, published)  # a coated face is not taken to be worse than a bare one
     values = np.array(
         [
             np.minimum(published + rise, ceiling),
-            np.minimum(published * bare / bare_at_normal, ceiling),
+            np.minimum(published + LEAST_RISE_FACTOR * rise, ceiling),
             np.minimum(published + MOST_RISE_FACTOR * rise, ceiling),
         ]
     )

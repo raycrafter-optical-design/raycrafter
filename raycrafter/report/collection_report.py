@@ -1,5 +1,6 @@
 """The report's tile and card for the light delivered (#301): of the light the objective collects
-from the object field, the share that reaches the detector (``core.collection``).
+from the object field, or of all that a light guide sends, the share that reaches the detector
+(``core.collection``).
 
 The card gives the share at each wavelength, with and without the glass and coating losses
 behind the objective, where the rest of the light is lost, and what was assumed. A design whose
@@ -34,14 +35,18 @@ def delivered_text(result: CollectionResult) -> str:
 
 
 def headline_text(result: CollectionResult) -> str:
-    """One line: "92.0% of the light Aperture Ø20 mm collects reaches the detector"."""
-    return (
-        f"{delivered_text(result)} of the light {result.objective} collects reaches {result.target}"
-    )
+    """One line: "92.0% of the light Aperture Ø20 mm collects reaches the detector", or with a
+    light guide "81.7% of the light the guide sends reaches the detector"."""
+    return f"{delivered_text(result)} of {result.light_counted} reaches {result.target}"
+
+
+def counted_text(result: CollectionResult) -> str:
+    """What the shares are of, short, for a tile or the head of a column."""
+    return "of the light the guide sends" if result.is_of_all_light else "of the light collected"
 
 
 def losses_text(losses: dict[str, float]) -> str:
-    """Where the light collected is lost, largest first, e.g. "DFM1 entrance port: 25.3%,
+    """Where the light is lost, largest first, e.g. "DFM1 entrance port: 25.3%,
     beside the detector: 4.8%"; "none" if nothing is."""
     if not losses:
         return "none"
@@ -52,11 +57,11 @@ def collection_tile(result: CollectionResult) -> tuple[str, str] | None:
     """The key number's (value, note) for the top of the page; None if it means nothing."""
     if result.unavailable_reason:
         return None
-    note = f"of the light collected, onto {result.target}"
+    note = f"{counted_text(result)}, onto {result.target}"
     if not result.transmission_included:
         note += " (glass and coating losses unknown)"
     if result.range_matters:
-        note += f"; {range_text(result)} by how the coatings do at an angle"
+        note += f"; {range_text(result)} by how the coatings do at an angle, which is assumed"
     return percent_text(result.delivered), note
 
 
@@ -88,8 +93,8 @@ def collection_card(result: CollectionResult) -> dict | None:
             "Wavelength",
             "Delivered",
             "Rims, apertures and detector only",
-            "Glass and coatings behind",
-            "Where the rest is lost (of the light collected)",
+            "Glass and coatings" if result.is_of_all_light else "Glass and coatings behind",
+            f"Where the rest is lost ({counted_text(result)})",
         )
     )
     table = (

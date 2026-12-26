@@ -246,6 +246,9 @@ def test_the_assumed_rise_agrees_with_what_thorlabs_publishes_at_an_angle(name):
     # At 45 degrees within a quarter of a point, and inside the range given
     assert assumed[1] == pytest.approx(at_45, abs=0.25)
     assert least[1] < at_45 < most[1]
+    # The range is the published value plus half and twice the assumed rise
+    assert least[1] - at_0 == pytest.approx(0.5 * (assumed[1] - at_0))
+    assert most[1] - at_0 == pytest.approx(2.0 * (assumed[1] - at_0))
     # At 30 degrees, where little has changed yet, within 0.15 points
     assert assumed[0] == pytest.approx(at_30, abs=0.15)
 
@@ -257,3 +260,33 @@ def test_the_scale_of_the_rise_is_the_mean_of_the_published_ratios_at_45_degrees
         for band_nm, (at_0, _at_30, at_45) in PUBLISHED.values()
     ]
     assert np.mean(ratios) == pytest.approx(face_reflection.RISE_SCALE, abs=0.05)
+
+
+# Coatings optimised for the least average reflectance head-on over 350 to 700 nm, on crown glass
+# of 1.52 (the review of #540): the layers from the air on, index and thickness (nm)
+COATING_DESIGNS = [
+    [(1.38, 85.9), (2.05, 115.1), (1.63, 70.9)],
+    [(1.38, 105.0), (2.15, 21.5), (1.46, 45.7), (2.15, 16.9)],
+    [(1.38, 94.9), (2.35, 28.6), (1.46, 19.6), (2.35, 46.8), (1.46, 30.7), (2.35, 15.0)],
+]
+
+
+@pytest.mark.parametrize("layers", COATING_DESIGNS)
+def test_beyond_45_degrees_where_nothing_is_published_real_designs_are_within_the_range(layers):
+    band_nm = (350.0, 700.0)
+    cosines = np.cos(np.radians([0.0, 50.0, 60.0, 65.0]))
+    s, p = stack_reflectance_at(
+        1.0,
+        tuple(index for index, _ in layers),
+        tuple(thickness for _, thickness in layers),
+        1.52,
+        np.linspace(*band_nm, 41)[:, None],
+        cosines[None, :],
+    )
+    average = np.mean(0.5 * (s + p), axis=0)
+    assert average[0] < 0.007  # a good coating head-on
+    one = face(BROADBAND, float(average[0]), band_nm=band_nm)
+    in_glass = np.sqrt(1.0 - (1.0 - cosines**2) / 1.52**2)
+    assumed, least, most = face_reflectance(one, cosines, in_glass)
+    assert np.all(least[1:] < average[1:]) and np.all(average[1:] < most[1:])
+    assert assumed == pytest.approx(average, abs=0.013)
