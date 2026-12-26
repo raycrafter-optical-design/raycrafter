@@ -3,6 +3,7 @@ heading; the geometric one shown anyway where the aberrations are too large for 
 
 from pathlib import Path
 
+from raycrafter import Bench
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.gui.analysis_panels import GEOMETRIC_LINE, INSTEAD_LINE
@@ -43,7 +44,28 @@ def test_the_heading_chooses_the_geometric_mtf_and_back(application, discard_uns
 def test_too_aberrated_for_diffraction_it_shows_the_geometric_mtf(
     application, discard_unsaved_changes
 ):
-    """Thorlabs' MPD129-G01 at 1 degree: 16 waves RMS of coma."""
+    """A plano-convex lens at f/1.7: too much spherical aberration."""
+    window = MainWindow()
+    window.show()
+    bench = Bench(empty=True)
+    bench.add_lens("LA1951-A")
+    bench.set_field(0, diameter_mm=15.0, wavelength_nm=550.0)
+    bench.autofocus()
+    window.model.state = bench.state()
+    window.show_new_design()
+    window.show_tab(window.mtf_panel)
+    window.update_slow_plots()
+    panel = window.mtf_panel
+    assert not panel.geometric_chosen
+    names = [name.removesuffix(" (stops short)") for name in legend_names(panel)]
+    assert names == ["tangential (geometric)", "sagittal (geometric)"]
+    assert panel.note.toPlainText() == INSTEAD_LINE
+    assert panel.toolTip() == ""
+
+
+def test_far_from_focus_it_shows_the_diffraction_mtf(application, discard_unsaved_changes):
+    """Thorlabs' MPD129-G01 at 1 degree, 16 waves RMS of coma: worked out frequency by frequency
+    (#440). The Strehl ratio, which needs the whole wavefront, is given as next to nothing."""
     window = MainWindow()
     window.show()
     state = load_zmx(DATA / "thorlabs_MPD129-G01.zmx", window.model.catalog).state
@@ -52,11 +74,8 @@ def test_too_aberrated_for_diffraction_it_shows_the_geometric_mtf(
     window.show_new_design()
     window.show_tab(window.mtf_panel)
     window.update_slow_plots()
-    panel = window.mtf_panel
-    assert not panel.geometric_chosen
-    assert legend_names(panel) == ["tangential (geometric)", "sagittal (geometric)"]
-    assert panel.note.toPlainText() == INSTEAD_LINE
-    assert panel.toolTip() == ""
+    assert legend_names(window.mtf_panel) == ["tangential", "sagittal"]
+    assert window.mtf_panel.note.toPlainText() == ""
 
     window.show_tab(window.psf_panel)
     window.update_slow_plots()

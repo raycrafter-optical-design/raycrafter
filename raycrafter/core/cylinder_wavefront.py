@@ -55,8 +55,9 @@ samples (``resolved_shift_count``). Across a line focus that is near zero freque
 nowhere below the cutoff. Near a telecentric section the pupil seen from the image is far
 narrower one way than the other (1.2 mrad in x against 0.1 in y on ``cylinder_pcx`` 0.6 mm
 from it): the MTF's even grid is then made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``), since
-the MTF along the wide way sums over the narrow one. (This check is for cylindrical lenses only for now; #440 considers
-it for every design.) The PSF and Strehl ratio sum the whole wavefront, so they still need
+the MTF along the wide way sums over the narrow one. (Without a cylinder the check is made only
+where the rays do not resolve the whole wavefront, far from focus, and otherwise than here:
+``shifted_pupil``, #440.) The PSF and Strehl ratio sum the whole wavefront, so they still need
 it resolved by the rays (``PupilWave.is_resolved``); at a line focus it is not, and the Strehl
 ratio is far below the diffraction limit anyway (Zemax's Huygens PSF: 0.005 on
 ``cylinder_pcx``). The profile across a line focus is ``light_sheet``'s (#439).

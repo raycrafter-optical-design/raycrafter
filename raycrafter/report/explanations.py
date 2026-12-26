@@ -323,12 +323,12 @@ EXPLANATIONS = {
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",
             'The <b>geometric MTF</b> (the Geometric button, or marked "geometric") is worked out from '
-            "where the rays land, without diffraction: the spot is projected across a line and the "
-            "contrast is that of its Fourier transform, times the diffraction limit (Zemax's Geometric "
+            "where the rays land, without diffraction, times the diffraction limit (Zemax's Geometric "
             'MTF with "Multiply by diffraction limit"). With many waves of aberration it is the MTF, '
             "and it is shown without asking where the aberrations are too large for the diffraction "
             "MTF to be worked out from the rays. Near the diffraction limit (about a wave of "
-            "aberration or less) it is too high: there the diffraction MTF is the one to read.",
+            "aberration or less) it is too high: there the diffraction MTF is the one to read. "
+            "For a large spot either ends where the contrast has faded, not at the cutoff.",
         ],
     ),
     "ray_fan": (
