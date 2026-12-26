@@ -308,8 +308,10 @@ class _Edit:
             return parting[-1]
         parted_before = {each.element_id for each in old[: places.first] if parts_light(each)}
         for index in range(first - 1, -1, -1):
-            if parts_light(front[index]) and front[index].element_id not in parted_before:
-                return index  # what is between is met again too (``put_back_together`` checks it)
+            if parts_light(front[index]):  # the first one the light coming back would meet
+                is_new = front[index].element_id not in parted_before
+                # What is between is met again too (``put_back_together`` checks it)
+                return index if is_new else first
         return first
 
     def _held_to_last_return(self) -> bool:

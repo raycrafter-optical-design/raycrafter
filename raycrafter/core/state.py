@@ -1009,10 +1009,12 @@ def _element_from_dict(data: dict) -> AnyElement:
     coating = None if coating is None else LensCoating(**coating)
     objective = data.get("objective")
     objective = None if objective is None else AplanaticObjective.from_dict(objective)
+    rectangle = data.get("rectangle_mm")
     return PlacedLens(
         **{
             **data,
             "surfaces": surfaces,
+            "rectangle_mm": None if rectangle is None else tuple(rectangle),
             "window": window,
             "cube": cube,
             "aberrations": aberrations,
