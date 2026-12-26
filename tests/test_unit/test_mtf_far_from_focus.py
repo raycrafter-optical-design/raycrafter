@@ -10,7 +10,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import mtf, shifted_pupil
+from raycrafter.core import mtf, mtf_pupil, shifted_pupil
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from tests.test_unit.test_geometric_mtf import oap_at
@@ -88,8 +88,8 @@ def waves_of(state) -> list:
 
 def far(wave, step: float, obstructed: bool = False) -> shifted_pupil.FarFromFocus:
     """The wave's sums at any frequency, on a grid for the frequency ``step``."""
-    surface = mtf._PupilSurface(wave, wave.chief_point_mm, obstructed, with_quadratic=True)
-    return shifted_pupil.FarFromFocus(lambda finer: mtf._smooth_pupil(surface, step, finer))
+    surface = mtf_pupil.PupilSurface(wave, wave.chief_point_mm, obstructed, with_quadratic=True)
+    return shifted_pupil.FarFromFocus(lambda finer: mtf_pupil.smooth_pupil(surface, step, finer))
 
 
 # ---------------------------------------------------------------------- against exact curves

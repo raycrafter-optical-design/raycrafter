@@ -13,7 +13,7 @@ from scipy.special import j1
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import mtf
+from raycrafter.core import mtf, mtf_pupil
 from raycrafter.core.model import OpticalModel
 from tests.test_unit.test_cylinder_wavefront import (
     ZEMAX_PCX_TANGENTIAL,
@@ -216,7 +216,7 @@ def test_the_pupil_by_triangles_is_the_interpolators(make_state):
     place; and the diffraction limit is the same with the pupil's phase and without."""
     state = make_state()
     waves = mtf.trace_mtf_waves(state, [state.fields[0]])
-    surface = mtf._PupilSurface(waves[0], waves[0].chief_point_mm)
+    surface = mtf_pupil.PupilSurface(waves[0], waves[0].chief_point_mm)
     step = 0.7 * default_step(state)
     grid = surface.grid(step)
     expected = surface.interpolate(*np.meshgrid(grid.along_l, grid.along_m))

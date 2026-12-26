@@ -260,7 +260,7 @@ def test_the_mtf_is_the_same_either_side_of_the_telecentric_point():
 @pytest.mark.parametrize("lens_z_mm", [48.0, 49.0, 49.4, 50.6])
 def test_the_tangential_mtf_holds_where_the_pupil_is_narrow(lens_z_mm):
     """Near the telecentric place the pupil seen from the image is 40 to 100 times narrower in
-    x than in y: the grid is made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``). The
+    x than in y: the grid is made finer across it (``mtf_pupil.FEWEST_SAMPLES_ACROSS``). The
     tangential MTF, the y section's, is the same wherever the lens is."""
     frequencies = np.array([10.0, 25.0, 50.0, 75.0])
     reference = compute_mtf(pcx_on_its_line_focus(20.0))

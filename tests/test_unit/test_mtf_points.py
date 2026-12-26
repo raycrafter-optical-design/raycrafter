@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import mtf, mtf_points
+from raycrafter.core import mtf, mtf_points, mtf_pupil
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from raycrafter.core.wavefront import exit_pupil_distance_mm
@@ -189,7 +189,7 @@ def test_cylindrical_lenses_get_points_too(monkeypatch):
     assert mtf.compute_mtf(state).notes == result.notes
     monkeypatch.undo()
 
-    monkeypatch.setattr(mtf, "FEWEST_SAMPLES_ACROSS", 500)  # three times finer each way
+    monkeypatch.setattr(mtf_pupil, "FEWEST_SAMPLES_ACROSS", 500)  # three times finer each way
     finer = mtf.compute_mtf(state)
     known = np.isfinite(result.sagittal)
     there = np.interp(result.frequency[known], finer.frequency, finer.sagittal)

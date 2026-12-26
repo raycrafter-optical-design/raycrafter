@@ -781,7 +781,7 @@ D: a wave the rays do not resolve gets `c.shifted_pupil`'s MTF where each freque
 W: 22 fields of the evaluation's designs, largest error of the drawn curve 0.0035 against a finely sampled overlap of the traced pupil (geometric: 0.005 to 0.049). Rejected: the cylinder check at the default 101 frequencies (up to 0.6 off between
 points: the MTF falls within a step or two); a grid of its own for each frequency (10^7 samples); evenly spaced frequencies (0.014 off near 0 on asphere_AL7560); the phase less its quadratic looked up as it is (0.0065 off where it bends 0.4 waves between
 rays: hence `SmoothPart`). Edge cells are continued from their neighbours, as scipy's interpolator takes 0.3 s to get ready.
-N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). `mtf.py` is over 1300 lines: the pupil's grid classes could be a module of their own.
+N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). The pupil's grid classes are a module of their own since (`c.mtf_pupil`).
 Review: against the overlap of analytic pupils (no rays; round, ring, rectangle, cut, coma, spherical, both sides of focus, finite object) 0.0024 at most.
 Values run on across the switch (1e-4).
 Time on a Mac, five of the fields (medians of 9, two rounds), against the geometric MTF before: oap_built_90deg 2 and sct_8in_f10_flat_corrector 1 1.2 x; ideal_lens_behind_aberrated_singlet 1 and 2 and

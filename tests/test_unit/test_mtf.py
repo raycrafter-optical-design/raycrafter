@@ -9,6 +9,7 @@ from optiland.mtf import FFTMTF
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
+from raycrafter.core import mtf_pupil
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
@@ -56,7 +57,7 @@ def test_each_cell_of_the_grid_has_the_share_of_it_inside_the_outline():
     spacing = 0.0137
     along_l, along_m = (np.arange(0.0, top + 0.5 * spacing, spacing) for top in (1.0, 0.8))
 
-    share = mtf_module._share_inside(outline, along_l, along_m, spacing, spacing)
+    share = mtf_pupil._share_inside(outline, along_l, along_m, spacing, spacing)
 
     assert np.sum(share) * spacing**2 == pytest.approx(area, rel=1e-4)
     assert share.max() == 1.0 and share.min() == 0.0
