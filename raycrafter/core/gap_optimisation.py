@@ -39,6 +39,9 @@ FITTED_LIGHT_TOLERANCE.
 The search scans the allowed range coarsely, then refines around the best point, so it does
 not stop in a local minimum. The Optiland system is built once per search; each trial only
 changes the thicknesses the gap sets (see ``_GapTrials``).
+
+Several gaps at once, with targets, are ``gap_search``'s (#593). It uses the rules here: which gaps
+can be optimised, their limits, how a gap is set, and how the light is measured.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ from typing import NamedTuple
 
 import numpy as np
 from optiland.optic import Optic
+from optiland.rays import RealRays
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core import (
@@ -65,14 +69,15 @@ from raycrafter.core import (
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.fields import has_one_beam_angle
+from raycrafter.core.plate_tilt import turn_tilted_plates
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spot_pupil import SpotPupil, spot_pupil
 from raycrafter.core.spots import MIN_SPOT_RAYS
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, AnyField, OpticalState, PlacedLens
 
 COLLIMATE = "collimate"
 FOCUS = "focus"
@@ -187,10 +192,12 @@ def check_can_optimise(
     element_index: int,
     goal: str,
     measure_after_element_index: int | None = None,
+    image_gap_too: bool = False,
 ) -> None:
     """Raise ValueError, saying why, if this gap cannot be optimised for this goal.
 
-    The parameters are those of ``optimise_gap``.
+    The parameters are those of ``optimise_gap``. ``image_gap_too`` allows the gap to the image
+    plane when focusing, as ``gap_search`` may set it together with others.
     """
     if goal not in GOALS:
         raise ValueError(f"The goal must be one of {', '.join(GOALS)}, not {goal!r}")
@@ -204,11 +211,13 @@ def check_can_optimise(
         if not 0 <= element_index < len(state.elements):
             raise IndexError(f"There is no element {element_index}")
         gap = gaps.air_gaps(state)[element_index]
-        if gap.to_image:
+        if gap.to_image and not (image_gap_too and goal == FOCUS):
             raise ValueError(
                 "The gap to the image plane does not change the output beam; "
                 "use autofocus to focus on the image plane"
             )
+        if gap.in_assembly:
+            raise ValueError(gaps.fixed_in_assembly_reason(state, element_index))
         if gap.locked:
             raise ValueError("This gap is locked: unlock it to optimise it")
     if goal == FOCUS and state.image_gap_locked:
@@ -258,7 +267,7 @@ def apply_optimisation(
     -------
     float or None
         Where the image plane was moved to (mm), if collimating the output moved it (see
-        ``_place_planes_for_collimated_output``); otherwise None.
+        ``place_planes_for_collimated_output``); otherwise None.
 
     Raises
     ------
@@ -286,31 +295,34 @@ def apply_optimisation(
             state.source_gap_locked = True
         else:
             gaps.set_gap_locked(state, result.element_index, True)
-    return _place_planes_for_collimated_output(state, result)
-
-
-def _place_planes_for_collimated_output(
-    state: OpticalState, result: GapOptimisation
-) -> float | None:
-    """After collimating the system's output, put the image plane (and perhaps the source
-    plane) where ``focusing`` says a collimated output has them; return the image's new z.
-
-    Nothing moves (and None is returned) for another goal, a gap measured after an earlier
-    lens, a locked gap to the image plane, an output that did not become collimated, or a
-    source plane with no image where one is needed. Optimising the source gap itself never
-    moves the source plane.
-    """
-    if result.goal != COLLIMATE or state.image_gap_locked:
+    if result.goal != COLLIMATE:
         return None
     measured_after = result.measured_after_element_index
     if measured_after is not None and any(
         isinstance(element, PlacedLens) for element in state.elements[measured_after + 1 :]
     ):
         return None
+    return place_planes_for_collimated_output(
+        state, source_gap_was_set=result.element_index == gaps.SOURCE_GAP_INDEX
+    )
+
+
+def place_planes_for_collimated_output(
+    state: OpticalState, source_gap_was_set: bool
+) -> float | None:
+    """After collimating the system's output, put the image plane (and perhaps the source
+    plane) where ``focusing`` says a collimated output has them; return the image's new z.
+
+    Nothing moves (and None is returned) with a locked gap to the image plane, an output that
+    did not become collimated, or a source plane with no image where one is needed.
+    Optimising the source gap itself (``source_gap_was_set``) never moves the source plane.
+    """
+    if state.image_gap_locked:
+        return None
     image_z = focusing.collimated_image_z(state)
     if image_z is None or not collimation.compute_collimation(state).is_collimated:
         return None
-    if has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
+    if has_one_beam_angle(state) and not source_gap_was_set:
         focusing.put_planes_for_collimated_output(state, image_z)
     else:
         state.image_z = image_z
@@ -356,14 +368,68 @@ def _bench_up_to(state: OpticalState, last_element_index: int) -> OpticalState:
     return shortened
 
 
-class _Trial(NamedTuple):
-    """One trial gap, measured."""
+class LightMeasure(NamedTuple):
+    """How well the light of one field meets a goal, with the gaps of one trial."""
 
     merit: float  # NaN where there is too little light to measure
     rays_through: int  # of the pattern over the whole beam
     # The light through, in rays of that pattern: their number, or where the beam is heavily
     # cut, the share found by probing, times the rays in the pattern. 0 with a NaN merit.
     light: float
+    # Each ray's distance from the mean, along x and along y, in the merit's unit and weighted
+    # so that their squares add up to that of the merit; 0 for a ray that is blocked.
+    deviations: np.ndarray
+
+
+def measure_light(
+    state: OpticalState,
+    optic: Optic,
+    beam: AnyField,
+    goal: str,
+    pattern: SpotPupil,
+    rays: RealRays,
+) -> LightMeasure:
+    """Measure one field's light against a goal.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench of this trial.
+    optic : optiland.optic.Optic
+        The system, with its surfaces where ``state`` has them.
+    beam : BeamField or ObjectPoint
+        The field.
+    goal : str
+        COLLIMATE or FOCUS.
+    pattern : SpotPupil
+        The rays' places in the pupil.
+    rays : optiland.rays.RealRays
+        The field's rays, traced; other rays are traced where the beam is heavily cut.
+    """
+    rays_launched = int(pattern.drawn.sum())
+    pupil_x, pupil_y = pattern.x, pattern.y
+    through = transmitted(rays)
+    count = int(through[pattern.drawn].sum())
+    light = float(count)
+    if count < min(MIN_SPOT_RAYS, rays_launched):  # a heavily cut beam
+        fit = trace_fitted(state, optic, beam, pupil_x, pupil_y)
+        if fit is not None and transmitted(fit.rays)[pattern.drawn].sum() > count:
+            rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
+            through = transmitted(rays)
+            light = fit.light_share * rays_launched
+    deviations = np.zeros((2, pattern.size))
+    weights = pattern.weights(state, beam, pupil_x, pupil_y)[through]
+    if np.count_nonzero(weights) < collimation.MIN_FOCUS_RAYS:  # one ray looks perfect
+        return LightMeasure(math.nan, count, 0.0, deviations)
+    # For "collimate" the RMS angle to the mean direction, from the direction cosines (the
+    # sines of the angles, which are small); for "focus" the RMS distance from the centroid.
+    across, unit = ((rays.L, rays.M), 1e6) if goal == COLLIMATE else ((rays.x, rays.y), 1e3)
+    share = np.sqrt(weights / weights.sum())
+    for axis, values in enumerate(across):
+        kept = np.asarray(values, dtype=float)[through]
+        deviations[axis, through] = (kept - weighted_mean(kept, weights)) * share * unit
+    merit = float(np.sqrt((deviations**2).sum()))
+    return LightMeasure(merit, count, light, deviations)
 
 
 class _GapTrials:
@@ -394,14 +460,13 @@ class _GapTrials:
         # A spot's rays, with the drawn ones: they reach the rim, so a gap that cuts the rim
         # off is seen to. They are also the ones counted, as in a spot (``rays_launched``).
         self.pattern = spot_pupil()
-        self.pupil_x, self.pupil_y = self.pattern.x, self.pattern.y
 
     @property
     def rays_launched(self) -> int:
         """How many of the spot's drawn rays each trial traces: those that are counted."""
         return int(self.pattern.drawn.sum())
 
-    def evaluate(self, gap_mm: float) -> _Trial:
+    def evaluate(self, gap_mm: float) -> LightMeasure:
         """The merit and the light through, with the gap set to ``gap_mm``."""
         if self.whole is None:
             trial = copy.deepcopy(self.state)
@@ -411,59 +476,38 @@ class _GapTrials:
             apply_gap(trial, self.element_index, self.goal, gap_mm)
             if self.measure_after_element_index is not None:
                 trial = _bench_up_to(trial, self.measure_after_element_index)
-        _set_air_thicknesses(self.optic, trial)
+        set_air_thicknesses(self.optic, trial)
         # Moving the source plane needs no change to the system: the rays are launched
         # further from (or nearer to) the first surface instead, by ``launch_rays``.
 
         beam = trial.selected_field
-        pupil_x, pupil_y = self.pupil_x, self.pupil_y
-        rays = trace_rays(self.optic, launch_rays(trial, beam, self.optic, pupil_x, pupil_y))
-        through = transmitted(rays)
-        count = int(through[self.pattern.drawn].sum())
-        light = float(count)
-        if count < min(MIN_SPOT_RAYS, self.rays_launched):  # a heavily cut beam
-            fit = trace_fitted(trial, self.optic, beam, pupil_x, pupil_y)
-            if fit is not None and transmitted(fit.rays)[self.pattern.drawn].sum() > count:
-                rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
-                through = transmitted(rays)
-                light = fit.light_share * self.rays_launched
-        weights = self.pattern.weights(trial, beam, pupil_x, pupil_y)[through]
-        if np.count_nonzero(weights) < collimation.MIN_FOCUS_RAYS:  # one ray looks perfect
-            return _Trial(math.nan, count, 0.0)
-        if self.goal == COLLIMATE:
-            # RMS angle to the mean direction, from the direction cosines (the sines of
-            # the angles, which are small).
-            direction_x = np.asarray(rays.L, dtype=float)[through]
-            direction_y = np.asarray(rays.M, dtype=float)[through]
-            spread = (direction_x - weighted_mean(direction_x, weights)) ** 2
-            spread += (direction_y - weighted_mean(direction_y, weights)) ** 2
-            return _Trial(float(np.sqrt(weighted_mean(spread, weights))) * 1e6, count, light)
-        x = np.asarray(rays.x, dtype=float)[through]
-        y = np.asarray(rays.y, dtype=float)[through]
-        spread = (x - weighted_mean(x, weights)) ** 2 + (y - weighted_mean(y, weights)) ** 2
-        return _Trial(float(np.sqrt(weighted_mean(spread, weights))) * 1e3, count, light)
+        launched = launch_rays(trial, beam, self.optic, self.pattern.x, self.pattern.y)
+        rays = trace_rays(self.optic, launched)
+        return measure_light(trial, self.optic, beam, self.goal, self.pattern, rays)
 
 
-def _least_light_allowed(most_light: float) -> float:
-    """The least light (see ``_Trial``) a gap may let through to be chosen, given the most
+def least_light_allowed(most_light: float) -> float:
+    """The least light (see ``LightMeasure``) a gap may let through to be chosen, given the most
     any gap does: all of it, but for the error of probing where the beam is heavily cut."""
     if most_light < MIN_SPOT_RAYS:
         return most_light * (1.0 - FITTED_LIGHT_TOLERANCE)
     return most_light
 
 
-def _set_air_thicknesses(optic: Optic, state: OpticalState) -> None:
+def set_air_thicknesses(optic: Optic, state: OpticalState) -> None:
     """Move the surfaces of ``optic`` to where the elements of ``state`` now are.
 
     Only the air gaps can have changed. Optiland's thickness of a surface is the distance to
     the next one, so each is set on the last surface of an element: the distance to the next
-    element that has surfaces (open apertures have none), or to the image plane.
+    element that has surfaces (open apertures have none), or to the image plane. This puts every
+    surface back where it is without a tilt, so the tilted plates are then tilted again.
     """
     surfaced = [index for index, element in enumerate(state.elements) if element.surface_count]
     next_front_z = [state.elements[index].z for index in surfaced[1:]] + [state.image_z]
     for index, front_z in zip(surfaced, next_front_z):
         last_surface = state.surface_range(index)[1]
         optic.updater.set_thickness(front_z - state.elements[index].back_z, last_surface)
+    turn_tilted_plates(optic, state)
 
 
 def optimise_gap(
@@ -525,9 +569,9 @@ def optimise_gap(
         if any(trial.rays_through for trial in results):
             raise ValueError("Too little light gets through at any gap in the allowed range")
         raise ValueError("No light gets through at any gap in the allowed range")
-    least_light = _least_light_allowed(most_light)
+    least_light = least_light_allowed(most_light)
 
-    def penalised(trial: _Trial) -> float:
+    def penalised(trial: LightMeasure) -> float:
         """The merit, or ``LOST_LIGHT_MERIT`` for a gap that loses light: such a gap is never
         chosen."""
         if trial.light >= least_light > 0.0 and math.isfinite(trial.merit):

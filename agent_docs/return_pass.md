@@ -98,6 +98,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `set_gap_medium` | F: both passes; `gap behind the last return element` = the gap in front of the run |
 | `set_tissue_phantom`, `clear_tissue_phantom` | S, then renewed: with no element in front of the run the source's medium is also the one the light comes back into |
 | `optimise_gap` | reads only; its trials use the return-aware `set_gap`; a gap on the way back is reported as the first pass's; `apply_gap_optimisation` S with the rule kept |
+| `optimise_gaps`, `apply_optimised_gaps` | as `optimise_gap`: gaps on the way back become the first pass's, each once |
 | `set_stop`, `set_stop_fill_fraction`, `fit_beams_to_lens` | the stop is on the first pass; a return element is refused as the stop; fitting beams to one fits them to the part |
 | `set_back_aperture` | the one mark a return element has of its own |
 | `put_back_on_focus`, `put_source_on_focus` | each plane or element through the rows above |

@@ -27,6 +27,7 @@ from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.field_tools import FieldTools, field_properties
 from raycrafter.control.file_tools import FileTools
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
+from raycrafter.control.gap_search_tools import GapSearchTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.instrument_tools import InstrumentTools, instrument_properties
@@ -227,6 +228,7 @@ class DesignTools(
     SingletTools,
     CylinderTools,
     PlateTiltTools,
+    GapSearchTools,
     FieldTools,
     UserPartTools,
     FileTools,

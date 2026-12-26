@@ -904,48 +904,51 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
+        Only what changes the path of the light counts (``optics_alone``).
+        """
+        if self.imported_from is None:
+            return None
+        return self.optics_alone() != self.imported_from.imported_design.optics_alone()
+
+    def optics_alone(self) -> OpticalState:
+        """A copy with what does not change the path of the light set to its default.
+
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
         the tissue phantom and its emitter, the names of elements and assemblies, the coatings
         given to lenses, the polarisation of the light, the instruments' recipes and the return
-        pass's rule (not the elements either made) do not count, as none of them changes the path of the light.
+        pass's rule (not the elements either made) are so.
         """
-        if self.imported_from is None:
-            return None
-
-        def optics(state: OpticalState) -> OpticalState:
-            return replace(
-                state,
-                elements=[
-                    replace(element, is_back_aperture=False, label="", coating=None)
-                    if isinstance(element, PlacedLens)
-                    else replace(element, is_back_aperture=False, label="")
-                    for element in state.elements
-                ],
-                assembly_names={},
-                instruments={},  # the recipes: the elements they made are compared
-                return_passes=[],  # likewise the rule: the elements it made are compared
-                imported_from=None,
-                selected_field_index=0,
-                rays_per_field=DEFAULT_RAYS_PER_FIELD,
-                detector=None,
-                colour_rule_automatic=True,
-                evaluation_plane_separate=False,
-                evaluation_z=None,
-                tolerances=ToleranceSet(),
-                tissue_phantom=None,
-                emitter=None,
-                source_medium_before_phantom=None,
-                source_gap_tissue=None,
-                source_polarisation=SourcePolarisation(),
-                fast_scanner_id=None,  # which scan a sweep turns changes no optics
-                # Nor does the fill factor of beams that are uniform.
-                gaussian_fill_factor=state.gaussian_fill_factor
-                if state.beam_profile == BeamProfile.GAUSSIAN
-                else 1.0,
-            )
-
-        return optics(self) != optics(self.imported_from.imported_design)
+        return replace(
+            self,
+            elements=[
+                replace(element, is_back_aperture=False, label="", coating=None)
+                if isinstance(element, PlacedLens)
+                else replace(element, is_back_aperture=False, label="")
+                for element in self.elements
+            ],
+            assembly_names={},
+            instruments={},  # the recipes: the elements they made are kept
+            return_passes=[],  # likewise the rule: the elements it made are kept
+            imported_from=None,
+            selected_field_index=0,
+            rays_per_field=DEFAULT_RAYS_PER_FIELD,
+            detector=None,
+            colour_rule_automatic=True,
+            evaluation_plane_separate=False,
+            evaluation_z=None,
+            tolerances=ToleranceSet(),
+            tissue_phantom=None,
+            emitter=None,
+            source_medium_before_phantom=None,
+            source_gap_tissue=None,
+            source_polarisation=SourcePolarisation(),  # it moves no ray (#592)
+            fast_scanner_id=None,  # which scan a sweep turns changes no optics
+            # Nor does the fill factor of beams that are uniform.
+            gaussian_fill_factor=self.gaussian_fill_factor
+            if self.beam_profile == BeamProfile.GAUSSIAN
+            else 1.0,
+        )
 
     def beam_reference_z(self) -> float:
         """z of the plane where each field is defined (mm): the source plane."""

@@ -925,6 +925,7 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "set_gap": _of_a_gap,
     "set_gap_locked": _of_a_gap,
     "apply_gap_optimisation": _gap_optimisation,
+    "apply_optimised_gaps": _gap_optimisation,
     "set_source_gap": _as_it_stands,
     "set_source_z": _as_it_stands,
     "move_element": _dragging,
