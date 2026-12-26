@@ -73,7 +73,7 @@ class CollectionSearchJobs(BackgroundJobs):
 
     def finish_early(self, job_id: str) -> dict:
         """Have a running search end soon with the best designs so far (its ``result`` follows
-        within about half a minute), and return its status. A file is the signal, as for the gap
+        within about a minute), and return its status. A file is the signal, as for the gap
         search.
 
         Raises

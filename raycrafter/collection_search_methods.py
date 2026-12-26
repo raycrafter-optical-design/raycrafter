@@ -43,7 +43,7 @@ class CollectionSearchMethods:
             How many threads trace at once; by default up to four, leaving one core free.
         time_limit_s : float, optional
             The search ends with the best so far after this long; tuning and checking the
-            designs then takes up to half a minute more.
+            designs then takes up to a minute more.
         progress : callable, optional
             Called with the fraction done (0 to 1; a guess) and what is being done.
         stop : callable, optional

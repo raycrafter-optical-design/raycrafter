@@ -78,7 +78,7 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
 
     def finish_collection_search(job_id: str) -> dict:
         """End a running light collection search early, keeping the best designs so far; returns
-        its status. The result follows within about half a minute, in which the gaps are tuned and
+        its status. The result follows within about a minute, in which the gaps are tuned and
         the designs checked (ask collection_search_status until done), and its statement says what
         was not searched."""
         return jobs.finish_early(job_id)

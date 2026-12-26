@@ -69,9 +69,8 @@ TUNING: tuple[dict[str, Any], ...] = (
 )
 ROOM_LENS_SHARE = 0.9
 ROOM_DETECTOR_SHARE = 0.8
-BOUND_CHECKS = (
-    120_000  # pairs searched all the same and compared with their bound (log/collection.md)
-)
+# Pairs searched all the same, in nine scenes, and compared with their bound (log/collection.md)
+BOUND_CHECKS = 144_000
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
