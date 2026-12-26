@@ -56,7 +56,8 @@ class AnalysisTools:
         limit (too high for a lens near the diffraction limit). Where the aberrations are too
         large for a diffraction MTF it is given anyway; geometric then says so, and notes why.
         frequencies_cycles_per_mm (increasing): the MTF at exactly these, all of them returned
-        (0 beyond the cutoff); by default about 25 from 0 to the cutoff.
+        (0 beyond the cutoff); by default about 25 from 0 to the cutoff, or for a large spot to
+        where the curves have faded. null: not worked out there, as notes say.
         """
         result = self.model.compute_mtf(geometric, frequencies_cycles_per_mm)
         indices = (
@@ -66,7 +67,7 @@ class AnalysisTools:
         )
         return {
             "field_index": self.model.state.selected_field_index,
-            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
+            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 4),
             "tangential": _thinned(result.tangential, indices),
             "sagittal": _thinned(result.sagittal, indices),
             "limit_tangential": _thinned(result.limit_tangential, indices),
