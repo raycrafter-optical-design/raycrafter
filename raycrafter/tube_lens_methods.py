@@ -54,6 +54,12 @@ class TubeLensMethods:
         largest_diameter_mm: float | None = None,
         any_coating: bool = False,
         leave_out: Sequence[str] = (),
+        free_space_mm: float | None = None,
+        free_space_at: str = "between",
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
         designs: int = 10,
         as_built: bool = True,
         as_built_builds: int = 60,
@@ -101,6 +107,19 @@ class TubeLensMethods:
             False: only parts sold with a coating made for all the wavelengths.
         leave_out : sequence of str
             Part numbers not to use.
+        free_space_mm : float, optional
+            A length that stays empty, for a dichroic, a cube or a mount, counted along the axis
+            between the nearest glass, rims included. The search looks for the best design with it.
+        free_space_at : str
+            Where: "before" the first lens, "between" (any two lenses), "behind" the last, or one
+            gap: "gap 1", "gap 2".
+        largest_gdd_fs2 : float, optional
+            The most group delay dispersion that the glass may add, in fs^2: how much a short
+            pulse is stretched. Each design's is in ``space_and_pulse``, limit or not.
+        pulse_fs, longest_pulse_fs : float, optional
+            The same limit as pulse lengths (FWHM, Gaussian): in front, and the longest behind.
+        pulse_wavelength_nm : float, optional
+            Where the dispersion counts. Default: the middle wavelength.
         designs : int
             How many designs to return.
         as_built : bool
@@ -164,6 +183,12 @@ class TubeLensMethods:
             largest_diameter_mm=largest_diameter_mm,
             any_coating=any_coating,
             leave_out=as_list(leave_out),
+            free_space_mm=free_space_mm,
+            free_space_at=free_space_at,
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
             designs=designs,
             as_built=as_built,
             as_built_builds=as_built_builds,

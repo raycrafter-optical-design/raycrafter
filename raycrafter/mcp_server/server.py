@@ -22,6 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.beam_expander_jobs import BeamExpanderJobs
 from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import request_for
@@ -40,6 +41,7 @@ from raycrafter.core.design_request import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.mcp_server.beam_expander_tools import beam_expander_job_tools
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
 from raycrafter.mcp_server.lens_swap_tools import lens_swap_job_tools
 from raycrafter.mcp_server.scan_lens_tools import scan_lens_job_tools
@@ -491,6 +493,10 @@ def build_server(
     for job_tool in scan_lens_job_tools(scan_lens_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.scan_lens_jobs = scan_lens_searches  # type: ignore[attr-defined]
+    beam_expander_searches = BeamExpanderJobs()
+    for job_tool in beam_expander_job_tools(beam_expander_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.beam_expander_jobs = beam_expander_searches  # type: ignore[attr-defined]
     return server
 
 
@@ -506,6 +512,7 @@ def main() -> None:
         server.lens_swap_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
         server.scan_lens_jobs.close()  # type: ignore[attr-defined]
+        server.beam_expander_jobs.close()  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

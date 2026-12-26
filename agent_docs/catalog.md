@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -150,8 +150,28 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     for quality as built.
   - `c.scan_lens_measures`: `refocus_evenly`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
   - `c.scan_lens_request` `ScanLensRequest`, `checked_scan`, `mirror_sentence` (does the beam fit the mirror), `room_sentence`;
-    `c.scan_lens_result` `ScanDesign` (`made_for`), `ScanLensResult` (`achromat_pair`, `others_to_buy`), `bought_sentence`; `c.scan_lens_search` `find_scan_lenses`.
+    `c.scan_lens_result` `ScanDesign` (`made_for`), `ScanLensResult` (`achromat_pair`, `others_to_buy`), `scan_bought_sentence`; `c.scan_lens_search` `find_scan_lenses`.
   - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
+- `c.tube_lens_result` `comparison`: the first design against another in words, for all three searches; with
+  `unknown_loss` for a bought lens (`bought_sentence`), whose own making errors nobody knows. Limits do not hold for what
+  is only compared: `compared_notes` says so, in the notes and in the sentence.
+- `c.search_limits` (#593): two limits every request has, by inheriting `SearchLimits` (`free_space_mm` / `free_space_at`;
+  `largest_gdd_fs2`, or `pulse_fs` + `longest_pulse_fs`, at `pulse_wavelength_nm`). A new recipe: inherit it, call
+  `checked_limits` and `fewest_with_space` in its `checked`, `lenses_within_limits` on its `SearchLenses`, give its task
+  `limits=task_limits(...)` (`SearchTask.smallest_gap` and `.allowed` hold them), list `space_and_pulse(state, request)`,
+  drop with `why_over_limits`, and say `limit_sentences` and, with no design, `nothing_found_sentences(...,
+  limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
+  lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
+- The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.
+  - `c.expander_task`: `ExpanderTask`: `solved` (the gaps in closed form: two lenses, parallel light; three, the exact ratio
+    too), `allowed`, `sums` (third order + colour, foci counted), `trace` (one fan, RMS wavefront against a plane wave).
+  - `c.expander_combinations`: `all_pairs`, `all_triples` (table per first lens, then swaps among all).
+  - `c.expander_measures`: `measure_expander` (RaCr's analyses; `set_spacing` moves a gap until `PupilWave.focus_parabola`
+    says the light is parallel; `adjusted_gap`), `expander_as_built` (own Monte Carlo with `error_terms`, spacing reset per
+    build: `c.tolerancing` needs an image). Strehl = `against_plane_wave` + `strehl(over_quadrature=True)`, as `compute_psf` of parallel light (#596).
+  - `c.expander_request` `ExpanderRequest`, `checked_expander`; `c.expander_result` `ExpanderDesign` (`expander`,
+    `expander_sentence`), `BeamExpanderResult` (`simple_pair`); `c.expander_search` `find_beam_expanders`.
+  - Tests: unit `test_beam_expander_search` `test_beam_expander_jobs`, table `tests/small_expander_table.py`.
 - `c.lens_file_reader`: `read_lens_surfaces`, a lens file's surfaces without Optiland (0.5 ms, not 15 to 25), equal
   to `prescription_from_zmx_text` for all 10,614 files; after new lens files, compare them all again.
 - `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:
