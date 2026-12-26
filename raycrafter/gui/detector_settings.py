@@ -22,8 +22,8 @@ PART_TOOLTIP = "Which detector"
 SHAPE_TOOLTIP = "Shape of the active area"
 SHAPE_BOX_WIDTH_PX = 102
 SIZE_BOX_WIDTH_PX = 110  # holds "1000.00 mm", with room for Linux's wider serif
-NA_BOX_WIDTH_PX = 64  # holds "1.500", with the same room
-HALF_ANGLE_BOX_WIDTH_PX = 64  # holds "90.0°"
+NA_BOX_WIDTH_PX = 70  # holds "1.500", with the same room
+HALF_ANGLE_BOX_WIDTH_PX = 70  # holds "90.0°"
 ANY_ANGLE_TEXT = "any"  # the NA and half-angle boxes at 0: light at any angle
 SHAPE_LABELS = {DetectorShape.ROUND: "Round", DetectorShape.RECTANGLE: "Rectangle"}
 
