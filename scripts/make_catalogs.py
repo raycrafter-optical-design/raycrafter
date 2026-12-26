@@ -176,6 +176,8 @@ def package_scanners(data: dict) -> dict:
                     "travel_sign": mirror.get("travel_sign", -1),
                 }
             )
+            if "clear_aperture_mm" in mirror:  # where the datasheet states one
+                mirrors[-1]["clear_aperture_mm"] = mirror["clear_aperture_mm"]
         sources = dict(part["sources"])
         for key in ("step_file", "drawing"):  # names only, no folder of the maker's
             if sources.get(key):

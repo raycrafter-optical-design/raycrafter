@@ -116,6 +116,10 @@ class ScannerMirror:
         first mirror, +1 for its second: the mirrors' shafts and motors lie on opposite sides
         of the beam); a single mirror takes -1, as a pair's first. ``core.scanner_parts`` needs
         it to turn the outline into a bench mirror's axes.
+    clear_aperture_mm : (float, float) or None
+        The ellipse of the face that its maker states as good, along the shaft (u) and across
+        it (v), full widths; None where the datasheet gives none. Information only: the bench
+        lets light through the whole face.
     """
 
     outline: MirrorOutline
@@ -124,6 +128,7 @@ class ScannerMirror:
     max_optical_angle_deg: float
     turn_deg: float
     travel_sign: int
+    clear_aperture_mm: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -183,6 +188,7 @@ class ScannerEntry:
 def _mirror_from_record(record: dict) -> ScannerMirror:
     """A ``ScannerMirror`` from its packaged record."""
     outline = record["outline"]
+    clear_mm = record.get("clear_aperture_mm")
     return ScannerMirror(
         outline=MirrorOutline(
             kind=outline["kind"],
@@ -196,6 +202,7 @@ def _mirror_from_record(record: dict) -> ScannerMirror:
         max_optical_angle_deg=float(record["max_optical_angle_deg"]),
         turn_deg=float(record["turn_deg"]),
         travel_sign=int(record["travel_sign"]),
+        clear_aperture_mm=None if clear_mm is None else (float(clear_mm[0]), float(clear_mm[1])),
     )
 
 

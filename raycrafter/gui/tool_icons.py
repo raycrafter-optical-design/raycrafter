@@ -182,6 +182,21 @@ class _Drawing:
         self.painter.drawPolygon(_points((0, 0), (-14, -6), (-10, 0), (-14, 6)))
         self.painter.restore()
 
+    def double_arrow(self, centre: _Point, reach: int, clockwise_deg: int = 0) -> None:
+        """The direction linearly polarised light swings in: upright, or turned clockwise."""
+        angle = math.radians(clockwise_deg)
+        across, up = math.sin(angle), math.cos(angle)
+        x, y = centre
+        shaft = 0.8 * reach  # ends inside the arrowheads
+        self.stroke(
+            (x - shaft * across, y + shaft * up),
+            (x + shaft * across, y - shaft * up),
+            width=4,
+            colour=palette.TOOL_RAY,
+        )
+        self.arrow(round(x + reach * across), round(y - reach * up), clockwise_deg - 90)
+        self.arrow(round(x - reach * across), round(y + reach * up), clockwise_deg + 90)
+
     def lens(self, centre: int, radius: int, half_width: int) -> None:
         """Draw two opposing arcs of hatched glass."""
         path = _biconvex_path(centre, 50 - radius, 50 + radius, half_width)
@@ -285,7 +300,7 @@ def catalogue_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def window_icon(with_menu_mark: bool = False) -> QIcon:
+def window_icon() -> QIcon:
     """A glass plate displacing a ray parallel to itself."""
 
     def draw(ink: _Drawing) -> None:
@@ -293,19 +308,56 @@ def window_icon(with_menu_mark: bool = False) -> QIcon:
         ink.stroke((11, 67), (41, 49), (59, 43), (88, 25.6), width=3.4, colour=palette.TOOL_RAY)
         ink.arrow(83, 28, -31)
 
-    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+    return _tool_icon(draw, axis=True)
 
 
-def polarisation_plate_icon(with_menu_mark: bool = False) -> QIcon:
-    """A round plate seen by the light, with its axis across it at 45 degrees."""
+def _polarisation_plate(ink: _Drawing, left: int = 35) -> None:
+    """A thin upright plate seen a little from the side: unlike the window, it has a face."""
+    ink.shape([(left, 27), (left + 18, 12), (left + 18, 73), (left, 88)], palette.TOOL_GLASS)
+
+
+def _wave_plate(ink: _Drawing) -> None:
+    """The plate with its fast axis across it, and linear light coming in."""
+    _polarisation_plate(ink)
+    ink.stroke((39, 65), (49, 35), width=2.6)
+    ink.double_arrow((16, 50), 27)
+
+
+def quarter_wave_plate_icon(with_menu_mark: bool = False) -> QIcon:
+    """A plate that makes linear light circular."""
 
     def draw(ink: _Drawing) -> None:
-        ink.circle(35, palette.TOOL_GLASS, width=3.2)
-        for shift in (-15, 15):  # the direction of the plate, faint beside its axis
-            ink.stroke((34 + shift, 66 + shift), (66 + shift, 34 + shift), width=2)
-        ink.stroke((25, 75), (75, 25), width=3.7, colour=palette.TOOL_RAY)
-        ink.arrow(74, 26, -45)
-        ink.arrow(26, 74, 135)
+        _wave_plate(ink)
+        turn = [
+            (72 + 13 * math.cos(math.radians(angle)), 50 + 13 * math.sin(math.radians(angle)))
+            for angle in range(-20, 251, 9)
+        ]
+        ink.stroke(*turn, width=4, colour=palette.TOOL_RAY)
+        ink.arrow(76, 37, -2)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
+def half_wave_plate_icon(with_menu_mark: bool = False) -> QIcon:
+    """A plate that turns linear light."""
+
+    def draw(ink: _Drawing) -> None:
+        _wave_plate(ink)
+        ink.double_arrow((72, 50), 21, 45)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
+def polariser_icon(with_menu_mark: bool = False) -> QIcon:
+    """A ruled plate that light of both directions meets and one leaves."""
+
+    def draw(ink: _Drawing) -> None:
+        _polarisation_plate(ink, left=41)
+        for y in (34, 49, 64, 79):
+            ink.stroke((45, y), (55, y - 8), width=2)
+        ink.double_arrow((20, 50), 19, 90)
+        ink.double_arrow((20, 50), 27)
+        ink.double_arrow((76, 50), 27)
 
     return _tool_icon(draw, menu=with_menu_mark)
 

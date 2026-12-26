@@ -11,7 +11,9 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from typing import Protocol
 
+from raycrafter.core.search_limits import SearchLimits, checked_limits, fewest_with_space
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 
 SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
@@ -29,9 +31,29 @@ ROOM_BEHIND_SHARE = 0.1
 WIDEST_LENS_FACTOR = 2.2
 
 
+class LensChoice(Protocol):
+    """What the parts shared by all the searches need to know of a request."""
+
+    @property
+    def wavelengths_nm(self) -> tuple[float, ...]: ...
+
+    @property
+    def leave_out(self) -> tuple[str, ...]: ...
+
+    @property
+    def designs(self) -> int: ...
+
+    @property
+    def preferred_supplier(self) -> str | None: ...
+
+    @property
+    def preference_margin_percent(self) -> float: ...
+
+
 @dataclass(frozen=True)
-class TubeLensRequest:
-    """A tube lens to be found among catalogue lenses.
+class TubeLensRequest(SearchLimits):
+    """A tube lens to be found among catalogue lenses. The limits it can have too, a space kept
+    free and a greatest pulse stretching, are ``SearchLimits``'s.
 
     Attributes
     ----------
@@ -87,6 +109,9 @@ class TubeLensRequest:
         with the default tolerances), which takes most of the time, and rank by it.
     as_built_builds : int
         The builds of each Monte Carlo (fewer for a design clearly behind the best).
+    adjustments : bool
+        True to say for each design what to make adjustable (``adjustments``): some 5 s each. It
+        needs ``as_built``.
     """
 
     focal_length_mm: float
@@ -110,6 +135,7 @@ class TubeLensRequest:
     designs: int = 10
     as_built: bool = True
     as_built_builds: int = 60
+    adjustments: bool = True
 
     @property
     def clear_diameter_needed_mm(self) -> float:
@@ -151,6 +177,50 @@ def _supplier(name: str) -> str:
     raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}, not {name!r}")
 
 
+def checked_wavelengths(wavelengths_nm: float | Iterable[float]) -> tuple[float, ...]:
+    """The wavelengths of a search in order.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if there is none, one is given twice, or one makes no sense.
+    """
+    wavelengths = tuple(sorted(float(w) for w in as_list(wavelengths_nm)))
+    if not wavelengths:
+        raise ValueError("Give at least one wavelength")
+    for wavelength in wavelengths:
+        _positive("wavelength", wavelength)
+        if wavelength < SHORTEST_WAVELENGTH_NM:
+            raise ValueError(
+                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
+            )
+    if len(set(wavelengths)) < len(wavelengths):
+        raise ValueError("Give each wavelength once")
+    return wavelengths
+
+
+def checked_suppliers(
+    names: str | Iterable[str], preferred_name: str | None
+) -> tuple[tuple[str, ...], str | None]:
+    """The suppliers of a search by their full names, and the preferred one, None if there is
+    nothing to prefer it to.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if one is not known or the preferred one is not among them.
+    """
+    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(names)))
+    if not suppliers:
+        raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
+    preferred = _supplier(preferred_name) if preferred_name else None
+    if preferred is not None and preferred not in suppliers:
+        raise ValueError(
+            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
+        )
+    return suppliers, preferred if len(suppliers) > 1 else None
+
+
 def checked(request: TubeLensRequest) -> TubeLensRequest:
     """The request with every value filled in and the wavelengths in order.
 
@@ -164,17 +234,7 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     _positive("field angle", request.field_deg, zero_too=True)
     if request.field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The field angle must be at most {LARGEST_FIELD_DEG:g} degrees")
-    wavelengths = tuple(sorted(float(w) for w in as_list(request.wavelengths_nm)))
-    if not wavelengths:
-        raise ValueError("Give at least one wavelength")
-    for wavelength in wavelengths:
-        _positive("wavelength", wavelength)
-        if wavelength < SHORTEST_WAVELENGTH_NM:
-            raise ValueError(
-                f"The wavelengths are in nm: {wavelength:g} nm is shorter than any glass passes"
-            )
-    if len(set(wavelengths)) < len(wavelengths):
-        raise ValueError("Give each wavelength once")
+    wavelengths = checked_wavelengths(request.wavelengths_nm)
     _positive("focal length tolerance", request.focal_tolerance_percent, zero_too=True)
     if request.focal_tolerance_percent > LARGEST_TOLERANCE_PERCENT:
         raise ValueError(
@@ -190,16 +250,9 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         raise ValueError(
             f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
         )
-    suppliers = tuple(dict.fromkeys(_supplier(name) for name in as_list(request.suppliers)))
-    if not suppliers:
-        raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
-    preferred = request.preferred_supplier and _supplier(request.preferred_supplier)
-    if preferred is not None and preferred not in suppliers:
-        raise ValueError(
-            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
-        )
-    if len(suppliers) == 1:
-        preferred = None  # nothing to prefer it to
+    request = checked_limits(request, wavelengths)
+    fewest = fewest_with_space(request, request.fewest_lenses, request.most_lenses)
+    suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
     if not 1 <= request.designs <= MOST_DESIGNS:
         raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
     if request.as_built_builds < 10:
@@ -210,19 +263,26 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         wavelengths_nm=wavelengths,
         suppliers=suppliers,
         preferred_supplier=preferred,
+        fewest_lenses=fewest,
         leave_out=tuple(str(part).strip() for part in as_list(request.leave_out)),
         pupil_distance_mm=(
-            PUPIL_DISTANCE_SHARE * focal
+            request.free_before_mm(PUPIL_DISTANCE_SHARE * focal)
             if request.pupil_distance_mm is None
             else request.pupil_distance_mm
         ),
         longest_mm=LONGEST_SHARE * focal if request.longest_mm is None else request.longest_mm,
-        least_room_behind_mm=(
+        least_room_behind_mm=request.free_behind_mm(
             ROOM_BEHIND_SHARE * focal
             if request.least_room_behind_mm is None
             else request.least_room_behind_mm
         ),
     )
+    assert filled.pupil_distance_mm is not None
+    if filled.free_before_mm(0.0) > filled.pupil_distance_mm:
+        raise ValueError(
+            f"{filled.free_space_mm:g} mm cannot stay free before the first lens, which stands "
+            f"{filled.pupil_distance_mm:g} mm from the pupil: allow a longer distance"
+        )
     largest = request.largest_diameter_mm
     if largest is None:
         largest = WIDEST_LENS_FACTOR * filled.clear_diameter_needed_mm
@@ -232,4 +292,6 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     assert filled.least_room_behind_mm is not None and filled.longest_mm is not None
     if filled.least_room_behind_mm >= filled.longest_mm:
         raise ValueError("The room behind the last lens must be less than the greatest length")
+    if filled.lenses_for_space > 1 and (filled.free_space_mm or 0.0) >= filled.longest_mm:
+        raise ValueError("The free space must be less than the greatest length")
     return replace(filled, largest_diameter_mm=largest)

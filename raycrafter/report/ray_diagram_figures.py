@@ -322,6 +322,15 @@ def draw_element(
     shapes = lens_outline(element, point_count=80)
     shell = box_shell(element)
     if shell is not None:
+        if shell.is_cut_open:  # its lenses are known, and drawn in it
+            draw_box_shell(axes, shell, [])
+            for body_z, body_y in shapes.bodies:
+                axes.fill(
+                    body_z, body_y, color=palette.TOOL_BRASS, alpha=0.25, linewidth=0, zorder=3
+                )
+            for line_z, line_y in shapes.lines:
+                axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=1.0, zorder=4)
+            return
         draw_box_shell(axes, shell, shapes.lines[2:])  # its stop's blades
         stamp_black_box(axes, element, palette.TOOL_INK)
         return

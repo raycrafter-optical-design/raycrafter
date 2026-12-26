@@ -229,11 +229,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
-- Wave plates and polarisers (#592): `Tool.ADD_POLARISATION_PLATE` in the Window button's menu (`WINDOW_FAMILY`; no key), `polarisation_actions`
+- Wave plates and polarisers (#592): a button of their own under Window, `POLARISATION_FAMILY` (`Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
-  (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
+  (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
-  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
+  What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
   (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
@@ -254,6 +254,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `LensCoatingActions` (`ToolActions.lens_coating`): `set_coating` records an undo step and traces nothing;
   `refresh_light` (timer) updates the glass and light readouts and the live report. Lens menu: "Use coating for
   whole assembly". An instrument's page has none (Bench/MCP only). Tests `test_lens_coating_gui`.
+- `collar_settings` / `collar_actions`: the context bar's page for an objective with a correction collar
+  (`show_collar_page`): cover glass, gap, "Set for this bench" (`c.correction_collar`). A run of steps is one undo step.
+  `lens_shapes` draws its lenses inside its housing (`BoxShell.is_cut_open`). Tests: gui `test_collar_gui`.
 - `objective_panel` (#355, #587): `ObjectivePanel` (a `DrawerPage` with no list), the datasheet
   objective's drawer (`MW.objective_drawer`, a `CatalogueDrawer` at `DRAWER_SHARE`): every value and
   limit (f, NA, WD, medium and index, back aperture size and distance, field limit: a front aperture or
@@ -419,6 +422,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window`.
+- `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
+  list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
+  click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
+  (the slow path) while visible.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -627,15 +634,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
   `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the Window button `WINDOW_FAMILY` (window, wave plate or polariser, #592), the Mirror
-  button `MIRROR_FAMILY`; Lens, Objective (#587) and Immersion have buttons of their own; chosen by corner click or right-click,
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, #592), the Mirror
+  button `MIRROR_FAMILY`; Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons (38 px ink drawings on the 40 px palette and in menus, medallions in the context bar); settings of a selected paraxial lens or aperture (`aperture_slider`). The paraxial page's
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
-- `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
+- `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The window cannot be made too short to show every tool (`shortest_below_bar_px`, the height of `MW.palette_room`; about 580 px with 13 buttons). The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

@@ -31,13 +31,14 @@ It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 
 import numpy as np
 
 from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Light, Sums, Traced
 from raycrafter.core.oriented_lenses import OrientedLenses
+from raycrafter.core.search_limits import TaskLimits, each_place
 
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
@@ -86,6 +87,9 @@ class SearchTask:
     first_gap_shares : tuple of float
         For three lenses, the first gap's grid as shares of the focal length; 0 is the
         smallest gap the two lenses allow.
+    limits : TaskLimits or None
+        A space that stays empty and a limit on pulse stretching (``search_limits``), held by
+        ``smallest_gap`` and ``allowed``.
     """
 
     lenses: OrientedLenses
@@ -97,6 +101,7 @@ class SearchTask:
     least_room_behind_mm: float
     clearance_mm: float = 1.0
     first_gap_shares: tuple[float, ...] = FIRST_GAP_SHARES
+    limits: TaskLimits | None = None
 
     def pupil_distances(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
         """Where the pupil is for each combination, in front of the first vertex. Here it is
@@ -110,25 +115,31 @@ class SearchTask:
         here; a recipe with more targets (telecentricity) overrides this."""
         return np.zeros(len(combination))
 
+    def smallest_gap(self, front: np.ndarray, back: np.ndarray, place: int) -> np.ndarray:
+        """The smallest vertex gap [n] between lenses ``front`` and ``back``, as gap ``place``."""
+        smallest = fast_trace.smallest_gaps(self.lenses, front, back, self.clearance_mm)
+        if self.limits is None:
+            return smallest
+        return np.maximum(smallest, self.limits.least_gaps(self.lenses, front, back, place))
+
     def smallest_gaps(self, combination: np.ndarray) -> np.ndarray:
         """The smallest vertex gap [n, k - 1] between each two lenses that follow each other."""
         gaps = [
-            fast_trace.smallest_gaps(
-                self.lenses, combination[:, place], combination[:, place + 1], self.clearance_mm
-            )
+            self.smallest_gap(combination[:, place], combination[:, place + 1], place)
             for place in range(combination.shape[1] - 1)
         ]
         return np.stack(gaps, axis=1) if gaps else np.zeros((len(combination), 0))
 
     def allowed(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
         """True where a combination with these gaps has the focal length within its tolerance,
-        the room behind the last lens and no more than the greatest length (to first order)."""
+        the room behind the last lens, no more than the greatest length (to first order), and
+        what ``limits`` asks."""
         focal, back_focal = fast_trace.focal_and_back_focal_length(
             self.lenses, combination, gaps_mm, self.light.reference
         )
         length = self.lenses.length[combination].sum(axis=1) + gaps_mm.sum(axis=1) + back_focal
         with np.errstate(invalid="ignore"):
-            return (
+            allowed = (
                 (
                     np.abs(focal - self.focal_length_mm)
                     <= self.focal_tolerance * self.focal_length_mm
@@ -136,6 +147,9 @@ class SearchTask:
                 & (back_focal >= self.least_room_behind_mm)
                 & (length <= self.longest_mm)
             )
+        if self.limits is not None:
+            allowed &= self.limits.allows(self.lenses, combination, gaps_mm, back_focal)
+        return allowed
 
     def complete(
         self,
@@ -469,9 +483,7 @@ def _all_triples(
                 )
             )
             combination = np.stack([np.full(len(second), first), second, third], axis=1)
-            closest = fast_trace.smallest_gaps(
-                task.lenses, combination[:, 0], second, task.clearance_mm
-            )
+            closest = task.smallest_gap(combination[:, 0], second, 0)
             first_gap = np.where(shares[place] == 0.0, closest, grid_mm[place])
             # A grid value under the smallest gap would repeat the smallest gap's triple
             fits = (shares[place] == 0.0) | (first_gap > closest)
@@ -534,13 +546,47 @@ def _each_once(
     )
 
 
+def added_coverage(coverages: list[Coverage]) -> Coverage:
+    """How much was searched of one number of lenses, searched once for each gap that a space may
+    be in."""
+    counted = {
+        name: sum(getattr(coverage, name) for coverage in coverages)
+        for name in ("allowed", "summed", "traced", "refined")
+    }
+    return replace(
+        coverages[0],
+        **counted,
+        looked_at=min(each.looked_at for each in coverages),
+        finished=all(each.finished for each in coverages),
+    )
+
+
+def _merged(parts: list[tuple[Found, Coverage]]) -> tuple[Found, Coverage]:
+    """The results of one search for each gap that a space may be in, as one: each combination
+    once, with the gaps that are best."""
+    if len(parts) == 1:
+        return parts[0]
+    founds, coverages = zip(*parts, strict=True)
+    joined = {
+        each.name: np.concatenate([getattr(found, each.name) for found in founds])
+        for each in fields(Found)
+    }
+    order = np.argsort(joined["merit"], kind="stable")
+    _, first = np.unique(joined["combination"][order], axis=0, return_index=True)
+    rows = order[np.sort(first)]
+    return Found(**{name: values[rows] for name, values in joined.items()}), added_coverage(
+        list(coverages)
+    )
+
+
 def search(
     task: SearchTask,
     lens_count: int,
     progress: Progress | None = None,
     stop: Stop | None = None,
 ) -> tuple[Found, Coverage]:
-    """The best combinations of ``lens_count`` lenses (1, 2 or 3) for a task.
+    """The best combinations of ``lens_count`` lenses (1, 2 or 3) for a task. With a space that
+    may be in either gap of three lenses, each gap is searched in turn.
 
     Parameters
     ----------
@@ -561,6 +607,21 @@ def search(
     """
     progress = progress or (lambda fraction, text: None)
     stop = stop or _never
+    tasks = each_place(task, lens_count)
+    parts = []
+    for number, one in enumerate(tasks):
+
+        def tell(fraction: float, text: str, number: int = number) -> None:
+            progress((number + fraction) / len(tasks), text)
+
+        parts.append(_search(one, lens_count, tell, stop))
+    return _merged(parts)
+
+
+def _search(
+    task: SearchTask, lens_count: int, progress: Progress, stop: Stop
+) -> tuple[Found, Coverage]:
+    """``search`` for a task whose free space, if any, has its one place."""
     count = len(task.lenses)
     if lens_count == 1:
         coverage = Coverage(1, count, count)

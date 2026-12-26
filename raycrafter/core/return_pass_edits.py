@@ -911,6 +911,8 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "set_lens_coating": _of_an_element,
     "set_window": _of_an_element,
     "set_cube": _cube_settings,
+    "set_collar": _of_an_element,
+    "set_collar_for_bench": _with_the_rule,  # which refuses it: ``correction_collar.best_setting``
     "set_polarisation_plate": _of_an_element,  # its axis is the same number on both passes
     "set_gap_medium": _gap_medium,
     "flip_lens": _of_an_element,

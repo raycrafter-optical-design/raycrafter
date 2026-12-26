@@ -600,3 +600,7 @@ W: one rigid turn cannot show a part turning in a plane it does not turn in, and
 D: one tool for the three plates, the kind chosen in the bar; the share in the footer beside "Glass/coatings", not in it, so that turning a plate moves one number and not the other.
 W: they are windows with an axis; three more buttons would lengthen the palette. The state behind each part is a table in the window the footer opens, as it is about the same central ray.
 X: one drop-down for both ways through the cube, to save room (it would change the page people know): the boxes say "straight" and are narrower instead.
+
+### 261226 Wave plates and polarisers have a button of their own (#592; supersedes "Wave plates share the Window button")
+D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
+W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.

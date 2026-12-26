@@ -35,6 +35,7 @@ from raycrafter.core.gaps import (
     SOURCE_GAP_INDEX,
     block_indices,
     fixed_in_assembly_reason,
+    minimum_image_gap_mm,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -476,7 +477,7 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
     elif link.plane == SCANNER:
         _move_scanner_onto(state, link, may_shift_design=True)
     elif link.plane == IMAGE:
-        if link.focus_z_mm < state.last_back_z() + MIN_IMAGE_GAP_MM:
+        if link.focus_z_mm < state.last_back_z() + minimum_image_gap_mm(state):
             raise ValueError(f"{link.side} of {link.owner} is not behind the last element")
         state.image_z = link.focus_z_mm
     else:

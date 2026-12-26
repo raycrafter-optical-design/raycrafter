@@ -132,6 +132,7 @@ from raycrafter.gui.instrument_actions import InstrumentActions
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
+from raycrafter.gui.parts_list_window import PartsListWindow
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
@@ -223,6 +224,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
+        self.parts_window: PartsListWindow | None = None  # and this one
         self.lens_searches = SearchActions(self)  # Edit > Find lenses
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
@@ -470,6 +472,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.gaps_window = GapsWindow(self)
         self.gaps_window.open_on_bench()
 
+    def show_parts_window(self) -> None:
+        """View > Parts list…: what to buy for the design (``raycrafter.gui.parts_list_window``)."""
+        if self.parts_window is None:
+            self.parts_window = PartsListWindow(self)
+        self.parts_window.open_on_bench()
+
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
         self.lock_focus_released = False  # the button now says what is wanted
@@ -681,6 +689,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
+            self.glass_readout.refresh_polarisation()  # follows a plate being turned (#592)
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:
@@ -818,6 +827,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             parts.append(self.image_window.design_changed)
         if self.gaps_window is not None:
             parts.append(self.gaps_window.bench_settled)
+        if self.parts_window is not None:
+            parts.append(self.parts_window.bench_settled)
         parts += [
             self.docked.refresh_3d,
             self.design_bar.refresh,  # whether the bench is now an edited design

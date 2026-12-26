@@ -1,10 +1,12 @@
-"""What the Wave plate or polariser tool does (#592): the link between the palette's tool, its context
-bar page (``polarisation_settings``) and the bench.
+"""What the tools for wave plates and polarisers do (#592): the link between the palette's button, its
+context bar page (``polarisation_settings``) and the bench.
 
-With the tool, a ghost of a plate with the bar's settings follows the pointer, and a click places it,
-as for a window (``ToolActions``). A new wave plate is made for the selected field's wavelength until
-the user gives another. With Move, a selected plate shows the same page, and a change there changes the
-plate. On the way back of a return pass it is the same plate, and the change is made in both.
+There is a tool for each kind of plate (``POLARISATION_KINDS``), all on one button. With one of them,
+a ghost of its plate with the bar's settings follows the pointer, and a click places it, as for a
+window (``ToolActions``). Another kind chosen in the bar meanwhile makes the other tool the active
+one. A new wave plate is made for the selected field's wavelength until the user gives another. With
+Move, a selected plate shows the same page, and a change there changes the plate. On the way back of a
+return pass it is the same plate, and the change is made in both.
 """
 
 from __future__ import annotations
@@ -13,7 +15,8 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import AnyElement, PlacedLens, is_polarisation_plate
-from raycrafter.gui.tool_palette import Tool
+from raycrafter.core.state_elements import PolarisationPlateKind
+from raycrafter.gui.tool_palette import POLARISATION_FAMILY, POLARISATION_KINDS, Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
@@ -23,7 +26,7 @@ DESIGN_WAVELENGTH = "design_wavelength_nm"
 
 
 class PolarisationActions:
-    """Carries out the Wave plate or polariser tool for the main window.
+    """Carries out the wave plate and polariser tools for the main window.
 
     Parameters
     ----------
@@ -44,8 +47,14 @@ class PolarisationActions:
         made_for = {DESIGN_WAVELENGTH: model.state.selected_field.wavelength_nm}
         return model.make_polarisation_plate(z, **{**made_for, **settings})
 
+    @staticmethod
+    def _tool_of(kind: PolarisationPlateKind) -> Tool:
+        """The tool that adds this kind of plate."""
+        return next(tool for tool, each in POLARISATION_KINDS.items() if each == kind)
+
     def start_placement(self) -> None:
-        """A ghost of a plate with the context bar's settings follows the pointer."""
+        """A ghost of the tool's plate, with the context bar's settings, follows the pointer."""
+        self.next_settings["kind"] = POLARISATION_KINDS[self.tools.tool]
         new_plate = self._new_plate(self.next_settings)
         self.settings.show_plate(new_plate)
         self.tools._replace_placement([new_plate])
@@ -54,7 +63,7 @@ class PolarisationActions:
         """Show the page if a plate is selected; False if the element is something else."""
         if element is None or not is_polarisation_plate(element):
             return False
-        self.tools.bar.show_page(Tool.ADD_POLARISATION_PLATE)
+        self.tools.bar.show_page(POLARISATION_FAMILY[0])  # all have the same page
         self._show(self.selected_index())
         return True
 
@@ -73,7 +82,7 @@ class PolarisationActions:
         """A setting from the context bar: for the plate being placed, or the selected one. A
         refused one is explained in the status bar and not applied."""
         side_view = self.window.side_view
-        placing = self.tools.tool == Tool.ADD_POLARISATION_PLATE
+        placing = self.tools.tool in POLARISATION_FAMILY
         index = None if placing else self.selected_index()
         if not placing and index is None:
             return
@@ -85,6 +94,9 @@ class PolarisationActions:
                 self.next_settings = wanted  # only now it is known to be valid
                 if ghost is not None:
                     side_view.update_ghost_elements([new_plate])
+                    self.window.show_placement_hint(new_plate.name)
+                if "kind" in changed:  # the button shows what a click adds
+                    self.window.tool_palette.set_tool(self._tool_of(changed["kind"]))
             else:
                 self.window.model.set_polarisation_plate(index, changed)
         except ValueError as error:

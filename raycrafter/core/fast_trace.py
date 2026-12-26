@@ -31,15 +31,16 @@ import numpy as np
 from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 
 # The pupil: 3 rings by 4 azimuths over half the pupil (the light is symmetric about the plane
-# of the field), which gives the variance of any third-order wavefront exactly; then three rays
-# at the rim, of no weight, that only say how wide the light gets.
+# of the field), which gives the variance of any third-order wavefront exactly; then, of no weight,
+# three rays at the rim, that only say how wide the light gets, and the chief ray.
 _RING_NODES, _RING_WEIGHTS = np.polynomial.legendre.leggauss(3)
 _RING_RADII = np.sqrt((_RING_NODES + 1.0) / 2.0)
 _AZIMUTHS = np.deg2rad([22.5, 67.5, 112.5, 157.5])
-PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0]
-PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0]
-PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0]
+PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0, 0.0]
+PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0, 0.0]
+PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0, 0.0]
 _WEIGHTED = 12  # the rays that have a weight
+_CHIEF = -1  # the chief ray's place
 
 RELATIVE_FIELDS = (0.0, 0.5, 0.75, 1.0)
 NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
@@ -101,11 +102,23 @@ class Traced:
     rim_use : ndarray [n]
         The widest the light gets at any surface, as a share of the clear radius there:
         above 1, light is at a rim.
+    height_mm : ndarray [n, fields, wavelengths]
+        How far from the axis each beam's chief ray lands on the common image plane.
+    slope : ndarray [n, fields, wavelengths]
+        The sine of the angle to the axis at which each beam's chief ray arrives there
+        (0: square to the image, telecentric).
+    focus_linear, focus_square : ndarray [n, fields, wavelengths]
+        What another image plane does: ``shift`` mm further back the squared RMS wavefront
+        error is ``rms_waves**2 + 2 * focus_linear * shift + focus_square * shift**2``.
     """
 
     rms_waves: np.ndarray
     focus_mm: np.ndarray
     rim_use: np.ndarray
+    height_mm: np.ndarray
+    slope: np.ndarray
+    focus_linear: np.ndarray
+    focus_square: np.ndarray
 
     @property
     def merit(self) -> np.ndarray:
@@ -228,9 +241,10 @@ def _stack(lenses: OrientedLenses, combination: np.ndarray, gaps_mm: np.ndarray)
 
 def _rms_at_common_focus(
     eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The RMS wavefront error [n, fields, wavelengths] in waves at the best common image plane,
-    and that plane's distance behind the last vertex.
+    that plane's distance behind the last vertex, and ``Traced``'s ``focus_linear`` and
+    ``focus_square``.
 
     ``eikonal`` [n, fields, wavelengths, rays] is each ray's optical path to the last vertex
     plane less what a plane wave in its direction would add there; for light converging on a
@@ -265,7 +279,12 @@ def _rms_at_common_focus(
 
     focus_mm = -over_all(eikonal, cosine) / over_all(cosine, cosine)
     residual = eikonal + focus_mm[:, None, None, None] * cosine
-    return np.sqrt((residual * residual * weights).sum(axis=-1)), focus_mm
+    return (
+        np.sqrt((residual * residual * weights).sum(axis=-1)),
+        focus_mm,
+        (residual * cosine * weights).sum(axis=-1),
+        (cosine * cosine * weights).sum(axis=-1),
+    )
 
 
 def trace(
@@ -297,7 +316,8 @@ def trace(
     pupil_distance = np.broadcast_to(np.asarray(pupil_distance_mm, dtype=float), (total,))
     angles = np.deg2rad(light.field_deg * np.asarray(light.relative_fields))
     field_count, wavelength_count, ray_count = len(angles), len(light.wavelengths_nm), len(PUPIL_X)
-    rms_parts, focus_parts, use_parts = [], [], []
+    rms_parts, focus_parts, use_parts, height_parts, slope_parts = [], [], [], [], []
+    linear_parts, square_parts = [], []
     for start in range(0, total, chunk):
         part = slice(start, start + chunk)
         curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
@@ -351,15 +371,28 @@ def trace(
                 z = z - thickness
                 index_before = index_after
             eikonal = path - (direction_x * x + direction_y * y + direction_z * z)
-            rms, focus_mm = _rms_at_common_focus(eikonal, direction_y, direction_z, light)
+            rms, focus_mm, linear, square = _rms_at_common_focus(
+                eikonal, direction_y, direction_z, light
+            )
+            chief_slope = direction_y[..., _CHIEF].copy()  # else the whole array is kept
+            to_image = focus_mm[:, None, None] - z[..., _CHIEF]
+            height_parts.append(y[..., _CHIEF] + to_image * chief_slope / direction_z[..., _CHIEF])
+            slope_parts.append(chief_slope)
         rms_parts.append(rms)
         focus_parts.append(focus_mm)
+        linear_parts.append(linear)
+        square_parts.append(square)
         use_parts.append(np.where(np.isfinite(widest), widest, 9.0).max(axis=1))
-    rms = np.concatenate(rms_parts) if rms_parts else np.zeros((0, field_count, wavelength_count))
+    nothing = np.zeros((0, field_count, wavelength_count))
+    rms = np.concatenate(rms_parts) if rms_parts else nothing
     return Traced(
         np.where(np.isfinite(rms), rms, NO_RESULT),
         np.concatenate(focus_parts) if focus_parts else np.zeros(0),
         np.concatenate(use_parts) if use_parts else np.zeros(0),
+        np.concatenate(height_parts) if height_parts else nothing,
+        np.concatenate(slope_parts) if slope_parts else nothing,
+        np.concatenate(linear_parts) if linear_parts else nothing,
+        np.concatenate(square_parts) if square_parts else nothing,
     )
 
 

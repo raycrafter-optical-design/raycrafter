@@ -11,7 +11,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter.control.link import LinkClient
 from raycrafter.control.tools import DesignTools
+from raycrafter.mcp_server.beam_expander_tools import BEAM_EXPANDER_TOOL_NAMES
 from raycrafter.mcp_server.collection_search_tools import COLLECTION_SEARCH_TOOL_NAMES
+from raycrafter.mcp_server.scan_lens_tools import SCAN_LENS_TOOL_NAMES
 from raycrafter.mcp_server.server import (
     GAP_SEARCH_TOOL_NAMES,
     TOLERANCE_JOB_TOOL_NAMES,
@@ -35,6 +37,8 @@ def test_every_tool_is_listed_with_a_description():
         + GAP_SEARCH_TOOL_NAMES
         + COLLECTION_SEARCH_TOOL_NAMES
         + TUBE_LENS_TOOL_NAMES
+        + SCAN_LENS_TOOL_NAMES
+        + BEAM_EXPANDER_TOOL_NAMES
     )
     assert all(tool.description for tool in tools)
 

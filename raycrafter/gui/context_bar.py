@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.gui.aperture_settings import ApertureSettings
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, group, page_row
+from raycrafter.gui.collar_settings import CollarSettings
 from raycrafter.gui.cube_settings import CubeSettings
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.field_settings import FieldSettings
@@ -59,7 +60,7 @@ from raycrafter.gui.scanner_settings import ScannerSettings
 from raycrafter.gui.side_readouts import draw_grid
 from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon
-from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.tool_palette import POLARISATION_FAMILY, Tool
 from raycrafter.gui.window_settings import WindowSettings
 
 BAR_HEIGHT_PX = 52
@@ -285,6 +286,9 @@ class ContextBar(QToolBar):
         self.polarisation_page = self._new_page()
         self.polarisation_settings = PolarisationPlateSettings()  # a wave plate's (#592)
         self.polarisation_page.addWidget(self.polarisation_settings)
+        self.collar_page = self._new_page()
+        self.collar_settings = CollarSettings()  # an objective's correction collar
+        self.collar_page.addWidget(self.collar_settings)
         self.medium_page = self._new_page()
         self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
         self.medium_page.addWidget(self.medium_settings)
@@ -322,7 +326,7 @@ class ContextBar(QToolBar):
             Tool.ADD_OBSTRUCTION: self.obstruction_page.parentWidget(),
             Tool.ADD_WINDOW: self.window_page.parentWidget(),
             Tool.ADD_BEAM_SPLITTER_CUBE: self.cube_page.parentWidget(),
-            Tool.ADD_POLARISATION_PLATE: self.polarisation_page.parentWidget(),
+            **dict.fromkeys(POLARISATION_FAMILY, self.polarisation_page.parentWidget()),
             Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
         }
@@ -463,6 +467,10 @@ class ContextBar(QToolBar):
     def show_lens_coating_page(self) -> None:
         """Show the coating of the selected lens, where it can be set (#316)."""
         self.pages.setCurrentWidget(self.lens_coating_page.parentWidget())
+
+    def show_collar_page(self) -> None:
+        """Show the correction collar of the selected objective."""
+        self.pages.setCurrentWidget(self.collar_page.parentWidget())
 
     def show_instrument_page(self) -> None:
         """Show the inputs of the selected instrument (#377)."""

@@ -8,9 +8,20 @@ from PyQt6.QtWidgets import QStyle
 
 from raycrafter import palette as colours
 from raycrafter.gui.style import style_sheet
-from raycrafter.gui.tool_palette import APERTURE_FAMILY, PALETTE_WIDTH_PX, Tool, ToolPalette
+from raycrafter.gui.tool_palette import (
+    APERTURE_FAMILY,
+    PALETTE_WIDTH_PX,
+    POLARISATION_FAMILY,
+    Tool,
+    ToolPalette,
+)
 
-MENU_NAMES = ["custom_family_menu", "aperture_family_menu", "focus_criteria_menu"]
+MENU_NAMES = [
+    "custom_family_menu",
+    "polarisation_family_menu",
+    "aperture_family_menu",
+    "focus_criteria_menu",
+]
 
 
 @pytest.fixture
@@ -30,10 +41,11 @@ def _click(palette, action, in_corner):
     QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=place)
 
 
-@pytest.mark.parametrize("menu_name", MENU_NAMES[:2])
+@pytest.mark.parametrize("menu_name", MENU_NAMES[:3])
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
     action = {
         "custom_family_menu": palette.tool_actions[Tool.ADD_CUSTOM_LENS],
+        "polarisation_family_menu": palette.tool_actions[Tool.ADD_QUARTER_WAVE_PLATE],
         "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],
     }[menu_name]
     used = []
@@ -117,12 +129,15 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
         for tool, action in palette.tool_actions.items()
         if palette.widgetForAction(action) is not None and action.isVisible()
     ]
+    window = visible.index(Tool.ADD_WINDOW)
+    assert visible[window + 1] == Tool.ADD_QUARTER_WAVE_PLATE
     paraxial = visible.index(Tool.ADD_PARAXIAL_LENS)
     assert visible[paraxial + 1] == Tool.ADD_OBJECTIVE
     order = [
         Tool.ADD_CATALOGUE_LENS,
         Tool.ADD_CUSTOM_LENS,
         Tool.ADD_WINDOW,
+        Tool.ADD_QUARTER_WAVE_PLATE,  # directly below the window (#592)
         Tool.ADD_MEDIUM,
         Tool.ADD_APERTURE,
     ]
@@ -130,8 +145,9 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
 
 
 def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
-    """#368: I and O (#587) are the buttons' own shortcuts; U and W (#592), of buttons with a menu
-    of tools, are shortcuts of their own, as a hidden action takes none. Custom mirror has no key."""
+    """#368: I, O (#587) and W are the buttons' own shortcuts; U and A, of buttons with a menu of
+    tools, are shortcuts of their own, as a hidden action takes none. Custom mirror has no key, nor
+    have the wave plates and the polariser (#592)."""
     assert palette.tool_actions[Tool.ADD_MEDIUM].shortcut().toString() == "I"
     assert palette.tool_actions[Tool.ADD_OBJECTIVE].shortcut().toString() == "O"
     chosen = []
@@ -141,12 +157,13 @@ def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):
     }
     family_keys["U"].activated.emit()
     assert chosen[-1] == Tool.ADD_CUSTOM_LENS
-    palette.tool_actions[Tool.ADD_POLARISATION_PLATE].trigger()  # the button now shows this one
-    palette.show_in_button(Tool.ADD_POLARISATION_PLATE)
-    family_keys["W"].activated.emit()
-    assert chosen[-1] == Tool.ADD_WINDOW
+    palette.show_in_button(Tool.ADD_OBSTRUCTION)
+    family_keys["A"].activated.emit()  # its action is hidden
+    assert chosen[-1] == Tool.ADD_APERTURE
+    assert palette.tool_actions[Tool.ADD_WINDOW].shortcut().toString() == "W"
     assert "O" not in family_keys  # one way to it, not two that would cancel each other
-    assert palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].shortcut().isEmpty()
+    for tool in (Tool.ADD_CUSTOM_MIRROR, *POLARISATION_FAMILY):
+        assert palette.tool_actions[tool].shortcut().isEmpty()
     assert "" not in family_keys
 
 
