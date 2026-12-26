@@ -183,7 +183,8 @@ def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(ap
         "Focus on image plane…",
         "Optimise several gaps…",
     ]
-    optimise_actions = [action for action in menu.actions()[2:] if not action.isSeparator()]
+    # The last one opens a window of all the gaps, where this one is grey with its reason.
+    optimise_actions = [action for action in menu.actions()[2:-1] if not action.isSeparator()]
     assert not any(action.isEnabled() for action in optimise_actions)  # locked: unlock first
     menu.actions()[0].trigger()
     application.processEvents()
