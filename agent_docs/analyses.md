@@ -198,7 +198,7 @@ choose, as Zemax's plot, else -1 to 1) and
   phase less its quadratic bends <= `LARGEST_PHASE_CURVATURE_WAVES` (no cylinder). `c.mtf._by_frequency` decides: None, so the
   geometric MTF, if a curve would stop before the geometric one does. Phase in three parts: `QuadraticPart` and `SmoothPart`
   (Legendre, degree 8) shifted exactly, the rest looked up between the samples of the default grid (`_ShiftedPupil`), or of one 2 x finer where
-  that does not resolve the product (`GRIDS`; `ideal_lens_behind_aberrated_singlet`). OTF at 51 frequencies up to where the
+  that does not resolve the product (`GRIDS`; evaluation's ideal_lens_behind_aberrated_singlet). OTF at 51 frequencies up to where the
   geometric MTF has faded, closer near 0; a spline through the complex values draws 801 points (sharp nulls: a line between
   sparse points cuts them off). `frequencies=`: each worked out itself. `geometric` False, no note unless a curve stops.
 - `c.geometric_mtf` (#551): the geometric MTF, |sum of ray_light exp(-2 pi i f y)| over the rays of `trace_mtf_waves`
