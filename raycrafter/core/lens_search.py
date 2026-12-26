@@ -33,7 +33,7 @@ import numpy as np
 
 from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Light, Sums, Traced
-from raycrafter.core.lens_shapes import OrientedLenses
+from raycrafter.core.oriented_lenses import OrientedLenses
 
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
@@ -44,6 +44,9 @@ REFINED = {1: 0, 2: 600, 3: 1500}  # how many have their gaps moved, by number o
 REFINE_ROUNDS = 36
 RIM_USE_BY_SUMS = 1.05  # paraxial rays may say a little over 1 and real rays still pass
 ROWS_AT_A_TIME = 400_000  # combinations held at once, which bounds the memory
+# For three lenses, where the first gap starts, as shares of the focal length (0: the smallest
+# gap the two lenses allow). The gaps of the best are then moved freely.
+FIRST_GAP_SHARES = (0.0, 0.04, 0.125, 0.25, 0.45, 0.65)
 NOT_ALLOWED = 99.0  # added to the merit of a combination that breaks a limit
 
 
@@ -82,7 +85,7 @@ class SearchTask:
     longest_mm: float
     least_room_behind_mm: float
     clearance_mm: float = 1.0
-    first_gap_shares: tuple[float, ...] = (0.0, 0.04, 0.125, 0.25, 0.45)
+    first_gap_shares: tuple[float, ...] = FIRST_GAP_SHARES
 
     def pupil_distances(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:
         """Where the pupil is for each combination, in front of the first vertex. Here it is
@@ -115,7 +118,10 @@ class SearchTask:
         length = self.lenses.length[combination].sum(axis=1) + gaps_mm.sum(axis=1) + back_focal
         with np.errstate(invalid="ignore"):
             return (
-                (np.abs(focal - self.focal_length_mm) <= self.focal_tolerance * self.focal_length_mm)
+                (
+                    np.abs(focal - self.focal_length_mm)
+                    <= self.focal_tolerance * self.focal_length_mm
+                )
                 & (back_focal >= self.least_room_behind_mm)
                 & (length <= self.longest_mm)
             )
@@ -418,7 +424,11 @@ def _all_triples(
 
 
 def _each_once(
-    task: SearchTask, combination: np.ndarray, gaps_mm: np.ndarray, merit: np.ndarray, traced: Traced
+    task: SearchTask,
+    combination: np.ndarray,
+    gaps_mm: np.ndarray,
+    merit: np.ndarray,
+    traced: Traced,
 ) -> Found:
     """The allowed combinations, best first, each set of lenses once (it may have been reached
     from more than one first gap)."""

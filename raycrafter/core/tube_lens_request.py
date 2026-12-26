@@ -159,7 +159,9 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         raise ValueError(f"The suppliers must be of {', '.join(SUPPLIERS)}")
     preferred = request.preferred_supplier
     if preferred is not None and preferred not in suppliers:
-        raise ValueError(f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}")
+        raise ValueError(
+            f"The preferred supplier must be one of the suppliers: {', '.join(suppliers)}"
+        )
     if len(suppliers) == 1:
         preferred = None  # nothing to prefer it to
     if not 1 <= request.designs <= MOST_DESIGNS:

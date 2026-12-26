@@ -138,6 +138,19 @@ def test_a_holder_limit_is_where_the_strehl_ratio_has_dropped_by_the_allowed_los
         assert nominal - worst == pytest.approx(0.02, abs=0.002)
 
 
+def test_the_holder_spec_can_be_left_out_and_nothing_else_changes(mounting_result):
+    state, whole = mounting_result
+    told = []
+    without = run_tolerance_analysis(
+        state, lambda fraction, text: told.append(fraction), monte_carlo=False, holder_spec=False
+    )
+    assert without.holder_limits == [] and whole.holder_limits
+    assert [row.strehl_change for row in without.sensitivity] == [
+        row.strehl_change for row in whole.sensitivity
+    ]
+    assert told == sorted(told) and told[-1] <= 1.0
+
+
 def test_a_round_design_searches_y_errors_once_as_x(mounting_result):
     state, result = mounting_result
     assert is_round(state, field_grid(state))

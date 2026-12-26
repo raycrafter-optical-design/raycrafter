@@ -35,10 +35,17 @@ from pathlib import Path
 
 import numpy as np
 
-from raycrafter.core import fast_trace, lens_shapes, project_file
+from raycrafter.core import fast_trace, project_file
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
-from raycrafter.core.lens_shapes import LensShape, OrientedLenses, ShapePart
+from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage, Found, SearchTask, search
+from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
+from raycrafter.core.oriented_lenses import (
+    OrientedLenses,
+    SearchLenses,
+    glass_key,
+    has_coating_for,
+    lenses_for_search,
+)
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     DesignMeasures,
@@ -71,9 +78,11 @@ CLEAR_SHARE_NEEDED = 0.995  # of the light's width at the first lens: allows for
 # analysis, so that its ranking has something to choose from
 MEASURED_PER_DESIGN = 2.4
 EXTRA_AS_BUILT = 4
+BEST_OF_EACH_COUNT = 2  # designs of each number of lenses that are always checked
 # The single achromat to beat may be this far from the focal length (the catalogue's 200 mm
 # achromats are 199 to 202 mm at other wavelengths) ...
 ACHROMAT_FOCAL_TOLERANCE = 0.025
+ACHROMAT_FOCAL_REACH = 0.25  # the nearest achromat is shown if it is no further off than this
 # ... and a bought lens is "nearest" only within this much of it
 BOUGHT_FOCAL_REACH = 0.5
 # Waves of error as built for each wave of spherical aberration that the surfaces cancel
@@ -143,6 +152,11 @@ class FoundDesign:
         if built is not None:
             return (1, built.median_strehl)
         return (0, min(self.measures.strehl))
+
+    @property
+    def safe_name(self) -> str:
+        """Its name with only what a file name may have."""
+        return "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in self.name)
 
     def save_project(self, file_path: str | Path) -> Path:
         """Save the design as a RayCrafter project, which opens like any other."""
@@ -233,84 +247,53 @@ class TubeLensResult:
         named = [(str(rank), design) for rank, design in enumerate(self.designs, start=1)]
         named += [(d.kind, d) for d in (self.single_achromat, self.bought_lens) if d is not None]
         for label, design in named:
-            safe = "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in design.name)
-            file_name = f"{label} {safe}{project_file.FILE_EXTENSION}"
+            file_name = f"{label} {design.safe_name}{project_file.FILE_EXTENSION}"
             written.append(design.save_project(target / file_name))
         return written
 
 
-@dataclass
-class _Lenses:
-    """The lenses of a request: the table, and the part to buy for each shape."""
-
-    oriented: OrientedLenses
-    part_of_shape: dict[int, ShapePart]  # by index into ``oriented.shapes``
-    left_out: Counter
+WRONG_SIZE = "too narrow or too wide"
+LEFT_OUT_BY_NAME = "left out by name"
+OTHER_SUPPLIER = "of another supplier"
 
 
 def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
-    """The quick test of a catalogue part, before its file is read."""
+    """What a request says of a catalogue part: None to take it, or why not."""
     needed = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm
     leave_out = set(request.leave_out)
 
     def reason(entry: CatalogEntry) -> str | None:
+        if entry.vendor not in request.suppliers:
+            return OTHER_SUPPLIER
         if entry.part_number in leave_out:
-            return lens_shapes.LEFT_OUT_BY_NAME
+            return LEFT_OUT_BY_NAME
         diameter = entry.glass_diameter_mm
-        too_small = request.smallest_diameter_mm is not None and diameter < request.smallest_diameter_mm
+        too_small = (
+            request.smallest_diameter_mm is not None and diameter < request.smallest_diameter_mm
+        )
         assert request.largest_diameter_mm is not None
-        if 2.0 * entry.semi_aperture < needed or too_small or diameter > request.largest_diameter_mm:
-            return lens_shapes.WRONG_SIZE
+        if (
+            2.0 * entry.semi_aperture < needed
+            or too_small
+            or diameter > request.largest_diameter_mm
+        ):
+            return WRONG_SIZE
         return None
 
     return reason
 
 
-def _part_order(request: TubeLensRequest) -> Callable[[ShapePart], tuple]:
-    """Which part of a shape is bought: of the preferred supplier, unmounted, by name."""
-    return lambda part: (part.vendor != request.preferred_supplier, part.mounted, part.part_number)
-
-
-def _lenses_for(request: TubeLensRequest, catalog: LensCatalog) -> _Lenses:
-    """The lens shapes a request allows, as arrays at its wavelengths."""
-    shapes, left_out = lens_shapes.catalogue_shapes(catalog, request.suppliers, _wanted(request))
-    needed_radius = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm / 2.0
-    usable: list[LensShape] = []
-    parts: list[ShapePart] = []
-    for shape in shapes:
-        if shape.clear_radius_mm < needed_radius:
-            left_out[lens_shapes.WRONG_SIZE] += len(shape.parts)
-            continue
-        allowed = lens_shapes.parts_for(shape, request.wavelengths_nm, request.any_coating)
-        if not allowed:
-            left_out[lens_shapes.why_no_part(shape)] += len(shape.parts)
-            continue
-        # The first of ``parts_for`` has the best coating; among equals, ``_part_order``
-        best_coating = [part for part in allowed if part.coating == allowed[0].coating]
-        suitable = [part for part in allowed if part.suits(request.wavelengths_nm)]
-        usable.append(shape)
-        parts.append(min(suitable or best_coating, key=_part_order(request)))
-    oriented = OrientedLenses(usable, request.wavelengths_nm)
-    left_out.update(oriented.left_out)
-    return _Lenses(oriented, dict(enumerate(parts)), left_out)
-
-
-def _narrowest(lenses: _Lenses, most: int) -> _Lenses:
-    """The narrowest shapes, as many as give no more than ``most`` lenses with each way round
-    counted: narrow lenses cost less, and a tube lens seldom needs a wider one."""
-    oriented = lenses.oriented
-    ways = Counter(int(index) for index in oriented.shape_index)
-    order = sorted(ways, key=lambda index: (oriented.shapes[index].outer_radius_mm, index))
-    kept, total = [], 0
-    for index in order:
-        if total + ways[index] > most:
-            break
-        kept.append(index)
-        total += ways[index]
-    kept.sort()
-    shapes = [oriented.shapes[index] for index in kept]
-    parts = {new: lenses.part_of_shape[old] for new, old in enumerate(kept)}
-    return _Lenses(OrientedLenses(shapes, oriented.wavelengths_nm), parts, Counter())
+def _lenses_for(request: TubeLensRequest, table: LensShapeTable) -> SearchLenses:
+    """The lenses a request allows, as arrays at its wavelengths."""
+    return lenses_for_search(
+        table,
+        request.wavelengths_nm,
+        _wanted(request),
+        CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm / 2.0,
+        request.any_coating,
+        request.preferred_supplier,
+        too_narrow=WRONG_SIZE,
+    )
 
 
 def _light(request: TubeLensRequest) -> Light:
@@ -342,6 +325,7 @@ class _Candidate:
 
     parts: list[PlacedPart]
     shapes: list[LensShape]
+    coatings: list[str]
     gaps_mm: list[float]
     focus_mm: float
     merit_waves: float
@@ -350,21 +334,21 @@ class _Candidate:
 
     @property
     def glasses(self) -> list[tuple]:
-        return [shape.glass_key for shape in self.shapes]
+        return [glass_key(shape) for shape in self.shapes]
 
 
-def _candidates(found: Found, lenses: _Lenses, request: TubeLensRequest) -> list[_Candidate]:
+def _candidates(found: Found, lenses: SearchLenses, request: TubeLensRequest) -> list[_Candidate]:
     """The search's combinations as parts to buy, best first."""
     oriented = lenses.oriented
     candidates = []
     for row in range(len(found)):
         indices = [int(index) for index in found.combination[row]]
         shape_indices = [int(oriented.shape_index[index]) for index in indices]
-        bought = [lenses.part_of_shape[index] for index in shape_indices]
+        bought = [lenses.parts[index] for index in shape_indices]
         notes = [
             f"{part.part_number} has no coating made for these wavelengths ({part.coating})"
-            for part in dict.fromkeys(bought)
-            if not part.suits(request.wavelengths_nm)
+            for part in {id(each): each for each in bought}.values()
+            if not has_coating_for(part, request.wavelengths_nm)
         ]
         candidates.append(
             _Candidate(
@@ -373,6 +357,7 @@ def _candidates(found: Found, lenses: _Lenses, request: TubeLensRequest) -> list
                     for part, index in zip(bought, indices, strict=True)
                 ],
                 shapes=[oriented.shapes[index] for index in shape_indices],
+                coatings=[part.coating for part in bought],
                 gaps_mm=[float(gap) for gap in found.gaps_mm[row]],
                 focus_mm=float(found.focus_mm[row]),
                 merit_waves=float(found.merit[row]),
@@ -384,14 +369,15 @@ def _candidates(found: Found, lenses: _Lenses, request: TubeLensRequest) -> list
 
 
 def are_alike(one: list[tuple], other: list[tuple]) -> bool:
-    """True if two designs, given as the glass of each lens front to back
-    (``LensShape.glass_key``), are too alike to list both: the same number of lenses, and fewer
-    than half of them (one of two, two of three) of another glass. The same lens turned round,
-    with another coating or of another diameter is the same glass."""
+    """True if two designs, given as the glass of each of their lenses
+    (``oriented_lenses.glass_key``), are too alike to list both: the same number of lenses, and
+    fewer than half of them (one of two, two of three) of another glass, in whatever order. The
+    same lens turned round, with another coating or of another diameter is the same glass, so a
+    design and its mirror image are alike."""
     if len(one) != len(other):
         return False
-    different = sum(a != b for a, b in zip(one, other, strict=True))
-    return different < math.ceil(len(one) / 2)
+    shared = sum((Counter(one) & Counter(other)).values())
+    return len(one) - shared < math.ceil(len(one) / 2)
 
 
 def _truly_different(candidates: list[_Candidate], most: int) -> list[_Candidate]:
@@ -403,6 +389,24 @@ def _truly_different(candidates: list[_Candidate], most: int) -> list[_Candidate
         if not any(are_alike(candidate.glasses, other.glasses) for other in taken):
             taken.append(candidate)
     return taken
+
+
+def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundDesign]:
+    """The first ``most`` designs, but with the best design of two lenses and of three among
+    them where there is one: it takes the place of the last design whose number of lenses is
+    there more than once."""
+    kept = designs[:most]
+    for design in designs[most:]:
+        count = len(design.parts)
+        if count < 2 or any(len(other.parts) == count for other in kept):
+            continue
+        for position in reversed(range(len(kept))):
+            same = sum(len(other.parts) == len(kept[position].parts) for other in kept)
+            if same > 1:
+                del kept[position]
+                kept.append(design)
+                break
+    return kept
 
 
 def _name(parts: list[PlacedPart]) -> str:
@@ -441,9 +445,7 @@ def _measured(
         name=_name(candidate.parts),
         parts=candidate.parts,
         part_focal_lengths_mm=[shape.focal_length_mm for shape in candidate.shapes],
-        coatings=[
-            catalog.get(part.part_number, part.vendor).coating for part in candidate.parts
-        ],
+        coatings=candidate.coatings,
         gaps_mm=candidate.gaps_mm,
         pupil_distance_mm=request.pupil_distance_mm,
         suppliers=sorted({part.vendor for part in candidate.parts}),
@@ -488,11 +490,13 @@ def _promise(candidate: _Candidate) -> float:
     balances several waves is spoilt by a small decentre). Measured on 70 designs (#593): the
     order of this value follows the median Strehl ratio as built far better than the paper
     merit alone does."""
-    return math.hypot(candidate.merit_waves, SPHERICAL_SIZE_WEIGHT * candidate.spherical_sizes_waves)
+    return math.hypot(
+        candidate.merit_waves, SPHERICAL_SIZE_WEIGHT * candidate.spherical_sizes_waves
+    )
 
 
 def _single_achromat(
-    request: TubeLensRequest, lenses: _Lenses, catalog: LensCatalog
+    request: TubeLensRequest, lenses: SearchLenses, catalog: LensCatalog
 ) -> tuple[FoundDesign | None, str]:
     """The best single achromat for the light, and what to say if there is none or it is not
     of the focal length asked for."""
@@ -500,7 +504,10 @@ def _single_achromat(
     light = _light(request)
     focal = 1.0 / oriented.power[:, light.reference]
     is_achromat = np.array(
-        [oriented.shapes[index].category in (ACHROMATS, ACHROMATIC_TRIPLETS) for index in oriented.shape_index],
+        [
+            oriented.shapes[index].kind in (ACHROMATS, ACHROMATIC_TRIPLETS)
+            for index in oriented.shape_index
+        ],
         dtype=bool,
     )
     if not is_achromat.any():
@@ -508,6 +515,11 @@ def _single_achromat(
     off = np.where(is_achromat, np.abs(focal / request.focal_length_mm - 1.0), np.inf)
     reach = max(ACHROMAT_FOCAL_TOLERANCE, request.focal_tolerance_percent / 100.0)
     note = ""
+    if off.min() > ACHROMAT_FOCAL_REACH:
+        return None, (
+            f"No single achromat among the lenses searched has a focal length within "
+            f"{100 * ACHROMAT_FOCAL_REACH:.0f} % of {request.focal_length_mm:g} mm"
+        )
     if off.min() > reach:
         nearest = float(focal[int(np.argmin(off))])
         note = (
@@ -539,9 +551,7 @@ def _single_achromat(
     return design, ""
 
 
-def _bought_lens(
-    request: TubeLensRequest, catalog: LensCatalog
-) -> tuple[FoundDesign | None, str]:
+def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundDesign | None, str]:
     """The catalogue's tube lens nearest in focal length that covers the wavelengths, set up
     for the same light; or why there is none."""
     low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
@@ -607,9 +617,7 @@ def _bought_lens(
 
 def _left_out_sentence(left_out: Counter) -> str:
     listed = [
-        f"{count} {reason}"
-        for reason, count in left_out.most_common()
-        if reason != lens_shapes.OTHER_SUPPLIER
+        f"{count} {reason}" for reason, count in left_out.most_common() if reason != OTHER_SUPPLIER
     ]
     return "Catalogue parts left out: " + ("; ".join(listed) if listed else "none") + "."
 
@@ -636,7 +644,11 @@ def _coverage_sentence(coverage: Coverage, shapes: int) -> str:
     )
     return (
         f"{start} (each way round"
-        + (", the first gap at 5 lengths" if coverage.lens_count == 3 else "")
+        + (
+            f", the first gap started at {len(FIRST_GAP_SHARES)} lengths"
+            if coverage.lens_count == 3
+            else ""
+        )
         + f"): {coverage.allowed:,} have the focal length within the limits, {judged}, "
         f"the gaps of the best {coverage.refined:,} moved with real rays."
     )
@@ -703,9 +715,12 @@ def find_tube_lenses(
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
     request = checked(request)
-    catalog = catalog if catalog is not None else load_catalog()
+    if catalog is None or catalog is load_catalog():
+        catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
+    else:
+        table = LensShapeTable(catalog)
     report(0.0, "Reading the lenses")
-    lenses = _lenses_for(request, catalog)
+    lenses = _lenses_for(request, table)
     shape_count = len(lenses.oriented.shapes)
     if not len(lenses.oriented):
         raise ValueError(
@@ -737,11 +752,11 @@ def find_tube_lenses(
         share = search_share * weights[count] / total_weight
         used = lenses
         if count == 3 and len(lenses.oriented) > MOST_LENSES_FOR_TRIPLES:
-            used = _narrowest(lenses, MOST_LENSES_FOR_TRIPLES)
-            widest = max(shape.outer_radius_mm for shape in used.oriented.shapes)
+            used = lenses.narrowest(MOST_LENSES_FOR_TRIPLES)
+            widest = max(shape.outer_diameter_mm for shape in used.oriented.shapes)
             covered.append(
                 f"Triples were tried among the {len(used.oriented.shapes)} narrowest shapes "
-                f"only (up to {2 * widest:.1f} mm diameter), as all {shape_count} would take "
+                f"only (up to {widest:.1f} mm diameter), as all {shape_count} would take "
                 f"{(len(lenses.oriented) / len(used.oriented)) ** 3:.0f} times as long."
             )
 
@@ -771,8 +786,13 @@ def find_tube_lenses(
     comparison_notes = [note for note in (achromat_note, bought_note) if note]
 
     candidates.sort(key=lambda candidate: candidate.merit_waves)
-    wanted = max(4, math.ceil(MEASURED_PER_DESIGN * request.designs))
+    wanted = math.ceil(MEASURED_PER_DESIGN * request.designs)
     shortlist = _truly_different(candidates, wanted)
+    # The best of each number of lenses is wanted too: two lenses cost less than three
+    for count in counts:
+        of_count = [c for c in candidates if len(c.parts) == count and count > 1]
+        best_of_count = _truly_different(of_count, BEST_OF_EACH_COUNT)
+        shortlist += [c for c in best_of_count if c not in shortlist]
     preferred = request.preferred_supplier
     if preferred is not None:  # the preferred supplier's own best must be among them
         own = [c for c in candidates if _wholly_of(c.parts, preferred)]
@@ -808,7 +828,7 @@ def find_tube_lenses(
     done += check_share
 
     if request.as_built and not stopped:
-        to_build = designs[: request.designs + EXTRA_AS_BUILT]
+        to_build = _first_with_each_count(designs, request.designs + EXTRA_AS_BUILT)
         compared = [design for design in (achromat, bought) if design is not None]
         jobs = to_build + compared
         for number, design in enumerate(jobs):
@@ -843,7 +863,7 @@ def find_tube_lenses(
     designs, preference_note = _apply_preference(designs, request)
     if preference_note:
         covered.append(preference_note)
-    designs = designs[: request.designs]
+    designs = _first_with_each_count(designs, request.designs)
     if not designs:
         covered.append(_nothing_found(request, coverage, dropped))
     elif request.as_built and not stopped:

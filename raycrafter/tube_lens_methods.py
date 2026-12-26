@@ -171,8 +171,7 @@ class TubeLensMethods:
         """
         if not design.project_file:
             folder = Path(tempfile.mkdtemp(prefix="raycrafter_found_design_"))
-            safe = "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in design.name)
-            design.save_project(folder / safe)
+            design.save_project(folder / design.safe_name)
         return self._call(
             "load_project", file_path=design.project_file, discard_unsaved=discard_unsaved
         )

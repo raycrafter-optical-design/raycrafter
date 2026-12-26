@@ -291,11 +291,16 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
     """What RayCrafter's analyses say of a design built by ``build_design`` or
     ``build_bought_lens`` (its fields must be those ``_set_light`` gives)."""
     wavelength_count = len(light.wavelengths_nm)
-    summary = compute_design_summary(state)
+    # The focal length is that of the selected beam's wavelength: the middle one
+    summary = compute_design_summary(_selected(state, light.reference))
     psfs = [compute_psf(each) for each in _each_field(state)]
     # Where the Strehl ratio is too low to work out, the most it can be says as much
     strehls = [
-        psf.strehl if math.isfinite(psf.strehl) else psf.strehl_bound if math.isfinite(psf.strehl_bound) else 0.0
+        psf.strehl
+        if math.isfinite(psf.strehl)
+        else psf.strehl_bound
+        if math.isfinite(psf.strehl_bound)
+        else 0.0
         for psf in psfs
     ]
     full_field = _selected(state, (len(REPORTED_FIELDS) - 1) * wavelength_count + light.reference)
@@ -361,7 +366,10 @@ def as_built(
     ValueError
         If the design cannot be toleranced.
     """
-    settings = {"monte_carlo_builds": int(builds), "wavelengths_nm": [float(w) for w in wavelengths_nm]}
+    settings = {
+        "monte_carlo_builds": int(builds),
+        "wavelengths_nm": [float(w) for w in wavelengths_nm],
+    }
     result = run_tolerance_analysis(with_tolerances(state, settings), progress, holder_spec=False)
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None

@@ -18,7 +18,7 @@ colour counts; without it, one per field and wavelength (colours used one at a t
 
 The light is a collimated beam through a pupil (a stop in air) in front of the first lens, as
 the back aperture of an objective or a scan mirror. Lenses are centred spheres
-(``lens_shapes.OrientedLenses``). This is a ranking tool: every design a search returns is
+(``oriented_lenses.OrientedLenses``). This is a ranking tool: every design a search returns is
 checked with RayCrafter's own analyses. It has no Qt code.
 """
 
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.lens_shapes import MAX_SURFACES, OrientedLenses
+from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 
 # The pupil: 3 rings by 4 azimuths over half the pupil (the light is symmetric about the plane
 # of the field), which gives the variance of any third-order wavefront exactly; then three rays
@@ -298,9 +298,7 @@ def trace(
     rms_parts, focus_parts, use_parts = [], [], []
     for start in range(0, total, chunk):
         part = slice(start, start + chunk)
-        curvatures, thicknesses, indices, clear = _stack(
-            lenses, combination[part], gaps_mm[part]
-        )
+        curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
         count = len(curvatures)
         shape = (count, field_count, wavelength_count, ray_count)
         direction_x = np.zeros(shape)
@@ -319,7 +317,9 @@ def trace(
                 index_after = indices[:, slot][:, None, :, None]
                 thickness = thicknesses[:, slot][:, None, None, None]
                 if not (
-                    np.any(curvatures[:, slot]) or np.any(index_after != 1.0) or np.any(index_before != 1.0)
+                    np.any(curvatures[:, slot])
+                    or np.any(index_after != 1.0)
+                    or np.any(index_before != 1.0)
                 ):  # an empty slot in every combination: only the distance counts
                     z = z - thickness
                     continue
@@ -381,9 +381,7 @@ def third_order(
     merits, uses, sizes = [], [], []
     for start in range(0, total, chunk):
         part = slice(start, start + chunk)
-        curvatures, thicknesses, indices, clear = _stack(
-            lenses, combination[part], gaps_mm[part]
-        )
+        curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
         count = len(curvatures)
         # The marginal ray (height, angle) and the chief ray, at each wavelength
         height = np.full((count, wavelength_count), float(light.semi_diameter_mm))
