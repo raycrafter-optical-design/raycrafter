@@ -28,10 +28,11 @@ from raycrafter.gui.bar_controls import CONTROL_GAP_PX, drop_down, group, number
 
 CUSTOM = "custom"  # the drop-down's data for "Custom"
 MATERIAL_BOX_WIDTH_PX = 170
-CUSTOM_BOX_WIDTH_PX = 72  # of a compact choice; the list still shows its entries whole
+CUSTOM_BOX_WIDTH_PX = 84  # of a compact choice; the list still shows its entries whole
 INDEX_BOX_WIDTH_PX = 70
 ABBE_BOX_WIDTH_PX = 58
 LINE_BOX_WIDTH_PX = 74
+COMPACT_LINE_BOX_WIDTH_PX = 40  # says "d" or "e"; its tooltip has the rest
 COMPACT_LESS_PX = 8  # what each of them is narrower by in a compact choice
 INDEX_RANGE = (1.0001, 4.0)  # a model glass needs an index above 1
 ABBE_RANGE = (5.0, 120.0)
@@ -90,7 +91,7 @@ class MaterialChoice(QWidget):
         )
         self.line_box = drop_down(LINE_BOX_WIDTH_PX)
         for line, text in LINE_LABELS.items():
-            self.line_box.addItem(text, line)
+            self.line_box.addItem(text.removesuffix(" line") if compact else text, line)
         self.line_box.setToolTip(
             "The line the numbers are given at: d (587.6 nm, helium) as most glass catalogues "
             "give them, or e (546.1 nm, mercury) as microscope immersion oils are specified"
@@ -105,8 +106,9 @@ class MaterialChoice(QWidget):
             layout.addWidget(widget)
         if compact:
             self.material_box.list_shows_whole_entries = True
-            for box in (self.index_box, self.abbe_box, self.line_box):
+            for box in (self.index_box, self.abbe_box):
                 box.setFixedWidth(box.width() - COMPACT_LESS_PX)
+            self.line_box.setFixedWidth(COMPACT_LINE_BOX_WIDTH_PX)
         self._show_custom_boxes(False)
         self._show_note()
 

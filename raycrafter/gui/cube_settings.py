@@ -19,7 +19,6 @@ from raycrafter.core.windows import WINDOW_COATINGS
 from raycrafter.gui.aperture_settings import show_value
 from raycrafter.gui.bar_controls import (
     CONTROL_GAP_PX,
-    LEFT_ALIGNED,
     drop_down,
     group,
     number_box,
@@ -33,13 +32,13 @@ from raycrafter.lenscatalog.catalog import UNCOATED
 # wider than they need, and their labels short.
 SIZE_BOX_WIDTH_PX = 82  # holds "200.00 mm", with room for Linux's wider serif
 MATERIAL_BOX_WIDTH_PX = 112
-COATING_BOX_WIDTH_PX = 100  # the list and the tooltip show the names whole
+COATING_BOX_WIDTH_PX = 118  # the list and the tooltip show the names whole
 NARROW_COATING_BOX_WIDTH_PX = 84  # beside a custom glass's numbers: holds "Uncoated"
 KIND_BOX_WIDTH_PX = 84  # holds "polarising", with room for Linux's wider serif
 SHARE_BOX_WIDTH_PX = 62  # holds "99.50%"
 SIDE_BOX_WIDTH_PX = 50
 WAY_BOX_WIDTH_PX = 74  # holds "straight", with the same room
-TIGHT_GROUP_GAP_PX = 9  # less than other pages have (``bar_controls.GROUP_GAP_PX``)
+TIGHT_GROUP_GAP_PX = 7  # less than other pages have (``bar_controls.GROUP_GAP_PX``)
 SIZE_RANGE_MM = (0.1, 200.0)
 SIDES = (
     (90.0, "+y", "Up in the side view"),
@@ -75,7 +74,7 @@ class CubeSettings(QWidget):
         self.size_box.valueChanged.connect(
             lambda value: self.settings_changed.emit({"size_mm": value})
         )
-        layout.addWidget(group("size", self.size_box))
+        layout.addWidget(self.size_box)
 
         self.kind_box = self._choice(KIND_BOX_WIDTH_PX, "How the diagonal shares the light")
         for row, (kind, text, tip) in enumerate(KINDS):
@@ -133,7 +132,6 @@ class CubeSettings(QWidget):
             COATING_BOX_WIDTH_PX, "Anti-reflection coating of the outer faces"
         )
         self.coating_box.list_shows_whole_entries = True
-        self.coating_box.set_text_alignment(LEFT_ALIGNED)  # a long name keeps its start
         self.coating_box.addItem("Uncoated", UNCOATED)
         for coating in WINDOW_COATINGS.values():
             self.coating_box.addItem(coating.coating, coating.key)

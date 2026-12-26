@@ -16,7 +16,7 @@ from raycrafter.core.polarisation_plates import KIND_NAMES, WAVELENGTH_RANGE_NM,
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
 from raycrafter.gui.aperture_settings import show_value
-from raycrafter.gui.bar_controls import LEFT_ALIGNED, drop_down, group, number_box, page_row
+from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.cube_settings import NARROW_COATING_BOX_WIDTH_PX
 from raycrafter.gui.material_choice import MaterialChoice
 from raycrafter.gui.window_settings import SIZE_RANGE_MM, THICKNESS_RANGE_MM
@@ -27,7 +27,7 @@ AXIS_BOX_WIDTH_PX = 78  # holds "179.9°"
 MADE_FOR_BOX_WIDTH_PX = 92  # holds "20000 nm"
 SIZE_BOX_WIDTH_PX = 84
 MATERIAL_BOX_WIDTH_PX = 130
-COATING_BOX_WIDTH_PX = 100  # the list and the tooltip show the names whole
+COATING_BOX_WIDTH_PX = 118  # the list and the tooltip show the names whole
 AXIS_STEP_DEG = 5.0
 EXTINCTION_RANGE = (2.0, 1e7)
 WAVE_PLATE_PAGE, POLARISER_PAGE = 0, 1
@@ -61,7 +61,7 @@ class PolarisationPlateSettings(QWidget):
         self.axis_box.setWrapping(True)  # an axis at 180 is one at 0
         self.axis_box.setSingleStep(AXIS_STEP_DEG)
         self._report(self.axis_box, "axis_deg")
-        layout.addWidget(group("axis =", self.axis_box))
+        layout.addWidget(group("axis", self.axis_box))
 
         self.wavelength_box = number_box(MADE_FOR_BOX_WIDTH_PX, WAVELENGTH_RANGE_NM, 0, " nm")
         self.wavelength_box.setToolTip(
@@ -84,11 +84,11 @@ class PolarisationPlateSettings(QWidget):
         self.diameter_box = number_box(SIZE_BOX_WIDTH_PX, SIZE_RANGE_MM, 2, " mm")
         self.diameter_box.setToolTip("Diameter of the plate")
         self._report(self.diameter_box, "diameter_mm")
-        layout.addWidget(group("⌀ =", self.diameter_box))
+        layout.addWidget(group("⌀", self.diameter_box))
         self.thickness_box = number_box(SIZE_BOX_WIDTH_PX, THICKNESS_RANGE_MM, 2, " mm")
         self.thickness_box.setToolTip("Thickness of the plate, face to face")
         self._report(self.thickness_box, "thickness_mm")
-        layout.addWidget(group("t =", self.thickness_box))
+        layout.addWidget(group("t", self.thickness_box))
 
         self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The plate's glass", compact=True)
         self.material_choice.set_box_width(MATERIAL_BOX_WIDTH_PX)
@@ -100,7 +100,6 @@ class PolarisationPlateSettings(QWidget):
         self.coating_box = drop_down(COATING_BOX_WIDTH_PX)
         self.coating_box.setToolTip("Anti-reflection coating on both faces")
         self.coating_box.list_shows_whole_entries = True
-        self.coating_box.set_text_alignment(LEFT_ALIGNED)  # a long name keeps its start
         self.coating_box.addItem("Uncoated", UNCOATED)
         for coating in WINDOW_COATINGS.values():
             self.coating_box.addItem(coating.coating, coating.key)

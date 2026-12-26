@@ -24,7 +24,8 @@ from .helpers import (
     scene_point_on_axis,
 )
 
-PLATE, PLATE_AGAIN = 1, 4  # of ``double_pass``: 0 cube, 1 plate, 2 lens, 3 mirror, 4 lens ...
+PLATE = 1  # of ``double_pass``: 0 cube, 1 plate, 2 lens, 3 mirror, then the way back
+BAR_MARGINS_PX = 21  # what the bar on Linux needs beside its page
 
 
 def shown(model, application) -> MainWindow:
@@ -198,6 +199,12 @@ def test_the_pages_fit_the_smallest_window_with_a_custom_glass(application, tool
     )
     choose(settings.material_choice.material_box, CUSTOM)
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    # On Linux the bar is never narrower than its page, which macOS does not count: so count it
+    window.resize(1600, 800)
+    for row in range(settings.kind_box.count()):
+        choose(settings.kind_box, settings.kind_box.itemData(row))
+        application.processEvents()
+        assert page.sizeHint().width() + BAR_MARGINS_PX <= WIDEST_MINIMUM_PX
     room = 0 if sys.platform == "darwin" else LINUX_TEXT_ROOM_PX
     window.resize(NARROW_SCREEN_PX + room, 800)
     application.processEvents()

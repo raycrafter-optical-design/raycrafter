@@ -231,7 +231,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
 - Wave plates and polarisers (#592): `Tool.ADD_POLARISATION_PLATE` in the Window button's menu (`WINDOW_FAMILY`; no key), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
-  (`PolarisationPlateSettings`). Both pages have no room to spare at 1150 px with a custom glass: hence `MaterialChoice(compact=True)` and the narrower coating box beside one.
+  (`PolarisationPlateSettings`). On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` and the narrower coating box beside a custom glass; both pages stay below 1010 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
   What becomes of it: "Polarisation 94.5%" in `glass_readout` (its own readout beside "Glass/coatings", the slow path only) and `polarisation_table`
   (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
