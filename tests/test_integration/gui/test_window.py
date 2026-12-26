@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 import raycrafter
 from raycrafter import codex_connect
 from raycrafter.core.key_planes import all_focal_planes
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
@@ -267,6 +268,40 @@ def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(app
         assert window.model.state.elements[1].incidence_deg == 45.0
         window.undo()
         assert len(window.model.state.elements) == 1
+    finally:
+        agent_link.stop()
+        window.close()
+
+
+def test_gaps_an_agent_sets_together_are_one_undo_step(application, tmp_path):
+    from raycrafter.control.link import LinkClient
+    from raycrafter.gui.agent_link import AgentLink
+
+    model = OpticalModel(empty=True)
+    for front_z in (100.0, 180.0, 330.0):
+        model.insert_element(model.make_paraxial_lens(50.0, front_z))
+    window = MainWindow(model)
+    window.show()
+    window.recompute_and_redraw()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    gaps = [
+        {"element": 0, "before_mm": 80.0, "after_mm": 90.0},
+        {"element": 1, "before_mm": 150.0, "after_mm": 120.0},
+    ]
+    try:
+        call_agent_tool_from_another_thread(
+            application,
+            LinkClient(endpoint_path),
+            "apply_optimised_gaps",
+            {"task": "collimate", "gaps": gaps},
+        )
+        widths_mm = [gap.width_mm for gap in window.model.air_gaps()]
+        assert widths_mm[:2] == pytest.approx([90.0, 120.0])
+        window.undo()
+        widths_mm = [gap.width_mm for gap in window.model.air_gaps()]
+        assert widths_mm[:2] == pytest.approx([80.0, 150.0])
     finally:
         agent_link.stop()
         window.close()
