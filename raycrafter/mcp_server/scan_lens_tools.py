@@ -53,7 +53,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 or 3 catalogue lenses (Thorlabs, Edmund Optics) with an
-        even, flat, telecentric field. Runs in the background, 10 to 20 minutes (about 4 with
+        even, flat, telecentric field. Runs in the background, about 10 minutes (about 4 with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 

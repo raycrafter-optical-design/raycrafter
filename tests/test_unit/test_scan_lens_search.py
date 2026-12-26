@@ -58,7 +58,7 @@ def test_every_design_keeps_the_limits(result):
         # The nearest glass of the first lens, its rim if that is hollow, leaves the scanner room
         first = design.state.lenses[0]
         rim_mm = first.semi_aperture
-        radius_mm = first.surfaces[0].radius
+        radius_mm = first.surfaces_in_use()[0].radius
         hollow = math.isfinite(radius_mm) and radius_mm < 0
         sag_mm = -radius_mm - math.sqrt(radius_mm**2 - rim_mm**2) if hollow else 0.0
         assert design.pupil_distance_mm - sag_mm >= 18.0 - 0.01
