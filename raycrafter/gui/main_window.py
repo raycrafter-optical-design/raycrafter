@@ -109,6 +109,7 @@ from raycrafter.core.light_guide_image import (
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_position_text
+from raycrafter.core.rim_diffraction import without_rim_notes
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
@@ -632,7 +633,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             and self.shown_plots_ms <= LIVE_PLOTS_BUDGET_MS
         )
         if live_plots:
-            self.update_shown_plots()
+            with without_rim_notes():  # nobody reads a note during a drag (#581)
+                self.update_shown_plots()
         # The ray fan and the focus rays in view follow every change, as the spot does: each
         # takes about a millisecond (#360). So does the alignment card (#448), with fewer rays
         # while dragged: watching the light change as a plane moves is what it is for.
