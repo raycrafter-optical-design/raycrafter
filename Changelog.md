@@ -36,6 +36,8 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Designs that fill their stop and cut much of the beam are quick to edit**: a complete objective with its front to a parallel beam took 1.5 to 2 s for every change. Rays are now aimed at the stop in compiled code, with the same results. Should a redraw still take over 0.1 s, the rays are drawn at once and the spots follow.
+- **After an edit, rays that could not reach the stop before are looked for again.** They could stay missing until the design was opened anew: with one objective, the RMS spot was then 5 % small.
 - **Image simulation** no longer makes a good lens look blurred: the picture is shown on the same number of pixels as the image, the image's title gives the pixel's size, and a note says when the spots are smaller than a pixel everywhere in the picture. `get_image_simulation` and `Bench.image_simulation` give `pixel_um` and `spots_smaller_than_pixel` ([#538](https://github.com/raycrafter-optical-design/raycrafter/issues/538)).
 - **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
 - **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.

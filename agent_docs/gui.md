@@ -369,6 +369,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
+  Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s).
+- `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
+  `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not; what
+  the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
+  (`redraws_are_never_too_slow` in their conftest): numbers must not depend on the machine's load.
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom

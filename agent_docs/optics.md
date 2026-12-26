@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
@@ -246,7 +246,17 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
   of the fld starts from its map (`_start_from_maps`), then solves to the same tolerance; a ray left
   off target is aimed again from the linear start (a map of a system since changed). At most
-  `MAX_KEPT_MAPS`; chief rays of other optics dropped.
+  `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
+  last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
+  Job 32), at most 12 steps while dragged: else a redraw's numbers depended on the edits before it.
+- `c.compiled_trace`: rays traced in numba where only their ends are wanted: `CompiledTrace` (to the
+  stop, `Aim.to_stop`) and `trace_to_image` (`c.pupil_fit`'s probes and fitted pattern, the plain
+  grid of `c.spots`): no OPD, no records on the surfaces (it empties them). Runs of plain surfaces
+  (`_is_plain`: `Plane` / `_ConicNearestVertexPlane` square to the axis, round rim or none, refracting,
+  uniform media) in one loop; any other surface by its own `trace`, in turn. It repeats OL's arithmetic
+  and `_ConicNearestVertexPlane.distance` to the last bit (`test_compiled_trace`): **change either and
+  change `_distance_to_conic`**. A new kind of face or rim is traced the slow way until added there.
+  `compile_now` runs at start-up (`g.app`).
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre

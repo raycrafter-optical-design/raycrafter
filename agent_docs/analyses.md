@@ -933,6 +933,8 @@ add `airy_radius_name`.
   fitted pattern for the selected fld only (the others keep their pattern, Rob 261224: 290 -> 75 ms a frame with nine scan points through black boxes; with a cylinder or rectangle on the bench `_plain_grid_spot` at `DRAGGED_GRID_SAMPLES` measures it: the ellipse leaves the corners out, 12-19 % small), or the rings for a spot only obstructions cut, or only an OAP stop's rim inside its filled disc,
   `c.pupil_fit.cut_only_inside_oap_stop`, #406; up to about 1 % off, no grid traced), at dev's drag cost. Its pupil probes aim with
   `aiming.WHILE_DRAGGING` (#447); the exact route never does.
+  The window may also ask for no search at all (`trace_fast(spots_within_s=)`, `g.redraw_budget`): cut spots then keep
+  their pattern and `FastTrace.spots_held_back` says so; `g.exact_spots` measures them.
   The redraw on release, and every other caller (Bench, report, scripting, agent tools), uses the default `True`: the
   lit-pupil rays of `c.shadow_quadrature`. Never show or export a number from the drag route as final.
 - **Measuring rays are not light to draw (#414).** A spot's measuring rays (`~SpotResult.drawn`) may have
