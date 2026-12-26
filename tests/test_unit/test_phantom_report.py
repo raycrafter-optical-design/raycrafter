@@ -9,6 +9,7 @@ import pytest
 
 from raycrafter.core import availability, examples
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plot_geometry import percent_text, share_with_error_text
 from raycrafter.core.scattered_collection import OBA, OFA
 from raycrafter.report import phantom_report
 from raycrafter.report.html_report import build_report_html
@@ -397,3 +398,31 @@ def test_availability_is_the_single_source_of_the_afocal_phantom_rule():
     no_detector = afocal_phantom_model(detector=False)
     assert not availability.is_afocal_phantom(no_detector.state)
     assert availability.unavailable_reasons(no_detector.state).get("spot_diagram", "") == ""
+
+
+def test_each_place_a_phantoms_share_is_shown_says_what_it_is_of_and_whether_it_has_losses():
+    """#540: the photons counted and the light less the losses stand beside one another."""
+    from raycrafter.gui.phantom_results import details_rows, headline_text
+    from tests.test_unit.test_scattered_collection import real_lens_phantom_state
+
+    model = OpticalModel()
+    model.state = real_lens_phantom_state()
+    result = model.compute_scattered_collection(photons=8192)
+    last = result.depths[0].places[-1]
+    assert last.with_losses.of_oba < last.fraction_of_oba - 0.01
+    value, note = phantom_report.phantom_tile(result)
+    assert value == percent_text(last.with_losses.of_oba)  # what the status bar shows
+    assert note.startswith(
+        f"of the light collected, onto the {last.place}, less glass and coating losses"
+    )
+    rows = dict(details_rows(result))
+    footer = rows["The same, of the light the objective collects (as in the status bar)"]
+    assert footer == share_with_error_text(
+        last.with_losses.of_oba, result.depths[0].last_share_error
+    )
+    assert headline_text(result) == f"Image plane: {value} of collected light"
+    emitted = rows[f"Reach the {last.place}, less glass and coating losses"]
+    flux = last.with_losses
+    assert emitted == share_with_error_text(flux.of_emitted, flux.standard_error_of_emitted)
+    counted = share_with_error_text(last.fraction_of_emitted, last.standard_error_of_emitted)
+    assert rows[f"Reach the {last.place}"] == counted

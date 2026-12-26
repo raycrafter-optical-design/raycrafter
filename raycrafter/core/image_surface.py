@@ -397,6 +397,21 @@ def on_shifted_image(
     return x, y, slope_x * faster, slope_y * faster
 
 
+def from_vertex_plane(
+    shape: ImageShape,
+    x_mm: np.ndarray,
+    y_mm: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+) -> np.ndarray:
+    """How far along z from the plane through its vertex straight rays that cross that plane at
+    (x, y), with these slopes (dx/dz, dy/dz), meet a curved image surface: at the crossing nearest
+    the plane, as in Zemax. NaN where a ray misses it."""
+    if shape.is_round and not shape.aspheric_coefficients:
+        return _along_to_conic(shape, x_mm, y_mm, slope_x, slope_y, 0.0, 0.0)
+    return _along_by_steps(shape, x_mm, y_mm, slope_x, slope_y, 0.0, 0.0)
+
+
 def _along_to_sphere(radius_mm, x_mm, y_mm, slope_x, slope_y, sag, offset_mm) -> np.ndarray:
     """How far along z from its end each ray meets a spherical image moved ``offset_mm``."""
     # The point (x + slope_x t, y + slope_y t, sag + t) on the sphere whose centre is at

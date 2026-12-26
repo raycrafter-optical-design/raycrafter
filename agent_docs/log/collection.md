@@ -40,3 +40,12 @@ of the scattered kind = EE50 minimum where the RMS is over 1.5 x the EE50 (wings
 W: the old RMS about the centroid included the emitter's own size: for a real-lens design a 2 mm disc moved the ballistic
 best focus from -7.3 to -3.6 mm. The tilt of off-axis chief rays shifted it. Sequential through-focus (field at the tissue top, NA 0.1) differs too:
 the ballistic light comes from the emitter's depth (longitudinal magnification) and fills the objective's whole aperture.
+
+### 261226 A light guide's share is of all the light it sends (#540)
+D: with a light guide and no back aperture marked, `is_of_all_light`: the light delivered is over all the light emitted, the light that misses
+the first lens is a loss under that lens's name, and no element's glass and coating losses are left out (`uncounted_elements`). Agent's choice, open to change.
+W: a guide has no objective. Over the light through the first lens, one that misses much of the light looks good, and an optimiser choosing
+condensers (#593) would take it. ACL2520U 8.5 mm from a 3 mm guide of NA 0.59: 82.0 % either way; 25 mm away 5.4 % (15.2 % over the light
+through it); LA1951 at 22 mm 16.8 % (38.9 %). Every front end says what the share is of (`light_counted`, `counted_text`, MCP `share_of`; the comparison has
+a row of its own). Mark the first lens as the back aperture for the old meaning. An objective's share is as it was.
+N: the phantom's places keep both: photons counted (`fraction_of_*`) and the light less losses (`with_losses`); the footer and the tile show the latter where known. `c.scattered_collection` grew past its size limit again; the sums are in `c.scattered_flux`.
