@@ -2151,6 +2151,10 @@
      ],
      "thickness_mm": 0.56,
      "pivot_depth_mm": 0.28,
+     "clear_aperture_mm": [
+      9.25,
+      12
+     ],
      "turn_deg": 0.0
     }
    ],
@@ -2185,6 +2189,10 @@
      ],
      "thickness_mm": 2.3,
      "pivot_depth_mm": 1.15,
+     "clear_aperture_mm": [
+      5.0,
+      7.2
+     ],
      "turn_deg": 0.0
     }
    ],
@@ -2219,6 +2227,10 @@
      ],
      "thickness_mm": 2.3,
      "pivot_depth_mm": 1.15,
+     "clear_aperture_mm": [
+      5.0,
+      7.2
+     ],
      "turn_deg": 0.0
     }
    ],

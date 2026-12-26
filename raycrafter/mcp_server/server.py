@@ -26,6 +26,7 @@ from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import request_for
 from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.scan_lens_jobs import ScanLensJobs
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
@@ -39,6 +40,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
+from raycrafter.mcp_server.scan_lens_tools import scan_lens_job_tools
 from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
 
@@ -478,6 +480,10 @@ def build_server(
     for job_tool in tube_lens_job_tools(tube_lens_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.tube_lens_jobs = tube_lens_searches  # type: ignore[attr-defined]
+    scan_lens_searches = ScanLensJobs()
+    for job_tool in scan_lens_job_tools(scan_lens_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.scan_lens_jobs = scan_lens_searches  # type: ignore[attr-defined]
     return server
 
 
@@ -491,6 +497,7 @@ def main() -> None:
         server.gap_search_jobs.close()  # type: ignore[attr-defined]
         server.collection_search_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
+        server.scan_lens_jobs.close()  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

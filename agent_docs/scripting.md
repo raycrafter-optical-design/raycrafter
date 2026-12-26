@@ -200,12 +200,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   found design is opened with `load_project(project_file)`, so the window's link needs nothing new. Bench side:
   `raycrafter.tube_lens_methods` `find_tube_lens` (runs locally, `progress` and `stop` callables) -> `TubeLensResult`,
   `open_found_design`.
+- A scan lens (#593 recipe C, `c.scan_lens_search`, catalog.md): the same with `ct.scan_lens_jobs` (`ScanLensJobs`, a
+  `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
+  (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
 - The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
   time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it
   uses), worker `ct.collection_search_worker`. `m.collection_search_tools` `collection_search_job_tools` (`COLLECTION_SEARCH_TOOL_NAMES`):
   `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
   far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
-  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens either search's designs.
+  `find_collection_lenses` (runs locally, on threads); `open_found_design` opens the designs of all these searches.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
