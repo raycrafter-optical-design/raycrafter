@@ -159,8 +159,8 @@ COLLAR_WRONG_NOTE = (
 )
 COLLAR_SET_NOTE = "Correction collar at {glass:.2f} mm of cover glass"
 COLLAR_TURN_NOTE = (
-    "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not the "
-    "glass and water on the bench. Select {name}, then Set for this bench"
+    "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not for "
+    "what is on the bench. Select the objective, then press Set for this bench"
 )
 COLLAR_AT_END_NOTE = (
     "The glass and water on the bench are {more} than {name}'s correction collar can put right"
@@ -551,9 +551,7 @@ def _collar_note(state: OpticalState) -> str:
         if abs(collar_gap_mm(last) - end_mm) <= COLLAR_END_LEEWAY_MM:
             more = "more" if as_glass_mm > set_for_mm else "less"
             return COLLAR_AT_END_NOTE.format(more=more, name=SHORT_NAME)
-        return COLLAR_TURN_NOTE.format(
-            glass=set_for_mm, water=WATER_BEHIND_GLASS_MM, name=SHORT_NAME
-        )
+        return COLLAR_TURN_NOTE.format(glass=set_for_mm, water=WATER_BEHIND_GLASS_MM)
     assert setting is not None
     if (
         abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
