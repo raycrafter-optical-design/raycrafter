@@ -522,7 +522,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
-  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field

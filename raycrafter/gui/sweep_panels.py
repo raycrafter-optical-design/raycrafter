@@ -30,6 +30,7 @@ from raycrafter.core.plot_geometry import (
     detector_fraction_text,
     detector_outline,
     field_name,
+    field_of_view_heading,
     field_of_view_title,
     footprint_view_ranges_mm,
     grid_polylines,
@@ -67,8 +68,9 @@ class FootprintPanel(QWidget):
     down (a line, its ends labelled with their angles) and over x and y (the faint grid, whose
     bending shows the distortion: no undistorted grid is drawn over it, which Rob found less
     clear, 261213); the selected field's spot redrawn at each angle of the up-and-down scan
-    (grey spots); and the detector's outline. The title, one line, gives the field of view and
-    the largest distortion, for beams by both rules (f-tan θ and f-θ).
+    (grey spots); and the detector's outline. The size of the field of view stands beside the
+    plot's name (in degrees for light that leaves parallel); the title, one line, gives the
+    largest distortion, for beams by both rules (f-tan θ and f-θ).
 
     It has no controls of its own, so that the plot gets all the room (Rob 261213): the
     distortion's "Spot centroid" choice is in the "Distortion" tab.
@@ -148,15 +150,9 @@ class FootprintPanel(QWidget):
 
         x_range, y_range = footprint_view_ranges_mm(result, detector)
         plot.setRange(xRange=x_range, yRange=y_range, padding=0)
-        caption = field_of_view_title(result, distortions or [])
-        plot.setTitle(caption, size="10pt")
-        extent, _, note = caption.partition(" · ")
-        compact = "×" in extent and (not note or note == "Tilt a beam off the axis")
-        self.setProperty("headingValue", extent if compact else "")
-        if compact:
-            plot.setTitle(None)
-        tip = unaimable_sweep_text(result.unaimable_angles_deg)
-        self.plot_widget.setToolTip(note if compact and note and not tip else tip)
+        self.setProperty("headingValue", field_of_view_heading(result, distortions or []))
+        plot.setTitle(field_of_view_title(result, distortions or []) or None, size="10pt")
+        self.plot_widget.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
 
 
 class RmsVsFieldPanel(pg.PlotWidget):
