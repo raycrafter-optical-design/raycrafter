@@ -11,9 +11,9 @@ from PyQt6.QtWidgets import QPushButton, QWidget
 
 from raycrafter.core.collection import REPLICATES, objective_element_index
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import percent_text
 from raycrafter.gui.light_delivered_dialog import LightDeliveredDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
+from raycrafter.report.collection_report import delivered_text
 
 TOOLTIP = "Where the light goes"
 
@@ -76,7 +76,7 @@ class CollectionReadout(QPushButton):
             self.setText("Light delivered -")
             self.show()
             return
-        self.setText(f"Light delivered {percent_text(result.delivered)}")
+        self.setText(f"Light delivered {delivered_text(result)}")
         self.show()
 
     def show_phantom(

@@ -66,9 +66,13 @@ and of the light leaving the objective:
 - the image plane, inside its clear opening; the detector, if there is one.
 
 The rays leaving the objective are traced on by ``collection._behind_objective``, unchanged.
-Its losses (``lost_at``) are turned into the arrivals above. The shares are geometric: no glass
-or coating loss and no Fresnel loss at the design's surfaces. The sampling uncertainty is the
-spread of ``replicates`` independent runs (each its own Stage A seed).
+Its losses (``lost_at``) are turned into the arrivals above. The shares ``fraction_of_emitted``
+and ``fraction_of_oba`` are geometric: photons counted, with no loss in glass or at its faces.
+Each place also has its light with the glass and coating losses behind the objective
+(``PlaceArrival.with_losses``, #540): every photon's loss at each face at its own angle, the
+rest along the central ray (``scattered_flux``); the objective's own are left out, as for the
+light delivered. The sampling uncertainty is the spread of ``replicates`` independent runs
+(each its own Stage A seed).
 
 **Kept results** (``_kept``, least recently used first out, within KEPT_BYTES): each Stage A
 run, and each depth's rays at the OBA (only those still going there, with the counts in front),
@@ -107,6 +111,7 @@ from raycrafter.core.collection import (
     objective_element_index,
     objective_only,
 )
+from raycrafter.core.face_reflection import Face
 from raycrafter.core.field_launch import (
     local_z,
     transmitted,
@@ -117,6 +122,14 @@ from raycrafter.core.prescription import (
     D_LINE,
     model_glass_name,
 )
+from raycrafter.core.ray_losses import design_faces, has_unknown_coating
+from raycrafter.core.scattered_flux import (
+    CentralShares,
+    PlaceFlux,
+    ReplicateLight,
+    central_shares,
+    place_fluxes,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tissue_scattering import (
     Emitter,
@@ -125,6 +138,7 @@ from raycrafter.core.tissue_scattering import (
     escaping_photons,
 )
 from raycrafter.core.windows import is_window
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 # Emitted at each depth, all replicates together (as ``compute_collection``'s rays); each
 # replicate's share is rounded up to a power of two, which a Sobol sequence wants.
@@ -176,6 +190,9 @@ class PlaceArrival:
     fraction_of_oba: float  # of the light leaving the objective
     standard_error_of_emitted: float  # from the spread of the replicates (NaN with one)
     standard_error_of_oba: float
+    # The same light with the glass and coating losses behind the objective (#540); all NaN
+    # where they are not known (``DepthCollection.losses_reason``) and in front of the OBA
+    with_losses: PlaceFlux = field(default_factory=PlaceFlux)
 
 
 @dataclass
@@ -239,6 +256,25 @@ class DepthCollection:
     outside_fit: float = 0.0
     # "ballistic" and "scattered", for the report's comparison
     by_kind: dict[str, KindStats] = field(default_factory=dict)
+    # Why the places have no light with losses (``PlaceArrival.with_losses``); "" if they have
+    losses_reason: str = ""
+    # A maker's broadband coating is among the faces: its loss at an angle is assumed
+    has_unknown_coating: bool = False
+
+    @property
+    def last_share(self) -> float:
+        """Of the light the objective collects, the share at the last place (the detector, else
+        the image plane): with the glass and coating losses where they are known."""
+        last = self.places[-1]
+        known = math.isfinite(last.with_losses.of_oba)
+        return last.with_losses.of_oba if known else last.fraction_of_oba
+
+    @property
+    def last_share_error(self) -> float:
+        """The standard error of ``last_share``."""
+        last = self.places[-1]
+        known = math.isfinite(last.with_losses.of_oba)
+        return last.with_losses.standard_error_of_oba if known else last.standard_error_of_oba
 
     def place(self, name: str) -> PlaceArrival:
         """The arrival at the place of this name."""
@@ -890,15 +926,80 @@ def _escape_statistics(traced: list[PhantomObjectiveRays]) -> dict[str, float]:
     return statistics
 
 
+@dataclass(frozen=True)
+class _GlassLosses:
+    """What says how much the glass and coatings behind the objective take: the faces, each
+    photon's loss at which is taken at its own angle, and the rest along the central ray."""
+
+    faces: tuple[Face, ...]
+    central: CentralShares
+
+
+def _glass_losses(
+    state: OpticalState, wavelength_nm: float, catalog: LensCatalog | None
+) -> tuple[_GlassLosses | None, str]:
+    """The glass and coating losses behind the objective at the phantom's wavelength; (None,
+    why) if they are not known."""
+    uncounted = range(objective_element_index(state) + 1)
+    central, reason = central_shares(state, wavelength_nm, uncounted, catalog)
+    if central is None:
+        return None, reason
+    faces = design_faces(state, wavelength_nm, catalog, leave_out=uncounted)
+    return _GlassLosses(tuple(faces), central), ""
+
+
+def _stopped_at(state: OpticalState, lost_at: np.ndarray) -> np.ndarray:
+    """For each photon leaving the objective, where it stopped, as ``ReplicateLight.stopped_at``
+    numbers it (``lost_at`` as ``_behind_objective`` names the places of the numbered design)."""
+    count = len(state.elements)
+    stage_of = {"": count + 2, MISSED_IMAGE: count, OUTSIDE_IMAGE_OPENING: count}
+    for index in range(count):
+        name = f"{_LABEL_PREFIX}{index}"
+        stage_of[name] = stage_of[f"{name} ({OUTSIDE_FIT})"] = index
+    places, inverse = np.unique(lost_at.astype(str), return_inverse=True)
+    # Whatever else stops a photon that reached the image plane does so at the detector
+    stages = np.array([stage_of.get(place, count + 1) for place in places.tolist()])
+    return stages[inverse]
+
+
+def _with_losses(
+    state: OpticalState,
+    result: DepthCollection,
+    traced: list[PhantomObjectiveRays],
+    downstream: list[Any],
+    losses: _GlassLosses,
+) -> None:
+    """Give each place of ``result`` behind the objective its light with the glass and coating
+    losses; the OBA's is its geometric share, the objective's own losses not being counted."""
+    light = [
+        ReplicateLight(each.emitted, _stopped_at(state, behind.lost_at), behind.passed_by_element)
+        for each, behind in zip(traced, downstream)
+    ]
+    count, last = len(state.elements), objective_element_index(state)
+    stage_of = {OBA: last, IMAGE_PLANE: count, DETECTOR: count + 1}
+    stage_of.update({_element_place(state, index): index for index in range(last + 1, count)})
+    behind_objective = [place for place in result.places if place.place in stage_of]
+    fluxes = place_fluxes(
+        light, [stage_of[place.place] for place in behind_objective], losses.central
+    )
+    for place, flux in zip(behind_objective, fluxes):
+        place.with_losses = flux
+    result.has_unknown_coating = has_unknown_coating(losses.faces)
+
+
 def _depth_collection(
     state: OpticalState,
     optic: Optic,
     depth_um: float,
     traced: list[PhantomObjectiveRays],
+    losses: _GlassLosses | None = None,
+    losses_reason: str = "",
 ) -> DepthCollection:
-    """Turn each replicate's losses behind the objective into arrivals at each place."""
+    """Turn each replicate's losses behind the objective into arrivals at each place; with
+    ``losses``, each place's light with the glass and coating losses too."""
     numbered = _numbered(state)
-    downstream = [_behind_objective(numbered, optic, each.leaving) for each in traced]
+    faces = None if losses is None else losses.faces
+    downstream = [_behind_objective(numbered, optic, each.leaving, faces) for each in traced]
     per_replicate = [
         _replicate_counts(state, each, _lost_counts(behind.lost_at))
         for each, behind in zip(traced, downstream)
@@ -934,6 +1035,9 @@ def _depth_collection(
         result.outside_fit = sum(each.outside_fit for each in traced) / collected
     result.escape = _escape_statistics(traced)
     result.by_kind = _kinds(state, traced, downstream, [place.place for place in result.places])
+    result.losses_reason = losses_reason
+    if losses is not None:
+        _with_losses(state, result, traced, downstream, losses)
     return result
 
 
@@ -1187,6 +1291,7 @@ def compute_scattered_collection(
     photons: int = PHOTONS,
     replicates: int = REPLICATES,
     seed: int = SEED,
+    catalog: LensCatalog | None = None,
 ) -> ScatteredCollection:
     """The light from a tissue phantom arriving at each place of the design, at each depth
     (issue #18; see the module's description).
@@ -1210,6 +1315,9 @@ def compute_scattered_collection(
         uncertainty.
     seed : int
         The first replicate's Stage A seed.
+    catalog : LensCatalog, optional
+        Where the lenses' coatings are looked up, for the light with losses; the packaged
+        catalogue if left out.
     """
     result = ScatteredCollection(phantom, emitter)
     reason = phantom_unavailable_reason(state, phantom)
@@ -1221,12 +1329,28 @@ def compute_scattered_collection(
     result.objective = state.elements[objective_element_index(state)].name
     optic = build_optic(state)
     result.tissue_top = tissue_top(state, optic, phantom.wavelength_nm, phantom.refractive_index)
+    losses, losses_reason = _glass_losses(state, phantom.wavelength_nm, catalog)
     for depth_um in [emitter.depth_um] if depths_um is None else list(depths_um):
         at_depth = replace(emitter, depth_um=float(depth_um))
         traced = phantom_objective_rays(state, phantom, at_depth, photons, replicates, seed)
-        result.depths.append(_depth_collection(state, optic, float(depth_um), traced))
+        result.depths.append(
+            _depth_collection(state, optic, float(depth_um), traced, losses, losses_reason)
+        )
     result.notes = _notes(state, result, marked)
     return result
+
+
+def _losses_note(result: ScatteredCollection) -> str:
+    """What the shares count of the losses in glass and at its faces."""
+    reason = next((each.losses_reason for each in result.depths if each.losses_reason), "")
+    if reason:
+        return f"Geometric shares only: the glass and coating losses are not known ({reason})"
+    return (
+        "The shares of photons are geometric. The light with losses takes, behind the "
+        "objective, every photon's reflection at each glass face at its own angle (unpolarised) "
+        "and the absorption in the glass along the central ray; the objective's own losses "
+        "are not counted"
+    )
 
 
 def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> list[str]:
@@ -1265,8 +1389,14 @@ def _notes(state: OpticalState, result: ScatteredCollection, marked: bool) -> li
             if marked
             else " (no back aperture is marked: the first element that is not a window)"
         ),
-        "Geometric shares: no glass, coating or Fresnel loss at the design's surfaces",
+        _losses_note(result),
     ]
+    if any(each.has_unknown_coating for each in result.depths):
+        notes.append(
+            "A maker's broadband coating is known only at normal incidence: at an angle it is "
+            "assumed to rise as a typical three-layer coating does, and the range beside a "
+            "share is from the least to the most it could plausibly reflect"
+        )
     if top.not_coverslip:
         notes.append(
             f"{top.not_coverslip} is more than {COVERSLIP_GAP_MM:g} mm from the source plane, "

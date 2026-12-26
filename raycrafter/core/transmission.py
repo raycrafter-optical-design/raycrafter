@@ -217,6 +217,17 @@ class TransmissionResult:
         passed += [box.transmission for box in self.black_boxes]
         return float(np.prod(passed))
 
+    @property
+    def without_surfaces(self) -> float:
+        """The total without what the surfaces reflect: absorption in the glass and the filled
+        gaps, the black boxes and the share polarisation leaves. ``ray_losses`` takes the
+        surfaces ray by ray, and multiplies this in."""
+        passed = [lens.glass for lens in self.lenses]
+        passed += [medium.internal_transmission for medium in self.media]
+        passed += [box.transmission for box in self.black_boxes]
+        share = 1.0 if self.polarisation is None else self.polarisation.share
+        return float(np.prod(passed)) * share
+
 
 @dataclass
 class TransmissionSpectrum:
@@ -351,8 +362,8 @@ def compute_transmission(
     notes: list[str] = []
     surfaces = []
     for crossing in path.surfaces:
-        source = _coating_source(state, crossing, catalog)
-        kind, coating, reflectance = _reflection(crossing, source, wavelength, notes)
+        source = coating_source_of(state, crossing, catalog)
+        kind, coating, reflectance = normal_reflection(crossing, source, wavelength, notes)
         surfaces.append(
             SurfaceLoss(
                 crossing.element_index,
@@ -498,8 +509,8 @@ def compute_transmission_spectrum(
     catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
-        source = _coating_source(state, crossing, catalog)
-        surfaces *= 1.0 - _reflection(crossing, source, wavelengths_nm, [])[2]
+        source = coating_source_of(state, crossing, catalog)
+        surfaces *= 1.0 - normal_reflection(crossing, source, wavelengths_nm, [])[2]
     absorbed = np.ones_like(wavelengths_nm)
     for piece in path.pieces + path.media:
         absorbed *= _internal_transmission(piece, wavelengths_nm)
@@ -530,7 +541,7 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
     return ((index_before - index_after) / (index_before + index_after)) ** 2
 
 
-def _coating_source(
+def coating_source_of(
     state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
 ) -> CoatingSource | None:
     """What says how the lens a surface belongs to is coated: a window's own coating, else the
@@ -543,7 +554,7 @@ def _coating_source(
     return coating_source(lens, catalog)
 
 
-def _reflection(
+def normal_reflection(
     crossing: SurfaceCrossing,
     source: CoatingSource | None,
     wavelengths_nm: np.ndarray,

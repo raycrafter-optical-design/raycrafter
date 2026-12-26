@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter.core.collection import CollectionResult
+from raycrafter.core.collection import CollectionResult, WavelengthCollection, range_text
 from raycrafter.core.plot_geometry import percent_text
 from raycrafter.core.transmission import TransmissionResult
 from raycrafter.gui.style import section_label
@@ -40,6 +40,15 @@ def glass_rows(result: TransmissionResult) -> list[tuple[str, str, str]]:
         lost = percent_text(1.0 - result.polarisation.share)
         rows.append(("Wave plates, polarisers and beam splitter cubes", "By polarisation", lost))
     return rows
+
+
+def angle_row(each: WavelengthCollection) -> list[tuple[str, str, str]]:
+    """The row saying what the rays lose more at the faces than the central ray does, by
+    meeting them at an angle (#540); none where it would read 0.0%."""
+    lost = 1.0 - each.angle_share
+    if not lost >= 0.0005:
+        return []
+    return [("Faces met at an angle, not head-on", "Each ray's own angle", percent_text(lost))]
 
 
 class _Table(QTableWidget):
@@ -118,12 +127,13 @@ class LightDeliveredDialog(QDialog):
         uncertainty = uncertainty_text(result)
         self.heading.setText(headline_text(result) + (f" ({uncertainty})" if uncertainty else ""))
         with_losses = percent_text(result.delivered) if result.transmission_included else "unknown"
-        self.shares.show_rows(
-            [
-                ("All losses counted", with_losses),
-                ("Rays only, no glass or coating losses", percent_text(result.geometric)),
-            ]
-        )
+        shares = [
+            ("All losses counted", with_losses),
+            ("Rays only, no glass or coating losses", percent_text(result.geometric)),
+        ]
+        if result.range_matters:
+            shares.insert(1, ("By how the coatings do at an angle", range_text(result)))
+        self.shares.show_rows(shares)
         places, glass = [], []
         for each in result.wavelengths:
             at = f"{each.wavelength_nm:g} nm: " if len(result.wavelengths) > 1 else ""
@@ -132,6 +142,7 @@ class LightDeliveredDialog(QDialog):
                 glass.append((at + "unknown", each.transmission_reason, "-"))
             else:
                 rows = glass_rows(each.glass_behind)
+                rows += angle_row(each)
                 glass += [(at + name, coating, lost) for name, coating, lost in rows]
         self.places.show_rows(places or [("None", "")])
         self.glass.show_rows(glass or [("None", "", "")])

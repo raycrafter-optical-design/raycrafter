@@ -136,26 +136,46 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         path.unavailable_reason = "The central ray of the field is blocked"
         return path
 
+    path.surfaces = surface_crossings(state)
     for index, lens in real_lenses:
+        first_number = state.surface_range(index)[0]
+        for position, surface in enumerate(lens.surfaces_in_use()[:-1]):
+            if surface.material_after != AIR:
+                here = first_number + position
+                length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
+                path.pieces.append(GlassPiece(index, lens.name, surface.material_after, length_mm))
+    path.media = _medium_pieces(state, points)
+    path.black_boxes = _black_box_crossings(state, optic, light.wavelength_nm)
+    return path
+
+
+def surface_crossings(state: OpticalState) -> list[SurfaceCrossing]:
+    """Every surface of the design's lenses of real glass at which the material changes, in the
+    order the light meets them. A lens's outer faces meet whatever fills the gap beside them.
+    Nothing is traced."""
+    crossings = []
+    for index, lens in enumerate(state.elements):
+        if not isinstance(lens, PlacedLens) or lens.is_paraxial or lens.is_black_box:
+            continue
         first_number = state.surface_range(index)[0]
         surfaces = lens.surfaces_in_use()
         before = state.medium_behind(index - 1)  # what fills the gap in front of the lens
         for position, surface in enumerate(surfaces):
-            here = first_number + position
             is_last = position == len(surfaces) - 1
             after = lens.medium_after if is_last else surface.material_after
             if before != after:
-                is_outer = position == 0 or is_last
-                path.surfaces.append(
-                    SurfaceCrossing(index, lens.name, here, before, after, is_outer=is_outer)
+                crossings.append(
+                    SurfaceCrossing(
+                        index,
+                        lens.name,
+                        first_number + position,
+                        before,
+                        after,
+                        is_outer=position == 0 or is_last,
+                    )
                 )
-            if not is_last and after != AIR:
-                length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
-                path.pieces.append(GlassPiece(index, lens.name, after, length_mm))
             before = after
-    path.media = _medium_pieces(state, points)
-    path.black_boxes = _black_box_crossings(state, optic, light.wavelength_nm)
-    return path
+    return crossings
 
 
 def _black_box_crossings(

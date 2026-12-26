@@ -65,8 +65,7 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
     if result.unavailable_reason or not result.depths:
         return UNAVAILABLE
     depth = result.depths[0]
-    last = depth.places[-1]
-    share = share_text(last.fraction_of_oba)  # no error bar: too much detail for the footer
+    share = share_text(depth.last_share)  # no error bar: too much detail for the footer
     text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 
@@ -76,14 +75,13 @@ def table_values(result: ScatteredCollection) -> list[str]:
     if result.unavailable_reason or not result.depths:
         return ["-"] * len(ROWS)
     depth = result.depths[0]
-    last = depth.places[-1]
     values = [
         share_text(
             depth.escape.get("ballistic_of_oba", math.nan),
             depth.escape.get("ballistic_of_oba_standard_error", math.nan),
         )
     ]
-    values.append(share_text(last.fraction_of_oba, last.standard_error_of_oba))
+    values.append(share_text(depth.last_share, depth.last_share_error))
     return values
 
 
@@ -105,6 +103,10 @@ def details_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
         rows.append((f"Reach the {place.place}", share))
+    last = depth.places[-1]
+    if math.isfinite(last.with_losses.of_emitted):
+        share = share_text(last.with_losses.of_emitted, last.with_losses.standard_error_of_emitted)
+        rows.append((f"Reach the {last.place}, less glass and coating losses", share))
     ballistic = share_text(depth.escape.get("ballistic_of_oba", math.nan))
     rows.append(("Never scattered, of the light the objective collects", ballistic))
     return rows

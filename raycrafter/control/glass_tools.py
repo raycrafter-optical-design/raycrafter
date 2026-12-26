@@ -71,7 +71,14 @@ class GlassTools:
         element; its own losses are not counted. delivered (0 to 1, mean over the fields'
         wavelengths) counts every rim, aperture, black box and the detector's edges behind it,
         and the glass and coating losses behind it where known (else it is geometric and
-        transmission_included is false). geometric leaves out glass and coatings;
+        transmission_included is false): each ray's reflection at each face at its own angle
+        of incidence, unpolarised, and absorption along the central ray. A maker's broadband
+        coating is known only at normal incidence, so delivered_range gives the least and the
+        most the share can plausibly be (the same as delivered with no such coating;
+        range_matters if they are 2 points or more apart: then quote the range). With a light
+        guide and no back aperture marked, the first lens's losses count too. geometric leaves
+        out glass and coatings; each wavelength's central_ray_transmission is what the glass
+        and coatings pass with every face met head-on;
         standard_error is the sampling uncertainty; collected_of_all is the share of all the
         light (4 pi) the objective collects. Each wavelength lists losses: where the rest is
         lost (an element, or "beside the detector"), as shares of the light collected.
@@ -84,6 +91,8 @@ class GlassTools:
 
         return {
             "delivered": number(result.delivered),
+            "delivered_range": [number(value) for value in result.delivered_range],
+            "range_matters": available and result.range_matters,
             "geometric": number(result.geometric),
             "standard_error": number(result.standard_error),
             "collected_of_all": number(result.collected_of_all),
@@ -99,6 +108,12 @@ class GlassTools:
                     "transmission": None
                     if math.isnan(each.transmission)
                     else round(each.transmission, 5),
+                    "transmission_range": None
+                    if math.isnan(each.transmission)
+                    else [round(value, 5) for value in each.transmission_range],
+                    "central_ray_transmission": None
+                    if each.glass_behind is None
+                    else round(each.glass_behind.total, 5),
                     "transmission_note": each.transmission_reason,
                     "cone_sampled_deg": round(each.cap_deg, 2),
                     "rays": each.rays,

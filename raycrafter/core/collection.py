@@ -25,12 +25,17 @@ funnel the collected light onto the detector."
   (``image_surface.inside_image_aperture``) and lands on the detector's active area, if there
   is a detector, within its acceptance NA if it has one (``detector.accepted``: a fibre's
   face at the image). Every rim, aperture, fold mirror and black box on the way counts.
-- **Glass and coatings** behind the objective multiply in their loss, as ``transmission``
-  works it out along the central ray of the field nearest the axis at that wavelength (with
-  reflection taken at normal incidence there, the rays differ only in their path through the
-  glass). The objective's own losses are left out, as the collected light is what it lets
-  through. Where a loss is not known (a black box without measured data) the share is the
-  geometric one and ``transmission_included`` is False.
+- **Glass and coatings** behind the objective multiply in their loss. What each face reflects
+  is taken for every ray at its own angle of incidence (``ray_losses``, #540), so the delivered
+  light is the sum of what the rays still carry. The rest (absorption in the glass, black
+  boxes, polarising parts) is as ``transmission`` works it out along the central ray of the
+  field nearest the axis at that wavelength. How a maker's broadband coating does at an angle
+  is not known, so the share comes with the least and the most it can plausibly be
+  (``WavelengthCollection.transmission_range``). The objective's own losses are left out, as the
+  collected light is what it lets through; a light guide has no objective, so there the first
+  lens's count too unless a back aperture is marked (``uncounted_elements``). Where a loss is
+  not known (a black box without measured data) the share is the geometric one and
+  ``transmission_included`` is False.
 
 The share is the light delivered over the light collected, both summed over the whole field
 (a point that collects more light counts for more, as it gives more). It is worked out at each
@@ -52,7 +57,7 @@ from __future__ import annotations
 
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -64,6 +69,7 @@ from raycrafter.core import detector as detector_module
 from raycrafter.core import light_guide, scanners
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.face_reflection import ASSUMED, Face
 from raycrafter.core.field_launch import (
     local_z,
     transmitted,
@@ -72,6 +78,7 @@ from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.polarisation import is_followed
+from raycrafter.core.ray_losses import RayLosses, design_faces, has_unknown_coating
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
 from raycrafter.core.transmission import TransmissionResult, compute_transmission
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -105,6 +112,9 @@ OUTSIDE_FIT = "outside the beam it was fitted to"
 # matters there.
 KEPT_RESULTS = 8
 RAY_NAMES = ("x", "y", "z", "L", "M", "N", "i", "w")
+# The least and most the light delivered can be, by how the coatings do at an angle, are shown
+# beside it where they are at least this far apart (a share)
+RANGE_SHOWN = 0.02
 
 
 @dataclass
@@ -114,7 +124,9 @@ class WavelengthCollection:
     wavelength_nm: float
     geometric: float  # of the light collected, the share that reaches the target (no losses)
     standard_error: float  # of ``geometric``, from the spread of the replicates
-    transmission: float  # what the glass and coatings behind the objective pass; NaN: unknown
+    # What the glass and coatings behind the objective pass of the light delivered, each
+    # face at each ray's own angle; NaN: unknown
+    transmission: float
     transmission_reason: str  # why it is unknown ("" if known)
     collected_of_all: float  # of all the light the field emits (4 pi), the share collected
     cap_deg: float  # the half-angle of the cone sampled about the axis
@@ -129,6 +141,10 @@ class WavelengthCollection:
 
     # What each lens, black box and filled gap behind the objective passes; None: unknown
     glass_behind: TransmissionResult | None = None
+    # ``transmission`` with the least and the most that coatings known only at normal
+    # incidence can plausibly pass at an angle; both are it with no such coating
+    transmission_range: tuple[float, float] = (math.nan, math.nan)
+    has_unknown_coating: bool = False  # a maker's broadband coating is among the faces
 
     @property
     def delivered(self) -> float:
@@ -136,6 +152,23 @@ class WavelengthCollection:
         if math.isnan(self.transmission):
             return self.geometric
         return self.geometric * self.transmission
+
+    @property
+    def delivered_range(self) -> tuple[float, float]:
+        """The least and the most ``delivered`` can be, by how the coatings do at an angle."""
+        if math.isnan(self.transmission):
+            return self.geometric, self.geometric
+        return self.geometric * self.transmission_range[0], self.geometric * (
+            self.transmission_range[1]
+        )
+
+    @property
+    def angle_share(self) -> float:
+        """Of what the glass and coatings would pass with every face met head-on (the central
+        ray's ``glass_behind.total``), the share left with each ray at its own angle."""
+        if self.glass_behind is None or not self.glass_behind.total:
+            return math.nan
+        return self.transmission / self.glass_behind.total
 
 
 @dataclass
@@ -175,6 +208,21 @@ class CollectionResult:
         return self._mean([each.delivered for each in self.wavelengths])
 
     @property
+    def delivered_range(self) -> tuple[float, float]:
+        """The least and the most ``delivered`` can be, by how coatings known only at normal
+        incidence do at an angle (mean over the wavelengths)."""
+        return (
+            self._mean([each.delivered_range[0] for each in self.wavelengths]),
+            self._mean([each.delivered_range[1] for each in self.wavelengths]),
+        )
+
+    @property
+    def range_matters(self) -> bool:
+        """True if that range is wide enough to be shown beside the share (``RANGE_SHOWN``)."""
+        low, high = self.delivered_range
+        return bool(high - low >= RANGE_SHOWN)
+
+    @property
     def geometric(self) -> float:
         """The share delivered with no glass or coating losses, mean over the wavelengths."""
         return self._mean([each.geometric for each in self.wavelengths])
@@ -209,6 +257,9 @@ class _ObjectiveRays:
     angle_deg: np.ndarray  # each ray's angle to the axis as it left the object
     # Rays outside the beam a black box in the objective was fitted to (``_outside_fit``)
     outside_fit: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))
+    # The share of each ray that the objective's own faces passed (``RayLosses.passed``), where
+    # its losses count (``uncounted_elements``); None where they do not
+    passed: np.ndarray | None = None
 
 
 @dataclass
@@ -222,6 +273,12 @@ class _Traced:
     # L, M, N; and which rays those are. For the phantom report's focus comparison.
     at_image: np.ndarray | None = None  # shape (5, rays)
     reached_image: np.ndarray | None = None
+    # The share of each ray that the glass faces passed (``RayLosses.passed``); None if the
+    # faces were not given
+    passed: np.ndarray | None = None
+    # And the share the faces of each element behind the objective passed
+    # (``RayLosses.by_element``)
+    passed_by_element: dict[int, np.ndarray] = field(default_factory=dict)
 
 
 def unavailable_reason(state: OpticalState) -> str:
@@ -243,6 +300,16 @@ def objective_element_index(state: OpticalState) -> int:
     marked = back_aperture_index(state)
     first = next(index for index, element in enumerate(state.elements) if element.surface_count)
     return first if marked is None else max(marked, first)
+
+
+def uncounted_elements(state: OpticalState) -> range:
+    """The elements whose glass and coating losses the light delivered leaves out: the
+    objective's, as the light collected is what it lets through. None with a light guide and
+    no back aperture marked: a guide has no objective, and its first lens is one of the lenses
+    that carry its light."""
+    if state.light_guide is not None and back_aperture_index(state) is None:
+        return range(0)
+    return range(objective_element_index(state) + 1)
 
 
 def objective_last_surface(state: OpticalState) -> int:
@@ -362,16 +429,18 @@ def _outside_fit(surface: Any, count: int) -> np.ndarray:
 
 
 def _through_objective(
-    objective: OpticalState, optic: Optic, rays: RealRays
+    objective: OpticalState, optic: Optic, rays: RealRays, losses: RayLosses | None = None
 ) -> tuple[RealRays, np.ndarray, np.ndarray]:
     """Trace rays from the object through the objective's surfaces (``optic`` is
     ``objective``'s system); return them, which it lets through, and which fell outside the
-    beam a black box in it was fitted to (``_outside_fit``)."""
+    beam a black box in it was fitted to (``_outside_fit``). ``losses``, if given, takes off
+    what the objective's faces reflect."""
     surfaces = optic.surfaces.surfaces[: objective_last_surface(objective) + 1]
     outside_fit = np.zeros(np.size(rays.x), bool)
-    for surface in surfaces:
+    losses = RayLosses((), 0) if losses is None else losses
+    for number, surface in enumerate(surfaces):
         going = _going(rays)
-        surface.trace(rays, record=False)
+        losses.trace(number, surface, rays)
         outside_fit |= going & _outside_fit(surface, outside_fit.size)
     return rays, _going(rays), outside_fit
 
@@ -404,10 +473,15 @@ def acceptance_cap_deg(objective: OpticalState, optic: Optic, wavelength_um: flo
 
 
 def _sampled_objective(
-    objective: OpticalState, wavelength_um: float, cap_deg: float, replicates: int
+    objective: OpticalState,
+    wavelength_um: float,
+    cap_deg: float,
+    replicates: int,
+    faces: Sequence[Face] | None = None,
 ) -> list[_ObjectiveRays]:
     """Every replicate's rays leaving the objective, each sampling turned and shifted at random
-    (from SEED), for a cap of ``cap_deg``."""
+    (from SEED), for a cap of ``cap_deg``. With ``faces`` (the objective's, where its losses
+    count), each ray's share that they passed is kept too."""
     optic = build_optic(objective)
     generator = np.random.default_rng(SEED)
     radius_mm = object_radius_mm(objective)
@@ -428,7 +502,8 @@ def _sampled_objective(
             generator.uniform(0.0, 1.0, x_mm.size),
         )
         launched = _launched(objective, optic, x_mm, y_mm, directions, wavelength_um)
-        rays, collected, outside_fit = _through_objective(objective, optic, launched)
+        losses = None if faces is None else RayLosses(faces, np.size(launched.x))
+        rays, collected, outside_fit = _through_objective(objective, optic, launched, losses)
         # In the frame of the whole design, whose first surfaces are the objective's
         rays.z = rays.z - local_z(objective, optic, 0.0)
         sampled.append(
@@ -439,6 +514,7 @@ def _sampled_objective(
                 collected,
                 np.degrees(np.arccos(np.ravel(directions[2]))),
                 outside_fit,
+                None if losses is None else losses.passed,
             )
         )
     return sampled
@@ -469,12 +545,31 @@ def _objective_key(state: OpticalState) -> str:
 
 
 def _objective_rays(
-    state: OpticalState, wavelength_um: float, cap_deg: float, replicates: int
+    state: OpticalState,
+    wavelength_um: float,
+    cap_deg: float,
+    replicates: int,
+    catalog: LensCatalog | None = None,
 ) -> list[_ObjectiveRays]:
-    """``_sampled_objective`` for the design's objective, kept (``_kept_result``)."""
-    key = (_objective_key(state), wavelength_um, cap_deg, replicates, OBJECT_POINTS, DIRECTIONS)
+    """``_sampled_objective`` for the design's objective, kept (``_kept_result``); with what
+    its faces pass where its losses count (``uncounted_elements``)."""
+    objective = objective_only(state)
+    counted = set(range(len(objective.elements))) - set(uncounted_elements(state))
+    faces = None
+    if counted:
+        uncounted = set(range(len(objective.elements))) - counted
+        faces = design_faces(objective, 1000.0 * wavelength_um, catalog, leave_out=uncounted)
+    key = (
+        _objective_key(state),
+        wavelength_um,
+        cap_deg,
+        replicates,
+        OBJECT_POINTS,
+        DIRECTIONS,
+        None if faces is None else tuple(faces),
+    )
     return _kept_result(
-        key, lambda: _sampled_objective(objective_only(state), wavelength_um, cap_deg, replicates)
+        key, lambda: _sampled_objective(objective, wavelength_um, cap_deg, replicates, faces)
     )
 
 
@@ -487,10 +582,16 @@ def _surface_owners(state: OpticalState) -> dict[int, str]:
     return owners
 
 
-def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays) -> _Traced:
+def _behind_objective(
+    state: OpticalState,
+    optic: Optic,
+    leaving: _ObjectiveRays,
+    faces: Sequence[Face] | None = None,
+) -> _Traced:
     """Trace the rays leaving the objective on to the target (``optic`` is ``state``'s
     system); say which are delivered and where the others the objective let through are
-    lost."""
+    lost. With ``faces`` (the design's glass faces whose losses count, ``ray_losses``), also
+    the share of each ray that they passed, at its own angles."""
     shift_mm = local_z(state, optic, 0.0)
     values = dict(leaving.rays, z=leaving.rays["z"] + shift_mm)
     rays = RealRays(
@@ -507,8 +608,9 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
     surfaces = optic.surfaces.surfaces
     lost_at = np.full(leaving.collected.shape, "", dtype=object)
     going = leaving.collected.copy()
+    losses = RayLosses(() if faces is None else faces, lost_at.size)
     for number in range(objective_last_surface(state) + 1, len(surfaces)):
-        surfaces[number].trace(rays, record=False)
+        losses.trace(number, surfaces[number], rays)
         still = going & _going(rays)
         is_image = number == len(surfaces) - 1
         lost = going & ~still
@@ -539,14 +641,23 @@ def _behind_objective(state: OpticalState, optic: Optic, leaving: _ObjectiveRays
         lost_at,
         at_image,
         reached & inside_opening,
+        passed=_passed_in_all(leaving, losses) if faces is not None else None,
+        passed_by_element=losses.by_element,
     )
 
 
+def _passed_in_all(leaving: _ObjectiveRays, losses: RayLosses) -> np.ndarray:
+    """The share of each ray that the faces passed: those behind the objective, and the
+    objective's own where they count (``_ObjectiveRays.passed``)."""
+    return losses.passed if leaving.passed is None else losses.passed * leaving.passed
+
+
 def _downstream_transmission(
-    state: OpticalState, wavelength_nm: float, objective_index: int, catalog: LensCatalog | None
+    state: OpticalState, wavelength_nm: float, uncounted: range, catalog: LensCatalog | None
 ) -> tuple[TransmissionResult | None, str]:
-    """What the glass and coatings behind the objective pass at a wavelength, along the central
-    ray of the field nearest the axis at it; (None, why) if it is not known."""
+    """What the glass and coatings behind the objective (all but the elements ``uncounted``)
+    pass at a wavelength, along the central ray of the field nearest the axis at it; (None,
+    why) if it is not known."""
     nearest = min(
         (math.hypot(light.height_x_mm, light.height_y_mm), number)
         for number, light in enumerate(state.fields)
@@ -554,19 +665,19 @@ def _downstream_transmission(
     )
     # A black box in the objective (a Cousa turned round, say) need not have a measured
     # transmission: its losses do not count
-    result = compute_transmission(state, nearest[1], catalog, leave_out=range(objective_index + 1))
+    result = compute_transmission(state, nearest[1], catalog, leave_out=uncounted)
     return (None, result.unavailable_reason) if result.unavailable_reason else (result, "")
 
 
 def _sampled_cap(
-    state: OpticalState, wavelength_um: float, replicates: int
+    state: OpticalState, wavelength_um: float, replicates: int, catalog: LensCatalog | None
 ) -> tuple[float, list[_ObjectiveRays]]:
     """The cap sampled and the rays leaving the objective: the cap from the probe, widened
     while the sampling finds light at its edge (the probe missed some); a light guide's own
     cone, which holds all its light."""
     if state.light_guide is not None:
         cap_deg = light_guide.cone_half_angle_deg(state, wavelength_um * 1000.0)
-        return cap_deg, _objective_rays(state, wavelength_um, cap_deg, replicates)
+        return cap_deg, _objective_rays(state, wavelength_um, cap_deg, replicates, catalog)
     objective = objective_only(state)
     cap_deg = _kept_result(
         ("probe", _objective_key(state), wavelength_um),
@@ -574,14 +685,14 @@ def _sampled_cap(
     )
     if cap_deg == 0.0:
         return 0.0, []
-    sampled = _objective_rays(state, wavelength_um, cap_deg, replicates)
+    sampled = _objective_rays(state, wavelength_um, cap_deg, replicates, catalog)
     while cap_deg < MAX_CAP_DEG and any(
         each.collected.any()
         and each.angle_deg[each.collected].max() > cap_deg - 0.5 * CAP_MARGIN_DEG
         for each in sampled
     ):
         cap_deg = min(cap_deg + CAP_WIDENING_DEG, MAX_CAP_DEG)
-        sampled = _objective_rays(state, wavelength_um, cap_deg, replicates)
+        sampled = _objective_rays(state, wavelength_um, cap_deg, replicates, catalog)
     return cap_deg, sampled
 
 
@@ -594,12 +705,18 @@ def _wavelength_collection(
 ) -> tuple[WavelengthCollection, list[_ObjectiveRays], list[_Traced]] | None:
     """The light collected and delivered at one wavelength, with the rays it was found from;
     None if the objective collects none."""
-    cap_deg, sampled = _sampled_cap(state, wavelength_nm / 1000.0, replicates)
+    cap_deg, sampled = _sampled_cap(state, wavelength_nm / 1000.0, replicates, catalog)
     weights = [_ray_weights(state, each, wavelength_nm) for each in sampled]
     collected = sum(float(w[each.collected].sum()) for each, w in zip(sampled, weights))
     if not collected:
         return None
-    traced = [_behind_objective(state, optic, each) for each in sampled]
+    uncounted = uncounted_elements(state)
+    glass_behind, reason = _downstream_transmission(state, wavelength_nm, uncounted, catalog)
+    # Each ray's loss at each face, at its own angle, where the losses are known at all
+    faces = None
+    if glass_behind is not None:
+        faces = design_faces(state, wavelength_nm, catalog, leave_out=uncounted)
+    traced = [_behind_objective(state, optic, each, faces) for each in sampled]
     delivered = sum(float(w[each.delivered].sum()) for each, w in zip(traced, weights))
     rays = sum(each.collected.size for each in sampled)
     shares = [
@@ -620,14 +737,14 @@ def _wavelength_collection(
         collected_of_all = cap_share * collected / rays
     else:  # the guide's cone holds all its light
         collected_of_all = collected / float(all_weights.sum())
-    glass_behind, reason = _downstream_transmission(
-        state, wavelength_nm, objective_element_index(state), catalog
-    )
+    passes, passes_range = _glass_and_coatings(glass_behind, traced, weights)
     collection = WavelengthCollection(
         wavelength_nm=wavelength_nm,
         geometric=delivered / collected,
         standard_error=spread / math.sqrt(len(shares)),
-        transmission=math.nan if glass_behind is None else glass_behind.total,
+        transmission=passes,
+        transmission_range=passes_range,
+        has_unknown_coating=faces is not None and has_unknown_coating(faces),
         transmission_reason=reason,
         collected_of_all=collected_of_all,
         cap_deg=cap_deg,
@@ -639,6 +756,25 @@ def _wavelength_collection(
         glass_behind=glass_behind,
     )
     return collection, sampled, traced
+
+
+def _glass_and_coatings(
+    glass_behind: TransmissionResult | None, traced: list[_Traced], weights: list[np.ndarray]
+) -> tuple[float, tuple[float, float]]:
+    """What the glass and coatings pass of the light delivered, and the least and most it can
+    be: the mean over the delivered rays of what the faces passed, each at its own angle, times
+    what the rest passes along the central ray. NaN if the losses are not known."""
+    if glass_behind is None:
+        return math.nan, (math.nan, math.nan)
+    light = sum(float(w[each.delivered].sum()) for each, w in zip(traced, weights))
+    if not light:  # nothing delivered: there is no ray to take the angles of
+        return glass_behind.total, (glass_behind.total, glass_behind.total)
+    faces_pass = (
+        sum((w * each.passed)[:, each.delivered].sum(axis=1) for each, w in zip(traced, weights))
+        / light
+    )
+    passes = glass_behind.without_surfaces * faces_pass
+    return float(passes[ASSUMED]), (float(passes.min()), float(passes.max()))
 
 
 def _ray_weights(state: OpticalState, leaving: _ObjectiveRays, wavelength_nm: float) -> np.ndarray:
@@ -713,6 +849,22 @@ def compute_collection(
     return result
 
 
+def range_text(result: CollectionResult) -> str:
+    """The least and most the light delivered can be, e.g. "79.9 to 82.1%"."""
+    low, high = result.delivered_range
+    return f"{100.0 * low:.1f} to {100.0 * high:.1f}%"
+
+
+def _coating_note(result: CollectionResult) -> str:
+    """What is assumed of the makers' coatings at an angle, and how much it matters."""
+    return (
+        "A maker's broadband coating is known only at normal incidence. At an angle it is "
+        "assumed to rise as a typical three-layer coating does (it agrees with the curves "
+        f"Thorlabs publishes up to 45 degrees). From the least to the most it could plausibly "
+        f"reflect, the light delivered is {range_text(result)}"
+    )
+
+
 def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
     """What the share assumes, for this design."""
     emitting = "each point emitting equally in all directions"
@@ -723,12 +875,14 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
             f"a light guide's core, each point emitting into NA {guide.numerical_aperture:g} "
             f"({profile} across the cone); collected is of all the light it emits"
         )
+    counted = "its own losses are not counted"
+    if not uncounted_elements(state):
+        counted = "a light guide has no objective, so its glass and coatings count as the others'"
     notes = [
         f"Object: a disc of radius {result.object_radius_mm:g} mm (the farthest field point), "
         f"sampled evenly by area, {emitting}",
         f"Objective: up to {result.objective} (the back aperture where one is marked, else the "
-        "first element); the share is of the light it lets through, so its own losses are "
-        "not counted",
+        f"first element); the share is of the light it lets through, and {counted}",
     ]
     reasons = [each.transmission_reason for each in result.wavelengths if each.transmission_reason]
     if reasons:
@@ -737,9 +891,12 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
         )
     else:
         notes.append(
-            "Glass and coating losses behind the objective: along the central ray of the field "
-            "nearest the axis"
+            "Reflection at each glass face: for every ray at its own angle of incidence, "
+            "unpolarised. Absorption in the glass: along the central ray of the field nearest "
+            "the axis"
         )
+        if any(each.has_unknown_coating for each in result.wavelengths):
+            notes.append(_coating_note(result))
         if is_followed(state):
             notes.append(
                 "The share of the light that polarisers and beam splitter cubes behind the objective "

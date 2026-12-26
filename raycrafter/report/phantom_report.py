@@ -125,7 +125,7 @@ def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
     )
     if math.isfinite(ballistic):
         note += f"; {percent_text(ballistic)} of that collected is ballistic"
-    return percent_text(last.fraction_of_oba), note
+    return percent_text(result.depths[0].last_share), note
 
 
 def _number_text(value: float) -> str:
@@ -185,6 +185,18 @@ def phantom_card(result: ScatteredCollection) -> dict:
             )
         )
     last, at_last = depth.places[-1], ballistic_share_at(result)
+    flux = last.with_losses
+    if math.isfinite(flux.of_oba):
+        low, high = flux.range_of_oba
+        spread = f" ({percent_text(low)} to {percent_text(high)})" if high - low >= 0.02 else ""
+        rows.append(
+            (
+                f"Reach {html.escape(last.place)}, less glass and coating losses behind the "
+                "objective, of emitted / of collected",
+                f"{share_text(flux.of_emitted, flux.standard_error_of_emitted)} / "
+                f"{share_text(flux.of_oba, flux.standard_error_of_oba)}{spread}",
+            )
+        )
     rows.append(
         (
             f"Ballistic, of the light reaching the {html.escape(last.place)}",

@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 import math
 
-from raycrafter.core.collection import CollectionResult
+from raycrafter.core.collection import CollectionResult, range_text
 from raycrafter.core.plot_geometry import percent_text
 from raycrafter.report.figures import notes_html
 
@@ -26,11 +26,17 @@ def uncertainty_text(result: CollectionResult) -> str:
     return f"±{100.0 * result.standard_error:.2f} points"
 
 
+def delivered_text(result: CollectionResult) -> str:
+    """The share delivered, e.g. "96.3%"; with the least and most it can be where how the
+    coatings do at an angle matters (#540), e.g. "96.3% (94.8 to 97.7%)"."""
+    text = percent_text(result.delivered)
+    return f"{text} ({range_text(result)})" if result.range_matters else text
+
+
 def headline_text(result: CollectionResult) -> str:
     """One line: "92.0% of the light Aperture Ø20 mm collects reaches the detector"."""
     return (
-        f"{percent_text(result.delivered)} of the light {result.objective} collects reaches "
-        f"{result.target}"
+        f"{delivered_text(result)} of the light {result.objective} collects reaches {result.target}"
     )
 
 
@@ -49,6 +55,8 @@ def collection_tile(result: CollectionResult) -> tuple[str, str] | None:
     note = f"of the light collected, onto {result.target}"
     if not result.transmission_included:
         note += " (glass and coating losses unknown)"
+    if result.range_matters:
+        note += f"; {range_text(result)} by how the coatings do at an angle"
     return percent_text(result.delivered), note
 
 
