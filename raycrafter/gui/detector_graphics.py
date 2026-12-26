@@ -3,7 +3,7 @@
 ``SideDetector`` draws the bench's detector and handles it with the mouse: hovering,
 selecting, and placing one, when a see-through ghost follows the pointer. It is kept apart from
 ``raycrafter.gui.side_view``, which passes it the mouse events, to keep that file a
-manageable size.
+manageable size. The housing of a named detector is drawn faintly (``detector_parts``).
 """
 
 from __future__ import annotations
@@ -17,16 +17,19 @@ from PyQt6.QtCore import QPointF, Qt
 
 from raycrafter import palette
 from raycrafter.core.detector import place_detector
+from raycrafter.core.detector_parts import housing_lines_at
 from raycrafter.core.image_surface import image_profile, image_sag_mm, image_shape
 from raycrafter.core.section_view import drawn_detector
 from raycrafter.core.state import Detector
-from raycrafter.gui.style import colour_with_alpha
+from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
 
 BAR_WIDTH_PX = 7
 MARKED_BAR_WIDTH_PX = 9  # under the pointer or selected
+HOUSING_WIDTH_PX = 1.5  # the lines of a named detector's housing
+HOUSING_Z_VALUE = 5  # under the bar
 GRAB_HALF_WIDTH_PX = 6  # the pointer is over the detector this far either side of the plane
 BAR_Z_VALUE = 20  # above the rays and the image line, below the captions
 GHOST_Z_VALUE = 80  # as the ghost of a lens
@@ -66,9 +69,30 @@ class SideDetector:
         self.bar.setZValue(BAR_Z_VALUE)
         self.ghost = pg.PlotCurveItem()
         self.ghost.setZValue(GHOST_Z_VALUE)
-        for item in (self.bar, self.ghost):
+        # A named detector's housing (#593), and the ghost's: a line above the axis and one below
+        self.housing = self._housing_curve(palette.DETECTOR_HOUSING, HOUSING_Z_VALUE)
+        self.ghost_housing = self._housing_curve(
+            colour_with_alpha(palette.DETECTOR_HOUSING, GHOST_ALPHA), GHOST_Z_VALUE
+        )
+        for item in (self.bar, self.ghost, self.ghost_housing):
             self.plot_item.addItem(item, ignoreBounds=True)
             item.hide()
+        self.plot_item.addItem(self.housing, ignoreBounds=True)
+
+    @staticmethod
+    def _housing_curve(colour, z_value: int) -> pg.PlotCurveItem:
+        curve = pg.PlotCurveItem(connect="finite", pen=pg.mkPen(colour, width=HOUSING_WIDTH_PX))
+        curve.setZValue(z_value)
+        return curve
+
+    @staticmethod
+    def _draw_housing(curve: pg.PlotCurveItem, detector: Detector | None, image_z: float) -> None:
+        """Draw the housing of a named detector whose active area is at ``image_z``; nothing for
+        any other."""
+        lines = housing_lines_at(detector, image_z)
+        curve.setData(
+            *(join_with_gaps([z for z, _ in lines], [y for _, y in lines]) if lines else ([], []))
+        )
 
     # ------------------------------------------------------------------ drawing
 
@@ -76,6 +100,7 @@ class SideDetector:
         """Draw the bench's detector on the image plane (in the section shown, #449); deselect
         one that has gone."""
         state = self.view.drawn_state
+        self._draw_housing(self.housing, state.detector, state.image_z)
         if state.detector is None:
             was_selected = self.selected
             self.hovered = self.selected = False
@@ -158,17 +183,22 @@ class SideDetector:
     def end_placement(self) -> None:
         """Remove the ghost and make the bench draggable again."""
         self.placing = False
-        self.ghost.hide()
+        self.hide_ghost()
         for graphics in self.view.element_graphics:
             graphics.set_movable(True)
         self.view.update_image_line_movable()
         self.view.viewport().unsetCursor()
 
+    def hide_ghost(self) -> None:
+        """Hide the detector that follows the pointer, and its housing."""
+        self.ghost.hide()
+        self.ghost_housing.hide()
+
     def move_ghost(self, scene_position: QPointF) -> None:
         """Show the ghost where a click would put the detector (hidden outside the plot)."""
         view_box = self.plot_item.vb
         if not view_box.sceneBoundingRect().contains(scene_position):
-            self.ghost.hide()
+            self.hide_ghost()
             return
         trial = copy.deepcopy(self.view.model.state)  # to see where it would end up
         place_detector(
@@ -194,6 +224,8 @@ class SideDetector:
         see_through = colour_with_alpha(palette.DETECTOR, GHOST_ALPHA)
         self.ghost.setPen(self._pen(see_through, BAR_WIDTH_PX))
         self.ghost.show()
+        self._draw_housing(self.ghost_housing, self.pending, self.ghost_z)
+        self.ghost_housing.show()
 
     def place_at(self, scene_position: QPointF) -> bool:
         """A click while placing: put the detector there. False if outside the plot."""

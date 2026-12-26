@@ -31,12 +31,14 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from raycrafter.core import media, scanner_parts, scanners
 from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
+from raycrafter.core.detector_parts import CUSTOM
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import (
@@ -166,6 +168,9 @@ DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
 # value in a file that lacks it. Never change a value here.
 ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
+# The key of a named detector (#593), written only for one: a RayCrafter before it opens every
+# other design, and refuses this one, whose housing it would leave out.
+DETECTOR_PART_KEY = "part_number"
 ASSEMBLY_KEYS = ["id", "name"]
 SOURCE_KEYS = [
     "format",
@@ -337,6 +342,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
         "acceptance_na": detector.acceptance_na,
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
+        **({} if detector.part_number is None else {DETECTOR_PART_KEY: detector.part_number}),
     }
 
 
@@ -693,9 +699,12 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
-    data = {**ADDED_DETECTOR_KEYS, **data}
-    check_keys(data, DETECTOR_KEYS, where)
-    sizes = {key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    data = {**ADDED_DETECTOR_KEYS, DETECTOR_PART_KEY: CUSTOM, **data}
+    check_keys(data, [*DETECTOR_KEYS, DETECTOR_PART_KEY], where)
+    part_number = read_text(data[DETECTOR_PART_KEY], f"{where}: {DETECTOR_PART_KEY}")
+    sizes: dict[str, Any] = {
+        key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS
+    }
     na = data["acceptance_na"]
     acceptance_na = None if na is None else read_number(na, f"{where}: acceptance_na")
     angle = data["acceptance_half_angle_deg"]
@@ -704,13 +713,14 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
     )
     state = OpticalState()
     try:
-        return set_detector(
+        set_detector(
             state,
             shape=read_text(data["shape"], f"{where}: shape"),
             acceptance_na=acceptance_na,
             acceptance_half_angle_deg=half_angle,
             **sizes,
         )
+        return set_detector(state, part_number=part_number)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

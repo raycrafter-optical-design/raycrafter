@@ -10,6 +10,7 @@ editing ones and runs the background ones on a copy of the design
 READ_ONLY_TOOL_NAMES = [
     "get_design",
     "get_detector",
+    "list_detectors",
     "get_stop",
     "get_key_planes",
     "get_position_in_space",

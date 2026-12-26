@@ -31,6 +31,7 @@ from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import folded_section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     BoxStamp,
     ObstructionLines,
@@ -122,6 +123,8 @@ class FoldedDrawing:
         The image surface.
     detector : Polyline or None
         The detector's bar, on the image surface.
+    housing : list of Polyline
+        The housing of a named detector (``detector_parts``), above and below the axis.
     return_mirror : int or None
         The index of the mirror that sends the light back (#588), None without a return pass.
     """
@@ -133,6 +136,7 @@ class FoldedDrawing:
     source: list[Polyline] = field(default_factory=list)
     image: Polyline | None = None
     detector: Polyline | None = None
+    housing: list[Polyline] = field(default_factory=list)
     return_mirror: int | None = None
 
 
@@ -241,6 +245,7 @@ def folded_drawing(
         source=source,
         image=image,
         detector=detector,
+        housing=[_placed(legs_list, line, last_leg) for line in housing_lines(state)],
         return_mirror=None if (places := layout(state)) is None else places.mirror,
     )
 

@@ -115,7 +115,8 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     if state.source_polarisation.kind != PolarisationKind.UNPOLARISED:
         left_out.append("the polarisation of the light")
     if state.detector is not None:
-        left_out.append("the detector")
+        named = state.detector.part_number
+        left_out.append("the detector" + (f" ({named}) and its housing" if named else ""))
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
     if state.evaluation_plane_separate:

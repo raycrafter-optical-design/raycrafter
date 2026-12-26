@@ -1043,6 +1043,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         height_mm: float | None = None,
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
+        part_number: str | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
         return detector.set_detector(
@@ -1053,6 +1054,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             height_mm,
             acceptance_na,
             acceptance_half_angle_deg,
+            part_number,
         )
 
     def remove_detector(self) -> None:

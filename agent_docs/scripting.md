@@ -30,7 +30,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.user_part_tools`: `DesignTools` mixin: user parts (save, list, rename, delete, insert) and
   `insert_from_file`.
   HOT.
-- `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector; `list_detectors` (the named ones, `c.detector_parts`).
 - `ct.aberrated_lens_tools` (#323): `DesignTools` mixin: `add_aberrated_lens`, `set_lens_aberrations`
   (terms in waves at `wavelength_nm`, default the selected field's; null keeps; `remove`);
   `aberration_properties` gives `get_design` each element's `aberrations` (um, waves, Petzval, S1-S5).

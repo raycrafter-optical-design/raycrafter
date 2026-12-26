@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from PyQt6.QtGui import QFont, QFontMetrics
 
@@ -51,9 +53,11 @@ def test_the_warning_is_shown_whole_at_1280_px_behind_any_overlap(application, o
     label = window.status_label
     bold = QFont(label.font())
     bold.setBold(True)
-    # Text is up to 8 % wider on Linux than on a Mac, and so are the readouts on the right
-    lost_px = 0.08 * window.glass_readout.width()
-    width_px = int((label.contentsRect().width() - lost_px) / 1.08)
+    # Text is up to 8 % wider on Linux than elsewhere, and so are the readouts on the right. On
+    # Linux itself the widths are the real ones and need no allowance.
+    wider = 0.0 if sys.platform.startswith("linux") else 0.08
+    lost_px = wider * window.glass_readout.width()
+    width_px = int((label.contentsRect().width() - lost_px) / (1 + wider))
     fitted = fitted_readouts(label.text(), width_px, label.fontMetrics(), QFontMetrics(bold)).split(
         READOUT_SEPARATOR
     )

@@ -60,6 +60,7 @@ from raycrafter.core import (
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
+from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm, part_of
 from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import (
@@ -125,6 +126,7 @@ LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times
 PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
+HOUSING_OPACITY = 0.2  # a named detector's housing: faint, so the light shows through
 MIRROR_OPACITY = 0.6
 OBSTRUCTION_OPACITY = 0.7
 MOUNT_OPACITY = 0.1  # a cube's many overlapping faces add up: faint, so the light shows through
@@ -884,6 +886,34 @@ def detector_object(detector: Detector, z_mm: float, shape: ImageShape = FLAT_IM
     )
 
 
+def housing_object(part: DetectorPart, z_mm: float) -> SceneObject:
+    """The housing of a named detector (``detector_parts``) with its active area at ``z_mm``: the
+    face of its front and the walls of its openings, turned about the axis."""
+    offsets, heights = housing_profile_mm(part)
+    angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
+    rings = [
+        np.column_stack(
+            [height * np.cos(angles), height * np.sin(angles), np.full(AROUND_STEPS, z_mm + offset)]
+        )
+        for offset, height in zip(offsets, heights)
+    ]
+    here = np.arange(AROUND_STEPS)
+    after = np.roll(here, -1)
+    faces = []
+    for number in range(len(rings) - 1):
+        one, next_one = number * AROUND_STEPS, (number + 1) * AROUND_STEPS
+        faces.append(np.column_stack([one + here, one + after, next_one + after]))
+        faces.append(np.column_stack([one + here, next_one + after, next_one + here]))
+    return SceneObject(
+        name="detector housing",
+        kind=DETECTOR,
+        colour=palette.DETECTOR_HOUSING,
+        opacity=HOUSING_OPACITY,
+        meshes=(Mesh(np.concatenate(rings), np.concatenate(faces)),),
+        lines=tuple(np.vstack([ring, ring[:1]]) for ring in rings[:2]),
+    )
+
+
 def _subdivided(points: np.ndarray, pieces: int) -> np.ndarray:
     """The polyline through ``points`` (one per row) with each side cut into ``pieces``."""
     fractions = np.linspace(0.0, 1.0, pieces, endpoint=False)[:, np.newaxis]
@@ -1001,6 +1031,10 @@ def build_scene(state: OpticalState) -> Scene:
                 last_leg,
             )
         )
+
+    part = part_of(state.detector)
+    if part is not None:
+        objects.append(in_space(housing_object(part, state.image_z), legs_list, last_leg))
 
     # The axis bends at the axis point of each mirror.
     axis_end_z = max(state.image_z, state.last_back_z())
