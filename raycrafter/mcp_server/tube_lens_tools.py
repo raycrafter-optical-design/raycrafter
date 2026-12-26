@@ -1,0 +1,152 @@
+"""The agent tools that search the catalogue for a tube lens as a background job (#593, recipe
+E): start, follow, end early, fetch and cancel. ``raycrafter.mcp_server.server`` publishes them.
+They need no design: the search starts from the request alone, and each design it finds is saved
+as a project file that ``load_project`` opens.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from raycrafter.control.tube_lens_jobs import TubeLensJobs
+from raycrafter.core.tube_lens_request import SUPPLIERS, TubeLensRequest
+
+TUBE_LENS_TOOL_NAMES = [
+    "start_tube_lens_search",
+    "tube_lens_search_status",
+    "tube_lens_search_result",
+    "finish_tube_lens_search",
+    "cancel_tube_lens_search",
+]
+
+
+def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
+    """The five tools, on one set of jobs."""
+
+    def start_tube_lens_search(
+        focal_length_mm: float,
+        beam_diameter_mm: float,
+        field_deg: float,
+        wavelengths_nm: list[float],
+        colours_together: bool = True,
+        focal_tolerance_percent: float = 1.0,
+        pupil_distance_mm: float | None = None,
+        longest_mm: float | None = None,
+        least_room_behind_mm: float | None = None,
+        fewest_lenses: int = 1,
+        most_lenses: int = 3,
+        suppliers: list[str] | None = None,
+        preferred_supplier: str | None = None,
+        preference_margin_percent: float = 5.0,
+        smallest_diameter_mm: float | None = None,
+        largest_diameter_mm: float | None = None,
+        any_coating: bool = False,
+        leave_out: list[str] | None = None,
+        designs: int = 10,
+        as_built: bool = True,
+        save_folder: str | None = None,
+    ) -> dict:
+        """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
+        better than one achromat. Runs in the background, 1 to 15 minutes; returns a job_id at
+        once. It does not use or change the design on the bench.
+
+        Needed: focal_length_mm; beam_diameter_mm, the collimated beam at the pupil (the
+        objective's back aperture); field_deg, the largest angle of the beam to the axis (half
+        the full field); wavelengths_nm (1 or more; the middle one is the reference).
+        colours_together: true if the wavelengths form one image at once (lateral colour then
+        counts), false if they are used one at a time. One flat image plane serves all.
+
+        Starting values of the rest: focal_tolerance_percent 1; pupil_distance_mm (pupil to
+        first lens) 0.75 x focal length; longest_mm (first glass to image) 1.5 x focal length;
+        least_room_behind_mm (last glass to image) 0.1 x focal length; suppliers both
+        ("Thorlabs", "Edmund Optics"; give one for that supplier only); preferred_supplier: a
+        design with another supplier's lens is listed only if better than the preferred one's
+        best by more than preference_margin_percent (5) of the Strehl ratio; lens diameters:
+        every lens wide enough for the whole light at the first lens, up to 2.2 x that width;
+        any_coating false: only parts sold with a coating made for all the wavelengths (true:
+        any part, and each design's transmission shows the loss); leave_out: part numbers not
+        to use; designs: how many to return (10). as_built false skips the tolerance analysis
+        of each design: a quick look in a minute or two, ranked on paper only.
+
+        Then tube_lens_search_status(job_id) now and then, and tube_lens_search_result(job_id)
+        once it is done. finish_tube_lens_search(job_id) ends it early with the best so far;
+        cancel_tube_lens_search(job_id) stops it with no result. Each design of the result has
+        a project_file: load_project(project_file) puts it on the bench as an ordinary design
+        (saved in save_folder, else in a temporary folder that lasts until this server ends).
+        """
+        request = TubeLensRequest(
+            focal_length_mm=focal_length_mm,
+            beam_diameter_mm=beam_diameter_mm,
+            field_deg=field_deg,
+            wavelengths_nm=tuple(wavelengths_nm),
+            colours_together=colours_together,
+            focal_tolerance_percent=focal_tolerance_percent,
+            pupil_distance_mm=pupil_distance_mm,
+            longest_mm=longest_mm,
+            least_room_behind_mm=least_room_behind_mm,
+            fewest_lenses=fewest_lenses,
+            most_lenses=most_lenses,
+            suppliers=tuple(suppliers) if suppliers else SUPPLIERS,
+            preferred_supplier=preferred_supplier,
+            preference_margin_percent=preference_margin_percent,
+            smallest_diameter_mm=smallest_diameter_mm,
+            largest_diameter_mm=largest_diameter_mm,
+            any_coating=any_coating,
+            leave_out=tuple(leave_out or ()),
+            designs=designs,
+            as_built=as_built,
+        )
+        return jobs.status(jobs.start(request, save_folder))
+
+    def tube_lens_search_status(job_id: str) -> dict:
+        """How a tube lens search stands: state (running, done, failed or cancelled),
+        progress_percent, what it is doing, elapsed_s and, while running, estimated_remaining_s
+        (a rough guess). A failed job's error says why, e.g. that no lens is wide enough."""
+        return jobs.status(job_id)
+
+    def tube_lens_search_result(job_id: str) -> dict:
+        """The result of a finished tube lens search.
+
+        designs: best first, each with name (the parts front to back), parts (vendor,
+        part_number, reversed: turned round from the catalogue's orientation), gaps_mm between
+        the lenses (vertex to vertex), pupil_distance_mm, lenses, suppliers, coatings, and
+        RayCrafter's own analyses at the best flat image plane, given at the axis, half field
+        and full field, each the worst of the wavelengths: rms_spot_um, strehl,
+        rms_wavefront_waves; then focal_length_mm, airy_radius_um, tangential_focus_mm and
+        sagittal_focus_mm (field curvature at full field), lateral_colour_um, length_mm (first
+        glass to image), room_behind_mm, transmission (glass and coatings, per wavelength; null
+        if unknown) and as_built: median_strehl, low_strehl (nine builds in ten reach it) and
+        share_good (builds with a Strehl ratio of 0.8 or more) from the tolerance analysis with
+        the default tolerances, at the middle wavelength; design_strehl is the same measure
+        (worst point of the field) without errors. The designs are ranked by
+        as_built.median_strehl: a design that is best on paper is often hard to build.
+
+        single_achromat: the best single achromat for the same light, the design to beat.
+        bought_lens: the catalogue's tube lens nearest in focal length that covers the
+        wavelengths, set up the same way (its transmission is unknown); comparison_notes says
+        so if there is none. covered: sentences to pass on, saying what was searched (all
+        pairs, all triples among how many lens shapes), what was left out and whether it was
+        stopped; with no design, why. notes of a design: e.g. a coating not made for the
+        wavelengths. project_file: open it with load_project. An error says so if the job is
+        still running, failed or was cancelled.
+        """
+        return jobs.result(job_id)
+
+    def finish_tube_lens_search(job_id: str) -> dict:
+        """End a running tube lens search early, keeping the best designs so far; returns its
+        status. The result follows within seconds (ask tube_lens_search_status until done):
+        designs not yet judged as built have as_built null and are ranked behind the others,
+        and covered says how far the search got."""
+        return jobs.finish_early(job_id)
+
+    def cancel_tube_lens_search(job_id: str) -> dict:
+        """Stop a running tube lens search, with no result; returns its status."""
+        return jobs.cancel(job_id)
+
+    return [
+        start_tube_lens_search,
+        tube_lens_search_status,
+        tube_lens_search_result,
+        finish_tube_lens_search,
+        cancel_tube_lens_search,
+    ]
