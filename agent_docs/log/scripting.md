@@ -78,3 +78,12 @@ N: see log/files.md "Files over the ~1000-line limit that grew with the obstruct
 ### 261221 Catalogue scanners for scripts and agents (#451)
 D: `list_scanners`, `add_scanner` and `insert_scanner` (agent tools in `ct.scanner_tools`, `Bench` methods in `raycrafter.scanner_methods`), as the issue's Stage 6 brief asked. They are thin: placing is `c.scanner_parts`; a reply lists `new_element_indices` (one per mirror); an unknown part is a `ValueError`, as every refused edit. A scanner's role is no setting (the design's fast axis is chosen by rule, Rob 261220), so `set_mirror_scan` takes none.
 N: no tool sets the fast axis yet (`OpticalModel.set_fast_scanner` only); add one when an agent needs the override.
+
+### 261226 A found tube lens is opened as a project file (#593)
+D: the tube lens job saves each design as a `.raycrafter` file and `load_project` opens it; no tool takes a design as
+data. W: the window's link needs no new design-replacing tool, and the files are what a person keeps.
+D: `finish_tube_lens_search` is an agent tool. W: the tolerance analyses take most of the time, and the search's
+ranking on paper is already an answer.
+D: without `save_folder` the files are in a temporary folder that `TubeLensJobs.close` removes, but for a project written
+again since (its time differs from `as_found.json`). W: a window's Save writes to the file it opened, and that work must
+outlast the server.

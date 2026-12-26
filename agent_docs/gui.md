@@ -437,7 +437,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   but for a lesson step (`mode_for_plots`: the current mode if it shows every plot named at once, else the first of
   Summary/Rays/Field/Wavefront that does, else the one showing most); `MW.show_tab` (back aperture, detector placed)
   brings a tab forward only if the mode shows it.
-- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; at a line focus its stack
+- `wavefront_panels`: `PsfPanel` ("PSF" tab, linear/log) (#49; angles and `FAR_FIELD_LINE` for light that leaves parallel, #596; at a line focus its stack
   shows `light_sheet_plot.LightSheetPlot` instead, #439, buttons greyed; worked out on a
   `_LightSheetWorker` thread, stopped on a change or on closing: `stop_light_sheet`); `QualityVsFieldPanel` (the
   "Quality" tab, #345: buttons RMS spot / RMS wavefront / Strehl over a stack of
@@ -701,6 +701,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `undo_keys`.
+- `two_photon_panel` (#595): `TwoPhotonPanel`, the "Two-photon" tab: `SpotView` (`SpotPictures`: the side
+  view upright at the right, light from above, x/y at the top left, one scale; `SpotText` under x/y, headed FWHM) or `ScanView`, by the heading's buttons. `refresh` traces, then a `_Worker` thread
+  sums; `stop` on a change, a drag, closing, or hiding it (`showEvent` starts it again). A view gone back to is not worked out again.
+  `SpotView.arrange` gives the text the room it needs and the pictures the rest (none under
+  `SMALLEST_PICTURE_PX`; then the text scrolls if it must). Notices (what to put right; where a scan has no spot) are `_notice` labels. Its plots ask for no height (`Ignored`), else the workspace takes it from the bench. Only while in front, after changes settle. Greyed only with a light guide: `message`
+  says why there is nothing. `wait` is for tests.
 - `light_sheet_plot` (#439): `LightSheetPlot`, a light sheet's FWHM (solid) and 1/e^2 width (dashed)
   against z, the waist a dot, its length a band (`c.light_sheet`).
 - `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,

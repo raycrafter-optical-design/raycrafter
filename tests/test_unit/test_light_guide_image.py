@@ -71,6 +71,8 @@ def test_the_analyses_of_one_field_do_not_apply_to_a_guide():
     # eyepiece view (#417); everything else is available.
     assert "at infinity" in reasons.pop("star_field") and "at infinity" in reasons.pop("star_test")
     assert "needs a telescope" in reasons.pop("eyepiece_view")
+    # Two-photon excitation is for light over 700 nm (#595)
+    assert "700 nm" in reasons.pop("two_photon") and "700 nm" in reasons.pop("two_photon_scan")
     assert not any(reasons.values())
     set_light_guide(state)
     reasons = availability.unavailable_reasons(state)

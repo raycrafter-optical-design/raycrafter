@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -19,7 +19,7 @@ the sections, not matched to a round lens on import, ZMX and project round trips
 keeps the turn) `test_coma_corrector` (#397: lens-vault's EFL, coma and on-axis
 wavefront behind its paraboloid) `test_lens_support` `test_diode_windows` (#144: which parts, the locked assembly, the lens for scripts and replacement, traced as the whole file, edited window, ZMX round trip) `test_lens_selection` `test_part_metadata`
 `test_user_parts` `test_instrument_parts` `test_singlet_design` (#368: f against the thick-lens formula and the trace,
-best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
+best form, third-order spherical aberration, asphere) `test_mirror_design` (#368: R = 2 f, no OAP face, a placed paraboloid's point focus, a sphere's spherical aberration) `test_oriented_lenses` `test_fast_trace` `test_lens_search` `test_tube_lens_request` `test_tube_lens_search` (#593 recipe E, on `tests/small_lens_table.py`: a dozen lenses, seconds) `test_lens_shapes` (#593: counts, merged parts trace alike, arrays against OL, coatings, refused glasses) `test_catalogue_model_glass` (#144: Zemax's index on the bench, f, project and
 ZMX round trips, transmission);
 gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lists and places an OAP and an on-axis mirror). A test checks the catalogue is in the wheel (dev.md).
 
@@ -68,7 +68,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `generic_eyepieces()` (cached): the seven generic eyepiece forms as `GenericEyepiece` (entry, `half_field_deg`,
   `eye_relief_mm`), which `c.eyepieces` scales (#419).
 - `l.whitebox` (`scan_mirror_distance_mm`: a scan lens box's scan mirror, in front of its body = its
-  input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+  input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_NUMERICAL_APERTURE` / `numerical_aperture`: its maker's NA (only the Cousa, 0.5), #595; `BOX_COLLAR_SETTING_MM` / `collar_setting_mm`: the glass and water its correction collar is fixed for, #595; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, `TUBE_LENSES` (TL200-2P2; placed flipped, `is_usually_flipped`, log), or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
   Cousa" (405-1300 nm in two fitted bands that meet at 780 nm, #299; EFL 20.01 mm at 920 nm).
@@ -93,6 +93,47 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   medium, allowed; the focal length check starts in it (`c.immersion.object_medium`, #318); one
   it cannot hold is a reason, not a crash. A model glass in the lens is held by its numbers
   (`c.prescription.model_glasses_in_zmx_text`, #144); one that is no glass is a reason.
+- `c.lens_shapes` (#593): `lens_shape_table()` (cached, 1 to 6 s, no file): every optical shape once
+  (`LensShape`: surfaces, clear and outer diameter, `parts`), for the search engines (light collection, tube and
+  scan lenses). `LensShapeTable.choose(wavelengths_nm, kinds=, vendors=, focal_length_ranges_mm=, ...)` ->
+  `LensChoice`: the best part of each shape by coating, its transmission, marks where a coating's range or a
+  glass's absorption is unknown, and every shape left out by reason. A glass outside its dispersion formula's
+  range is refused (silicon in the visible), and so is a part no longer sold unless `allow_discontinued`.
+- `c.lens_shape_arrays`: `surface_arrays` (padded numpy arrays of many lenses, either way round) and `lens_faces`
+  (each face's `face_reflection.Face` with a part's coating). No tracing.
+- A design made of catalogue lenses, searched for (#593 recipe E, the tube lens; scan lenses next). Bench / MCP side:
+  scripting.md. No window yet.
+  - `c.oriented_lenses`: `lenses_for_search(table, wavelengths, wanted, least_clear_radius_mm, any_coating,
+    preferred_vendor)` -> `SearchLenses` (`oriented`, `parts` to buy, `left_out` counts by reason; `narrowest(most)`).
+    Round spherical lenses of 2 to `MAX_SURFACES` surfaces only. `OrientedLenses`: each shape both ways round as arrays
+    from `lens_shape_arrays.surface_arrays`, in 4 slots, with paraxial `matrices`. `clear_radius_mm`: the maker's
+    stated clear aperture, else `CLEAR_SHARE_WHERE_NOT_STATED` of the radius. Not `LensShapeTable.choose`: that has no
+    "any coating", no parts refused by name and no stated clear aperture.
+  - `c.fast_trace`: numpy only. `Light`; `trace(lenses, combination [n, k], gaps [n, k - 1], pupil distance, light)`
+    -> `Traced` (RMS wavefront in waves per field and wavelength at one flat plane, tilt and common focus fitted out;
+    `rim_use` > 1: light at a rim); `third_order` -> `Sums` (Seidel sums over the real surfaces at the real gaps, each
+    wavelength, and `spherical_sizes_waves`); `last_gap_for_focal_length`. A ranking tool, never a result.
+  - `c.lens_search`: `search(SearchTask, lens_count 1..3, progress, stop)` -> (`Found` best first, `Coverage`). All
+    pairs traced; all triples (first gap at `FIRST_GAP_SHARES`, last from the focal length) summed, the best
+    `TRACED_TRIPLES` traced; first gap of the best `REFINED` moved with real rays (`refine`). The focal length is held
+    at the value asked for wherever a gap gives it (`SearchTask.complete`, `reach`, `has_focal_length`); the tolerance
+    is only for the rest. `SearchTask.pupil_distances`
+    and `.penalty` are the hooks for a recipe with more targets (scan lens: telecentricity, mirror distance).
+  - `c.searched_design`: a found combination as an OS (`build_design`, `build_bought_lens`), `refocus` (one flat
+    plane, RaCr's wavefronts), `measure` -> `DesignMeasures` (RaCr's own analyses), `as_built` -> `AsBuilt` (the
+    tolerance analysis, default set, `builds_only=True`; `median_error`; `stop` raises `Stopped`; `is_behind` ends it
+    after `FEWEST_BUILDS`).
+  - `c.tube_lens_request`: `TubeLensRequest`, `checked` (defaults as shares of the focal length, refusals).
+  - `c.tube_lens_result`: `FoundDesign` (parts, gaps, `measures`, `score`, `save_project`), `TubeLensResult`
+    (`designs`, `single_achromat`, `bought_lens`, `covered` sentences, `coverage`, `to_plain`, `save_projects`), and
+    the sentences (`coverage_sentence`, `left_out_sentence`, `nothing_found`, `tie_sentence`,
+    `tolerance_sentence`). `give_ranks`: designs too close to call (`are_tied`) share a rank.
+  - `c.tube_lens_search`: `find_tube_lenses(request, catalog, progress, stop)` -> `TubeLensResult`. `are_alike`
+    (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
+    `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
+    listed), `_designs_to_build`, `_is_behind`, `_apply_preference`.
+- `c.lens_file_reader`: `read_lens_surfaces`, a lens file's surfaces without Optiland (0.5 ms, not 15 to 25), equal
+  to `prescription_from_zmx_text` for all 10,614 files; after new lens files, compare them all again.
 - `c.diode_windows` (#144, Rob 261223): a collimating asphere's vendor file (Thorlabs, Edmund; 345 parts:
   A, C, N, 354xxx, Edmund moulded and 681xx) holds the laser diode's window (thin flat plate,
   <= `MAX_WINDOW_THICKNESS_MM`, BK7/N-BK7/K3/ZnSe, in air at either end), for which the lens is
@@ -234,6 +275,10 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
    `tests/test_unit/test_scanner_catalogue.py`.
 
 ## Rules and pitfalls
+- Searching for a design (#593): every number shown comes from RaCr's analyses of the built OS (`searched_design`),
+  never from `fast_trace`. Rank by quality as built, not on paper. A new recipe is a `SearchTask` subclass and its
+  own request and result modules; do not add recipe rules to `lens_search` or `fast_trace`.
+- `lens_search` holds `ROWS_AT_A_TIME` combinations at once: raise it and the search passes 1 GB.
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`), and
   must not import `raycrafter.core` at module level: `c` imports `l` as it loads (cycle).
   `l.whitebox` imports `c.black_box` inside its functions.

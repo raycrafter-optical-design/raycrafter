@@ -25,6 +25,7 @@ from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
+from raycrafter.core.far_field import far_field_text
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
@@ -900,6 +901,8 @@ def psf_text(result: PsfResult) -> str:
                 f"{result.rms_wavefront_waves:.3f} waves"
             )
         return result.unavailable_reason
+    if result.far_field is not None:  # light that leaves parallel: angles (#596)
+        return far_field_text(result)
     return (
         f"Strehl {strehl_text(result.strehl, result.strehl_bound)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   "
