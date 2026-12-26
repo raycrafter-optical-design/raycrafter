@@ -35,12 +35,16 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog.catalog import CatalogEntry
 
 # Of a field's light, below which nothing is said. Were a mount to block all of it, 99 % of the
 # light would still get through, which the report's "Light through" calls well within
 # (``report_header.LIGHT_THROUGH``).
 LIGHT_SHARE_MIN = 0.01
 RAYS_PER_FIELD = 600  # spread evenly over the pupil: the share is good to under 1 %
+# Of its diameter, for a lens whose vendor states no clear aperture: what Thorlabs states of most
+USUAL_CLEAR_SHARE = 0.9
+SAME_SIZE_MM = 1e-6
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,24 @@ class LightOutside:
             f"{100.0 * self.fraction[self.worst]:.0f} % of the light is outside {self.name}'s "
             f"clear aperture ({which}{size} mm); a mount may block it"
         )
+
+
+def clear_diameter_in_mount(part: CatalogEntry) -> tuple[float, bool]:
+    """The clear aperture (mm) to count on for a round catalogue lens in a mount, and whether its
+    vendor states it.
+
+    That is the stated one, or what lets light through where that is no more. A lens whose file
+    passes light through the whole glass, with nothing stated, gets ``USUAL_CLEAR_SHARE`` of its
+    diameter. One value for all its faces, as the catalogue has; a complete design's surfaces
+    each keep their own aperture where that is smaller.
+    """
+    if part.stated_clear_mm is not None:
+        return part.stated_clear_mm[0], True
+    if part.per_surface_apertures or (
+        part.clear_diameter_mm < part.outer_diameter_mm - SAME_SIZE_MM
+    ):
+        return part.clear_diameter_mm, True
+    return USUAL_CLEAR_SHARE * part.outer_diameter_mm, False
 
 
 def stated_clear_mm(lens: PlacedLens) -> tuple[float, ...] | None:

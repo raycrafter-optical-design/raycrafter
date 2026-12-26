@@ -53,11 +53,13 @@ class CollectionSearchMethods:
         Returns
         -------
         CollectionSearchResult
-            ``ceiling`` is the most any lenses could deliver; ``designs`` the ten best, each
-            with its parts, gaps, the share delivered (``score``), its coating range, its room
-            for error and ``collection``'s own check; ``first_try`` what a person would try;
-            ``statement`` what was searched and what was not. ``open_found_design`` puts one on
-            the bench.
+            ``ceiling`` is the most any lenses could deliver; ``designs`` the ten best, each with
+            its parts, gaps, the share delivered in a mount (``score``: only light inside the
+            lenses' stated clear apertures counts, and the order goes by it), its coating range, the
+            share through the whole glass (``whole_glass_score``: what the opened design shows), its
+            room for error and ``collection``'s own check of the latter; ``first_try`` what a person
+            would try; ``statement`` what was searched and what was not. ``open_found_design`` puts
+            one on the bench.
 
         Raises
         ------

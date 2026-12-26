@@ -75,7 +75,7 @@ class Candidate:
     gaps : tuple of float
         As ``collection_trace`` has them.
     score : float
-        ``collection_problem.true_scores``.
+        ``collection_problem.true_scores``: the share delivered in a mount.
     ranking : float
         The score less the suppliers' margins: what the search orders by.
     """
@@ -352,7 +352,7 @@ def _search_pairs(
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
-        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} %")
+        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} % in a mount")
     if not is_tried.all():
         left = float(flat_bound[~is_tried].max())
         outcome.highest_bound_left = max(outcome.highest_bound_left, left)
