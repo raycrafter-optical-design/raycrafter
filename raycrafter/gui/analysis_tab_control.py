@@ -237,7 +237,7 @@ class AnalysisTabControl(_MainWindowPart):
             straight_polylines(focus_guides(self.side_view.drawn_state))
         )
         if self.folded.is_shown():
-            state = self.model.state
+            state = self.side_view.drawn_state
             self.folded.view.focus_guides.show(folded_polylines(state, focus_guides(state)))
         else:
             self.folded.view.focus_guides.clear()

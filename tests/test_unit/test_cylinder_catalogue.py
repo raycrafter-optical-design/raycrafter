@@ -175,8 +175,8 @@ def test_the_lens_browser_groups_a_rectangle_by_its_size(catalog):
     assert size_key(entry) == (22.0, 20.0)
     assert size_label((22.0, 20.0)) == "22 x 20 mm"
     tree = group_for_tree([entry, catalog.find(ROUND_CYLINDER)])
-    # Round by its mechanical diameter (13.5 mm), the rectangle by its larger side.
-    assert list(tree[CYLINDRICAL_LENSES]) == [13.5, (22.0, 20.0)]
+    # Round by its outside diameter (12.5 mm, as its name says), the rectangle by its larger side.
+    assert list(tree[CYLINDRICAL_LENSES]) == [12.5, (22.0, 20.0)]
 
 
 def test_agents_are_told_a_lens_is_a_rectangular_cylinder():

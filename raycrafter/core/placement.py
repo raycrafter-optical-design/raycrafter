@@ -129,6 +129,7 @@ def _lens_from_file(entry: CatalogEntry, front_z: float) -> PlacedLens:
         black_box=entry.part_number if is_black_box else None,
         flipped=is_black_box and whitebox.is_usually_flipped(entry.part_number),
         rectangle_mm=entry.rectangle_mm,
+        outside_diameter_mm=entry.outside_diameter_mm,
     )
 
 

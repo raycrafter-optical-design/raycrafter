@@ -425,3 +425,15 @@ D: refused: a length unit other than mm, and a curved face from a medium into ai
 W: each loaded wrongly with no note. Refusing beats scaling lengths: no file in inches was at hand to check every scaled value.
 D: `project_elements` writes `rectangle_mm` only where there is one.
 W: 0.1.7 refuses an unknown key, so it refused every project with an aperture or window.
+
+### 261225 Which mechanical semi-diameter (MEMA) of a ZMX file is the glass (#145)
+D: only one marked as fixed (second word 1); written so for a lens with two sizes.
+W: Zemax works out the unmarked ones from the clear sizes, also on Zemax-saved files where they differ from DIAM. Vendor files mark almost none, even real sizes, but their lenses are matched to the catalogue, which has both sizes.
+X: every MEMA larger than DIAM: would give lenses a glass size nobody stated.
+
+### 261225 An Edmund lens's outside size is a key 0.1.7 refuses (#145)
+D: `outside_diameter_mm` in the lens's part, written only where the glass is larger than what passes light.
+W: 0.1.7 refuses any key it does not know, at every level, so no added key can be made harmless to it. The way round, no key
+and the size looked up in the catalogue on opening, would redraw every saved Edmund lens larger, could make its saved gaps too
+small, and changes committed exports' MEMA. Thorlabs' whole-glass lenses need no key.
+N: 0.1.8 was given the key before its release (kept and written back, not used), so only 0.1.7 and older are cut off.

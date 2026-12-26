@@ -11,7 +11,7 @@
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object` `test_zmx_front_stop_aiming`
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_lens_sizes` (#145) `test_zmx_import_object` `test_zmx_front_stop_aiming`
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations` `test_zmx_system_lines`
 `test_plate_tilt_files`, `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
@@ -566,8 +566,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
-- `project_elements.OUTSIDE_SIZE_KEY` (#145): a key of a lens's `part` that the version after 0.1.8 writes. 0.1.8 keeps it
-  (`PlacedLens.outside_diameter_mm`) and writes it back, and uses it for nothing, so it opens those designs.
+- Outside sizes in files (#145). Project: `project_elements.OUTSIDE_SIZE_KEY` in a lens's `part`, only where its glass is
+  larger than what passes light (nearly all Edmund lenses, Thorlabs' molded aspheres and mounted cylinders); 0.1.7 refuses
+  the unknown key, 0.1.8 keeps it and writes it back but does not use it. The clear aperture Thorlabs states is never in a file (`c.clear_aperture`). ZMX out:
+  `write_outside_sizes` puts the outside size on every glass face as `MEMA <radius> 1` (fixed); a lens of one size keeps
+  `MEMA <clear> 0`. ZMX in: MEMA never stops light. A catalogue match has the catalogue's sizes. An unmatched round lens
+  takes the largest MEMA marked fixed on its glass faces (`zmx_import_lenses.outside_diameter_mm`) if larger than the
+  clear size and its faces reach it (else a note); an unmarked one is ignored, as Zemax works those out itself.
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2

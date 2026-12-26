@@ -9,10 +9,15 @@ Each release also has a release message on
 **New**
 
 - **Set several gaps at once**, from scripts and for agents (no window yet): say what the design is to do (expand a beam, relay an image, focus to a spot or collimate a source), which gaps may change and, if you like, the magnification and the longest total length. RayCrafter finds the gaps with the smallest spot, or the best collimated light, over all the fields. It loses no light at a rim that got through before, puts no focus inside glass and is never worse than what you had. Where a target cannot be met you get the design nearest to it (the best light among those about as near), and it says how near. It also says when different starting points end at different designs. The gaps are not set if the design has changed since the search began. `Bench.optimise_gaps`; for agents `start_gap_search` and `apply_optimised_gaps` ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
+- **The bench from above (x/z)** is now shown for every design: with fold mirrors, scanners, obstructions, cage cubes and tilted plates too. A galvo pair shows one axis' scan in each view. *Fold* works there for a bench that folds to the side ([#576](https://github.com/raycrafter-optical-design/raycrafter/issues/576)).
+- **A warning when light falls outside a lens's stated clear aperture** ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)). Thorlabs guarantees a lens over about 90 % of its diameter, but light passes through all of the glass, as in its lens files, and RayCrafter traces it. Where 1 % or more of a field's light is outside and reaches the image, the status bar, the vignetting plot's notes, the report and the summary for scripts and agents name the lens and the share, as a mount may block that light. No result changes.
+- **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
+- **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 
 **Fixes**
 
 - **Optimising a gap with a tilted plate on the bench** traced the plate too thick (at 45°, by 41 %), so the gap found was a little off ([#593](https://github.com/raycrafter-optical-design/raycrafter/issues/593)).
+- **In x/z** the beam diameter that a filled stop sets was shown as 0 mm, and the line of an image curved in y only was thin, though the image is flat there.
 
 
 ## [0.1.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.8) (2026-12-26)

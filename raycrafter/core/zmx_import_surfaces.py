@@ -79,6 +79,11 @@ class SurfaceExtras:
         True if the DIAM line's second word is 1 (the semi-diameter is fixed, not automatic).
         On a lens face with no aperture line, Zemax then holds a floating aperture of that
         radius, which blocks rays (``floating_aperture``, #223).
+    fixed_mechanical_semi_diameter_mm : float or None
+        The mechanical semi-diameter (MEMA), if the file marks it as fixed (its second word is
+        1): the outside size of the glass, which blocks no rays (#145). None for one Zemax
+        worked out by itself, which says nothing of the glass
+        (``zmx_import_lenses.outside_diameter_mm``).
     square_half_widths_mm : tuple of float or None
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
@@ -114,6 +119,7 @@ class SurfaceExtras:
     glass_name: str = ""
     semi_diameter_mm: float | None = None
     fixed_semi_diameter: bool = False
+    fixed_mechanical_semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
     obscuration: ZmxObscuration | None = None
 
@@ -185,6 +191,8 @@ def read_surface_extras(
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
                     surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
+                elif words[0] == "MEMA" and len(words) > 2 and float(words[2]) == 1.0:
+                    surface.fixed_mechanical_semi_diameter_mm = float(words[1])
                 elif words[0] in (*OBSCURATION_KEYWORDS, SPIDER, "OBDC"):
                     surface.obscuration = read_obscuration(words, surface.obscuration)
                 elif words[0] == "SQAP" and len(words) > 2:

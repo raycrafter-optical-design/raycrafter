@@ -5,10 +5,18 @@ import math
 import numpy as np
 
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.element_drawing import mirror_outline_mm
+from raycrafter.core.fold_mirrors import make_mirror, rim_points
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.section_view import X_SECTION, Y_SECTION, drawn_state, x_section_refusal
+from raycrafter.core.section_view import (
+    X_SECTION,
+    Y_SECTION,
+    drawn_element,
+    drawn_state,
+    folded_refusal,
+)
 from raycrafter.core.state import BeamField, Detector, DetectorShape, PlacedLens
 
 WAVELENGTH_NM = 587.6
@@ -53,8 +61,24 @@ def test_a_fan_along_x_sees_no_power_in_a_y_cylinder():
     assert np.nanmax(np.abs(along_x.x[0])) > 1.0 and np.allclose(along_x.y, 0.0, atol=1e-12)
 
 
-def test_the_x_section_is_refused_with_a_mirror():
+def test_a_mirror_is_drawn_at_its_true_place_from_above():
+    """The y of what is drawn is the x of the real face; the design keeps its direction."""
+    for turn_deg in (0.0, 90.0, 30.0, 180.0, 270.0):
+        for settings in ({}, {"radius_mm": 100.0, "off_axis_deg": 60.0}):
+            mirror = make_mirror(50.0, turn_deg=turn_deg, **settings)
+            seen_z, seen_x = mirror_outline_mm(drawn_element(mirror, X_SECTION))
+            rim = rim_points(mirror)
+            # The same points; an off-axis parabola's rim may begin at another of them.
+            apart_z, apart_x = seen_z[:, None] - rim[:, 2], seen_x[:, None] - rim[:, 0]
+            assert np.hypot(apart_z, apart_x).min(axis=1).max() < 1e-9
+            assert mirror.turn_deg == turn_deg
+
+
+def test_the_folded_view_refuses_only_a_fold_that_leaves_the_section():
     model = cylinder_model()
-    assert x_section_refusal(model.state) == ""
-    model.add_mirror()
-    assert x_section_refusal(model.state) == "Not with mirrors"
+    assert folded_refusal(model.state, X_SECTION) == folded_refusal(model.state, Y_SECTION) == ""
+    mirror = model.add_mirror()
+    for turn_deg, in_y, in_x in ((90.0, True, False), (180.0, False, True), (30.0, False, False)):
+        mirror.turn_deg = turn_deg
+        assert (folded_refusal(model.state, Y_SECTION) == "") == in_y
+        assert (folded_refusal(model.state, X_SECTION) == "") == in_x

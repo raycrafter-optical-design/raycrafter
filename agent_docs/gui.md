@@ -199,7 +199,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   tag names it; View > Folded side view draws it folded). The element menu
   leaves out Flip, stop and back aperture for a mirror, which it refuses.
 - `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
-  view, bottom-right of the data area: the y/z pill (anchored, never moves, greyed while folded)
+  view, bottom-right of the data area: the y/z pill (anchored, never moves)
   and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
   a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
@@ -678,8 +678,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   against z, the waist a dot, its length a band (`c.light_sheet`).
 - `section_switch` (#449): `SectionSwitch`, the y/z pill ("y/z" names the section shown,
   "x/z" the other; there is no axis glyph any more, #498); its place is `view_buttons`'; `SideView.section`, `SideView.drawn_state` (`c.section_view`) is what
-  the side view, its image surface, detector and media draw. Greyed with the reason as tooltip
-  where `x_section_refusal` says so (checked before every fast-path trace, then back to y-z).
+  the side view, its image surface, detector and media draw, and (#576) `mirror_graphics`, the folded view,
+  the ghosts (`Placement.section`); one element alone: `drawn_element` (picking). Every straight design has both
+  sections. Folded, `refresh` greys the pill if the other section has a fold out of its plane
+  (`folded_refusal`), and shows the other if only that can be drawn, going back on Unfold (`straight_section`).
+  Texts that name a direction come from the design's own element, never the drawn one.
   The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
 - `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never
   reorder, the name is historical). Every drop-down is one

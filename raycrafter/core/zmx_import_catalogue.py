@@ -234,6 +234,7 @@ def match_catalogue(
                     mount_type=entry.mount_type,
                     rectangle_mm=entry.rectangle_mm,
                     rotation_deg=rotation_deg,
+                    outside_diameter_mm=entry.outside_diameter_mm,
                 )
     return None
 

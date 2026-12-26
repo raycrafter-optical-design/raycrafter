@@ -172,6 +172,9 @@ def _element_properties(element: AnyElement) -> dict:
         "vendor": element.vendor,
         "mount_type": element.mount_type,
         "semi_aperture_mm": json_number(element.semi_aperture),
+        # The glass's outside size, by which it is drawn and spaced (#145); a rectangular
+        # lens's is its height, and the clear one where no other is known
+        "outside_diameter_mm": json_number(2.0 * element.outside_semi_diameter_mm),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
@@ -440,6 +443,12 @@ class DesignTools(
         (category "Off-axis parabolas", e.g. query "OAP"), whose ``focal_length_mm`` is the
         reflected focal length. Place one with ``add_mirror`` or ``insert_mirror``
         (``part_number``), not ``add_lens``.
+        ``min_diameter_mm`` is the smallest outside diameter: 25.4 finds the 1 inch lenses. Each
+        lens has both sizes: ``outside_diameter_mm``, and ``clear_diameter_mm``, beyond which it
+        stops light (less for most of Edmund's; equal where the whole glass is clear or only one
+        size is known). ``stated_clear_aperture_mm`` is given where the vendor guarantees less
+        than passes (Thorlabs, usually 90 %): keep the beam within it, as a mount may cover the
+        rest. It is the diameter, or a rectangular lens's [width, height].
         Focal lengths are signed: a diverging lens has a negative one. A design whose source
         states its object side also has ``numerical_aperture``, ``working_distance_mm``,
         ``immersion`` and the first sentence of its ``notes`` (``get_lens`` has them all).
@@ -477,7 +486,9 @@ class DesignTools(
         those are not traced on, so they are missing from the spots, though the lens itself
         may pass them. It also names any immersion objective whose front's gap (in front of
         it, or after it if turned round) holds another medium than its design's
-        (``immersion_warnings``).
+        (``immersion_warnings``), and any lens with 1 % or more of a field's light outside the
+        clear aperture its vendor states: that light is traced on, but the lens's quality is not
+        guaranteed there and a mount may block it.
 
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
@@ -1006,6 +1017,7 @@ class DesignTools(
             "mount_type": entry.mount_type,
             "focal_length_mm": json_number(entry.focal_length),
             "clear_diameter_mm": json_number(entry.clear_diameter_mm),
+            "outside_diameter_mm": json_number(entry.glass_diameter_mm),
             "category": entry.category,
             "family": entry.family,
             "coating": entry.coating,
@@ -1020,6 +1032,10 @@ class DesignTools(
             "notes": entry.notes if full_notes else first_sentence(entry.notes),
         }
         summary.update({key: value for key, value in stated.items() if value})
+        if entry.stated_clear_mm is not None:  # less than passes light (#145)
+            summary["stated_clear_aperture_mm"] = [
+                json_number(size) for size in entry.stated_clear_mm
+            ]
         if entry.rectangle_mm is not None:
             # A rectangular lens: its clear diameter above is its height (#365).
             summary["rectangle_mm"] = [json_number(size) for size in entry.rectangle_mm]

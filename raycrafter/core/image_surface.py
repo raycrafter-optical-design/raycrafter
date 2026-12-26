@@ -484,7 +484,9 @@ def image_aperture_marks(state: OpticalState) -> tuple[np.ndarray, np.ndarray]:
 def image_half_height_mm(state: OpticalState) -> float:
     """How far from the axis the side view's curve of the image is drawn: as far as the widest
     lens, if the surface reaches that far."""
-    widest = max((lens.semi_aperture for lens in state.lenses), default=DRAWN_HALF_HEIGHT_MM)
+    widest = max(
+        (lens.outside_semi_diameter_mm for lens in state.lenses), default=DRAWN_HALF_HEIGHT_MM
+    )
     return _side_view_reach_mm(image_shape(state), max(widest, DRAWN_HALF_HEIGHT_MM))
 
 

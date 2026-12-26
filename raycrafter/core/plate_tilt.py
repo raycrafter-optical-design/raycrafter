@@ -97,7 +97,8 @@ def tilt_problem(element: object, tilt_x_deg: float, tilt_y_deg: float) -> str:
 def half_extent_mm(lens: PlacedLens, tilt_axis: str) -> float:
     """Half of how far (mm) a lens reaches across a tilt axis: along y for a tilt about "x",
     along x for one about "y". A round lens's radius; a rectangle's, turned about the axis by
-    ``rotation_deg``, is that of its furthest corner."""
+    ``rotation_deg``, is that of its furthest corner. Of the whole glass (#145)."""
+    lens = lens.whole_glass()
     if lens.rectangle_mm is None:
         return lens.semi_aperture
     width_mm, height_mm = lens.rectangle_mm
@@ -349,8 +350,9 @@ def plate_section(lens: PlacedLens, point_count: int = 60) -> PlateSection:
     x, the plate is a slab turned in the view. Tilted about y, the cut through its centre is a
     slab ``1 / cos`` of the tilt thicker, and its rims (circles, or the sides of its rectangle)
     are foreshortened either side: the half of each nearer the viewer (at negative x) solid,
-    the other faint.
+    the other faint. At its outside size (#145).
     """
+    lens = lens.whole_glass()
     centre_z = lens.z + 0.5 * lens.thickness
     half_thickness, half_height = 0.5 * lens.thickness, _cut_half_height_mm(lens)
     turn = rotation_xy(lens.tilt_x_deg, lens.tilt_y_deg)
