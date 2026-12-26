@@ -118,7 +118,7 @@ def test_what_is_wrong_in_a_row_folded_away_is_said(opened):
     wrong, why = window.search.form.problem(window.values_page.values())
     assert wrong in {row.key for row in window.search.form.more}
     assert window.values_page.more_words.isVisible()
-    assert window.values_page.more_words.text() == why
+    assert window.values_page.more_words.text().endswith(f": {why}")
 
 
 def test_a_list_of_a_search_ended_early_says_so(opened):

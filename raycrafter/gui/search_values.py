@@ -44,6 +44,8 @@ WIDEST_FORM_PX = 640
 FORM_WIDTH_PX = 548
 FOLD_ICON_PX = 12
 
+WRONG_STYLE = f"color: {palette.WARNING_TEXT};"  # of words that say what is wrong
+
 
 def fold_icon(is_open: bool) -> QIcon:
     """The small triangle of something folded: to the right when closed, down when open."""
@@ -188,7 +190,7 @@ class _RowWidget(QWidget):
     def say(self, words: str, is_problem: bool) -> None:
         """Show these words beside the boxes, in red where something is wrong."""
         self.hint.setText(words)
-        self.hint.setStyleSheet(f"color: {palette.WARNING_TEXT};" if is_problem else "")
+        self.hint.setStyleSheet(WRONG_STYLE if is_problem else "")
 
     def take_focus(self) -> None:
         """Put the keyboard in the row's first box, its number or text marked to be typed over."""
@@ -320,8 +322,9 @@ class ValuesPage(QWidget):
             is_wrong = key == wrong
             row.say(why if is_wrong else hints.get(key, row.row.hint), is_wrong)
         # What is wrong in a row that is folded away is said here
-        is_hidden = wrong in {row.key for row in self.form.more}
-        self.more_words.setText(why if is_hidden else self.form.folded(values))
+        hidden = next((row.name for row in self.form.more if row.key == wrong), "")
+        self.more_words.setText(f"{hidden}: {why}" if hidden else self.form.folded(values))
+        self.more_words.setStyleSheet(WRONG_STYLE if hidden else "")
         self.sketch.show_sketch(self.form.sketch(values))
         self.outlook.setText(
             "".join(
