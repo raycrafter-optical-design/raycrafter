@@ -46,6 +46,7 @@ from raycrafter.core.cage_cubes import NOTHING
 from raycrafter.core.cylinders import side_section
 from raycrafter.core.element_drawing import (
     ENGRAVING_ALPHA,
+    OPENING_LINE_WIDTH_PX,
     STAMP_ALPHA,
     BoxStamp,
     aperture_blade_mm,
@@ -255,6 +256,34 @@ class GlassFill(QGraphicsPathItem):
         painter.restore()
 
 
+class OpeningBlades(pg.PlotCurveItem):
+    """The blades about the openings inside a lens (``LensOutline.blades``), such as an
+    objective's back aperture, OPENING_LINE_WIDTH_PX wide on every screen.
+
+    They are never dashed, on a ghost neither: they are short, and show which way round it is.
+    A plot's pens count a screen's own pixels, which are half as wide on a high-density screen,
+    so this one is widened by the screen's ratio as it is painted.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(connect="finite")
+
+    def show_blades(self, blades: list[tuple[np.ndarray, np.ndarray]], colour) -> None:
+        """Draw these (none: nothing) in this colour."""
+        if not blades:
+            self.setData([], [])
+            return
+        pen = pg.mkPen(colour, width=OPENING_LINE_WIDTH_PX)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # so that the opening is not drawn narrower
+        self.setData(*_joined(blades), pen=pen)
+
+    def paint(self, painter, option, widget) -> None:
+        """Paint them as wide on this screen as on any other."""
+        ratio = painter.device().devicePixelRatioF()
+        self.opts["pen"].setWidthF(OPENING_LINE_WIDTH_PX * ratio)
+        super().paint(painter, option, widget)
+
+
 class LensShape(ElementShape):
     """The pyqtgraph items that draw a lens.
 
@@ -283,7 +312,8 @@ class LensShape(ElementShape):
             self.faint = pg.PlotCurveItem(connect="finite")
             self.band = QGraphicsPathItem()  # a painted ring on a black box's housing
             self.band.setPen(pg.mkPen(None))
-            self.items = [self.fill, self.band, self.faint, self.outline]
+            self.blades = OpeningBlades()
+            self.items = [self.fill, self.band, self.faint, self.outline, self.blades]
         for item in self.items:
             plot_item.addItem(item)
         self.stamp: StampLabel | None = None  # made when a black box is drawn
@@ -303,6 +333,7 @@ class LensShape(ElementShape):
         shell = box_shell(element)
         if shell is not None:
             self._draw_shell(shell, shapes, line_style, ghost=dashed)
+            self.blades.show_blades(shapes.blades, palette.TOOL_INK)
             self._draw_stamp(element, palette.TOOL_INK)
             return
         path = pg.arrayToQPath(*_joined(shapes.bodies), connect="finite")
@@ -343,12 +374,13 @@ class LensShape(ElementShape):
             self.outline.setPen(pg.mkPen(palette.TOOL_INK, width=1.35))
         else:
             self.fill.setBrush(pg.mkBrush(colour_with_alpha(colour, fill_alpha)))
+        self.blades.show_blades(shapes.blades, self.outline.opts["pen"].color())
         self._draw_stamp(element, colour)
 
     def _draw_shell(self, shell: BoxShell, shapes, line_style, ghost: bool) -> None:
         """A black box that has its housing drawn: pale blue, shaded as a round thing is, in
-        ink, with the blades of its stop (``shapes.lines`` after the plain body's two). A housing
-        whose lenses are known is drawn fainter, as if cut open, with them inside it."""
+        ink. A housing whose lenses are known is drawn fainter, as if cut open, with them
+        inside it."""
         path = pg.arrayToQPath(*shell.silhouette, connect="all")
         self.fill.setPath(path)
         self.fill.bodies = []
@@ -367,7 +399,7 @@ class LensShape(ElementShape):
         self.band.setPath(band_path)
         self.band.setBrush(pg.mkBrush(colour_with_alpha(palette.SHELL_BAND, alpha)))
         lines = [shell.silhouette]
-        faint_lines = [*shell.details, *shapes.lines[2:]]
+        faint_lines = list(shell.details)
         if shell.is_cut_open:
             for z, y in shapes.bodies:
                 band_path.addPath(pg.arrayToQPath(z, y, connect="all"))
@@ -900,6 +932,8 @@ class Placement:
         The shadow under the ghosts, which makes them look lifted off the bench.
     section : str
         The section the side view shows (``core.section_view``), which the ghosts are drawn in.
+    pointer : QPointF or None
+        Where the pointer last had the ghosts (scene coordinates).
     """
 
     elements: list[AnyElement]
@@ -911,6 +945,7 @@ class Placement:
     note: str = ""
     shadow: GhostShadow | None = None
     section: str = Y_SECTION
+    pointer: QPointF | None = None
 
     @property
     def name(self) -> str:

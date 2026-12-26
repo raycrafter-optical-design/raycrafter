@@ -21,6 +21,7 @@ from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     ENGRAVING_ALPHA,
+    OPENING_LINE_WIDTH_PX,
     STAMP_ALPHA,
     aperture_blade_mm,
     aperture_radius_mm,
@@ -193,8 +194,10 @@ def draw_box_shell(axes, shell: BoxShell, blades) -> None:
         strip.set_clip_path(clip)
     for band_z, band_y in shell.bands:
         axes.fill(band_z, band_y, color=palette.SHELL_BAND, alpha=0.6, linewidth=0, zorder=3)
-    for line_z, line_y in [*shell.details, *blades]:
+    for line_z, line_y in shell.details:
         axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=0.7, alpha=0.45, zorder=4)
+    for line_z, line_y in blades:
+        axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=OPENING_LINE_WIDTH_PX, zorder=4)
     axes.plot(*shell.silhouette, color=palette.TOOL_INK, linewidth=1.1, zorder=4)
 
 
@@ -323,7 +326,7 @@ def draw_element(
     shell = box_shell(element)
     if shell is not None:
         if shell.is_cut_open:  # its lenses are known, and drawn in it
-            draw_box_shell(axes, shell, [])
+            draw_box_shell(axes, shell, shapes.blades)
             for body_z, body_y in shapes.bodies:
                 axes.fill(
                     body_z, body_y, color=palette.TOOL_BRASS, alpha=0.25, linewidth=0, zorder=3
@@ -331,13 +334,15 @@ def draw_element(
             for line_z, line_y in shapes.lines:
                 axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=1.0, zorder=4)
             return
-        draw_box_shell(axes, shell, shapes.lines[2:])  # its stop's blades
+        draw_box_shell(axes, shell, shapes.blades)  # its stop's blades
         stamp_black_box(axes, element, palette.TOOL_INK)
         return
     for body_z, body_y in shapes.bodies:
         axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
     for line_z, line_y in shapes.lines:
         axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
+    for line_z, line_y in shapes.blades:  # an objective's back aperture, a stop of its own
+        axes.plot(line_z, line_y, color=colour, linewidth=OPENING_LINE_WIDTH_PX, zorder=4)
     for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
         axes.plot(line_z, line_y, color=colour, linewidth=1.0, alpha=0.45, linestyle="--", zorder=4)
     stamp_black_box(axes, element, colour)

@@ -681,10 +681,8 @@ class WindowLayout(_MainWindowPart):
         # Releasing a dragged item brings back the readouts that are skipped during a drag.
         self.side_view.drag_finished.connect(self.request_update)
 
-        # F and Delete/Backspace act on the lens under the pointer.
-        QShortcut(
-            QKeySequence("F"), self, activated=lambda: self.act_on_hovered_element(self.flip_lens)
-        )
+        # F and Delete/Backspace act on the lens under the pointer; F on one being placed first.
+        QShortcut(QKeySequence("F"), self, activated=self.flip_ghost_or_hovered)
         for delete_key in ("Delete", "Backspace"):  # Backspace is "delete" on Mac keyboards
             QShortcut(
                 QKeySequence(delete_key),

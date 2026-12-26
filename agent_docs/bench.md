@@ -305,6 +305,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
+- `c.image_gives_way`: "Lock focus" (`OM.focus_is_locked`, set by MW) and moves: `for_edit` is what an edit runs in
+  (`keeps_instruments` does it), `gives_way` whether, `out_of_the_way` how. Tests `test_image_gives_way`.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `minimum_image_gap_mm` (0.05 mm in a medium: a depth in the sample, e.g. 0.35 mm of water behind a cover glass, which `c.replacement` keeps when that glass is changed), `gap_index_at` (picking a gap at a z),
   `facing_surface`.
@@ -693,6 +695,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
   "off F" only when near. A scanner in front of every lens does belong there (the scan lens's F):
   its gap warns at any distance (#501).
+- With "Lock focus" on, the IP is no obstacle to a move (`move_element`, `move_to`; with a return pass also the edits
+  that can lengthen it): the edit is made with the IP out of the way, then the IP goes back if still behind the last
+  element, else along with it, and MW refocuses. Otherwise a lens creeps on by its gap to the IP - 1 mm an event.
+  Exception: what does not focus (iris, fold mirror, window, cube, plate) stops before a real focus, or beams' crossing,
+  which it cannot move; not where the IP only follows the last element (one collimated beam). New edit that brings
+  the last element nearer to the IP: add it to `MOVES` or `RETURN_PASS_EDITS`.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

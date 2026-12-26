@@ -150,7 +150,7 @@ def test_a_design_is_drawn_element_by_element_with_flat_steps_and_stop_blades(de
         (body_z.min(), body_z.max(), np.abs(body_y).max()) for body_z, body_y in outline.bodies
     ]
     assert extents == [(100.0, 102.0, 10.0), (108.0, 110.0, 5.0)]  # the air is not filled
-    blades = outline.lines[-2:]
+    blades = outline.blades
     assert [list(blade_z) for blade_z, _y in blades] == [[105.0, 105.0]] * 2
     assert [list(blade_y) for _z, blade_y in blades] == [[2.0, 10.0], [-2.0, -10.0]]
 

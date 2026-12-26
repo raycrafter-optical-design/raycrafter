@@ -96,7 +96,7 @@ def test_the_stop_is_drawn_on_the_input_plane_and_stated_in_the_part_details():
     box = state.elements[0]
     blades = [
         (z, y)
-        for z, y in lens_outline(box).lines
+        for z, y in lens_outline(box).blades
         if z.size == 2 and z[0] == z[1] and abs(z[0] - 0.0) < 1e-9
     ]
     assert len(blades) == 2
@@ -106,7 +106,7 @@ def test_the_stop_is_drawn_on_the_input_plane_and_stated_in_the_part_details():
 
     other = make_lens(vendors.load_catalog()[OTHER_BOXES[1]], 0.0)
     # the same box shape, with no blades unless there is a stop
-    assert len(lens_outline(other).lines) == len(lens_outline(box).lines) - 2
+    assert not lens_outline(other).blades
     assert not any("stop" in detail for detail in part_details(other, None))
 
 
