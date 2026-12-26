@@ -101,7 +101,7 @@ def surface_arrays(
             )
     wavelengths = np.atleast_1d(np.asarray(wavelengths_nm, dtype=float))
     lens_count = len(shapes)
-    turned = np.broadcast_to(np.asarray(turned, dtype=bool), (lens_count,))
+    is_turned_round = np.broadcast_to(np.asarray(turned, dtype=bool), (lens_count,))
     size = (lens_count, max((len(shape.surfaces) for shape in shapes), default=0))
     arrays = SurfaceArrays(
         surface_count=np.array([len(shape.surfaces) for shape in shapes], dtype=int),
@@ -117,7 +117,7 @@ def surface_arrays(
     index_of = {material: refractive_index(material, wavelengths) for material in materials}
     absorption_of = {material: absorption_per_mm(material, wavelengths) for material in materials}
 
-    for lens, (shape, is_turned) in enumerate(zip(shapes, turned)):
+    for lens, (shape, is_turned) in enumerate(zip(shapes, is_turned_round)):
         surfaces, glasses = shape.surfaces, shape.glasses
         semi_diameters_mm = shape.surface_semi_diameters_mm
         sign = 1.0

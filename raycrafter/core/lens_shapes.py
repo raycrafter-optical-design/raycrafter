@@ -373,9 +373,7 @@ def _surfaces_of(entry: CatalogEntry) -> tuple[LensSurface, ...]:
     return (*surfaces[:-1], replace(surfaces[-1], thickness_after=0.0))
 
 
-def _shape_key(
-    surfaces: Iterable[LensSurface], semi_diameters_mm: Iterable[float | None]
-) -> tuple:
+def _shape_key(surfaces: Iterable[LensSurface], semi_diameters_mm: Iterable[float | None]) -> tuple:
     """What is equal for two lenses of one shape."""
     return tuple(
         (
