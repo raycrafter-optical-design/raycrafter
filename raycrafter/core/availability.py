@@ -44,6 +44,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import LIGHT_GUIDE_REASON, NOT_FOR_LIGHT_GUIDE
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
 from raycrafter.core.spots import SpotResult
@@ -246,14 +247,14 @@ def field_curvature_reason(state: OpticalState) -> str:
     return focus_reason(state, analysis.trace_spot(state, on_axis))
 
 
-def psf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
+def psf_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
     """Why there is no point spread function: none for a collimated output. A plane far from
     any focus is tried, and its result says if the wavefront is too steep (#218). ``wave``:
     the selected field's ``wavefront.selected_wave``, if the caller has it."""
     return wavefront.psf_unavailable_reason(state, wave)
 
 
-def mtf_reason(state: OpticalState, wave: wavefront.PupilWave | None = None) -> str:
+def mtf_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
     """Why there is no MTF: with a collimated output there is no image (#126). A blocked
     beam, or an image plane far from any focus, is no reason here: the MTF itself reports
     them. ``wave``: as for ``psf_reason``."""

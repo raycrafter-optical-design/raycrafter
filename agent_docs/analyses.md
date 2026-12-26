@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.strehl_bound` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -145,12 +145,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`: a
   `_PupilSurface`, the interpolation, on its even `_PupilGrid`, filled a triangle at a time, `_by_triangles`;
   `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`): the wavelets' from the reference
-  sphere, as the PSF's (`PupilWave.mtf_cosines`, #558: h / R, R the exit pupil to the IP), where
-  `PupilWave.pupil_on_sphere` (every ray meets a finite sphere whose light is at least
-  `c.wavefront.SPHERE_PUPIL_FRESNEL_NUMBER` (5) Fresnel zones across seen from the rays' focus,
-  `_sphere_fresnel_number` = theta_wavelet theta_ray R / lambda), else the rays' own; one choice for
-  all a field's wavelengths (`one_pupil_layout`, in `trace_mtf_waves`: the rays' own unless every
-  wave may); the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
+  sphere, as the PSF's (`PupilWave.mtf_cosines` = `psf_cosines`, #558: h / R, R the exit pupil to the IP, or
+  the sphere `c.summed_sphere.summed_radius_mm` picks), with the phases on that sphere (`summed_phase_mm`);
+  the pupil's amplitude is `PupilWave.cosine_amplitude` (energy conserving, #236;
   (J N)^-1/2 of the same cosines, #580, so on the sphere the MTF is the PSF's transform); `limit_tangential` /
   `limit_sagittal` are the same pupil with no phase. `trace_mtf_waves` (also `c.polychromatic`,
   #480): `MTF_PUPIL_SAMPLES` (129) across, traced again finer where an obstruction leaves the
@@ -214,6 +211,11 @@ choose, as Zemax's plot, else -1 to 1) and
   each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`: J of `psf_cosines`),
   `cosine_amplitude_factor` (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`: J of
   `mtf_cosines`); on the reference sphere both are the sphere's own J (#580); `OBLIQUITY_EXPONENT` is e (0).
+  `side_shares` (#591): a cut field's grid lies on the light's edge (`light_box`), so a ray of an outer line
+  counts half a cell on a straight side, a whole one on a round rim, in between by the widths of the outer two
+  lines, plus the strip between the box and the light's edge (`LightBox.left_outside`). `PupilWave.side_share`, in `ray_light`, `psf_ray_weights`, the Parseval total and `fraction_through` (so PSF,
+  Strehl, EE, geometric MTF, star test, tolerancing); NOT in `cosine_amplitude` (the diffraction MTF gives its edge
+  cells their share itself, `mtf._share_inside`) nor in `nodes` (RMS). 8 x 4 mm, 33 rays: Strehl 0.272 -> 0.312 (0.311).
   `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
   `grid_holes` (#374): grid nodes with no light but light on both sides in their row or column (an
   obstruction's shadow); `c.mtf._resampled_pupil` masks them (else the interpolation fills the
@@ -414,7 +416,7 @@ choose, as Zemax's plot, else -1 to 1) and
   design), not in the cut-off one: `stop_name`, `stop_chosen` read it there (#263). Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
-- `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase about the exit pupil's
+- `c.wavefront`: `trace_wavefronts` -> `PupilWave` (the class and what is summed over its rays: `c.pupil_wave`): each ray's phase about the exit pupil's
   reference sphere centred on the chief ray's point on the IP, as Zemax's OPD (start path + OL's
   `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
@@ -463,7 +465,8 @@ choose, as Zemax's plot, else -1 to 1) and
   from the middle of the light, the edge found along each, 12 Gauss-Legendre points per lit stretch) in the same
   `PupilWave.quadrature`, so a sliver cut moves the RMS by a sliver. Call it after `with_quadrature`: a cut the grid's rays
   miss but the quadrature's hit (no `light_box`) gets its points here too (#530). Used by the sweep, the wavefront autofocus and
-  tolerancing (about 13 ms a cut field; `earlier` = waves of the same light with only the IP elsewhere, whose points are kept);
+  tolerancing (about 13 ms a cut field, 45 ms more with spider vanes: `VANED_SPOKES` = 433, no factor in common with 2, 3, 4 or 6
+  vanes, but tolerancing passes `vaned_spokes=CUT_SPOKES`; `earlier` = waves of the same light with only the IP elsewhere, whose points are kept);
   `compute_psf` and the map use the edge rays.
 
 - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
@@ -867,17 +870,18 @@ add `airy_radius_name`.
   `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
   (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it; both add `with_cut_quadrature` for a cut pupil (#298, #530), and a jumpy one keeps the grid in both. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the sweep's Strehl ratio is over the same points (#571, next entry). Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - The field sweep's Strehl ratio is the PSF's peak summed over the SAME polar points as the RMS, not over the 33-across grid
-  (#571, evaluation #275): `PupilWave.strehl(over_quadrature=True)`, called by `compute_wavefront_vs_field` only. The grid's sum was
+  (#571, evaluation #275): `PupilWave.strehl(over_quadrature=True)`, called by `compute_wavefront_vs_field` and `c.tolerancing._measured`. The grid's sum was
   short by 0.0044 of 0.208 (keplerian_telescope_no_eye: 0.2036 at 33 across, 0.2068/0.2075/0.2077/0.2080 at 65/129/257/513: the
   edge's staircase falls off only about as 1/N) and on the evaluation's designs by 0.002 to 0.011 at Strehl 0.2 to 1; the 432 points give 0.2080,
   within 5.5e-4 of the 513 grid on 8 of 9 designs checked at 5 angles (asphere_ACL2520U 1.4e-3 at one angle, where a 24 x 72 sum agrees with the 12 x 36 to 2e-4). The first (coarse) look for the peak keeps the grid, the closer looks sum the points, so the peak
   is found as before. Each point's weight is its amplitude x sqrt(J / N) x its share of the area, as a ray of the grid (`psf_ray_weights`,
   #236; J and N of `psf_cosines`, the wavelets' (#580) on a curved image's tangent plane (#570), as the grid's), J from the points alone (`pupil_quadrature.polar_jacobian`: the polynomial through a diameter's 2 x 12 points (a spoke and its
-  opposite, Chebyshev-like: noise x hundreds; through one side's 12 it was x 1e5 and nonsense beyond 16 rings), Fourier series round the ring; exact to 1e-13 on a smooth map). Only where `PupilWave.can_sum_strehl_over_quadrature`: polar points there, no vane weighed in
+  opposite, Chebyshev-like: noise x hundreds; through one side's 12 it was x 1e5 and nonsense beyond 16 rings), Fourier series round the ring; exact to 1e-13 on a smooth map). Only where `PupilWave.can_sum_strehl_over_quadrature`: the points there (polar, or a cut pupil's), no vane weighed in
   (`open_share`), and the wavefront (tilt out) changes by at most `LARGEST_QUADRATURE_STEP_WAVES` (0.4) between neighbouring points of a
-  ring or a spoke: a sum over so few points aliases from half a wave (0.0021 off at 0.49, 0.01 to 0.1 beyond, 0.5 = pi per point),
-  where the grid is the better sum and stays. Not the PSF (65 across: #570 and the PSF default are separate), not a cut pupil
-  (`c.cut_pupil_quadrature`'s points are not polar: its Strehl is still the grid's, 0.003 to 0.006 low on folds and SCTs at 33 across). Rejected:
+  ring or a spoke (a cut pupil's: `largest_step_between_stretches`): a sum over so few points aliases from half a wave (0.0021 off at 0.49, 0.01 to 0.1 beyond, 0.5 = pi per point),
+  where the grid is the better sum and stays. Not the PSF (65 across: #570 and the PSF default are separate; on a cut pupil up to 0.003 low). A CUT pupil (evaluation #275) sums the points of
+  `c.cut_pupil_quadrature` (`PupilWave.quadrature_per_stretch` > 0, `quadrature.row` = each point's number), J from `pupil_quadrature.fitted_jacobian` (degree 8 in x and y, least squares, up to a factor):
+  within 0.0003 of 257 or 513 across on 9 designs, where the 33 grid was up to 0.008 off. Rejected:
   raising `SWEEP_PUPIL_SAMPLES` (129 still 5e-4 low, 513 needed for 1e-4, 16 x the rays and the sweep's time of 0.07 s at 65 across
   becomes 0.7 s at 257 on keplerian_telescope_no_eye).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
@@ -904,13 +908,20 @@ add `airy_radius_name`.
   beyond focus) and 0.007 (stopped_down_beam_focus, Fresnel number 8.9), the rays' own 0.037 and
   0.12; Zemax's Huygens MTF (mtf_far_from_focus_f50) 0.0093; the transform of Zemax's Huygens PSF
   of fold_periscope 2 deg within 0.003 from 10 cycles/mm (rays' own: 0.035). Zemax's FFT MTF
-  follows the rays' own (h / f'): fold_one_up 2 deg is 0.095 from it, against 0.012 before. Below
-  `SPHERE_PUPIL_FRESNEL_NUMBER` (an exit pupil 1.4 mm beyond the focus, under a coverslip: 2.3)
-  the sphere put the cutoff 18 % beyond 2 NA / lambda: the rays' own there. The number is measured
-  from the focus, not the IP: from the IP (theta_wavelet^2 R / lambda) it grew as the IP neared
-  the pupil, and dragging that design's IP 0.75 to 2 mm beyond focus gave cutoffs of 250 to 520.
-  Either side of the threshold the two layouts' frequency scales differ by about 2 W / N (W waves
-  of defocus at the rim).
+  follows the rays' own (h / f'): fold_one_up 2 deg is 0.095 from it, against 0.012 before.
+- The sphere the PSF, Strehl, MTF and EE sum from (`c.summed_sphere.summed_radius_mm`, #558) is the exit
+  pupil's, however near the focus: a beam's (or filled stop's) sharp edge is there. An object point's cone has
+  none there: if narrower at the pupil than leaving the last focusing element that is no window (both RMS), and
+  not cut by the rim of the first one, whose image the pupil is (`first_lens_cuts`), the sphere
+  goes through that element's back, and `PupilWave.wavelet_phase_mm` holds the phases on it (empty: they are
+  `phase_mm`; sums use `summed_phase_mm`). RMS, OPD, map and fans keep `phase_mm`, Zemax's. Cosines and phases must
+  be of the same sphere: mixing them put the MTF 0.54 off. A window just behind the object is enough to put the
+  pupil at the focus (the chief rays go through the first element's middle). Rays that miss the sphere:
+  `misses_sphere`, not `is_resolved` (geometric MTF, no PSF), as on planes beside it; cylinders: plane waves.
+  An aberrated beam under some 20 zones is right to 0.02 to 0.25 of the peak only: no choice of sphere does better.
+  Not covered: a beam a later lens's rim cuts, with the pupil close to the focus (0.17 of the peak off in a test), an
+  aperture elsewhere that cuts a cone (0.05 to 0.16), a field lens next to the image as the last lens.
+  `ChiefRay` carries radius and zero phase to added rays (edge, quadrature).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
   imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is
   Zemax's OPD to 0.001 waves per ray (relay_custom_spha, twinkle_collection 0-8 deg; rays that

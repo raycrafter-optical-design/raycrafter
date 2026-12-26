@@ -51,7 +51,7 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.paraxial_path import ParaxialDomainWarning
 
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 MAX_PLATE_TILT_DEG = 60.0  # beyond it the light grazes the plate; a cube's dichroic is at 45
 ROOM_TOLERANCE_MM = 1e-6  # a tilted rim may come this near a neighbour
@@ -117,22 +117,30 @@ def tilted_plates(state: OpticalState) -> list[PlacedLens]:
     ]
 
 
+def has_tilted_mirror(state: OpticalState) -> bool:
+    """True if a flat mirror on the bench sends the light back at an angle to the axis
+    (``PlacedMirror.tilt_deg``, #588): the light is then not the same all round the axis."""
+    return any(isinstance(each, PlacedMirror) and each.is_tilted for each in state.elements)
+
+
 def as_centred(state: OpticalState) -> OpticalState:
-    """The bench for paraxial values (see the module docstring): its tilted plates straight and,
+    """The bench for paraxial values (see the module docstring): its tilted plates and the tilted
+    mirror that sends the light back (#588) straight and,
     with build errors (``perturbation.PerturbedState``), its lenses neither tilted nor decentred.
     ``state`` itself if that changes nothing, otherwise a copy that shares the other elements."""
     from raycrafter.core.perturbation import PerturbedState  # it imports this module
 
     if isinstance(state, PerturbedState) and state.misalignments:
         state = replace(state, misalignments={})
-    if not tilted_plates(state):
+    if not tilted_plates(state) and not has_tilted_mirror(state):
         return state
-    elements = [
-        replace(element, tilt_x_deg=0.0, tilt_y_deg=0.0)
-        if isinstance(element, PlacedLens) and element.is_tilted
-        else element
-        for element in state.elements
-    ]
+    elements: list[AnyElement] = []
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.is_tilted:
+            element = replace(element, tilt_x_deg=0.0, tilt_y_deg=0.0)
+        elif isinstance(element, PlacedMirror) and element.is_tilted:
+            element = replace(element, tilt_deg=0.0)
+        elements.append(element)
     return replace(state, elements=elements)
 
 
@@ -228,12 +236,13 @@ def place_turned(
     last: int,
     turn: np.ndarray,
     offset: np.ndarray | None = None,
-    back_turn: np.ndarray | None = None,
+    wedge: np.ndarray | None = None,
+    wedge_is_in_front: bool = False,
 ) -> None:
     """Turn Optiland's surfaces ``first`` to ``last`` (a lens, built centred) as one body
     by ``turn`` about its centre, the middle of its thickness on the axis, and move it across
-    by ``offset`` (x, y, 0 in mm). ``back_turn`` turns the last surface further about its
-    own vertex (a wedge, ``perturbation``).
+    by ``offset`` (x, y, 0 in mm). ``wedge`` turns the last surface, or the first with
+    ``wedge_is_in_front``, further about its own vertex (``perturbation``).
 
     Optiland places each surface by its own coordinate system: rays are taken into it by
     moving them by -(x, y, z) and turning them by -rz, -ry, then -rx, and back out by the
@@ -244,9 +253,10 @@ def place_turned(
     vertices_z = [float(surfaces[number].geometry.cs.z) for number in range(first, last + 1)]
     pivot = np.array([0.0, 0.0, 0.5 * (vertices_z[0] + vertices_z[-1])])
     shift = np.zeros(3) if offset is None else offset
+    wedged = None if wedge is None else first if wedge_is_in_front else last
     for number, vertex_z in zip(range(first, last + 1), vertices_z, strict=True):
         place = pivot + turn @ np.array([0.0, 0.0, vertex_z - pivot[2]]) + shift
-        surface_turn = turn @ back_turn if number == last and back_turn is not None else turn
+        surface_turn = turn if wedge is None or number != wedged else turn @ wedge
         cs = surfaces[number].geometry.cs
         cs.x, cs.y, cs.z = (float(value) for value in place)
         cs.rx, cs.ry, cs.rz = optiland_angles(surface_turn)

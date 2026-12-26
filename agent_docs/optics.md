@@ -362,7 +362,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   what a collimated output does, `c.focusing`); `source_plane_is_placeless` (collimated, one angle, no
   scanner: the SP has no position, so the source gap's lock may tie it to a lens yet to come, #300),
   `has_angled_beams`, `diverging_point_distance_mm` (the point source's distance in front of SP);
-  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`).
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `edits_fields`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
@@ -416,7 +416,7 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray,
   unless `black_box_inverse.beyond_fit` marks it (`BlackBoxInteraction.outside_fit`): its approximate
   start is outside the domain but not beyond the input stop, for a target near the images the inverse was
-  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 7 degrees; `black_box_warnings` counts it
+  fitted to (`TARGET_REACH`), e.g. a point beyond the Cousa's 8.5 degrees; `black_box_warnings` counts it
   (forwards `outside_fit` = the NaN rays). Brute force (review 0.0.11): every ray let through forwards is
   let back through, but ~1e-5 on the clipping's very edge (the start falls on the blocked side and is
   given up), far below the clipping fit's own error.
@@ -439,12 +439,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   a time, terms as rows: 2-3x quicker than `basis @ coefficients`, forwards too).
 - `c.black_box_notes` (#266, #575): `black_box_notes(state)` -> `BoxNote(short, full)` per field and box whose
   light goes beyond a box's fit; `black_box_warnings` is their `full`. Names the limit and the numbers: "SL50-2P2
-  field 14.1° beyond the fitted 13.8°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
+  field 17.0° beyond the fitted 16.5°; 100 % of its light ..." (field = ray angle on the input plane; aperture =
   radius, only for lost rays not already too steep; a box turned round has no numbers, its solved start is
   approximate). The share is of the **light**: 31x31 rays evenly over the pupil's area (`pupil_points("uniform")`),
   each weighted by the intensity arriving, not a count of a hexapolar pattern (127 rays missed the TL200-2P2's
   6-12 % loss). Below `LIGHT_SHARE_MIN` (0.5 %) no note. `Surrogate.vendor_field_deg`
-  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit widened to 1.2x = 13.8): light beyond the vendor
+  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit goes to 16.5): light beyond the vendor
   file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); the other boxes'
   vendor ranges are not recorded. A wavelength beyond a box is refused where set, so never a note. Status line:
   `short` of the worst field per box and limit goes FIRST in the line (it cuts off the end), the `full`

@@ -65,6 +65,7 @@ class FoldMirrorMethods:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
     ) -> ElementInfo:
@@ -87,7 +88,8 @@ class FoldMirrorMethods:
             The angle between the light and the mirror's normal, 5 to 85, or exactly 0.
             45 (the default) turns the path by 90 degrees; the path turns by 180 minus twice
             this. At 0 (a "Flat mirror", #421) the light goes straight back: the mirror is
-            then round and centred, cannot scan, and ``turn_deg`` has no effect.
+            then round and centred, cannot scan, and ``turn_deg`` only says which way it is
+            tilted (``tilt_deg``).
         turn_deg : float, optional
             The direction the light turns towards, seen along the light in front of the
             mirror: 0 is +x, 90 is +y (the default), 180 is -x, 270 is -y. After a
@@ -112,6 +114,11 @@ class FoldMirrorMethods:
         collimates : bool, optional
             True turns a catalogue off-axis parabola round: light from its focus leaves collimated
             along the parent's axis (the second mirror of a pair).
+        tilt_deg : float, optional
+            Only at ``incidence_deg`` 0: turns the mirror from square to the axis by 0 to 5
+            degrees towards ``turn_deg`` (#588). The light leaves by twice the tilt while the
+            axis, and the lenses the light goes back through, stay where they are, as when a
+            mirror that sends the light back parts the two beams.
         part_number : str, optional
             A catalogue mirror: an off-axis parabola (#481), e.g. "MPD129-P01", or a curved
             mirror used on axis (#534), e.g. "43466" (find them with ``search_lenses``,
@@ -147,6 +154,7 @@ class FoldMirrorMethods:
             radius_mm,
             conic,
             collimates,
+            tilt_deg,
         )
         settings.update(_part(part_number, vendor))
         if z_mm is None:
@@ -168,6 +176,7 @@ class FoldMirrorMethods:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
         part_number: str | None = None,
         vendor: str | None = None,
     ) -> ElementInfo:
@@ -193,6 +202,7 @@ class FoldMirrorMethods:
             radius_mm,
             conic,
             collimates,
+            tilt_deg,
         )
         settings.update(_part(part_number, vendor))
         result = self._call("insert_mirror", z_mm=float(z_mm), **settings)
@@ -211,6 +221,7 @@ class FoldMirrorMethods:
         radius_mm: float | None = None,
         conic: float | None = None,
         collimates: bool | None = None,
+        tilt_deg: float | None = None,
     ) -> ElementInfo:
         """Change a fold mirror's settings and return its snapshot.
 
@@ -245,6 +256,7 @@ class FoldMirrorMethods:
             radius_mm,
             conic,
             collimates,
+            tilt_deg,
         )
         self._call("set_mirror", element=plain_reference(element), **settings)
         return self.element(element)
@@ -359,10 +371,12 @@ def _settings(
     radius_mm: float | None = None,
     conic: float | None = None,
     collimates: bool | None = None,
+    tilt_deg: float | None = None,
 ) -> dict:
     """The mirror settings that were given, in plain Python (None means leave as it is)."""
     numbers = {
         "incidence_deg": incidence_deg,
+        "tilt_deg": tilt_deg,
         "turn_deg": turn_deg,
         "diameter_mm": diameter_mm,
         "width_mm": width_mm,

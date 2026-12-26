@@ -7,8 +7,10 @@ curved mirror's radius and conic constant, or an off-axis parabola's reflected f
 (RFL), off-axis angle, direction and way round. A catalogue mirror shows its part number in
 place of the drop-down, and its size and curvature greyed out (#481, #534). The three sets
 share one slot (a stack as wide as the widest), so changing the face moves nothing else. A flat
-mirror has a "Scan ±" box (#375) that makes it scan, with the range and the number of angles
-beside it (``scan_settings``). The limits are those of ``raycrafter.core.fold_mirrors``.
+mirror that sends the light back through its lenses (#588) has its small tilt in the box of the
+angle of incidence, which is then 0. A flat mirror has a "Scan ±" box (#375) that makes it
+scan, with the range and the number of angles beside it (``scan_settings``).
+The limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from raycrafter.core.fold_mirrors import (
     INCIDENCE_RANGE_DEG,
     RADIUS_RANGE_MM,
     SIZE_RANGE_MM,
+    TILT_RANGE_DEG,
     curved_settings,
     flat_settings,
 )
@@ -61,6 +64,8 @@ FACE_LABELS = {
     PARABOLA: "Parabola",
     OTHER_CONIC: "Other conic",
 }
+INCIDENCE_TIP = "Angle of incidence"
+TILT_TIP = "Tilt from square to the beam"
 FOLD_PAGE, CURVED_PAGE, OFF_AXIS_PAGE = 0, 1, 2  # the pages of the face's settings
 FACE_CONICS = {SPHERE: 0.0, PARABOLA: -1.0}
 # Shapes the drop-down does not offer: only parts make them (#451). Shown, not chosen.
@@ -165,10 +170,16 @@ class MirrorSettings(QWidget):
 
         self._build_off_axis_page(off_axis_row)
 
-        self.incidence_box = self._spin_box(
-            "incidence_deg", (0.0, INCIDENCE_RANGE_DEG[1]), "°", ANGLE_BOX_WIDTH_PX
-        )  # from 0, a flat mirror at normal incidence; the core refuses 0 to 5 (#421)
-        self.incidence_box.setToolTip("Angle of incidence")
+        # A fold's angle of incidence, or the tilt of a mirror that sends the light back
+        # (``_show_angle`` sets which); its limits are set there
+        self._angle_is_tilt = False
+        self.incidence_box = number_box(ANGLE_BOX_WIDTH_PX, (0.0, INCIDENCE_RANGE_DEG[1]), 1, "°")
+        self.incidence_box.valueChanged.connect(
+            lambda value: self.settings_changed.emit(
+                {"tilt_deg" if self._angle_is_tilt else "incidence_deg": value}
+            )
+        )
+        self.incidence_box.setToolTip(INCIDENCE_TIP)
         fold_row.addWidget(group("angle =", self.incidence_box))
 
         self.direction_box, self.direction_angle_box = self._direction_boxes()
@@ -265,8 +276,15 @@ class MirrorSettings(QWidget):
     def show_mirror(
         self,
         mirror: PlacedMirror,
+        held: str = "",
+        sends_back: bool = False,
     ) -> None:
-        """Show a mirror's settings, without emitting ``settings_changed``."""
+        """Show a mirror's settings, without emitting ``settings_changed``.
+
+        ``held`` says why the mirror must stay flat and still, for one the light of a return pass
+        meets (#588); one that ``sends_back`` the light has its tilt in the angle box.
+        """
+        self._hold(held)
         self.quick_scan.show_scan(mirror.scan)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape
         # A catalogue part's shape and size are fixed, and so are any off-axis parabola's.
@@ -307,7 +325,7 @@ class MirrorSettings(QWidget):
             self._set_value(self.radius_box, mirror.radius_mm)
             self._set_value(self.conic_box, mirror.conic)
         if not mirror.is_off_axis:
-            self._set_value(self.incidence_box, mirror.incidence_deg)
+            self._show_angle(mirror, sends_back or mirror.is_tilted)
         for direction_box, angle_box in (
             (self.direction_box, self.direction_angle_box),
             (self.off_axis_direction_box, self.off_axis_angle_box),
@@ -318,6 +336,27 @@ class MirrorSettings(QWidget):
                 if abs((mirror.turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
                     row = direction_box.findData(angle_deg)
             direction_box.setCurrentIndex(row)
+
+    def _hold(self, reason: str) -> None:
+        """Grey out what a return pass does not allow, with the reason; nothing with no reason."""
+        items = self.shape_box.model()
+        for face in FACE_LABELS:
+            items.item(self.shape_box.findData(face)).setEnabled(not reason)
+        self.quick_scan.setEnabled(not reason)
+        self.quick_scan.setToolTip(reason)
+
+    def _show_angle(self, mirror: PlacedMirror, is_tilt: bool) -> None:
+        """Show a mirror's angle of incidence, or its tilt, with the limits and steps of either."""
+        box = self.incidence_box
+        if is_tilt != self._angle_is_tilt:
+            self._angle_is_tilt = is_tilt
+            box.blockSignals(True)  # new limits may change the value of the mirror shown before
+            box.setRange(*(TILT_RANGE_DEG if is_tilt else (0.0, INCIDENCE_RANGE_DEG[1])))
+            box.setDecimals(2 if is_tilt else 1)
+            box.setSingleStep(0.1 if is_tilt else 1.0)
+            box.setToolTip(TILT_TIP if is_tilt else INCIDENCE_TIP)
+            box.blockSignals(False)
+        self._set_value(box, mirror.tilt_deg if is_tilt else mirror.incidence_deg)
 
     @staticmethod
     def _set_value(box: QDoubleSpinBox, value: float) -> None:

@@ -19,9 +19,9 @@ from raycrafter.core.pupil_quadrature import (
     polar_jacobian,
     polar_nodes,
 )
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.wavefront import (
     SWEEP_PUPIL_SAMPLES,
-    PupilWave,
     pupil_grid,
     trace_wavefronts,
     with_quadrature,

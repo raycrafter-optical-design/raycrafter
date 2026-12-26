@@ -21,6 +21,7 @@ from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.focal_links import SCANNER, put_source_on_focus_text, source_link
 from raycrafter.core.focusing import SourceOffFocusError
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.return_pass import is_met_twice, layout, part_index
 from raycrafter.core.state import AnyElement, Instrument, PlacedLens
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_controls import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES
@@ -130,17 +131,25 @@ class ElementCommands(_MainWindowPart):
 
     def delete_element(self, element_index: int) -> None:
         """Remove one element (a lens, an aperture or a fold mirror), or say why not. A cage
-        cube's element removes the whole cube: it is one part to the user."""
+        cube's element removes the whole cube: it is one part to the user. So is a lens met twice."""
+        name = self.model.state.elements[element_index].name
+        was_met_twice = is_met_twice(self.model.state, element_index)
         try:
             self.model.delete_element(element_index)
         except ValueError as error:  # it would leave a black box beside water, for example
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
+        if was_met_twice:
+            self.statusBar().showMessage(
+                f"{name} is gone from both passes of the light", STATUS_MESSAGE_MS
+            )
         self.side_view.rebuild_element_graphics()
         self.request_update()
 
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around; an element in an assembly turns the whole assembly round."""
+        # One met again on the way back (#588) is the part itself, which its assembly holds
+        element_index = part_index(self.model.state, element_index)
         flipped = self.model.state.elements[element_index]
         in_assembly = flipped.assembly_id is not None
         if isinstance(flipped, PlacedLens) and flipped.is_objective:
@@ -275,6 +284,9 @@ class ElementCommands(_MainWindowPart):
             if gap is None:
                 return QMenu(self)  # no lenses: no gap from the source plane
         else:
+            places = layout(self.model.state)
+            if places is not None:  # a gap on the way back is one of the first pass (#588)
+                element_index = places.first_pass_gap(element_index)
             gap = self.model.air_gaps()[element_index]
         menu = QMenu(self)
         if gap.locked:

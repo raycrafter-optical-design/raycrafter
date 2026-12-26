@@ -21,9 +21,10 @@ from the slow one's. One scanner scans a line, so its grid is the five points al
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
-"Strehl ratio against field angle" gives it, so the numbers agree. Its rays are a square grid
-over the pupil, so each stands for the same area (an equal-weight ring pattern over-weights the
-rim; the RMS and the refocus are integrated over quadrature points instead, #275, #530). The
+"Strehl ratio against field angle" gives it, so the numbers agree. The peak is found on a square
+grid of rays over the pupil and then summed over the quadrature points that give the RMS and the
+refocus (#275, #530, evaluation #275), or over the grid where the wavefront is too steep for them.
+With spider vanes the window has more of those points, and may differ by some 0.004. The
 build's score is the worst Strehl ratio over the fields and wavelengths.
 
 **Where it is judged.** At the image plane, or, where the design has a separate evaluation
@@ -77,12 +78,13 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, scanners
-from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
+from raycrafter.core import gaps, return_pass, scanners
+from raycrafter.core.cut_pupil_quadrature import CUT_SPOKES, with_cut_quadrature
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import (
     ON_PLANE_TOLERANCE_MM,
     AnyField,
@@ -90,12 +92,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
 )
-from raycrafter.core.wavefront import (
-    FINE_PUPIL_SAMPLES,
-    SWEEP_PUPIL_SAMPLES,
-    PupilWave,
-    trace_wavefronts,
-)
+from raycrafter.core.wavefront import FINE_PUPIL_SAMPLES, SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 # The grid of fields, as (x, y) fractions of the largest field angle (``field_grid``).
 _DIAGONAL = 1.0 / math.sqrt(2.0)
@@ -417,12 +414,12 @@ def _judged_waves(
     samples_across: int,
     earlier: list[PupilWave] | None = None,
 ) -> list[PupilWave]:
-    """The fields' waves, with the points their RMS wavefront and best focus are integrated over:
-    those of an uncut pupil, or for a pupil that a rim cuts, points that follow the edge of the
+    """The fields' waves, with the points their RMS wavefront, best focus and Strehl ratio are
+    integrated over: those of an uncut pupil, or for a pupil that a rim cuts, points that follow the edge of the
     light in this build (#530; some 10 ms for each field cut, nothing for the others).
     ``earlier``: the waves of this build before its plane was moved, whose points are kept."""
     waves = trace_wavefronts(build, lights, samples_across, quadrature=True)
-    return with_cut_quadrature(build, lights, waves, earlier)
+    return with_cut_quadrature(build, lights, waves, earlier, vaned_spokes=CUT_SPOKES)
 
 
 def _plane_z_mm(build: OpticalState) -> float:
@@ -456,7 +453,12 @@ def _set_gap(
     gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
     touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
     nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
-    lowest = max(touching_mm + MIN_COMPENSATOR_GAP_MM, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
+    shortest_mm = max(
+        touching_mm + MIN_COMPENSATOR_GAP_MM,
+        # Shortening the gap in front of a return pass brings what is behind closer to it (#588)
+        return_pass.shortest_gap_mm(present, gap_index),
+    )
+    lowest = max(shortest_mm, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
     highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
     lowest = min(lowest, 0.0)  # a build already closer than allowed is left as it is
     tried: dict[float, float] = {}
@@ -559,7 +561,7 @@ def _measured(
             continue
         rms[number] = wave.rms_waves
         if wave.is_resolved:
-            strehl[number] = wave.strehl()[0]
+            strehl[number] = wave.strehl(over_quadrature=True)[0]
     result = BuildResult(
         strehl=strehl,
         rms_waves=rms,

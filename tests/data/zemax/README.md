@@ -75,3 +75,10 @@ CLAP 5. Not Zemax outputs: Zemax's numbers for them (OpticStudio 24.1.3, each de
 singlet whose curved front is the stop, an object-space NA of 0.3, the object 40 mm away, real ray
 aiming. It was written by a script there, not by Zemax. Zemax's numbers for it (that design's
 `Zemax_reference_output/own_fields`, run of 2026-12-25) are in `test_zmx_front_stop_aiming.py` (#572).
+
+`double_pass_relay_1300nm.zmx` is a user's double-pass relay at 1.3 um from the `evaluation` repo
+(`designs/from_zemax/double_pass_relay_1300nm/back prop start.zmx`, evaluation#5, as saved): a
+mirror sends the light back through two achromats, in two configurations. In
+`double_pass_relay_1300nm_rays.csv` is where Zemax's 331 rays of each meet the image (mm): five
+columns of that design's `Zemax_reference_output/own_fields_configurations/rays_at_image.csv`,
+unrounded. Both are read in `test_return_pass_optics.py` (#588).

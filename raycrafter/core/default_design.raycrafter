@@ -134,9 +134,9 @@
   "evaluation_plane_separate": false,
   "evaluation_z_mm": null,
   "tolerances": {
-    "decentre_mm": 0.05,
-    "tilt_deg": 0.05,
-    "gap_mm": 0.05,
+    "decentre_mm": 0.15,
+    "tilt_deg": 0.16666666666666666,
+    "gap_mm": 0.1,
     "elements": [],
     "compensator_gaps": [],
     "auto_pick_gap": true,
@@ -147,6 +147,7 @@
       "focal_length_percent",
       "centre_thickness_mm",
       "wedge_deg",
+      "turn_deg",
       "source"
     ],
     "monte_carlo_builds": 500,

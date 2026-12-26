@@ -21,7 +21,8 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core.wavefront import PupilWave, trace_wavefronts
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.wavefront import trace_wavefronts
 
 WAVELENGTH_NM = 587.6
 WAVELENGTH_MM = WAVELENGTH_NM * 1e-6

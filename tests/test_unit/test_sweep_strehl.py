@@ -16,12 +16,8 @@ from raycrafter import Bench
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.model import DEFAULT_LENS_PART
 from raycrafter.core.pupil_quadrature import QUADRATURE_SPOKES, polar_nodes
-from raycrafter.core.wavefront import (
-    SWEEP_PUPIL_SAMPLES,
-    PupilWave,
-    pupil_grid,
-    trace_wavefronts,
-)
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, pupil_grid, trace_wavefronts
 from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from raycrafter.lenscatalog import thorlabs
 from tests.act508 import act508_bench
@@ -207,7 +203,8 @@ def test_a_wavefront_too_steep_for_the_points_keeps_the_grid():
     assert sweep.strehl[0, 1] == pytest.approx(reference, abs=0.005)
 
 
-def test_a_pupil_cut_by_a_rim_keeps_the_grid_for_its_strehl_ratio():
+def test_a_pupil_cut_by_a_rim_keeps_the_grid_until_it_has_points_of_its_own():
+    """``with_quadrature`` gives a cut pupil none (``cut_pupil_quadrature`` does)."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(50.0, 100.0)
     bench.set_field(0, diameter_mm=10.0)

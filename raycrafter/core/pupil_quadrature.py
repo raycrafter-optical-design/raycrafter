@@ -18,13 +18,15 @@ quadrature gets very nearly exactly from a few hundred rays:
   the ``4 rings - 2``.
 
 ``polar_nodes`` gives the points and the share of the pupil's area each stands for. It is for
-the RMS wavefront (``wavefront.PupilWave.nodes``) over an uncut pupil; the PSF and MTF need the
+the RMS wavefront (``pupil_wave.PupilWave.nodes``) over an uncut pupil; the PSF and MTF need the
 grid and keep it. A pupil cut by a rim has points of its own (``cut_pupil_quadrature``, the sweep
 over field angle, the wavefront autofocus and tolerancing) or the grid and its edge rays (``rim_quadrature``).
 
-The Strehl ratio, the peak of the PSF, is an integral over the pupil too (#571), and the sweep
-takes it from these points (``PupilWave.strehl``): the PSF's sum needs the density of the rays in
-direction cosine, J, which ``polar_jacobian`` gets from the points themselves.
+The Strehl ratio, the peak of the PSF, is an integral over the pupil too (#571), and the sweep and
+tolerancing take it from these points (``PupilWave.strehl``): the PSF's sum needs the density of the
+rays in direction cosine, J, which ``polar_jacobian`` gets from the points themselves. For the
+points of a cut pupil, whose rows end at the edge of the light, ``fitted_jacobian`` takes it from a
+polynomial fitted through them (evaluation #275).
 
 It has no Qt code.
 """
@@ -35,6 +37,7 @@ import numpy as np
 
 QUADRATURE_RINGS = 12  # Gauss-Legendre points across the pupil's radius (in r squared)
 QUADRATURE_SPOKES = 36  # equal steps of angle round each ring
+JACOBIAN_FIT_DEGREE = 8  # of the polynomial in x and y that ``fitted_jacobian`` fits
 
 
 def polar_nodes(
@@ -88,6 +91,59 @@ def polar_jacobian(
     second_r, second_angle = derivatives(second)
     jacobian = np.abs(first_r * second_angle - first_angle * second_r) / radius[:, None]
     return jacobian.ravel()
+
+
+def fitted_jacobian(
+    x: np.ndarray, y: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> np.ndarray:
+    """J = |d(first, second) / d(x, y)|, up to a constant factor, at points of the pupil laid out in
+    any way: from the polynomial of degree ``JACOBIAN_FIT_DEGREE`` in x and y fitted through them
+    by least squares. A factor is all the same to weights that are divided by their sum."""
+    # x and y each from -1 to 1 over the points, so that the powers stay well apart
+    across, up = (
+        (values - 0.5 * (values.max() + values.min())) / max(0.5 * float(np.ptp(values)), 1e-12)
+        for values in (x, y)
+    )
+    powers = [
+        (i, j) for i in range(JACOBIAN_FIT_DEGREE + 1) for j in range(JACOBIAN_FIT_DEGREE + 1 - i)
+    ]
+    across_powers, up_powers = (
+        np.vander(values, JACOBIAN_FIT_DEGREE + 1, increasing=True) for values in (across, up)
+    )
+    terms = np.column_stack([across_powers[:, i] * up_powers[:, j] for i, j in powers])
+    d_across = np.column_stack(
+        [i * across_powers[:, max(i - 1, 0)] * up_powers[:, j] for i, j in powers]
+    )
+    d_up = np.column_stack(
+        [j * across_powers[:, i] * up_powers[:, max(j - 1, 0)] for i, j in powers]
+    )
+    # The normal equations: 45 by 45, not one row for each of some 1700 points, so a fraction of
+    # the time. They lose half the digits, which leaves far more than the weights need.
+    fitted = np.linalg.lstsq(
+        terms.T @ terms, terms.T @ np.column_stack([first, second]), rcond=None
+    )[0]
+    (first_x, second_x), (first_y, second_y) = (d_across @ fitted).T, (d_up @ fitted).T
+    return np.abs(first_x * second_y - first_y * second_x)
+
+
+def largest_step_between_stretches(
+    values: np.ndarray, x: np.ndarray, y: np.ndarray, place: np.ndarray, per_stretch: int
+) -> float:
+    """The most ``values`` change between neighbouring points of ``cut_pupil_quadrature.lit_nodes``:
+    along each lit stretch of a spoke (``per_stretch`` points), and from it to the next one round.
+
+    ``place`` is each point's number among those laid out: rays that did not arrive leave gaps.
+    Points of two stretches in a row are neighbours if they are no further apart than the widest
+    gap along a stretch (the stretches on either side of an obstruction are not)."""
+    shape = (int(place.max()) // per_stretch + 1, per_stretch)
+    laid_out = np.full((3, *shape), np.nan)
+    laid_out[:, place // per_stretch, place % per_stretch] = values, x, y
+    along, round_about = np.diff(laid_out, axis=2), laid_out - np.roll(laid_out, -1, axis=1)
+    gaps = np.hypot(along[1], along[2])
+    widest = gaps[np.isfinite(gaps)].max(initial=0.0)
+    near = np.hypot(round_about[1], round_about[2]) <= widest  # False where a point is missing
+    steps = np.abs(np.concatenate([along[0].ravel(), round_about[0][near]]))
+    return float(steps[np.isfinite(steps)].max(initial=0.0))
 
 
 def _derivative_matrix(points: np.ndarray) -> np.ndarray:

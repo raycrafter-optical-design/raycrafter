@@ -14,7 +14,7 @@ its area, and a count of the rays of a hexapolar pattern, crowded at the centre,
 a loss there (the TL200-2P2 on the scanner bench).
 
 A box whose vendor file has a smaller range than the fit (``Surrogate.vendor_field_deg``: the
-SL50-2P2's fit was widened to 1.2 times the vendor's 11.5 degrees) is also noted for light beyond
+SL50-2P2's fit goes to 16.5 degrees, the vendor's file to 11.5) is also noted for light beyond
 the vendor's range but inside the fit: that is extrapolated, said apart from "outside the fit".
 The wavelength cannot be beyond a box's range here: it is refused where the beam is set
 (``black_box.check_black_box_wavelengths``), so the bench never builds.
@@ -47,7 +47,7 @@ LIGHT_SHARE_MIN = 0.005  # of a beam's light, below which a box's limit is not w
 class BoxNote:
     """A black box used beyond what it is known for, in a short and a full form.
 
-    ``short`` names the box and the limit with its numbers ("SL50-2P2 field 14.1° > fit 13.8°"),
+    ``short`` names the box and the limit with its numbers ("SL50-2P2 field 17.0° > fit 16.5°"),
     for the status line, which cuts off what does not fit; ``full`` is the sentence, for the
     tooltip, report and summary.
     """

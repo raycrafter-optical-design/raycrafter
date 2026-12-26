@@ -52,7 +52,9 @@ def mirror_faces(folds: Sequence[ZmxFold], surface_z: Sequence[float]) -> list[M
     for fold in folds:
         z = surface_z[fold.next_surface] - fold.distance_to_next_mm
         # Only the tilt matters for the axes, not the size.
-        provisional = PlacedMirror(z=z, incidence_deg=fold.incidence_deg, turn_deg=fold.turn_deg)
+        provisional = PlacedMirror(
+            z=z, incidence_deg=fold.incidence_deg, turn_deg=fold.turn_deg, tilt_deg=fold.tilt_deg
+        )
         faces.append(MirrorFace(fold, z, face_axes(provisional)))
     return faces
 
@@ -153,7 +155,11 @@ def placed_mirrors(
     for index, (fold, face) in enumerate(zip(folds, faces)):
         reach = None if reach_mm is None else float(reach_mm[index])
         mirror = PlacedMirror(
-            z=face.z, incidence_deg=fold.incidence_deg, turn_deg=fold.turn_deg, label=fold.label
+            z=face.z,
+            incidence_deg=fold.incidence_deg,
+            turn_deg=fold.turn_deg,
+            tilt_deg=fold.tilt_deg,
+            label=fold.label,
         )
         if fold.shape is not None:
             mirror.shape = fold.shape

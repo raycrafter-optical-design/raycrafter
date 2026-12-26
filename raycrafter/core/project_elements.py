@@ -57,6 +57,9 @@ from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
+# A key of a glass lens's part that newer versions write where the glass is larger than what lets
+# light through (#145). This version keeps it and writes it back, but does not use it.
+OUTSIDE_SIZE_KEY = "outside_diameter_mm"
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
 # user part does not.
@@ -178,6 +181,7 @@ FOLD_MIRROR_KEYS = [
     "collimates",
     "outline_mm",
     "oap_part",
+    "tilt_deg",
 ]
 # A scanning mirror's "scan" (#375): null for a mirror that stands still, else these keys.
 MIRROR_SCAN_KEYS = ["max_angle_deg", "angle_count", "pivot_depth_mm", "part"]
@@ -198,6 +202,7 @@ ADDED_FOLD_MIRROR_KEYS: dict[str, object] = {
     "collimates": False,  # (#376)
     "outline_mm": None,  # the corners of a polygon face: null, or a list of [u, v] (#451)
     "oap_part": None,  # the catalogue mirror: null, or {vendor, part_number} (#481, #534)
+    "tilt_deg": 0.0,  # of a flat mirror at incidence 0 (#588); written only when it has one
 }
 OAP_PART_KEYS = ["vendor", "part_number"]
 # What an element is for in its design (the stop, the back aperture): kept in a user part too,
@@ -284,6 +289,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
                 if element.oap_part is None
                 else {key: getattr(element.oap_part, key) for key in OAP_PART_KEYS}
             ),
+            **({"tilt_deg": element.tilt_deg} if element.is_tilted else {}),
         }
     elif element.objective is not None:
         data = {
@@ -327,7 +333,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
 
 def _lens_to_dict(lens: PlacedLens) -> dict:
     """A lens without the keys that join it to its neighbours."""
-    part = {
+    part: dict[str, object] = {
         "vendor": lens.vendor,
         "part_number": lens.part_number,
         "mount_type": lens.mount_type,
@@ -349,6 +355,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
                 "w311_um": lens.aberrations.w311_um,
             }
         return data
+    if lens.outside_diameter_mm is not None:
+        part[OUTSIDE_SIZE_KEY] = lens.outside_diameter_mm
     data["flipped"] = lens.flipped
     # The catalogue orientation; ``flipped`` is applied when the lens is used.
     data["surfaces"] = [
@@ -599,6 +607,7 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
         key: read_number(data[key], f"{where} {key}")
         for key in (
             "incidence_deg",
+            "tilt_deg",
             "turn_deg",
             "conic",
             "offset_mm",
@@ -667,7 +676,9 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
     part = data["part"]
     if not isinstance(part, dict):
         raise ProjectFileError(f"The part of {where} is not a JSON object.")
-    check_keys(part, PART_KEYS, f"the part of {where}")
+    has_outside_size = lens_type == "lens" and OUTSIDE_SIZE_KEY in part
+    part_keys = [*PART_KEYS, OUTSIDE_SIZE_KEY] if has_outside_size else PART_KEYS
+    check_keys(part, part_keys, f"the part of {where}")
     clear_diameter_mm = read_number(part["clear_diameter_mm"], f"{where} clear_diameter_mm")
     if clear_diameter_mm <= 0:
         raise ProjectFileError(f"{where} has a clear diameter of {clear_diameter_mm} mm.")
@@ -697,6 +708,10 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         if len(lens.surfaces) < 2:
             raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
         lens.rotation_deg, lens.rectangle_mm = _lens_shape_from_dict(data, where)
+        if has_outside_size:
+            lens.outside_diameter_mm = read_number(
+                part[OUTSIDE_SIZE_KEY], f"{where} {OUTSIDE_SIZE_KEY}"
+            )
         lens.tilt_x_deg, lens.tilt_y_deg = _plate_tilt_from_dict(lens, data, where)
         lens.coating = _lens_coating_from_dict(data["coating"], where)
     # Not stored, as it follows from the prescription. Building the lens to find it also finds

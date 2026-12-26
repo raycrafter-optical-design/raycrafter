@@ -155,12 +155,12 @@ def test_the_packaged_cousa_is_known_from_405_to_1300_nm_with_no_gap():
         (pytest.approx(0.78), pytest.approx(1.3)),
     ]
     assert surrogate.wavelength_bands_um == ((pytest.approx(0.405), pytest.approx(1.3)),)
-    assert surrogate.source["transfer_order"]["order"] == 11
+    assert surrogate.source["transfer_order"]["order"] == 12
     assert "405-1300 nm" in entry.description
     assert entry.gaps_nm == ()
     for visible_nm in (450, 510, 555, 650):  # Rob's wavelengths of #299
         surrogate.at(visible_nm / 1000.0)
-    assert surrogate.at(0.5).transfer.order == 11
+    assert surrogate.at(0.5).transfer.order == 12
 
 
 def test_the_cousa_traces_every_wavelength_from_780_to_800_nm_in_one_band_or_the_other():

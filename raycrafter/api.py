@@ -83,7 +83,7 @@ from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import cage_cubes, gaps, lens_coating
+from raycrafter.core import cage_cubes, gaps, lens_coating, return_pass
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.evaluation_plane import evaluated_state
@@ -125,6 +125,7 @@ from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.return_pass_methods import ReturnPassMethods
 from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
@@ -210,6 +211,9 @@ class ElementInfo:
     incidence_deg : float or None
         Of a mirror: the angle between the light's direction and the face's normal (the path
         turns by 180 minus twice this).
+    tilt_deg : float or None
+        Of a flat mirror at incidence 0: how far it is turned from square to the axis, towards
+        ``turn_deg``. The light leaves by twice this, and the axis goes straight back.
     turn_deg : float or None
         Of a mirror: the direction the light turns towards, seen along the light in front of
         the mirror: 0 is +x, 90 is +y, 180 is -x, 270 is -y.
@@ -299,6 +303,10 @@ class ElementInfo:
         uncoated. None for everything else (a window's is ``window_coating``).
     can_set_coating : bool
         True if ``Bench.set_lens_coating`` can set it: the catalogue does not state it.
+    return_of : str or None
+        Of an element met again on the way back from a mirror (#588, ``Bench.send_light_back``):
+        the id of the same part on the first pass, which an edit of either changes. None for
+        every other element.
     """
 
     index: int
@@ -322,6 +330,7 @@ class ElementInfo:
     is_stop: bool
     is_back_aperture: bool
     incidence_deg: float | None = None
+    tilt_deg: float | None = None
     turn_deg: float | None = None
     shape: str | None = None
     diameter_mm: float | None = None
@@ -357,6 +366,7 @@ class ElementInfo:
     tilt_y_deg: float = 0.0
     coating: str | None = None
     can_set_coating: bool = False
+    return_of: str | None = None
 
 
 @dataclass(frozen=True)
@@ -440,6 +450,7 @@ class Bench(
     ApertureMethods,
     AssemblyMethods,
     InstrumentMethods,
+    ReturnPassMethods,
     CollimationMethods,
     DetectorMethods,
     FoldMirrorMethods,
@@ -470,7 +481,8 @@ class Bench(
     ``Bench.from_zmx(path)``. Saving, opening, importing and exporting are described in
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
     ``raycrafter.assembly_methods``; live instruments (e.g. a 4f relay built from its focal
-    lengths) in ``raycrafter.instrument_methods``; the gaps, and the source plane where the
+    lengths) in ``raycrafter.instrument_methods``; light sent back through the same lenses in
+    ``raycrafter.return_pass_methods``; the gaps, and the source plane where the
     beams are defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
@@ -1086,6 +1098,7 @@ class Bench(
             label=element.label,
             medium_after=element.medium_after,
             medium_after_label=material_label(element.medium_after),
+            return_of=return_pass.return_of(state, index),
         )
         # Of a rectangular aperture, lens or window; None for any other element.
         half_sides_mm = clear_rectangle_half_sides_mm(element)
@@ -1151,6 +1164,7 @@ class Bench(
                 vendor=None if element.oap_part is None else element.oap_part.vendor,
                 mount_type=None,
                 incidence_deg=float(element.incidence_deg),
+                tilt_deg=float(element.tilt_deg),
                 turn_deg=float(element.turn_deg),
                 shape=str(element.shape),
                 diameter_mm=float(element.diameter_mm),

@@ -234,9 +234,15 @@ class PlacedMirror:
 
     "Fold mirror" in RayCrafter means a flat one (``is_fold_mirror``), at 5 to 85 degrees of
     incidence or exactly 0 (``is_normal_incidence``, #421: the light goes straight back; the mirror
-    is then round, centred and does not scan, and ``turn_deg`` has no effect). A curved mirror
+    is then round, centred and does not scan, and ``turn_deg`` has no effect unless it is tilted,
+    below). A curved mirror
     is, for now, at normal incidence only (``incidence_deg`` 0), so it sends the light back along the
     axis; a tilted one needs a paraxial trace with two sections (#365).
+
+    A flat mirror at normal incidence may be **tilted** a little (``tilt_deg``, towards
+    ``turn_deg``, #588), as one on a bench is to part the light coming back from the light going
+    in. That is not a fold: the axis still goes straight back, along the lenses it came through,
+    and the light leaves it by twice the tilt (``mirror_optiland.give_tilted_mirror``).
 
     The exception is an off-axis parabola (OAP, ``off_axis_deg`` > 0): a piece of a concave
     paraboloid cut away from its parent's axis (``off_axis_parabola``). ``radius_mm`` is then
@@ -308,6 +314,9 @@ class PlacedMirror:
         For an off-axis parabola: True if its parent focus is on the side the light comes
         from, so it collimates light from there (the second mirror of a pair); False (the
         default) if it focuses a collimated beam. Always False for other mirrors.
+    tilt_deg : float
+        How far a flat mirror at normal incidence is turned from square to the axis (degrees,
+        0 to ``fold_mirrors.TILT_RANGE_DEG``), towards ``turn_deg``. 0 for any other mirror.
     oap_part : OapPart or None
         The catalogue mirror this one is, off axis (#481) or on (#534), or None for a mirror
         made by hand. Its geometry cannot be edited (``fold_mirrors.set_mirror`` refuses).
@@ -335,6 +344,7 @@ class PlacedMirror:
     off_axis_deg: float = 0.0
     collimates: bool = False
     oap_part: OapPart | None = None
+    tilt_deg: float = 0.0
 
     @property
     def name(self) -> str:
@@ -376,6 +386,18 @@ class PlacedMirror:
     def is_normal_incidence(self) -> bool:
         """True for a flat mirror at normal incidence (#421): it sends the light straight back."""
         return self.radius_mm is None and self.incidence_deg == 0.0
+
+    @property
+    def is_tilted(self) -> bool:
+        """True for a flat mirror at normal incidence that is tilted (``tilt_deg``): it turns the
+        light away from the axis, which no other flat mirror does."""
+        return self.tilt_deg != 0.0
+
+    @property
+    def face_angle_deg(self) -> float:
+        """The angle between the axis and the normal of a flat face (degrees): a fold's angle of
+        incidence, or the tilt of a mirror at normal incidence."""
+        return self.incidence_deg + self.tilt_deg
 
     @property
     def is_off_axis(self) -> bool:
@@ -651,6 +673,26 @@ class PlacedCubeSection:
     def back_z(self) -> float:
         """Where the section ends (mm)."""
         return self.z + self.thickness
+
+
+@dataclass(frozen=True)
+class ReturnPass:
+    """Light sent back by a mirror at incidence 0 through the elements in front of it (#588).
+
+    It is a rule, not elements: the elements met on the way back are ordinary ones in
+    ``OpticalState.elements``, just behind the mirror, made again as the mirror images of the
+    first pass after every edit (``raycrafter.core.return_pass``, which has the rules).
+
+    Attributes
+    ----------
+    mirror_id : str
+        The ``element_id`` of the mirror that sends the light back.
+    element_count : int
+        How many elements in front of the mirror are met again.
+    """
+
+    mirror_id: str
+    element_count: int
 
 
 class DetectorShape(StrEnum):

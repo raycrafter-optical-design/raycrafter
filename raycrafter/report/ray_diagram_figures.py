@@ -198,7 +198,11 @@ def draw_box_shell(axes, shell: BoxShell, blades) -> None:
 
 
 def draw_fold_mirror(
-    axes, mirror: PlacedMirror, y_range: tuple[float, float], hole_mm: float = 0.0
+    axes,
+    mirror: PlacedMirror,
+    y_range: tuple[float, float],
+    hole_mm: float = 0.0,
+    sends_back: bool = False,
 ) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
     is drawn straight past it (as the window's side view does); a scanning mirror's face also
@@ -230,7 +234,7 @@ def draw_fold_mirror(
     axes.text(
         mirror.z,
         tag_y,
-        mirror_tag_text(mirror),
+        "return mirror" if sends_back else mirror_tag_text(mirror),
         color="white",
         fontsize=9.0,
         ha="center",
@@ -295,14 +299,20 @@ def draw_cube_cut(axes, section: PlacedCubeSection) -> None:
 
 
 def draw_element(
-    axes, element, open_diameter_mm: float, y_range: tuple[float, float], hole_mm: float = 0.0
+    axes,
+    element,
+    open_diameter_mm: float,
+    y_range: tuple[float, float],
+    hole_mm: float = 0.0,
+    sends_back: bool = False,
 ) -> None:
-    """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``)."""
+    """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``).
+    ``sends_back`` marks the mirror that sends the light back through the lenses (#588)."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
     if isinstance(element, PlacedMirror):
-        draw_fold_mirror(axes, element, y_range, hole_mm)
+        draw_fold_mirror(axes, element, y_range, hole_mm, sends_back)
         return
     colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
     if element.is_ideal_thin_lens:
@@ -547,6 +557,9 @@ def draw_ray_diagram(
                 fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
                 y_range,
                 hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0,
+                sends_back=any(
+                    rule.mirror_id == element.element_id for rule in state.return_passes
+                ),
             )
 
     stop = stop_index(state)

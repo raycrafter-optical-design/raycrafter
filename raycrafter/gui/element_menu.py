@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
+from raycrafter.core.return_pass import is_met_twice, part_index
 from raycrafter.core.state import PlacedAperture, PlacedLens, PlacedMirror, PlacedObstruction
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
@@ -72,11 +73,16 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     for an aperture). A tab in an entry's text puts the keyboard shortcut in a right-hand
     column.
     """
+    # One met again on the way back (#588) has the menu of the part itself; only the mark of the
+    # back aperture is its own.
+    shown_index, element_index = element_index, part_index(window.model.state, element_index)
     element = window.model.state.elements[element_index]
     in_assembly = element.assembly_id is not None
     # An instrument's elements change only through its inputs (#377): no entry that edits one.
     in_instrument = instrument_id(window.model.state, element_index) is not None
     menu = QMenu(window)
+    if shown_index != element_index:
+        window.return_pass.add_way_back_heading(menu, element, element_index)
 
     if not isinstance(element, PlacedMirror) and not in_instrument:  # mirrors cannot turn
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
@@ -124,6 +130,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     if isinstance(element, PlacedLens) and element.is_ideal_thin_lens:
         aberrations_action = menu.addAction("Aberrations\u2026")  # the panel beside the view
+        if is_met_twice(window.model.state, element_index):
+            aberrations_action.setEnabled(False)
+            aberrations_action.setToolTip("Aberrations are for one way: this lens is met both ways")
+            menu.setToolTipsVisible(True)
         aberrations_action.triggered.connect(
             lambda: window.aberrations.open_for_element(element_index)
         )
@@ -137,6 +147,8 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
         window.replacer.add_menu_entries(menu, element_index)
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
+    if isinstance(element, PlacedMirror):
+        window.return_pass.add_mirror_entries(menu, element_index)
 
     # A curved mirror may be the stop (#373), never the back aperture; a fold mirror or an
     # obstruction is neither.
@@ -158,10 +170,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if may_be_back_aperture:
         back_action = menu.addAction("Back aperture")
         back_action.setCheckable(True)
-        back_action.setChecked(element.is_back_aperture)
+        back_action.setChecked(window.model.state.elements[shown_index].is_back_aperture)
         back_action.setToolTip("See the beams on this element in the Back aperture tab")
         back_action.triggered.connect(
-            lambda chosen: window.set_back_aperture(element_index if chosen else None)
+            lambda chosen: window.set_back_aperture(shown_index if chosen else None)
         )
 
     if has_no_size(element):

@@ -7,7 +7,7 @@ waist) and over what length it stays thin. This module gives that, from diffract
 
 **The thin direction** is the section in which the light comes to a focus behind the last
 element (``thin_direction``): its fan of rays narrows somewhere there to under
-``wavefront.FOCUS_SHRINK`` of its width at the last element, while the other section's does not.
+``pupil_wave.FOCUS_SHRINK`` of its width at the last element, while the other section's does not.
 A design focusing in both sections, or in neither, has no line focus and is refused.
 
 **The profile** is that at the middle of the sheet: of the fan of rays through the pupil's centre
@@ -59,9 +59,10 @@ from raycrafter.core.field_launch import transmitted
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.pupil_wave import FOCUS_SHRINK
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.wavefront import FOCUS_SHRINK, path_at_start
+from raycrafter.core.wavefront import path_at_start
 
 FAN_RAYS = 401  # traced across the thin direction; more are interpolated where needed
 SEARCH_STEPS = 33  # planes along the light at which the waist and the length are looked for

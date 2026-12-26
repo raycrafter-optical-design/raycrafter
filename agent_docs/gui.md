@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -204,6 +204,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
+- `folded_tags` (#588): `FoldedTags` (tags "image", "return mirror") and `MirrorBack` (hatching), drawn by `folded_view`.
 - `folded_view`: View > Folded side view (#156; the action is made in `FoldedViewSwitch.__init__`). `FoldedViewSwitch` (`MW.folded`) holds the
   item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
   place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element
@@ -377,8 +378,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
-- `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
-  compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
+- `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances, `mount` drop-down
+  that fills them from `c.mount_presets` or shows "Your own values", #259, compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
   progress by Qt signal to a cancellable `QProgressDialog`. The report is saved beside the
   design file as `<stem>_tolerance_YYMMDD_HHMM.html` (`report_path`; a temp folder if never
@@ -463,7 +464,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
-  `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
+  `bring_to_front` (on Windows by `_take_the_front`, else the taskbar button flashes, #113),
+  `frontmost_other_program`, `switch_to_program` (macOS and Windows). Tests: unit `test_window_switching`.
 - `element_clipboard`: `ElementClipboard` (`MW.clipboard`), Edit > Copy / Paste and the element
   menu's Copy: the selected element (else the hovered one), its asm or instrument with it
   (`c.user_parts.copy_from_bench`); paste is an ordinary placement ghost. Its own clipboard, not
@@ -607,6 +609,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+- `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
   not in the grid: it lies over the covered widgets (`place_over`: middle pane, `editor_rule`,

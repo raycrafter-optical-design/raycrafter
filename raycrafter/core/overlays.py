@@ -40,7 +40,7 @@ from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.fields import pivoted
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.plate_tilt import tilted_plates
+from raycrafter.core.plate_tilt import has_tilted_mirror, tilted_plates
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
@@ -222,10 +222,15 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     else:
         light = _slightly_off_axis(on_axis, state)
     # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
-    # axis is bent too, and a tilted plate shifts it, or turns it where the media in front and
+    # axis is bent too, a tilted return mirror turns it (#588),
+    # and a tilted plate shifts it, or turns it where the media in front and
     # behind differ (#542). The pupil is then where the two rays cross, as Zemax has it; a centred
     # design keeps its axis ray on the axis and is traced with the one ray, as it always was.
-    axis_ray_moves = bool(getattr(state, "misalignments", None)) or bool(tilted_plates(state))
+    axis_ray_moves = (
+        bool(getattr(state, "misalignments", None))
+        or bool(tilted_plates(state))
+        or has_tilted_mirror(state)
+    )
     lights = [on_axis, light] if axis_ray_moves else [light]
     launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
     if unaimable:

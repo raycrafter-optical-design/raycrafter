@@ -144,6 +144,8 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
 
     With a scanning mirror in front of every lens there is no SOURCE link: there is a SCANNER
     link instead (see ``_scanner_reference``).
+    With a curved mirror in front of every lens there is neither, as the first lens's focal point
+    is then not where the light starts from (the parabolic scan engine).
 
     A focal point that is not on the far side of the glass from the lens (as a diverging
     lens's) is left out, as nothing can usefully be put there.
@@ -177,7 +179,9 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
         links.append(FocalLink(plane, side, owner, name, z, focus_z, distance, **where))
 
     scanner = _front_scanner(state)
-    if scanner is None:
+    if state.focusing_elements[0] is not state.elements[units[0][0]]:
+        pass  # a curved mirror comes first: it bends the light on its way to the first lens
+    elif scanner is None:
         source_name = "Object plane" if state.has_finite_object else "Source plane"
         add(units[0], FRONT, SOURCE, source_name, state.source_z, gap_index=SOURCE_GAP_INDEX)
     else:

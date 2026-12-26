@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
@@ -264,6 +264,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   file's planes, and the elements behind up by `t - through_mm`; refused as `tilt_problem` refuses), the
   note (`plate_shift_mm`, `shift_left_over_mm`: where the file's own axis went, 0 when recentred; a
   decentre is left out). `astigmatism_waves` is the third-order formula the tests check tracing by.
+- `c.zmx_return_tilt` (#588): a flat mirror at incidence 0 with a `tilt_deg`: break(a, b) / MIRROR /
+  break(-a, -b, order flag 1), the second undoing the first (a fold's two are equal), any direction.
+  Angles both ways, and `read_tilted_mirror` (what counts as one; up to 5 deg). `zmx_fold_export._folds`
+  writes it, `zmx_unfold._tilted_flat_mirror` reads it. Project file: `tilt_deg` of a mirror, written only if not 0.
 - `c.zmx_plate_export` (#425): the file is written with the plates untilted (`untilted_plates`), each
   front face marked (`mark_plates`, `MARKER`); after `insert_folds`, `write_plate_tilts` puts a
   COORDBRK of the tilt in front (thickness 0, the surface in front shortened so the front vertex is where
@@ -532,6 +536,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Zemax says whether a file is right.
 - Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
   UTF-16 with a byte order mark before writing any other text).
+- `return_passes` (#588, return_pass.md) is written only when the design has one, so that an older
+  RaCr opens every other file; it refuses this one as made by a later version.
 - File format versions (#341). A new key does not change `FORMAT_VERSION`: add it to
   `ADDED_DESIGN_KEYS` (or a table like it for other objects) with its value when missing, and
   never change that value. Unknown keys, element types and values are still refused, so an
@@ -560,6 +566,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`zmx_import_catalogue._same_apertures` compares per surface).
+- `project_elements.OUTSIDE_SIZE_KEY` (#145): a key of a lens's `part` that the version after 0.1.8 writes. 0.1.8 keeps it
+  (`PlacedLens.outside_diameter_mm`) and writes it back, and uses it for nothing, so it opens those designs.
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) or on-axis curved mirrors (a bare curved MIRROR, #380) and surfaces other than spheres, conics and even aspheres without an r^2

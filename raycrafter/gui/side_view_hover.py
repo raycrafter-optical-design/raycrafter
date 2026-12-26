@@ -12,7 +12,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
-from raycrafter.core import instruments, obstructions
+from raycrafter.core import instruments, obstructions, return_pass
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.element_drawing import (
@@ -110,17 +110,26 @@ class SideViewHover(_SideViewPart):
 
     def element_colour(self, index: int) -> str:
         """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
-        (paler while open), steel for a fold mirror, near black for an obstruction; darker when
+        (paler while open), steel for a fold mirror, near black for an obstruction, brown
+        for one met again on the way back; darker when
         it, or an element joined to it by locked gaps, is under the pointer or highlighted in the
         bench viewer. Selection is shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
+        places = return_pass.layout(self.model.state)
         for marked_index in (self.hovered_index, self.highlighted_element_index):
             if marked_index is not None and marked_index < len(self.model.state.elements):
-                darkened += self.model.block_indices(marked_index)
+                block = self.model.block_indices(marked_index)
+                darkened += block
+                if places is not None:  # a part met twice is one part (#588)
+                    darkened += [
+                        places.twin(each) for each in block if places.first <= each <= places.last
+                    ]
         if has_no_size(element):
             normal, hover = palette.BACK_APERTURE, palette.BACK_APERTURE_HOVER
+        elif places is not None and places.is_return(index):
+            normal, hover = palette.WAY_BACK_LINE, palette.LENS_HOVER
         elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
@@ -137,6 +146,7 @@ class SideViewHover(_SideViewPart):
     def refresh_element_colours(self) -> None:
         """Redraw the elements in their current colours (no re-trace needed), and the name
         tag."""
+        places = return_pass.layout(self.drawn_state)
         for index, (element, graphics) in enumerate(
             zip(self.drawn_state.elements, self.element_graphics)
         ):
@@ -149,12 +159,24 @@ class SideViewHover(_SideViewPart):
             if isinstance(graphics.shape, MirrorShapeOnPlot):
                 assert isinstance(element, PlacedMirror)
                 graphics.shape.hole_mm = hole_radius_mm(self.model.state, element)
-            selected = index == self.selected_index
-            graphics.update(element, self.element_colour(index), selected)
+            is_return = places is not None and places.is_return(index)
+            part = places.twin(index) if places is not None and is_return else index
+            selected = part == self.selected_index
+            graphics.update(element, self.element_colour(index), selected, met_again=is_return)
         self.place_name_tag()
 
     def set_selected_element(self, element_index: int | None) -> None:
-        """Select a lens (None: no lens), redraw the colours and emit ``element_selected``."""
+        """Select a lens (None: no lens), redraw the colours and emit ``element_selected``. For one
+        met again on the way back of a return pass (#588) that is the part itself, on the first
+        pass, whose settings are then shown."""
+        if element_index is not None:
+            part_index = return_pass.part_index(self.model.state, element_index)
+            if part_index != element_index:
+                self.message_requested.emit(
+                    f"{self.model.state.elements[part_index].name} is met twice: what you change "
+                    "here is the lens itself, on both passes"
+                )
+            element_index = part_index
         if element_index == self.selected_index:
             return
         self.selected_index = element_index
@@ -247,6 +269,8 @@ class SideViewHover(_SideViewPart):
             text += f" · {DISCONTINUED}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"
+        if return_pass.return_of(state, self.hovered_index) is not None:
+            text += " · again, on the way back"
         if element.is_stop:
             text += " · stop"
         if element.is_back_aperture:

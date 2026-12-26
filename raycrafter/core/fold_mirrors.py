@@ -14,7 +14,9 @@ Where the folded path is in space is worked out apart from the tracing, for draw
 A flat mirror may also be at normal incidence (``incidence_deg`` exactly 0, #421): it sends
 the light straight back, as a curved mirror does, and is the flat secondary of a
 Schmidt-Cassegrain. It is then round, centred and does not scan, and ``turn_deg`` has no
-effect. Traced unfolded it is a flat surface that blocks what misses its rim.
+effect. Traced unfolded it is a flat surface that blocks what misses its rim. It may be tilted by
+up to 5 degrees (``tilt_deg``, #588): the light then turns by twice the tilt while the axis, and the
+lenses along it, stay where they are. A fold mirror takes the axis with it.
 
 A flat mirror is placed and moved as an aperture is (``state.is_thin_insert``): it may go into
 a locked gap or an assembly. It is never the aperture stop or the back aperture, and an
@@ -63,6 +65,9 @@ from raycrafter.core.state import (
 # angle to the normal; nearly along the normal, the tilt is too small to tell from none, and
 # nearly along the face the light would miss it. A flat mirror may also be at exactly 0 (#421).
 INCIDENCE_RANGE_DEG = (5.0, 85.0)
+# The tilt of a flat mirror at normal incidence. The trace is exact at any tilt; past a few degrees
+# the light misses the lenses it goes back through, and the rim reaches far towards them.
+TILT_RANGE_DEG = (0.0, 5.0)
 SIZE_RANGE_MM = (0.1, 3000.0)  # up to the Hubble's 2.4 m primary (#422)
 SIZE_NAMES = ("diameter_mm", "width_mm", "length_mm")
 RIM_POINTS = 64  # of a round or elliptical face
@@ -95,6 +100,7 @@ def check_mirror(mirror: PlacedMirror) -> None:
             raise ValueError("A flat mirror has no conic constant: give it a radius first")
         if mirror.off_axis_deg != 0.0 or mirror.collimates:
             raise ValueError("A flat mirror is not off axis: give it a radius first")
+    _check_tilt(mirror)
     if not math.isfinite(mirror.turn_deg):
         raise ValueError("The direction a mirror turns the light must be a finite angle")
     smallest, largest = SIZE_RANGE_MM
@@ -134,6 +140,21 @@ def _check_normal_incidence(mirror: PlacedMirror) -> None:
         raise ValueError("A flat mirror at normal incidence is centred: its offset must be 0")
     if mirror.scan is not None:
         raise ValueError("A scanning mirror is tilted: its angle of incidence cannot be 0")
+
+
+def _check_tilt(mirror: PlacedMirror) -> None:
+    """Raise ValueError unless the mirror's ``tilt_deg`` is one it may have."""
+    lowest, highest = TILT_RANGE_DEG
+    if not lowest <= mirror.tilt_deg <= highest:  # also refuses NaN
+        raise ValueError(
+            f"A mirror's tilt must be from {lowest:g} to {highest:g} degrees (turn_deg says "
+            f"which way), not {mirror.tilt_deg!r}"
+        )
+    if mirror.is_tilted and not mirror.is_normal_incidence:
+        raise ValueError(
+            "Only a flat mirror at incidence 0 has a tilt (tilt_deg): a fold mirror has its angle "
+            "of incidence, and a curved mirror is square to the axis"
+        )
 
 
 def _check_curved(mirror: PlacedMirror) -> None:
@@ -274,7 +295,7 @@ def make_mirror(z: float, **settings: Any) -> PlacedMirror:
     z : float
         Where the axis meets its face (its vertex).
     **settings
-        Any of ``incidence_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
+        Any of ``incidence_deg``, ``tilt_deg``, ``turn_deg``, ``shape`` (a ``MirrorShape`` or its value),
         ``diameter_mm``, ``width_mm``, ``length_mm`` (the size of a rectangular or
         ``ellipse_free`` face), ``outline_mm`` (the corners of a ``polygon`` face), ``radius_mm``
         (None = flat), ``conic``,
@@ -326,6 +347,41 @@ def flat_settings() -> dict[str, Any]:
     }
 
 
+def with_implied_settings(mirror: PlacedMirror, settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings with those they bring with them for this mirror: the one rule for a
+    mirror on the bench and one still being placed. A flat mirror given an incidence of 0
+    becomes round and centred; one made curved, or flat again, as ``set_mirror`` says.
+    Settings given explicitly are kept (and may then be refused)."""
+    if "radius_mm" in settings:
+        if settings["radius_mm"] is not None and not mirror.is_curved:
+            settings = {
+                "incidence_deg": 0.0,
+                "shape": MirrorShape.ROUND,
+                "offset_mm": 0.0,
+                **settings,
+            }
+        elif settings["radius_mm"] is None and mirror.is_curved:
+            settings = {
+                "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
+                "conic": 0.0,
+                "off_axis_deg": 0.0,
+                "collimates": False,
+                **settings,
+            }
+    if settings.get("radius_mm", 0) is not None:
+        settings = _with_off_axis_rules(mirror, settings)
+    if settings.get("radius_mm", mirror.radius_mm) is None and _is_zero(
+        settings.get("incidence_deg")
+    ):
+        # Made flat at normal incidence: round and centred, unless told otherwise (refused then)
+        settings = {"shape": MirrorShape.ROUND, "offset_mm": 0.0, **settings}
+    elif mirror.is_tilted and not _is_zero(settings.get("incidence_deg", 0.0)):
+        settings = {"tilt_deg": 0.0, **settings}  # made a fold, or curved off axis: no tilt
+    if mirror.is_tilted and settings.get("radius_mm") is not None:
+        settings = {"tilt_deg": 0.0, **settings}
+    return settings
+
+
 def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None:
     """Change some settings of a mirror on the bench (as for ``make_mirror``).
 
@@ -356,30 +412,7 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
     _refuse_changes_to_a_scanner_part(element, settings)
-    if "radius_mm" in settings:
-        if settings["radius_mm"] is not None and not element.is_curved:
-            settings = {
-                "incidence_deg": 0.0,
-                "shape": MirrorShape.ROUND,
-                "offset_mm": 0.0,
-                **settings,
-            }
-        elif settings["radius_mm"] is None and element.is_curved:
-            settings = {
-                "incidence_deg": DEFAULT_FOLD_INCIDENCE_DEG,
-                "conic": 0.0,
-                "off_axis_deg": 0.0,
-                "collimates": False,
-                **settings,
-            }
-    if settings.get("radius_mm", 0) is not None:
-        settings = _with_off_axis_rules(element, settings)
-    if settings.get("radius_mm", element.radius_mm) is None and _is_zero(
-        settings.get("incidence_deg")
-    ):
-        # Made flat at normal incidence: round and centred, unless told otherwise (refused then)
-        settings = {"shape": MirrorShape.ROUND, "offset_mm": 0.0, **settings}
-    settings = dict(settings)
+    settings = dict(with_implied_settings(element, settings))
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)
     trial = copy.copy(element)
@@ -549,6 +582,7 @@ def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
     return {
         "shape": mirror.shape,
         "incidence_deg": mirror.incidence_deg,
+        "tilt_deg": mirror.tilt_deg,
         "turn_deg": mirror.turn_deg,
         **{name: getattr(mirror, name) for name in SIZE_NAMES},
         "radius_mm": mirror.radius_mm,
@@ -590,6 +624,7 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
             mirror.collimates = bool(value)
         elif name in (
             "incidence_deg",
+            "tilt_deg",
             "turn_deg",
             "radius_mm",
             "conic",
@@ -615,10 +650,10 @@ def face_axes(mirror: PlacedMirror) -> np.ndarray:
     """The face's own axes in path coordinates, as the columns of a 3x3 matrix: across the
     tilt, along it, and the normal on the side the light goes on to (unfolded).
 
-    The matrix turns the path's axes by ``incidence_deg`` about x and then by
+    The matrix turns the path's axes by ``face_angle_deg`` about x and then by
     ``turn_deg`` - 90 degrees about z, as ``optic_builder`` has Optiland do.
     """
-    tilt = math.radians(mirror.incidence_deg)
+    tilt = math.radians(mirror.face_angle_deg)
     turn = math.radians(mirror.turn_deg - 90.0)
     about_x = np.array(
         [

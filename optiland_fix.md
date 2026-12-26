@@ -11,8 +11,8 @@ in the evaluation repository's
 and when to remove it.
 
 Each entry names its tracking issue in the evaluation repository (label `Upstream`), which
-says what is patched and why, and what to do upstream. The follow-up checklist is
-[evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
+says what is patched and why, and what to do upstream. What to do at an Optiland release is in
+evaluation's [`upstream/FILING.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/upstream/FILING.md).
 
 Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-25
 (0.7.1, released 2026-12-22, is the latest). Entries that say "still 0.7.0"
