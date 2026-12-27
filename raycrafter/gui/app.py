@@ -86,7 +86,11 @@ def main() -> None:
     # seconds and much longer on a cold disk cache, so it gets its own message.
     progress.message("Loading the optics library (Optiland)...")
     import raycrafter.core.model  # noqa: F401  (the slow import, so that it gets its message)
-    from raycrafter.core.compiled_trace import compile_now
+    from raycrafter.core.compiled_trace import (
+        compile_plain_trace,
+        load_asphere_trace,
+        start_compiling_aspheres,
+    )
 
     progress.message("Loading the rest of the interface...")
     from raycrafter.gui.main_window import MainWindow
@@ -98,10 +102,13 @@ def main() -> None:
     # only when the compiled code is not already cached on disk, so only then is the user told.
     progress.message("Setting up the optical system...")
     with announce_numba_compilation(progress.message):
-        compile_now()
+        compile_plain_trace()
+        asphere_trace_is_ready = load_asphere_trace()
         window = MainWindow()  # a fresh start opens the packaged default design, as saved
     window.show()
     progress.finish(window)
+    if not asphere_trace_is_ready:  # after an install: half a minute, for the next start
+        app.aboutToQuit.connect(start_compiling_aspheres().kill)
     from raycrafter.gui.safety_net import install_excepthook
 
     install_excepthook(window)  # an error in any slot reaches the log and the status bar (#277)

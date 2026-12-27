@@ -12,8 +12,9 @@ So runs of plain surfaces (planes, spheres and conics square to the axis, with a
 none, that refract light between uniform media) are traced here in one compiled loop. It repeats
 the arithmetic of ``Surface.trace`` with that geometry, step by step, so places and directions are
 the same to the last bit (``test_compiled_trace``). An even asphere goes
-through Optiland's compiled trace (``_asphere_alone``). Every other surface (a tilted plate, a
-mirror, a black box) is traced by its own ``trace``, in its turn. Nothing is approximated.
+through Optiland's compiled trace (``_asphere_alone``), once that is ready: it takes half a minute
+to compile, so nothing waits for it (``load_asphere_trace``). Every other surface (a tilted plate,
+a mirror, a black box) is traced by its own ``trace``, in its turn. Nothing is approximated.
 
 What is not worked out is the optical path, and nothing is recorded on the surfaces. The light a
 ray carries is what tells whether it gets through (``field_launch.transmitted``): a rim takes it
@@ -24,11 +25,14 @@ It has no Qt code.
 from __future__ import annotations
 
 import copy
+import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numba
 import numpy as np
+from numba.core import event
 from optiland.geometries import Plane
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
 from optiland.optic import Optic
@@ -50,6 +54,12 @@ from raycrafter.core.optic_builder import (
 PLANE, CONIC = 0, 1  # the kinds of surface ``_trace_plain`` traces
 NO_RIM_MM = np.inf
 ROUNDOFF = 4.0 * np.finfo(np.float64).eps  # as Optiland's ``_conic_candidates``
+
+# What a second process runs to compile Optiland's trace of an asphere (``start_compiling_aspheres``).
+COMPILE_ASPHERES = (
+    "from raycrafter.core.compiled_trace import compile_asphere_trace; compile_asphere_trace()"
+)
+_asphere_trace_is_ready = False  # set by ``load_asphere_trace``
 
 
 @dataclass
@@ -93,7 +103,8 @@ class CompiledTrace:
             if plain:
                 self.stages.append(_plain_run(plain, wavelengths_um))
                 plain = []
-            self.stages.append(_asphere_alone(surface) or surface)
+            alone = _asphere_alone(surface) if _asphere_trace_is_ready else None
+            self.stages.append(alone or surface)
         if plain:
             self.stages.append(_plain_run(plain, wavelengths_um))
 
@@ -136,20 +147,76 @@ def trace_to_image(optic: Optic, rays: RealRays, wavelength_um: float) -> RealRa
     return rays
 
 
-def compile_now() -> None:
-    """Compile the traces, or load them from the disk, before they are first needed: some seconds
-    after an install, which would otherwise hold up the first design that fills its stop."""
+def compile_plain_trace() -> None:
+    """Compile the trace of plain surfaces, or load it from the disk, before it is first needed:
+    some two seconds after an install, else a moment."""
+    _trace_one_ray(asphere=False)
+
+
+def compile_asphere_trace() -> None:
+    """Compile Optiland's trace of an asphere and keep it on the disk: half a minute or more."""
+    global _asphere_trace_is_ready
+    _asphere_trace_is_ready = True
+    _trace_one_ray(asphere=True)
+
+
+def load_asphere_trace() -> bool:
+    """Take Optiland's compiled trace of an asphere into use if it is on the disk, which takes about
+    a second. False if it still has to be compiled: aspheres are then traced by their own
+    ``trace``, with the same numbers, as they are in every program that does not call this."""
+    global _asphere_trace_is_ready
+    _asphere_trace_is_ready = True
+    try:
+        with event.install_listener("numba:compile", _NothingIsCompiled()):
+            _trace_one_ray(asphere=True)
+    except _StillToCompile:
+        _asphere_trace_is_ready = False
+    return _asphere_trace_is_ready
+
+
+def start_compiling_aspheres() -> subprocess.Popen:
+    """Compile Optiland's trace of an asphere in a process of its own, for the next start of
+    RayCrafter. A thread would not do: numba compiles one function at a time, so the window would
+    stand still as soon as it needed another. The caller ends the process if it is still running
+    when RayCrafter quits."""
+    # The names of two constants of ``subprocess`` that exist only on Windows.
+    flags = ("CREATE_NO_WINDOW", "BELOW_NORMAL_PRIORITY_CLASS")
+    return subprocess.Popen(  # noqa: S603
+        [sys.executable, "-P", "-c", COMPILE_ASPHERES],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=sum(getattr(subprocess, name, 0) for name in flags),
+    )
+
+
+class _StillToCompile(Exception):
+    """A function has to be compiled: it is not on the disk (``load_asphere_trace``)."""
+
+
+class _NothingIsCompiled(event.Listener):
+    """Stops numba as it starts to compile a function; one loaded from the disk is let through."""
+
+    def on_start(self, event_: event.Event) -> None:
+        raise _StillToCompile
+
+    def on_end(self, event_: event.Event) -> None:
+        """Nothing to do."""
+
+
+def _trace_one_ray(asphere: bool) -> None:
+    """Trace a ray through a sphere, or through an asphere alone."""
     optic = Optic()
     optic.surfaces.add(index=0, thickness=np.inf)
-    optic.surfaces.add(index=1, thickness=1.0, radius=50.0, is_stop=True)
-    optic.surfaces.add(
-        index=2, thickness=1.0, radius=50.0, surface_type="even_asphere", coefficients=[1e-9]
-    )
-    optic.surfaces.add(index=3)
-    for number in (1, 2):
-        use_raycrafter_geometry(optic, number)
+    shape = {"surface_type": "even_asphere", "coefficients": [1e-9]} if asphere else {}
+    optic.surfaces.add(index=1, thickness=1.0, radius=50.0, is_stop=True, **shape)
+    use_raycrafter_geometry(optic, 1)
+    optic.surfaces.add(index=2)
+    surfaces = optic.surfaces.surfaces[:2] if asphere else optic.surfaces.surfaces
     rays = RealRays(x=0.1, y=0.1, z=-1.0, L=0.0, M=0.0, N=1.0, intensity=1.0, wavelength=0.55)
-    trace_to_image(optic, rays, 0.55)
+    CompiledTrace(surfaces, np.array([0.55]), keeps_light=True).trace(
+        rays, np.zeros(1, dtype=np.int64)
+    )
 
 
 def _is_plain(surface: Surface) -> bool:
@@ -339,6 +406,9 @@ def _distance_to_conic(x, y, z, along_x, along_y, along_z, radius, conic_plus_on
     behind_roundoff = ROUNDOFF * (height_squared + abs(z) * (2.0 * abs(radius)))
     if not abs(constant) > behind_roundoff:
         return distance
+    # Its quadratic term is multiplied in another order, which a conic's last bit shows.
+    quadratic = across + conic_plus_one * along_z * along_z
+    root = np.sqrt(linear * linear - 4.0 * quadratic * constant)
     lower = (-linear - root) / (2.0 * quadratic)
     upper = (-linear + root) / (2.0 * quadratic)
     lower_z, upper_z = z + lower * along_z, z + upper * along_z
