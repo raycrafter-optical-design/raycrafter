@@ -749,7 +749,7 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
 
 def shares_of(request: ScanLensRequest) -> StepShares:
     """About what share of the time each step takes."""
-    return step_shares(request, built=0.7, searched=0.65, weights=STAGE_WEIGHTS)
+    return step_shares(request, built=0.3, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.12)
 
 
 def find_scan_lenses(

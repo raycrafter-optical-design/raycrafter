@@ -36,8 +36,8 @@ from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
-# About what share of the time each stage takes
-TIMES = {READ: 0.01, FEW: 0.01, THREES: 0.10, CHECK: 0.11, BUILD: 0.64, ADJUST: 0.13}
+# In seconds, measured in December 2026
+TIMES = {READ: 6.0, FEW: 16.0, THREES: 228.0, CHECK: 51.0, BUILD: 72.0, ADJUST: 53.0}
 THREES_WORDS = (
     "Every group of three of those that truly differ, by quick formulas at a few spacings"
 )

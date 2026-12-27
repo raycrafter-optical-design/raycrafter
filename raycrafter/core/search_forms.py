@@ -299,11 +299,11 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
 
 
-# With two and three lenses. Measured on a PC that other work kept busy, in December 2026: a tube
-# lens of two 42 minutes; with three wavelengths instead of five, a tube lens of three 41, a scan
-# lens of three 29. Most of it is tolerancing.
-TUBE_MINUTES = ("15 to 45 minutes", "20 to 60 minutes")
-SCAN_MINUTES = ("10 to 40 minutes", "20 to 50 minutes")
+# With two and three lenses. Measured with the starting values and one other heavy program running,
+# in December 2026: a tube lens of two 3 minutes, of three 10; a scan lens of two 3, of three 7 to 8. With
+# three lenses about half of it is the search itself.
+TUBE_MINUTES = ("3 to 8 minutes", "8 to 20 minutes")
+SCAN_MINUTES = ("3 to 8 minutes", "6 to 15 minutes")
 
 
 def _minutes(most_lenses: int, several: tuple[str, str]) -> str:
