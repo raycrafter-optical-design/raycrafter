@@ -69,6 +69,17 @@ class SketchSpan:
 
 
 @dataclass(frozen=True)
+class SketchName:
+    """Words over a group of lenses, from the first to the last of them: what the group is, not a
+    length."""
+
+    start: float
+    end: float
+    half_height: float
+    text: str
+
+
+@dataclass(frozen=True)
 class SketchCube:
     """A cage cube, seen from the side."""
 
@@ -86,6 +97,7 @@ class Sketch:
     lenses: list[SketchLens] = field(default_factory=list)
     planes: list[SketchPlane] = field(default_factory=list)
     spans: list[SketchSpan] = field(default_factory=list)
+    names: list[SketchName] = field(default_factory=list)
     cubes: list[SketchCube] = field(default_factory=list)
     housing: list[tuple[Point, ...]] = field(default_factory=list)  # of the detector, as lines
     design: FoldedDrawing | None = None
@@ -126,18 +138,20 @@ def ray_through(
 
 
 def add_space(sketch: Sketch, where: str, length: float, image_z: float) -> None:
-    """Mark a space of ``length`` kept free: before the first lens, between the lenses, or
-    behind the last. ``image_z`` is where the light goes to."""
-    lens_zs = [lens.z for lens in sketch.lenses]
-    first, last = min(lens_zs), max(lens_zs)
+    """Mark a space of ``length`` kept free: before the first lens, between two lenses (the two
+    farthest apart), or behind the last. ``image_z`` is where the light goes to."""
+    lens_zs = sorted(lens.z for lens in sketch.lenses)
+    first, last = lens_zs[0], lens_zs[-1]
     if where == BEFORE:
         begins = sketch.z_range[0]
         spare = first - begins - length
-        start = begins + 0.5 * spare if spare > 0.0 else first - 1.1 * length
+        start = begins + 0.5 * spare if spare > 0.0 else first - length
     elif where == BETWEEN and last > first:
-        start = 0.5 * (first + last - length)
-    else:  # one group of lenses is drawn as one: what is between them shows beside it
-        start = last + 0.3 * max(image_z - last - length, 0.05 * abs(image_z - last))
+        gaps = zip(lens_zs, lens_zs[1:], strict=False)
+        before, after = max(gaps, key=lambda gap: gap[1] - gap[0])
+        start = 0.5 * (before + after - length)
+    else:
+        start = last + 0.3 * max(image_z - last - length, 0.0)
     sketch.spans.append(SketchSpan(start, start + length, f"{length:g} mm free", is_space=True))
 
 
@@ -152,34 +166,142 @@ def _scanned_rays(
     ]
 
 
+# How the lenses of a group are drawn, as shares of its focal length
+ROOM_BEHIND = 0.7  # from the last lens to the image, where nothing asks for another
+APART = 0.1  # from one lens of a scan lens to the next, at least
+STEP = 0.05  # from one lens of a tube lens to the next
+DEEPEST = 2.0  # from the first lens of a scan lens to the last, at most
+SPARE = 1.15  # a space kept free is given this much more than its length
+
+
+def _back_distance(lenses: list[tuple[float, float]]) -> float:
+    """How far behind the last of some thin lenses parallel light comes to its focus; negative
+    or infinite where it does not."""
+    points = ray_through((lenses[0][0] - 1.0, 1.0), 0.0, lenses, lenses[-1][0] + 1.0)
+    (_z, height), (_end, further) = points[-2:]
+    slope = further - height
+    return -height / slope if slope else math.inf
+
+
+def _lens_places(first: float, depth: float, count: int, wide_mm: float) -> list[float]:
+    """Where ``count`` lenses stand from ``first`` on: evenly, or with a gap of ``wide_mm`` behind
+    the first of them."""
+    if count == 1:
+        return [first]
+    rest = depth - wide_mm
+    if not wide_mm or count == 2 or rest <= 0.0:
+        return [first + depth * number / (count - 1) for number in range(count)]
+    return [first] + [first + wide_mm + rest * n / (count - 2) for n in range(count - 1)]
+
+
+def telecentric_lenses(
+    focal_length: float, to_first: float, count: int, between: float = 0.0, behind: float = 0.0
+) -> list[tuple[float, float]]:
+    """Two or more thin lenses, each a (z, focal length), that are a telecentric scan lens
+    together: a middle ray that leaves the scanner, at z = 0, at any angle is parallel to the axis
+    behind them, and their focal length is ``focal_length``. So the scanner is in their front focal
+    plane, wherever the first of them stands: before their principal planes or behind them.
+
+    The middle ray of slope 1 is to be at the height ``focal_length`` and level behind the last
+    lens; its slope falls evenly from lens to lens, and that gives each its focal length.
+
+    Parameters
+    ----------
+    focal_length : float
+    to_first : float
+        From the scanner to the first lens.
+    count : int
+    between, behind : float
+        Room to have between two lenses, and behind the last, as far as that can be.
+    """
+    wanted = max(ROOM_BEHIND * focal_length, SPARE * behind)
+
+    def group(depth: float) -> list[tuple[float, float]]:
+        places = _lens_places(to_first, depth, count, SPARE * between)
+        shares = [1.0 - number / count for number in range(1, count)]
+        gaps = [after - before for before, after in zip(places, places[1:], strict=False)]
+        climb = sum(share * gap for share, gap in zip(shares, gaps, strict=True))
+        slopes = [1.0, *((focal_length - to_first) / climb * share for share in shares), 0.0]
+        lenses, height = [], to_first
+        for number, place in enumerate(places):
+            bend = slopes[number] - slopes[number + 1]
+            lenses.append((place, height / bend if bend else math.inf))
+            if number < count - 1:
+                height += slopes[number + 1] * gaps[number]
+        return lenses
+
+    def miss(depth: float) -> float:
+        room = _back_distance(group(depth))
+        return abs(room - wanted) if 0.0 < room < math.inf else math.inf
+
+    least = APART * focal_length * (count - 1)
+    if between:
+        least = max(least, SPARE * between + APART * focal_length * (count - 2))
+    depths = np.linspace(least, max(DEEPEST * focal_length, least), 120)
+    best = float(min(depths, key=miss))
+    if between and miss(best) == math.inf:  # no such lens: drawn without, so that it shows
+        return telecentric_lenses(focal_length, to_first, count, 0.0, behind)
+    return group(best)
+
+
+def close_lenses(
+    focal_length: float, first: float, count: int, between: float = 0.0
+) -> list[tuple[float, float]]:
+    """One or more alike thin lenses, each a (z, focal length), close to each other or with
+    ``between`` kept free behind the first, whose focal length together is ``focal_length``."""
+    step = STEP * focal_length
+    wide = min(SPARE * between, 0.8 * focal_length) if count > 1 else 0.0
+    depth = wide + step * (count - 2) if wide else step * (count - 1)
+    places = _lens_places(first, depth, count, wide)
+
+    def together(each: float) -> float:
+        lenses = [(place, each) for place in places]
+        points = ray_through((first - 1.0, 1.0), 0.0, lenses, places[-1] + 1.0)
+        return 1.0 / (points[-2][1] - points[-1][1])
+
+    low, high = focal_length, 4.0 * count * focal_length  # one alone; more than all in contact
+    for _ in range(60):
+        middle = 0.5 * (low + high)
+        low, high = (middle, high) if together(middle) < focal_length else (low, middle)
+    return [(place, 0.5 * (low + high)) for place in places] if count > 1 else [(first, low)]
+
+
 def focusing_lens(
     beam_mm: float,
     angle_deg: float,
-    to_lens_mm: float,
+    lenses: list[tuple[float, float]],
     focal_length_mm: float,
-    lenses: int,
     start_name: str,
     image_name: str,
     start_is: str = PUPIL,
     to_lens_words: str = "",
 ) -> Sketch:
     """A tube lens or a scan lens: parallel light at three angles from one place, brought to a
-    flat image. ``to_lens_words`` is written at the first distance in place of its number."""
-    image_z = to_lens_mm + focal_length_mm
+    flat image.
+
+    ``lenses`` are those of ``telecentric_lenses`` or ``close_lenses``. Their focal length together
+    is written over them and not marked as a length: it runs from none of the glasses.
+    ``to_lens_words`` is written at the first distance in place of its number.
+    """
+    first_z, last_z = lenses[0][0], lenses[-1][0]
+    image_z = last_z + _back_distance(lenses)
     slope = math.tan(math.radians(angle_deg))
-    half_height = 1.15 * (0.5 * beam_mm + slope * to_lens_mm)
-    image_half = max(1.12 * slope * focal_length_mm, 0.4 * half_height)
+    rays = _scanned_rays(beam_mm, slope, lenses, image_z)
+    # The points of a ray are where it starts, each lens, and the image
+    reach = [max(abs(ray.points[n + 1][1]) for ray in rays) for n in range(len(lenses))]
+    image_half = max(1.12 * slope * focal_length_mm, 0.4 * reach[-1])
     return Sketch(
-        rays=_scanned_rays(beam_mm, slope, [(to_lens_mm, focal_length_mm)], image_z),
-        lenses=[SketchLens(to_lens_mm, half_height, count=lenses)],
+        rays=rays,
+        lenses=[
+            SketchLens(z, 1.15 * half, diverging=each < 0.0)
+            for (z, each), half in zip(lenses, reach, strict=True)
+        ],
+        names=[SketchName(first_z, last_z, 1.15 * max(reach), f"f = {focal_length_mm:g} mm")],
         planes=[
-            SketchPlane(0.0, max(0.62 * beam_mm, 0.15 * half_height), start_is, start_name),
+            SketchPlane(0.0, max(0.62 * beam_mm, 0.15 * reach[0]), start_is, start_name),
             SketchPlane(image_z, image_half, IMAGE, image_name),
         ],
-        spans=[
-            SketchSpan(0.0, to_lens_mm, to_lens_words or f"{to_lens_mm:g} mm"),
-            SketchSpan(to_lens_mm, image_z, f"f = {focal_length_mm:g} mm"),
-        ],
+        spans=[SketchSpan(0.0, first_z, to_lens_words or f"{first_z:g} mm")],
     )
 
 

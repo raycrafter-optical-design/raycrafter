@@ -577,10 +577,12 @@ def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, 
     view.show_sketch(form.sketch(form.starting_values()))
     drawn = []
     words = view._words
-    view._words = lambda painter, x, y, text, colour: (
-        drawn.append(text),
-        words(painter, x, y, text, colour),
-    )
+
+    def seen(painter, x, y, text, *rest):
+        drawn.append(text)
+        return words(painter, x, y, text, *rest)
+
+    view._words = seen
     view.grab()
     name = "objective rear\nfocal plane" if on_two_lines else "objective rear focal plane"
     assert name in drawn

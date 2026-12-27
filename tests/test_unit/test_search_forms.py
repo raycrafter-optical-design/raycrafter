@@ -224,3 +224,42 @@ def test_four_lenses_are_not_offered_with_every_pair_of_cubes():
     values = {**form.starting_values(), "most_lenses": 4, "cubes": 2, "cube": ANY_CUBE}
     row, why = form.problem(values)
     assert row == "lenses" and "takes hours" in why
+
+
+@pytest.mark.parametrize("lenses", [2, 3, 5])
+@pytest.mark.parametrize("space", [None, "before", "between", "behind"])
+@pytest.mark.parametrize(("focal_mm", "to_lens_mm"), [(50, 35), (50, 1), (50, 100), (10, 500)])
+def test_the_scan_lens_is_drawn_telecentric_with_the_scanner_in_its_front_focal_plane(
+    lenses, space, focal_mm, to_lens_mm
+):
+    values = {
+        **ALL_FORMS[1].starting_values(),
+        "focal_mm": float(focal_mm),
+        "to_lens_mm": float(to_lens_mm),
+        "most_lenses": lenses,
+        forms.FREE_SPACE: space is not None,
+        "free_where": space or "before",
+    }
+    drawn = ALL_FORMS[1].sketch(values)
+    slope = np.tan(np.radians(values["angle_deg"]))
+    edge, middle, other = (
+        [ray.points for ray in drawn.rays if ray.colour == 1][n] for n in range(3)
+    )
+    # The middle ray is level behind the lenses, at the height that the focal length gives
+    assert middle[0] == (0.0, 0.0)
+    assert middle[-1][1] == pytest.approx(middle[-2][1]) == pytest.approx(focal_mm * slope)
+    assert edge[-1][1] == pytest.approx(other[-1][1])  # a focus
+    assert len(drawn.lenses) == lenses and middle[-1][0] > drawn.lenses[-1].z
+    # The only length marked is to the first glass; the focal length is a name
+    (length,) = [span for span in drawn.spans if not span.is_space]
+    assert length.end == drawn.lenses[0].z >= to_lens_mm and "f =" not in length.text
+    assert drawn.names[0].text == f"f = {focal_mm} mm"
+
+
+@pytest.mark.parametrize("lenses", [1, 2, 3])
+def test_the_tube_lens_is_drawn_with_the_focal_length_asked_for(lenses):
+    drawn = ALL_FORMS[0].sketch({**ALL_FORMS[0].starting_values(), "most_lenses": lenses})
+    rays = [ray.points for ray in drawn.rays if ray.colour == 0]
+    height, (last_z, last), (image_z, _focus) = rays[2][0][1], rays[2][-2], rays[2][-1]
+    assert height / (last / (image_z - last_z)) == pytest.approx(200.0)
+    assert not any("f =" in span.text for span in drawn.spans)

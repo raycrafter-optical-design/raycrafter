@@ -72,10 +72,10 @@ def tube_lens() -> OpticalModel:
 
 
 def scan_lens() -> OpticalModel:
-    """A scanner and two achromats."""
+    """A scanner in the front focal plane of two achromats: every beam comes out level."""
     model = bench(5.0)
     model.add_scanner("CRS 8 kHz")
-    put(model, "AC254-100-A", model.state.elements[-1].z + 32.0, turned=True)
+    put(model, "AC254-100-A", model.state.elements[-1].z + 36.0, turned=True)
     put(model, "AC254-075-A", model.state.elements[-1].z + 14.0)
     return focused(model)
 
@@ -84,9 +84,9 @@ def scan_and_tube() -> OpticalModel:
     """A scanner, a scan lens and a tube lens, the light parallel again."""
     model = bench(4.0)
     model.add_scanner("CRS 8 kHz")
-    put(model, "AC254-050-A", model.state.elements[-1].z + 40.0, turned=True)
-    put(model, "ACT508-200-A", model.state.elements[-1].z + 140.0)
-    model.state.image_z = model.state.elements[-1].z + 60.0
+    put(model, "AC254-050-A", model.state.elements[-1].z + 44.0, turned=True)
+    put(model, "AC508-100-A", model.state.elements[-1].z + 158.0)
+    model.state.image_z = model.state.elements[-1].z + 90.0
     return model
 
 

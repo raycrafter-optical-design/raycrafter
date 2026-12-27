@@ -61,8 +61,10 @@ from raycrafter.core.search_sketch import (
     REAR_FOCAL_PLANE,
     Sketch,
     add_space,
+    close_lenses,
     expander,
     focusing_lens,
+    telecentric_lenses,
 )
 from raycrafter.core.state import Detector
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -295,6 +297,11 @@ def in_words(values: Values) -> str:
     return f"{first:g} nm" if first == last else f"{first:g} to {last:g} nm"
 
 
+def _free_mm(values: Values, where: str) -> float:
+    """The space to be kept free, if it is asked for at this place; else 0."""
+    return values["free_mm"] if values[FREE_SPACE] and values["free_where"] == where else 0.0
+
+
 def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     """The width of the image that a lens makes of light at up to an angle either way."""
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
@@ -381,18 +388,21 @@ def tube_lens_form() -> SearchForm:
         how, to_lens_mm = values[TO_LENS_HOW], values["to_lens_mm"]
         if how == ANY_DISTANCE:
             to_lens_mm = DRAWN_AT_SHARE * values["focal_mm"]
+        if how != EXACTLY:  # a space before the lens may move it
+            to_lens_mm = max(to_lens_mm, _free_mm(values, BEFORE))
         drawn = focusing_lens(
             values["beam_mm"],
             largest_angle_deg(values),
-            to_lens_mm,
+            close_lenses(
+                values["focal_mm"], to_lens_mm, values["most_lenses"], _free_mm(values, BETWEEN)
+            ),
             values["focal_mm"],
-            values["most_lenses"],
             REAR_FOCAL_PLANE,
             "camera",
             to_lens_words={ANY_DISTANCE: how, AT_LEAST: f"{how} {to_lens_mm:g} mm"}.get(how, ""),
         )
         if values[FREE_SPACE]:
-            image_z = to_lens_mm + values["focal_mm"]
+            image_z = drawn.planes[-1].z
             add_space(drawn, values["free_where"], values["free_mm"], image_z)
         return drawn
 
@@ -531,18 +541,25 @@ def scan_lens_form() -> SearchForm:
     """A scan lens behind a scanning mirror."""
 
     def sketch(values: Values) -> Sketch:
+        to_lens_mm = max(values["to_lens_mm"], _free_mm(values, BEFORE))
         drawn = focusing_lens(
             values["beam_mm"],
             values["angle_deg"],
-            values["to_lens_mm"],
+            telecentric_lenses(
+                values["focal_mm"],
+                to_lens_mm,
+                values["most_lenses"],
+                _free_mm(values, BETWEEN),
+                _free_mm(values, BEHIND),
+            ),
             values["focal_mm"],
-            values["most_lenses"],
             "scanner",
             "flat image",
             MIRROR,
+            to_lens_words=f"{AT_LEAST} {to_lens_mm:g} mm",
         )
         if values[FREE_SPACE]:
-            image_z = values["to_lens_mm"] + values["focal_mm"]
+            image_z = drawn.planes[-1].z
             add_space(drawn, values["free_where"], values["free_mm"], image_z)
         return drawn
 

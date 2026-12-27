@@ -79,7 +79,11 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
 
     def sketch(values: Values) -> Sketch:
         ratio = widened(values)
-        scan_f_mm = min(50.0, 250.0 / ratio)
+        # Drawn longer where the room asked for in front or behind needs it: the scanner and the
+        # objective are in the outer focal planes of the two
+        scan_f_mm = max(
+            min(50.0, 250.0 / ratio), values["to_lens_mm"], 1.1 * values["room_mm"] / ratio
+        )
         drawn = scan_and_tube(
             values["beam_mm"],
             angle_at_mirror_deg(values),
