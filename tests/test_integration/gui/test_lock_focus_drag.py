@@ -7,6 +7,8 @@ from PyQt6.QtTest import QTest
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.main_window import MainWindow
 
+from .helpers import wait_until_laid_out
+
 LEFT = Qt.MouseButton.LeftButton
 # The Nikon 16x: its focus is 1.9 mm behind it, so there was 0.9 mm of room for each movement
 OBJECTIVE = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
@@ -23,7 +25,7 @@ def window(application):
     window.side_view.rebuild_element_graphics()
     window.lock_focus_button.setChecked(True)
     window.finish_pending_redraw()
-    application.processEvents()
+    wait_until_laid_out(window)
     yield window
     window.close()
 
