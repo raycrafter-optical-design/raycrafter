@@ -213,6 +213,43 @@ def test_a_scene_survives_json_and_unknown_names_are_refused():
         scene_from_plain({"source": guide, "detector": {}, "parts": [{"kind": "prism"}]})
 
 
+HOUSING = {
+    "active_depth_mm": 5.0,
+    "front_width_mm": 20.0,
+    "openings": [{"from_mm": 0.0, "to_mm": 1.0, "diameter_mm": 9.0}],
+}
+
+
+@pytest.mark.parametrize(
+    ("own", "why"),
+    [
+        ("mine", "needs named values"),
+        ({"width": 3.0, "housing": HOUSING}, "has no width; it has shape, diameter_mm"),
+        ({"shape": "square", "housing": HOUSING}, "is round or rectangle, not 'square'"),
+        ({"shape": "rectangle", "width_mm": 3.0}, "needs width_mm and height_mm in mm"),
+        ({"diameter_mm": "3", "housing": HOUSING}, "needs diameter_mm in mm, more than 0"),
+        ({"diameter_mm": -3.0, "housing": HOUSING}, "needs diameter_mm in mm, more than 0"),
+        ({"diameter_mm": 3.0, "housing": {}}, "housing needs active_depth_mm, front_width_mm"),
+        ({"diameter_mm": 3.0, "housing": {**HOUSING, "openings": [5]}}, "openings, each with"),
+        ({"diameter_mm": 3.0, "part_number": 7, "housing": HOUSING}, "part_number of a detector of your own must be a text"),
+        ({"diameter_mm": 3.0}, "needs its housing"),
+    ],
+)
+def test_ones_own_detector_written_badly_is_refused_in_words(own, why):
+    """Each gave a KeyError, a TypeError or a search for a detector that cannot be."""
+    plain = scene_to_plain(small_scene())
+    with pytest.raises(ValueError, match=why):
+        check_scene(scene_from_plain({**plain, "detector": {"own": own}}))
+
+
+def test_ones_own_detector_is_read_back_from_json():
+    own = {"shape": "rectangle", "width_mm": 3, "height_mm": 2.0, "housing": HOUSING}
+    scene = scene_from_plain({**scene_to_plain(small_scene()), "detector": {"own": own}})
+    check_scene(scene)
+    assert scene.detector.part.height_mm == 2.0
+    assert scene_from_plain(json.loads(json.dumps(scene_to_plain(scene)))) == scene
+
+
 def test_any_cube_means_every_cube_that_takes_the_light_that_way_all_of_one_cage():
     choices = cube_choices(recipe_a(cubes=2, cube=ANY_CUBE))
     names = {
