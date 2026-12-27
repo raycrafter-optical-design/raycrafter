@@ -26,6 +26,7 @@ from raycrafter.control.beam_expander_jobs import BeamExpanderJobs
 from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
 from raycrafter.control.gap_search_tools import request_for
+from raycrafter.control.lens_swap_jobs import LensSwapJobs
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.scan_lens_jobs import ScanLensJobs
 from raycrafter.control.tolerance_jobs import ToleranceJobs
@@ -42,6 +43,7 @@ from raycrafter.core.seeing import DEFAULT_PICKERING
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.mcp_server.beam_expander_tools import beam_expander_job_tools
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
+from raycrafter.mcp_server.lens_swap_tools import lens_swap_job_tools
 from raycrafter.mcp_server.scan_lens_tools import scan_lens_job_tools
 from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
@@ -57,7 +59,8 @@ SERVER_INSTRUCTIONS = (
     "get_position_in_space says where a point is in space. "
     "The window's Lock focus keeps the image plane in focus after every edit. A tool that "
     "places the image plane itself (set_image_z, autofocus, set_gap behind the last element, "
-    "optimise_gap to focus, apply_optimised_gaps to relay or focus) switches it off, and the result's notes say so. "
+    "optimise_gap to focus, apply_optimised_gaps and apply_lens_swap to relay or focus) "
+    "switches it off, and the result's notes say so. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
@@ -474,6 +477,10 @@ def build_server(
     for job_tool in _gap_search_job_tools(tools, link_client, searches, model_lock):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.gap_search_jobs = searches  # type: ignore[attr-defined]
+    swaps = LensSwapJobs()
+    for job_tool in lens_swap_job_tools(swaps, lambda: _design_now(tools, link_client, model_lock)):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.lens_swap_jobs = swaps  # type: ignore[attr-defined]
     collection_searches = CollectionSearchJobs()
     for job_tool in collection_search_job_tools(collection_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
@@ -502,6 +509,7 @@ def main() -> None:
         server.tolerance_jobs.close()  # type: ignore[attr-defined]  # no analysis left running
         server.gap_search_jobs.close()  # type: ignore[attr-defined]
         server.collection_search_jobs.close()  # type: ignore[attr-defined]
+        server.lens_swap_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
         server.scan_lens_jobs.close()  # type: ignore[attr-defined]
         server.beam_expander_jobs.close()  # type: ignore[attr-defined]

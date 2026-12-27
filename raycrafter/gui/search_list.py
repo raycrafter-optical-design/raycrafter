@@ -2,9 +2,12 @@
 
 ``DesignList`` shows a ``core.search_report.SearchReport``: each design has a row with its drawing,
 all at one scale and starting at one line, its parts, and the report's one figure, as a dot on a
-scale with the range it is likely to be in. Designs that cannot be told apart stand together under one
-heading and have no numbers, so that no order is pretended. What they are compared with comes last.
-``CountStrip`` above it gives the best with one lens, two, three and bought whole, on the same scale.
+scale with the range it is likely to be in. Where that is what tolerancing suggests in practice, the
+figures of the design itself stand before it, as rings on the scale. Designs that cannot be told
+apart stand together under one heading and have no numbers, so that no order is pretended. What they
+are compared with comes last.
+``CountStrip`` above it gives the best with one lens, two, three and bought whole, on the same
+scale.
 """
 
 from __future__ import annotations
@@ -34,7 +37,13 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.search_report import Measure, ReportedDesign, SearchReport
+from raycrafter.core.search_report import (
+    Measure,
+    ReportedDesign,
+    SearchReport,
+    design_figures,
+    practice_words,
+)
 from raycrafter.gui.design_drawing import common_scale, drawing_extent, paint_design
 from raycrafter.gui.style import colour_with_alpha, serif_family
 
@@ -42,6 +51,9 @@ HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
 MARGIN_PX = 10
 VALUE_PX = 64  # the figure itself, right of its scale
+TWO_FIGURES_PX = 196  # the design's own, over what tolerancing suggests
+RING_PX = 3.4
+RING_KEY, DOT_KEY = "design", "in practice"
 KEY_ROLE = Qt.ItemDataRole.UserRole
 DRAWING_SHARE = 0.30
 NARROW_PX = 560
@@ -126,6 +138,12 @@ def paint_scale(
         painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
     colour = palette.ACCENT if strong else palette.TEXT_MUTED
     value = design.value
+    if measure.in_practice:
+        painter.setPen(QPen(QColor(colour), 1.3))
+        painter.setBrush(QColor(palette.PAPER))
+        for _where, figure in design.places:
+            if measure.lowest <= figure <= measure.highest:
+                painter.drawEllipse(QPointF(across(figure), middle), RING_PX, RING_PX)
     if value is None or not math.isfinite(value):
         painter.restore()
         return
@@ -157,13 +175,16 @@ class _Columns:
     """Where the columns of a row are. The drawings have at most ``DRAWING_SHARE`` of its width, and
     no more than the widest of them needs."""
 
-    def __init__(self, row: QRectF, widest_px: float = math.inf) -> None:
+    def __init__(self, row: QRectF, widest_px: float = math.inf, two_figures: bool = False) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
         drawing = min((0.25 if is_narrow else DRAWING_SHARE) * inside.width(), widest_px)
         scale = (0.16 if is_narrow else 0.20) * inside.width()
         self.drawing = QRectF(inside.left(), row.top() + 4, drawing, row.height() - 8)
-        self.value = QRectF(inside.right() - VALUE_PX, row.top(), VALUE_PX, row.height())
+        value = VALUE_PX
+        if two_figures:
+            value, scale = TWO_FIGURES_PX, min(scale, 0.14 * inside.width())
+        self.value = QRectF(inside.right() - value, row.top(), value, row.height())
         self.scale = QRectF(self.value.left() - scale - 4, row.top(), scale, row.height())
         left = self.drawing.right() + 14
         self.text = QRectF(left, row.top(), self.scale.left() - 14 - left, row.height())
@@ -220,7 +241,7 @@ class _Rows(QStyledItemDelegate):
             )
         elif under_pointer:
             painter.fillRect(row, QColor(palette.ACCENT_TINT))
-        columns = _Columns(row, self.designs.widest_px)
+        columns = self.designs.columns(row)
         paint_design(
             painter, design.drawing, columns.drawing, self.designs.pixels_per_mm, centred=False
         )
@@ -249,12 +270,19 @@ class _Rows(QStyledItemDelegate):
             design,
             bool(design.tie_group),
         )
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        practice = practice_words(report.measure, design)
+        painter.setPen(QColor(palette.TEXT_SECONDARY))
+        if practice:
+            under = QRectF(columns.value.left(), below.top(), columns.value.width(), 17)
+            painter.drawText(under, right, practice)
         painter.setFont(bold_font(font))
         painter.setPen(QColor(palette.TEXT))
+        over = QRectF(columns.value.left(), above.top(), columns.value.width(), 17)
         painter.drawText(
-            columns.value,
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            report.measure.text(design.value),
+            over if practice else columns.value,
+            right,
+            design_figures(report.measure, design, brief=True),
         )
         painter.restore()
 
@@ -290,6 +318,11 @@ class DesignList(QListWidget):
         self.currentItemChanged.connect(self._current_changed)
         self.itemActivated.connect(self._activated)
 
+    def columns(self, row: QRectF) -> _Columns:
+        """Where the columns of this row are."""
+        two_figures = self.report is not None and any(d.places for d in self.report.everything)
+        return _Columns(row, self.widest_px, two_figures)
+
     def show_report(self, report: SearchReport) -> None:
         """List this report's designs, and select the first."""
         self.report = report
@@ -303,7 +336,15 @@ class DesignList(QListWidget):
             item.setData(KEY_ROLE, design.key)
             item.setData(
                 Qt.ItemDataRole.AccessibleTextRole,
-                f"{design.name}, {report.measure.name} {report.measure.text(design.value)}",
+                ", ".join(
+                    words
+                    for words in (
+                        design.name,
+                        f"{report.measure.name} {design_figures(report.measure, design)}",
+                        practice_words(report.measure, design),
+                    )
+                    if words
+                ),
             )
             item.setToolTip(f"{design.name}\n{design.makers}")
             self.addItem(item)
@@ -400,7 +441,7 @@ class ScaleHeading(QWidget):
         viewport = self.designs.viewport()
         assert viewport is not None
         row = QRectF(viewport.x(), 0, viewport.width(), self.height())
-        columns = _Columns(row, self.designs.widest_px)
+        columns = self.designs.columns(row)
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         painter.setFont(bold_font(self.font()))
         painter.setPen(QColor(palette.TEXT_SECONDARY))
@@ -415,7 +456,23 @@ class ScaleHeading(QWidget):
         middle = Qt.AlignmentFlag.AlignVCenter
         painter.drawText(ends, Qt.AlignmentFlag.AlignLeft | middle, measure.text(measure.lowest))
         painter.drawText(ends, Qt.AlignmentFlag.AlignRight | middle, measure.text(measure.highest))
+        if measure.in_practice:
+            self._paint_key(painter, columns.value.right(), ends.center().y())
         painter.end()
+
+    def _paint_key(self, painter: QPainter, right: float, middle: float) -> None:
+        """What a ring and a dot on the scale are, ending at ``right``."""
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        metrics = painter.fontMetrics()
+        for words, is_ring in ((DOT_KEY, False), (RING_KEY, True)):
+            width = metrics.horizontalAdvance(words)
+            painter.setPen(QColor(palette.TEXT_MUTED))
+            box = QRectF(right - width, middle - 8, width + 1, 16)
+            painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, words)
+            painter.setPen(QPen(QColor(palette.ACCENT), 1.3))
+            painter.setBrush(QColor(palette.PAPER if is_ring else palette.ACCENT))
+            painter.drawEllipse(QPointF(right - width - 9, middle), RING_PX, RING_PX)
+            right -= width + 26
 
 
 class _Tile(QAbstractButton):
@@ -429,10 +486,12 @@ class _Tile(QAbstractButton):
         self.setText(name)
         self.setCheckable(design is not None)
         self.setEnabled(design is not None)
-        self.setAccessibleName(name if design is None else f"{name}, {measure.text(design.value)}")
-        self.setToolTip(words if design is None else design.name)
+        figures = "" if design is None else design_figures(measure, design)
+        practice = "" if design is None else practice_words(measure, design)
+        self.setAccessibleName(", ".join(each for each in (name, figures, practice) if each))
+        self.setToolTip("\n".join(each for each in (design.name if design else "", words) if each))
         self.setMinimumWidth(150)
-        self.setFixedHeight(58)
+        self.setFixedHeight(76 if measure.in_practice else 58)
 
     def enterEvent(self, event: QEnterEvent | None) -> None:
         """Show that it can be clicked."""
@@ -475,9 +534,13 @@ class _Tile(QAbstractButton):
             painter.end()
             return
         painter.setFont(bold_font(self.font()))
-        value = self.measure.text(self.design.value)
-        painter.drawText(top, right, value)
-        word = self.measure.word(self.design.value)
+        value = design_figures(self.measure, self.design, brief=True)
+        if self.measure.in_practice:
+            painter.drawText(top.translated(0, 21), left, value)
+            word = f"in practice {self.measure.text(self.design.value)}"
+        else:
+            painter.drawText(top, right, value)
+            word = self.measure.word(self.design.value)
         painter.setFont(small_font(self.font()))
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         word_width = 0

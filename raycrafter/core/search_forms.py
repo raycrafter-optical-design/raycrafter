@@ -19,26 +19,27 @@ from typing import Any
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_form import (
     CHOICE,
+    FROM_NM,
     JOINED,
+    LONGEST_WAVELENGTH_NM,
     NUMBER,
-    TEXT,
+    SHORTEST_WAVELENGTH_NM,
     TICK,
+    TO_NM,
     Box,
     Row,
     SearchForm,
     Values,
     wavelengths_of,
 )
+from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, greatest_gdd_fs2
 from raycrafter.core.search_sketch import (
-    BEFORE,
-    BEHIND,
-    BETWEEN,
     MIRROR,
+    REAR_FOCAL_PLANE,
     Sketch,
     add_space,
     expander,
     focusing_lens,
-    onto_detector,
     scan_and_tube,
 )
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -51,19 +52,12 @@ EXPANDER, ONTO_DETECTOR, BETTER_LENS = "beam expander", "onto detector", "better
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
 FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
-GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length formula, for full widths at half maximum
+COLOURS = "colours"  # the row of the wavelengths
+VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
-DETECTORS_MM = {"PMT5101/M": 5.0, "PDA45": 3.0}  # the width of each one's active area
+USUAL_CUBE = "DFM1/M"
 
 Ceiling = Callable[[Values], float | None]
-
-
-def greatest_gdd_fs2(pulse_fs: float, stretched_fs: float) -> float:
-    """The most group delay dispersion that leaves a Gaussian pulse of ``pulse_fs`` no longer than
-    ``stretched_fs`` (``dispersion.broadened_pulse_fs`` turned round)."""
-    if stretched_fs <= pulse_fs:
-        return 0.0
-    return pulse_fs**2 / GAUSSIAN * math.sqrt((stretched_fs / pulse_fs) ** 2 - 1.0)
 
 
 # ------------------------------------------------------------------- shared rows
@@ -82,22 +76,41 @@ def number(
     return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip)
 
 
-def colours_row(start: str) -> Row:
-    """The wavelengths, and whether they are used at the same time."""
-    return Row(
-        "colours",
-        "Colours",
-        (
-            Box("wavelengths", TEXT, start, "nm", tip="Wavelengths"),
+def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> Row:
+    """The range of wavelengths and, unless ``together`` is None, whether they are used at the
+    same time, with that to start with."""
+    limits = (SHORTEST_WAVELENGTH_NM, LONGEST_WAVELENGTH_NM)
+    first, last = range_nm
+    boxes = [
+        number(FROM_NM, first, " nm", limits, text="from", tip="The shortest wavelength"),
+        number(TO_NM, last, " nm", limits, text="to", tip="The longest wavelength"),
+    ]
+    if together is not None:
+        boxes.append(
             Box(
                 "together",
                 CHOICE,
-                TOGETHER,
+                together,
                 choices=((TOGETHER, "at the same time"), (ONE_BY_ONE, "one after another")),
                 tip="How they are used",
-            ),
-        ),
-    )
+            )
+        )
+    return Row(COLOURS, "Wavelengths", tuple(boxes))
+
+
+def colours_words(values: Values) -> tuple[str, str]:
+    """At which wavelengths the range is looked at, or what it means that there is only one: a
+    heading and a sentence for a form's outlook."""
+    if values[FROM_NM] == values[TO_NM]:
+        words = "Colours are not corrected: light of another wavelength may be out of focus."
+        return "Only one wavelength", words
+    try:
+        found = wavelengths_of(values)
+    except ValueError:
+        return "The range is not right yet", "The second wavelength must be the longer one."
+    named = f"{', '.join(f'{each:g}' for each in found[:-1])} and {found[-1]:g} nm"
+    words = "The focus moves smoothly from one to the next."
+    return f"Looked at {named}", words
 
 
 def lenses_row(most: int, start: int, fewest: int = 1) -> Row:
@@ -166,7 +179,8 @@ def longest_row(start_mm: float, hint: str, key: str = "longest") -> Row:
 
 
 def space_row(places: tuple[str, ...], start_mm: float) -> Row:
-    """A space to keep free, for a cube, a dichroic or a mount."""
+    """A space to keep free, for a cube, a dichroic or a mount; where, is asked if there is more
+    than one place."""
     names = {
         BEFORE: "before the first lens",
         BETWEEN: "between two lenses",
@@ -177,15 +191,22 @@ def space_row(places: tuple[str, ...], start_mm: float) -> Row:
         "Keep a space free",
         (
             number("free_mm", start_mm, " mm", (1.0, 1000.0), tip="How long"),
-            Box(
-                "free_where",
-                CHOICE,
-                places[0],
-                choices=tuple((place, names[place]) for place in places),
-                tip="Where",
+            *(
+                [
+                    Box(
+                        "free_where",
+                        CHOICE,
+                        places[0],
+                        choices=tuple((place, names[place]) for place in places),
+                        tip="Where",
+                    )
+                ]
+                if len(places) > 1
+                else []
             ),
         ),
-        hint="for a cube, a dichroic or a mount",
+        hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
+        + "for a cube, a dichroic or a mount",
         switch=False,
     )
 
@@ -211,11 +232,11 @@ def shared_hints(values: Values) -> dict[str, str]:
 
 def shared_problem(values: Values) -> tuple[str, str]:
     """What is wrong with the rows that all forms share: the row and why, or two empty texts."""
-    if "wavelengths" in values:
+    if FROM_NM in values:
         try:
-            wavelengths_of(values["wavelengths"])
+            wavelengths_of(values)
         except ValueError as problem:
-            return "colours", str(problem)
+            return COLOURS, str(problem)
     if not (values["thorlabs"] or values["edmund"]):
         return "makers", "Choose at least one maker"
     if values[PULSE] and values["stretched_fs"] <= values["pulse_fs"]:
@@ -242,14 +263,10 @@ def shared_words(values: Values, says_longest: bool = True) -> str:
     return ", ".join(words)
 
 
-def in_words(wavelengths: str) -> str:
+def in_words(values: Values) -> str:
     """The wavelengths of a form in a few words, e.g. "920 to 1040 nm"."""
-    try:
-        found = wavelengths_of(wavelengths)
-    except ValueError:
-        return wavelengths
-    ends = f"{found[0]:g} to {found[-1]:g}" if len(found) > 1 else f"{found[0]:g}"
-    return f"{ends} nm"
+    first, last = values[FROM_NM], values[TO_NM]
+    return f"{first:g} nm" if first == last else f"{first:g} to {last:g} nm"
 
 
 def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
@@ -279,6 +296,15 @@ def _time_words(minutes: str) -> tuple[str, str]:
 # -------------------------------------------------------------------- the forms
 
 
+# What the search scores is the wavefront from the objective to one flat image plane, the same along
+# the same rays whichever way the light goes. Where the scanner is imaged it does not look at.
+SCANNING_TOO = (
+    "It serves a scanning microscope too",
+    "There the light runs the other way, from the scan lens to the objective, and is as sharp. Not "
+    "checked: whether it brings the scanner onto the objective rear focal plane.",
+)
+
+
 def tube_lens_form() -> SearchForm:
     """A tube lens behind an infinity-corrected objective."""
 
@@ -289,7 +315,7 @@ def tube_lens_form() -> SearchForm:
             values["to_lens_mm"],
             values["focal_mm"],
             values["most_lenses"],
-            "objective\u2019s back",
+            REAR_FOCAL_PLANE,
             "camera",
         )
         if values[FREE_SPACE]:
@@ -332,7 +358,7 @@ def tube_lens_form() -> SearchForm:
                 (number("to_lens_mm", 150.0, " mm", (0.0, 1000.0)),),
                 "from the back of the objective",
             ),
-            colours_row("920, 980, 1040"),
+            colours_row(VISIBLE_NM, TOGETHER),
             lenses_row(3, 3),
         ),
         more=(
@@ -351,14 +377,16 @@ def tube_lens_form() -> SearchForm:
         sketch=sketch,
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, light {values['beam_mm']:g} mm wide, "
-            f"up to {values['angle_deg']:g}\u00b0, {in_words(values['wavelengths'])}"
+            f"up to {values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
             (
-                "Every design is judged as built",
-                "Lenses are never quite centred or spaced as drawn. The search builds each good "
-                "design many times on paper, with the usual errors, and ranks by the result.",
+                "It says what to expect in practice too",
+                "Lenses are never quite centred or spaced as drawn. Tolerancing works out each "
+                "good design many times with the usual errors, and the list is in that order.",
             ),
+            SCANNING_TOO,
+            colours_words(values),
             _time_words(_minutes(values["most_lenses"])),
         ],
         folded=shared_words,
@@ -427,8 +455,8 @@ def scan_lens_form() -> SearchForm:
                 (number("to_lens_mm", 35.0, " mm", (1.0, 500.0)),),
                 "at least: room for the mirror and its mount",
             ),
-            colours_row("920, 1040"),
-            lenses_row(5, 4, fewest=2),
+            colours_row(LASER_NM, ONE_BY_ONE),
+            lenses_row(3, 3, fewest=2),
         ),
         more=(
             makers_row(),
@@ -440,13 +468,14 @@ def scan_lens_form() -> SearchForm:
         sketch=sketch,
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, laser {values['beam_mm']:g} mm wide, "
-            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values['wavelengths'])}"
+            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
             (
                 "The light leaves it square to the image",
                 "So that it works with a tube lens behind it, not only on paper.",
             ),
+            colours_words(values),
             _time_words(_minutes(values["most_lenses"])),
         ],
         folded=shared_words,
@@ -497,7 +526,7 @@ def scan_and_tube_form() -> SearchForm:
                 "Back of the objective",
                 (number("back_mm", 14.0, " mm", (1.0, 60.0), 1),),
             ),
-            colours_row("920, 1040"),
+            colours_row(LASER_NM, TOGETHER),
             Row(
                 "lenses",
                 "Lenses in each, at most",
@@ -522,7 +551,7 @@ def scan_and_tube_form() -> SearchForm:
         sketch=sketch,
         asked=lambda values: (
             f"laser {values['beam_mm']:g} mm wide at \u00b1{values['angle_deg']:g}\u00b0 onto "
-            f"{values['back_mm']:g} mm, {in_words(values['wavelengths'])}"
+            f"{values['back_mm']:g} mm, {in_words(values)}"
         ),
         outlook=lambda values: [
             (
@@ -530,6 +559,7 @@ def scan_and_tube_form() -> SearchForm:
                 "What one lens does wrong the other may put right. The best pair chosen one by "
                 "one stands beside the result.",
             ),
+            colours_words(values),
             _time_words("about 20 minutes"),
         ],
         folded=shared_words,
@@ -550,7 +580,7 @@ def expander_form() -> SearchForm:
             values["most_lenses"],
         )
         if values[FREE_SPACE]:
-            add_space(drawn, values["free_where"], values["free_mm"], drawn.z_range[1])
+            add_space(drawn, BETWEEN, values["free_mm"], drawn.z_range[1])
         return drawn
 
     def hints(values: Values) -> dict[str, str]:
@@ -570,11 +600,7 @@ def expander_form() -> SearchForm:
         rows=(
             Row("in", "Beam before", (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),), "its width"),
             Row("out", "Beam behind", (number("out_mm", 6.0, " mm", (0.1, 100.0), 1),)),
-            Row(
-                "wavelengths",
-                "Colours",
-                (Box("wavelengths", TEXT, "920", "nm", tip="Wavelengths"),),
-            ),
+            colours_row(LASER_NM),
             longest_row(200.0, "from the first glass to the last"),
             Row(
                 "focus",
@@ -594,16 +620,17 @@ def expander_form() -> SearchForm:
         more=(
             makers_row(),
             coating_row(),
-            space_row((BETWEEN, BEFORE, BEHIND), 30.0),
+            space_row((BETWEEN,), 30.0),
             pulse_row(),
         ),
         sketch=sketch,
         asked=lambda values: (
             f"{values['in_mm']:g} mm to {values['out_mm']:g} mm, "
-            f"{in_words(values['wavelengths'])}, at most {values['longest']:g} mm long"
+            f"{in_words(values)}, at most {values['longest']:g} mm long"
         ),
         outlook=lambda values: [
-            _time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes")
+            colours_words(values),
+            _time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes"),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,
@@ -611,7 +638,7 @@ def expander_form() -> SearchForm:
     )
 
 
-def onto_detector_form(ceiling: Ceiling) -> SearchForm:
+def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
     """Light from a guide, or from the back of an objective, onto a small detector.
 
     Parameters
@@ -619,18 +646,10 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
     ceiling : callable
         From the values, the most of the light (0 to 1) that any lenses could bring to the
         detector; None if it is not known.
+    sketch : callable
+        The drawing, from the values: made from what the search itself is given
+        (``collection_adapter.sketch_of``), so that the two cannot differ.
     """
-
-    def sketch(values: Values) -> Sketch:
-        return onto_detector(
-            values["source_mm"],
-            values["aperture"],
-            values["cubes"],
-            DETECTORS_MM[values["detector"]],
-            values["most_lenses"],
-            "light guide",
-            values["detector"],
-        )
 
     def hints(values: Values) -> dict[str, str]:
         half_deg = math.degrees(math.asin(min(values["aperture"], 1.0)))
@@ -642,7 +661,7 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
         }
 
     def outlook(values: Values) -> list[tuple[str, str]]:
-        lines = [_time_words(_minutes_onto_detector(values))]
+        lines = [colours_words(values), _time_words(_minutes_onto_detector(values))]
         most = ceiling(values)
         if most is not None:
             best = f"At best {100.0 * most:.0f} % of the light can land"
@@ -674,11 +693,7 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
                 (number("source_mm", 5.0, " mm", (0.1, 50.0), 1),),
             ),
             Row("aperture", "Its NA", (number("aperture", 0.59, "", (0.02, 0.95), 2),)),
-            Row(
-                "wavelengths",
-                "Colours",
-                (Box("wavelengths", TEXT, "555", "nm", tip="Wavelengths"),),
-            ),
+            colours_row(VISIBLE_NM),
             Row(
                 "cubes",
                 "Cage cubes on the way",
@@ -687,7 +702,7 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
                     Box(
                         "cube",
                         CHOICE,
-                        "C4W",
+                        USUAL_CUBE,
                         choices=(
                             (ANY_CUBE, "whichever is best"),
                             *((name, name) for name in part_numbers()),
@@ -735,7 +750,7 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
         asked=lambda values: (
             f"{values['source_mm']:g} mm guide of NA {values['aperture']:g} onto "
             f"{values['detector']}, {values['cubes']} cube"
-            f"{'' if values['cubes'] == 1 else 's'}, {in_words(values['wavelengths'])}"
+            f"{'' if values['cubes'] == 1 else 's'}, {in_words(values)}"
         ),
         outlook=outlook,
         folded=shared_words,

@@ -27,7 +27,13 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_form import SearchForm
-from raycrafter.core.search_report import SearchProgress, SearchReport, drawing_from_plain
+from raycrafter.core.search_report import (
+    SearchProgress,
+    SearchReport,
+    design_figures,
+    drawing_from_plain,
+    practice_words,
+)
 from raycrafter.gui.design_drawing import DesignPicture, paint_design
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
@@ -284,9 +290,11 @@ class RunningPage(QWidget):
             return
         text = f"<b>{escape(best.name)}</b>"
         if progress.measure is not None and best.value is not None:
-            word = progress.measure.word(best.value)
-            text += f"<br>{escape(progress.measure.name)}: {progress.measure.text(best.value)}"
-            text += f", {escape(word)}" if word else ""
+            measure = progress.measure
+            word, practice = measure.word(best.value), practice_words(measure, best)
+            text += f"<br>{escape(measure.name)}: {escape(design_figures(measure, best))}"
+            text += f"; {practice}" if practice else ""
+            text += f", {escape(word)}" if word and (practice or not best.places) else ""
         self.best_name.setText(text)
         self.picture.show_design(best.drawing)
 

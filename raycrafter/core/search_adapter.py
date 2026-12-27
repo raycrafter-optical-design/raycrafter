@@ -84,11 +84,13 @@ def part_of(part_number: str, turned: bool, gap_after_mm: float | None) -> Part:
     )
 
 
-def air_lengths(state: OpticalState) -> tuple[Length, ...]:
-    """The air between the lenses of a straight design, and behind the last, to be marked under its
-    drawing; the last with its unit."""
-    ends = [element.back_z for element in state.elements]
-    starts = [*(element.z for element in state.elements[1:]), state.image_z]
+def air_lengths(state: OpticalState, to_image: bool = True) -> tuple[Length, ...]:
+    """The air between the lenses of a straight design, and behind the last (unless ``to_image`` is
+    False), to be marked under its drawing; the last one with its unit."""
+    starts = [element.z for element in state.elements[1:]] + ([state.image_z] if to_image else [])
+    ends = [element.back_z for element in state.elements][: len(starts)]
+    if not starts:
+        return ()
     texts = [f"{start - end:.1f}" for end, start in zip(ends, starts, strict=True)]
     return tuple(
         Length(float(end), float(start), text)
