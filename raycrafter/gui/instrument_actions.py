@@ -2,7 +2,9 @@
 
 Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's, the
 SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
-holding the instrument (asking about unsaved changes first) and selects it. While one of its
+holding the instrument (asking about unsaved changes first) and selects it. The kinds taken from a
+paper (``InstrumentKind.publication``) come last, below a divider: theirs is
+``PublishedInstrumentDialog``, which says what they are, and they start at their defaults. While one of its
 elements is selected with Move, the context bar shows its inputs (its warnings are above the
 side view, its results in its dialog)
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
@@ -37,6 +39,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_control import EyepieceControl
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview
+from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
 from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -240,15 +243,24 @@ class InstrumentActions:
         self.settings.detach_requested.connect(self.detach_selected)
 
     def build_menu(self, menu: QMenu) -> None:
-        """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f
-        relay is left out: files, scripts and agents still have it. So are the kinds placed from
-        a window of their own (``InstrumentKind.in_instruments_menu``: cage cubes)."""
-        for kind in instruments.KINDS.values():
-            if kind is relay_4f.KIND or not kind.in_instruments_menu:
-                continue
-
-            action = menu.addAction(f"{kind.title}…")
-            action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+        """Fill the Instruments menu: one entry per kind, then, below a divider, those taken from a
+        paper (``InstrumentKind.publication``). The 4f relay is left out: files, scripts and agents
+        still have it. So are the kinds placed from a window of their own
+        (``InstrumentKind.in_instruments_menu``: cage cubes)."""
+        kinds = [
+            kind
+            for kind in instruments.KINDS.values()
+            if kind is not relay_4f.KIND and kind.in_instruments_menu
+        ]
+        for kind in kinds:
+            if kind.publication is None:
+                action = menu.addAction(f"{kind.title}…")
+                action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+        menu.addSeparator()
+        for kind in kinds:
+            if kind.publication is not None:
+                action = menu.addAction(f"{kind.title}…")
+                action.triggered.connect(lambda _checked=False, kind=kind: self.introduce(kind))
 
     def _input_dialog(
         self, kind: InstrumentKind, values: Mapping[str, InstrumentInput] | None
@@ -281,6 +293,17 @@ class InstrumentActions:
                 break
             except ValueError as error:
                 self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        self._place(kind, values)
+
+    def introduce(self, kind: InstrumentKind) -> None:
+        """Say what a published instrument is and, on OK, start a new design that holds it at its
+        defaults."""
+        if PublishedInstrumentDialog(self.window, kind).exec() == QDialog.DialogCode.Accepted:
+            self._place(kind, kind.default_inputs())
+
+    def _place(self, kind: InstrumentKind, values: Mapping[str, InstrumentInput]) -> None:
+        """Start a new design that holds an instrument (offering to save the one on the bench) and
+        select it."""
         model = self.window.model
         if not self.window.files.new_design_with(lambda: model.add_instrument(kind.name, values)):
             return

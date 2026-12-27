@@ -22,13 +22,11 @@ from raycrafter.core import (
     assemblies,
     correction_collar,
     focusing,
-    fold_mirrors,
     gap_optimisation,
     gaps,
     key_planes,
     light_guide,
     media,
-    oap_parts,
     optiland_json,
     phantom_settings,
     placement,
@@ -37,6 +35,7 @@ from raycrafter.core import (
     scanners,
     windows,
 )
+from raycrafter.core import parabolic_scan_engine as pse
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import make_lens, make_paraxial_lens
@@ -51,7 +50,7 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.lenscatalog import cousa, off_axis_parabolas, vendors
+from raycrafter.lenscatalog import cousa, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.catalog import LensCatalog
 
@@ -342,17 +341,9 @@ def paraxial_kohler_illumination() -> OpticalState:
     return state
 
 
-# The parabolic scan engine (Holdsworth et al. 2011, Section 2) of ``parabolic_scan_engine``.
-PSE_BEAM_DIAMETER_MM = 5.0
-PSE_WAVELENGTH_NM = 790.0
-PSE_OAP = "MPD249-P01"  # Thorlabs 90 degree OAP: RFL 101.6 mm, 2 in. across
-PSE_PLAIN_MIRROR_MM = 7.0  # plain scanning mirrors: the smallest whole millimetre that clips none
+# The engine of ``parabolic_scan_engine_catalogue``; the paper's is ``core.parabolic_scan_engine``.
 PSE_GALVOS = ("QS7X-AG", "QS7Y-AG")  # first (x) and second (y) galvo, 7 mm beams
-PSE_SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
-PSE_SCAN_ANGLE_COUNT = 5
-PSE_BACK_APERTURE_MM = 20.0
-PSE_BACK_APERTURE_GAP_MM = 15.0  # behind the second scanner
-# The catalogue PSE's scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
+# Its scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
 # scanner (flipped), as Rob placed it (261222): 0.91 waves rms at the scan's corners against 1.08
 # the other way round, 0.005 against 0.010 on axis.
 PSE_SCAN_LENS = "49390"
@@ -374,9 +365,14 @@ def parabolic_scan_engine() -> OpticalState:
     light instead); the source plane is 40 mm in front of it. An aperture 20 mm across, 15 mm
     behind the second scanner, marked as the back aperture, stands for the scan lens's
     entrance (the paper's image aperture). ``parabolic_scan_engine_catalogue`` has catalogue
-    galvos in place of the plain mirrors.
+    galvos in place of the plain mirrors. The elements are those of the instrument
+    (``raycrafter.core.parabolic_scan_engine``), here as separate elements.
     """
-    return _parabolic_scan_engine(galvos=False)
+    state = _pse_light()
+    state.elements = pse.make_elements(front_z=FIRST_LENS_Z_MM)
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    state.image_z = state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
+    return state
 
 
 def parabolic_scan_engine_catalogue() -> OpticalState:
@@ -394,64 +390,40 @@ def parabolic_scan_engine_catalogue() -> OpticalState:
     pivot does, so the pivot's depth moves the chief rays by under 5 um over the whole scan
     (``tests/test_unit/test_hand_built_oap_relays.py``).
     """
-    return _parabolic_scan_engine(galvos=True)
-
-
-def _parabolic_scan_engine(galvos: bool) -> OpticalState:
-    """The parabolic scan engine with catalogue galvos or plain scanning mirrors."""
-    state = OpticalState(
-        fields=[BeamField(diameter_mm=PSE_BEAM_DIAMETER_MM, wavelength_nm=PSE_WAVELENGTH_NM)],
-        source_gap_locked=False,  # the source plane stays in front of the first scanner
-        colour_rule=ColourRule.ANGLE,  # the scan points, as the automatic rule does (scanners)
-    )
-    parabola = off_axis_parabolas.find(PSE_OAP)
-    rfl_mm = parabola.focal_length
-    # Scanner, OAP 1, OAP 2, scanner: 1, 2, 2 and 1 RFL apart (the OAPs' foci are the scanners).
-    first_scanner_z = FIRST_LENS_Z_MM
-    for scanner_number, rotation_deg, z in (
-        (0, 0.0, first_scanner_z),  # scans across the OAPs' plane
-        (None, 90.0, first_scanner_z + rfl_mm),  # OAP 1: turns the light up, collimates
-        (None, 270.0, first_scanner_z + 3.0 * rfl_mm),  # OAP 2: the other way (a U), focuses
-        # Scans in the plane; the catalogue PSE sends its light on to -y (Rob, 261222).
-        (1, 270.0 if galvos else 90.0, first_scanner_z + 4.0 * rfl_mm),
-    ):
-        if scanner_number is None:
-            mirror = oap_parts.make_catalogue_mirror(
-                parabola, z, turn_deg=rotation_deg, collimates=rotation_deg == 90.0
-            )
-            placement.insert_elements(state, [mirror])
-        elif galvos:
-            scanner = scanner_catalogue.find_scanner(PSE_GALVOS[scanner_number])
-            scanner_parts.insert_scanner(state, scanner, z, rotation_deg)
-        else:
-            mirror = fold_mirrors.make_mirror(
-                z, turn_deg=rotation_deg, diameter_mm=PSE_PLAIN_MIRROR_MM
-            )
-            placement.insert_elements(state, [mirror])
-    scan = {"max_angle_deg": PSE_SCAN_DEG, "angle_count": PSE_SCAN_ANGLE_COUNT}
-    if not galvos:
-        scan["pivot_depth_mm"] = 0.0
+    state = _pse_light()
+    rfl_mm = pse.parabola_focal_length_mm()
+    # Scanner, OAP 1, OAP 2, scanner: 1, 2 and 1 RFL apart (the OAPs' foci are the scanners).
+    first_galvo, second_galvo = map(scanner_catalogue.find_scanner, PSE_GALVOS)
+    first_z = FIRST_LENS_Z_MM
+    scanner_parts.insert_scanner(state, first_galvo, first_z, 0.0)  # scans across the OAPs' plane
+    for z, collimates in ((first_z + rfl_mm, True), (first_z + 3.0 * rfl_mm, False)):
+        placement.insert_elements(state, [pse.make_parabola(z, collimates)])
+    # Scans in the plane, and sends its light on to -y (Rob, 261222).
+    scanner_parts.insert_scanner(state, second_galvo, first_z + 4.0 * rfl_mm, 270.0)
+    scan = {"max_angle_deg": pse.SCAN_DEG, "angle_count": pse.SCAN_ANGLE_COUNT}
     for index in (0, 3):
         scanners.change_scan(state, index, True, scan)
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a scanner made the beam Gaussian, and a galvo as wide as it is rated for; the
-    # paper's is 5 mm, and evenly lit.
+    # Placing a galvo made the beam Gaussian, and as wide as the galvo is rated for; the paper's is
+    # 5 mm, and evenly lit.
     state.beam_profile = BeamProfile.UNIFORM
-    all_fields.set_all_fields(state, "diameter_mm", PSE_BEAM_DIAMETER_MM)
-    state.source_z = first_scanner_z - 40.0
-    if galvos:
-        _put_lens_on_plane(
-            state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics"
-        )
-        set_back_aperture(state, len(state.elements) - 1)
-        state.image_z = state.elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM
-        state.image_z = focusing.autofocus(state)
-        return state
-    aperture_z = state.elements[-1].z + PSE_BACK_APERTURE_GAP_MM
-    state.elements.append(apertures.make_aperture(aperture_z, PSE_BACK_APERTURE_MM))
+    all_fields.set_all_fields(state, "diameter_mm", pse.BEAM_DIAMETER_MM)
+    _put_lens_on_plane(state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics")
     set_back_aperture(state, len(state.elements) - 1)
-    state.image_z = aperture_z + gaps.MIN_IMAGE_GAP_MM
+    state.image_z = state.elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM
+    state.image_z = focusing.autofocus(state)
     return state
+
+
+def _pse_light() -> OpticalState:
+    """An empty bench with the parabolic scan engine's beam, its source plane in front of where the
+    first scanner goes."""
+    return OpticalState(
+        fields=[BeamField(diameter_mm=pse.BEAM_DIAMETER_MM, wavelength_nm=pse.WAVELENGTH_NM)],
+        source_z=FIRST_LENS_Z_MM - pse.SOURCE_GAP_MM,
+        source_gap_locked=False,  # the source plane stays in front of the first scanner
+        colour_rule=ColourRule.ANGLE,  # the scan points, as the automatic rule does (scanners)
+    )
 
 
 # The lens relays built from catalogue parts: a close-coupled galvo pair with a scan lens and a
@@ -709,7 +681,7 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Galilean telescope": galilean_telescope,
     "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
-    "Parabolic scan engine": parabolic_scan_engine_catalogue,
+    "Parabolic scan engine from catalogue parts": parabolic_scan_engine_catalogue,
     "Galvo pair, scan and tube lens": galvo_pair_scan_tube_catalogue,
     "4f relay between two galvos": relay_4f_galvos_catalogue,
     "Two-photon microscope, Cousa objective": two_photon_cousa,
