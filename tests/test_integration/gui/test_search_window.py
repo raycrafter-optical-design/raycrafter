@@ -8,7 +8,7 @@ from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton
 
-from raycrafter.core import collection_adapter
+from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
@@ -16,6 +16,7 @@ from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import DOT, bold_font, fitted, small_font, two_lines
 from raycrafter.gui.search_pages import ChoosePage, time_left_text
+from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
 from raycrafter.gui.search_window import FINISHING, OPENED, SMALLEST_SIZE
 
@@ -556,3 +557,20 @@ def test_a_free_space_is_drawn_as_long_as_it_is_and_clear_of_the_lenses(applicat
     if where == BEFORE:  # clear of the objective and of a group of lenses: midway
         lens_z = min(lens.z for lens in sketch.lenses)
         assert space.start > 0.0 and lens_z - space.end == pytest.approx(space.start)
+
+
+@pytest.mark.parametrize("width_px, on_two_lines", [(460, True), (1400, False)])
+def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, on_two_lines):
+    form = tube_lens_adapter.joined_form()
+    view = SketchView()
+    view.resize(width_px, 380)
+    view.show_sketch(form.sketch(form.starting_values()))
+    drawn = []
+    words = view._words
+    view._words = lambda painter, x, y, text, colour: (
+        drawn.append(text),
+        words(painter, x, y, text, colour),
+    )
+    view.grab()
+    name = "objective rear\nfocal plane" if on_two_lines else "objective rear focal plane"
+    assert name in drawn
