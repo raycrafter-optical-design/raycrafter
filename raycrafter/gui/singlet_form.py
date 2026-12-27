@@ -110,7 +110,7 @@ class SingletForm(QWidget):
         grid_form(
             self,
             [
-                [("f =", self.focal_length_box), ("⌀ =", self.diameter_box)],
+                [("f =", self.focal_length_box), ("Ø =", self.diameter_box)],
                 [("Width", self.width_box), ("", self.cylinder_box)],
                 [("Glass", self.glass_box), ("λ =", self.wavelength_box)],
                 [("Shape", self.shape_box), ("q =", self.shape_factor_box)],

@@ -87,7 +87,7 @@ The rules behind them:
   checks every box on every page.
 - **A label belongs to the control on its right.** It sits plainly closer to its own box
   than to the control before it: that is what the label gap and the group gap are for. Write
-  labels as "width =", "⌀ =", "angle =".
+  labels as "width =", "Ø =", "angle =".
 - **Show or hide whole groups**, never a label and its box separately, so the spacing stays
   even when a shape or mode changes which boxes are shown.
 - **Neighbouring controls never touch.** The group gap keeps them apart.

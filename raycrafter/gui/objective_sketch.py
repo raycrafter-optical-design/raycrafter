@@ -47,7 +47,7 @@ MARGIN_PX = 8
 HIGHEST_ROW = 1.25  # a line of text, in font sizes
 # The section leaves room for the usual texts at its sides, so that it seldom moves for them.
 USUAL_LEFT_TEXTS = ("water, n = 1.333", "front aperture", "WD not stated")
-USUAL_RIGHT_TEXTS = ("⌀ 14.45 mm",)
+USUAL_RIGHT_TEXTS = ("Ø 14.45 mm",)
 LEFT_GAP_PX = 14  # from the texts on the left to the sample plane
 BEAM_BEYOND_PX = 24  # the beam goes on this far past the back aperture
 SIZE_LINE_PX = 34  # from the back aperture to its dimension line, and on to its text
@@ -435,7 +435,7 @@ class ObjectiveSketch(QWidget):
         left_texts = self._left_texts(objective)
         wanted = [text for text, _colour in left_texts] + list(USUAL_LEFT_TEXTS)
         left = max(map(painter.fontMetrics().horizontalAdvance, wanted)) + LEFT_GAP_PX + 2
-        wanted = [f"⌀ {length_text(objective.back_aperture_diameter_mm)}", *USUAL_RIGHT_TEXTS]
+        wanted = [f"Ø {length_text(objective.back_aperture_diameter_mm)}", *USUAL_RIGHT_TEXTS]
         right = max(map(painter.fontMetrics().horizontalAdvance, wanted)) + SIZE_TEXT_PX + 2
         section = page.adjusted(left, row + 6, -right, -(2 * row + 18))
         drawing = self.drawing = objective_drawing(objective, section)
@@ -767,7 +767,7 @@ class ObjectiveSketch(QWidget):
         if isinstance(limit, FrontAperture):
             texts += [
                 ("front aperture", LIMIT),
-                (f"⌀ {length_text(limit.diameter_mm)}", LIMIT),
+                (f"Ø {length_text(limit.diameter_mm)}", LIMIT),
                 (f"at {length_text(limit.distance_mm)}", LIMIT),
             ]
         return texts
@@ -809,12 +809,12 @@ class ObjectiveSketch(QWidget):
             painter, QPointF(x, drawing.axis_y - half), QPointF(x, drawing.axis_y + half)
         )
         diameter_mm = objective.back_aperture_diameter_mm
-        lines = [(f"⌀ {length_text(diameter_mm)}", INK)]
+        lines = [(f"Ø {length_text(diameter_mm)}", INK)]
         if objective.pupil_diameter_mm is None:
             lines.append(("2 f NA", AXIS))
         beam_mm = 2.0 * objective.object_sphere_radius_mm * drawing.accepted_sine
         if abs(beam_mm - diameter_mm) > 0.005 * diameter_mm:
-            lines += [("beam", RAY), (f"⌀ {length_text(beam_mm)}", RAY)]
+            lines += [("beam", RAY), (f"Ø {length_text(beam_mm)}", RAY)]
         y = drawing.axis_y - 0.5 * len(lines) * row
         text_x = drawing.pupil_x + SIZE_TEXT_PX
         for number, (text, colour) in enumerate(lines):

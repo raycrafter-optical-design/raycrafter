@@ -73,7 +73,7 @@ def length_text(length_mm: float) -> str:
 
 def diameter_text(result: AlignmentCardResult) -> str:
     """The heading's readout: the selected field's beam diameter (D4-sigma, the user docs
-    explain it), "beam ⌀ 12.0 mm"; across x and y, "beam 12.0 × 9.8 mm", only where they
+    explain it), "beam Ø 12.0 mm"; across x and y, "beam 12.0 × 9.8 mm", only where they
     differ by more than 1 % and read differently. "" with no light.
 
     Both rules are needed: at a focus the two widths are a tiny fraction of a micron, far
@@ -84,7 +84,7 @@ def diameter_text(result: AlignmentCardResult) -> str:
         return ""
     x_text, y_text = length_text(x_mm), length_text(y_mm)
     if x_text == y_text or abs(x_mm - y_mm) <= 0.01 * max(x_mm, y_mm):
-        return f"beam ⌀ {length_text(max(x_mm, y_mm))}"
+        return f"beam Ø {length_text(max(x_mm, y_mm))}"
     x_number, x_unit = x_text.rsplit(" ", 1)
     if x_unit == y_text.rsplit(" ", 1)[1] and not x_text.startswith("<"):
         x_text = x_number  # the unit once: "12.0 × 9.8 mm"
