@@ -532,9 +532,15 @@ class _Tile(QAbstractButton):
     """One number of lenses: the best design with it, on the scale, and how good it is in a word."""
 
     def __init__(
-        self, name: str, measure: Measure, design: ReportedDesign | None, words: str
+        self,
+        name: str,
+        measure: Measure,
+        design: ReportedDesign | None,
+        words: str,
+        has_two_figures: bool = False,
     ) -> None:
         super().__init__()
+        self.is_tall = measure.in_practice or has_two_figures  # the figures under the name
         self.name, self.measure, self.design, self.words = name, measure, design, words
         self.setText(name)
         self.setCheckable(design is not None)
@@ -544,7 +550,7 @@ class _Tile(QAbstractButton):
         self.setAccessibleName(", ".join(each for each in (name, figures, practice) if each))
         self.setToolTip("\n".join(each for each in (design.name if design else "", words) if each))
         self.setMinimumWidth(150)
-        self.setFixedHeight(76 if measure.in_practice else 58)
+        self.setFixedHeight(76 if self.is_tall else 58)
 
     def enterEvent(self, event: QEnterEvent | None) -> None:
         """Show that it can be clicked."""
@@ -583,16 +589,20 @@ class _Tile(QAbstractButton):
         painter.drawText(top, left, self.name)
         if self.design is None:
             painter.setFont(small_font(self.font()))
-            painter.drawText(foot, left, self.words)
+            room = int(foot.width())
+            words = painter.fontMetrics().elidedText(self.words, Qt.TextElideMode.ElideRight, room)
+            painter.drawText(foot, left, words)
             painter.end()
             return
         painter.setFont(bold_font(self.font()))
         value = design_figures(self.measure, self.design, brief=True)
-        if self.measure.in_practice:
+        if self.is_tall:
             painter.drawText(top.translated(0, 21), left, value)
-            word = practice_words(self.measure, self.design, brief=True)
         else:
             painter.drawText(top, right, value)
+        if self.measure.in_practice:
+            word = practice_words(self.measure, self.design, brief=True)
+        else:
             word = self.measure.word(self.design.value)
         painter.setFont(small_font(self.font()))
         painter.setPen(QColor(palette.TEXT_SECONDARY))
@@ -621,6 +631,7 @@ class CountStrip(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.tiles: dict[str, _Tile] = {}
+        self.has_two_figures = False  # "0.89 middle · 0.85 edge": no room beside a name
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(8)
@@ -632,6 +643,7 @@ class CountStrip(QWidget):
             if widget is not None:
                 widget.deleteLater()
         self.tiles = {}
+        self.has_two_figures = any(each.places for each in report.everything)
         for count in report.lens_counts:
             name = f"{count.lenses} lens{'' if count.lenses == 1 else 'es'}"
             self._add(name, report.measure, report.find(count.key), count.words)
@@ -642,7 +654,7 @@ class CountStrip(QWidget):
                 self._add(design.title, report.measure, design, "")
 
     def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:
-        tile = _Tile(name, measure, design, words)
+        tile = _Tile(name, measure, design, words, self.has_two_figures)
         self.row.addWidget(tile, 1)
         if design is not None:
             key = design.key

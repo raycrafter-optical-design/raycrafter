@@ -1,0 +1,341 @@
+"""The search for a scan lens and a tube lens together (``relay_search``) for the search window
+(#593).
+
+``joined_form`` is its form, ``run`` the search from the form's values to a report. See
+``search_adapter`` for what an adapter is, and ``strehl_adapter`` for what it shares with others.
+In a found design an ideal lens stands for the objective; the drawing ends at its back aperture.
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+
+from raycrafter.core.relay_measures import without_objective
+from raycrafter.core.relay_request import LONGEST_SHARE, RelayRequest, checked_relay
+from raycrafter.core.relay_result import RelayDesign, RelayResult
+from raycrafter.core.relay_search import (
+    ADVICE_SHARE,
+    CHECK_SHARE,
+    SEARCH_SHARE,
+    find_scan_relays,
+)
+from raycrafter.core.scan_lens_request import widest_beam_mm
+from raycrafter.core.scan_relay_form import (
+    RELAY_ROOM,
+    WANDER,
+    angle_at_mirror_deg,
+    scan_and_tube_form,
+    three_wavelengths,
+)
+from raycrafter.core.search_adapter import (
+    News,
+    Stop,
+    Teller,
+    in_plain_units,
+    preferred_of,
+    suppliers_of,
+)
+from raycrafter.core.search_form import SearchForm, Values
+from raycrafter.core.search_forms import PULSE
+from raycrafter.core.search_objective import ANGLE, FIELD, is_from_objective
+from raycrafter.core.search_report import BOUGHT, FOUND, SIMPLE, Fact, SearchResult
+from raycrafter.core.state import OpticalState
+from raycrafter.core.strehl_adapter import (
+    ADJUST,
+    BUILD,
+    CHECK,
+    READ,
+    STAGE_NAMES,
+    Advice,
+    Beside,
+    Reporter,
+    light_lost,
+    request_limits,
+    which_design,
+    with_engine_check,
+)
+from raycrafter.core.tube_lens_result import FoundDesign
+from raycrafter.lenscatalog.scanners import find_scanner
+
+APART_KEY, BOUGHT_KEY = "apart", "bought"
+SEARCH = "search"
+# In seconds, measured in December 2026 (six lenses, 5x)
+TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 189.0, BUILD: 110.0, ADJUST: 166.0}
+# How far the engine's bar is within the search, and the share of its time gone by then (measured:
+# the first focal length takes longest, and the lists of single parts more than their share)
+SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
+SEARCH_TIME = (0.0, 0.2, 0.3, 0.51, 0.575, 0.66, 0.78, 0.845, 0.94, 1.0)
+NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
+# What the engine is doing (the first words that fit), and how the window says it
+DOING = (
+    ("adding", "adding up the errors of both"),
+    ("moving", "setting the gaps of the best"),
+    ("exchanging", "changing one lens at a time in the best"),
+    ("", "each part by itself"),
+)
+SET_PARALLEL = "the distance between scan lens and tube lens"
+
+
+# ---------------------------------------------------------------------------- the form
+
+
+def joined_form() -> SearchForm:
+    """The form of the search, which knows what the scanner can do."""
+    form = scan_and_tube_form(_usual_length_mm)
+
+    def hints(values: Values) -> dict[str, str]:
+        words = form.hints(values)
+        usual_mm = _usual_length_mm(values)
+        if usual_mm is not None:
+            simple_mm = usual_mm / LONGEST_SHARE
+            words["longest"] = f"scanner to objective; two simple lenses take {simple_mm:.0f} mm"
+        if values["scanner"]:
+            widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
+            words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
+            if values["beam_mm"] > widest_mm:
+                words["beam"] = "wider than the mirror takes: the rest is lost"
+        return words
+
+    def problem(values: Values) -> tuple[str, str]:
+        if values["scanner"]:
+            mirrors = find_scanner(values["scanner"]).mirrors
+            furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
+            if angle_at_mirror_deg(values) > furthest_deg + 1e-6:
+                row = FIELD if is_from_objective(values) else ANGLE
+                return row, (
+                    f"Needs \u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror; this scanner "
+                    f"turns the light at most {furthest_deg:g}\u00b0"
+                )
+        return form.problem(values)
+
+    return with_engine_check(
+        replace(form, hints=hints, problem=problem),
+        lambda values: checked_relay(request_of(values)),
+        "longest",
+    )
+
+
+def _usual_length_mm(values: Values) -> float | None:
+    """The length the engine allows for these values if none is given; None if it refuses them."""
+    try:
+        found = checked_relay(replace(request_of({**values, PULSE: False}), longest_mm=None))
+    except ValueError:
+        return None
+    return None if found.longest_mm is None else float(round(found.longest_mm))
+
+
+def request_of(values: Values) -> RelayRequest:
+    """What the form asks for."""
+    limits = {**request_limits({**values, "free_space": False}), "free_space_mm": values["room_mm"]}
+    return RelayRequest(
+        back_aperture_mm=values["back_mm"],
+        scanner=values["scanner"] or None,
+        field_deg=angle_at_mirror_deg(values),
+        beam_diameter_mm=values["beam_mm"],
+        wavelengths_nm=three_wavelengths(values),
+        least_mirror_room_mm=values["to_lens_mm"],
+        longest_mm=values["longest"],
+        wander_limit_percent=values["wander_percent"],
+        most_lenses=values["most_lenses"],
+        suppliers=suppliers_of(values),
+        preferred_supplier=preferred_of(values),
+        any_coating=values["any_coating"],
+        **limits,
+    )
+
+
+# -------------------------------------------------------------------------- the search
+
+
+def run(values: Values, news: News, stop: Stop) -> SearchResult:
+    """Search with the values of the form (see ``search_adapter``).
+
+    Raises
+    ------
+    ValueError
+        If the values make no sense together, with the reason.
+    """
+    request = checked_relay(request_of(values))
+    reporter = Reporter(
+        request,
+        lambda design: _facts(design, request),
+        "at the worst scan angle and the worst colour",
+        shown_as=_up_to_the_objective,
+        set_parallel=SET_PARALLEL,
+    )
+    keys = tuple(TIMES)
+    teller = Teller(tuple(NAMES[key] for key in keys), tuple(TIMES.values()), news)
+    bounds = _bounds()
+
+    def progress(fraction: float, text: str) -> None:
+        if text.startswith("Reading"):
+            key, doing = READ, ""
+        elif text.startswith("Scan lens of"):
+            words = next(said for start, said in DOING if start in text)
+            key, doing = SEARCH, f"{text.partition(':')[0].lower()}, {words}"
+        elif text.startswith("As built"):
+            key, doing = BUILD, which_design(text.removeprefix("As built, "))
+        elif text.startswith("What to adjust"):
+            key, doing = ADJUST, which_design(text.removeprefix("What to adjust, "))
+        elif text.startswith(("Checking", "Relays")):
+            doing = text.removeprefix("Checking ").removesuffix(" with RayCrafter's analyses")
+            key, doing = CHECK, doing if " of " in doing else ""
+        else:
+            return
+        start, end = bounds[key]
+        within = (fraction - start) / (end - start) if end > start else 0.0
+        if key == SEARCH:
+            within = float(np.interp(within, SEARCH_BAR, SEARCH_TIME))
+        teller.tell(keys.index(key), within, doing, can_finish=teller.best is not None)
+
+    def on_better(design: FoundDesign) -> None:
+        built = design.measures.as_built is not None
+        teller.best = reporter.design(design, "best", FOUND, 1, built)
+        teller.measure = reporter.measure([teller.best], built)
+
+    asked = scan_and_tube_form().asked(values)
+    try:
+        result = find_scan_relays(request, None, progress, stop, on_better)
+    except ValueError as reason:  # it makes sense, but there is no lens to try
+        return reporter.nothing(asked, in_plain_units(str(reason)), _advice(request), None)
+    if not result.designs:
+        if result.stopped:
+            why = "You ended the search before it had found a design."
+        else:
+            why = "No scan lens and tube lens of the catalogue do all this together."
+        found = reporter.nothing(asked, why, _advice(request), None)
+        return replace(found, report=replace(found.report, stopped=result.stopped))
+    return _report(asked, result, reporter)
+
+
+def _bounds() -> dict[str, tuple[float, float]]:
+    """Where each stage begins and ends on the engine's own bar."""
+    checked = SEARCH_SHARE + CHECK_SHARE
+    return {
+        READ: (0.0, 0.0),
+        SEARCH: (0.0, SEARCH_SHARE),
+        CHECK: (SEARCH_SHARE, checked),
+        BUILD: (checked, 1.0 - ADVICE_SHARE),
+        ADJUST: (1.0 - ADVICE_SHARE, 1.0),
+    }
+
+
+# -------------------------------------------------------------------------- the report
+
+
+def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
+    beside = [Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone")]
+    bought = result.bought_lens
+    if isinstance(bought, RelayDesign):
+        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
+    others = [
+        f"{each.name} (fills {_share(each)}"
+        + (
+            f", {each.measures.as_built.median_strehl:.2f} in practice)"
+            if each.measures.as_built is not None
+            else ")"
+        )
+        for each in result.others_to_buy
+    ]
+    found = reporter.report(asked, result, beside, "", [])
+    report = found.report
+    if others:
+        said = f"Other pairs to buy: {'; '.join(others)}."
+        report = replace(
+            report,
+            beside=tuple(
+                replace(each, notes=(said, *each.notes)) if each.key == BOUGHT_KEY else each
+                for each in report.beside
+            ),
+        )
+    return replace(
+        found,
+        report=replace(
+            report,
+            summary=" ".join(filter(None, (_gain_words(result), report.summary))),
+            searched=(*map(in_plain_units, _searched(result)), *report.searched),
+        ),
+    )
+
+
+def _share(design: RelayDesign) -> str:
+    assert design.relay is not None
+    return f"{100.0 * min(design.relay.fills, 1.0):.0f} %"
+
+
+def _fills(design: RelayDesign) -> str:
+    return f"{_share(design)} of the back aperture"
+
+
+def _gain_words(result: RelayResult) -> str:
+    """What choosing both together gains."""
+    best, apart = result.designs[0], result.apart
+    if apart is None or best.measures.as_built is None or apart.measures.as_built is None:
+        return ""
+    ours, theirs = best.measures.as_built.median_strehl, apart.measures.as_built.median_strehl
+    return f"In practice {ours:.2f} chosen together, {theirs:.2f} with each lens chosen alone."
+
+
+def _searched(result: RelayResult) -> list[str]:
+    """What the engine says of the lists it made, without the sentences for scripts."""
+    return [said for said in result.covered if said.startswith(("The lists were", "Their wave"))]
+
+
+def _up_to_the_objective(design: FoundDesign) -> OpticalState:
+    assert design.state is not None
+    return without_objective(design.state)
+
+
+def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
+    assert isinstance(design, RelayDesign) and design.relay is not None
+    relay = design.relay
+    cut = 100.0 * (1.0 - relay.edge_share)
+    facts = [
+        Fact("Fills", _fills(design), f"the laser is {relay.beam_mm:.1f} mm wide there"),
+        Fact(
+            "Laser moves by",
+            f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)",
+            f"on the back aperture, over the scan; costs {cut:.1f} % of the light at most",
+        ),
+        Fact("Magnification", f"{relay.magnification:.2f}\u00d7", "of the width of the laser"),
+        Fact(
+            "Focal lengths",
+            f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
+            "scan lens and tube lens",
+        ),
+        Fact("Length", f"{relay.relay_length_mm:.0f} mm", "scanner to objective"),
+        Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
+        Fact(
+            "Angle at the objective", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
+        ),
+        light_lost(design, request.wavelengths_nm),
+    ]
+    if relay.curvature_depths is not None:
+        depths = f"{relay.curvature_depths:.1f} depths of focus"
+        facts.append(
+            Fact("Focus shifts by", depths, "middle to edge of the scan; within 1 is sharp")
+        )
+    apart = f"{relay.lateral_colour_airy:.1f} Airy radii"
+    facts.append(Fact("Colours apart at the edge", apart, "in the focus, at full scan"))
+    return facts
+
+
+def _advice(request: RelayRequest) -> list[Advice]:
+    """Which rows of the form to change where nothing is found."""
+    advice: list[Advice] = [
+        (WANDER, "Let the laser move further on the back aperture."),
+        ("longest", "Allow a longer design."),
+        (RELAY_ROOM, "Ask for less room to the objective."),
+    ]
+    if request.gdd_limit_fs2 is not None:
+        advice.insert(0, (PULSE, "Allow the pulses to be stretched more."))
+    if request.most_lenses < 6:
+        advice.insert(0, ("lenses", "Allow more lenses."))
+    if not request.any_coating:
+        advice.append(("coating", "Allow any coating: each lens may lose more light."))
+    if len(request.suppliers) < 2:
+        advice.append(("makers", "Take the lenses of both makers."))
+    return advice

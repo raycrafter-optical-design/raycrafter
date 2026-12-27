@@ -11,6 +11,7 @@ from raycrafter.core.collection_adapter import scene_of, sketch_of
 from raycrafter.core.collection_scene import ANY_CUBE, CageCube
 from raycrafter.core.dispersion import broadened_pulse_fs
 from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_form import AT_LEAST, AT_MOST, HELD, NUMBER, WITHIN, wavelengths_of
 from raycrafter.core.search_report import (
     FOUND,
@@ -40,7 +41,7 @@ DRAWING = FoldedDrawing(
 ALL_FORMS = [
     forms.tube_lens_form(),
     forms.scan_lens_form(),
-    forms.scan_and_tube_form(),
+    scan_and_tube_form(),
     forms.expander_form(),
     forms.onto_detector_form(lambda _values: 0.5, sketch_of),
     better_lens_form(
@@ -71,7 +72,9 @@ def test_every_form_can_be_searched_with_as_it_starts(form):
 @pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
 def test_every_form_has_the_limits_that_all_share(form):
     keys = {row.key for row in form.every_row}
-    assert {"makers", forms.FREE_SPACE, forms.PULSE} <= keys
+    # A relay's free space is that in front of the objective: always kept, so a row of its own
+    free = "room" if form.key == forms.SCAN_AND_TUBE else forms.FREE_SPACE
+    assert {"makers", free, forms.PULSE} <= keys
     assert ("coating" in keys) == (form.key != forms.BETTER_LENS)  # its engine has no such choice
 
 
