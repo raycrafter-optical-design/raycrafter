@@ -55,7 +55,8 @@ class GlassMethods:
         "coated", "uncoated" or "cemented"), ``pieces`` (each glass's path length and
         ``internal_transmission``) and ``notes``, the assumptions made. A coated surface is
         taken to reflect the vendor's published limit for its coating (see
-        ``raycrafter.core.transmission``).
+        ``raycrafter.core.transmission``). A datasheet objective's own losses are not known:
+        ``objectives_not_counted`` names it, ``notes`` says so, and ``total`` is without them.
 
         Raises
         ------
@@ -126,7 +127,9 @@ class GlassMethods:
         The result has ``gdd_fs2`` (fs^2), ``lenses`` and ``pieces`` (each one's share),
         ``notes``, and ``pulse_duration_fs(input_fs)``: how long an unchirped Gaussian pulse
         is afterwards. A black box (Whitebox part) adds its GDD from its surrogate's optical
-        path, within its wavelengths (``black_boxes``); it has no transmission.
+        path, within its wavelengths (``black_boxes``); it has no transmission. A datasheet
+        objective's own GDD is not known: ``objectives_not_counted`` names it, ``notes`` says
+        so, and ``gdd_fs2`` and the pulse duration are without it.
 
         Raises
         ------

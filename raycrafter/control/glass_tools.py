@@ -38,7 +38,9 @@ class GlassTools:
         polarisers and beam splitter cubes leave, included in total, and polarisation_share_range
         the least and most it can be (null without any: ``get_polarisation`` has the details). notes
         holds the assumptions: a
-        coated surface is taken to reflect the vendor's published limit for its coating.
+        coated surface is taken to reflect the vendor's published limit for its coating. A
+        datasheet objective's own losses are not known: objectives_not_counted names it, notes
+        says so, and total is without them.
         """
         result = self.model.compute_transmission()
         return {
@@ -50,6 +52,7 @@ class GlassTools:
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
             "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
+            "objectives_not_counted": result.objectives_not_counted,
             "polarisation_share": None
             if result.polarisation is None
             else round(result.polarisation.share, 5),
@@ -139,7 +142,9 @@ class GlassTools:
         how long an unchirped Gaussian pulse of that duration (FWHM) is afterwards. The
         lenses on the bench count, and any medium filling a gap (media). A black box adds its
         GDD from its surrogate's optical path (black_boxes; it has no glass list), within the
-        wavelengths of its file.
+        wavelengths of its file. A datasheet objective's own GDD is not known:
+        objectives_not_counted names it, notes says so, and gdd_fs2 and output_pulse_fs are
+        without it.
         """
         result = self.model.compute_dispersion()
         available = not result.unavailable_reason
@@ -159,6 +164,7 @@ class GlassTools:
                 _rounded({**asdict(piece), "gdd_fs2": piece.gdd_fs2}) for piece in result.media
             ],
             "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
+            "objectives_not_counted": result.objectives_not_counted,
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

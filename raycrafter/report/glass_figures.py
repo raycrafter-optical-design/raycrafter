@@ -39,6 +39,8 @@ def draw_transmission(spectrum: TransmissionSpectrum, wavelength_nm: float) -> F
         (spectrum.surfaces, "surfaces alone", palette.SAGITTAL, "--", 1.2),
         (spectrum.glass, "glass alone", palette.AIRY, ":", 1.6),
     ]
+    if spectrum.objectives_not_counted:
+        axes.set_title("Objective not counted", fontsize=10, color=palette.TEXT, loc="left")
     if spectrum.has_black_box:
         lines.append((spectrum.black_box, "black box alone", palette.FAINT, "-.", 1.4))
     if spectrum.polarisation is not None:
@@ -75,6 +77,8 @@ def draw_dispersion(spectrum: DispersionSpectrum, wavelength_nm: float) -> Figur
     axes.axhline(0, color=palette.FAINT, linewidth=1)
     axes.plot(spectrum.wavelengths_nm, spectrum.gdd_fs2, color=palette.TANGENTIAL, linewidth=2)
     _mark_wavelength(axes, wavelength_nm)
+    if spectrum.objectives_not_counted:
+        axes.set_title("Objective not counted", fontsize=10, color=palette.TEXT)
     axes.set_xlim(spectrum.wavelengths_nm[0], spectrum.wavelengths_nm[-1])
     largest = float(np.max(np.abs(spectrum.gdd_fs2), initial=0.0)) or 1.0
     axes.set_ylim(min(0.0, float(spectrum.gdd_fs2.min())) - 0.05 * largest, 1.1 * largest)
