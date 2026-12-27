@@ -18,10 +18,18 @@ from raycrafter.core import (
     expander_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     tube_lens_adapter,
 )
 from raycrafter.core.search_curve import strehl_by_angle
-from raycrafter.core.search_forms import BETTER_LENS, EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
+from raycrafter.core.search_forms import (
+    BETTER_LENS,
+    EXPANDER,
+    ONTO_DETECTOR,
+    SCAN_AND_TUBE,
+    SCAN_LENS,
+    TUBE_LENS,
+)
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
@@ -34,6 +42,7 @@ from raycrafter.worker_process import answer_requests, progress_line, run_worker
 RUN = {
     TUBE_LENS: tube_lens_adapter.run,
     SCAN_LENS: scan_lens_adapter.run,
+    SCAN_AND_TUBE: scan_relay_adapter.run,
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }

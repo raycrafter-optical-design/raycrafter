@@ -36,7 +36,7 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
-from raycrafter.gui.search_curve import CurveView
+from raycrafter.gui.search_curve import CurveView, worst_words
 from raycrafter.gui.search_list import DOT
 from raycrafter.gui.style import section_label, serif_family
 
@@ -334,10 +334,11 @@ class CloseLook(QWidget):
         name = design.name if not design.title else f"{design.title}: {design.name}"
         self.title.setText(name)
         self.title.setToolTip(name)
+        worst = "" if design.curve is None else worst_words(design.curve)
         self.verdict.setText(
             verdict_words(report, design)
             + f'<br><span style="color: {palette.TEXT_MUTED}; font-size: 11px;">'
-            f"{escape(report.measure.explanation)}</span>"
+            f"{escape(' '.join(filter(None, (report.measure.explanation, worst))))}</span>"
         )
         self.picture.show_design(design.drawing, design.lengths)
         self._show_parts(design)

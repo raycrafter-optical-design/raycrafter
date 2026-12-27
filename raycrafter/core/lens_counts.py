@@ -22,6 +22,7 @@ LENS_COUNTS = (1, 2, 3)
 AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
 A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
+ENDED = "not known, as the search was ended before"
 NONE_JUDGED = "searched, but none was found, or none that RayCrafter's check let through"
 COUNT_WORDS = {
     1: "one lens",
@@ -120,6 +121,7 @@ def quality_by_lens_count(
     impossible: dict[int, str] | None = None,
     listed: Sequence[Any] = (),
     counts: Sequence[int] = LENS_COUNTS,
+    ended: bool = False,
 ) -> list[LensCountQuality]:
     """The best design of each number of lenses.
 
@@ -138,6 +140,8 @@ def quality_by_lens_count(
         Those the user is shown: taken before others as good.
     counts : sequence of int, optional
         The numbers of lenses to have a row for.
+    ended : bool, optional
+        True if the search was ended early: a number of lenses without a design may well have one.
     """
     positions = {id(design): place for place, design in enumerate(listed, start=1)}
     rows = []
@@ -150,7 +154,9 @@ def quality_by_lens_count(
         extra = [(each, what) for each, what in beside if len(each.parts) == count]
         known = [each for each in [*found, *(each for each, _ in extra)] if each is not None]
         if not known:
-            note = NONE_JUDGED if was_searched else "not searched"
+            note = "not searched"
+            if was_searched:
+                note = ENDED if ended else NONE_JUDGED
             rows.append(LensCountQuality(count, was_searched, note=note))
             continue
         highest = max(each.score for each in known)
@@ -190,6 +196,8 @@ def lens_count_advice(rows: Sequence[LensCountQuality]) -> str:
         lens = f"A {ORDINALS[row.lenses]} lens"
         if gain < WORTH_A_LENS:
             verdict = f"gains {gain:.2f}" if gain >= 0.005 else "gains nothing"
+            if round(gain, 2) >= WORTH_A_LENS:  # e.g. 0.047: "gains 0.05" would contradict the rule
+                verdict = f"gains just under {WORTH_A_LENS:.2f}"
             said.append(f"{lens} {verdict} ({change}): not worth it.")
         elif gain <= LIKELY_ERRORS * error:
             said.append(f"{lens} may gain {gain:.2f} ({change}), too close to call: not worth it.")

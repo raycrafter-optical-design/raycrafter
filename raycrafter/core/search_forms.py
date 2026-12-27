@@ -61,7 +61,6 @@ from raycrafter.core.search_sketch import (
     add_space,
     expander,
     focusing_lens,
-    scan_and_tube,
 )
 from raycrafter.core.state import Detector
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -508,6 +507,24 @@ def tube_lens_form() -> SearchForm:
     )
 
 
+def scanner_row() -> Row:
+    """The scanning mirror."""
+    return Row(
+        "scanner",
+        "Scanner",
+        (
+            Box(
+                "scanner",
+                CHOICE,
+                "CRS 8 kHz",
+                choices=(("CRS 8 kHz", "CRS 8 kHz"), ("", "another")),
+                tip="The scanning mirror",
+            ),
+        ),
+        "its mirror sets the widest beam",
+    )
+
+
 def scan_lens_form() -> SearchForm:
     """A scan lens behind a scanning mirror."""
 
@@ -541,20 +558,7 @@ def scan_lens_form() -> SearchForm:
         "Scan lens",
         "Turns the angles of a scanning mirror into places on a flat image.",
         rows=(
-            Row(
-                "scanner",
-                "Scanner",
-                (
-                    Box(
-                        "scanner",
-                        CHOICE,
-                        "CRS 8 kHz",
-                        choices=(("CRS 8 kHz", "CRS 8 kHz"), ("", "another")),
-                        tip="The scanning mirror",
-                    ),
-                ),
-                "its mirror sets the widest beam",
-            ),
+            scanner_row(),
             Row(
                 "beam",
                 "Width of the laser",
@@ -603,115 +607,6 @@ def scan_lens_form() -> SearchForm:
             ),
             colours_words(values),
             time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),
-        ],
-        folded=shared_words,
-        hints=hints,
-        problem=problem,
-    )
-
-
-def scan_and_tube_form() -> SearchForm:
-    """A scan lens and a tube lens chosen as one system."""
-
-    def at_mirror_deg(values: Values) -> float:
-        if not is_from_objective(values):
-            return values["angle_deg"]
-        wider = values["back_mm"] / values["beam_mm"]  # the angle grows as the light narrows
-        slope = wider * math.tan(math.radians(largest_angle_deg(values)))
-        return math.degrees(math.atan(slope))
-
-    def sketch(values: Values) -> Sketch:
-        ratio = values["back_mm"] / values["beam_mm"]
-        scan_f_mm = values["longest"] / (2.0 * (1.0 + ratio)) * 0.92
-        drawn = scan_and_tube(
-            values["beam_mm"], at_mirror_deg(values), scan_f_mm, ratio * scan_f_mm, 2
-        )
-        if values[FREE_SPACE]:
-            add_space(drawn, values["free_where"], values["free_mm"], drawn.planes[1].z)
-        return drawn
-
-    def hints(values: Values) -> dict[str, str]:
-        ratio = values["back_mm"] / values["beam_mm"]
-        at_objective_deg = values["angle_deg"] / ratio
-        if is_from_objective(values):
-            at_objective_deg = largest_angle_deg(values)
-        shows = f"\u00b1{at_mirror_deg(values):.1f}\u00b0 at the mirror, "
-        return {
-            **shared_hints(values),
-            "back": f"the laser is made {ratio:.1f} times as wide, to fill it",
-            "angle": (shows if is_from_objective(values) else "")
-            + f"\u00b1{at_objective_deg:.2f}\u00b0 at the objective",
-            "objective": objective_words(values),
-        }
-
-    def problem(values: Values) -> tuple[str, str]:
-        if at_mirror_deg(values) > LARGEST_SCAN_DEG:
-            row = FIELD if is_from_objective(values) else ANGLE
-            return row, f"More than {LARGEST_SCAN_DEG:g}\u00b0 either way at the mirror"
-        return shared_problem(values)
-
-    return SearchForm(
-        SCAN_AND_TUBE,
-        "Scan and tube lens together",
-        "Brings a scanned laser into an objective, still and filling its back.",
-        rows=(
-            Row(
-                "beam",
-                "Width of the laser",
-                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
-                "on the scanning mirror",
-                held=EXACTLY,
-            ),
-            *angle_rows(
-                Row(
-                    ANGLE,
-                    "Scan angle, either way",
-                    (number("angle_deg", 10.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1),),
-                    held=UP_TO,
-                )
-            ),
-            Row(
-                "back",
-                BACK_APERTURE,
-                back_aperture_boxes("back_mm", 14.0, (1.0, 60.0)),
-                held=EXACTLY,
-            ),
-            colours_row(LASER_NM, TOGETHER),
-            Row(
-                "lenses",
-                "Lenses in each, at most",
-                (
-                    Box(
-                        "most_lenses",
-                        JOINED,
-                        3,
-                        choices=((1, "1"), (2, "2"), (3, "3"), (4, "4")),
-                        tip="The greatest number of lenses in the scan lens and in the tube lens",
-                    ),
-                ),
-            ),
-        ),
-        more=(
-            makers_row(),
-            coating_row(),
-            longest_row(500.0, "from the scanner to the objective"),
-            space_row((BEHIND, BETWEEN, BEFORE), 60.0),
-            pulse_row(),
-        ),
-        sketch=sketch,
-        asked=lambda values: (
-            f"laser {values['beam_mm']:g} mm wide at \u00b1{at_mirror_deg(values):.3g}\u00b0 onto "
-            f"{values['back_mm']:g} mm, {in_words(values)}"
-        ),
-        outlook=lambda values: [
-            (
-                "The two are chosen as one",
-                "What one lens does wrong the other may put right. The best pair chosen one by "
-                "one stands beside the result.",
-            ),
-            *unconfirmed_words(values),
-            colours_words(values),
-            time_words("about 20 minutes"),
         ],
         folded=shared_words,
         hints=hints,
@@ -943,6 +838,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                         tip="The number of lenses",
                     ),
                 ),
+                "exactly this many",
             ),
         ),
         more=(

@@ -95,7 +95,7 @@ def test_the_report_says_what_to_do(shimmed_run):
         assert f'data-key="{key}"' in page
     # The finding first, then the verdict in three tiers.
     # The finding first, then what to read it against and what it assumes.
-    assert '<h1 class="finding">9 in 10 real builds will have a Strehl ratio of at least' in page
+    assert '<h1 class="finding">9 builds in 10 should have a Strehl ratio of at least' in page
     assert "everywhere in the ±2° field</h1>" in page
     assert '<p class="finding-context">The perfect design: ' in page
     # Decentre is not in this run, so no holder figure; the gap is shimmed.
