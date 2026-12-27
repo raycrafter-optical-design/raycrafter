@@ -214,7 +214,7 @@ def test_the_set_checks_what_it_is_given():
     assert [lens["element"] for lens in summary["lenses"]] == [0, 1]
     for bad in (
         {"compensator_gaps": [2]},  # behind the last element: the image plane's
-        {"monte_carlo_builds": 0},
+        {"monte_carlo_builds": -1},
         {"included_tolerances": ["roundness"]},
         {"strehl_drop": 1.5},
     ):
@@ -234,6 +234,13 @@ def test_a_project_file_keeps_the_tolerance_set(tmp_path):
     data = json.loads(path.read_text())
     assert data["tolerances"]["elements"][0]["element"] == 1
     assert data["tolerances"]["compensator_gaps"] == [0]
+
+
+def test_no_simulated_builds_is_a_choice_the_file_keeps(tmp_path):
+    state = two_lens_state()
+    set_tolerances(state, monte_carlo_builds=0)
+    save_project(state, tmp_path / "estimate.raycrafter")
+    assert load_project(tmp_path / "estimate.raycrafter").tolerances.monte_carlo_builds == 0
 
 
 def test_a_design_saved_with_the_old_default_mount_keeps_its_numbers(tmp_path):

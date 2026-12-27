@@ -39,7 +39,7 @@ TOLERANCE_EXPLANATIONS = {
             "The large yellow number is the one to quote: the worst Strehl ratio over the field "
             "that 9 builds in 10 reach or beat. Beside it: the design itself, the typical "
             "(median) build, the share of builds diffraction-limited everywhere, and how far "
-            "any shimmed gap has to move.",
+            "any gap worth shimming has to move.",
             "Many builds are simulated, each with every error drawn at random within its "
             "tolerance (the Monte Carlo). The curve gives, for each Strehl ratio along the "
             "bottom, the share of builds whose <b>worst field</b> is at least that good.",
@@ -47,8 +47,9 @@ TOLERANCE_EXPLANATIONS = {
             "at least that good. The steeper and further right the curve, the more forgiving the "
             "design.",
             "The solid curve is with the compensators set (the image plane refocused, and any "
-            "gap shimmed); the dashed one, where shown, is with the image plane refocused alone, "
-            "so the gap between them is what the shim buys. The dotted line marks the design "
+            "gap shimmed); the dashed one, where shown, is the same builds with the image plane "
+            "refocused alone and the gap left as it was built, with its own error, "
+            "so the space between them is what the shim buys. The dotted line marks the design "
             "itself, as drawn.",
         ],
     ),
@@ -104,9 +105,11 @@ TOLERANCE_EXPLANATIONS = {
             "With a gap as a compensator, each build has it set (with spacers or a threaded "
             "tube) to the length that gives the best image. The histogram is how far from its "
             "design length that is, over the simulated builds.",
-            "Have shims or adjustment for the range shown: the table gives the length that "
-            "covers 90 % and 95 % of builds. A build outside it needs a longer adjustment, or "
+            "Have shims or adjustment for the range shown: <i>In plain terms</i> gives the length "
+            "that covers 90 % and 95 % of builds. A build outside it needs a longer adjustment, or "
             "its parts checked.",
+            "A gap is changed by at most 2 mm either way, and kept 0.1 mm from touching. If many "
+            "builds end there, the range shown is that limit, not what they need.",
         ],
     ),
     "tol_other": (
@@ -135,8 +138,8 @@ TOLERANCE_EXPLANATIONS = {
             "how image quality is measured, which errors are included and with what spread, the "
             "compensators, and what is left out.",
             "Errors left out are not zero in a real build: surface form (irregularity), glass "
-            "index and its homogeneity, stress in the mount, and the position of the source or "
-            "scanner. Allow some margin for them.",
+            "index and its homogeneity, decentre between the two halves of a cemented doublet, "
+            "coatings and stress in the mount. Allow some margin for them.",
         ],
     ),
 }

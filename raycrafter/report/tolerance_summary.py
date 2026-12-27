@@ -24,6 +24,7 @@ from raycrafter.core.tolerance_advice import (
     MUST,
     RELAXED,
     HolderAdvice,
+    ShimAdvice,
     ToleranceAdvice,
 )
 from raycrafter.core.tolerance_analyses import (
@@ -33,6 +34,7 @@ from raycrafter.core.tolerance_analyses import (
     TWIN_OF,
     ToleranceResult,
 )
+from raycrafter.core.tolerancing import GAP_SEARCH_SPAN_MM, MIN_COMPENSATOR_GAP_MM
 from raycrafter.report import chart_specs, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
@@ -44,6 +46,10 @@ BOTH_AXES_WORDS = {
     "tilt_x_deg": "tilt",
     "wedge_x_deg": "wedge",
 }
+END_OF_RANGE = (
+    f"the end of the range it may be set in ({GAP_SEARCH_SPAN_MM:g} mm either way, at least "
+    f"{MIN_COMPENSATOR_GAP_MM:g} mm from touching)"
+)
 # How often a report that is still filling in reloads itself (ms). The script keeps the
 # reader's place on the page across reloads; the finished report has no such script.
 RELOAD_MS = 15000
@@ -92,7 +98,8 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     )
     if result.compensator_gaps:
         gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
-        assumed.append(f"the gap {gaps} shimmed")
+        wins_nothing = advice.shims and not any(shim.helps for shim in advice.shims)
+        assumed.append(f"the gap {gaps} shimmed{' (which wins nothing)' if wins_nothing else ''}")
     listed = assumed[0] if len(assumed) == 1 else ", ".join(assumed[:-1]) + " and " + assumed[-1]
     # Three figures, so that a design at 0.997 does not read as a perfect 1.00.
     context = (
@@ -169,7 +176,11 @@ def _design_card(result: ToleranceResult, advice: ToleranceAdvice, state: Optica
             lens_status.get(holder.element_index, ""), 0
         ):
             lens_status[holder.element_index] = holder.status
-    shims = [(shim.gap_index, shim.largest_95_mm) for shim in advice.shims]
+    shims = [
+        (shim.gap_index, float("nan") if shim.runs_to_limit else shim.largest_95_mm)
+        for shim in advice.shims
+        if shim.helps  # the others need not be adjustable
+    ]
     shims += [
         (index, float("nan"))
         for index in result.compensator_gaps
@@ -252,6 +263,8 @@ def _tiers(
             )
         )
     for shim in advice.shims:
+        if not shim.helps:
+            continue
         gain = ""
         if shim.yield_gain > 0.005:
             gain = (
@@ -260,8 +273,16 @@ def _tiers(
             )
         must.append(
             f"Shim the gap {html.escape(shim.name)} ({shim.nominal_mm:.2f} mm as designed) at "
-            f"assembly: set it for the best image, as you would refocus. 95 % of builds need "
-            f"less than ±{shim.largest_95_mm:.2f} mm (90 %: ±{shim.largest_90_mm:.2f} mm).{gain}"
+            f"assembly: set it for the best image, as you would refocus. "
+            + (
+                f"How far it must move is not known: in {share_text(shim.at_limit_share)} of "
+                f"builds it ran to {END_OF_RANGE}. Find its best length in the design first "
+                "(Optimise gap), then run this again."
+                if shim.runs_to_limit
+                else f"95 % of builds need less than ±{shim.largest_95_mm:.2f} mm "
+                f"(90 %: ±{shim.largest_90_mm:.2f} mm)."
+            )
+            + gain
         )
     if not must:
         must.append("Nothing: every error is within what its holder or vendor allows.")
@@ -287,10 +308,11 @@ def _tiers(
             "before the image suffers: standard holders and catalogue parts will do (see the "
             "holder spec)."
         )
+    relaxed_items += [_needless_shim_text(shim, advice) for shim in advice.shims if not shim.helps]
     if not result.compensator_gaps and result.gap_pick_scores:
         relaxed_items.append(
-            "No gap is worth shimming: refocusing takes up the focal-length errors as well as "
-            "any gap would."
+            "No gap is worth shimming: refocusing takes up the costliest focal-length errors as "
+            "well as any gap would."
         )
 
     also = []
@@ -313,6 +335,21 @@ def _tiers(
     return must, care_items, relaxed_items, also
 
 
+def _needless_shim_text(shim: ShimAdvice, advice: ToleranceAdvice) -> str:
+    """That a gap chosen to be shimmed wins nothing, as HTML."""
+    ran_out = (
+        f" In {share_text(shim.at_limit_share)} of builds it ran to {END_OF_RANGE}."
+        if shim.runs_to_limit
+        else ""
+    )
+    return (
+        f"The gap {html.escape(shim.name)} need not be adjustable: setting it wins nothing. "
+        f"9 builds in 10 reach {advice.nine_in_ten_strehl:.3f} with it set, and "
+        f"{advice.nine_in_ten_strehl - shim.nine_in_ten_gain:.3f} with refocusing alone.{ran_out} "
+        f"A plain spacer of {shim.nominal_mm:.2f} mm will do."
+    )
+
+
 def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     """The key numbers, the 9-in-10 build first and largest, beside the yield curve."""
     estimated = "" if advice.from_monte_carlo else " (estimated)"
@@ -332,10 +369,15 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
                 f"Builds diffraction-limited (Strehl ≥ {DIFFRACTION_LIMITED_STREHL:g}) everywhere",
             )
         )
-    for shim in advice.shims:
+    needed = [shim for shim in advice.shims if shim.helps]
+    for shim in needed:
+        if shim.runs_to_limit:
+            kpis.append(_kpi("Shim", f"{shim.name}: how far is not known, see above"))
+            continue
         kpis.append(_kpi(f"±{shim.largest_95_mm:.2f} mm", f"Shim {shim.name}, for 95 % of builds"))
-    if not advice.shims:
-        kpis.append(_kpi("Refocus", "The only adjustment after assembly"))
+    if not needed:
+        only = "The only adjustment needed" if advice.shims else "The only adjustment"
+        kpis.append(_kpi("Refocus", f"{only} after assembly"))
     monte_carlo = result.monte_carlo
     body = f'<div class="kpis wide">{"".join(kpis)}</div>'
     if monte_carlo is None:

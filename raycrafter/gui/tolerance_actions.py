@@ -1,7 +1,7 @@
 """The window's side of Analyse > Tolerance analysis (#252).
 
 A small dialog shows the design's tolerance set (the mounting tolerances, by hand or by kind of
-mount, which gap to shim, how many builds to simulate) and runs the analysis. The analysis
+mount, which gap to shim, the wavelengths judged, how many builds to simulate) and runs the analysis. The analysis
 takes minutes, so it runs in a worker process (``raycrafter.report.tolerance_process``) on a
 copy of the design, driven from a Python thread that only waits for it; its progress comes back
 to the window through a Qt signal, to a progress dialog that can cancel it. The tolerance set
@@ -52,7 +52,7 @@ from raycrafter.core.tolerances import (
     source_name,
     source_tolerances,
 )
-from raycrafter.core.tolerancing import tolerancing_unavailable_reason
+from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
@@ -60,6 +60,7 @@ from raycrafter.report.tolerance_summary import stopped_page
 
 if TYPE_CHECKING:
     from raycrafter.core.model import OpticalModel
+    from raycrafter.core.state import OpticalState
     from raycrafter.gui.main_window import MainWindow
 
 BOX_WIDTH_PX = 96
@@ -67,14 +68,47 @@ SHIM_WIDTH_PX = 300
 MOUNT_WIDTH_PX = 260
 OWN_VALUES = "Your own values"  # in the mount drop-down when the boxes hold no mount's numbers
 OWN_VALUES_HINT = "Choose a mount to put its values back."
-# The compensator drop-down's data: these two, or the element index of the gap to shim.
+# The compensator drop-down's data: these two, or the element index of the gap to shim,
 AUTO_PICK = "auto"
 REFOCUS_ONLY = "refocus"
+# or this, for a choice the list cannot make (several gaps, from a script).
+SCRIPT_GAPS = "script"
+MOST_WAVELENGTHS_NAMED = 4  # more are given as how many, from which to which
 PROGRESS_STEPS = 1000
 STATUS_MESSAGE_MS = 8000
 REPORT_SUFFIX = "_tolerance_"  # in a report's file name, between the design's and the time
 REPORT_TIME_FORMAT = "%y%m%d_%H%M"
 UNSAVED_STEM = "design"  # a report's name begins with this for a design never saved
+
+
+def wavelengths_text(wavelengths_nm: list[float]) -> str:
+    """Wavelengths in words, e.g. "488, 555 and 640 nm", or "7 from 450 to 700 nm" for many."""
+    ordered = sorted(wavelengths_nm)
+    if len(ordered) > MOST_WAVELENGTHS_NAMED:
+        return f"{len(ordered)} from {ordered[0]:g} to {ordered[-1]:g} nm"
+    *others, last = [f"{value:g}" for value in ordered]
+    return f"{', '.join(others)} and {last} nm" if others else f"{last} nm"
+
+
+def wavelength_choices(state: OpticalState) -> list[tuple[str, list[float]]]:
+    """What the dialog offers to judge the builds at, as text and ``ToleranceSet.wavelengths_nm``:
+    the default (the largest field's wavelength), the design's own together if it has several, and
+    the saved ones if they are neither."""
+    default_nm = default_wavelength_nm(state)
+    saved_nm = state.tolerances.wavelengths_nm
+
+    def as_saved(offered: list[float], wavelengths_nm: list[float]) -> list[float]:
+        return list(saved_nm) if set(saved_nm) == set(wavelengths_nm) else offered
+
+    choices = [(f"{default_nm:g} nm, the largest field's", as_saved([], [default_nm]))]
+    # The default first: the effects other than the image quality are measured at the first.
+    others_nm = sorted({light.wavelength_nm for light in state.fields} - {default_nm})
+    if others_nm:
+        own_nm = [default_nm, *others_nm]
+        choices.append((f"{wavelengths_text(own_nm)} together", as_saved(own_nm, own_nm)))
+    if saved_nm and all(set(saved_nm) != set(offered) for _text, offered in choices):
+        choices.append((f"{wavelengths_text(saved_nm)} (saved with the design)", list(saved_nm)))
+    return choices
 
 
 def report_time(path: Path) -> datetime | None:
@@ -188,8 +222,16 @@ class ToleranceDialog(QDialog):
             names = f"{state.elements[index].name} → {state.elements[index + 1].name}"
             self.shim.addItem(f"Shim {names}", index)
         chosen = compensator_gap_indices(state)
-        if chosen:
-            self.shim.setCurrentIndex(max(self.shim.findData(chosen[0]), 0))
+        # A choice the list has no entry for is an entry of its own, kept unless another is picked
+        self._script_settings = {
+            "compensator_gaps": chosen,
+            "auto_pick_gap": tolerances.auto_pick_gap,
+        }
+        if len(chosen) > 1:
+            self.shim.addItem(f"Shim {len(chosen)} gaps (set by a script)", SCRIPT_GAPS)
+            self.shim.setCurrentIndex(self.shim.findData(SCRIPT_GAPS))
+        elif chosen:
+            self.shim.setCurrentIndex(self.shim.findData(chosen[0]))
         elif not tolerances.auto_pick_gap:
             self.shim.setCurrentIndex(self.shim.findData(REFOCUS_ONLY))
         plane = (
@@ -200,8 +242,24 @@ class ToleranceDialog(QDialog):
         self.shim.setToolTip(
             f"What you will adjust after assembly. {plane} is always "
             'refocused; a gap may also be made adjustable and set for the best image. "Pick the '
-            'best gap" tries each and suggests one if it helps'
+            'best gap" tries each against the two focal-length errors that cost most, and uses '
+            "one if it helps"
         )
+        self.wavelengths = drop_down(SHIM_WIDTH_PX)
+        self._wavelength_choices = wavelength_choices(state)
+        for text, _wavelengths_nm in self._wavelength_choices:
+            self.wavelengths.addItem(text)
+        self.wavelengths.setCurrentIndex(
+            next(
+                (
+                    number
+                    for number, (_text, offered) in enumerate(self._wavelength_choices)
+                    if set(offered) == set(tolerances.wavelengths_nm)
+                ),
+                0,
+            )
+        )
+        self.wavelengths.setToolTip("The wavelengths every build must be sharp at")
         self.builds = number_box(BOX_WIDTH_PX, (0, MAX_MONTE_CARLO_BUILDS), 0)
         self.builds.setValue(tolerances.monte_carlo_builds)
         self.builds.setToolTip(
@@ -248,6 +306,7 @@ class ToleranceDialog(QDialog):
         layout.addRow(f"{source}: max tilt", self.source_tilt)
         layout.addRow(f"{source}: max distance error", self.source_gap)
         layout.addRow("Adjust after assembly", self.shim)
+        layout.addRow("Wavelength judged", self.wavelengths)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
         layout.addRow(note)
@@ -289,11 +348,15 @@ class ToleranceDialog(QDialog):
             source_decentre_mm=self.source_decentre.value() / 1000.0,
             source_tilt_deg=self.source_tilt.value() / 60.0,
             source_gap_mm=self.source_gap.value(),
-            compensator_gaps=[] if shim in (AUTO_PICK, REFOCUS_ONLY) else [int(shim)],
-            auto_pick_gap=shim == AUTO_PICK,
-            monte_carlo_builds=max(int(self.builds.value()), 1),  # 0 is "no Monte Carlo"
+            wavelengths_nm=self._wavelength_choices[self.wavelengths.currentIndex()][1],
+            monte_carlo_builds=int(self.builds.value()),
             seed=int(self.seed.value()),
         )
+        if shim == SCRIPT_GAPS:
+            settings |= self._script_settings
+        else:
+            settings["compensator_gaps"] = [] if shim in (AUTO_PICK, REFOCUS_ONLY) else [int(shim)]
+            settings["auto_pick_gap"] = shim == AUTO_PICK
         if self.return_mirror_tilt is not None:
             settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0
         return settings
@@ -487,6 +550,7 @@ class ToleranceActions:
                 settings["source_gap_mm"] != tolerances.source_gap_mm,
                 settings["compensator_gaps"] != compensator_gap_indices(state),
                 settings["auto_pick_gap"] != tolerances.auto_pick_gap,
+                settings["wavelengths_nm"] != tolerances.wavelengths_nm,
                 settings["monte_carlo_builds"] != tolerances.monte_carlo_builds,
                 settings["seed"] != tolerances.seed,
                 settings.get("return_mirror_tilt_deg", tolerances.return_mirror_tilt_deg)
