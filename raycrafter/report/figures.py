@@ -731,13 +731,15 @@ def draw_focal_rays(
     z_range_mm: tuple[float, float] | None = None,
     size: tuple[float, float] = WIDE_FIGURE_SIZE,
     margins: dict[str, float] = WIDE_TITLED_MARGINS,
+    legend: bool = True,
 ) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour
     (``FocalRaysResult.colours``: with one wavelength, the field's), with its best focus as a
     dashed line. ``label`` names the field. ``z_range_mm`` (from the image plane), if wider than
     the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
     designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
-    default those of the report's card, shaped as the ray fan's."""
+    default those of the report's card, shaped as the ray fan's. Without ``legend`` the
+    wavelengths are named elsewhere."""
     figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height in y (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -753,7 +755,8 @@ def draw_focal_rays(
         z, y = ray_line_segments(drawn_range, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
     axes.set_xlim(*(z_range_mm or result.z_range_mm))
-    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
+    if legend:
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
     return figure
 
 

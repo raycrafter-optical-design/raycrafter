@@ -159,8 +159,8 @@ class FootprintResult:
 class RmsVsFieldResult:
     """RMS spot radius against field angle at the image plane, for each wavelength.
 
-    The arrays ``rms_radius`` and ``vignetted`` have one row per wavelength and one column
-    per angle. With nothing to sweep, all are empty and ``unavailable_reason`` says why.
+    The arrays ``rms_radius``, ``vignetted`` and ``through`` have one row per wavelength and one
+    column per angle. With nothing to sweep, all are empty and ``unavailable_reason`` says why.
     """
 
     field_index: int  # the field that was swept
@@ -174,6 +174,8 @@ class RmsVsFieldResult:
     unavailable_reason: str = ""
     airy_note: str = ""  # see ``beam_profile.airy_note``
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    # The share of the launched rays that arrive: below 1 where ``vignetted``
+    through: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
 
 @dataclass
@@ -573,13 +575,14 @@ def compute_rms_vs_field(
         )
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
-    result.vignetted[:] = np.reshape(
+    result.through = np.reshape(
         [
-            spot.pattern_rays_through < drawn_rays_launched(state, light)
+            spot.pattern_rays_through / drawn_rays_launched(state, light)
             for spot, light in zip(spots, swept, strict=True)
         ],
         shape,
     )
+    result.vignetted[:] = result.through < 1.0
     for row in range(len(wavelengths)):
         # On the axis; None with no light, or a cylinder's (an ellipse, #477)
         airy = single_airy_radius(state, spots[row * angles.size])

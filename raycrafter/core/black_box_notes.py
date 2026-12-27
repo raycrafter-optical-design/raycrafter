@@ -36,7 +36,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.lenscatalog.whitebox import short_name
 
 PUPIL_RAYS_ACROSS = 31  # rays across the pupil, evenly over its area (705 of them)
@@ -93,6 +93,33 @@ def black_box_notes(state: OpticalState) -> list[BoxNote]:
         for box, index in zip(boxes, box_surfaces, strict=True):
             excesses += _excesses(optic, index, number, short_name(box.black_box or box.name))
     return _notes(excesses)
+
+
+def lights_past_vendor_field(
+    state: OpticalState, lights: list[AnyField]
+) -> list[tuple[str, float] | None]:
+    """For each of these lights (fields of the design, or swung from one): the black box whose
+    vendor file does not go as far as this light arrives, and that file's largest angle
+    (degrees), so that the fit is extrapolated there; None where no box is (module docstring)."""
+    boxes = [lens for lens in state.lenses if lens.is_black_box]
+    found: list[tuple[str, float] | None] = [None] * len(lights)
+    if not boxes:
+        return found
+    try:
+        optic = build_optic(state)
+    except ValueError:
+        return found
+    box_surfaces = [
+        index for index, surface in enumerate(optic.surfaces.surfaces) if is_black_box(surface)
+    ]
+    pupil_x, pupil_y = pupil_points("uniform", PUPIL_RAYS_ACROSS)
+    for number, light in enumerate(lights):
+        trace_rays(optic, launch_rays(state, light, optic, pupil_x, pupil_y))
+        for box, index in zip(boxes, box_surfaces, strict=True):
+            for each in _excesses(optic, index, number, short_name(box.black_box or box.name)):
+                if each.kind == "vendor":
+                    found[number] = (each.box, each.limit)
+    return found
 
 
 def black_box_warnings(state: OpticalState) -> list[str]:

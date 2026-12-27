@@ -16,7 +16,8 @@
   let shown = null; // the cell whose plot is enlarged
 
   function plotsInRow(cell) {
-    return Array.from(cell.parentElement.querySelectorAll("td.plot"));
+    // A row's plots may lie side by side or one under the other
+    return Array.from(cell.closest("tbody").querySelectorAll("td.plot"));
   }
 
   function show(cell) {

@@ -15,6 +15,7 @@ from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
+from raycrafter.core.state import OpticalState
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import (
@@ -701,16 +702,20 @@ def test_ticks_go_when_a_new_search_starts(opened):
 def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeypatch):
     window, _searches = opened
     page, designs = compared_page(window)
-    window.search.design = lambda key: key  # as the example search does
+    keys = [design.key for design in designs.report.everything]
+    benches = {key: OpticalState() for key in keys}
+    window.search.design = benches.__getitem__
     asked = []
     monkeypatch.setattr(window.comparison, "open", asked.append)
-    keys = [design.key for design in designs.report.everything]
     for key in (keys[-1], keys[0]):
         click(designs.tick_boxes[key])
     geometry = designs.geometry()
     page.compare_button.click()
     (compared,) = asked
-    assert [each.state for each in compared] == [keys[0], keys[-1]]
+    assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
+    first = designs.report.find(keys[0])
+    assert compared[0].figures.practice == first.value  # in practice, as the list has it
+    assert compared[0].figures.low == first.low and compared[0].figures.length_mm > 0
     assert compared[0].name == designs.report.find(keys[0]).name
     assert compared[1].note == designs.report.find(keys[-1]).title
     window.comparison.stage.emit("Building the comparison of 2 designs\u2026", "Building\u2026")

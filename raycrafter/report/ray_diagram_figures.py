@@ -325,8 +325,10 @@ def draw_element(
     element,
     open_diameter_mm: float,
     hole_mm: float = 0.0,
+    stamps: bool = True,
 ) -> None:
-    """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``)."""
+    """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``).
+    Without ``stamps`` no name is written across a black box."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
@@ -350,7 +352,8 @@ def draw_element(
                 axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=1.0, zorder=4)
             return
         draw_box_shell(axes, shell, shapes.blades)  # its stop's blades
-        stamp_black_box(axes, element, palette.TOOL_INK)
+        if stamps:
+            stamp_black_box(axes, element, palette.TOOL_INK)
         return
     for body_z, body_y in shapes.bodies:
         axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
@@ -360,7 +363,8 @@ def draw_element(
         axes.plot(line_z, line_y, color=colour, linewidth=OPENING_LINE_WIDTH_PX, zorder=4)
     for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
         axes.plot(line_z, line_y, color=colour, linewidth=1.0, alpha=0.45, linestyle="--", zorder=4)
-    stamp_black_box(axes, element, colour)
+    if stamps:
+        stamp_black_box(axes, element, colour)
 
 
 FIT_ROOM_FRACTION = 0.08  # of the drawn length, past the image plane, in a fitted view
@@ -527,6 +531,9 @@ def draw_ray_diagram(
     scattered: ScatteredPaths | None = None,
     collimated: bool = False,
     section: str = Y_SECTION,
+    size: tuple[float, float] | None = None,
+    margins: dict[str, float] | None = None,
+    stamps: bool = True,
 ) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
     plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
@@ -534,7 +541,9 @@ def draw_ray_diagram(
     ``scattered`` (a tissue phantom's light, ``core.scattered_paths``) is drawn under the rays.
     ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``).
     ``section``: the section drawn (``section_view``); the x-z one needs a trace with a fan along
-    x. The teaching overlays are y-z only. A bench that scans: ``scan_figure``."""
+    x. The teaching overlays are y-z only. A bench that scans: ``scan_figure``.
+    ``size`` (inches) and ``margins`` (shares of it) replace the wide figure's (the comparison
+    page); without ``stamps`` no black box has its name across it."""
     figure_height = FIGURE_HEIGHT_IN
     drawn = drawn_state(state, section)
     if ranges is None:
@@ -545,20 +554,20 @@ def draw_ray_diagram(
     else:
         z_range, y_range = ranges
     bottom_in, top_in = MARGIN_BOTTOM_IN, MARGIN_TOP_IN
-    margins = dict(
+    margins = margins or dict(
         left=MARGIN_LEFT,
         right=MARGIN_RIGHT,
         top=1.0 - top_in / figure_height,
         bottom=bottom_in / figure_height,
     )
-    size = (FIGURE_WIDTH_IN, figure_height)
+    size = size or (FIGURE_WIDTH_IN, figure_height)
     figure, axes = new_axes(size, margins, "z (mm)", f"{section} (mm)")
     axes.set_xlim(*z_range)
     axes.set_ylim(*y_range)
     if scattered is not None:
         draw_scattered_light(axes, scattered)
     colours = field_colours(state)
-    draw_bench(axes, state, fast_trace, colours, range(len(colours)), section, annotations)
+    draw_bench(axes, state, fast_trace, colours, range(len(colours)), section, annotations, stamps)
     draw_mirror_tags(axes, state, section)
     return figure
 
@@ -571,6 +580,7 @@ def draw_bench(
     field_numbers: Iterable[int],
     section: str = Y_SECTION,
     annotations: Annotations | None = None,
+    stamps: bool = True,
 ) -> None:
     """Everything of a side view but the mirrors' tags, on axes whose limits are set.
 
@@ -590,6 +600,8 @@ def draw_bench(
         The section drawn (``section_view``).
     annotations : Annotations, optional
         The teaching overlays (y-z section only).
+    stamps : bool
+        False to write no name across a black box.
     """
     field_paths = drawn_paths(drawn_light(state, fast_trace.paths, section), section)
     state = drawn_state(state, section)
@@ -632,6 +644,7 @@ def draw_bench(
                 element,
                 fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
                 hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0,
+                stamps,
             )
 
     stop = stop_index(state)

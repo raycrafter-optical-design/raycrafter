@@ -168,9 +168,16 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `r.comparison_metrics` (`design_metrics` -> numbers from the core per design, `summary_table_html`: a row each, the
   difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl, light
   delivered (`LIGHT_DELIVERED`, ideal lenses too, #301) and transmission (`TRANSMISSION`, central ray), none for focal
-  lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
+  lengths and f-number). A search passes what its list and card show with each design (`SearchFigures`,
+  `g.search_list.compared_figures`): the rows Strehl ratio in practice (range under it), Length, Telecentric to within.
+  A detector design (`is_detector_design`: a light guide or tissue, and a detector) has Light collected first and no
+  spot radius. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
+  heights stretched if they would be too low, one under the other at page width for very long benches; no black box
+  stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
   `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
-  261214: too many curves). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge) and
+  261214: too many curves). The RMS against field angle curve is dashed where the beam is cut or a black box is
+  extrapolated past its vendor file (`doubtful_places`, `split_dashed`; `black_box_notes.lights_past_vendor_field`,
+  `RmsVsFieldResult.through`), with the reason under the chart. The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge) and
   leaves out the overlaid plots (`COMPARED_PLOTS`). It scrolls with the page (no box of its own, Rob 261214); the
   design names are sticky below the bar (`--bar-height`, set by `compare.js`); each row is a `tbody.row-group`, its
   title a full-width line above its cells (`_row_html`, a ▼ button that folds it). Figures are redrawn at about their

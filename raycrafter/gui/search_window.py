@@ -42,6 +42,7 @@ from raycrafter.gui.search_list import (
     CountStrip,
     DesignList,
     ScaleHeading,
+    compared_figures,
     compared_names,
 )
 from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage, time_left_text
@@ -780,13 +781,19 @@ class SearchWindow(QDialog):
             return
         try:
             states = [self.search.design(key) for key in keys]
+            versions = [self.search.versions(key) for key in keys]
         except ValueError as problem:  # it was made for a bench that is no longer there
             self.message.setText(str(problem))
             return
         names = compared_names(self.report, keys)
-        self.comparison.open(
-            [ComparedDesign(name, note, state) for (name, note), state in zip(names, states)]
-        )
+        compared = []
+        for key, (name, note), state, others in zip(keys, names, states, versions):
+            # The bench with a scan mirror has one colour; the version beside it has them all
+            benches = [state, *(each.state for each in others)]
+            colours = len({light.wavelength_nm for each in benches for light in each.fields})
+            figures = compared_figures(self.report, key, colours)
+            compared.append(ComparedDesign(name, note, state, figures))
+        self.comparison.open(compared)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:
         self.compare_page.set_comparing(button_text)

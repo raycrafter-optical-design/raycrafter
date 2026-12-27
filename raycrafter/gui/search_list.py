@@ -49,6 +49,7 @@ from raycrafter.core.search_report import (
 )
 from raycrafter.gui.design_drawing import common_scale, drawing_extent, paint_design
 from raycrafter.gui.style import check_box, colour_with_alpha, serif_family
+from raycrafter.report.comparison_metrics import SearchFigures
 
 HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
@@ -144,6 +145,29 @@ def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str
         taken.add(unique)
         named.append((unique, note))
     return named
+
+
+def compared_figures(report: SearchReport, key: str, colour_count: int) -> SearchFigures:
+    """What the search knows of a design for the comparison page: the figures that its row and
+    card show. ``colour_count`` is how many wavelengths the search judged it at."""
+    design = report.find(key)
+    assert design is not None
+    facts = {fact.name: fact.value for fact in design.facts}
+    measure = report.measure
+    practice = measure.in_practice and measure.name == "Strehl ratio"
+
+    def number(name: str, unit: str) -> float | None:
+        words = facts.get(name)
+        return None if words is None else float(words.removesuffix(unit))
+
+    return SearchFigures(
+        practice=design.value if practice else None,
+        low=design.low if practice else None,
+        high=design.high if practice else None,
+        length_mm=number("Length", " mm"),
+        telecentric_deg=number("Telecentric to within", "\u00b0"),
+        colour_count=colour_count,
+    )
 
 
 def heading_of(design: ReportedDesign, report: SearchReport) -> str:

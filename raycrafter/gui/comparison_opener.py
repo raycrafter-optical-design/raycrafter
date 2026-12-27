@@ -16,12 +16,14 @@ import webbrowser
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from raycrafter.report.comparison import ComparedDesign, comparison_request
+from raycrafter.report.comparison_metrics import is_detector_design
 from raycrafter.report.page_server import PageServer
 from raycrafter.report.report_process import ReportProcess
 
 SHOW_TIMEOUT_MS = 30000  # give up waiting for the browser to show the comparison after this
 BUILD_FAILED = "error: "  # starts what the building thread sends back when it failed
 BUILDING_TEXT, OPENING_TEXT = "Building\u2026", "Opening\u2026"  # on the button meanwhile
+SLOW_TEXT = ": this takes about a minute"  # behind "Building ...", for detector designs
 SHOWN = "Comparison shown in your web browser"
 
 
@@ -53,7 +55,10 @@ class ComparisonOpener(QObject):
     def open(self, designs: list[ComparedDesign]) -> None:
         """Build the page of these designs, a column each, then open it in the web browser."""
         request = comparison_request(designs)
-        self._tell(f"Building the comparison of {len(designs)} designs\u2026", BUILDING_TEXT)
+        words = f"Building the comparison page of {len(designs)} designs"
+        # The light each delivers is traced again, which is slow (65 to 80 s for four)
+        slow = any(is_detector_design(each.state) for each in designs)
+        self._tell(words + (SLOW_TEXT if slow else "\u2026"), BUILDING_TEXT)
 
         def build() -> None:
             builder = ReportProcess()

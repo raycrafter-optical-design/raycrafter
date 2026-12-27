@@ -9,6 +9,7 @@ switch (``set_finite_object``) converts every field at once.
 from __future__ import annotations
 
 import copy
+import math
 import numbers
 from dataclasses import replace
 
@@ -167,10 +168,14 @@ def largest_field_angle_deg(state: OpticalState) -> float:
 def largest_angle_field_index(state: OpticalState) -> int:
     """The number of the field whose chief ray is furthest from the axis (the first if two tie).
 
-    This is the worst case that a comparison of designs shows. If every field is on the axis,
-    it is the selected field. The bench must have a field.
+    This is the worst case that a comparison of designs shows. A beam that a scanning mirror
+    turns counts by its scan angle: its own angle is that before the mirror. If every field is
+    on the axis, it is the selected field. The bench must have a field.
     """
-    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
+    angles = [
+        max(abs(chief_ray_angle_deg(state, light)), math.hypot(*light.scan_angles_deg))
+        for light in state.fields
+    ]
     largest = max(angles)
     if largest <= 0.0:
         return state.selected_field_index
