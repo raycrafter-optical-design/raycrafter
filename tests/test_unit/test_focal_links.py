@@ -434,6 +434,7 @@ def test_a_front_scanner_on_F_leaves_autofocus_nothing_to_explain():
 SCAN_LENS_BOXES = {
     "Thorlabs LSM04-BB": (14.4, 1064.0),
     "Thorlabs LSM54-850": (17.8, 850.0),
+    "Thorlabs LSM54-1050": (17.8, 1050.0),
     "Thorlabs SL50-2P2": (37.837, 920.0),
     "Thorlabs FTH100-1064": (39.0, 1064.0),
 }

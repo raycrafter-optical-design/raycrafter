@@ -67,6 +67,22 @@ _LSM54_850 = (
     Section(51.7, 52.7, 21.5, 20.6),
 )
 
+# Its STEP file and drawing. Close to the LSM54-850's, but with a thread 0.3 mm longer on a body
+# as much shorter, and the red ring 1 mm wider and 0.7 mm further on. Parallel light enters at the
+# thread, in the drawing and in both of the maker's Zemax files.
+_LSM54_1050 = (
+    Section(0.0, 3.9, 12.5, 12.5, "knurl"),  # M25 x 0.75 thread
+    Section(3.9, 4.7, 11.7, 11.7),
+    Section(4.7, 7.5, 15.0, 15.0),
+    Section(7.5, 17.0, 15.0, 20.5),
+    Section(17.0, 33.2, 20.5, 20.5),
+    Section(33.2, 34.2, 20.5, 21.5),
+    Section(34.2, 37.7, 21.5, 21.5),
+    Section(37.7, 47.7, 21.5, 21.5, band=True),  # the red ring with the name on it
+    Section(47.7, 51.7, 21.5, 21.5),
+    Section(51.7, 52.7, 21.5, 20.5),
+)
+
 _LSM04_BB = (
     Section(0.0, 4.5, 12.5, 12.5, "knurl"),
     Section(4.5, 34.8, 17.0, 17.0),
@@ -108,6 +124,7 @@ _FTH100_1064 = (
 _SHELLS = {
     "Pacific Optica Cousa": (_COUSA, "blue"),
     "Thorlabs LSM54-850": (_LSM54_850, "silver"),
+    "Thorlabs LSM54-1050": (_LSM54_1050, "silver"),
     "Thorlabs LSM04-BB": (_LSM04_BB, "silver"),
     "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
     "Thorlabs TL200-2P2": (_TL200_2P2, "graphite"),

@@ -29,6 +29,7 @@ SHORT_NAMES = {
     "Pacific Optica Cousa": "Cousa",
     "Thorlabs LSM04-BB": "LSM04-BB",
     "Thorlabs LSM54-850": "LSM54-850",
+    "Thorlabs LSM54-1050": "LSM54-1050",
     "Thorlabs SL50-2P2": "SL50-2P2",
     "Thorlabs FTH100-1064": "FTH100-1064",
     "Thorlabs TL200-2P2": "TL200-2P2",
