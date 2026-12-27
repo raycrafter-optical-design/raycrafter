@@ -89,8 +89,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.cube_tools`: `DesignTools` mixin: `add_beam_splitter_cube`, `set_beam_splitter_cube` (#592); `cube_properties` gives
   `get_design` a cube's `beam_splitter_cube` (null for others; `is_window` is true too). Bench side: `raycrafter.cube_methods`,
   `ElementInfo.beam_splitter_cube`.
-- `ct.polarisation_tools`: `DesignTools` mixin: `add_polarisation_plate`, `set_polarisation_plate`, `set_source_polarisation`, `get_polarisation` (#592);
-  `plate_properties` gives `get_design` a plate's `polarisation_plate`. Bench side: `raycrafter.polarisation_methods` (`polarisation()`, `source_polarisation`),
+- `ct.polarisation_tools`: `DesignTools` mixin: `add_polarisation_plate`, `set_polarisation_plate`, `set_source_polarisation`, `get_polarisation`, `set_source_power`, `get_light_on_target` (#592);
+  `plate_properties` gives `get_design` a plate's `polarisation_plate`. Bench side: `raycrafter.polarisation_methods` (`polarisation()`, `source_polarisation`, `light_on_target()`, `source_power_mw`),
   `ElementInfo.polarisation_plate`. `ct.cube_tools` turns extinction ratios into shares, and tells the kind from the shares given.
 - Rectangles (#23): `add_window`, `set_window`, `add_aperture`, `set_aperture` take `width_mm`, `height_mm` instead of
   `diameter_mm` (both kinds refused; one side alone keeps the other; `set_aperture` with no size opens). `get_design` gives
@@ -221,6 +221,11 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `start_collection_search`, `collection_search_status`, `collection_search_result`, `finish_collection_search` (ends with the best so
   far), `cancel_collection_search`; a design is opened with `load_project(project_file)`. Bench side: `raycrafter.collection_search_methods`
   `find_collection_lenses` (runs locally, on threads); `open_found_design` opens the designs of all these searches.
+- The search window's searches (#593; `g.search_actions`, gui.md): `ct.lens_search_jobs` `LensSearchJobs` (one `BackgroundJobs`
+  for every kind of search, so that one worker stands by for all), `joined_searches` -> `WorkerSearch` / `WorkerRun` (a
+  `Search` and a `RunningSearch` of `c.search_report`), worker `ct.lens_search_worker` (`RUN`: which adapter each form has). It
+  sends `SearchProgress` as `news` of its progress lines (`BackgroundJobs.news`), the drawing of the best design only
+  when that is new. Designs travel as `state_to_dict` data, with no project files. Tests `test_search_adapters`.
 - Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
   and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
   does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the

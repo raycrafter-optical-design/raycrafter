@@ -42,6 +42,7 @@ class Job:
     fraction: float = 0.0
     text: str = "Starting"
     best_so_far: dict | None = None  # from a search that tells it
+    news: dict = field(default_factory=dict)  # what else the progress lines said, by name
     result: dict | None = None
     error: str | None = None
 
@@ -147,6 +148,11 @@ class BackgroundJobs:
                 status["error"] = job.error
             return status
 
+    def news(self, job_id: str) -> dict:
+        """The latest of each thing that a job's worker sent as ``news`` with its progress."""
+        with self._lock:
+            return dict(self._job(job_id).news)
+
     def result(self, job_id: str) -> dict:
         """What a finished job's worker replied.
 
@@ -198,6 +204,7 @@ class BackgroundJobs:
             with self._lock:
                 job.fraction, job.text = line["progress"], line["text"]
                 job.best_so_far = line.get("best_so_far", job.best_so_far)
+                job.news.update(line.get("news") or {})
                 cancelled = job.state != "running"
             if cancelled:
                 # Cancelled before its process had started, so ``cancel`` found none to stop.

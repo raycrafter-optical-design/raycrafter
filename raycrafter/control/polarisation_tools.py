@@ -8,6 +8,7 @@ to keep it a manageable size. The rules are those of ``raycrafter.core.polarisat
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -179,6 +180,47 @@ class PolarisationTools:
         """
         self.model.set_source_polarisation(kind, angle_deg)
         return self.get_design()
+
+    def set_source_power(self, power_mw: float | None = None) -> dict:
+        """Give the power of each beam as it leaves the source plane, in mW, e.g. a laser's; null to
+        give none. ``get_light_on_target`` then says how many mW land on the detector."""
+        self.model.set_source_power(power_mw)
+        return self.get_design()
+
+    def get_light_on_target(self) -> dict:
+        """How much of the selected beam's light lands on the detector, or on the image plane without
+        one. For object points and a light guide use ``get_light_delivered``.
+
+        ``share`` (0 to 1, of the light the source sends in) is ``arrives`` x
+        ``glass_and_coatings`` x ``polarisation``, each loss counted once: what no rim, aperture or
+        obstruction stops and lands inside the detector's active area, weighed by the beam's
+        profile; what glass and coatings pass of it (null, and not counted, if it is not known); and what
+        wave plates, polarisers and beam splitter cubes leave. ``lost_at`` says where the rays that do
+        not arrive end. ``share_range`` is the least and the most, by coatings that are not fully
+        known: quote it if its ends are apart. ``power_mw`` is what lands if the power of the source is
+        given (``set_source_power``), else null.
+        """
+        result = self.model.compute_light_on_target()
+
+        def number(value: float) -> float | None:
+            return round(value, 5) if math.isfinite(value) else None
+
+        available = not result.unavailable_reason
+        return {
+            "field_index": result.field_index,
+            "wavelength_nm": number(result.wavelength_nm),
+            "target": result.target,
+            "share": number(result.share),
+            "share_range": [number(limit) for limit in result.share_range],
+            "arrives": number(result.arrives),
+            "glass_and_coatings": number(result.glass),
+            "polarisation": number(result.polarisation) if available else None,
+            "lost_at": {place: round(share, 5) for place, share in result.lost},
+            "source_power_mw": result.source_power_mw,
+            "power_mw": None if result.power_mw is None else float(f"{result.power_mw:.5g}"),
+            "notes": list(result.notes),
+            "note": result.unavailable_reason,
+        }
 
     def get_polarisation(self) -> dict:
         """The light's polarisation behind each wave plate, polariser, beam splitter cube and

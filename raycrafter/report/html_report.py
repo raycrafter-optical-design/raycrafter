@@ -89,6 +89,7 @@ from raycrafter.report.explanations import (
     EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips, objective_to_leave_out
+from raycrafter.report.light_on_target_report import lights_on_target, target_card, target_tile
 from raycrafter.report.polarisation_report import polarisation_card
 from raycrafter.report.report_cards import (
     LIGHT_GUIDE_NOTE,
@@ -266,6 +267,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     objective_left_out = objective_to_leave_out(state)
     transmission = model.compute_transmission(objective_left_out)
     collection = model.compute_collection()
+    on_target = lights_on_target(state, model.catalog)  # of beams (#592)
     selected = state.selected_field
 
     collimation = model.compute_collimation()
@@ -505,6 +507,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
+    landed = target_card(on_target)
+    if landed is not None:
+        cards.append(card_html(**landed))
 
     # With a phantom its photons are drawn on the detector ("phantom-detector"); the ballistic
     # rays' card stays only where those could not be followed there.
@@ -608,6 +613,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
                 if phantom_light is not None
                 else collection_tile(collection)
             ),
+            on_target=target_tile(on_target[state.selected_field_index]) if on_target else None,
             core_rms_um=core_rms_um,
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,

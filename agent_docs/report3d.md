@@ -2,7 +2,7 @@
 
 ## Scope
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
-`c.folded_drawing`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
+`c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
 Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
@@ -66,6 +66,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - A cage cube (#450) is drawn cut, from `c.cage_cube_drawing.section_cut` on its front section
   only (side view, report: engraved brass), and whole in 3D (`c.scene.cube_object`, kind
   `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
+- `c.cube_ways` (#592): the first 15 mm of the light a beam splitter cube does not send along the design, and the share going each way.
+  `cube_ways(state)` (shares, `c.polarisation`; no trace; a cube that sends all one way is left out), `ways_drawing` (straight, or folded with `legs`), `aside_in_space` (3D).
+  **Rule**: a cube is its own mirror image in its diagonal, so on the leg behind it the other way out is always towards `turn_deg`, whether the design turns or not; a ray's stub is the mirror image of how it goes on. Light going back along the design's own (to the source) has
+  an arrow, no lines (`_is_along_the_path`); out of the page: a ring with a cross or dot. Drawn by `g.cube_ways_marks`, `r.cube_ways_figure`, `c.scene.cube_way_objects` (dashes cut from lines, paler colour: the viewers have neither dashes nor see-through lines; no words). Tests: unit `test_cube_ways`.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
@@ -197,6 +201,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the header, and in the comparison table and the window's footer (#527);
   card titled "Glass and coating transmission", its table one row per lens: coating
   (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
+- `r.light_on_target_report` (#592): the tile "On the detector" and card "Light on the detector" (a row per beam), as `c.light_on_target.says_something`.
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
   `key_numbers(delivered=)`), `collection_card` (key `collection`, section "Pupils and detector": per wavelength
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers

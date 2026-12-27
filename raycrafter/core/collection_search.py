@@ -75,7 +75,7 @@ class Candidate:
     gaps : tuple of float
         As ``collection_trace`` has them.
     score : float
-        ``collection_problem.true_scores``.
+        ``collection_problem.true_scores``: the share delivered in a mount.
     ranking : float
         The score less the suppliers' margins: what the search orders by.
     """
@@ -156,6 +156,7 @@ def search_collection(
     threads: int = 1,
     time_limit_s: float | None = None,
     outer_lenses: tuple[int, int] | None = None,
+    on_better: Callable[[Prepared, Candidate], None] | None = None,
 ) -> SearchOutcome:
     """Search a scene's lens slots for the designs that deliver most light.
 
@@ -172,6 +173,8 @@ def search_collection(
         The search ends as if stopped after this long.
     outer_lenses : (int, int), optional
         Three lenses: how many first and last lenses are sifted (``collection_triples``).
+    on_better : callable, optional
+        Called with each design that is the best so far, and the scene it was found in.
 
     Raises
     ------
@@ -189,11 +192,16 @@ def search_collection(
     choices = cube_choices(scene)
     outcome = SearchOutcome(scene, ceiling(scene), highest_bound_left=0.0)
     outcome.complete = len(scene.slots) == 2  # until it is stopped; three lenses never are
+    best: list[Candidate | None] = [None]  # that ``on_better`` was last told of
     for number, choice in enumerate(choices):
 
         def report(fraction: float, text: str, number: int = number) -> None:
             cubes = [part.part for part in choices[number].parts if isinstance(part, CageCube)]
             where = f" ({', '.join(cubes)})" if len(choices) > 1 else ""
+            leader = outcome.leaders[0] if outcome.leaders else None
+            if on_better is not None and leader is not None and leader is not best[0]:
+                best[0] = leader
+                on_better(outcome.prepared[leader.choice], leader)
             progress((number + fraction) / len(choices), text + where)
 
         report(0.0, "Reading the lenses")
@@ -352,7 +360,7 @@ def _search_pairs(
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
-        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} %")
+        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} % in a mount")
     if not is_tried.all():
         left = float(flat_bound[~is_tried].max())
         outcome.highest_bound_left = max(outcome.highest_bound_left, left)

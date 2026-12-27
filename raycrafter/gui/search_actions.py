@@ -1,0 +1,98 @@
+"""Edit > Find lenses (#593): the search window (``raycrafter.gui.search_window``) in the program.
+
+The window is made when first asked for. It stands on its own, not over the main window, so that
+each can be brought to the front. While it is open a worker process stands by, as loading the optics
+takes seconds; a search goes on if the window is closed, and ends, with its process, when RayCrafter
+does. A design that is opened takes the place of the bench as one undo step.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from raycrafter.core.state import OpticalState
+from raycrafter.gui.style import style_sheet
+
+if TYPE_CHECKING:
+    from raycrafter.control.lens_search_jobs import LensSearchJobs
+    from raycrafter.gui.main_window import MainWindow
+    from raycrafter.gui.search_window import SearchWindow
+
+MENU_ENTRY = "Find lenses\u2026"
+MESSAGE_MS = 20000
+ENDED = "The search for lenses has ended: Edit > Find lenses\u2026 shows it"
+OPENED = "Design opened: Undo brings the old one back"
+
+
+class SearchActions:
+    """Opens the search window, and puts its designs on the bench.
+
+    Parameters
+    ----------
+    window : MainWindow
+        The window whose bench the designs are opened on.
+    """
+
+    def __init__(self, window: MainWindow) -> None:
+        self.window = window
+        self.search_window: SearchWindow | None = None
+        self.jobs: LensSearchJobs | None = None
+
+    def show(self) -> None:
+        """Edit > Find lenses: open the window, or bring it to the front as it was left."""
+        if self.search_window is None:
+            self._make_window()
+        assert self.search_window is not None and self.jobs is not None
+        self.search_window.show()
+        if self.search_window.isMinimized():
+            self.search_window.showNormal()
+        self.search_window.raise_()
+        self.search_window.activateWindow()
+        if self.search_window.running is None:
+            self.jobs.keep_ready()
+
+    def _make_window(self) -> None:
+        # imported here, as the searches take a while to load and are not always wanted
+        from raycrafter.control.lens_search_jobs import LensSearchJobs, joined_searches
+        from raycrafter.gui.search_pages import first_page_drawings
+        from raycrafter.gui.search_window import SearchWindow
+
+        self.jobs = LensSearchJobs()
+        self.search_window = SearchWindow(joined_searches(self.jobs), first_page_drawings())
+        self.search_window.setStyleSheet(style_sheet())  # it is no child of the main window
+        self.search_window.fit_to_screen()
+        self.search_window.design_opened.connect(self.open_design)
+        self.search_window.search_ended.connect(self._search_ended)
+        self.search_window.closed.connect(self.jobs.let_go)
+
+    def _search_ended(self) -> None:
+        """Say that the search has ended to someone who closed its window meanwhile."""
+        if self.search_window is not None and not self.search_window.isVisible():
+            self.window.statusBar().showMessage(ENDED, MESSAGE_MS)
+
+    def open_design(self, state: OpticalState) -> None:
+        """Put a design that was found on the bench, as one undo step, and show it."""
+        window = self.window
+        if not window.lessons.leave_lesson("opening the design"):
+            return
+        window.finish_pending_redraw()  # an earlier change is a step of its own
+        window.model.replace_bench(state)
+        # The image plane is where the search put it, for the whole image and every colour
+        lock_change = window.suit_lock_focus_to_chosen_design()
+        window.aberrations.forget_lens()  # its lens was in the design before
+        window.docked.frame_next_scene()
+        window.side_view.zoom.fit()
+        window.show_new_design()  # redraws, which makes it an undo step
+        said = f"{OPENED} ({lock_change})" if lock_change else OPENED
+        window.statusBar().showMessage(said, MESSAGE_MS)
+        window.raise_()
+        window.activateWindow()
+
+    def stop(self) -> None:
+        """End the search and every process, and close the window: RayCrafter ends."""
+        if self.search_window is not None and self.jobs is not None:
+            self.jobs.close()
+            self.search_window.cancel()
+            self.search_window.close()
+            self.search_window.deleteLater()
+            self.search_window = None

@@ -239,7 +239,7 @@ def test_the_tab_shows_the_fraction_and_traces_only_while_shown(window, monkeypa
     place_detector(window, window.model.state.image_z)
     window.model.set_detector(diameter_mm=100.0)
     window.recompute_and_redraw()
-    assert title(window) == "100% on the detector"
+    assert title(window) == "100% of rays on the detector"
     assert window.detector_panel.field_scatters[0].getData()[0].size > 500
 
     assert window.detector_ray_count() == DETECTOR_RAYS

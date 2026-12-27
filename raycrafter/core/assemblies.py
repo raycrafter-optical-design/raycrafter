@@ -170,22 +170,7 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
         a datasheet objective (#355), which works one way only. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
-    mirrors = [
-        element
-        for element in (state.elements[index] for index in members)
-        if isinstance(element, PlacedMirror)
-    ]
-    curved = [mirror for mirror in mirrors if mirror.is_curved]
-    if curved:
-        raise ValueError(curved_mirror_turn_reason(curved[0], alone=len(members) == 1))
-    if mirrors:
-        raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
-    if any(is_beam_splitter_cube(state.elements[index]) for index in members):
-        raise ValueError(CUBE_TURN_REASON)
-    if any(getattr(state.elements[index], "objective", None) for index in members):
-        raise ValueError(
-            "A datasheet objective, or an assembly that holds one, cannot be turned round"
-        )
+    _refuse_one_way_parts([state.elements[index] for index in members])
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])
@@ -200,6 +185,47 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     state.source_z = trial.source_z
     first, last = members[0], members[-1]
     return list(range(first)) + members[::-1] + list(range(last + 1, len(state.elements)))
+
+
+def _refuse_one_way_parts(assembly: list[AnyElement]) -> None:
+    """Raise ValueError, saying why, if an assembly of these elements has one way round only
+    (``flip_assembly``)."""
+    mirrors = [element for element in assembly if isinstance(element, PlacedMirror)]
+    curved = [mirror for mirror in mirrors if mirror.is_curved]
+    if curved:
+        raise ValueError(curved_mirror_turn_reason(curved[0], alone=len(assembly) == 1))
+    if mirrors:
+        raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
+    if any(is_beam_splitter_cube(element) for element in assembly):
+        raise ValueError(CUBE_TURN_REASON)
+    if any(getattr(element, "objective", None) for element in assembly):
+        raise ValueError(
+            "A datasheet objective, or an assembly that holds one, cannot be turned round"
+        )
+
+
+def turned_round(new_elements: list[AnyElement]) -> list[AnyElement]:
+    """New elements that are not on the bench yet, turned round in place as ``flip_lens`` (one) or
+    ``flip_assembly`` (several, which are placed as an assembly) turns them once they are there.
+
+    Returns
+    -------
+    list of AnyElement
+        Turned copies, in their new order; as they were where turning changes nothing (a
+        paraxial lens, an aperture).
+
+    Raises
+    ------
+    ValueError
+        If they have one way round only, saying why.
+    """
+    turned = [copy.copy(element) for element in new_elements]
+    if len(turned) == 1:
+        flip_lens(OpticalState(elements=turned), 0)
+        return turned
+    _refuse_one_way_parts(turned)
+    _mirror(turned, list(range(len(turned))))
+    return turned
 
 
 def _mirror(elements: list[AnyElement], members: list[int]) -> None:

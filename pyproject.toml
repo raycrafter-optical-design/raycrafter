@@ -102,8 +102,8 @@ exclude = ["tests*"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
-# The pictures of the start-up splash screen and the app icon.
-"raycrafter.gui" = ["assets/*.png", "assets/svg_thumbnails/*.png"]
+# The pictures of the start-up splash screen and the app icon, and the search window's drawings.
+"raycrafter.gui" = ["assets/*.png", "assets/*.json.gz", "assets/svg_thumbnails/*.png"]
 
 [tool.pytest.ini_options]
 # No coverage by default: it slows every run. CI asks for it, in parallel (tox below); locally

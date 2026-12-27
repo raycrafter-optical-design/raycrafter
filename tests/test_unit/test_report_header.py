@@ -227,7 +227,7 @@ def test_the_stop_indicator_quotes_the_first_warning_and_counts_the_rest():
 
 
 def test_the_transmission_indicator_states_its_thresholds():
-    low = SimpleNamespace(total=0.6, wavelength_nm=920.0, unavailable_reason="")
+    low = SimpleNamespace(glass_and_coatings=0.6, wavelength_nm=920.0, unavailable_reason="")
     result = report_header.transmission_indicator(low)
     assert (
         result.status == BEYOND and "60.0%" in result.sentence and "90% or more" in result.sentence

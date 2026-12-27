@@ -444,6 +444,7 @@ class DesignTools(
                 if state.source_polarisation.kind == PolarisationKind.LINEAR
                 else None,
             },
+            "source_power_mw": state.source_power_mw,
             **phantom_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),

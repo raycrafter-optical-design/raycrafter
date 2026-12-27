@@ -72,7 +72,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `side_view_hover`: `SideViewHover`, SV's mixin: what is under the pointer (`element_index_at`,
   `on_hover`), element colours, name tags, `option_key_held`.
 - `side_view_placement`: `SideViewPlacement`, SV's mixin: the ghost of a new element
-  (`start_placement`, `move_ghost`, `on_scene_clicked`). `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
+  (`start_placement`, `move_ghost`, `on_scene_clicked`); F turns it round (`turn_ghost`, `c.assemblies.turned_round`,
+  as Flip would once placed), and `SV.ghosts_turned` keeps that for later ghosts until `ToolActions.choose_tool`. `ghost_shadow`: `GhostShadow`, the ghost's soft shadow (its silhouette blurred in screen pixels, offset down-right, none inside the ghost itself), so it looks lifted off the bench until placed; about 0.3 ms a move.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
   `ValueError` shows the reason and keeps the ghost); clicks and hover
@@ -81,7 +82,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   and focal length (`option_key_held`, `element_drawing.lens_label_text`); a named element's tag
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
-- `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+- `lens_shapes`: `OpeningBlades`: an objective's back aperture or other opening in air (`LensOutline.blades`), 2 px on every
+  screen (other pens count device pixels, half as wide on a Retina screen), never dashed. Shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
   black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
   zooms or the box moves, hidden when too small; also in `g.folded_view`; under it `.engraving`, the ray trace showing which side focuses, `c.element_drawing.engraved_trace`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
@@ -234,7 +236,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
   What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
-  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised. Tests: gui `test_polarisation_gui`.
+  (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised; both do without any glass.
+  Light on the detector: `collection_readout` (`CollectionReadout`) says "On the detector 77%" ("At the image" without one) for beams (`c.light_on_target`, `says_something`), "Light delivered" for object points; `refresh` traces (slow path),
+  `refresh_polarisation` does not and runs beside the glass readout's. Its breakdown: `LightDeliveredDialog.show_target`. `source_power_row` (`SourcePowerRow`): the power, under the polarisation; 0 = not given. The detector panel's title is of rays alone.
+  Light leaving a cube the other way: `cube_ways_marks` (`CubeWaysMarks`, one item in screen pixels on the SV and the folded view; View menu, `CUBE_WAYS_TEXT`, `SHOWN_KEY`) draws `c.cube_ways` (report3d.md) at every redraw;
+  words go where they cover least (`_beside`, `_place_label`) or are left out; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With
@@ -343,7 +349,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. So warnings that must be seen come first, in a few words with the sentences in the tooltip: a black box's, lenses overlapping at a cube, light outside a stated clear aperture (#145). The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`readouts_that_fit`, ends " …"), using the actual bold value widths. So warnings that must be seen come first, in a few words with the sentences in the tooltip: a black box's, lenses overlapping at a cube, light outside a stated clear aperture (#145). The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `steady_text`: `SteadyWidths` / `draw_steady`: numbers that change without moving what is beside them (equal digits, room kept, percentages with room for 88.8 %). The status bar's readouts are laid out and painted with it (`status_readouts.readouts_that_fit`, `paint_readouts`); use it for any other painted line of live numbers.
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
@@ -372,6 +379,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
+  Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
+  plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most).
+- `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
+  `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
+  the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
+  (`redraws_are_never_too_slow` in their conftest): numbers must not depend on the machine's load.
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
@@ -412,6 +425,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
   click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
+- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+  (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
+  not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
+  (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
+  `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
+  focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
+  search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
+  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
+  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
+  `test_search_window`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -522,7 +549,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan, and the
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
-  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), so the
+  title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field

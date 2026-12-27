@@ -604,3 +604,15 @@ X: one drop-down for both ways through the cube, to save room (it would change t
 ### 261226 Wave plates and polarisers have a button of their own (#592; supersedes "Wave plates share the Window button")
 D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
 W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
+
+### 261226 A slow redraw draws the rays first, the cut spots follow (evaluation#318 Job 32)
+D: (the operator, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
+them in a thread once the bench is still for 0.2 s. An edit shows at once on any design and machine.
+W: `g.redraw_budget` goes by measured time, so no list of slow designs. Rejected: never refitting while dragged: within the
+budget the refit is affordable, and the pattern of a cut beam can be far off its spot
+(582 cut spots of the catalogue: RMS off by 4 % in the median, 16 % at the 90th percentile, 3.8 times at worst).
+
+### 261226 The other way out of a cube is a stub with a share, not a second arm (#592, operator)
+D: 15 mm of dashed light with an arrow, fading with its share, and both shares in whole percent beside the cube; of the light at the diagonal, so they add up to 100 on each pass. A range of more than 10 points is given by its ends ("0 to 95%"), a smaller one as "about 25%".
+W: it says what the cube does where one looks for it, without the clutter of an arm that is not there. In the folded view the shares of the way back say "back"; the straight view has each pass at its own cube.
+X: percentages of the light sent in: on the way back they would not add up to anything one can check by eye. Words in the 3D views: neither viewer draws text.

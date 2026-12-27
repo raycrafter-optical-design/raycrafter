@@ -16,7 +16,7 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.polarisation import PolarisationResult, share_words
+from raycrafter.core.polarisation import SHARE_NAME, PolarisationResult, share_words
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
@@ -50,7 +50,7 @@ def glass_chips(
             label += " (objective not counted)"
         chips.append((label, percent_text(result.glass_and_coatings)))
     if result.polarisation is not None:  # (#592)
-        chips.append(("Light left by cubes and polarisers", _share_left(result.polarisation)))
+        chips.append((SHARE_NAME, _share_left(result.polarisation)))
     if not dispersion.unavailable_reason:
         chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
@@ -82,7 +82,7 @@ def _transmission_card(
     body = _transmission_body(model, result, objective)
     subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
     if result.polarisation is not None:
-        subtitle += ", counting what cubes and polarisers leave"
+        subtitle += ", with the share left by polarisation"
     if objective:
         subtitle += ", the objective not counted"
         with_objective = model.compute_transmission()
@@ -177,7 +177,7 @@ def _transmission_table(result: TransmissionResult) -> str:
         rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
     if result.polarisation is not None:  # (#592); the polarisation card says where it goes
         left = _share_left(result.polarisation)
-        rows.append(["Wave plates, polarisers and beam splitter cubes", "", "", "", left])
+        rows.append([SHARE_NAME, "", "", "", left])
     for medium in result.media:  # the filled gaps (#188)
         absorbed = f"{100 * (1 - medium.internal_transmission):.2f}%"
         if not medium.has_data:

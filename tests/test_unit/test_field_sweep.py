@@ -21,6 +21,8 @@ from raycrafter.core.field_sweep import (
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    field_of_view_heading,
+    field_of_view_out_deg,
     field_of_view_sizes_mm,
     field_of_view_text,
     field_of_view_title,
@@ -334,12 +336,27 @@ def test_a_field_of_view_that_is_zero_to_rounding_shows_as_zero(sizes, shown):
     assert field_of_view_sizes_mm(result) == shown
 
 
-def test_the_texts_of_a_scan_that_stays_on_one_point_say_zero():
+def test_the_texts_of_a_scan_that_stays_on_one_point_give_no_size():
     result = SimpleNamespace(
         field_of_view_x_mm=1.9e-16,
         field_of_view_y_mm=2.17e-15,
         unavailable_reason="",
         max_angle_deg=5.0,
     )
-    assert field_of_view_text(result) == "x 0, y 0 mm over ±5 deg"
-    assert field_of_view_title(result, []) == "0 × 0 mm, ±5°"
+    assert field_of_view_text(result) == "every angle of ±5 deg lands on one point"
+    assert field_of_view_heading(result, []) == ""
+    assert field_of_view_title(result, []) == field_of_view_text(result)
+
+
+def test_the_field_of_view_of_a_scan_relay_is_in_degrees():
+    """Every beam of a scan relay lands on the one back aperture: its size in mm was rounding
+    noise ("16 × 2.17e-15 mm" in the home page's picture)."""
+    model = OpticalModel()
+    model.new_design_from_example("Galvo pair, scan and tube lens")
+    distortion = model.compute_distortion("chief_ray", "f-tan")
+    out_x, out_y = field_of_view_out_deg([distortion])
+    # ±5 degrees at the scanners, through a relay that makes angles a third
+    assert out_x == pytest.approx(10.0 * abs(distortion.magnification), rel=0.03)
+    assert out_y == pytest.approx(out_x, rel=0.03)
+    heading = field_of_view_heading(model.compute_footprint(), [distortion])
+    assert heading.endswith("° out, ±5° in") and "mm" not in heading
