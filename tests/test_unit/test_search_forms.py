@@ -10,7 +10,7 @@ from raycrafter.core.collection_adapter import scene_of, sketch_of
 from raycrafter.core.collection_scene import CageCube
 from raycrafter.core.dispersion import broadened_pulse_fs
 from raycrafter.core.folded_drawing import FoldedDrawing
-from raycrafter.core.search_form import wavelengths_of
+from raycrafter.core.search_form import AT_LEAST, AT_MOST, HELD, NUMBER, WITHIN, wavelengths_of
 from raycrafter.core.search_report import (
     FOUND,
     Adjustment,
@@ -168,3 +168,16 @@ def test_the_objective_is_given_by_its_back_aperture():
     for form in (ALL_FORMS[0], ALL_FORMS[2]):
         assert "Back aperture diameter" in [row.name for row in form.rows]
     assert "back aperture 20 mm" in ALL_FORMS[0].asked(ALL_FORMS[0].starting_values())
+
+
+@pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
+def test_every_number_says_how_strictly_it_is_held_to(form):
+    for row in form.every_row:
+        numbers = [box for box in row.boxes if box.kind == NUMBER]
+        if not numbers or row.key == forms.COLOURS:  # a range says it itself: from, to
+            assert not row.held, row.key
+            continue
+        by_a_box = {box.text for box in numbers} & {WITHIN, AT_MOST, AT_LEAST}
+        assert row.held in HELD or by_a_box, row.key
+        assert not (row.held and by_a_box), row.key  # one word, not two
+        assert not any(word in row.name for word in HELD), row.key

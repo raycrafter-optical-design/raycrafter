@@ -18,7 +18,7 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import find_beam_expanders, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import expander_form
+from raycrafter.core.search_forms import OUT_WITHIN, expander_form
 from raycrafter.core.search_report import SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -56,6 +56,7 @@ def request_of(values: Values) -> ExpanderRequest:
         beam_in_mm=values["in_mm"],
         wavelengths_nm=wavelengths_of(values),
         beam_out_mm=values["out_mm"],
+        ratio_tolerance_percent=values[OUT_WITHIN],
         longest_mm=values["longest"],
         focus=FOCUS_ALLOWED if values["focus"] else NO_FOCUS,
         most_lenses=values["most_lenses"],

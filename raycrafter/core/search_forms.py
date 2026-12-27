@@ -18,7 +18,10 @@ from typing import Any
 
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_form import (
+    AT_LEAST,
+    AT_MOST,
     CHOICE,
+    EXACTLY,
     FROM_NM,
     JOINED,
     LONGEST_WAVELENGTH_NM,
@@ -26,6 +29,8 @@ from raycrafter.core.search_form import (
     SHORTEST_WAVELENGTH_NM,
     TICK,
     TO_NM,
+    UP_TO,
+    WITHIN,
     Box,
     Row,
     SearchForm,
@@ -173,9 +178,17 @@ def coating_row() -> Row:
     )
 
 
+def within_box(key: str, start_percent: float) -> Box:
+    """How far from the number in front of it a design may be."""
+    return number(
+        key, start_percent, " %", (0.0, 20.0), 1, text=WITHIN, tip="How far it may be off"
+    )
+
+
 def longest_row(start_mm: float, hint: str, key: str = "longest") -> Row:
     """The greatest length."""
-    return Row(key, "Longest design", (number(key, start_mm, " mm", (1.0, 5000.0)),), hint)
+    box = number(key, start_mm, " mm", (1.0, 5000.0))
+    return Row(key, "Longest design", (box,), hint, held=AT_MOST)
 
 
 def space_row(places: tuple[str, ...], start_mm: float) -> Row:
@@ -208,6 +221,7 @@ def space_row(places: tuple[str, ...], start_mm: float) -> Row:
         hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
         + "for a cube, a dichroic or a mount",
         switch=False,
+        held=AT_LEAST,
     )
 
 
@@ -310,6 +324,10 @@ SCANNING_TOO = (
 )
 
 
+# A design has the focal length asked for wherever a gap between its lenses can give it; the
+# allowance is for one lens, and for lenses that are as close as they go
+FOCAL_WITHIN, OUT_WITHIN = "focal_within", "out_within"
+EXACT_WITH_A_GAP = "exact where a gap can set it"
 BACK_APERTURE = "Back aperture diameter"  # of the objective
 
 
@@ -350,21 +368,28 @@ def tube_lens_form() -> SearchForm:
             Row(
                 "focal",
                 "Focal length",
-                (number("focal_mm", 200.0, " mm", (10.0, 1000.0)),),
-                "Nikon and Leica 200, Olympus 180, Zeiss 165",
+                (number("focal_mm", 200.0, " mm", (10.0, 1000.0)), within_box(FOCAL_WITHIN, 1.0)),
+                EXACT_WITH_A_GAP,
             ),
             Row(
                 "beam",
                 BACK_APERTURE,
                 (number("beam_mm", 20.0, " mm", (0.5, 100.0), 1),),
                 "of the objective",
+                held=EXACTLY,
             ),
-            Row("angle", "Largest angle", (number("angle_deg", 3.0, "\u00b0", (0.0, 30.0), 1),)),
+            Row(
+                "angle",
+                "Largest angle",
+                (number("angle_deg", 3.0, "\u00b0", (0.0, 30.0), 1),),
+                held=UP_TO,
+            ),
             Row(
                 "to_lens",
                 "Objective to first lens",
                 (number("to_lens_mm", 150.0, " mm", (0.0, 1000.0)),),
                 "from the back of the objective",
+                held=EXACTLY,
             ),
             colours_row(VISIBLE_NM, TOGETHER),
             lenses_row(3, 3),
@@ -375,9 +400,10 @@ def tube_lens_form() -> SearchForm:
             longest_row(300.0, "from the first glass to the camera"),
             Row(
                 "room",
-                "Room behind, at least",
+                "Room behind",
                 (number("room_mm", 20.0, " mm", (0.0, 1000.0)),),
                 "from the last glass to the camera",
+                held=AT_LEAST,
             ),
             space_row((BEFORE, BETWEEN, BEHIND), 50.0),
             pulse_row(),
@@ -450,18 +476,26 @@ def scan_lens_form() -> SearchForm:
                 "Width of the laser",
                 (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
                 "on the scanning mirror",
+                held=EXACTLY,
             ),
             Row(
                 "angle",
                 "Scan angle, either way",
                 (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1),),
+                held=UP_TO,
             ),
-            Row("focal", "Focal length", (number("focal_mm", 50.0, " mm", (10.0, 500.0)),)),
+            Row(
+                "focal",
+                "Focal length",
+                (number("focal_mm", 50.0, " mm", (10.0, 500.0)), within_box(FOCAL_WITHIN, 1.0)),
+                EXACT_WITH_A_GAP,
+            ),
             Row(
                 "to_lens",
                 "Scanner to first lens",
                 (number("to_lens_mm", 35.0, " mm", (1.0, 500.0)),),
-                "at least: room for the mirror and its mount",
+                "room for the mirror and its mount",
+                held=AT_LEAST,
             ),
             colours_row(LASER_NM, ONE_BY_ONE),
             lenses_row(3, 3, fewest=2),
@@ -523,16 +557,19 @@ def scan_and_tube_form() -> SearchForm:
                 "Width of the laser",
                 (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
                 "on the scanning mirror",
+                held=EXACTLY,
             ),
             Row(
                 "angle",
                 "Scan angle, either way",
                 (number("angle_deg", 10.0, "\u00b0", (0.5, 40.0), 1),),
+                held=UP_TO,
             ),
             Row(
                 "back",
                 BACK_APERTURE,
                 (number("back_mm", 14.0, " mm", (1.0, 60.0), 1),),
+                held=EXACTLY,
             ),
             colours_row(LASER_NM, TOGETHER),
             Row(
@@ -606,8 +643,18 @@ def expander_form() -> SearchForm:
         "Beam expander",
         "Makes a laser beam wider or narrower, and keeps it parallel.",
         rows=(
-            Row("in", "Beam before", (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),), "its width"),
-            Row("out", "Beam behind", (number("out_mm", 6.0, " mm", (0.1, 100.0), 1),)),
+            Row(
+                "in",
+                "Beam before",
+                (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),),
+                "its width",
+                held=EXACTLY,
+            ),
+            Row(
+                "out",
+                "Beam behind",
+                (number("out_mm", 6.0, " mm", (0.1, 100.0), 1), within_box(OUT_WITHIN, 5.0)),
+            ),
             colours_row(LASER_NM),
             longest_row(200.0, "from the first glass to the last"),
             Row(
@@ -699,8 +746,14 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                 "source_mm",
                 "Width of its core",
                 (number("source_mm", 5.0, " mm", (0.1, 50.0), 1),),
+                held=EXACTLY,
             ),
-            Row("aperture", "Its NA", (number("aperture", 0.59, "", (0.02, 0.95), 2),)),
+            Row(
+                "aperture",
+                "Its NA",
+                (number("aperture", 0.59, "", (0.02, 0.95), 2),),
+                held=EXACTLY,
+            ),
             colours_row(VISIBLE_NM),
             Row(
                 "cubes",

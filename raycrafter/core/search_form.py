@@ -71,6 +71,12 @@ class Box:
     follows: Callable[[Values], float] | None = None
 
 
+# How strictly a search holds to a number
+EXACTLY, AT_MOST, AT_LEAST, UP_TO = "exactly", "at most", "at least", "all up to this"
+WITHIN = "within"  # in front of a box with the allowance
+HELD = (EXACTLY, AT_MOST, AT_LEAST, UP_TO)
+
+
 @dataclass(frozen=True)
 class Row:
     """A row of the form: a name, one or more boxes, and a few words beside them.
@@ -85,6 +91,9 @@ class Row:
     switch : bool or None
         True or False for a row that is switched on by a tick box in front of its name (its
         value is under the row's own key), and starts so; None for a row that always counts.
+    held : str
+        For a row with a number to type, how strictly the search holds to it, one of ``HELD``; it
+        is shown before the hint. Empty where a box says it: "within" 1 %, "at most" 120 fs.
     """
 
     key: str
@@ -92,6 +101,7 @@ class Row:
     boxes: tuple[Box, ...]
     hint: str = ""
     switch: bool | None = None
+    held: str = ""
 
 
 def _no_hints(_values: Values) -> dict[str, str]:

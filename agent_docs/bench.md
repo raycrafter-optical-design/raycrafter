@@ -459,7 +459,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
   `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
-  follows other values until it is typed. `c.search_sketch`: the drawing beside a form, ideal lenses with
+  follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`); onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
 - **Ten rules for every search's form and result** (#593, asked for by the user; build each once, as a shared row or a
   shared part of the result, and go through them before a search joins):

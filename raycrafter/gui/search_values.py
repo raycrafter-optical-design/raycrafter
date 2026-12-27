@@ -343,7 +343,8 @@ class ValuesPage(QWidget):
         wrong, why = self.form.problem(values)
         for key, row in self.rows.items():
             is_wrong = key == wrong
-            row.say(why if is_wrong else hints.get(key, row.row.hint), is_wrong)
+            beside = (row.row.held, hints.get(key, row.row.hint))
+            row.say(why if is_wrong else " \u00b7 ".join(filter(None, beside)), is_wrong)
         # What is wrong in a row that is folded away is said here
         hidden = next((row.name for row in self.form.more if row.key == wrong), "")
         self.more_words.setText(f"{hidden}: {why}" if hidden else self.form.folded(values))
