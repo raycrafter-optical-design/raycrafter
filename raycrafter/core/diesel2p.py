@@ -140,10 +140,10 @@ KIND = InstrumentKind(
     opening_view=SCAN_FOOTPRINT_VIEW,
     publication=Publication(
         introduction=(
-            "A two-photon microscope that sees 5 x 5 mm of brain at once and still resolves single "
-            "neurons. Two beams can scan different regions independently; one of the two paths is shown.",
-            "On the bench: the light at 910 nm, both galvos (Thorlabs' QS10 stand in for the "
-            "microscope's own), and every published lens down to the focus, 0.5 mm deep in the sample.",
+            "This two-photon microscope has a 5 x 5 mm addressable FoV, which is sampled by two "
+            "independent scan paths, each of which has a maximum FoV of 1.5 x 5 mm.",
+            "RayCrafter shows a model of the Diesel2p using 910 nm excitation light and Thorlabs' QS10 "
+            "galvos.",
         ),
         authors="C.-H.\u00a0Yu, J.\u00a0N.\u00a0Stirman, Y.\u00a0Yu, R.\u00a0Hira and S.\u00a0L.\u00a0Smith",
         paper_title=(
