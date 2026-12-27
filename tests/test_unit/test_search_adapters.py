@@ -40,6 +40,7 @@ from raycrafter.core.search_forms import (
     FREE_SPACE,
     ONTO_DETECTOR,
     PULSE,
+    SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
 )
@@ -364,7 +365,7 @@ def jobs():
 
 def test_every_joined_search_has_its_worker(jobs):
     keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs)]
-    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, ONTO_DETECTOR]
+    assert keys == [TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE, EXPANDER, ONTO_DETECTOR]
     assert set(lens_search_worker.RUN) == set(keys)
 
 

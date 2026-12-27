@@ -81,3 +81,8 @@ def test_without_builds_they_are_compared_on_paper():
     text = advice(design("a+b", 0.80, built=False), design("a+b+c", 0.95, built=False))
     assert "0.81 → 0.96 on paper" in text and "as built" not in text
     assert lens_count_advice([]) == ""
+
+
+def test_a_search_ended_early_does_not_say_that_there_is_no_design():
+    rows = quality_by_lens_count([design("a+b", 0.9)], [], [2, 3], ended=True)
+    assert "ended before" in rows[2].note and "none was found" not in rows[2].note

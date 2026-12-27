@@ -513,10 +513,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
   `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
   `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
-  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`,
+  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.scan_relay_adapter`, `c.expander_adapter`, `c.collection_adapter`,
   `c.lens_swap_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
+- Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made
+  follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
+  `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
+  for the objective, and no places "in the image"). Beside the designs: `apart` and the first pair to buy, with how much of
+  the back aperture it fills. Tests `test_scan_relay_adapter`.
 - The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
   menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench;
   its rows for free space (`SPACE_PLACES`) and pulses go to the request as in the other forms (`request_limits`).

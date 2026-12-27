@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -70,6 +71,7 @@ from raycrafter.core.scan_lens_request import less_mirror_room
 from raycrafter.core.scan_lens_result import poor_sentence
 from raycrafter.core.scan_lens_search import _covers
 from raycrafter.core.search_finish import (
+    BestSoFar,
     adjustments_share,
     advise_designs,
     compare_lens_counts,
@@ -611,12 +613,42 @@ def _pairs_to_buy(
 # ------------------------------------------------------------------ the search
 
 
+class _EarlyBest:
+    """Measures the best relay of each step of the search and passes on those that are better
+    than all before (``BestSoFar``)."""
+
+    def __init__(
+        self,
+        task: RelayTask,
+        lenses: SearchLenses,
+        request: RelayRequest,
+        catalog: LensCatalog,
+        best_so_far: BestSoFar,
+    ) -> None:
+        self.task, self.lenses, self.request = task, lenses, request
+        self.catalog, self.best_so_far = catalog, best_so_far
+        self.least_merit = math.inf
+
+    def __call__(self, relays: Relays) -> None:
+        if not len(relays) or float(relays.merit.min()) >= self.least_merit:
+            return
+        best = _of_relays(self.task, relays.best(1), self.lenses, self.request)
+        try:
+            design = _measured(best[0], self.request, self.catalog)
+        except (ValueError, IndexError):
+            return
+        if not _why_not(design, self.request):  # else a worse one that is allowed may follow
+            self.least_merit = float(relays.merit.min())
+            self.best_so_far.add(design)
+
+
 def _judge_as_built(
     designs: list[RelayDesign],
     compared: list[RelayDesign],
     request: RelayRequest,
     progress: Progress,
     stop: Stop,
+    best_so_far: BestSoFar,
 ) -> bool:
     """Work out the quality as built of the designs, then of those they are compared with. True
     if it was stopped before the end."""
@@ -638,6 +670,8 @@ def _judge_as_built(
         except Stopped:
             return True
         built = design.measures.as_built
+        if found and built is not None:
+            best_so_far.add(design)
         if built is not None and (best is None or built.median_strehl > best.median_strehl):
             best = built
     return False
@@ -772,6 +806,7 @@ def find_scan_relays(
     catalog: LensCatalog | None = None,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    on_better: Callable[[FoundDesign], None] | None = None,
 ) -> RelayResult:
     """Search the catalogue for a scan lens and a tube lens together (module docstring).
 
@@ -785,6 +820,8 @@ def find_scan_relays(
         Called with the fraction done (0 to 1) and what is being done.
     stop : callable, optional
         Asked often; once it returns True the search ends soon with the best of what it has.
+    on_better : callable, optional
+        As in ``find_tube_lenses``; first while the lists are made, a few minutes after the start.
 
     Raises
     ------
@@ -819,7 +856,9 @@ def find_scan_relays(
         return lambda fraction, text: report(scale * (start + share * fraction), text)
 
     task = _task(request, lenses)
-    searched = searched_relays(task, counts, part(0.0, SEARCH_SHARE), stop)
+    best_so_far = BestSoFar(on_better)
+    early = _EarlyBest(task, lenses, request, catalog, best_so_far) if on_better else None
+    searched = searched_relays(task, counts, part(0.0, SEARCH_SHARE), stop, early)
     covered += relay_coverage_sentences(searched.coverage, counts)
     candidates = [
         each
@@ -838,6 +877,8 @@ def find_scan_relays(
     designs, dropped = _checked_designs(
         shortlist, request, catalog, lambda f, text: checking(0.2 + 0.8 * f, text), stop
     )
+    for design in designs:
+        best_so_far.add(design)
     if dropped:
         covered.append(
             "RayCrafter's own check dropped "
@@ -850,7 +891,12 @@ def find_scan_relays(
         chosen = _to_build(designs, request)
         compared = [each for each in (apart, *bought) if each is not None]
         stopped = _judge_as_built(
-            chosen, compared, request, part(SEARCH_SHARE + CHECK_SHARE, build_share), stop
+            chosen,
+            compared,
+            request,
+            part(SEARCH_SHARE + CHECK_SHARE, build_share),
+            stop,
+            best_so_far,
         )
         if stopped:
             covered.append(
