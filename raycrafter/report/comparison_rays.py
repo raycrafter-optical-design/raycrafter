@@ -18,6 +18,7 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 
 from raycrafter.core import analysis
+from raycrafter.core.mirror_tags import mirror_tags
 from raycrafter.core.section_view import drawn_state
 from raycrafter.core.state import OpticalState
 from raycrafter.report import ray_diagram_figures
@@ -31,6 +32,7 @@ ROOM_SHARE, LEAST_ROOM_MM = 0.04, 4.0  # of the drawn length, before and behind 
 HEADROOM = 1.12  # over the tallest element
 TAG_IN = 0.24  # over that, for the "image" tag
 HALF_TAG_IN = 0.24  # half the "image" tag's width, which stands on the image plane
+HALF_MIRROR_TAG_IN = 0.36  # half a mirror's tag ("resonant"): room for it beside the first lens
 
 
 def ray_diagram_row(
@@ -41,9 +43,13 @@ def ray_diagram_row(
     one under the other, and not ``column_in`` wide side by side (module docstring)."""
     traces = [analysis.trace_fast(state, fan_along=section) for state in states]
     extents = [_extent(state, trace, section) for state, trace in zip(states, traces, strict=True)]
-    stacked = _scale(extents, column_in)[1] / (column_in - LEFT_IN - RIGHT_IN) > MOST_MM_PER_IN
+    tagged = any(mirror_tags(state, section) for state in states)
+    tag_in = HALF_MIRROR_TAG_IN if tagged else 0.0
+    stacked = (
+        _scale(extents, column_in, tag_in)[1] / (column_in - LEFT_IN - RIGHT_IN) > MOST_MM_PER_IN
+    )
     width_in = page_in if stacked else column_in
-    starts, length, height_in, stretch, half = _scale(extents, width_in)
+    starts, length, height_in, stretch, half = _scale(extents, width_in, tag_in)
     size = (width_in, height_in + BOTTOM_IN + TOP_IN)
     margins = {
         "left": LEFT_IN / size[0],
@@ -69,18 +75,22 @@ def ray_diagram_row(
 
 
 def _scale(
-    extents: list[tuple[float, float, float]], width_in: float
+    extents: list[tuple[float, float, float]], width_in: float, before_in: float = 0.0
 ) -> tuple[list[float], float, float, float, float]:
     """For figures ``width_in`` wide of designs with these extents (``_extent``): where each
     starts, the length they all show (mm), the height of the axes (inches), how many times larger
-    heights are drawn than lengths, and the height shown above the axis (mm)."""
+    heights are drawn than lengths, and the height shown above the axis (mm). ``before_in``: the
+    least room before the first part, for a mirror's tag."""
     axes_width_in = width_in - LEFT_IN - RIGHT_IN
     longest = max(end - start for start, end, _half in extents)
     room = max(ROOM_SHARE * longest, LEAST_ROOM_MM)
     # Behind the image plane, its tag needs half its width
-    behind = max(room, HALF_TAG_IN * (longest + room) / (axes_width_in - HALF_TAG_IN))
-    starts = [start - room for start, _end, _half in extents]
-    length = room + longest + behind
+    tags_in = before_in + HALF_TAG_IN
+    mm_of_tags = longest / (axes_width_in - tags_in)  # mm to the inch beside them
+    before = max(room, before_in * mm_of_tags)
+    behind = max(room, HALF_TAG_IN * mm_of_tags)
+    starts = [start - before for start, _end, _half in extents]
+    length = before + longest + behind
     tallest = HEADROOM * max(half for _start, _end, half in extents)
     mm_per_in = length / axes_width_in
     true_height_in = 2.0 * tallest / mm_per_in + TAG_IN

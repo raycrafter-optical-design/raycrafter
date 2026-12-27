@@ -244,9 +244,10 @@ def gain_sentence(
     return text + "."
 
 
-def _as_written(design: RelayDesign, judged: bool) -> float:
-    """The design's Strehl ratio as a comparison writes it."""
-    figure = design.measures.as_built.median_strehl if judged else min(design.measures.strehl)
+def _as_written(design: FoundDesign, judged: bool) -> float:
+    """The design's Strehl ratio as a comparison writes it: as built if both are ``judged``."""
+    built = design.measures.as_built
+    figure = built.median_strehl if judged and built is not None else min(design.measures.strehl)
     return round(figure, 2)
 
 
