@@ -593,6 +593,7 @@ def test_with_a_cube_between_the_lenses_no_pair_is_only_looked_at(monkeypatch):
 def test_the_number_of_threads_changes_nothing(monkeypatch, cubes):
     """What is dropped or passed over depended on it, and so did the random gaps to start from."""
     look_soon(monkeypatch)
+    monkeypatch.setattr(collection_search, "ALL_THROUGH", 2.0)
     monkeypatch.setattr(collection_search, "WORTH_MORE_STARTS", 0.3)  # more pairs start at random
     one, three = (search_collection(small_scene(cubes=cubes), threads=n) for n in (1, 3))
     assert one.leaders == three.leaders
@@ -601,6 +602,40 @@ def test_the_number_of_threads_changes_nothing(monkeypatch, cubes):
     assert [(each.lenses, each.gaps_mm, each.score) for each in first] == [
         (each.lenses, each.gaps_mm, each.score) for each in second
     ]
+
+
+@pytest.mark.usefixtures("quick_search")
+def test_the_search_ends_once_no_pair_can_bring_more_than_the_ten(monkeypatch):
+    """Behind a small guide every pair brings about all of the light: all were searched, for 6
+    minutes with Thorlabs' lenses alone, though ten as good as any had been found at once."""
+    monkeypatch.setattr(collection_search, "BATCH", 16)
+    small = replace(small_scene(cubes=0), source=GuideSource(1.0, 0.1))
+    result = collection_results.finish(search_collection(small), check=False)
+    assert result.complete and result.outcome.tried < result.outcome.combinations
+    best = max(design.ranking for design in result.designs)
+    assert result.untried_at_most <= best + collection_search.HARDLY_BETTER <= best + 0.002
+    assert "less than the best" in result.statement or "no more than the best" in result.statement
+
+
+def test_the_pairs_of_the_very_highest_bounds_are_tried_first(prepared, monkeypatch):
+    """Behind a small guide they bring just that; those with the best coatings once came late."""
+    monkeypatch.setattr(collection_search, "BATCH", 8)
+    front, back = prepared.slot_rows
+    bound = np.random.default_rng(5).uniform(0.86, 0.94, (len(front), len(back)))  # all about 0.9
+    order = collection_search.trial_order(prepared, bound)
+    assert set(order[:8]) == set(np.argsort(-bound.ravel())[:8])
+    assert sorted(order) == list(range(bound.size))  # each once
+
+
+def test_a_pair_that_loses_light_only_in_its_glass_is_not_tried_again(prepared):
+    """Thousands of pairs behind a small guide bring all that their coatings let through: trying
+    them again from more gaps took most of that search's time, and won nothing."""
+    small = collection_problem.prepare(replace(small_scene(cubes=0), source=GuideSource(1.0, 0.1)))
+    for each, is_tried_again in ((small, False), (prepared, True)):  # the other: a 3 mm guide
+        chosen = every_pair(each)
+        once = collection_problem.evaluate(each, chosen, pair_starts(each, chosen, 0, 0))[2].sum()
+        traced = collection_search._pairs_task(each, chosen, 0.01, 0)[2]
+        assert traced > 1.5 * once if is_tried_again else traced == once
 
 
 @pytest.mark.usefixtures("quick_search")

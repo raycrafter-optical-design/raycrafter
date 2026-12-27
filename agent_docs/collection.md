@@ -71,9 +71,12 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     `RAY_ERROR` 0.005 (1024 rays forwards, 16384 backwards, against 16384 / 65536). First order and sampled, so **not a proof**: the user
     reads "our upper bound", never "proven".
   - `c.collection_search`: `search_collection(scene, progress, stop, threads, time_limit_s)` -> `SearchOutcome`. Two lenses: pairs
-    in `trial_order` (bound, then a designer's liking), dropped once their bound < the tenth best; `complete` when none is left.
-    With no cube between them hardly a pair has a low bound (425,000 of 787,000 to search): after `SEARCHED_ALL` pairs one gets a `first_look`
-    (its starts, 64 rays) and is passed over below `LEAST_LOOK` of the tenth best (`looked_up`; the statement says so): 15 minutes became 2.
+    in `trial_order` (a batch of the very highest bounds, then by bound to a tenth and a designer's liking), dropped once their bound < the tenth best + `HARDLY_BETTER` (0.2 points: behind a small guide thousands of bounds equal the best); `complete` when none is left.
+    With no cube between them (only then) hardly a pair has a low bound (425,000 of 787,000 to search): after `SEARCHED_ALL` pairs one gets a
+    `first_look` (its starts, 64 rays) and is passed over below `LEAST_LOOK` of the tenth best (`looked_up`): 15 minutes became about 5. No bound: the
+    statement, the window and the JSON (`complete_explained`) say that one of these may still belong to the ten. The same result for any number of threads
+    (`BATCH` pairs at a time in all; a pair's random starts do not depend on the pairs beside it). A pair that brings `ALL_THROUGH` of
+    what its glass lets through is not tried again (a small guide has thousands).
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`. It sees only the placing the scene gives.

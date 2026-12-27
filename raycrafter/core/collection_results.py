@@ -213,8 +213,8 @@ class CollectionSearchResult:
         (``SearchOutcome.looked_up`` of them), which is no bound: one may still belong to the ten
         best. False for more lenses, and for a search that was stopped.
     untried_at_most : float
-        The highest upper bound among the pairs whose gaps were not searched, as a share of the
-        light, with the suppliers' margins taken off; 0 if there is none. NaN for more lenses.
+        The highest upper bound among the pairs that were neither searched nor looked at, as a share
+        of the light, with the suppliers' margins taken off; 0 if there is none. NaN for more lenses.
     statement : str
         What was searched and what was not, in plain words.
     notes : list of str
@@ -610,11 +610,12 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     if outcome.tried == outcome.combinations:
         return f"All {outcome.combinations:,} pairs of these lenses had their gaps searched. {searched}"
     best = 100.0 * max(design.ranking for design in designs)
-    compared = (
-        "less than the best shown"
-        if left <= best
-        else f"at most {left - best:.1f} points more than the best shown"
-    )
+    if left <= best:
+        compared = "less than the best shown"
+    elif left - best < 0.05:
+        compared = "no more than the best shown"
+    else:
+        compared = f"at most {left - best:.1f} points more than the best shown"
     return (
         f"Every one of the {outcome.combinations:,} pairs of these lenses was considered. "
         f"{outcome.tried:,} had their gaps searched.{looked_at} By our upper bound each of the others delivers "
