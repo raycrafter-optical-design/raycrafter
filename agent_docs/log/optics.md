@@ -501,6 +501,9 @@ those traces chase the few rays that cannot arrive, so a better start (maps, the
 Rejected: giving up on such rays sooner: many that do arrive stall for as long (up to 30 steps), so spots changed; not
 aiming them again from the linear start on the same system: a quarter of them are found then; OL's own compiled trace:
 exact OL types only (optiland_fix.md), and our spheres need `_ConicNearestVertexPlane`.
+Known and unchanged: where much of the beam cannot reach the stop, a launch without a memory finds fewer of the rays
+that can than a redraw after an edit does (NIKON-CFI75-LWD16XW-JP2005189732-EX1, front to a point: 100 against 204 of
+258, at the same places where both find one), so its spot is too small there until the first edit.
 
 ### 261226 A ray that could not be aimed is aimed afresh at the next redraw (evaluation#318 Job 32)
 D: `Aim.launch_again` starts such a ray as a fresh launch does, not from where its search ended.

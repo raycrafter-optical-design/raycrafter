@@ -606,7 +606,8 @@ D: (the operator) a button under Window whose menu holds the half-wave plate, th
 W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
 
 ### 261226 A slow redraw draws the rays first, the cut spots follow (evaluation#318 Job 32)
-D: (Rob, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
+D: (the operator, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
 them in a thread once the bench is still for 0.2 s. An edit shows at once on any design and machine.
 W: `g.redraw_budget` goes by measured time, so no list of slow designs. Rejected: never refitting while dragged: within the
-budget the refit is affordable, and the pattern of a cut beam can be far off its spot.
+budget the refit is affordable, and the pattern of a cut beam can be far off its spot
+(582 cut spots of the catalogue: RMS off by 4 % in the median, 16 % at the 90th percentile, 3.8 times at worst).
