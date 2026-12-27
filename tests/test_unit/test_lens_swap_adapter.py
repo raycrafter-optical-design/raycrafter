@@ -119,3 +119,23 @@ def test_the_window_s_search_begins_with_the_bench_and_not_with_another():
         search.start(values)
     with pytest.raises(ValueError, match="no element"):
         lens_search_jobs.BetterLensSearch(lambda: bench, 7, Jobs())
+
+
+def test_a_space_and_a_pulse_limit_are_asked_for_and_say_if_they_are_in_the_way(monkeypatch):
+    bench = expander()
+    values = adapter.joined_form(bench, 1).starting_values()
+    values |= {"free_space": True, "free_mm": 100.0, "free_where": "between"}
+    values |= {"pulse": True, "pulse_fs": 100.0, "stretched_fs": 101.0}
+    request = adapter.request_of(values, bench)
+    assert (request.free_space_mm, request.free_space_at) == (100.0, "between")
+    assert (request.pulse_fs, request.longest_pulse_fs) == (100.0, 101.0)
+    few = functools.partial(find_better_lenses, table=small_table())
+    monkeypatch.setattr(adapter, "find_better_lenses", few)
+    report = adapter.run(values, lambda news: None, lambda: False, bench).report
+    assert report.designs == () and "pulse" in report.why_nothing.lower()
+    assert "pulse" in [row for row, _words in report.try_instead]
+    values["stretched_fs"] = 400.0
+    report = adapter.run(values, lambda news: None, lambda: False, bench).report
+    facts = {fact.name: fact.value for fact in report.designs[0].facts}
+    assert float(facts["Free space"].split()[0]) >= 99.9
+    assert 100.0 < float(facts["Pulses behind"].split()[0]) <= 400.0

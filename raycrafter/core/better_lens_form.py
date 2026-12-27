@@ -23,16 +23,28 @@ from raycrafter.core.search_form import (
 )
 from raycrafter.core.search_forms import (
     BETTER_LENS,
+    FREE_SPACE,
+    PULSE,
     maker_words,
     makers_row,
+    pulse_row,
+    shared_hints,
+    shared_problem,
+    space_row,
     time_words,
     within_box,
 )
+from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_sketch import Sketch
 
 LENS, TASK, KIND, TIMES, LONGEST = "lens", "task", "kind", "times", "limit_length"  # the rows
 TIMES_WITHIN = "times_within"
 TIMES_DECIMALS = 3
+SPACE_PLACES = {
+    BEFORE: "in front of this lens",
+    BEHIND: "behind this lens",
+    BETWEEN: "between any two lenses",
+}
 UNADJUSTED = "not adjusted now, so its magnification may change a little"
 ROUND_MM = 10.0  # the length to start with is the present one, up to the next of these
 
@@ -47,6 +59,7 @@ def better_lens_form(
     wavelengths: str,
     drawing: FoldedDrawing,
     slow_part: str,
+    has_two_lenses: bool = True,
 ) -> SearchForm:
     """Another lens in the place of one lens of the present design.
 
@@ -71,6 +84,8 @@ def better_lens_form(
         The present design's (``search_report.drawing_of``).
     slow_part : str
         A part of the design that makes the search much slower; empty if there is none.
+    has_two_lenses : bool
+        False if there is no place between two lenses, to keep free.
     """
     names: dict[Any, str] = dict(lenses)
 
@@ -99,7 +114,23 @@ def better_lens_form(
             else time_words("1 to 5 minutes"),
         ]
 
+    def hints(values: Values) -> dict[str, str]:
+        said = shared_hints(values)
+        if times_now.get(values[TASK], 1.0) is None:
+            said[TASK] = UNADJUSTED
+        return said
+
+    def folded(values: Values) -> str:
+        words = [maker_words(values)]
+        words.append(f"up to {values['longest']:g} mm long" if values[LONGEST] else "any length")
+        if values[FREE_SPACE]:
+            words.append(f"{values['free_mm']:g} mm free {SPACE_PLACES[values['free_where']]}")
+        if values[PULSE]:
+            words.append(f"pulses up to {values['stretched_fs']:g} fs")
+        return ", ".join(words)
+
     start = times_now.get(likely)
+    places = tuple(place for place in SPACE_PLACES if has_two_lenses or place != BETWEEN)
     return SearchForm(
         BETTER_LENS,
         "A better lens",
@@ -168,18 +199,13 @@ def better_lens_form(
                 switch=False,
                 held=AT_MOST,
             ),
+            space_row(places, 50.0, SPACE_PLACES),
+            pulse_row(),
         ),
         sketch=lambda values: Sketch(design=drawing, chosen=values[LENS]),
         asked=lambda values: f"in place of {names[values[LENS]]}, to {tasks[values[TASK]]}",
         outlook=outlook,
-        hints=lambda values: {TASK: UNADJUSTED} if times_now.get(values[TASK], 1.0) is None else {},
-        folded=lambda values: (
-            maker_words(values)
-            + (f", up to {values['longest']:g} mm long" if values[LONGEST] else ", any length")
-        ),
-        problem=lambda values: (
-            ("", "")
-            if values["thorlabs"] or values["edmund"]
-            else ("makers", "Choose at least one maker")
-        ),
+        hints=hints,
+        folded=folded,
+        problem=shared_problem,
     )

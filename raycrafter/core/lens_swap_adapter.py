@@ -37,6 +37,7 @@ from raycrafter.core.gap_optimisation import FOCUS
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.lens_swap_bench import apply_lens_swap
+from raycrafter.core.lens_swap_limits import PARALLEL_LIGHT_SENTENCE, numbered_lenses
 from raycrafter.core.lens_swap_request import (
     LensSwapRequest,
     complete_request,
@@ -63,6 +64,7 @@ from raycrafter.core.search_adapter import (
     tie_groups,
 )
 from raycrafter.core.search_form import SearchForm, Values
+from raycrafter.core.search_forms import FREE_SPACE, PULSE
 from raycrafter.core.search_report import (
     FOUND,
     PRESENT,
@@ -75,6 +77,7 @@ from raycrafter.core.search_report import (
     drawing_of,
 )
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.strehl_adapter import MOST_ADVICE, first_sentence, request_limits
 from raycrafter.lenscatalog.vendors import load_catalog
 
 CHANGED = (
@@ -130,6 +133,7 @@ def joined_form(state: OpticalState, element_index: int) -> SearchForm:
         _wavelength_words(state),
         drawing_of(state, state.selected_field.wavelength_nm),
         next((words for words in map(_slow_words, state.elements) if words), ""),
+        len(numbered_lenses(state)) > 1,
     )
 
 
@@ -186,6 +190,7 @@ def request_of(values: Values, state: OpticalState) -> LensSwapRequest:
         magnification=None if now is None or is_as_now else asked,  # None: exactly as it is
         magnification_tolerance_percent=values[TIMES_WITHIN],
         longest_mm=values["longest"] if values[LONGEST] else None,
+        **request_limits(values),
     )
 
 
@@ -201,7 +206,10 @@ def run(values: Values, news: News, stop: Stop, state: OpticalState) -> SearchRe
     ValueError
         If the lens cannot be swapped or the values make no sense, with the reason.
     """
-    request = complete_request(state, request_of(values, state))
+    try:
+        request = complete_request(state, request_of(values, state))
+    except ValueError as problem:  # in the window there are no names of arguments
+        raise ValueError(str(problem).replace(" (gaps)", "")) from problem
     form = joined_form(state, request.element_index)
     names = tuple(name for _start, name in STAGES)
     teller = Teller(names, tuple(1.0 for _ in names), news)
@@ -324,10 +332,12 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
     )
     if not found:
         magnifies = result.request.magnification is not None
+        in_the_way = result.limits_in_the_way
         why = (
             "You ended the search before it had tried another lens."
             if result.stopped
-            else "No other lens of the catalogue can stand in this place and do the same."
+            else " ".join(map(first_sentence, in_the_way))
+            or "No other lens of the catalogue can stand in this place and do the same."
         )
         report = SearchReport(
             asked,
@@ -338,14 +348,25 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
             stopped=result.stopped,
             why_nothing=why,
             try_instead=(
+                *(_limit_advice(result.request) if in_the_way else ()),
                 ("kind", "Allow lenses of any kind."),
                 ("makers", "Take the lenses of both makers."),
                 ("lens", "Swap another lens of the design."),
                 *((("times", "Allow the magnification to be further off."),) if magnifies else ()),
-            ),
+            )[:MOST_ADVICE],
         )
         return SearchResult(report, {})
     return SearchResult(report, benches)
+
+
+def _limit_advice(request: LensSwapRequest) -> list[tuple[str, str]]:
+    """Which limit to ease."""
+    advice = []
+    if request.free_space_mm is not None:
+        advice.append((FREE_SPACE, "Keep a shorter space free, or one in another place."))
+    if request.gdd_limit_fs2 is not None:
+        advice.append((PULSE, "Allow the pulses to be stretched more."))
+    return advice
 
 
 def _summary(result: LensSwapResult) -> str:
@@ -379,6 +400,10 @@ def _searched(result: LensSwapResult) -> tuple[str, ...]:
         "The figures are those of the design only. Analyse the tolerances of the one you choose to see "
         "what to expect in practice."
     )
+    if result.request.free_space_mm is not None and not result.request.free_space_gaps:
+        lines.append(f"{PARALLEL_LIGHT_SENTENCE}.")
+    if result.gdd_not_counted:
+        lines.append(f"{result.gdd_not_counted}.")
     if result.coatings_unknown:
         lines.append(
             f"The coating of {result.coatings_unknown} lenses is not known: they are taken as "
@@ -412,6 +437,13 @@ def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
             else "in glass and coating, at the worst colour",
         )
     )
+    request, measured = result.request, design.space_and_pulse
+    if request.free_space_mm is not None and request.free_space_gaps:
+        free_mm = max(request.free_at_place_mm(measured), 0.0)
+        facts.insert(1, Fact("Free space", f"{free_mm:.1f} mm", request.free_space_words))
+    if measured.pulse_fs is not None and measured.pulse_behind_fs is not None:
+        behind = f"{measured.pulse_behind_fs:.0f} fs"
+        facts.insert(1, Fact("Pulses behind", behind, f"from {measured.pulse_fs:g} fs"))
     known = math.isfinite(design.gdd_fs2)
     pulse = f"{design.gdd_fs2:,.0f} fs\u00b2 at {result.gdd_wavelength_nm:g} nm"
     facts.append(

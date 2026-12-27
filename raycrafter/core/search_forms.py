@@ -13,7 +13,7 @@ rows everywhere, folded away: whose lenses, coatings, lengths, a space to keep f
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from raycrafter.core.detector import changed_detector
@@ -74,6 +74,11 @@ NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
 USUAL_DETECTOR, OWN_DETECTOR = "PDA45", "own"
 FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
+SPACE_NAMES = {
+    BEFORE: "before the first lens",
+    BETWEEN: "between two lenses",
+    BEHIND: "behind the last lens",
+}
 COLOURS = "colours"  # the row of the wavelengths
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
@@ -195,14 +200,11 @@ def longest_row(start_mm: float, hint: str, key: str = "longest") -> Row:
     return Row(key, "Longest design", (box,), hint, held=AT_MOST)
 
 
-def space_row(places: tuple[str, ...], start_mm: float) -> Row:
+def space_row(
+    places: tuple[str, ...], start_mm: float, names: Mapping[str, str] = SPACE_NAMES
+) -> Row:
     """A space to keep free, for a cube, a dichroic or a mount; where, is asked if there is more
-    than one place."""
-    names = {
-        BEFORE: "before the first lens",
-        BETWEEN: "between two lenses",
-        BEHIND: "behind the last lens",
-    }
+    than one place. ``names``: what the places are called."""
     return Row(
         FREE_SPACE,
         "Keep a space free",

@@ -428,12 +428,12 @@ class Reporter:
         points = []
         for (key, at), strehl, place in zip(known, strehls, places, strict=True):
             there = next((each for each in built if math.isclose(each.at, key)), None)
-            practice = (
+            practice, low, high = (
                 (None, None, None)
                 if there is None
                 else (there.median_strehl, there.low_strehl, there.high_strehl)
             )
-            points.append(CurvePoint(at, strehl, *practice, place_mm=place))
+            points.append(CurvePoint(at, strehl, practice, low, high, place))
         return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
@@ -503,13 +503,13 @@ class Reporter:
             sentence.split(IN_THE_WAY, 1)[1] for sentence in engine_words if IN_THE_WAY in sentence
         ]
         if limits:
-            why = " ".join(_first_sentence(each) for each in limits)
+            why = " ".join(first_sentence(each) for each in limits)
             advice = _limit_advice(self.request)
         report = replace(report, why_nothing=why, try_instead=tuple(advice[:MOST_ADVICE]))
         return SearchResult(report, {})
 
 
-def _first_sentence(text: str) -> str:
+def first_sentence(text: str) -> str:
     """The first sentence of an engine's, as one begins."""
     first = in_plain_units(text.split(". ")[0]).rstrip(".")
     return f"{first[0].upper()}{first[1:]}."

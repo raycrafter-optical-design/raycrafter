@@ -57,7 +57,7 @@ NOT_COUNTED = "is not known and not counted"
 # -------------------------------------------------------------------- where the space is
 
 
-def _numbered_lenses(state: OpticalState) -> list[int]:
+def numbered_lenses(state: OpticalState) -> list[int]:
     """The elements that "gap 1" and "between" count as lenses: not windows, plates and cubes."""
     return [
         index
@@ -82,7 +82,7 @@ def checked_swap_place(state: OpticalState, place: Any) -> str:
         return str(place)
     asked = str(place).strip().lower()
     asked = NAMED_GAP + asked if asked.isdigit() else asked
-    most = len(_numbered_lenses(state)) - 1
+    most = len(numbered_lenses(state)) - 1
     named = [f"{NAMED_GAP}{number}" for number in range(1, most + 1)]
     if asked in (BEFORE, BEHIND, *named) or (asked == BETWEEN and named):
         return asked
@@ -106,7 +106,7 @@ def free_space_gaps(state: OpticalState, request: LensSwapRequest) -> tuple[int,
     first where every beam comes in along the axis: the image and the source plane can be anywhere.
     """
     place, last = request.free_space_at, len(state.elements) - 1
-    lenses = _numbered_lenses(state)
+    lenses = numbered_lenses(state)
     if place == BEFORE:
         found = [request.element_index - 1]  # ``SOURCE_GAP_INDEX`` for the first element
     elif place == BEHIND:

@@ -71,10 +71,8 @@ def test_every_form_can_be_searched_with_as_it_starts(form):
 @pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
 def test_every_form_has_the_limits_that_all_share(form):
     keys = {row.key for row in form.every_row}
-    if form.key == forms.BETTER_LENS:  # its engine takes no others yet
-        assert "makers" in keys and not keys & {"coating", forms.FREE_SPACE, forms.PULSE}
-        return
-    assert {"makers", "coating", forms.FREE_SPACE, forms.PULSE} <= keys
+    assert {"makers", forms.FREE_SPACE, forms.PULSE} <= keys
+    assert ("coating" in keys) == (form.key != forms.BETTER_LENS)  # its engine has no such choice
 
 
 def test_a_pulse_limit_is_the_dispersion_that_stretches_a_pulse_to_it():

@@ -516,7 +516,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
 - The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
-  menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench.
+  menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench;
+  its rows for free space (`SPACE_PLACES`) and pulses go to the request as in the other forms (`request_limits`).
   `c.lens_swap_adapter`: `joined_form(OS, index)`, `run(values, news, stop, OS)`, `swapped_bench` (the design on the bench as
   it is by then: refused once its fingerprint is neither the searched one nor one of the designs found). `lens_search_worker.RUN_ON_BENCH`,
   `lens_search_jobs.BetterLensSearch`. Its figure is the spot or the angle, never Strehl, and has no range, so rules 2, 4 and 7
