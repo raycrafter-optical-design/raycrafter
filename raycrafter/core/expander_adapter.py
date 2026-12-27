@@ -101,10 +101,10 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Beam behind",
             f"{expander.beam_out_mm:.2f} mm",
-            f"{expander.ratio:.3g} times as wide as in front",
+            f"{expander.ratio:.3g} times as wide as before",
         ),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to last"),
-        light_lost(design),
+        light_lost(design, expander.wavelengths_nm),
         Fact(
             "Focus between lenses",
             "none"
@@ -113,23 +113,23 @@ def _facts(design: FoundDesign) -> list[Fact]:
             "" if focus is None else "a strong pulse can spark in the air there",
         ),
         Fact(
-            "Space right to within",
+            "Space may be off by",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"of the {('first', 'second')[expander.adjusted_gap - 1]} gap; that error alone costs "
-            "a fifth of the Strehl ratio",
+            f"the {('first', 'second')[expander.adjusted_gap - 1]} gap alone, until the Strehl ratio "
+            "is a fifth lower",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:
         apart = max(expander.spacing_change_mm) - min(expander.spacing_change_mm)
-        words = "how far apart the best spaces of the colours are"
-        facts.append(Fact("Colours differ by", f"{apart:.2f} mm", words))
+        words = "between the space that is best for one colour and for another"
+        facts.append(Fact("Colours move the space by", f"{apart:.2f} mm", words))
     off_mm = min(expander.decentre_error_mm)
     most = off_mm >= LARGEST_DECENTRE_MM
     facts.append(
         Fact(
-            "Lenses centred to within",
+            "Lens may be off centre by",
             f"{'more than ' if most else ''}{off_mm:.2g} mm",
-            "one lens so far off costs a fifth of the Strehl ratio",
+            "one lens alone, until the Strehl ratio is a fifth lower",
         )
     )
     return facts

@@ -251,7 +251,7 @@ class Reporter:
         lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
         design = "The design itself is without errors"
         if self.has_image:
-            design += ", with the camera where the image as a whole is sharpest"
+            design += ", focused where the image as a whole is sharpest"
         practice = (
             f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
         )
@@ -325,11 +325,11 @@ class Reporter:
             if not self.has_image:
                 said = "the space between the lenses set anew"
             else:
-                said = "the camera focused anew"
+                said = "the focus set anew"
                 if gap is not None:
                     said += f", and the {ORDINALS[gap - 1]} gap set for the best image,"
-            notes.append(f"The figure in practice is with {said} in each build.")
-        return tuple(in_plain_units(note) for note in dict.fromkeys(notes))
+            notes.append(f"The figure in practice is with {said} in each build")
+        return tuple(f"{in_plain_units(note).rstrip('.')}." for note in dict.fromkeys(notes))
 
     def report(
         self,
@@ -361,13 +361,13 @@ class Reporter:
         for number, (design, group) in enumerate(zip(result.designs, groups, strict=True), 1):
             found.append(self.design(design, f"found {number}", FOUND, group, built))
             assert design.state is not None
-            benches[found[-1].key] = design.state
+            benches[found[-1].key] = self._as_opened(design.state)
         names = {design.name for design in result.designs}
         for each in beside:
             if each.design is not None and each.design.name not in names:
                 others.append(self.design(each.design, each.key, each.kind, 0, built, each.title))
                 assert each.design.state is not None
-                benches[each.key] = each.design.state
+                benches[each.key] = self._as_opened(each.design.state)
                 names.add(each.design.name)
         has_ties = len(set(groups)) < len(groups)
         report = SearchReport(
@@ -376,7 +376,8 @@ class Reporter:
             designs=tuple(found),
             beside=tuple(others),
             lens_counts=_lens_counts(result.by_lens_count, found, others),
-            summary=self._lens_count_words(result.lens_count_advice, built),
+            summary=self._lens_count_words(result.lens_count_advice, built)
+            + _why_not_the_first(result, found),
             range_words="Eight builds in ten",
             order_words=self._order_words(built, has_ties),
             searched=self.searched(result, built, threes),
@@ -384,6 +385,11 @@ class Reporter:
             stopped=result.stopped,
         )
         return SearchResult(report, benches)
+
+    def _as_opened(self, state: OpticalState) -> OpticalState:
+        """The design with the middle colour's beam selected, straight on: the bench then says the
+        same focal length and stretching of pulses as the window."""
+        return replace(state, selected_field_index=len(self.request.wavelengths_nm) // 2)
 
     def places(self, design: FoundDesign) -> tuple[tuple[str, float], ...]:
         """The Strehl ratio of the design itself: in the middle of the image and at its edge, or
@@ -529,11 +535,14 @@ def _limit_advice(request: SearchLimits) -> list[Advice]:
 # ----------------------------------------------------------------------- facts
 
 
-def light_lost(design: FoundDesign) -> Fact:
-    """What glass and coatings take."""
+def light_lost(design: FoundDesign, wavelengths_nm: Sequence[float] = ()) -> Fact:
+    """What glass and coatings take at the worst colour, and which that is, where there are several:
+    the bench shows it at one wavelength."""
     passed = design.measures.transmission
     known = [share for share in passed if share is not None]
     lost = "not known" if len(known) < len(passed) else f"{100.0 * (1.0 - min(known)):.0f} %"
+    if len(known) == len(passed) == len(wavelengths_nm) > 1:
+        lost += f" at {wavelengths_nm[known.index(min(known))]:g} nm"
     return Fact("Light lost", lost, "in glass and coatings, at the worst colour")
 
 
@@ -545,10 +554,15 @@ def field_places(design: FoundDesign) -> str:
 def spot_facts(design: FoundDesign, has_colours: bool) -> list[Fact]:
     """The spots in the image; ``has_colours`` if several are used at the same time."""
     measures, places = design.measures, field_places(design)
-    spots = " / ".join(f"{each:.1f}" for each in measures.rms_spot_um)
+    spots = ", ".join(f"{each:.1f}" for each in measures.rms_spot_um)
+    name = "Spot radius to the edge" if len(measures.rms_spot_um) > 1 else "Spot radius"
     facts = [
-        Fact("Spot radius", f"{spots} \u00b5m", f"{places}; RMS, worst colour"),
-        Fact("Airy radius", f"{measures.airy_radius_um:.1f} \u00b5m", "smallest possible"),
+        Fact(name, f"{spots} \u00b5m", f"{places}; RMS, worst colour"),
+        Fact(
+            "Airy radius",
+            f"{measures.airy_radius_um:.1f} \u00b5m",
+            "how far light itself spreads: rays closer together than this gain nothing",
+        ),
     ]
     if has_colours and len(measures.strehl) > 1:
         apart = f"{measures.lateral_colour_um:.1f} \u00b5m"
@@ -662,6 +676,16 @@ def _lens_counts(
             words = row.note or ("" if design is not None else "not in the list")
             counts.append(LensCount(row.lenses, design.key if design else "", words))
     return tuple(counts)
+
+
+def _why_not_the_first(result: TubeLensResult, found: list[ReportedDesign]) -> str:
+    """Why the design to take is not the first in the list with as many lenses, where it is not."""
+    for row in result.by_lens_count:
+        if not row.position or not result.lens_count_advice.endswith(f": {row.name}."):
+            continue
+        if any(each.lens_count == row.lenses for each in found[: row.position - 1]):
+            return " It is the shortest of those that are about as good."
+    return ""
 
 
 # -------------------------------------------------------------- what was searched

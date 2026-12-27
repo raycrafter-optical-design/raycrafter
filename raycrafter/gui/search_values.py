@@ -12,8 +12,8 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
-from PyQt6.QtCore import QPointF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap, QPolygonF
+from PyQt6.QtCore import QEvent, QPointF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap, QPolygonF, QResizeEvent
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QAbstractSpinBox,
@@ -219,6 +219,7 @@ class _RowWidget(QWidget):
         self.hint = QLabel()
         self.hint.setObjectName("hintLabel")
         self.hint.setWordWrap(True)
+        self.words, self.is_problem = "", False  # of the hint, and whether they say what is wrong
         self.setFixedHeight(ROW_HEIGHT_PX)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -269,9 +270,43 @@ class _RowWidget(QWidget):
                 box.set_value(values[box.box.key])
 
     def say(self, words: str, is_problem: bool) -> None:
-        """Show these words beside the boxes, in red where something is wrong."""
-        self.hint.setText(words)
+        """Show these words beside the boxes, and the row's name in red where something is wrong.
+        A problem that has no room beside the boxes is left to the foot of the window."""
+        self.name.setStyleSheet(WRONG_STYLE if is_problem else "")
         self.hint.setStyleSheet(WRONG_STYLE if is_problem else "")
+        self.words, self.is_problem = words, is_problem
+        self._fit_words()
+
+    def _fit_words(self) -> None:
+        """Show as many of the words as there is room for, in two lines: the others are in the
+        tooltip. What is wrong is said whole or not at all."""
+        row = self.layout()
+        if row is None:
+            return
+        row.activate()  # a box may just have come or gone
+        hint = self.hint
+
+        def fits(words: str) -> bool:
+            hint.setText(words)
+            return hint.heightForWidth(hint.width()) <= ROW_HEIGHT_PX
+
+        said = shown = self.words
+        while said and not fits(shown):
+            said = "" if self.is_problem else said.rpartition(" ")[0].rstrip(" ,\u00b7")
+            shown = f"{said}\u2026" if said else ""
+        hint.setText(shown)
+        hint.setToolTip("" if shown == self.words else self.words)
+
+    def resizeEvent(self, event: QResizeEvent | None) -> None:
+        """The room for the words has changed."""
+        super().resizeEvent(event)
+        self._fit_words()
+
+    def changeEvent(self, event: QEvent | None) -> None:
+        """Another font needs another room."""
+        super().changeEvent(event)
+        if event is not None and event.type() == QEvent.Type.FontChange:
+            self._fit_words()
 
     def take_focus(self) -> None:
         """Put the keyboard in the row's first box, its number or text marked to be typed over."""
@@ -391,6 +426,13 @@ class ValuesPage(QWidget):
     def is_ready(self) -> bool:
         """True if the search can be started with the values as they are."""
         return not self.form.problem(self.values())[0]
+
+    @property
+    def problem_words(self) -> str:
+        """The row that is wrong and why, in one line; empty if none is."""
+        key, why = self.form.problem(self.values())
+        name = next((row.name for row in self.form.every_row if row.key == key), "")
+        return f"{name}: {why}." if key else ""
 
     def _changed(self) -> None:
         """Bring the drawing and all the words up to date with the values."""

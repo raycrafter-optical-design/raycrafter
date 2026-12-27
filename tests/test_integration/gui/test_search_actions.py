@@ -112,6 +112,15 @@ def test_lock_focus_does_not_move_the_image_of_the_design(opened):
     assert window.lock_focus_button.isChecked()  # as the user had it
 
 
+def test_a_design_that_is_not_opened_is_not_said_to_be(opened, monkeypatch):
+    window, search_window, _search = opened
+    monkeypatch.setattr(window.lessons, "leave_lesson", lambda _action: False)  # chose to stay
+    before = places(window.model)
+    search_and_open(window, search_window)
+    assert places(window.model) == before
+    assert search_window.message.text() == search_actions.NOT_OPENED
+
+
 def test_a_worker_stands_by_only_while_the_window_is_open(opened):
     window, search_window, _search = opened
     jobs = window.lens_searches.jobs

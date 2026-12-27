@@ -22,6 +22,7 @@ MENU_ENTRY = "Find lenses\u2026"
 BETTER_LENS_ENTRY = "Find a better lens\u2026"
 MESSAGE_MS = 20000
 ENDED = "The search for lenses has ended: Edit > Find lenses\u2026 shows it"
+NOT_OPENED = "Not opened: the bench of your lesson was kept."
 OPENED = "Design opened: Undo brings the old one back"
 
 
@@ -92,6 +93,8 @@ class SearchActions:
         """Put a design that was found on the bench, as one undo step, and show it."""
         window = self.window
         if not window.lessons.leave_lesson("opening the design"):
+            if self.search_window is not None:
+                self.search_window.message.setText(NOT_OPENED)
             return
         window.finish_pending_redraw()  # an earlier change is a step of its own
         window.model.replace_bench(state)
