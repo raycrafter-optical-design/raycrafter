@@ -141,8 +141,11 @@ class CurveFigure(QWidget):
         foot = QRectF(box.left(), box.bottom() + 17, box.width(), 15)
         painter.drawText(foot, flags.AlignHCenter, curve.across)
         painter.setPen(QColor(palette.IMAGE))
-        under = QRectF(box.left() + 5, good_y + 2, box.width() - 10, 14)
-        painter.drawText(under, flags.AlignLeft, f"{curve.good:g}: {curve.good_words}")
+        # On the side of the line where the design's own curve is not
+        is_under = any((each.design or 0.0) > curve.good for each in curve.points)
+        top = good_y + 2 if is_under else good_y - 15
+        beside = QRectF(box.left() + 5, top, box.width() - 10, 14)
+        painter.drawText(beside, flags.AlignLeft, f"{curve.good:g}: {curve.good_words}")
 
 
 class CurveView(QWidget):

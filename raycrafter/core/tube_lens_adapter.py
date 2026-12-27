@@ -147,15 +147,17 @@ def _distance_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]
     """Where the first lens stands, and where else it might; nothing if the user said where."""
     if request.farthest_pupil_distance_mm is None:
         return []
-    words = ""
+    words = place = ""
     if design.good_pupil_range_mm is not None:
         nearest, farthest = design.good_pupil_range_mm
+        if farthest - nearest > 1.0:
+            place = f", good from {nearest:.0f} to {farthest:.0f} mm"
         words = (
             f"about as good from {nearest:.0f} to {farthest:.0f} mm, focused again"
             if farthest - nearest > 1.0
             else "clearly less good farther away"
         )
-    return [Fact("Objective to first lens", f"{design.pupil_distance_mm:.0f} mm", words)]
+    return [Fact("Objective to first lens", f"{design.pupil_distance_mm:.0f} mm{place}", words)]
 
 
 def _why_nothing(
