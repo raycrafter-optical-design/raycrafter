@@ -8,6 +8,8 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
+from .helpers import wait_until_laid_out
+
 LEFT = Qt.MouseButton.LeftButton
 OBJECTIVE = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
 
@@ -18,7 +20,7 @@ def window(application):
     window.resize(1440, 900)
     window.show()
     window.finish_pending_redraw()
-    application.processEvents()
+    wait_until_laid_out(window)
     yield window
     window.close()
 

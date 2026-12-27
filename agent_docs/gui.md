@@ -380,7 +380,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
   Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
-  plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most).
+  plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most). One pass at a time: the next waits for a stale one to end. Should
+  the pass fail, `MW.measure_spots_in_redraw` measures them in the redraw: held-back spots never stay.
 - `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
   `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
   the exact pass took decides when they are measured in the redraw again. GUI tests turn it off

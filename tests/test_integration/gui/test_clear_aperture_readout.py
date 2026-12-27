@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-
 import pytest
 
 from raycrafter.core.analysis import trace_fast
@@ -51,12 +49,7 @@ def test_the_warning_is_shown_whole_at_1280_px_behind_any_overlap(application, o
     application.processEvents()  # the number at the image plane gives way to the warnings ...
     application.processEvents()  # ... and the status bar is laid out again
     label = window.status_label
-    # Text is up to 8 % wider on Linux than elsewhere, and so are the readouts on the right. On
-    # Linux itself the widths are the real ones and need no allowance.
-    wider = 0.0 if sys.platform.startswith("linux") else 0.08
-    lost_px = wider * window.glass_readout.width()
-    width_px = int((label.contentsRect().width() - lost_px) / (1 + wider))
-    fitted = [item for item, _ in readouts_that_fit(label, width_px)]
+    fitted = [item for item, _ in readouts_that_fit(label, label.contentsRect().width())]
     if overlap:
         assert "overlap" in fitted.pop(0)
     assert "outside AC508-100-A's clear aperture" in fitted[0]

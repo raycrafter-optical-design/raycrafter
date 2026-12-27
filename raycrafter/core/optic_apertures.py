@@ -64,11 +64,12 @@ class _InclusiveRadial(_InclusiveRim, RadialAperture):
 
 def plain_rim_radius_mm(aperture: BaseAperture | None) -> float | None:
     """The radius a ray is tested against by an ordinary round rim (``_InclusiveRadial``);
-    infinite with no rim, None for an opening of any other shape."""
+    infinite with no rim, None for an opening of any other shape, or one whose ``clip`` is
+    replaced for a while (``grid_trace.apertures_seen_through``)."""
     if aperture is None:
         return np.inf
-    if type(aperture) is _InclusiveRadial:
-        return float(aperture.r_max) + RIM_TOLERANCE_MM
+    if type(aperture) is _InclusiveRadial and "clip" not in vars(aperture):
+        return float(aperture._widened.r_max)
     return None
 
 

@@ -22,6 +22,7 @@ from raycrafter.core.collection_results import (
     FoundDesign,
     design_state,
     finish,
+    placing_lines,
 )
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
@@ -80,6 +81,7 @@ FIRST_TRY_KEY = "first try"
 USUAL_CAGE = "30 mm cage"
 ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
 MOST_THREADS = 4
+MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
 STAGES = (
     "Read the lenses",
@@ -88,8 +90,13 @@ STAGES = (
     "Set the gaps of the best finely",
     "Check the best in full",
 )
-# About what share of the time each takes with one kind of cube: two lenses, and three
-SHARES = {2: (0.12, 0.53, 0.08, 0.23, 0.04), 3: (0.05, 0.20, 0.55, 0.15, 0.05)}
+# About what share of the time each takes with one kind of cube, by the number of lenses. Four
+# lenses have no bounds to work out
+SHARES = {
+    2: (0.12, 0.53, 0.08, 0.23, 0.04),
+    3: (0.02, 0.10, 0.75, 0.10, 0.03),
+    4: (0.01, 0.0, 0.89, 0.08, 0.02),
+}
 # How the engine's notes on a lens read here
 GLASS_NOTE = re.compile(r"^(.+): no absorption data for .+; taken as clear$")
 BENCH_NOTE = "The bench warns: "
@@ -431,7 +438,7 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
     first, *between, last = design.gaps_mm
     facts.append(Fact("Guide to first lens", f"{first:.1f} mm"))
     facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
-    spacers = result.scene.spacers
+    spacers = (design.scene or result.scene).spacers
     for number, cubes in enumerate(spacers, start=1):
         behind, before = between[2 * number - 2 : 2 * number]
         if cubes:
@@ -472,6 +479,9 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
     if any(isinstance(part, CageCube) for part in scene.parts) and outcome.prepared:
         tried = [_cubes_of(each.scene) for each in outcome.prepared]
         lines.append(f"With {'; '.join(dict.fromkeys(tried))}.")
+    orders = placing_lines(outcome)[:MOST_ORDERS]
+    if len(orders) > 1:
+        lines.append(f"Best of each order: {'; '.join(orders)}.")
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
     best = 100.0 * max((design.ranking for design in result.designs), default=0.0)
     if result.complete and left <= best:

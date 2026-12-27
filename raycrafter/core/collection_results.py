@@ -50,7 +50,13 @@ from raycrafter.core.collection_problem import (
     pair_starts,
     random_starts,
 )
-from raycrafter.core.collection_scene import SQUARE, CageCube, CollectionScene, LensSlot
+from raycrafter.core.collection_scene import (
+    SQUARE,
+    CageCube,
+    CollectionScene,
+    LensSlot,
+    placing_text,
+)
 from raycrafter.core.collection_search import DESIGNS_WANTED, SearchOutcome, Workers
 from raycrafter.core.collection_trace import Rays, gap_moves, refine, scores
 from raycrafter.core.detector import set_detector
@@ -101,6 +107,9 @@ class FoundDesign:
         Of each lens.
     cubes : tuple of str
         The cage cubes' part numbers, in order.
+    scene : CollectionScene
+        Its ``parts`` say where each lens slot and each cube (named) stands. It is not always the
+        order asked for: with ``CollectionScene.any_placing`` the search chooses it.
     gaps_mm : tuple of float
         Along the axis, between vertices and cube faces: guide to lens 1, lens 1 to the
         cubes, the cubes to lens 2, ..., last lens to the detector's active area.
@@ -144,6 +153,7 @@ class FoundDesign:
     ranking: float
     room_for_error: float
     rank: int = 0
+    scene: CollectionScene | None = field(default=None, repr=False)
     checked: float = float("nan")
     checked_range: tuple[float, float] = (float("nan"), float("nan"))
     checked_error: float = float("nan")
@@ -151,6 +161,16 @@ class FoundDesign:
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
     whole_glass_score: float = float("nan")
+
+    @property
+    def parts_in_order(self) -> tuple[str, ...]:
+        """Every lens and cage cube by its part number, in the order the light meets them."""
+        if self.scene is None:
+            return self.lenses
+        lenses, cubes = iter(self.lenses), iter(self.cubes)
+        return tuple(
+            next(lenses) if isinstance(part, LensSlot) else next(cubes) for part in self.scene.parts
+        )
 
     @property
     def safe_name(self) -> str:
@@ -187,10 +207,10 @@ class CollectionSearchResult:
         What that first try is.
     complete : bool
         True if every pair of lenses was considered: its gaps searched, or its upper bound below
-        the ten best. False for three lenses, and for a search that was stopped.
+        the ten best. False for more lenses, and for a search that was stopped.
     untried_at_most : float
         The highest upper bound among the pairs whose gaps were not searched, as a share of the
-        light, with the suppliers' margins taken off; 0 if there is none. NaN for three lenses.
+        light, with the suppliers' margins taken off; 0 if there is none. NaN for more lenses.
     statement : str
         What was searched and what was not, in plain words.
     notes : list of str
@@ -366,6 +386,7 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
                 notes=list(dict.fromkeys(notes)),
                 state=design_state(prepared, lenses, gaps[number]),
                 whole_glass_score=float(whole_glass[number]),
+                scene=scene,
             )
         )
     return designs
@@ -470,8 +491,9 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     The same aspheric condenser before and behind the cubes, steep sides facing each other: the
     better of the two steepest of the widest size the scene allows (Thorlabs' ACL condensers if
     it has them, else its aspheres). With three lenses, the best biconvex lens of
-    ``RELAY_FOCAL_LENGTHS_MM`` stands between them. A slot whose lens the user keeps holds
-    that lens. The gaps are searched from many starts (fewer of them refined with three lenses).
+    ``RELAY_FOCAL_LENGTHS_MM`` stands between them, with four two of the same. They stand in the
+    placing that the scene gives. A slot whose lens the user keeps holds that lens. The gaps are
+    searched from many starts (fewer of them refined with more than two lenses).
     """
     prepared = workers.prepared
     lenses = prepared.lenses
@@ -498,13 +520,20 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     first, last = condensers(0, True), condensers(prepared.slot_count - 1, False)
     if not first or not last:
         return None, "No first try: the scene's lenses include no aspheric condenser"
-    triples = []
+    inner = range(1, prepared.slot_count - 1)
+    kept = {
+        slot: prepared.slot_rows[slot][0]
+        for slot in inner
+        if prepared.scene.slots[slot].part_number is not None
+    }
+    groups = []
     for front, back in zip(first, last):
         if prepared.slot_count == 2:
-            triples.append([front, back])
+            groups.append([front, back])
             continue
-        between = prepared.slot_rows[1]
-        if prepared.scene.slots[1].part_number is None:
+        open_slots = [slot for slot in inner if slot not in kept]
+        between = prepared.slot_rows[open_slots[0]] if open_slots else [-1]
+        if open_slots:
             widest = max(prepared.rows[row].diameter_mm for row in between)
             between = [
                 row
@@ -519,10 +548,10 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
                 and prepared.rows[row].diameter_mm > 0.9 * widest
                 and prepared.head_on[row] > 0.9
             ]
-        triples += [[front, row, back] for row in between]
-    if not triples:
+        groups += [[front, *(kept.get(slot, row) for slot in inner), back] for row in between]
+    if not groups:
         return None, "No first try: the scene's lenses include no biconvex lens for the middle"
-    chosen = np.array(triples)
+    chosen = np.array(groups)
     if prepared.slot_count == 2:
         starts = pair_starts(prepared, chosen, FIRST_TRY_STARTS, 0)
     else:
@@ -533,8 +562,9 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     designs = scored_designs(workers, chosen, gaps)
     best = max(designs, key=lambda design: design.score)
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"
-    if len(best.lenses) == 3:
-        text += f", with {best.lenses[1]} between them"
+    if len(best.lenses) > 2:
+        between_them = " and ".join(best.lenses[1:-1])
+        text += f", with {between_them} between them"
     longest_mm = prepared.scene.longest_mm
     if longest_mm is not None and best.length_mm > longest_mm + 1e-6:
         text += f"; at {best.length_mm:.0f} mm it is longer than asked for"
@@ -555,12 +585,7 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
             f"searched brings light to the detector{within}."
         )
     if len(outcome.scene.slots) > 2:
-        early = " before it was stopped" if outcome.stopped else ""
-        return (
-            f"A better design may exist. Of {outcome.combinations:,} ways to fill the three slots, "
-            f"{outcome.looked_up:,} were sifted with look-up tables, and the best {outcome.tried:,} "
-            f"had their gaps searched{early}: three lenses are too many to consider every combination."
-        )
+        return _statement_for_more(outcome)
     preferred = outcome.scene.preferred_supplier
     counted = f" (after the margin for lenses not from {preferred})" if preferred else ""
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
@@ -585,6 +610,33 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
         f"at most {left:.1f} % in a mount{counted}, {compared}. The bound is not a mathematical proof; it held "
         f"in {BOUND_CHECKS:,} checks. {searched}"
     )
+
+
+def _statement_for_more(outcome: SearchOutcome) -> str:
+    """``statement`` for three and four lenses."""
+    count = len(outcome.scene.slots)
+    number = {3: "three", 4: "four"}[count]
+    asked_for = [each for each in outcome.placings if len(each.scene.slots) == count]
+    said = (
+        f"A better design may exist: there are {outcome.combinations:,} ways to choose and place "
+        f"{number} lenses, too many to try them all. Good designs with fewer lenses were given one more, "
+        f"then one lens was changed at a time for as long as that helped. {outcome.looked_up:,} "
+        f"groups of lenses were looked at, at a few gaps each, and {outcome.tried:,} had their gaps searched"
+    )
+    said += ", before the search was stopped." if outcome.stopped else "."
+    if len(asked_for) > 1:
+        said += f" The lenses were tried in {len(asked_for)} orders among the cubes; a poor order was left early."
+    return said
+
+
+def placing_lines(outcome: SearchOutcome) -> list[str]:
+    """The best share found for each order of the lenses and cubes, in words, best first; those
+    with fewer lenses, which the others were grown from, behind them."""
+    placings = sorted(outcome.placings, key=lambda each: (-len(each.scene.slots), -each.ranking))
+    best: dict[str, float] = {}
+    for each in placings:
+        best.setdefault(placing_text(each.scene), each.score)
+    return [f"{order}: {100.0 * score:.0f} % in a mount" for order, score in best.items()]
 
 
 def _notes(outcome: SearchOutcome, designs: list[FoundDesign]) -> list[str]:
@@ -641,6 +693,7 @@ def design_to_plain(design: FoundDesign) -> dict:
             for vendor, part, turned in zip(design.suppliers, design.lenses, design.turned)
         ],
         "cubes": list(design.cubes),
+        "parts_in_order": list(design.parts_in_order),
         "gaps_mm": [round(gap, 2) for gap in design.gaps_mm],
         "length_mm": round(design.length_mm, 1),
         "delivered_in_mount": number(design.score),
@@ -675,6 +728,7 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "combinations": outcome.combinations,
         "tried": outcome.tried,
         "looked_up": outcome.looked_up,
+        "best_of_each_order": placing_lines(outcome),
         "designs_traced": outcome.trials,
         "seconds": round(outcome.seconds, 1),
         "gaps_explained": (
