@@ -3,6 +3,7 @@ collection search's form and scene."""
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import replace
 
@@ -21,6 +22,7 @@ from raycrafter.core.detector_parts import (
     own_plain,
     part_of,
 )
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.state import (
     Detector,
@@ -59,7 +61,7 @@ def test_its_name_and_housing_are_kept_apart_from_a_makers():
     state = OpticalState(detector=narrowed())
     assert state.detector.name == "Custom detector"
     set_detector(state, label=" My PMT ", diameter_mm=4.5)
-    assert state.detector.size_text == "My PMT, \u2300 4.5 mm"
+    assert state.detector.size_text == "My PMT, Ø4.5 mm"
     with pytest.raises(ValueError, match="its own housing"):
         changed_detector(NAMED, label="mine")
     named = set_detector(state, part_number="PDA45")
@@ -118,3 +120,16 @@ def test_the_search_is_given_ones_own_and_takes_it_as_the_makers():
     assert collection_adapter.ceiling(changed) < collection_adapter.ceiling(
         {**changed, "own": own_plain(NAMED)}
     )
+
+
+def test_undo_and_a_copy_keep_it():
+    model = OpticalModel()
+    model.state.detector = replace(narrowed(), label="My PMT")
+    model.record_undo_step()
+    before, copied = model.state.detector, copy.deepcopy(model.state)
+    model.set_detector(diameter_mm=2.0)
+    model.record_undo_step()
+    assert model.state.detector.housing == before.housing
+    assert copied.detector == before != model.state.detector
+    assert model.undo() and model.state.detector == before
+    assert model.redo() and model.state.detector.diameter_mm == 2.0

@@ -175,6 +175,17 @@ def _clear_place(
     return max(places, key=clear_px)
 
 
+def worst_words(curve: Curve) -> str:
+    """Why the figures in practice here are not the one in the list; empty without any."""
+    if all(point.practice is None for point in curve.points):
+        return ""
+    place = curve.across.lower()
+    return (
+        f"In the list: the worst {place} of each build. In the curve: each {place} by itself, so "
+        "never lower."
+    )
+
+
 class CurveView(QWidget):
     """The figure and its table, side by side or one over the other.
 
@@ -186,6 +197,7 @@ class CurveView(QWidget):
 
     def __init__(self, upright: bool) -> None:
         super().__init__()
+        self.is_upright = upright
         self.figure = CurveFigure()
         self.table = QGridLayout()
         self.table.setHorizontalSpacing(12)
@@ -197,11 +209,18 @@ class CurveView(QWidget):
         beside.addWidget(self.state)
         beside.addStretch(1)
         way = QBoxLayout.Direction.TopToBottom if upright else QBoxLayout.Direction.LeftToRight
-        layout = QBoxLayout(way, self)
+        shown = QBoxLayout(way)
+        shown.setSpacing(12)
+        shown.addWidget(self.figure, 1)
+        shown.addLayout(beside)
+        self.worst = QLabel()
+        self.worst.setObjectName("hintLabel")
+        self.worst.setWordWrap(True)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.addWidget(self.figure, 1)
-        layout.addLayout(beside)
+        layout.setSpacing(4)
+        layout.addLayout(shown, 1)
+        layout.addWidget(self.worst)
 
     def show_curve(self, curve: Curve | None, failed: bool = False) -> None:
         """Show this curve; None hides the whole."""
@@ -211,6 +230,9 @@ class CurveView(QWidget):
         self.figure.show_curve(curve)
         waits = curve.can_be_finer
         self.state.setText("" if not waits else FAILED if failed else WORKING)
+        said = worst_words(curve)
+        self.worst.setText(said)
+        self.worst.setVisible(bool(said) and not self.is_upright)  # there the close look says it
         self._fill_table(curve)
 
     def _fill_table(self, curve: Curve) -> None:

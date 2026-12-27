@@ -56,7 +56,7 @@ from raycrafter.core.tolerancing import (
 GAP, CENTRING = "gap", "centring"  # the kinds of adjustment
 
 BUILDS = 300  # compared with the fast model
-CHECKED_BUILDS = 4  # of them, traced in full before and after
+CHECKED_BUILDS = 4  # of them, traced (``quick_builds``) before and after
 WORTH_STREHL = 0.02  # an adjustment that adds less to the median is not worth making
 MOST_ADJUSTMENTS = 2
 GAP_PREFERENCE = 0.01  # a centring must beat the best gap by this much
@@ -70,7 +70,7 @@ LOW_PERCENT = 10.0  # nine builds in ten are better
 RESAMPLES = 200  # of the builds, for how sure a difference of medians is
 LIKELY_ERRORS = 2.0
 # With the model further off than this, as in a very poor design, the Strehl ratios given are those
-# of this many builds traced in full instead
+# of this many traced builds instead
 MODEL_OFF_STREHL = 0.03
 TRACED_IF_OFF = 20
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
@@ -171,7 +171,7 @@ class AdjustmentAdvice:
     next_gain : float
         What the best further adjustment would add.
     builds, checked_builds : int
-        How many builds were compared, and how many of them were traced in full.
+        How many builds were compared, and how many of them were traced.
     model_difference : float
         How far those were from the fast model (the mean difference of the Strehl ratio, the
         larger of before and after). Where that is over ``MODEL_OFF_STREHL`` the model's numbers
@@ -449,10 +449,10 @@ def _advice(
         travels, precisions = limits
         ladder.append(values)
 
-    # Some of the builds in full: with the focus alone, and with all that is worth it
+    # Some of the builds traced: with the focus alone, and with all that is worth it
     left = comparison.as_set(chosen, travels, precisions)
 
-    def in_full(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
+    def traced_builds(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
         """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced."""
         strehls = []
         for number, rows in enumerate(jobs):
@@ -460,7 +460,7 @@ def _advice(
             for build in range(count):
                 tell(
                     0.6 + 0.4 * (number + build / count) / len(jobs),
-                    f"Tracing build {build + 1} of {count} in full",
+                    f"Tracing build {build + 1} of {count}",
                 )
                 values.append(traced(errors_of(model.coordinates, rows[build])))
             strehls.append(np.array(values))
@@ -471,7 +471,7 @@ def _advice(
     differences = [
         float(np.mean(seen - modelled[:count]))
         for seen, (_, modelled) in zip(
-            in_full([rows for rows, _ in ends], count), ends, strict=True
+            traced_builds([rows for rows, _ in ends], count), ends, strict=True
         )
     ]
     model_error = abs(differences[-1] - differences[0])
@@ -481,7 +481,7 @@ def _advice(
             comparison.as_set(chosen[:number], travels[:number], precisions[:number])
             for number in range(len(chosen) + 1)
         ]
-        ladder = in_full(rungs, count)
+        ladder = traced_builds(rungs, count)
         gains = np.diff([np.median(each) for each in ladder])
         worth = next(
             (number for number, gain in enumerate(gains) if gain < WORTH_STREHL), len(gains)
@@ -592,7 +592,7 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
 
 
 def beside_as_built(
-    advice: AdjustmentAdvice, median_strehl: float, adjusted_gap: int | None
+    advice: AdjustmentAdvice, median_strehl: float, low_strehl: float, adjusted_gap: int | None
 ) -> AdjustmentAdvice:
     """The advice with its Strehl ratios counted from the one a design is listed with, so that one
     thing has one number: the advice has builds of its own, whose median is a little different.
@@ -602,32 +602,40 @@ def beside_as_built(
     ----------
     advice : AdjustmentAdvice
         As worked out.
-    median_strehl : float
-        The design's (``AsBuilt.median_strehl``).
+    median_strehl, low_strehl : float
+        The design's (``AsBuilt.median_strehl``, ``AsBuilt.low_strehl``).
     adjusted_gap : int or None
         The gap that is set in it beside the focus (``AsBuilt.adjusted_gap``). If that is not the
-        first adjustment of the advice, the two are different things and nothing is changed.
+        first adjustment of the advice, the two are different things: no number is changed, and the
+        advice says what the listed one is.
     """
     if adjusted_gap is None:
-        shift = median_strehl - advice.strehl_focus_only
+        alike, alike_low = advice.strehl_focus_only, advice.low_strehl_focus_only
     elif advice.needed and (advice.needed[0].kind, advice.needed[0].number) == (GAP, adjusted_gap):
-        shift = median_strehl - advice.needed[0].strehl_with
+        alike, alike_low = advice.needed[0].strehl_with, advice.needed[0].low_strehl_with
     else:
-        return advice
+        listed = (
+            f"(The {median_strehl:.2f} it is ranked by is with the {ORDINALS[adjusted_gap - 1]} gap "
+            "set in each build too.)"
+        )
+        return replace(advice, advice=f"{advice.advice} {listed}")
 
     def moved(strehl: float) -> float:
-        return min(max(strehl + shift, 0.0), 1.0)
+        return min(max(strehl + median_strehl - alike, 0.0), 1.0)
+
+    def low_moved(strehl: float) -> float:
+        return min(max(strehl + low_strehl - alike_low, 0.0), 1.0)
 
     advice = replace(
         advice,
         strehl_focus_only=moved(advice.strehl_focus_only),
-        low_strehl_focus_only=moved(advice.low_strehl_focus_only),
+        low_strehl_focus_only=low_moved(advice.low_strehl_focus_only),
         needed=[
             replace(
                 each,
                 strehl_before=moved(each.strehl_before),
                 strehl_with=moved(each.strehl_with),
-                low_strehl_with=moved(each.low_strehl_with),
+                low_strehl_with=low_moved(each.low_strehl_with),
             )
             for each in advice.needed
         ],
