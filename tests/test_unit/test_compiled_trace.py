@@ -8,15 +8,24 @@ from collections import Counter
 
 import numpy as np
 import pytest
+from numba import njit
+from optiland.coatings import SimpleCoating
+from optiland.materials import IdealMaterial, Material
+from optiland.optic import Optic
+from optiland.physical_apertures import RadialAperture, RectangularAperture
+from optiland.rays import RealRays
 from optiland.surfaces.standard_surface import Surface
+from optiland.surfaces.surface_group import SurfaceGroup
 
-from raycrafter.core import OpticalModel
+from raycrafter.core import OpticalModel, compiled_trace
 from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.compiled_trace import CompiledTrace, trace_to_image
 from raycrafter.core.field_launch import transmitted
+from raycrafter.core.grid_trace import apertures_seen_through
 from raycrafter.core.light_cut_policy import quick_light_cuts
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_apertures import _InclusiveRadial
+from raycrafter.core.optic_builder import build_optic, use_raycrafter_geometry
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 
 # The objective with which the window took 1.5 to 2 s for each edit, its front to the source: 27
@@ -83,6 +92,136 @@ def test_each_ray_has_its_own_fields_wavelength():
     CompiledTrace(optic.surfaces.surfaces, wavelengths_um, keeps_light=True).trace(rays, rows)
     for name in "xyzLMN":
         assert np.array_equal(getattr(rays, name), getattr(expected, name), equal_nan=True)
+
+
+# What a made-up system's surfaces may be, beyond the spheres of most lenses: the settings of
+# ``surfaces.add``, and what is done to the surface then.
+KINDS = {
+    "sphere": ({}, None),
+    "plane": ({"radius": np.inf}, None),
+    "paraboloid": ({"conic": -1.0}, None),
+    "ellipsoid": ({"conic": -0.6}, None),
+    "oblate": ({"conic": 0.7}, None),
+    "hyperboloid": ({"conic": -2.5}, None),
+    "asphere": ({"surface_type": "even_asphere", "coefficients": [0.0, 1e-6]}, None),
+    "tilted": ({"rx": 0.1}, None),
+    "decentred": ({"dx": 1.0, "dy": -0.5}, None),
+    "mirror": ({"material": "mirror"}, None),
+    "coated": ({}, lambda s: setattr(s.interaction_model, "coating", SimpleCoating(0.7, 0.1))),
+    "annulus": ({}, lambda s: setattr(s, "aperture", RadialAperture(r_max=7.0, r_min=2.0))),
+    "slit": ({}, lambda s: setattr(s, "aperture", RectangularAperture(-6.0, 6.0, -2.0, 2.0))),
+    "absorbing": ({"material": IdealMaterial(n=1.5, k=1e-6)}, None),
+}
+
+
+def made_up_system(random: np.random.Generator, kind: str) -> Optic:
+    """Six surfaces close together, so that some reach past the next one's vertex, of which two
+    are of this kind."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    for number in range(1, 7):
+        settings, change = KINDS[kind] if number in (2, 5) else ({}, None)
+        glass = Material("N-BK7") if number % 2 else "air"
+        radius = random.choice([-1.0, 1.0]) * random.uniform(9.0, 60.0)
+        basic = {"thickness": random.uniform(0.0, 3.0), "radius": radius, "material": glass}
+        optic.surfaces.add(index=number, is_stop=number == 1, **(basic | settings))
+        surface = optic.surfaces.surfaces[number]
+        use_raycrafter_geometry(optic, number)
+        if random.random() < 0.7:
+            surface.aperture = _InclusiveRadial(random.uniform(4.0, 9.0))
+        if change is not None:
+            change(surface)
+    optic.surfaces.add(index=7)
+    return optic
+
+
+@pytest.mark.parametrize("kind", [*KINDS, "asphere, compiled"])
+def test_made_up_systems_of_every_kind_of_surface_are_traced_to_the_last_bit(kind, monkeypatch):
+    """Those that the compiled code takes and those it must leave to Optiland; with rays that
+    miss, are totally reflected, start beyond the surface, go backwards or are lost already."""
+    monkeypatch.setattr(compiled_trace, "_asphere_trace_is_ready", False)
+    if kind == "asphere, compiled":
+        compiled_trace.compile_asphere_trace()  # half a minute, the first time
+        kind = "asphere"
+    random = np.random.default_rng(32)
+    wavelengths_um = np.array([0.45, 0.55, 0.9])
+    arrived = 0
+    for _ in range(12):
+        optic = made_up_system(random, kind)
+        count = 1000
+        rows = random.integers(0, 3, count)
+        slope_x, slope_y = random.normal(0.0, 0.3, (2, count))
+        length = np.sqrt(1.0 + slope_x**2 + slope_y**2)
+        x, y = random.uniform(-10.0, 10.0, (2, count))
+        x[:5] = np.nan
+        along_z = 1.0 / length
+        along_z[5:15] *= -1.0
+        rays = RealRays(
+            x,
+            y,
+            np.full(count, random.choice([-2.0, 0.0, 0.2])),
+            slope_x / length,
+            slope_y / length,
+            along_z,
+            np.where(random.random(count) < 0.05, 0.0, 1.0),
+            wavelengths_um[rows],
+        )
+        expected = copy.deepcopy(rays)
+        for surface in optic.surfaces.surfaces:
+            surface.trace(expected, record=False)
+        CompiledTrace(optic.surfaces.surfaces, wavelengths_um, keeps_light=True).trace(rays, rows)
+        for name in "xyzLMN":
+            assert np.array_equal(getattr(rays, name), getattr(expected, name), equal_nan=True)
+        assert np.asarray(rays.i) == pytest.approx(np.asarray(expected.i), rel=1e-12, nan_ok=True)
+        arrived += int(transmitted(expected).sum())
+    assert arrived > 100
+
+
+def test_a_rim_that_is_seen_through_stops_no_ray():
+    """Its ``clip`` is replaced for a while, which only the surface's own trace knows of."""
+    optic = made_up_system(np.random.default_rng(1), "sphere")
+    surface = next(each for each in optic.surfaces.surfaces if each.aperture is not None)
+    assert compiled_trace._is_plain(surface)
+    with apertures_seen_through(optic):
+        assert not compiled_trace._is_plain(surface)
+    assert compiled_trace._is_plain(surface)
+
+
+def test_an_asphere_does_not_wait_for_its_compiled_trace(monkeypatch):
+    """It takes half a minute to compile, which the window's first start after an install
+    waited for: until it is on the disk, an asphere is traced by its own ``trace``."""
+    model = catalogue_bench(an_asphere())
+    optic = build_optic(model.state)
+    wavelengths_um = np.array([model.state.fields[0].wavelength_um])
+
+    def through_optilands_compiled_trace() -> bool:
+        tracer = CompiledTrace(optic.surfaces.surfaces, wavelengths_um, keeps_light=True)
+        return any(isinstance(stage, SurfaceGroup) for stage in tracer.stages)
+
+    monkeypatch.setattr(compiled_trace, "_asphere_trace_is_ready", False)
+    assert not through_optilands_compiled_trace()
+
+    @njit
+    def not_on_the_disk(value):
+        return value
+
+    monkeypatch.setattr(compiled_trace, "_trace_one_ray", lambda asphere: not_on_the_disk(1.0))
+    assert not compiled_trace.load_asphere_trace()
+    assert not through_optilands_compiled_trace()
+    not_on_the_disk(1.0)  # now it is compiled
+    assert compiled_trace.load_asphere_trace()
+    assert through_optilands_compiled_trace()
+
+
+def test_the_process_that_compiles_for_the_next_start(monkeypatch):
+    commands, compiled = [], []
+    monkeypatch.setattr(
+        compiled_trace.subprocess, "Popen", lambda command, **_kwargs: commands.append(command)
+    )
+    compiled_trace.start_compiling_aspheres()
+    monkeypatch.setattr(compiled_trace, "compile_asphere_trace", lambda: compiled.append(1))
+    exec(commands[0][-1], {})  # what that process runs
+    assert compiled
 
 
 def test_an_earlier_traces_records_are_not_left_on_the_surfaces():

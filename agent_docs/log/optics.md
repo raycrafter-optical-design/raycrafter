@@ -509,3 +509,9 @@ that can than a redraw after an edit does (NIKON-CFI75-LWD16XW-JP2005189732-EX1,
 D: `Aim.launch_again` starts such a ray as a fresh launch does, not from where its search ended.
 W: it stayed lost after an edit that let it through: NIKON-CFI75-LWD16XW front first, stop filled to 0.6: RMS spot 20.07
 where a fresh trace has 21.05, and the stop's beam width read 6.3, 7.1 and 6.2 mm in three redraws of one design.
+
+### 261227 Nothing waits for OL's compiled trace of an asphere (evaluation#318 Job 32, review)
+D: it is used only if it is on the disk already; after an install a separate process compiles it, for the next start.
+W: it takes 30 s (90 s at low priority on a busy PC), and the first start waited for it: 37 s to the window, 5 s before Job 32.
+Rejected: compiling in a thread: numba compiles under one lock, so the window would stand still at the next function it needs;
+our own loop for aspheres: OL's iteration stops by the whole bundle (`_effective_tolerance`), hard to keep to the last bit.

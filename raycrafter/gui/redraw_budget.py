@@ -21,10 +21,13 @@ class RedrawBudget:
 
     def __init__(self) -> None:
         self._last_ms = {True: 0.0, False: 0.0}  # by whether something was dragged
+        self.waits = True  # False: the spots are measured in the redraw, however long it takes
 
-    def before_spots_s(self, dragging: bool) -> float:
+    def before_spots_s(self, dragging: bool) -> float | None:
         """How long the rays of the next redraw may take for its cut spots to be measured in it
         too (``trace_fast``'s ``spots_within_s``): 0 if the last one took too long."""
+        if not self.waits:
+            return None
         if self._last_ms[dragging] > BUDGET_MS:
             return 0.0
         return SHARE_BEFORE_SPOTS * BUDGET_MS / 1000.0
