@@ -549,8 +549,6 @@ class WindowLayout(_MainWindowPart):
         self.clipboard = ElementClipboard(self)
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
-        self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
-        self.find_lenses_action = add_action(edit_menu, SEARCH_ENTRY, self.lens_searches.show)
 
         view_menu = menu_bar.addMenu("View")
         self.parts_list_action = add_action(view_menu, PARTS_ENTRY, self.show_parts_window)
@@ -650,8 +648,8 @@ class WindowLayout(_MainWindowPart):
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
-        filled each time the menu opens, greyed out while the design has none), and the
-        iPython console."""
+        filled each time the menu opens, greyed out while the design has none), the lens
+        optimiser and the optimiser of several gaps, and the iPython console."""
         menu.setToolTipsVisible(True)
         self.web_report_action = menu.addAction("Web report")
         self.web_report_action.triggered.connect(self.generate_report)
@@ -670,6 +668,11 @@ class WindowLayout(_MainWindowPart):
         menu.aboutToShow.connect(
             lambda: self.tolerancing.fill_saved_reports_menu(self.saved_tolerance_menu)
         )
+        menu.addSeparator()
+        self.find_lenses_action = menu.addAction(SEARCH_ENTRY)
+        self.find_lenses_action.triggered.connect(self.lens_searches.show)
+        self.optimise_gaps_action = menu.addAction(GAPS_ENTRY)
+        self.optimise_gaps_action.triggered.connect(self.show_gaps_window)
         menu.addSeparator()
         self.ipython.add_menu_action(menu)
 

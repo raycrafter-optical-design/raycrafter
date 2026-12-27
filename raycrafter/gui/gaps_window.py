@@ -1,4 +1,4 @@
-"""The "Optimise several gaps" window (Edit menu, and a gap's menu; #593).
+"""The "Optimise several gaps" window (Analyse menu, and a gap's menu; #593).
 
 A small form says what the design is to do (the task, and if wanted the magnification and the
 longest total length), and which gaps may change. **Optimise** looks for the best lengths of them

@@ -1,4 +1,4 @@
-"""Edit > Find lenses (#593): the search window joined to the main one, with example searches in
+"""Analyse > Lens optimiser (#593): the search window joined to the main one, with example searches in
 place of the real ones, whose designs are benches of ideal lenses."""
 
 import pytest
@@ -68,6 +68,21 @@ def search_and_open(window, search_window) -> None:
 
 def places(model) -> list[float]:
     return [element.z for element in model.state.elements]
+
+
+def test_the_two_optimisers_stand_together_in_the_analyse_menu(opened):
+    window, search_window, _search = opened
+    menus = {action.text(): action.menu() for action in window.menuBar().actions()}
+    analyse = menus["Analyse"].actions()
+    place = analyse.index(window.find_lenses_action)
+    assert analyse[place + 1] is window.optimise_gaps_action
+    assert window.find_lenses_action.text() == "Lens optimiser\u2026"
+    assert search_window.windowTitle() == "Lens optimiser"
+    edit = next(menu for title, menu in menus.items() if title.startswith("Edit"))
+    assert window.find_lenses_action not in edit.actions()
+    assert window.optimise_gaps_action not in edit.actions()
+    # Neither is ever greyed, as before.
+    assert window.find_lenses_action.isEnabled() and window.optimise_gaps_action.isEnabled()
 
 
 def test_a_design_found_is_opened_as_one_undo_step(opened):

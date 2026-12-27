@@ -38,6 +38,9 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
   report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
   (``raycrafter.gui.tolerance_actions``).
+- Analyse > Lens optimiser… searches the catalogue for a design
+  (``raycrafter.gui.search_actions``), and Analyse > Optimise several gaps… sets the gaps of
+  the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
 - The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D,
@@ -229,7 +232,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
-        self.lens_searches = SearchActions(self)  # Edit > Find lenses
+        self.lens_searches = SearchActions(self)  # Analyse > Lens optimiser
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -478,7 +481,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window.activateWindow()
 
     def show_gaps_window(self) -> None:
-        """Optimise several gaps… (Edit, and a gap's menu): the form, search and result of
+        """Optimise several gaps… (Analyse, and a gap's menu): the form, search and result of
         ``raycrafter.gui.gaps_window``."""
         if self.gaps_window is None:
             self.gaps_window = GapsWindow(self)

@@ -1,4 +1,4 @@
-"""Edit > Find lenses (#593): the search window (``raycrafter.gui.search_window``) in the program.
+"""Analyse > Lens optimiser (#593): the search window (``raycrafter.gui.search_window``) in the program.
 
 The window is made when first asked for. It stands on its own, not over the main window, so that
 each can be brought to the front. While it is open a worker process stands by, as loading the optics
@@ -18,10 +18,10 @@ if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
     from raycrafter.gui.search_window import SearchWindow
 
-MENU_ENTRY = "Find lenses\u2026"
+MENU_ENTRY = "Lens optimiser\u2026"
 BETTER_LENS_ENTRY = "Find a better lens\u2026"
 MESSAGE_MS = 20000
-ENDED = "The search for lenses has ended: Edit > Find lenses\u2026 shows it"
+ENDED = "The search for lenses has ended: Analyse > Lens optimiser\u2026 shows it"
 NOT_OPENED = "Not opened: the bench of your lesson was kept."
 OPENED = "Design opened: Undo brings the old one back"
 
@@ -41,7 +41,7 @@ class SearchActions:
         self.jobs: LensSearchJobs | None = None
 
     def show(self) -> None:
-        """Edit > Find lenses: open the window, or bring it to the front as it was left."""
+        """Analyse > Lens optimiser: open the window, or bring it to the front as it was left."""
         self._bring_to_front()
 
     def show_better_lens(self, element_index: int) -> None:

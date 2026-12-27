@@ -273,7 +273,7 @@ class SearchWindow(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Find lenses")
+        self.setWindowTitle("Lens optimiser")
         self.searches = {search.form.key: search for search in searches}
         self.search: Search | None = None
         self.running: RunningSearch | None = None
