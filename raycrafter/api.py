@@ -122,6 +122,7 @@ from raycrafter.image_methods import ImageMethods
 from raycrafter.instrument_methods import InstrumentMethods
 from raycrafter.label_methods import LabelMethods
 from raycrafter.lens_coating_methods import LensCoatingMethods
+from raycrafter.lens_swap_methods import LensSwapMethods
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
@@ -492,6 +493,7 @@ class Bench(
     GapMethods,
     GapSearchMethods,
     CollectionSearchMethods,
+    LensSwapMethods,
     TubeLensMethods,
     ScanLensMethods,
     BeamExpanderMethods,
