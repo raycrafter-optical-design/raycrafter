@@ -513,6 +513,7 @@ def expander_as_built(
             median_strehl=float(np.median(values)),
             median_error=median_error(values),
             low_strehl=float(np.percentile(values, 10)),
+            high_strehl=float(np.percentile(values, 90)),
             share_good=float(np.mean(values >= GOOD_STREHL)),
             design_strehl=design_strehl,
             builds=len(values),

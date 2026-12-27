@@ -133,9 +133,11 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.parts_list_window import PartsListWindow
+from raycrafter.gui.redraw_budget import RedrawBudget
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
+from raycrafter.gui.search_actions import SearchActions
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
@@ -146,6 +148,8 @@ if TYPE_CHECKING:
     from raycrafter.gui.agent_link import AgentLink
 
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
+# The same after a redraw that held spots back, should their exact pass not come to an end.
+PLOTS_AFTER_SPOTS_MS = 5000
 # While the evaluation plane is dragged, the plots in view follow it live only if they took no
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
@@ -203,6 +207,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.next_redraw_counts_as_saved = False  # see show_replaced_design
         # "Lock focus" was switched off for a named design, and is to come back.
         self.lock_focus_released = False
+        # It was last switched for a design, not by the user: undo and redo then switch it too.
+        self.lock_focus_set_for_design = False
         self.lifted_to_top = False  # see showEvent
         # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
         # failed, and the errors of the parts of the update under way (None between updates).
@@ -222,6 +228,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
+        self.lens_searches = SearchActions(self)  # Edit > Find lenses
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -251,6 +258,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
         self.exact_spots.is_paused = self.is_dragging
+        # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
+        self.redraw_budget = RedrawBudget()
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -319,6 +328,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.finish_pending_redraw()  # a change not yet drawn must be recorded first
         if step():
             self.aberrations.follow_replaced_elements()
+            if self.lock_focus_set_for_design:
+                self.suit_lock_focus_to_chosen_design()
             self.show_replaced_design()
 
     def finish_pending_redraw(self) -> None:
@@ -433,6 +444,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.two_photon_panel.stop()
             if self.gaps_window is not None:
                 self.gaps_window.leave_no_process()
+            self.lens_searches.stop()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
@@ -474,6 +486,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
         self.lock_focus_released = False  # the button now says what is wanted
+        self.model.focus_is_locked = locked  # what is moved is then not held by the image plane
+        self.lock_focus_set_for_design = False
         self.side_view.set_image_line_locked(locked)
         self.request_update()
 
@@ -489,6 +503,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.lock_focus_button.blockSignals(True)  # no redraw of its own: one is running
             self.lock_focus_button.setChecked(False)
             self.lock_focus_button.blockSignals(False)
+            self.model.focus_is_locked = False
             self.side_view.set_image_line_locked(False)
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
@@ -545,6 +560,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             return ""
         self.lock_focus_button.setChecked(not moves)
         self.lock_focus_released = moves  # after the toggle, which forgets it
+        self.lock_focus_set_for_design = True
         return "Lock focus switched off" if moves else "Lock focus back on"
 
     # ------------------------------------------------------------------ redraw
@@ -576,18 +592,33 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
         self.side_view.section_switch.refresh(state, self.folded.is_shown())
+        # A light guide has no exact pass that could measure its spots afterwards.
+        spots_within_s = (
+            self.redraw_budget.before_spots_s(dragging=not exact)
+            if state.light_guide is None
+            else None
+        )
+        traces_start = time.perf_counter()
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
             self.aberrations.drawn_ray_count(),
             exact_lit_pupil=exact,
             fan_along=self.side_view.section,  # the side view's rays, in its section (#449)
+            spots_within_s=spots_within_s,
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
             fast_trace
             if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
+            else self.model.trace_at_evaluation_plane(
+                exact_lit_pupil=exact, spots_within_s=spots_within_s
+            )
+        )
+        self.redraw_budget.took(
+            dragging=not exact,
+            traces_ms=(time.perf_counter() - traces_start) * 1000.0,
+            held_back=fast_trace.spots_held_back or evaluated_trace.spots_held_back,
         )
         # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
         # tracing the selected one again (``update_tab_availability``).
@@ -679,8 +710,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             for panel in (self.ray_fan_panel, self.focal_rays_panel.plot_widget):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
-            self.slow_timer.start(SLOW_PLOT_DELAY_MS)
-            self.glass_readout.refresh_polarisation()  # follows a plate being turned (#592)
+            # Spots held back come first: the plots would keep the window busy meanwhile.
+            held_back = evaluated_trace.spots_held_back
+            self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
+            # They follow a plate being turned (#592)
+            self.glass_readout.refresh_polarisation()
+            self.collection_readout.refresh_polarisation()
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:
@@ -692,7 +727,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if self.drawn_traces is None:
             return
         fast_trace, evaluated_trace = self.drawn_traces
-        exact_evaluated = dataclasses.replace(evaluated_trace, spots=exact.spots)
+        was_held_back = evaluated_trace.spots_held_back
+        exact_evaluated = dataclasses.replace(
+            evaluated_trace, spots=exact.spots, spots_held_back=False
+        )
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
@@ -703,6 +741,11 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             False,
             None if exact_evaluated is exact_fast else exact_evaluated,
         )
+        if was_held_back:
+            self.redraw_budget.took(
+                dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
+            )
+            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab

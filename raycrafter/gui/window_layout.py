@@ -49,6 +49,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar
+from raycrafter.gui.cube_ways_marks import CUBE_WAYS_TEXT, ways_shown_setting
 from raycrafter.gui.custom_parts_panel import LENS, MIRROR, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
@@ -88,6 +89,7 @@ from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
+from raycrafter.gui.search_actions import MENU_ENTRY as SEARCH_ENTRY
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.singlet_form import SingletForm
@@ -439,7 +441,7 @@ class WindowLayout(_MainWindowPart):
         self.statusBar().addPermanentWidget(self.agent_activity)
         self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
         self.statusBar().addPermanentWidget(self.phantom_readout)
-        self.collection_readout = CollectionReadout(lambda: self.model)
+        self.collection_readout = CollectionReadout(lambda: self.model, line=self.status_label)
         self.statusBar().addPermanentWidget(self.collection_readout)
         # With a tissue phantom, its light in the readout above and the phantom page's table
         self.phantom_results = PhantomResults(
@@ -548,6 +550,7 @@ class WindowLayout(_MainWindowPart):
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
         self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
+        self.find_lenses_action = add_action(edit_menu, SEARCH_ENTRY, self.lens_searches.show)
 
         view_menu = menu_bar.addMenu("View")
         self.parts_list_action = add_action(view_menu, PARTS_ENTRY, self.show_parts_window)
@@ -587,6 +590,11 @@ class WindowLayout(_MainWindowPart):
         self.focus_guides_action.setChecked(guides_shown_setting())
         self.focus_guides_action.setToolTip("Faint rays from each OAP's true focus")
         self.focus_guides_action.toggled.connect(self.show_focus_guides)
+        self.cube_ways_action = view_menu.addAction(CUBE_WAYS_TEXT)
+        self.cube_ways_action.setCheckable(True)
+        self.cube_ways_action.setChecked(ways_shown_setting())
+        self.cube_ways_action.setToolTip("The first 15 mm, and the share going each way")
+        self.cube_ways_action.toggled.connect(self.show_cube_ways)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
         teaching_menu.setToolTipsVisible(True)
@@ -679,10 +687,8 @@ class WindowLayout(_MainWindowPart):
         # Releasing a dragged item brings back the readouts that are skipped during a drag.
         self.side_view.drag_finished.connect(self.request_update)
 
-        # F and Delete/Backspace act on the lens under the pointer.
-        QShortcut(
-            QKeySequence("F"), self, activated=lambda: self.act_on_hovered_element(self.flip_lens)
-        )
+        # F and Delete/Backspace act on the lens under the pointer; F on one being placed first.
+        QShortcut(QKeySequence("F"), self, activated=self.flip_ghost_or_hovered)
         for delete_key in ("Delete", "Backspace"):  # Backspace is "delete" on Mac keyboards
             QShortcut(
                 QKeySequence(delete_key),

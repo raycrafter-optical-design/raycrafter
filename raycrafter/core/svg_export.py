@@ -29,6 +29,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import section_cut
 from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
+    OPENING_LINE_WIDTH_PX,
     aperture_blade_mm,
     aperture_radius_mm,
     lens_outline,
@@ -396,6 +397,8 @@ def _draw_element(
         drawing.path(layer, body_z, body_y, fill=colour, fill_alpha=GLASS_ALPHA)
     for line_z, line_y in shapes.lines:
         drawing.path(layer, line_z, line_y, stroke=colour, width_px=1.8)
+    for line_z, line_y in shapes.blades:  # an objective's back aperture, a stop of its own
+        drawing.path(layer, line_z, line_y, stroke=colour, width_px=OPENING_LINE_WIDTH_PX)
     for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
         drawing.path(
             layer, line_z, line_y, stroke=colour, width_px=1.0, stroke_alpha=0.45, dashed=True

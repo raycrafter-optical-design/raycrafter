@@ -111,7 +111,7 @@ def test_what_a_bought_lens_loses_in_its_making_can_only_speak_for_the_design(re
     def with_strehl(design, paper: float, built: float):
         measures = deepcopy(design.measures)
         measures.strehl = [paper] * 3
-        measures.as_built = AsBuilt(built, 0.001, built, 1.0, paper, 60, [980.0], False)
+        measures.as_built = AsBuilt(built, 0.001, built, built, 1.0, paper, 60, [980.0], False)
         return replace(design, measures=measures)
 
     first, bought = result.designs[0], with_strehl(result.bought_lens, 0.90, 0.90)

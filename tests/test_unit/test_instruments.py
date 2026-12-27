@@ -420,7 +420,7 @@ UNGUARDED_METHODS = {
     **dict.fromkeys(
         [
             "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
-            "set_source_polarisation",
+            "set_source_polarisation", "set_source_power",
             "set_fields_value", "set_field_values",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
@@ -452,7 +452,7 @@ UNGUARDED_METHODS = {
             "reimport_original_zmx", "undo", "redo", "record_undo_step", "amend_undo_step",
             "clear_undo_history", "add_named_design", "update_named_design",
             "edit_named_design", "remove_named_design", "delete_named_design",
-            "choose_named_design", "keep_bench_in_design", "save_user_part",
+            "choose_named_design", "replace_bench", "keep_bench_in_design", "save_user_part",
             "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
         ],
         "whole design or none",

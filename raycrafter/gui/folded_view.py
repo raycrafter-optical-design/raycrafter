@@ -18,6 +18,8 @@ says so in place of the drawing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
@@ -26,9 +28,11 @@ from PyQt6.QtWidgets import QGraphicsPathItem, QLabel, QMenu, QStackedWidget
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace
-from raycrafter.core.fold_path import is_folded
+from raycrafter.core.cube_ways import CubeWaysDrawing, cube_ways, ways_drawing
+from raycrafter.core.fold_path import is_folded, legs
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.core.section_view import drawn_paths
+from raycrafter.gui.cube_ways_marks import CubeWaysMarks
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
 from raycrafter.gui.folded_tags import IMAGE_TAG_FALLBACK, FoldedTags, MirrorBack
 from raycrafter.gui.lens_shapes import (
@@ -40,6 +44,7 @@ from raycrafter.gui.lens_shapes import (
     PARAXIAL_LINE_WIDTH_PX,
     VANE_LINE_WIDTH_PX,
     MetalFill,
+    OpeningBlades,
     StampLabel,
 )
 from raycrafter.gui.mirror_graphics import LINE_WIDTH_PX as MIRROR_SWING_LINE_WIDTH_PX
@@ -128,6 +133,10 @@ class FoldedSideView(pg.PlotWidget):
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
         self.tags = FoldedTags(self)
+        self.cube_ways = CubeWaysMarks(plot)  # what leaves cubes the other way (#592)
+        self.cube_ways.buttons_px = self.tags.button_rects
+        plot.vb.sigRangeChanged.connect(self.cube_ways.place)  # after the tags, to keep off them
+        plot.vb.sigResized.connect(self.cube_ways.place)
 
     def resizeEvent(self, event) -> None:
         """Keep the out-of-plane note across the middle of the view."""
@@ -137,7 +146,13 @@ class FoldedSideView(pg.PlotWidget):
         margin = self.width() // 6
         self.note.setGeometry(margin, 0, self.width() - 2 * margin, self.height())
 
-    def show_drawing(self, drawing: FoldedDrawing, side_view, fit: bool = True) -> None:
+    def show_drawing(
+        self,
+        drawing: FoldedDrawing,
+        side_view,
+        fit: bool = True,
+        ways: Sequence[CubeWaysDrawing] = (),
+    ) -> None:
         """Draw a folded design.
 
         Parameters
@@ -150,6 +165,8 @@ class FoldedSideView(pg.PlotWidget):
         fit : bool
             Fit the axes to the design. False while something is being dragged, so the drawing
             does not jump about under the changes.
+        ways : sequence of CubeWaysDrawing
+            What leaves its beam splitter cubes, folded as the drawing is.
         """
         plot = self.getPlotItem()
         for item in self.element_items:
@@ -171,6 +188,7 @@ class FoldedSideView(pg.PlotWidget):
             for curve in self.ray_curves:
                 _set_pieces(curve, [])
             self.tags.clear()
+            self.cube_ways.clear()
             return
 
         for element in drawing.elements:
@@ -187,6 +205,11 @@ class FoldedSideView(pg.PlotWidget):
                 # A mirror's thin lines are its swing as it scans, an obstruction's its vanes.
                 thin_kind = "swing" if element.kind == "mirror" else "vanes"
                 self._draw_element(thin_kind, [], element.thin_lines, side_view, element.index)
+            if element.blades:
+                blades = OpeningBlades()
+                blades.show_blades(element.blades, side_view.element_colour(element.index))
+                plot.addItem(blades)
+                self.element_items.append(blades)
             if element.stamp is not None:
                 label = StampLabel(plot)
                 label.show_stamp(element.stamp, side_view.element_colour(element.index))
@@ -198,12 +221,20 @@ class FoldedSideView(pg.PlotWidget):
         _set_pieces(self.housing_curve, drawing.housing)
         _set_pieces(self.detector_curve, _present(drawing.detector))
         if fit:
-            self.fit_to(drawing)
+            self.fit_to(drawing, ways)
         mirror = drawing.return_mirror
         self.tags.show(
             drawing,
             side_view.image_label.toPlainText() or IMAGE_TAG_FALLBACK,
             palette.FOLD_MIRROR if mirror is None else side_view.element_colour(mirror),
+        )
+        boxes = [np.array(_joined(each.bodies)) for each in drawing.elements if each.bodies]
+        self.cube_ways.show_ways(
+            list(ways),
+            [curve.opts["pen"].color().name() for curve in self.ray_curves],
+            side_view.model.state.selected_field_index,
+            [(*np.nanmin(box, axis=1), *np.nanmax(box, axis=1)) for box in boxes],
+            name_the_way_back=drawing.return_mirror is not None,
         )
 
     def _draw_element(self, kind: str, bodies, lines, side_view, index: int) -> None:
@@ -274,11 +305,12 @@ class FoldedSideView(pg.PlotWidget):
             curve.setPen(straight_curve.opts["pen"])
             curve.setZValue(straight_curve.zValue())
 
-    def fit_to(self, drawing: FoldedDrawing) -> None:
-        """Fit the axes to the elements, axis and planes; not to the rays, which may spread
+    def fit_to(self, drawing: FoldedDrawing, ways: Sequence[CubeWaysDrawing] = ()) -> None:
+        """Fit the axes to the elements, axis, planes and stubs of light at cubes; not to the rays, which may spread
         without limit after the last lens (as in the straight view)."""
         pieces = [*drawing.source, *_present(drawing.axis, drawing.image, drawing.detector)]
         pieces += drawing.housing
+        pieces += _present(*(each.aside for each in ways))
         for element in drawing.elements:
             pieces += element.bodies + element.lines
         horizontal, vertical = _joined(pieces)
@@ -360,4 +392,14 @@ class FoldedViewSwitch:
                 drawn_paths(fast_trace.paths, side_view.section),
                 fast_trace.aperture_open_diameters_mm,
             )
-            self.view.show_drawing(drawing, self.window.side_view, fit=fit)
+            self.view.show_drawing(drawing, side_view, fit=fit, ways=self._cube_ways(fast_trace))
+
+    def _cube_ways(self, fast_trace: FastTrace) -> list[CubeWaysDrawing]:
+        """What leaves the design's cubes, folded as the drawing is; none if switched off."""
+        side_view = self.window.side_view
+        ways = cube_ways(self.window.model.state) if side_view.cube_ways.switched_on else []
+        if not ways:
+            return []
+        state = side_view.drawn_state
+        paths = drawn_paths(fast_trace.paths, side_view.section)
+        return ways_drawing(state, ways, paths, legs(state))

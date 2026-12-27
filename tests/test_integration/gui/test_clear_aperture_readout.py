@@ -5,11 +5,10 @@ from __future__ import annotations
 import sys
 
 import pytest
-from PyQt6.QtGui import QFont, QFontMetrics
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.status_readouts import READOUT_SEPARATOR, StatusReadouts, fitted_readouts
+from raycrafter.gui.status_readouts import StatusReadouts, readouts_that_fit
 from tests.test_unit.test_beam_splitter_cube import two_arms
 from tests.test_unit.test_clear_aperture import bench_with
 
@@ -49,18 +48,15 @@ def test_the_warning_is_shown_whole_at_1280_px_behind_any_overlap(application, o
     window.show()
     window.recompute_and_redraw()
     window.update_slow_plots()
-    application.processEvents()
+    application.processEvents()  # the number at the image plane gives way to the warnings ...
+    application.processEvents()  # ... and the status bar is laid out again
     label = window.status_label
-    bold = QFont(label.font())
-    bold.setBold(True)
     # Text is up to 8 % wider on Linux than elsewhere, and so are the readouts on the right. On
     # Linux itself the widths are the real ones and need no allowance.
     wider = 0.0 if sys.platform.startswith("linux") else 0.08
     lost_px = wider * window.glass_readout.width()
     width_px = int((label.contentsRect().width() - lost_px) / (1 + wider))
-    fitted = fitted_readouts(label.text(), width_px, label.fontMetrics(), QFontMetrics(bold)).split(
-        READOUT_SEPARATOR
-    )
+    fitted = [item for item, _ in readouts_that_fit(label, width_px)]
     if overlap:
         assert "overlap" in fitted.pop(0)
     assert "outside AC508-100-A's clear aperture" in fitted[0]
