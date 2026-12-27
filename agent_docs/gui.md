@@ -349,7 +349,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   dragged for fine focus (#360): `image_dragged` -> `MW.on_focal_image_dragged` (clamped as in
   the side view); the frame stays still during the drag (`frame_shift_mm`); counts in
   `MW.is_dragging`; not movable when `side_view.image_line_fixed`.
-- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`fitted_readouts`, ends " …"), using the actual bold value widths. So warnings that must be seen come first, in a few words with the sentences in the tooltip: a black box's, lenses overlapping at a cube, light outside a stated clear aperture (#145). The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`). EFL and BFL shown as ∞ and no f-number when the design is nearly afocal (`OM.is_nearly_afocal`, slow path, #459). `text()` is the whole line; `paintEvent` draws only the whole readouts that fit (`readouts_that_fit`, ends " …"), using the actual bold value widths. So warnings that must be seen come first, in a few words with the sentences in the tooltip: a black box's, lenses overlapping at a cube, light outside a stated clear aperture (#145). The same `paint_readouts` draws the glass and collection values, so with the phantom and glass readouts at 1150 px no word is cut in half (#332).
+- `steady_text`: `SteadyWidths` / `draw_steady`: numbers that change without moving what is beside them (equal digits, room kept, percentages with room for 88.8 %). The status bar's readouts are laid out and painted with it (`status_readouts.readouts_that_fit`, `paint_readouts`); use it for any other painted line of live numbers.
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
 - `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
@@ -378,6 +379,13 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   The sweeps (RMS against field, footprint) stay quick in the window (also when a plot's setting
   changes, `update_panel_if_shown`); a refocus (Lock focus) is exact (`exact_light_cuts`), as it
   moves the image plane. No pass with a light guide (its readouts are the slow path's).
+  Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
+  plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most). One pass at a time: the next waits for a stale one to end. Should
+  the pass fail, `MW.measure_spots_in_redraw` measures them in the redraw: held-back spots never stay.
+- `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
+  `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
+  the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
+  (`redraws_are_never_too_slow` in their conftest): numbers must not depend on the machine's load.
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
@@ -420,7 +428,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (the slow path) while visible.
 - `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
-  not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
+  not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
   (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the

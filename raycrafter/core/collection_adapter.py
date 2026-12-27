@@ -14,7 +14,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from raycrafter.core.collection_problem import Prepared
+from raycrafter.core.cage_cubes import build as build_cube
+from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
     CollectionSearchResult,
     FoundDesign,
@@ -23,6 +24,9 @@ from raycrafter.core.collection_results import (
     placing_lines,
 )
 from raycrafter.core.collection_scene import (
+    ANY_CUBE,
+    CAGE_LENS_MM,
+    REFLECTED,
     CageCube,
     CollectionScene,
     check_scene,
@@ -31,6 +35,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
+from raycrafter.core.detector_parts import find_part, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
     Stop,
@@ -40,8 +45,20 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
     tie_groups,
 )
-from raycrafter.core.search_form import SearchForm, Values, wavelengths_of, without_rows
-from raycrafter.core.search_forms import FREE_SPACE, PULSE, onto_detector_form
+from raycrafter.core.search_form import (
+    SearchForm,
+    Values,
+    wavelengths_of,
+    with_follower,
+    without_rows,
+)
+from raycrafter.core.search_forms import (
+    COLOURS,
+    FREE_SPACE,
+    PULSE,
+    USUAL_CUBE,
+    onto_detector_form,
+)
 from raycrafter.core.search_report import (
     FOUND,
     SIMPLE,
@@ -52,10 +69,14 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
+from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
 from raycrafter.core.state import OpticalState
+from raycrafter.optomech import load_part
 
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
+USUAL_CAGE = "30 mm cage"
+ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
 MOST_THREADS = 4
 MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
@@ -80,12 +101,16 @@ BENCH_NOTE = "The bench warns: "
 
 def joined_form() -> SearchForm:
     """The form, with only the rows the search takes."""
-    form = without_rows(onto_detector_form(ceiling), *NOT_TAKEN)
+    form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
+    form = with_follower(form, "longest", usual_length_mm)
     # Without the row that asks what the light comes from
     names = {"source_mm": "Width of the guide", "aperture": "NA of the guide"}
 
     def problem(values: Values) -> tuple[str, str]:
         row, why = form.problem(values)
+        least_mm = least_length_mm(values)
+        if not row and values["longest"] <= least_mm:
+            return "longest", f"Cubes and housing alone take {least_mm:.0f} mm"
         if not row:
             try:
                 check_scene(scene_of(values))
@@ -93,8 +118,18 @@ def joined_form() -> SearchForm:
                 return "cubes" if "cube" in str(refused) else "source_mm", str(refused)
         return row, why
 
+    def hints(values: Values) -> dict[str, str]:
+        words = form.hints(values)
+        taken = cubes_mm(values)
+        if taken:
+            ends = " to ".join(dict.fromkeys(f"{each:.0f}" for each in (taken[0], taken[-1])))
+            cubes = "the cube takes" if values["cubes"] == 1 else "the cubes take"
+            words["longest"] = f"from guide to detector; {cubes} {ends} mm of it"
+        return words
+
     return replace(
         form,
+        hints=hints,
         sentence="Collects light from a light guide, through cage cubes.",
         rows=tuple(replace(row, name=names.get(row.key, row.name)) for row in form.rows),
         problem=problem,
@@ -110,11 +145,80 @@ def scene_of(values: Values) -> CollectionScene:
         cubes=values["cubes"],
         lenses=values["most_lenses"],
         cube=values["cube"],
-        wavelengths_nm=wavelengths_of(values["wavelengths"]),
+        wavelengths_nm=wavelengths_of(values),
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
     )
+
+
+def cubes_mm(values: Values) -> list[float]:
+    """How much of the length the cubes take, for each choice of them, the least first; empty
+    without cubes."""
+    scene = scene_of(values)
+    if not values["cubes"]:
+        return []
+    return sorted(
+        sum(_cube_mm(part) for part in each.parts if isinstance(part, CageCube))
+        for each in cube_choices(scene)
+    )
+
+
+@lru_cache(maxsize=32)
+def _cube_mm(cube: CageCube) -> float:
+    last = build_cube(cube_inputs(cube))[-1]
+    return float(last.z + last.thickness)
+
+
+def usual_length_mm(values: Values) -> float:
+    """The longest design to start with: the cubes, and as much room for the lenses as always."""
+    taken = cubes_mm(values)
+    return 10.0 * round((ROOM_FOR_LENSES_MM + (taken[-1] if taken else 0.0)) / 10.0)
+
+
+def least_length_mm(values: Values) -> float:
+    """What the cubes, the detector's housing and the air that is kept take, without a lens."""
+    scene = scene_of(values)
+    taken = cubes_mm(values)
+    detector = find_part(values["detector"])
+    air_mm = scene.clearance_mm * (len(scene.parts) + 1)
+    return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
+
+
+def sketch_of(values: Values) -> Sketch:
+    """The drawing beside the form, from the scene that the search is given: every place for a lens,
+    every cube and the detector's housing, in the order the light meets them."""
+    scene = scene_of(values)
+    way: list[SketchCube | None] = []
+    for part in scene.parts:
+        if isinstance(part, CageCube):
+            name = "any cube" if part.part == ANY_CUBE else part.part
+            turns = ", turns the light" if part.way == REFLECTED else ""
+            half_mm = 0.5 * float(np.ptp(load_part(_drawn_cube(part)).extent_mm[0]))
+            way.append(SketchCube(0.0, half_mm, name + turns))
+        else:
+            way.append(None)
+    detector = scene.detector.part_number
+    assert detector is not None
+    housed = find_part(detector)
+    width_mm = housed.diameter_mm if housed.diameter_mm is not None else housed.width_mm
+    assert width_mm is not None
+    cubes = [part for part in scene.parts if isinstance(part, CageCube)]
+    cage = load_part(_drawn_cube(cubes[0])).cage if cubes else USUAL_CAGE
+    return onto_detector(
+        scene.source.diameter_mm,
+        scene.source.numerical_aperture,
+        way,
+        0.5 * CAGE_LENS_MM[cage],
+        width_mm,
+        housing_profile_mm(housed),
+        ("light guide", detector),
+    )
+
+
+def _drawn_cube(cube: CageCube) -> str:
+    """The part whose size a cube is drawn with: any one of the usual cage where all are tried."""
+    return USUAL_CUBE if cube.part == ANY_CUBE else cube.part
 
 
 def ceiling(values: Values) -> float | None:
@@ -196,7 +300,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     check_scene(scene)
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))  # the window needs one too
     progress = _Progress(scene, news)
-    form = onto_detector_form(ceiling)
+    form = onto_detector_form(ceiling, sketch_of)
     asked = form.asked({**form.starting_values(), **values})
     try:
         outcome = search_collection(
@@ -389,7 +493,7 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
 
 def _no_lens(asked: str, scene: CollectionScene) -> SearchReport:
     """The report when there is no lens that can be used."""
-    advice = [("wavelengths", "Ask for other colours, or fewer.")]
+    advice = [(COLOURS, "Ask for other wavelengths, or a shorter range.")]
     if len(scene.suppliers or ()) < 2:
         advice.append(("makers", "Take the lenses of both makers."))
     return SearchReport(

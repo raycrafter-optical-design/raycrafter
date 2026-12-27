@@ -8,9 +8,11 @@ from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton
 
+from raycrafter.core import collection_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.gui.search_list import two_lines
 from raycrafter.gui.search_pages import time_left_text
+from raycrafter.gui.search_values import ValuesPage
 from raycrafter.gui.search_window import SMALLEST_SIZE
 
 from .search_examples import NOTHING, example_report, example_window
@@ -105,9 +107,9 @@ def test_a_search_that_fails_says_so_at_the_values(opened):
 def test_values_that_cannot_be_searched_with_stop_the_search_button(opened):
     window, _searches = opened
     window.choose(forms.TUBE_LENS)
-    window.values_page.set_values({"wavelengths": "blue"})
+    window.values_page.set_values({"from_nm": 1000.0, "to_nm": 900.0})
     assert not window.main_button.isEnabled()
-    window.values_page.set_values({"wavelengths": "920"})
+    window.values_page.set_values({"to_nm": 1000.0})
     assert window.main_button.isEnabled()
 
 
@@ -266,3 +268,80 @@ def test_the_time_left_is_said_in_round_numbers():
     assert time_left_text(33.0) == "About 30 seconds left"
     assert time_left_text(62.0) == "About 1 minute left"
     assert time_left_text(431.0) == "About 7 minutes left"
+
+
+def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_everywhere(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    report = window.report
+    best = report.designs[0]
+    practice = f"olerancing suggests {best.value:.2f} in practice"
+    places = [f"{value:.2f} {where}" for where, value in best.places]
+    assert [where for where, _value in best.places] == ["middle", "edge"]
+    row = window.compare_page.designs.item(1)
+    texts = [row.data(Qt.ItemDataRole.AccessibleTextRole)]
+    texts.append(window.compare_page.pane.verdict.text())
+    texts.append(window.compare_page.strip.tiles[best.key].accessibleName())
+    window.look_closer()
+    texts.append(window.close_page.verdict.text())
+    for text in texts:
+        assert text.index(places[0]) < text.index(places[1]) < text.index(practice)
+    assert "In order of what tolerancing suggests" in window.compare_page.order_words.text()
+
+
+def test_every_page_leads_back_to_all_searches_and_a_search_goes_on(opened):
+    window, searches = opened
+    assert not window.all_button.isVisible()  # it is the first page
+    window.choose(forms.TUBE_LENS)
+    window.all_button.click()
+    assert window.page is window.choose_page
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    run = searches[forms.TUBE_LENS].run
+    run.fraction = 0.5
+    window.poll()
+    window.all_button.click()
+    assert window.page is window.choose_page and window.running is run and not run.ended
+    assert "Tube lens: searching" in window.running_bar.words.text()
+    window.choose(forms.EXPANDER)  # another form may be filled in meanwhile
+    assert window.running_bar.isVisible() and not window.main_button.isEnabled()
+    window.running_bar.button.click()
+    assert window.page is window.running_page and not window.running_bar.isVisible()
+    window.all_button.click()
+    run.fraction = 1.0
+    window.poll()  # it ends while the first page shows, which stays
+    assert window.page is window.choose_page and "ended" in window.running_bar.words.text()
+    window.running_bar.button.click()
+    assert window.page is window.compare_page and not window.running_bar.isVisible()
+    window.look_closer()
+    for page in (window.close_page, window.compare_page):
+        window.show_page(page)
+        assert window.all_button.isVisible()
+    window.all_button.click()
+    window.choose(forms.TUBE_LENS)
+    window.go_to_step(3)  # what it found is still there
+    assert window.page is window.compare_page
+
+
+def test_a_search_that_fails_while_another_page_shows_says_so_there(opened):
+    window, searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    window.all_button.click()
+    searches[forms.TUBE_LENS].run.problem = "the catalogue cannot be read"
+    window.poll()
+    assert "cannot be read" in window.running_bar.words.text()
+    window.running_bar.button.click()
+    assert window.page is window.values_page and "cannot be read" in window.message.text()
+
+
+def test_a_limit_follows_the_cubes_until_one_is_typed(application):
+    page = ValuesPage(collection_adapter.joined_form())
+    start = page.values()["longest"]
+    page.set_values({"cubes": 2})
+    follows = page.values()["longest"]
+    assert follows > start
+    page.rows["longest"].boxes[0].widget.setValue(260.0)
+    page.set_values({"cubes": 1})
+    assert page.values()["longest"] == 260.0
+    page.deleteLater()

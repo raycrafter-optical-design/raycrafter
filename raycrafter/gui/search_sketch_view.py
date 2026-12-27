@@ -2,8 +2,9 @@
 
 ``SketchView`` paints a ``core.search_sketch.Sketch``: the places of the lenses to be found as pale
 glass in dashed outline, since no lens is chosen yet, the light through them, the lengths, and a
-space to be kept free as a hatched band. Its height is stretched where the design is long and thin, as the side
-view's is. For a better lens in the present design it paints that design, the lens to swap in red-brown.
+space to be kept free as a hatched band. Its height is stretched where the design is long and thin,
+as the side view's is. For a better lens in the present design it paints that design, the lens to
+swap in red-brown.
 """
 
 from __future__ import annotations
@@ -83,6 +84,9 @@ class SketchView(QWidget):
         self._across, self._up = across, up
         self._left = 0.5 * (self.width() - across * (end - start)) - across * start
         self._middle = TOP_PX + 0.5 * room
+        # A small source or detector has its name clear of the light and the housing
+        tallest = max((lens.half_height for lens in sketch.lenses), default=0.0)
+        self._names_y = self._middle - up * tallest if sketch.housing else None
         self._foot = self._middle + up * sketch.half_height + 14
 
         painter.setPen(QPen(QColor(palette.AXIS_LINE), 1.0, Qt.PenStyle.DashLine))
@@ -98,6 +102,10 @@ class SketchView(QWidget):
             painter.drawPolyline(QPolygonF([self._at(z, y) for z, y in ray.points]))
         for lens in sketch.lenses:
             self._lens(painter, lens)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(palette.DETECTOR), 1.2))
+        for line in sketch.housing:
+            painter.drawPolyline(QPolygonF([self._at(z, y) for z, y in line]))
         for plane in sketch.planes:
             self._plane(painter, plane)
         for span in sketch.spans:
@@ -158,7 +166,8 @@ class SketchView(QWidget):
             QPen(QColor(colour), 4.0 if plane.what == DETECTOR else 2.4, cap=Qt.PenCapStyle.FlatCap)
         )
         painter.drawLine(top, foot)
-        self._words(painter, self._at(plane.z, 0.0).x(), top.y() - 14, plane.name, colour)
+        y = top.y() if self._names_y is None else min(top.y(), self._names_y)
+        self._words(painter, self._at(plane.z, 0.0).x(), y - 14, plane.name, colour)
 
     def _cube(self, painter: QPainter, cube: SketchCube) -> None:
         """A cage cube cut through: brass walls with an opening for the light, and its dichroic."""

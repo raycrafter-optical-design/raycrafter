@@ -48,7 +48,7 @@ class Measure:
     Attributes
     ----------
     name : str
-        In plain words, e.g. "Sharpness when built".
+        In plain words, e.g. "Strehl ratio".
     explanation : str
         One short line: what opticians call the figure, and how to read it.
     lowest, highest : float
@@ -64,6 +64,9 @@ class Measure:
     words : tuple of (float, str)
         A word for each stretch of the scale, best first: the word of the first value that the
         figure is as good as. Empty for none.
+    in_practice : bool
+        True if the figure is what the tolerancing suggests in practice, so that the design's own
+        (``ReportedDesign.places``) are shown before it.
     """
 
     name: str
@@ -76,6 +79,7 @@ class Measure:
     mark: float | None = None
     mark_name: str = ""
     words: tuple[tuple[float, str], ...] = ()
+    in_practice: bool = False
 
     def text(self, value: float | None) -> str:
         """The value with its unit; a dash if there is none."""
@@ -176,7 +180,10 @@ class ReportedDesign:
     value : float or None
         The report's ``Measure``; None if it was not worked out, as when the search was ended first.
     low, high : float or None
-        The range it is likely to be in: nine builds in ten, or what the coatings may do.
+        The range it is likely to be in: eight builds in ten, or what the coatings may do.
+    places : tuple of (str, float)
+        The measure of the design itself, without errors, and where each is taken: ("middle",
+        0.97), ("edge", 0.85). Empty if ``value`` is all there is to say.
     drawing : FoldedDrawing
         ``drawing_of`` the design.
     tie_group : int
@@ -188,6 +195,8 @@ class ReportedDesign:
         The most useful first; empty if nothing needs to be adjustable.
     adjustments_known : bool
         False if the search did not work out what to make adjustable: nothing is said of it then.
+    advice : tuple of str
+        What else to know of setting it up, such as how the focus is set, in short sentences.
     lengths : tuple of Length
         For the close look; empty for a design with a bent path.
     notes : tuple of str
@@ -207,9 +216,11 @@ class ReportedDesign:
     facts: tuple[Fact, ...] = ()
     adjustments: tuple[Adjustment, ...] = ()
     adjustments_known: bool = True
+    advice: tuple[str, ...] = ()
     lengths: tuple[Length, ...] = ()
     notes: tuple[str, ...] = ()
     title: str = ""
+    places: tuple[tuple[str, float], ...] = ()
 
     @property
     def lens_count(self) -> int:
@@ -242,7 +253,8 @@ class LensCount:
     key : str
         The best design's; empty if there is none.
     words : str
-        Why there is none ("not searched", "none reaches the focal length").
+        Why there is none ("not searched", "none reaches the focal length"), or what is particular
+        about it.
     """
 
     lenses: int
@@ -266,6 +278,8 @@ class SearchReport:
         What they are compared with: the simple design, a bought lens, the present design.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
+    summary : str
+        What to take from it in a sentence or two, such as how many lenses to buy; may be empty.
     range_words : str
         What the range of each design is, e.g. "The bar holds nine builds in ten."
     order_words : str
@@ -286,6 +300,7 @@ class SearchReport:
     designs: tuple[ReportedDesign, ...]
     beside: tuple[ReportedDesign, ...] = ()
     lens_counts: tuple[LensCount, ...] = ()
+    summary: str = ""
     range_words: str = ""
     order_words: str = ""
     searched: tuple[str, ...] = ()
@@ -391,6 +406,33 @@ class Search(Protocol):
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
         ...
+
+
+def design_figures(measure: Measure, design: ReportedDesign, brief: bool = False) -> str:
+    """The figures of the design itself, each with its place: "0.97 middle \u00b7 0.85 edge"; its
+    one value if it has no places. With ``brief``, only the first and the last of them."""
+    places = design.places
+    if not places:
+        return measure.text(design.value)
+    if brief and len(places) > 2:
+        places = (places[0], places[-1])
+    return " \u00b7 ".join(f"{measure.text(value)} {where}".strip() for where, value in places)
+
+
+def practice_words(measure: Measure, design: ReportedDesign) -> str:
+    """What the tolerancing suggests, in the words used everywhere; empty for another measure."""
+    if not measure.in_practice:
+        return ""
+    if design.value is None:
+        return "not toleranced"
+    return f"tolerancing suggests {measure.text(design.value)} in practice"
+
+
+def length_words(length_mm: float) -> str:
+    """A length to set something by: "2 mm", "0.5 mm", or "80 \u00b5m" below a tenth."""
+    if length_mm < 0.095:
+        return f"{1000.0 * length_mm:.0f}\u00a0\u00b5m"
+    return f"{length_mm:.1f}\u00a0mm" if length_mm < 9.95 else f"{length_mm:.0f}\u00a0mm"
 
 
 def drawing_of(

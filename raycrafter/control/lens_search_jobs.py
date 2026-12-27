@@ -17,7 +17,12 @@ from pathlib import Path
 from typing import Any
 
 from raycrafter.control.background_jobs import BackgroundJobs
-from raycrafter.core import collection_adapter, tube_lens_adapter
+from raycrafter.core import (
+    collection_adapter,
+    expander_adapter,
+    scan_lens_adapter,
+    tube_lens_adapter,
+)
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
     Measure,
@@ -159,5 +164,5 @@ class WorkerSearch:
 
 def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:
     """Every search that can be used in the window, in the order of its first page."""
-    forms = (tube_lens_adapter.joined_form(), collection_adapter.joined_form())
-    return [WorkerSearch(form, jobs) for form in forms]
+    adapters = (tube_lens_adapter, scan_lens_adapter, expander_adapter, collection_adapter)
+    return [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]

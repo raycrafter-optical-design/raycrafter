@@ -491,3 +491,27 @@ in full in the tooltip, report and summary; light beyond the vendor file's range
 W: the hexapolar 127 rays crowd the centre, so a loss at the beam's edge (TL200-2P2, 6-12 %) read as nothing or as a few rays; a
 31 x 31 area-even grid finds it. The bench black_box_scan_system: corners (+-10, +-10) give "SL50-2P2 field 14.1° > fit 13.8°". A turned-round
 box has no numbers (approximate inverse start). Vendor ranges of the other boxes are open: not recorded in the packaged fits.
+
+### 261226 Rays are aimed at the stop in compiled code (evaluation#318 Job 32)
+D: `c.compiled_trace` traces runs of plain surfaces in one numba loop, for aiming and for the probes of a cut beam's
+pupil. The aiming's steps, starts and tolerance stay.
+W: a whole objective with its front to a parallel beam (27 faces before its iris, most of the iris out of reach) took
+1.5-2 s an edit: 300 traces to the stop at rest, 8600 of a surface, each some 0.1 ms of Python however few the rays. Most of
+those traces chase the few rays that cannot arrive, so a better start (maps, the last solution) saves none of them.
+Rejected: giving up on such rays sooner: many that do arrive stall for as long (up to 30 steps), so spots changed; not
+aiming them again from the linear start on the same system: a quarter of them are found then; OL's own compiled trace:
+exact OL types only (optiland_fix.md), and our spheres need `_ConicNearestVertexPlane`.
+Known and unchanged: where much of the beam cannot reach the stop, a launch without a memory finds fewer of the rays
+that can than a redraw after an edit does (NIKON-CFI75-LWD16XW-JP2005189732-EX1, front to a point: 100 against 204 of
+258, at the same places where both find one), so its spot is too small there until the first edit.
+
+### 261226 A ray that could not be aimed is aimed afresh at the next redraw (evaluation#318 Job 32)
+D: `Aim.launch_again` starts such a ray as a fresh launch does, not from where its search ended.
+W: it stayed lost after an edit that let it through: NIKON-CFI75-LWD16XW front first, stop filled to 0.6: RMS spot 20.07
+where a fresh trace has 21.05, and the stop's beam width read 6.3, 7.1 and 6.2 mm in three redraws of one design.
+
+### 261227 Nothing waits for OL's compiled trace of an asphere (evaluation#318 Job 32, review)
+D: it is used only if it is on the disk already; after an install a separate process compiles it, for the next start.
+W: it takes 30 s (90 s at low priority on a busy PC), and the first start waited for it: 37 s to the window, 5 s before Job 32.
+Rejected: compiling in a thread: numba compiles under one lock, so the window would stand still at the next function it needs;
+our own loop for aspheres: OL's iteration stops by the whole bundle (`_effective_tolerance`), hard to keep to the last bit.

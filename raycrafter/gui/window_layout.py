@@ -441,7 +441,7 @@ class WindowLayout(_MainWindowPart):
         self.statusBar().addPermanentWidget(self.agent_activity)
         self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
         self.statusBar().addPermanentWidget(self.phantom_readout)
-        self.collection_readout = CollectionReadout(lambda: self.model)
+        self.collection_readout = CollectionReadout(lambda: self.model, line=self.status_label)
         self.statusBar().addPermanentWidget(self.collection_readout)
         # With a tissue phantom, its light in the readout above and the phantom page's table
         self.phantom_results = PhantomResults(

@@ -133,6 +133,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.lost_release import mouse_button_is_down
 from raycrafter.gui.parts_list_window import PartsListWindow
+from raycrafter.gui.redraw_budget import RedrawBudget
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
 from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
@@ -147,6 +148,8 @@ if TYPE_CHECKING:
     from raycrafter.gui.agent_link import AgentLink
 
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
+# The same after a redraw that held spots back, should their exact pass not come to an end.
+PLOTS_AFTER_SPOTS_MS = 5000
 # While the evaluation plane is dragged, the plots in view follow it live only if they took no
 # longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
 # would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
@@ -253,8 +256,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
-        self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
+        self.exact_spots = ExactSpots(
+            self.model.evaluated_state, self.show_exact_spots, self.measure_spots_in_redraw
+        )
         self.exact_spots.is_paused = self.is_dragging
+        # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
+        self.redraw_budget = RedrawBudget()
 
         if focus_on_start:
             with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
@@ -587,18 +594,33 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # redraw on release measures them exactly (#412).
         exact = not self.is_dragging()
         self.side_view.section_switch.refresh(state, self.folded.is_shown())
+        # A light guide has no exact pass that could measure its spots afterwards.
+        spots_within_s = (
+            self.redraw_budget.before_spots_s(dragging=not exact)
+            if state.light_guide is None
+            else None
+        )
+        traces_start = time.perf_counter()
         fast_trace = self.model.trace_fast(
             self.detector_ray_count(),
             self.aberrations.drawn_ray_count(),
             exact_lit_pupil=exact,
             fan_along=self.side_view.section,  # the side view's rays, in its section (#449)
+            spots_within_s=spots_within_s,
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
         evaluated_trace = (
             fast_trace
             if self.model.evaluation_z() is None
-            else self.model.trace_at_evaluation_plane(exact_lit_pupil=exact)
+            else self.model.trace_at_evaluation_plane(
+                exact_lit_pupil=exact, spots_within_s=spots_within_s
+            )
+        )
+        self.redraw_budget.took(
+            dragging=not exact,
+            traces_ms=(time.perf_counter() - traces_start) * 1000.0,
+            held_back=fast_trace.spots_held_back or evaluated_trace.spots_held_back,
         )
         # Its spots, as exact as ``analysis.trace_spot`` traces them, spare the slow path
         # tracing the selected one again (``update_tab_availability``).
@@ -690,7 +712,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             for panel in (self.ray_fan_panel, self.focal_rays_panel.plot_widget):
                 panel.graphicsEffect().setEnabled(False)  # up to date: drawn above
         else:
-            self.slow_timer.start(SLOW_PLOT_DELAY_MS)
+            # Spots held back come first: the plots would keep the window busy meanwhile.
+            held_back = evaluated_trace.spots_held_back
+            self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
             # They follow a plate being turned (#592)
             self.glass_readout.refresh_polarisation()
             self.collection_readout.refresh_polarisation()
@@ -705,7 +729,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if self.drawn_traces is None:
             return
         fast_trace, evaluated_trace = self.drawn_traces
-        exact_evaluated = dataclasses.replace(evaluated_trace, spots=exact.spots)
+        was_held_back = evaluated_trace.spots_held_back
+        exact_evaluated = dataclasses.replace(
+            evaluated_trace, spots=exact.spots, spots_held_back=False
+        )
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
         self.drawn_traces = (exact_fast, exact_evaluated)
         self.settled_trace = (evaluated, exact_evaluated)
@@ -716,6 +743,21 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             False,
             None if exact_evaluated is exact_fast else exact_evaluated,
         )
+        if was_held_back:
+            self.redraw_budget.took(
+                dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
+            )
+            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
+
+    def measure_spots_in_redraw(self) -> None:
+        """Redraw with every spot measured in the redraw itself, as the pass in a thread that
+        held-back ones wait for has failed (``exact_spots``). Should it fail here too, the status
+        bar says so, as of any redraw."""
+        self.redraw_budget.waits = False
+        try:
+            self.recompute_and_redraw()
+        finally:
+            self.redraw_budget.waits = True
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab

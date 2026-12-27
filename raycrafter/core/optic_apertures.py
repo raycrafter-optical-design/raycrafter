@@ -62,6 +62,17 @@ class _InclusiveRadial(_InclusiveRim, RadialAperture):
         self._widened = RadialAperture(r_max=r_max + RIM_TOLERANCE_MM)
 
 
+def plain_rim_radius_mm(aperture: BaseAperture | None) -> float | None:
+    """The radius a ray is tested against by an ordinary round rim (``_InclusiveRadial``);
+    infinite with no rim, None for an opening of any other shape, or one whose ``clip`` is
+    replaced for a while (``grid_trace.apertures_seen_through``)."""
+    if aperture is None:
+        return np.inf
+    if type(aperture) is _InclusiveRadial and "clip" not in vars(aperture):
+        return float(aperture._widened.r_max)
+    return None
+
+
 class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
     def __init__(self, x_min: float, x_max: float, y_min: float, y_max: float) -> None:
         super().__init__(x_min, x_max, y_min, y_max)
