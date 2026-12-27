@@ -494,14 +494,19 @@ def test_an_assembly_that_holds_a_mirror_offers_no_flip(application):
 # ----------------------------------------------------------------- report and files
 
 
-def test_the_report_draws_the_mirror_with_its_tag(application):
+def test_the_report_tags_only_a_mirror_that_turns_out_of_the_drawing(application):
     window = window_with_a_placed_mirror(application)
     build_report_html(window.model)  # the report builds with the mirror in it
     from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
-    figure = draw_ray_diagram(window.model.state, window.model.trace_fast())
-    texts = [text.get_text() for text in figure.axes[0].texts]
-    assert "fold, to +y" in texts
+    def texts() -> list[str]:
+        figure = draw_ray_diagram(window.model.state, window.model.trace_fast())
+        return [text.get_text() for text in figure.axes[0].texts]
+
+    assert texts() == ["image"]  # it turns the light up, as its face shows
+    mirror = next(each for each in window.model.state.elements if hasattr(each, "turn_deg"))
+    mirror.turn_deg = 0.0
+    assert "turns light away from you" in texts()
     window.close()
 
 

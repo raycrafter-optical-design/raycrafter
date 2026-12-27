@@ -12,7 +12,7 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import project_file, return_pass
 from raycrafter.core.analysis import trace_fast
-from raycrafter.core.element_drawing import mirror_tag_text
+from raycrafter.core.mirror_tags import fold_tag_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import state_from_dict, state_to_dict
@@ -228,9 +228,9 @@ def test_the_report_drawing_calls_the_mirror_that_sends_the_light_back_so():
     figure = draw_ray_diagram(state, trace_fast(state))
     texts = [text.get_text() for text in figure.axes[0].texts]
     assert "return mirror" in texts
-    assert not any(text.startswith("fold, to") for text in texts)
+    assert not any("fold" in text for text in texts)
 
 
 def test_a_flat_mirror_at_incidence_zero_is_not_tagged_as_a_fold():
     mirror = OpticalModel().make_mirror(50.0, incidence_deg=0.0)
-    assert mirror_tag_text(mirror) == "mirror, light back"
+    assert fold_tag_text(mirror) == "mirror, light back"

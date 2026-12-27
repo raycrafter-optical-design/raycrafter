@@ -47,6 +47,8 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     magnification_text,
 )
+from raycrafter.core.scan_view import swept_sections
+from raycrafter.core.section_view import X_SECTION, Y_SECTION
 from raycrafter.core.spots import SpotResult, airy_ring
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.core.transmission import objective_to_leave_out
@@ -317,7 +319,15 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             )
             for state, curvature in zip(states, curvatures)
         ]
-    return [figures.draw_named_plot(state, kind) for state in states]
+    choices = figures.PlotChoices(section=_compared_section(states))
+    return [figures.draw_named_plot(state, kind, choices=choices) for state in states]
+
+
+def _compared_section(states: list[OpticalState]) -> str:
+    """The section every design's ray diagram is drawn in, as the row shares its axes: from above
+    if some scan in x and none in y, else from the side."""
+    swept = {section for state in states for section in swept_sections(state)}
+    return X_SECTION if swept == {X_SECTION} else Y_SECTION
 
 
 def figure_width_inches(design_count: int) -> float:

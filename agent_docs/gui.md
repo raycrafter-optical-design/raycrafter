@@ -747,6 +747,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the ghosts (`Placement.section`); one element alone: `drawn_element` (picking). Every straight design has both
   sections. Folded, `refresh` greys the pill if the other section has a fold out of its plane
   (`folded_refusal`), and shows the other if only that can be drawn, going back on Unfold (`straight_section`).
+  A design opened (New, Open, Import, an example) that scans only in x is first shown in x/z, and the view goes back
+  for the next (`show_opened`, `c.scan_view.opening_section`); no edit, undo or placing turns it.
   Texts that name a direction come from the design's own element, never the drawn one.
   The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
 - `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never

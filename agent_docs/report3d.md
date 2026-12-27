@@ -1,10 +1,10 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -24,9 +24,21 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   sees it, `c.fold_mirrors.face_profile_mm`; `axis_ranges` counts its height and reach),
   a central hole (an obstruction on the face: `c.fold_mirrors.hole_radius_mm`, `is_mirror_hole`,
   #456) leaves a gap, and the obstruction is not drawn,
-  its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
+  its texts `mirror_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (named by where the light goes: 0 deg is +x, 90 +y, 180 -x, 270 -y). The report draws a
-  mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
+  mirror with `ray_diagram_figures.draw_fold_mirror` (same look as the window, which has only hover tags).
+- Benches that scan, in the report and `Bench.plot("ray_diagram")` (`section="auto"`, the default): `c.scan_view.scan_views`
+  -> a `ScanView` per section scanned in (x-z on top), with only the scan's ends and middle as fields, the other
+  scanner at rest, coloured by `field_colours.scan_colours`; `r.scan_figure.draw_scan_diagram` draws them, z and height to one
+  scale. It draws the edges and middle of the light that gets through, and faintly where a beam's edge is stopped.
+  `section="y"/"x"` = one section with every field (`draw_ray_diagram(section=)`; compared designs share one,
+  `comparison._compared_section`). Both draw with `ray_diagram_figures.draw_bench`.
+- `c.mirror_tags` -> the words of the mirrors' tags: "X galvo", "resonant", "X and Y galvos" (one tag for a pair; the
+  user's own name wins), never "fold"; a fold only where it turns out of the plane drawn. `r.tag_placement.place_tag`
+  finds each a place clear of tags, rays and lenses, with a leader line if far. Draw everything else first.
+- `c.scanned_light.drawn_light`: a scanner's traced point is on the unfolded face, so a line to it is not the way the
+  light came; drawings (side view, SVG, plots) turn the ray where its ways in and out meet. Drawing only. Not in
+  the folded view, which has both coordinates.
 - `c.svg_export`: the side view's rail as an SVG to edit in Affinity (`OM.save_svg`; the window's File > Export > Export SVG reaches it through `r.svg_figures`): its
   own writer over `plot_geometry`, a named group per field, element (assemblies nested) and plane, in mm,
   no text (Rob), background, grid or gap dimensions. A new thing drawn on the side view goes here too.
