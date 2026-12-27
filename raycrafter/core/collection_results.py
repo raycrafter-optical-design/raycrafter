@@ -92,6 +92,7 @@ BOUND_CHECKS = 27_000
 LOOK_CHECKS = 20
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
 WORTH_A_LENS = 0.03  # what a further lens must add to the light on the detector
+SEARCHES_DIFFER = 0.02  # the same scene with four lenses gave 92 % once and 90 % another time
 SEARCH_ERROR = 0.01  # how far the best design found may be below the best there is, typically
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
@@ -303,6 +304,7 @@ LIGHT_RULE = CountRule(
     lens_count=lambda design: len(design.lenses),
     as_good=SAME_SHARE,
     worth=WORTH_A_LENS,
+    differ=SEARCHES_DIFFER,
     needed=float("inf"),
     good=float("inf"),
     figure=lambda share: f"{100.0 * share:.0f} %",

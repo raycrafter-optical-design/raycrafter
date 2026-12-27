@@ -93,7 +93,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
   each named in `KNOWN_BLACK_BOXES` (maker, category, family). Fitted to (deg, beam radius mm): Cousa 8.5, 13;
   FTH100-1064 24, 9; LSM04-BB 16, 5; LSM54-850 21, 6; SL50-2P2 16.5, 6; TL200-2P2 5, 16;
-  LSM54-1050 24, 6 (the same optics as the LSM54-850 in Thorlabs' files; its caveats are in `BOX_NOTES`,
+  LSM54-1050 24, 6 (the same optics as the LSM54-850 in Thorlabs' files: `SAME_OPTICS`, a
+  search shows the two as one, `one_of_each`; its caveats are in `BOX_NOTES`,
   which becomes `CatalogEntry.notes`). The drawn size is fixed in
   `BOX_DRAWN_SEMI_APERTURE_MM`, not taken from the fit (log 261226).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
@@ -199,7 +200,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     and the coarsest that cost <= `SLACK_STREHL`. The first `CHECKED_BUILDS` builds are traced (`quick_builds`); the difference is
     in `gain_error`. Off by more than `MODEL_OFF_STREHL` (very poor designs): `TRACED_IF_OFF` builds are traced instead.
   - `c.lens_counts` `quality_by_lens_count` -> `LensCountQuality` rows, `lens_count_advice`: from designs already judged,
-    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty. `CountRule`: by which figure (Strehl
+    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty; a change within
+    `SEARCHES_DIFFER` (what two searches of one question differ by) is "about the same". `CountRule`: by which figure (Strehl
     ratio by default; points of light on a detector: `collection_results.LIGHT_RULE`). `most_possible`: says to allow one
     more if the largest number allowed was worth it.
   - In the search window (`c.strehl_adapter`): the list from `needed`, "not sure" unless `is_sure`, then the focus and the

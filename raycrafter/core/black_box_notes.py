@@ -122,6 +122,13 @@ def lights_past_vendor_field(
     return found
 
 
+def past_vendor_field(state: OpticalState) -> tuple[str, float] | None:
+    """The black box, and its vendor file's largest angle (degrees), that the design's own light
+    goes beyond (``lights_past_vendor_field``); None if it stays within every file."""
+    past = lights_past_vendor_field(state, list(state.fields))
+    return next((each for each in past if each is not None), None)
+
+
 def black_box_warnings(state: OpticalState) -> list[str]:
     """The full sentence of each of ``black_box_notes``."""
     return [note.full for note in black_box_notes(state)]
@@ -175,7 +182,8 @@ def _excesses(optic, index: int, number: int, name: str) -> list[_Excess]:
             found.append(_Excess(number, name, "lost", 0.0, 0.0, share))
     vendor = surrogate.vendor_field_deg
     if vendor is not None:
-        beyond = arriving & ~lost & (sine > np.sin(np.radians(vendor)))
+        # (light at that very angle is within the file, whatever the last digit of its sine)
+        beyond = arriving & ~lost & (sine > np.sin(np.radians(vendor)) * (1.0 + 1e-6))
         extrapolated = light[beyond].sum() / total
         if extrapolated >= LIGHT_SHARE_MIN:
             highest = float(degrees[beyond].max())

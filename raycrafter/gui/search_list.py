@@ -109,7 +109,12 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     if rest:
         second = [f"+ {' + '.join(rest)}", length]
     else:
-        second = [design.title or count, length, "" if design.title else design.makers]
+        second = [
+            design.title or count,
+            f"or {design.also}" if design.also else "",
+            length,
+            "" if design.title else design.makers,
+        ]
     return " + ".join(first), DOT.join(word for word in second if word)
 
 
@@ -136,7 +141,9 @@ def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str
             name = design.name
         length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
         count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
-        note = design.title or DOT.join(word for word in (count, length) if word)
+        also = f"or {design.also}" if design.also else ""
+        what = [design.title, also, design.doubt] if design.title else [count, length]
+        note = DOT.join(word for word in what if word)
         # The page tells designs apart by name in its overlaid plots
         number, unique = 1, name
         while unique in taken:
@@ -469,7 +476,9 @@ class DesignList(QListWidget):
                     if words
                 ),
             )
-            item.setToolTip(f"{design.name}\n{design.makers}")
+            also = f"or {design.also}: the same optics" if design.also else ""
+            lines = (design.name, also, design.makers, design.doubt)
+            item.setToolTip("\n".join(line for line in lines if line))
             self.addItem(item)
             self._add_tick_box(item, design)
         self._show_ticks()
@@ -691,7 +700,8 @@ class _Tile(QAbstractButton):
         figures = "" if design is None else design_figures(measure, design)
         practice = "" if design is None else practice_words(measure, design)
         self.setAccessibleName(", ".join(each for each in (name, figures, practice) if each))
-        self.setToolTip("\n".join(each for each in (design.name if design else "", words) if each))
+        lines = (design.name, words, design.doubt) if design else ("", words)
+        self.setToolTip("\n".join(each for each in lines if each))
         self.setMinimumWidth(150)
         self.setFixedHeight(76 if self.is_tall else 58)
 

@@ -223,9 +223,9 @@ def test_pairs_to_buy_are_set_up_for_parallel_light(result):
     assert any("fills" in note for note in pair.notes)
     # One whose mirror stands nearer than the scanner's room says so where it is compared
     (other,) = result.others_to_buy
-    assert other.name.startswith("Thorlabs LSM54-850") and other.pupil_distance_mm < 18.0
+    assert other.name.startswith("Thorlabs LSM54") and other.pupil_distance_mm < 18.0
     assert any("nearer than the 18 mm of room" in note for note in other.notes)
-    (sentence,) = [each for each in result.covered if "the bought Thorlabs LSM54-850" in each]
+    (sentence,) = [each for each in result.covered if "the bought Thorlabs LSM54" in each]
     assert "nearer than the 18 mm of room" in sentence
     # The mirror is imaged on the back aperture, so the beam stays there
     for each in (pair, *result.others_to_buy):

@@ -83,6 +83,9 @@ class FoundDesign:
     good_pupil_range_mm : (float, float) or None
         Where the search chose the distance from the pupil: over which distances the design stays
         about as good (``tube_lens_distance.good_range_mm``). None if it was not worked out.
+    same_optics : str
+        Of a bought lens: the part number of another with the same optics in its maker's files, which
+        has no row of its own (``whitebox.one_of_each``); empty if there is none.
     on_bench : list of NamedDesign
         The design as it goes on the bench, where that is not simply ``state``: the first is what
         is opened, the others are kept beside it (``found_on_bench``).
@@ -106,6 +109,7 @@ class FoundDesign:
     project_file: str = ""
     adjustments: AdjustmentAdvice | None = None
     good_pupil_range_mm: tuple[float, float] | None = None
+    same_optics: str = ""
     on_bench: list[NamedDesign] = field(default_factory=list, repr=False)
 
     @property
@@ -498,4 +502,12 @@ def nothing_found(
     return (
         "NO DESIGN: every combination with the focal length has light at the rim of a lens. "
         "Allow wider lenses, or ask for a narrower beam or field."
+    )
+
+
+def same_optics_note(bought: str, other: str) -> str:
+    """That one bought lens stands for another too."""
+    return (
+        f"{other} has the same optics in its maker's files and so the same figures; the two differ "
+        f"in their coatings. Shown is {bought}, whose coating suits this light better by its name"
     )

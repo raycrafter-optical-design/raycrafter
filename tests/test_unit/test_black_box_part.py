@@ -7,7 +7,11 @@ import pytest
 
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
-from raycrafter.core.black_box_notes import black_box_notes, black_box_warnings
+from raycrafter.core.black_box_notes import (
+    black_box_notes,
+    black_box_warnings,
+    past_vendor_field,
+)
 from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -378,6 +382,12 @@ def test_a_beam_between_the_vendors_range_and_the_fit_is_said_to_be_extrapolated
     assert note.short == "SL50-2P2 field 12.6° > vendor 11.5° (extrapolated)"
     assert "beyond the vendor file's 11.5°" in note.full and "fit" in note.full
     assert "not traced" not in note.full  # it is traced: only the fit is stretched
+
+
+def test_light_at_the_vendors_own_largest_angle_is_within_its_data():
+    assert black_box_notes(scan_lens_bench(11.5)) == []
+    assert past_vendor_field(scan_lens_bench(0.0, 11.5)) is None
+    assert past_vendor_field(scan_lens_bench(0.0, 11.6)) == ("SL50-2P2", 11.5)
 
 
 def test_the_worst_field_is_the_one_the_status_line_shows():

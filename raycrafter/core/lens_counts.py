@@ -6,7 +6,8 @@ searched again. A number of lenses that the search left out (``fewest_lenses``, 
 to be so. The figure is the median Strehl ratio as built that the search ranks by.
 
 Another lens costs money, light, length and work, so it has to add ``WORTH_A_LENS``, and more than so
-few builds can be wrong by; near ties go to fewer lenses.
+few builds can be wrong by; near ties go to fewer lenses. A difference no larger than that between
+two searches of the same question is called "about the same".
 
 A search that ranks by another figure has its own ``CountRule`` and its own kind of row (the light on
 a detector: ``collection_results.LIGHT_RULE``). It has no Qt code.
@@ -24,6 +25,7 @@ from raycrafter.core.searched_design import GOOD_STREHL, LIKELY_ERRORS, _plain
 LENS_COUNTS = (1, 2, 3)
 AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
+SEARCHES_DIFFER = 0.01  # two searches of one question may find this much more or less
 A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
 ENDED = "not known, as the search was ended before"
 NONE_JUDGED = "searched, but none was found, or none that RayCrafter's check let through"
@@ -153,6 +155,9 @@ class CountRule:
         Designs this near the best are as good: the shortest of them is shown.
     worth : float
         What a further lens must add.
+    differ : float
+        What two searches of the same question may differ by: a gain within it is none that can be
+        relied on, and is called "about the same".
     needed, good : float
         A lens that adds ``needed``, or brings the figure to ``good``, is called needed.
     figure, gain, change : callable
@@ -168,6 +173,7 @@ class CountRule:
     lens_count: Callable[[Any], int] = lambda design: len(design.parts)
     as_good: float = AS_GOOD_STREHL
     worth: float = WORTH_A_LENS
+    differ: float = SEARCHES_DIFFER
     needed: float = A_NEEDED_LENS
     good: float = GOOD_STREHL
     figure: Callable[[float], str] = lambda value: f"{value:.2f}"
@@ -280,7 +286,9 @@ def lens_count_advice(
         error = math.hypot(row.figure_error, chosen.figure_error) if is_built else 0.0
         change = f"{rule.change(value(chosen), value(row))}{how}"
         lens = f"A {ORDINALS[row.lenses]} lens"
-        if gain < rule.worth:
+        if abs(gain) <= rule.differ + 1e-9:
+            said.append(f"{lens} gives about the same ({change}): not worth it.")
+        elif gain < rule.worth:
             shown, least = rule.gain(said_gain), rule.gain(rule.worth)
             is_nothing = gain <= 0.0 or shown == rule.gain(0.0)
             verdict = "gains nothing" if is_nothing else f"gains {shown}"

@@ -471,9 +471,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   approximate). The share is of the **light**: 31x31 rays evenly over the pupil's area (`pupil_points("uniform")`),
   each weighted by the intensity arriving, not a count of a hexapolar pattern (127 rays missed the TL200-2P2's
   6-12 % loss). Below `LIGHT_SHARE_MIN` (0.5 %) no note. `Surrogate.vendor_field_deg`
-  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit goes to 16.5): light beyond the vendor
-  file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); the other boxes'
-  vendor ranges are not recorded. A wavelength beyond a box is refused where set, so never a note. Status line:
+  (`whitebox.BOX_VENDOR_FIELD_DEG`: SL50-2P2 11.5 deg, its fit goes to 16.5; from the fields of each vendor file): light beyond the vendor
+  file but inside the fit is "extrapolated", a separate note (traced, unlike outside the fit); not recorded for
+  the FTH100-1064 (its file turns mirrors) and the Cousa (fields to 3 deg, fit to 8.5). A wavelength beyond a box is refused where set, so never a note. Status line:
   `short` of the worst field per box and limit goes FIRST in the line (it cuts off the end), the `full`
   sentences go in the tooltip; the report and MCP `get_summary["warnings"]` take `full`. Worked out at each
   change, kept through drags; one trace per field, only with a box.

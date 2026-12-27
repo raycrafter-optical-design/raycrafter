@@ -24,6 +24,7 @@ PARTS = (
     "AC127-050-B",  # too narrow for the light
     "Thorlabs SL50-2P2",
     "Thorlabs LSM54-850",
+    "Thorlabs LSM54-1050",  # the same optics with another coating
     "Thorlabs TL200-2P2",
 )
 

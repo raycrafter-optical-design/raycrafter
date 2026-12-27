@@ -35,6 +35,7 @@ from raycrafter.core.strehl_adapter import (
     Beside,
     Reporter,
     Steps,
+    doubt_of,
     light_lost,
     request_limits,
     spot_facts,
@@ -141,7 +142,8 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Bought whole"),
     ]
     others = ", ".join(
-        f"{design.name} (f = {design.measures.focal_length_mm:.0f} mm)"
+        f"{design.name} (f = {design.measures.focal_length_mm:.0f} mm"
+        + (f", {doubt})" if design.state and (doubt := doubt_of(design.state)) else ")")
         for design in result.others_to_buy
     )
     left_out = [f"Other scan lenses to buy near this focal length: {others}."] if others else []

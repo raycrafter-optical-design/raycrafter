@@ -501,7 +501,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   right); `report_to_plain` for another process or a file. `ReportedDesign.curve` (`Curve`): the measure against the angle
   or the wavelength, for the figure beside a design: what the search knows, with the builds at each place
   (`AsBuilt.by_place`); `c.search_curve` works out the angles between with `compute_wavefront_vs_field`, in the worker,
-  once a design is looked at. So a search needs only an adapter from its own result.
+  once a design is looked at. `ReportedDesign.doubt`: a bought lens traced past its maker's own file
+  (`strehl_adapter.doubt_of`, `black_box_notes.past_vendor_field`): in the list, on the tile ("?"), beside the figure and in
+  `left_out`; `also`: a lens it stands for too (`whitebox.one_of_each`). So a search needs only an adapter from its own result.
 - `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
   `c.search_objective`: the largest angle from an objective's maker, magnification and field of view (`MAKERS`: each one's
   tube lens and where that is from; `largest_angle_deg`, `angle_rows`), and the back aperture from the NA. `Box.shown`,
@@ -518,7 +520,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   opens `g.housing_dialog` (section to scale and a box for each size); its key (`own`) is also the choice of the box before it;
   it follows a maker's detector and keeps the sizes once "Custom detector" is chosen. `DetectorChoice.own` takes it to the
   search. Renamed in the detector's menu on the bench. Tests `test_own_housing`.
-- **Ten rules for every search's form and result** (#593, asked for by the user; build each once, as a shared row or a
+- **Ten rules for every search's form and result** (#593; build each once, as a shared row or a
   shared part of the result, and go through them before a search joins):
   1. A microscopist's words that name the thing on the table ("back aperture diameter", not "width of the light").
   2. Ask nothing the user may not know or care about: such a row has "any", and the search says what it chose and how

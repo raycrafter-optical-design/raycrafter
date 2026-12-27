@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.black_box_notes import past_vendor_field
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
@@ -323,6 +324,8 @@ class Reporter:
             lengths=air_lengths(shown, self.has_image),
             notes=self._notes(design),
             title=title,
+            also=design.same_optics,
+            doubt=doubt_of(design.state),
         )
 
     def _every_fact(self, design: FoundDesign) -> tuple[Fact, ...]:
@@ -729,6 +732,13 @@ def why_not_the_first(
 
 
 # -------------------------------------------------------------- what was searched
+
+
+def doubt_of(state: OpticalState) -> str:
+    """That a bought lens's figures are for light at a larger angle than its maker's file is made for
+    (``ReportedDesign.doubt``); empty if they are not."""
+    past = past_vendor_field(state)
+    return "" if past is None else f"beyond the maker's data ({past[1]:g}\u00b0)"
 
 
 def coverage_words(coverage: Coverage, threes: str) -> str:

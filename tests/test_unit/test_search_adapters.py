@@ -304,6 +304,11 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
     report = result.report
     assert_told_in_order(told, report)
     assert {each.kind for each in report.beside} == {SIMPLE, BOUGHT}
+    # The SL50-2P2's own file ends at 11.5 degrees: its figure at 13 is marked wherever it stands
+    (bought,) = [each for each in report.beside if each.kind == BOUGHT]
+    assert bought.doubt == "beyond the maker's data (11.5\u00b0)"
+    assert bought.doubt in practice_words(report.measure, bought)
+    assert not any(each.doubt for each in report.everything if each is not bought)
     best = report.designs[0]
     facts = {fact.name: fact.value for fact in best.facts}
     summary = compute_design_summary(result.benches[best.key])

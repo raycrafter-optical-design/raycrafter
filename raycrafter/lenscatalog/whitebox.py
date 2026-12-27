@@ -23,6 +23,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -142,8 +143,23 @@ BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 # in the packaged surrogates, which hold only the field they were sampled to.
 # - SL50-2P2: 11.5 degrees; the fit was sampled to 16.5, past the corner of a square scan (#575).
 # - LSM54-1050: 14.5 degrees; the fit was sampled to 24, past most of where the lens cuts its beam.
-# The other boxes' vendor ranges are not recorded here.
-BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5, "Thorlabs LSM54-1050": 14.5}
+# - LSM54-850: 14.5 degrees too; the fit goes to 21.
+# - LSM04-BB: 10.6 degrees; the fit goes to 16.
+# - TL200-2P2: images up to 11 mm from the axis, 3.15 degrees; the fit goes to 5.
+# Not recorded: the FTH100-1064, whose file turns the light with scan mirrors and has no field angles,
+# and the Cousa, whose file has fields to 3 degrees while the fit goes to 8.5.
+BOX_VENDOR_FIELD_DEG = {
+    "Thorlabs SL50-2P2": 11.5,
+    "Thorlabs LSM54-1050": 14.5,
+    "Thorlabs LSM54-850": 14.5,
+    "Thorlabs LSM04-BB": 10.6,
+    "Thorlabs TL200-2P2": 3.15,
+}
+
+
+# Boxes with the same optics in their vendor's files, and the wavelength (nm) that each is coated for
+# by its name: a search shows one row for them (``one_of_each``).
+SAME_OPTICS = ({"Thorlabs LSM54-850": 850.0, "Thorlabs LSM54-1050": 1050.0},)
 
 
 # What a user should know of a box that its numbers do not show, by part number: the lens
@@ -450,3 +466,26 @@ def package(input_folder: Path) -> dict:
             ),
         }
     return {"source": {"vendor": VENDOR_NAME, "n_lenses": len(lenses)}, "lenses": lenses}
+
+
+def one_of_each(
+    entries: Sequence[CatalogEntry], wavelength_nm: float
+) -> list[tuple[CatalogEntry, str]]:
+    """The entries with one for each set of the same optics (``SAME_OPTICS``), the one coated for
+    the nearest wavelength, in the first one's place; and with each the part number of the other
+    that it stands for ("" if none)."""
+    known = {entry.part_number: entry for entry in entries}
+    kept: list[tuple[CatalogEntry, str]] = []
+    done: set[str] = set()
+    for entry in entries:
+        if entry.part_number in done:
+            continue
+        coated = next((each for each in SAME_OPTICS if entry.part_number in each), {})
+        same = [name for name in coated if name in known]
+        same.sort(key=lambda name: abs(coated[name] - wavelength_nm))
+        done.update(same)
+        if len(same) < 2:
+            kept.append((entry, ""))
+        else:
+            kept.append((known[same[0]], same[1]))
+    return kept

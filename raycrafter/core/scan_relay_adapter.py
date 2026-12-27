@@ -52,6 +52,7 @@ from raycrafter.core.strehl_adapter import (
     Advice,
     Beside,
     Reporter,
+    doubt_of,
     light_lost,
     request_limits,
     which_design,
@@ -235,10 +236,11 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
     others = [
         f"{each.name} (fills {_share(each)}"
         + (
-            f", {each.measures.as_built.median_strehl:.2f} in practice)"
+            f", {each.measures.as_built.median_strehl:.2f} in practice"
             if each.measures.as_built is not None
-            else ")"
+            else ""
         )
+        + (f", {doubt})" if each.state and (doubt := doubt_of(each.state)) else ")")
         for each in result.others_to_buy
     ]
     found = reporter.report(asked, result, beside, "", [])

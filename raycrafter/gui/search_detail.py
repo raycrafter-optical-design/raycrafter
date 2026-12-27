@@ -191,7 +191,7 @@ class DesignPane(QFrame):
 
     def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
         """Show this design of the report."""
-        self.title.setText(design.name if not design.title else f"{design.title}: {design.name}")
+        self.title.setText(design.heading)
         self.picture.show_design(design.drawing)
         self.verdict.setText(verdict_words(report, design))
         self.facts.show_facts(design.facts[:FACTS_BESIDE])
@@ -331,7 +331,7 @@ class CloseLook(QWidget):
 
     def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
         """Show everything there is to know of this design."""
-        name = design.name if not design.title else f"{design.title}: {design.name}"
+        name = design.heading
         self.title.setText(name)
         self.title.setToolTip(name)
         worst = "" if design.curve is None else worst_words(design.curve)

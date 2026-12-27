@@ -121,9 +121,19 @@ def light_advice(*shares: float, most: int = 5) -> str:
 def test_onto_a_detector_a_lens_is_judged_by_points_of_light():
     text = light_advice(0.60, 0.70, 0.71)
     assert "A third lens is worth it: 60 \u2192 70 %." in text
-    assert "A fourth lens gains 1 point (70 \u2192 71 %): not worth it." in text
+    assert "A fourth lens gives about the same (70 \u2192 71 %): not worth it." in text
     assert text.endswith("Take three lenses: a + b + c.")
     assert "gains just under 3 points" in light_advice(0.600, 0.628)
+
+
+def test_a_gain_that_two_searches_may_differ_by_is_about_the_same():
+    """Two searches of one scene with four lenses gave 92 and 90 %; a Strehl ratio moves less."""
+    for other in (0.90, 0.92, 0.94):
+        assert "A third lens gives about the same" in light_advice(0.92, other)
+    assert "gains just under 3 points" in light_advice(0.90, 0.926)
+    assert "gains nothing" in light_advice(0.92, 0.89)
+    text = advice(design("a", 0.847), design("a+b", 0.857))
+    assert "A second lens gives about the same (0.85 \u2192 0.86 as built): not worth it." in text
 
 
 def test_a_further_lens_is_suggested_only_if_the_last_was_worth_it_and_more_are_possible():

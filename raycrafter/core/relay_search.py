@@ -99,6 +99,7 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     give_ranks,
     left_out_sentence,
+    same_optics_note,
     tie_sentence,
     tolerance_sentence,
 )
@@ -584,10 +585,14 @@ def _pairs_to_buy(
 
     known = [entry for entry in catalog.values() if _covers(entry, low, high)]
     tubes = [entry for entry in known if entry.category == TUBE_LENSES]
+    scans = whitebox.one_of_each(
+        [entry for entry in known if entry.category == SCAN_LENSES], 0.5 * (low + high)
+    )
+    same_optics = {scan.part_number: same for scan, same in scans if same}
     pairs = [
         min(((scan, tube) for tube in tubes), key=lambda pair: (off(*pair), pair[1].part_number))
-        for scan in known
-        if scan.category == SCAN_LENSES and tubes
+        for scan, _same in scans
+        if tubes
     ]
     pairs = sorted(pairs, key=lambda pair: (off(*pair), pair[0].part_number))
     pairs = [pair for pair in pairs if off(*pair) <= MAGNIFICATION_REACH]
@@ -602,7 +607,13 @@ def _pairs_to_buy(
         if len(bought) == PAIRS_TO_BUY or stop():
             break
         try:
-            bought.append(_pair_to_buy(scan, tube, request, catalog))
+            design = _pair_to_buy(scan, tube, request, catalog)
+            if scan.part_number in same_optics:
+                design.same_optics = same_optics[scan.part_number]
+                scans_named = f"{scan.part_number} or {design.same_optics}"
+                design.name = f"{scans_named}{BETWEEN_PARTS}{tube.part_number}"
+                design.notes.insert(0, same_optics_note(scan.part_number, design.same_optics))
+            bought.append(design)
         except ValueError as reason:
             said.append(
                 f"{scan.part_number} with {tube.part_number} could not be set up for this light: "

@@ -108,6 +108,7 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     give_ranks,
     left_out_sentence,
+    same_optics_note,
     tie_sentence,
     tolerance_sentence,
 )
@@ -608,11 +609,16 @@ def _lenses_to_buy(
                 f"No scan lens of the catalogue that covers {span} has a focal length near {focal:g} mm"
             ],
         )
-    chosen = covering[:1] + [entry for entry in covering[1:] if off(entry) <= OTHERS_TO_BUY_REACH]
+    near = covering[:1] + [entry for entry in covering[1:] if off(entry) <= OTHERS_TO_BUY_REACH]
     said, bought = [], []
-    for entry in chosen:
+    for entry, same in whitebox.one_of_each(near, 0.5 * (low + high)):
         try:
-            bought.append(_set_up_bought(entry, request, catalog))
+            design = _set_up_bought(entry, request, catalog)
+            if same:
+                design.same_optics = same
+                design.name = f"{entry.part_number} or {same}"
+                design.notes.insert(0, same_optics_note(entry.part_number, same))
+            bought.append(design)
         except ValueError as reason:
             said.append(f"{entry.part_number} could not be set up for this light: {reason}")
     return (bought[0], bought[1:], said) if bought else (None, [], said)
