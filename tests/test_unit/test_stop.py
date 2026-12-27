@@ -401,7 +401,7 @@ def test_aiming_from_the_last_solution_gives_the_same_rays(vergence_dioptres, fi
         model.state.fields[1].wavelength_nm += 5.0
         if step == 3:
             model.set_aperture_diameter(2, 4.0)
-        warm = model.trace_fast()
+        warm = model.trace_fast(from_memory=True)
         cold = analysis.trace_fast(model.state)
         for warm_spot, cold_spot in zip(warm.spots, cold.spots):
             # No edge ray is lost to the looser tolerance (some are clipped by the lenses).
@@ -417,7 +417,7 @@ def test_what_is_remembered_does_not_mislead_after_a_large_change():
     model.set_stop(0)  # another stop altogether
     model.state.fields[1].angle_deg = 6.0
     np.testing.assert_allclose(
-        model.trace_fast().spot.position_y,
+        model.trace_fast(from_memory=True).spot.position_y,
         analysis.trace_fast(model.state).spot.position_y,
         atol=1e-3,
     )
@@ -556,7 +556,7 @@ def test_a_warm_start_does_not_fill_a_stop_that_a_fresh_aiming_refuses():
     model.trace_fast()
     for z in (180.0, 195.0, 199.0, 199.9, 199.999, 200.0):
         model.state.elements[1].z = z
-        warm = model.trace_fast()
+        warm = model.trace_fast(from_memory=True)
         cold = analysis.trace_fast(model.state)
         assert (warm.stop_values[0] is None) == (cold.stop_values[0] is None), z
 

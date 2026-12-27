@@ -190,6 +190,9 @@ class FastTrace:
     # Whether the spots of cut beams were left as their pattern over the whole beam shows them,
     # to save time (``trace_fast``'s ``spots_within_s``): they are to be measured afterwards.
     spots_held_back: bool = False
+    # Whether the fields were aimed at the stop from what earlier traces left in the ``memory``:
+    # which rays are found can then, rarely, differ from the design opened afresh.
+    aimed_from_memory: bool = False
 
     @property
     def spot(self) -> SpotResult:
@@ -477,12 +480,17 @@ def trace_fast(
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
 
-    ``memory`` speeds up aiming the fields at the stop (see ``aim_memory.AimMemory``).
+    ``memory`` speeds up aiming the fields at the stop (see ``aim_memory.AimMemory``); without
+    one, or with an empty one, they are aimed afresh.
     ``spot_rings`` is the number of hexapolar rings of the drawn spot; the spot's numbers
     (RMS, centroid) come from other rays and do not depend on it.
     """
     start = time.perf_counter()
     dragging = not exact_lit_pupil
+    # With none given, an empty one: a script's numbers are then those of the window with the
+    # design opened afresh, which can differ where almost none of the beam gets through.
+    memory = AimMemory() if memory is None else memory
+    launches_before = memory.launches
     if spots_within_s is not None and spots_within_s <= 0.0:
         exact_lit_pupil = False  # no grid, whose spots would not be measured
     optic = build_optic(state)
@@ -638,6 +646,7 @@ def trace_fast(
         stop_values,
         lit_outside_clear,
         held_back,
+        aimed_from_memory=0 < launches_before < memory.launches,
     )
 
 
