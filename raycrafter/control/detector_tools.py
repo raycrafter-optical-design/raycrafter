@@ -10,7 +10,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import orientation_key
-from raycrafter.core.detector_parts import detector_parts, part_of
+from raycrafter.core.detector_parts import detector_parts, housing_from_plain, part_of
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import Detector
 
@@ -28,6 +28,14 @@ def detector_properties(detector: Detector | None) -> dict | None:
         "acceptance_na": detector.acceptance_na,
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
         "part_number": detector.part_number,
+        "name": detector.name,
+        "housing": None
+        if part is None
+        else {
+            "active_depth_mm": part.active_depth_mm,
+            "front_width_mm": part.front_width_mm,
+            "openings": [asdict(opening) for opening in part.openings],
+        },
         "housing_front_mm": None if part is None else part.active_depth_mm,
         "housing_front_is_known": None if part is None else part.active_depth_is_known,
     }
@@ -84,6 +92,8 @@ class DetectorTools:
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
         part_number: str | None = None,
+        housing: dict | None = None,
+        name: str | None = None,
     ) -> dict:
         """Put a detector on the image plane, or change the one there.
 
@@ -106,6 +116,11 @@ class DetectorTools:
         The housing begins ``housing_front_mm`` in front of the image plane
         (``housing_front_is_known`` false: derived, not stated by the maker; tell the user); keep
         lenses out of it (``get_summary`` warns). "custom" frees the shape and size again.
+
+        A custom detector can have a ``housing`` of its own, which clips the light likewise: give
+        ``active_depth_mm`` (the active area behind the housing's front), ``front_width_mm`` and
+        ``openings``, front to back, each with ``from_mm``, ``to_mm`` (behind the front) and
+        ``diameter_mm``. ``name`` is what a custom one is called ("": its usual name).
         """
         self.model.set_detector(
             shape,
@@ -115,6 +130,8 @@ class DetectorTools:
             acceptance_na,
             acceptance_half_angle_deg,
             part_number,
+            None if housing is None else housing_from_plain(housing),
+            name,
         )
         return self.get_design()
 

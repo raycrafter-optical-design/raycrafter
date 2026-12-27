@@ -38,6 +38,10 @@ class DetectorInfo:
         The largest angle to the detector's normal it takes light at; None for any angle.
     part_number : str or None
         The maker's detector it is (one of ``list_detectors``); None for a custom one.
+    name : str
+        What it is called.
+    housing : dict or None
+        Its housing, as ``set_detector`` takes one; None if it has none.
     housing_front_mm : float or None
         How far in front of the image plane a named detector's housing begins.
     housing_front_is_known : bool or None
@@ -52,6 +56,8 @@ class DetectorInfo:
     acceptance_na: float | None = None
     acceptance_half_angle_deg: float | None = None
     part_number: str | None = None
+    name: str = ""
+    housing: dict | None = None
     housing_front_mm: float | None = None
     housing_front_is_known: bool | None = None
 
@@ -82,6 +88,8 @@ class DetectorMethods:
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
         part_number: str | None = None,
+        housing: dict | None = None,
+        name: str | None = None,
     ) -> DetectorInfo:
         """Put a detector on the image plane, or change the one there, and return it.
 
@@ -107,6 +115,12 @@ class DetectorMethods:
         part_number : str, optional
             A maker's detector, one of ``list_detectors``. Its shape and size are then fixed,
             and the openings of its housing clip the light on it. "custom" frees them again.
+        housing : dict, optional
+            Of a custom detector: ``active_depth_mm`` (its active area behind the housing's
+            front), ``front_width_mm``, and ``openings``, front to back, each a dict of
+            ``from_mm``, ``to_mm`` (behind the front) and ``diameter_mm``. They clip the light.
+        name : str, optional
+            What a custom detector is called; "" for its usual name.
 
         Raises
         ------
@@ -135,6 +149,10 @@ class DetectorMethods:
             arguments["shape"] = str(shape)
         if part_number is not None:
             arguments["part_number"] = part_number
+        if housing is not None:
+            arguments["housing"] = housing
+        if name is not None:
+            arguments["name"] = name
         result = self._call("set_detector", **arguments)
         return DetectorInfo(**result["detector"])
 

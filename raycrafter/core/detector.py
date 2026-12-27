@@ -36,9 +36,9 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core.detector_parts import CUSTOM, find_part
+from raycrafter.core.detector_parts import CUSTOM, check_housing, find_part
 from raycrafter.core.gaps import minimum_image_gap_mm
-from raycrafter.core.state import Detector, DetectorShape, OpticalState
+from raycrafter.core.state import Detector, DetectorHousing, DetectorShape, OpticalState
 
 DETECTOR_RAYS = 1000  # per field, for the fraction of the light on the detector
 DRAG_DETECTOR_RAYS = 300  # while something is dragged: good to about a percentage point
@@ -66,6 +66,8 @@ def changed_detector(
     acceptance_na: float | None = None,
     acceptance_half_angle_deg: float | None = None,
     part_number: str | None = None,
+    housing: DetectorHousing | None = None,
+    label: str | None = None,
 ) -> Detector:
     """A copy of ``detector`` with the given settings; what is not given keeps its value.
 
@@ -89,6 +91,10 @@ def changed_detector(
     part_number : str, optional
         A named detector (``detector_parts``), which sets the shape and size; "custom" frees
         them again, starting from what they were.
+    housing : DetectorHousing, optional
+        Of a custom detector; a named one's is its own.
+    label : str, optional
+        What a custom detector is called; empty for its usual name.
 
     Raises
     ------
@@ -119,12 +125,22 @@ def changed_detector(
         raise ValueError(f"A detector's shape is one of {allowed}, not {shape!r}")
 
     sizes = {"diameter_mm": diameter_mm, "width_mm": width_mm, "height_mm": height_mm}
+    if detector.part_number is not None and (housing is not None or label):
+        raise ValueError(
+            f"A {detector.part_number} has its own housing and name; choose the part number "
+            f'"{CUSTOM}" to give others'
+        )
     changes: dict[str, Any] = {
         name: float(value) for name, value in sizes.items() if value is not None
     }
     for name, value in changes.items():
         check_size(value, name.removesuffix("_mm"))
 
+    if housing is not None:
+        check_housing(housing)
+        changes["housing"] = housing
+    if label is not None:
+        changes["label"] = label.strip()
     if shape is not None:
         changes["shape"] = DetectorShape(shape)
     if acceptance_na is not None:
@@ -155,7 +171,9 @@ def _named(detector: Detector, part_number: str) -> Detector:
         return replace(detector, part_number=None)
     part = find_part(part_number)
     sizes: dict[str, Any] = part.sizes_mm
-    return replace(detector, part_number=part.part_number, shape=part.shape, **sizes)
+    return replace(
+        detector, part_number=part.part_number, shape=part.shape, housing=None, label="", **sizes
+    )
 
 
 def set_detector(
@@ -167,6 +185,8 @@ def set_detector(
     acceptance_na: float | None = None,
     acceptance_half_angle_deg: float | None = None,
     part_number: str | None = None,
+    housing: DetectorHousing | None = None,
+    label: str | None = None,
 ) -> Detector:
     """Put a detector on the image plane, or change the one there; return it.
 
@@ -182,6 +202,8 @@ def set_detector(
         acceptance_na,
         acceptance_half_angle_deg,
         part_number,
+        housing,
+        label,
     )
     return state.detector
 
