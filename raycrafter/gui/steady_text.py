@@ -29,9 +29,7 @@ def steady_width(text: str, metrics: QFontMetrics) -> int:
     return digits * digit_width(metrics) + others
 
 
-def draw_steady(
-    painter: QPainter, x: int, baseline: int, text: str, metrics: QFontMetrics
-) -> None:
+def draw_steady(painter: QPainter, x: int, baseline: int, text: str, metrics: QFontMetrics) -> None:
     """Draw a text whose digits all take the same room, each in the middle of its own."""
     room = digit_width(metrics)
     for piece in _PIECES.findall(text):
