@@ -39,6 +39,8 @@ def draw_transmission(spectrum: TransmissionSpectrum, wavelength_nm: float) -> F
         (spectrum.surfaces, "surfaces alone", palette.SAGITTAL, "--", 1.2),
         (spectrum.glass, "glass alone", palette.AIRY, ":", 1.6),
     ]
+    if spectrum.objectives_not_counted:
+        axes.set_title("Objective not counted", fontsize=10, color=palette.TEXT, loc="left")
     if spectrum.has_black_box:
         lines.append((spectrum.black_box, "black box alone", palette.FAINT, "-.", 1.4))
     if spectrum.polarisation is not None:

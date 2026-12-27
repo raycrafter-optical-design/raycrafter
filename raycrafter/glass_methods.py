@@ -55,7 +55,8 @@ class GlassMethods:
         "coated", "uncoated" or "cemented"), ``pieces`` (each glass's path length and
         ``internal_transmission``) and ``notes``, the assumptions made. A coated surface is
         taken to reflect the vendor's published limit for its coating (see
-        ``raycrafter.core.transmission``).
+        ``raycrafter.core.transmission``). A datasheet objective's own losses are not known:
+        ``objectives_not_counted`` names it, ``notes`` says so, and ``total`` is without them.
 
         Raises
         ------

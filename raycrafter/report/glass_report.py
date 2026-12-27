@@ -46,7 +46,7 @@ def glass_chips(
     # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
     if not result.unavailable_reason:
         label = "Glass and coating transmission"
-        if objective_left_out:
+        if objective_left_out or result.objectives_not_counted:
             label += " (objective not counted)"
         chips.append((label, percent_text(result.glass_and_coatings)))
     if result.polarisation is not None:  # (#592)
@@ -86,8 +86,9 @@ def _transmission_card(
     subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
     if result.polarisation is not None:
         subtitle += ", with the share left by polarisation"
-    if objective:
+    if objective or result.objectives_not_counted:
         subtitle += ", the objective not counted"
+    if objective:
         with_objective = model.compute_transmission()
         if with_objective.unavailable_reason:
             body += figures.notes_html(
@@ -95,6 +96,8 @@ def _transmission_card(
             )
         else:
             total = percent_text(with_objective.total)
+            if with_objective.objectives_not_counted:  # a tick cannot bring this one in
+                total += " (the datasheet objective's own losses are not known)"
             # The style sheet shows one of the two blocks after the checkbox (report.css).
             body = (
                 '<input type="checkbox" class="count-objective" id="count-objective">'
@@ -197,6 +200,7 @@ def _transmission_table(result: TransmissionResult) -> str:
                 percent_text(medium.internal_transmission),
             ]
         )
+    rows += [[name, "", "", "", "not counted"] for name in result.objectives_not_counted]
     return _table(["Lens", "Coating", "Reflected", "Absorbed", "Passes"], rows)
 
 

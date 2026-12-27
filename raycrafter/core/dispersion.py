@@ -49,7 +49,7 @@ from raycrafter.core.glass_path import (
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedMirror
-from raycrafter.core.transmission import spectrum_wavelengths
+from raycrafter.core.transmission import objectives_not_known, spectrum_wavelengths
 
 SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
 DERIVATIVE_STEP_UM = 1e-3  # for the second derivative of the refractive index
@@ -217,11 +217,6 @@ def _black_box_gdd(boxes: list[BlackBoxCrossing], wavelength_nm) -> tuple[list[f
     return values, ""
 
 
-def objectives_not_counted(state: OpticalState) -> list[str]:
-    """The names of the datasheet objectives, whose own GDD is not known."""
-    return list(dict.fromkeys(lens.name for lens in state.lenses if lens.is_objective))
-
-
 def objective_not_counted_note(names: list[str]) -> str:
     """The sentence that says the datasheet objectives ``names`` are not in the GDD."""
     return f"The objective's own pulse stretching is not known and not counted ({', '.join(names)})"
@@ -266,10 +261,11 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
     lenses = sorted(lenses + boxes, key=lambda lens: lens.element_index)
     if path.black_boxes:
         notes.append(_black_box_range_note(path.black_boxes))
-    ideal = [lens.name for lens in state.lenses if lens.is_ideal_thin_lens]
-    if ideal:
-        notes.append(f"Paraxial lenses contain no glass, so add nothing: {', '.join(ideal)}")
-    objectives = objectives_not_counted(state)
+    if path.paraxial_lenses:
+        notes.append(
+            f"Paraxial lenses contain no glass, so add nothing: {', '.join(path.paraxial_lenses)}"
+        )
+    objectives = objectives_not_known(state)
     if objectives:
         notes.append(objective_not_counted_note(objectives))
     notes += substitution_notes([piece.glass for piece in path.pieces])
@@ -345,7 +341,7 @@ def compute_dispersion_spectrum(
     for box in path.black_boxes:
         total += box.surrogate.group_delay_dispersion_fs2(box.ray, wavelengths_nm * 1e-3)
     notes = [_black_box_range_note(path.black_boxes)] if path.black_boxes else []
-    objectives = objectives_not_counted(state)
+    objectives = objectives_not_known(state)
     if objectives:
         notes.append(objective_not_counted_note(objectives))
     return DispersionSpectrum(wavelengths_nm, total, notes=notes, objectives_not_counted=objectives)

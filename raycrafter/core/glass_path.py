@@ -111,7 +111,8 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         raise IndexError(f"There is no field {number}")
     light = state.fields[number]
     path = CentralRayPath(number, light.wavelength_nm)
-    path.paraxial_lenses = [lens.name for lens in state.lenses if lens.is_paraxial]
+    # Ideal lenses only: a datasheet objective has glass, if unknown (transmission.objectives_not_known)
+    path.paraxial_lenses = [lens.name for lens in state.lenses if lens.is_ideal_thin_lens]
     real_lenses = [
         (index, element)
         for index, element in enumerate(state.elements)

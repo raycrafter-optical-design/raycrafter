@@ -46,7 +46,7 @@ Each release also has a release message on
 
 **Fixes**
 
-- **The pulse stretching (GDD) of a datasheet objective is not known, and RayCrafter now says so**: the status bar, the window of numbers, the report, scripts and agents say that the objective is not counted, where it was silently taken as zero.
+- **The losses and the pulse stretching (GDD) of a datasheet objective are not known, and RayCrafter now says so**: the status bar, the window of numbers, the report, scripts and agents say that the objective is not counted, where it was silently left out of the transmission and taken as zero in the GDD. The numbers are the same as before.
 - **Designs that fill their stop and cut much of the beam are quick to edit**: a complete objective with its front to a parallel beam took 1.5 to 2 s for every change. Rays are now aimed at the stop in compiled code, with the same results. Should a redraw still take over 0.1 s, the rays are drawn at once and the spots follow.
 - **After an edit, rays that could not reach the stop before are looked for again.** They could stay missing until the design was opened anew: with one objective, the RMS spot was then 5 % small.
 - **The numbers at the bottom of the window stay in their places while they change**, e.g. while a wave plate is turned: every digit has the same room, and 0.4 %, 9 % and 95 % take the same room.

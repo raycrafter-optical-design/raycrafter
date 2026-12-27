@@ -168,9 +168,14 @@ class GlassDialog(QDialog):
             rows += _rows_not_counted(transmission, dispersion)
             total_transmission = percent_text(transmission.total)
         # A datasheet objective: neither its transmission nor its GDD is known.
+        unknown = transmission.objectives_not_counted + dispersion.objectives_not_counted
         rows += [
-            (name, "-" if total_transmission == "-" else NOT_COUNTED, NOT_COUNTED)
-            for name in dispersion.objectives_not_counted
+            (
+                name,
+                "-" if total_transmission == "-" else NOT_COUNTED,
+                "-" if dispersion.unavailable_reason else NOT_COUNTED,
+            )
+            for name in dict.fromkeys(unknown)
         ]
         self.heading.setText(heading)
         if transmission.polarisation is not None:

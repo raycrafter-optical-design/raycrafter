@@ -23,8 +23,10 @@ Along the central ray of a field (``glass_path``):
 Which coating a lens has comes from the catalogue, by its vendor and part number. Where that
 does not say, it is the one the user gave the lens (``lens_coating``, #316), whose reflectance
 may be calculated for each face; without one it is taken to be uncoated. A window has its own
-(``windows``). Paraxial lenses lose nothing. A black box's surrogate has no loss data: a box
-with a measured value for the whole of it (``whitebox.BOX_TRANSMISSION``, with its source)
+(``windows``). Ideal (paraxial) lenses lose nothing. A datasheet objective (#355) has losses that
+are not known (``objectives_not_known``): none are counted, and the result says so. A black box's
+surrogate has no loss data: a box with a measured value for the whole of it
+(``whitebox.BOX_TRANSMISSION``, with its source)
 passes that, and counts as a row of its own (``TransmissionResult.black_boxes``); a design with
 a box without one has no transmission (#289). Light reflected more than once (ghosts) is
 counted as lost. Light blocked by rims and apertures is not a loss counted here.
@@ -208,6 +210,8 @@ class TransmissionResult:
     black_boxes: list[BlackBoxLoss] = field(default_factory=list)  # measured, whole box (#289)
     # The light's polarisation, whose share is in ``total`` (#592); None if nothing is polarised
     polarisation: PolarisationResult | None = None
+    # The datasheet objectives' names: their own losses are not known and not in ``total``
+    objectives_not_counted: list[str] = field(default_factory=list)
 
     @property
     def glass_and_coatings(self) -> float:
@@ -250,6 +254,7 @@ class TransmissionSpectrum:
     notes: list[str] = field(default_factory=list)
     # What wave plates, polarisers and cubes leave of the light (#592); None if there are none
     polarisation: np.ndarray | None = None
+    objectives_not_counted: list[str] = field(default_factory=list)  # as TransmissionResult's
 
     @property
     def has_black_box(self) -> bool:
@@ -294,6 +299,22 @@ def _from_mark_to_sample(state: OpticalState, marked: int) -> set[int]:
     return {i for i in range(marked, places.last + 1) if places.first_pass_index(i) >= marked}
 
 
+def objectives_not_known(state: OpticalState) -> list[str]:
+    """The names of the datasheet objectives (#355). Neither their losses nor their pulse
+    stretching is known, so neither the transmission nor the GDD counts them, whether or not
+    one is marked as the back aperture or ticked to be counted.
+
+    This is not ``objective_to_leave_out``, which is a choice made for the transmission alone,
+    and takes in objectives whose glass is known (the Cousa, black boxes) too.
+    """
+    return list(dict.fromkeys(lens.name for lens in state.lenses if lens.is_objective))
+
+
+def objective_losses_note(names: list[str]) -> str:
+    """The sentence that says the datasheet objectives ``names`` are not in the transmission."""
+    return f"The objective's own losses are not known and not counted ({', '.join(names)})"
+
+
 def objective_to_leave_out(state: OpticalState) -> frozenset[int]:
     """The elements of the microscope objective (``objective_elements``), whose losses the report,
     the comparison and the window's footer leave out; none if there would be nothing else to
@@ -329,7 +350,7 @@ def _path_without(
     names = [
         lens.name
         for index, lens in enumerate(state.elements)
-        if isinstance(lens, PlacedLens) and lens.is_paraxial and index not in leave_out
+        if isinstance(lens, PlacedLens) and lens.is_ideal_thin_lens and index not in leave_out
     ]
     return replace(
         path,
@@ -417,6 +438,9 @@ def compute_transmission(
         )
     if path.paraxial_lenses:
         notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
+    objectives = objectives_not_known(state)
+    if objectives:
+        notes.append(objective_losses_note(objectives))
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         notes.append(f"{mirrors_word(state)} are taken as perfect: they lose no light")
@@ -460,6 +484,7 @@ def compute_transmission(
         list(dict.fromkeys(notes)),
         black_boxes=boxes,
         polarisation=polarised,
+        objectives_not_counted=objectives,
     )
 
 
@@ -543,12 +568,23 @@ def compute_transmission_spectrum(
     for box in path.black_boxes:
         boxes *= _box_transmission(box).at(wavelengths_nm)
     notes = [_black_box_note(box, path.wavelength_nm) for box in path.black_boxes]
+    objectives = objectives_not_known(state)
+    if objectives:
+        notes.append(objective_losses_note(objectives))
     total = surfaces * absorbed * boxes
     shares = share_spectrum(state, wavelengths_nm, leave_out) if is_followed(state) else None
     if shares is not None:
         total = total * shares
     return TransmissionSpectrum(
-        wavelengths_nm, total, surfaces, absorbed, "", boxes, notes, polarisation=shares
+        wavelengths_nm,
+        total,
+        surfaces,
+        absorbed,
+        "",
+        boxes,
+        notes,
+        polarisation=shares,
+        objectives_not_counted=objectives,
     )
 
 

@@ -18,7 +18,8 @@ from raycrafter.core.polarisation import (
     share_words,
 )
 from raycrafter.core.state import PlacedLens
-from raycrafter.core.transmission import objective_to_leave_out
+from raycrafter.core.transmission import objective_losses_note, objective_to_leave_out
+from raycrafter.core.windows import is_window
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
 
@@ -94,12 +95,13 @@ class GlassReadout(QPushButton):
         gdd = gdd_text(dispersion.gdd_fs2)
         lead = ""
         uncounted = dispersion.objectives_not_counted  # datasheet objectives: GDD not known
+        without = bool(objective or transmission.objectives_not_counted)  # the transmission is
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
-        elif objective and uncounted and _all_left_out(model, objective):
+        elif without and uncounted and not _leaves_out_known_glass(model, objective):
             lead = "Objective not counted:   "  # said once, ahead of both numbers
             uncounted = []
-        elif objective:
+        elif without:
             transmitted += " (objective not counted)"
         if uncounted:
             gdd += " (objective not counted)"
@@ -115,9 +117,13 @@ class GlassReadout(QPushButton):
             self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
         else:
             self.setToolTip(self.normal_tooltip)
-        if has_glass and dispersion.objectives_not_counted:
-            said = objective_not_counted_note(dispersion.objectives_not_counted)
-            self.setToolTip(f"{self.toolTip()}\n{said}.")
+        if has_glass:
+            for names, note in (
+                (transmission.objectives_not_counted, objective_losses_note),
+                (dispersion.objectives_not_counted, objective_not_counted_note),
+            ):
+                if names and note(names) not in self.toolTip():
+                    self.setToolTip(f"{self.toolTip()}\n{note(names)}.")
         if polarised:
             warned = dict.fromkeys(each for result in polarised for each in result.warnings)
             self.setToolTip("\n".join([*warned, POLARISATION_TOOLTIP, self.toolTip()]).strip())
@@ -150,10 +156,11 @@ class GlassReadout(QPushButton):
         self.dialog.activateWindow()
 
 
-def _all_left_out(model: OpticalModel, left_out: frozenset[int]) -> bool:
-    """True if every datasheet objective is among the elements the transmission leaves out."""
-    return all(
-        index in left_out
+def _leaves_out_known_glass(model: OpticalModel, left_out: frozenset[int]) -> bool:
+    """True if the transmission leaves out, by choice, glass whose GDD is counted (the Cousa, or a
+    lens up to the back aperture): "not counted" would then be wrong said ahead of the GDD."""
+    return any(
+        isinstance(element, PlacedLens) and not element.is_paraxial and not is_window(element)
         for index, element in enumerate(model.state.elements)
-        if isinstance(element, PlacedLens) and element.is_objective
+        if index in left_out
     )
