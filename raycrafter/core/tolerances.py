@@ -444,7 +444,7 @@ def set_tolerances(
         Which kinds of tolerance to draw errors from (``INCLUDED_NAMES``: those of
         ``TOLERANCE_NAMES`` and "source", for its placing).
     monte_carlo_builds : int, optional
-        How many builds to simulate (1 to MAX_MONTE_CARLO_BUILDS).
+        How many builds to simulate (0 for none, to MAX_MONTE_CARLO_BUILDS).
     seed : int, optional
         Of the random numbers.
     wavelengths_nm : list of float, optional
@@ -495,8 +495,8 @@ def set_tolerances(
             )
         tolerances.included_tolerances = [n for n in INCLUDED_NAMES if n in included_tolerances]
     if monte_carlo_builds is not None:
-        if not 1 <= int(monte_carlo_builds) <= MAX_MONTE_CARLO_BUILDS:
-            raise ValueError(f"The number of builds must be from 1 to {MAX_MONTE_CARLO_BUILDS}")
+        if not 0 <= int(monte_carlo_builds) <= MAX_MONTE_CARLO_BUILDS:
+            raise ValueError(f"The number of builds must be from 0 to {MAX_MONTE_CARLO_BUILDS}")
         tolerances.monte_carlo_builds = int(monte_carlo_builds)
     if seed is not None:
         tolerances.seed = int(seed)

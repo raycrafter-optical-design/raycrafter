@@ -23,6 +23,7 @@ HALF_WIDTH_MARGINS = dict(left=0.12, right=0.97, top=0.95, bottom=0.16)
 FULL_WIDTH_IN = 13.0  # a plot across the page
 RANKED_ROWS = 12  # errors drawn in the ranked plot (the table has them all)
 DIFFRACTION_LIMITED_STREHL = 0.8
+LEAST_HISTOGRAM_WIDTH_MM = 0.5  # of the shim's changes
 COMPENSATED = palette.TANGENTIAL
 REFOCUS_ONLY = palette.SAGITTAL
 DESIGN = palette.AIRY
@@ -148,7 +149,16 @@ def draw_shim(result: ToleranceResult, gap_number: int) -> Figure:
     values = monte_carlo.gap_changes_mm[:, gap_number]
     finite = values[np.isfinite(values)]
     if finite.size:
-        axes.hist(finite, bins=_bins(finite), color=COMPENSATED, alpha=0.85)
+        # Builds that all end at the limit of the range would have bars too thin to be seen.
+        middle = 0.5 * (finite.min() + finite.max())
+        half_width = max(0.5 * np.ptp(finite), LEAST_HISTOGRAM_WIDTH_MM / 2.0)
+        axes.hist(
+            finite,
+            bins=_bins(finite),
+            range=(middle - half_width, middle + half_width),
+            color=COMPENSATED,
+            alpha=0.85,
+        )
     axes.axvline(0.0, color=DESIGN, ls=":", lw=1.2)
     return figure
 
