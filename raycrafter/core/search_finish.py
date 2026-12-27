@@ -179,7 +179,11 @@ def advise_designs(
                 raise Stopped
             advice, built = advise(design, tell, stop), design.measures.as_built
             if built is not None:
-                advice = beside_as_built(advice, built.median_strehl, built.adjusted_gap)
+                # Without an image the gap that is set is what the advice calls the focus
+                beside_focus = built.adjusted_gap if has_image else None
+                advice = beside_as_built(
+                    advice, built.median_strehl, built.low_strehl, beside_focus
+                )
             design.adjustments = advice
         except Stopped:
             covered.append(

@@ -298,7 +298,7 @@ class Reporter:
             facts=self._every_fact(design),
             adjustments=() if advice is None else _adjustments(advice, as_built, self.has_image),
             adjustments_known=advice is not None,
-            advice=() if advice is None else _advice(advice, self.has_image),
+            advice=() if advice is None else _advice(advice, as_built, self.has_image),
             lengths=air_lengths(design.state, self.has_image),
             notes=self._notes(design),
             title=title,
@@ -622,7 +622,7 @@ def _both_ways(kind: str) -> str:
     return ", sideways and up and down" if kind == CENTRING else ""
 
 
-def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
+def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool) -> tuple[str, ...]:
     """The focus, which is always set, and what can be fixed."""
     if has_image:
         said = ["The focus is always set, by moving the camera or image plane"]
@@ -638,6 +638,12 @@ def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
         said.append(
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
             f"{'plain spacers' if some else 'a plain spacer'}."
+        )
+    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    if as_built is not None and set_gap is not None and not advice.needed:
+        said.append(
+            f"The {as_built.median_strehl:.2f} above is with the {ORDINALS[set_gap - 1]} gap set too. "
+            f"With only the focus set, tolerancing suggests {advice.strehl_focus_only:.2f}."
         )
     if advice.builds == advice.checked_builds:
         said.append(f"This is known only roughly, from {advice.builds} builds.")

@@ -592,7 +592,7 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
 
 
 def beside_as_built(
-    advice: AdjustmentAdvice, median_strehl: float, adjusted_gap: int | None
+    advice: AdjustmentAdvice, median_strehl: float, low_strehl: float, adjusted_gap: int | None
 ) -> AdjustmentAdvice:
     """The advice with its Strehl ratios counted from the one a design is listed with, so that one
     thing has one number: the advice has builds of its own, whose median is a little different.
@@ -602,32 +602,40 @@ def beside_as_built(
     ----------
     advice : AdjustmentAdvice
         As worked out.
-    median_strehl : float
-        The design's (``AsBuilt.median_strehl``).
+    median_strehl, low_strehl : float
+        The design's (``AsBuilt.median_strehl``, ``AsBuilt.low_strehl``).
     adjusted_gap : int or None
         The gap that is set in it beside the focus (``AsBuilt.adjusted_gap``). If that is not the
-        first adjustment of the advice, the two are different things and nothing is changed.
+        first adjustment of the advice, the two are different things: no number is changed, and the
+        advice says what the listed one is.
     """
     if adjusted_gap is None:
-        shift = median_strehl - advice.strehl_focus_only
+        alike, alike_low = advice.strehl_focus_only, advice.low_strehl_focus_only
     elif advice.needed and (advice.needed[0].kind, advice.needed[0].number) == (GAP, adjusted_gap):
-        shift = median_strehl - advice.needed[0].strehl_with
+        alike, alike_low = advice.needed[0].strehl_with, advice.needed[0].low_strehl_with
     else:
-        return advice
+        listed = (
+            f"(The {median_strehl:.2f} it is ranked by is with the {ORDINALS[adjusted_gap - 1]} gap "
+            "set in each build too.)"
+        )
+        return replace(advice, advice=f"{advice.advice} {listed}")
 
     def moved(strehl: float) -> float:
-        return min(max(strehl + shift, 0.0), 1.0)
+        return min(max(strehl + median_strehl - alike, 0.0), 1.0)
+
+    def low_moved(strehl: float) -> float:
+        return min(max(strehl + low_strehl - alike_low, 0.0), 1.0)
 
     advice = replace(
         advice,
         strehl_focus_only=moved(advice.strehl_focus_only),
-        low_strehl_focus_only=moved(advice.low_strehl_focus_only),
+        low_strehl_focus_only=low_moved(advice.low_strehl_focus_only),
         needed=[
             replace(
                 each,
                 strehl_before=moved(each.strehl_before),
                 strehl_with=moved(each.strehl_with),
-                low_strehl_with=moved(each.low_strehl_with),
+                low_strehl_with=low_moved(each.low_strehl_with),
             )
             for each in advice.needed
         ],
