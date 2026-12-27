@@ -4,13 +4,14 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core.build_model import MANY_RAYS, _brightest_tilt, _peak
+from raycrafter.core.build_model import MANY_RAYS, _brightest_tilt, _peak, imaging_model
+from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
-from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.quick_builds import _with_gap_set, simulated_builds, strehl_of_build
+from raycrafter.core.tolerance_analyses import error_terms, run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
-from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.core.tolerancing import MIN_COMPENSATOR_GAP_MM, evaluate_build, field_grid
 
 BUILDS = 6
 WAVELENGTHS_NM = [920.0, 1040.0]
@@ -128,3 +129,23 @@ def test_the_seed_of_the_design_chooses_the_builds():
 
     assert np.array_equal(strehl(), strehl())
     assert not np.allclose(strehl(), strehl(seed=state.tolerances.seed + 1), atol=1e-3)
+
+
+def test_no_gap_is_set_where_it_wins_next_to_nothing():
+    state = with_tolerances(bench_of(FAST_PAIR, [2.8], 3.0).state(), {})
+    first = next(simulated_builds(state, WAVELENGTHS_NM, 1, 1, lambda *_: None))
+    assert first.design_strehl > 0.99 and first.adjusted_gap is None
+
+
+def test_a_gap_is_not_closed_until_the_lenses_touch():
+    bench = bench_of(FAST_PAIR, [2.8], 10.0)
+    front, back = bench.state().elements[:2]
+    room_mm = 0.05
+    bench.set_gap(0, touching_gap_mm(front, back) + MIN_COMPENSATOR_GAP_MM + room_mm)
+    state = bench.state()
+    focal = [term for term in error_terms(state, []) if term.error == "focal_length_percent"]
+    model = imaging_model(state, field_grid(state, [980.0]), focal, [(0, "gap_mm")])
+    off = np.zeros((2, len(model.coordinates)))
+    off[:, 0] = 3.0, -3.0
+    changes_mm = _with_gap_set(state, model, 0, off)[:, model.coordinates.index((0, "gap_mm"))]
+    assert min(changes_mm) == pytest.approx(-room_mm, abs=1e-6) and max(changes_mm) > 0.0
