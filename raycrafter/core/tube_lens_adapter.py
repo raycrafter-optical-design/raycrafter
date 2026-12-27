@@ -42,7 +42,6 @@ from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
 
 SINGLE_KEY, BOUGHT_KEY = "single", "bought"
-# About what share of the time each stage takes (f = 200 mm, three colours)
 # In seconds, measured in December 2026
 TIMES = {READ: 5.0, FEW: 6.0, THREES: 290.0, CHECK: 25.0, BUILD: 60.0, ADJUST: 75.0}
 READ_WITH_DISTANCES = 40.0  # where the search chooses the distance: several are tried first

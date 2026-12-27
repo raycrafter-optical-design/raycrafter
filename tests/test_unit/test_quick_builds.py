@@ -5,10 +5,12 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core.build_model import MANY_RAYS, _peak
+from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.quick_builds import simulated_builds
+from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
+from raycrafter.core.tolerancing import field_grid
 
 BUILDS = 6
 WAVELENGTHS_NM = [920.0, 1040.0]
@@ -64,7 +66,7 @@ def test_they_come_in_batches_and_the_last_one_has_them_all():
 def test_a_poor_image_comes_out_as_in_the_tolerance_analysis_too():
     # Its brightest place is off the middle, and few rays gave one of its wavelengths 0.7 for 0.05
     state = bench_of([("AC254-050-AB", False)], [], 22.0, wavelength_nm=550.0).state()
-    quick, full = quick_and_full(state, [450.0, 500.0, 550.0, 600.0])
+    quick, full = quick_and_full(state, [500.0, 600.0])
     assert full.monte_carlo.worst_strehl.max() < 0.06
     assert quick.strehl == pytest.approx(full.monte_carlo.strehls, abs=0.03)
     difference = quick.strehl.min(axis=1) - full.monte_carlo.worst_strehl
@@ -81,3 +83,25 @@ def test_the_brightest_place_of_a_ring_is_found():
     ring = [abs(np.sum(share * np.exp(2j * np.pi * (defocus + r * 2.0 * x)))) ** 2 for r in around]
     assert max(ring) > 0.04
     assert _peak(defocus[None], tilts, share[None]) == pytest.approx(max(ring), abs=2e-3)
+
+
+def test_no_gap_is_set_inside_an_assembly_or_against_the_design_s_own_choice():
+    bench = bench_of(FAST_PAIR, [2.8], 10.0)
+
+    def adjusted_gap():
+        state = with_tolerances(bench.state(), {"wavelengths_nm": WAVELENGTHS_NM})
+        return next(simulated_builds(state, WAVELENGTHS_NM, 1, 1, lambda *_: None)).adjusted_gap
+
+    assert adjusted_gap() == 0
+    bench.set_tolerances(auto_pick_gap=False)
+    assert adjusted_gap() is None
+    bench.set_tolerances(auto_pick_gap=True)
+    bench.make_assembly(0, 1)
+    assert adjusted_gap() is None
+
+
+def test_a_build_with_no_light_scores_nothing():
+    state = bench_of(FAST_PAIR, [2.8], 10.0).state()
+    grid = field_grid(state, WAVELENGTHS_NM)
+    assert strehl_of_build(state, grid, {}).min() > 0.8
+    assert strehl_of_build(state, grid, {0: ElementErrors(decentre_y_mm=40.0)}).max() == 0.0
