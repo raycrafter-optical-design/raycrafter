@@ -17,7 +17,7 @@ from raycrafter.core.adjustments import (
     Progress,
     Stop,
 )
-from raycrafter.core.lens_counts import lens_count_advice, quality_by_lens_count
+from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
@@ -28,6 +28,11 @@ NEEDS_BUILDS_SENTENCE = (
 )
 
 Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
+
+
+def adjustments_share(as_built: bool, adjustments: bool, share: float = ADJUSTMENTS_SHARE) -> float:
+    """What share of a search's time the advice on adjustments takes: ``share``, if it is given."""
+    return share if as_built and adjustments else 0.0
 
 
 @dataclass(frozen=True)
@@ -79,7 +84,7 @@ def step_shares(
         What the advice on adjustments takes of all; it is part of ``built``.
     """
     counts = range(request.fewest_lenses, request.most_lenses + 1)
-    adjust = adjust if request.as_built and request.adjustments else 0.0
+    adjust = adjustments_share(request.as_built, request.adjustments, adjust)
     build = built - adjust if request.as_built else 0.0
     rest = 1.0 - build - adjust
     total = sum(weights[count] for count in counts)
@@ -190,6 +195,7 @@ def compare_lens_counts(
     beside: Sequence[tuple[FoundDesign | None, str]],
     searched: Sequence[int],
     impossible: dict[int, str] | None = None,
+    counts: Sequence[int] = LENS_COUNTS,
 ) -> None:
     """Fill in a result's best design with each number of lenses, and the advice.
 
@@ -197,7 +203,7 @@ def compare_lens_counts(
     ----------
     result : TubeLensResult
         Changed.
-    judged, searched, impossible
+    judged, searched, impossible, counts
         As ``lens_counts.quality_by_lens_count``.
     beside : sequence of (FoundDesign or None, str)
         The simple designs it is compared with, those there are.
@@ -206,6 +212,6 @@ def compare_lens_counts(
         return
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
-        judged, known, searched, impossible, listed=result.designs
+        judged, known, searched, impossible, result.designs, counts
     )
     result.lens_count_advice = lens_count_advice(result.by_lens_count)

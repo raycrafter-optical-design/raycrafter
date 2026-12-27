@@ -20,9 +20,8 @@ from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
 def request_from_plain(asked: dict, kind: type = TubeLensRequest) -> Any:
     """A request from its ``dataclasses.asdict`` data (JSON turns its tuples into lists)."""
-    tuples = ("wavelengths_nm", "suppliers", "leave_out")
     values: dict[str, Any] = {
-        name: tuple(value) if name in tuples else value for name, value in asked.items()
+        name: tuple(value) if isinstance(value, list) else value for name, value in asked.items()
     }
     return kind(**values)
 

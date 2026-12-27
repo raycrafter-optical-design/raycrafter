@@ -15,6 +15,7 @@ from raycrafter.core import mount_presets, project_file
 from raycrafter.core.adjustments import AdjustmentAdvice
 from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
 from raycrafter.core.state import OpticalState
@@ -121,13 +122,17 @@ class FoundDesign:
         """Its name with only what a file name may have."""
         return "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in self.name)
 
+    def _named_designs(self) -> list[NamedDesign]:
+        """Variants of the design that its project file holds beside it (``named_designs``)."""
+        return []
+
     def save_project(self, file_path: str | Path) -> Path:
         """Save the design as a RayCrafter project, which opens like any other."""
         assert self.state is not None
         target = Path(file_path).expanduser()
         if not target.suffix:
             target = target.with_name(target.name + project_file.FILE_EXTENSION)
-        project_file.save_project(self.state, target)
+        project_file.save_project(self.state, target, self._named_designs())
         self.project_file = str(target)
         return target
 

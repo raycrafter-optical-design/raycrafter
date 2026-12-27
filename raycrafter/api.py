@@ -139,6 +139,7 @@ from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.return_pass_methods import ReturnPassMethods
 from raycrafter.scan_lens_methods import ScanLensMethods
+from raycrafter.scan_relay_methods import ScanRelayMethods
 from raycrafter.scanner_methods import ScannerMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
@@ -496,6 +497,7 @@ class Bench(
     LensSwapMethods,
     TubeLensMethods,
     ScanLensMethods,
+    ScanRelayMethods,
     BeamExpanderMethods,
     GlassMethods,
     FieldMethods,

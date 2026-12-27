@@ -23,8 +23,15 @@ AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
 A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
 NONE_JUDGED = "searched, but none was among the designs that were judged (ask for more designs)"
-COUNT_WORDS = {1: "one lens", 2: "two lenses", 3: "three lenses"}
-ORDINALS = {2: "second", 3: "third"}
+COUNT_WORDS = {
+    1: "one lens",
+    2: "two lenses",
+    3: "three lenses",
+    4: "four lenses",
+    5: "five lenses",
+    6: "six lenses",
+}
+ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth"}
 
 
 @dataclass
@@ -112,6 +119,7 @@ def quality_by_lens_count(
     searched: Sequence[int],
     impossible: dict[int, str] | None = None,
     listed: Sequence[Any] = (),
+    counts: Sequence[int] = LENS_COUNTS,
 ) -> list[LensCountQuality]:
     """The best design of each number of lenses.
 
@@ -128,10 +136,12 @@ def quality_by_lens_count(
         Numbers of lenses that cannot do the task, and why.
     listed : sequence of FoundDesign, optional
         Those the user is shown: taken before others as good.
+    counts : sequence of int, optional
+        The numbers of lenses to have a row for.
     """
     positions = {id(design): place for place, design in enumerate(listed, start=1)}
     rows = []
-    for count in LENS_COUNTS:
+    for count in counts:
         if impossible and count in impossible:
             rows.append(LensCountQuality(count, False, note=impossible[count]))
             continue

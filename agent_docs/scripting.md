@@ -212,6 +212,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - A scan lens (#593 recipe C, `c.scan_lens_search`, catalog.md): the same with `ct.scan_lens_jobs` (`ScanLensJobs`, a
   `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
   (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
+- A scan lens and a tube lens together (#593, `c.relay_search`, catalog.md): the same: `ct.scan_relay_jobs` `ScanRelayJobs`,
+  `ct.scan_relay_worker`, `m.scan_relay_tools` (`SCAN_RELAY_TOOL_NAMES`), `raycrafter.scan_relay_methods` `find_scan_relay`. A design's
+  project has the scanner itself on the bench as a named design ("With the CRS 8 kHz").
 - A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
   `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
   `find_beam_expander`. The tube lens, scan lens, expander and lens swap searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and all but the lens swap `adjustments=False` to leave out what to make adjustable.

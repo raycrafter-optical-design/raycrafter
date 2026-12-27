@@ -29,6 +29,7 @@ from raycrafter.control.gap_search_tools import request_for
 from raycrafter.control.lens_swap_jobs import LensSwapJobs
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.scan_lens_jobs import ScanLensJobs
+from raycrafter.control.scan_relay_jobs import ScanRelayJobs
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
@@ -45,6 +46,7 @@ from raycrafter.mcp_server.beam_expander_tools import beam_expander_job_tools
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
 from raycrafter.mcp_server.lens_swap_tools import lens_swap_job_tools
 from raycrafter.mcp_server.scan_lens_tools import scan_lens_job_tools
+from raycrafter.mcp_server.scan_relay_tools import scan_relay_job_tools
 from raycrafter.mcp_server.tube_lens_tools import tube_lens_job_tools
 from raycrafter.report import image_figures
 
@@ -493,6 +495,10 @@ def build_server(
     for job_tool in scan_lens_job_tools(scan_lens_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.scan_lens_jobs = scan_lens_searches  # type: ignore[attr-defined]
+    scan_relay_searches = ScanRelayJobs()
+    for job_tool in scan_relay_job_tools(scan_relay_searches):
+        server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
+    server.scan_relay_jobs = scan_relay_searches  # type: ignore[attr-defined]
     beam_expander_searches = BeamExpanderJobs()
     for job_tool in beam_expander_job_tools(beam_expander_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
@@ -512,6 +518,7 @@ def main() -> None:
         server.lens_swap_jobs.close()  # type: ignore[attr-defined]
         server.tube_lens_jobs.close()  # type: ignore[attr-defined]
         server.scan_lens_jobs.close()  # type: ignore[attr-defined]
+        server.scan_relay_jobs.close()  # type: ignore[attr-defined]
         server.beam_expander_jobs.close()  # type: ignore[attr-defined]
 
 
