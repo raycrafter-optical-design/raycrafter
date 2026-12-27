@@ -475,7 +475,9 @@ choose, as Zemax's plot, else -1 to 1) and
   ray, exact second derivative of the interpolating sum of powers; only inside the file's
   wavelengths, so the default spectrum is cut to them (`DispersionSpectrum.notes` says the range).
   Each of the two refuses on its own reason (window: `g.glass_readout`, `g.glass_dialog`; report:
-  `r.glass_report`; `get_dispersion["black_boxes"]`).
+  `r.glass_report`; `get_dispersion["black_boxes"]`). A datasheet objective's own GDD is not
+  known: `objectives_not_counted` (result and spectrum) names it and every place that shows the
+  GDD says so; an ideal lens has only its note.
 
 - `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
   share transmitted (also cut by the image surface's clear opening, `image_surface.

@@ -8,7 +8,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import QPushButton, QWidget
 
-from raycrafter.core.dispersion import GlassDispersion
+from raycrafter.core.dispersion import GlassDispersion, objective_not_counted_note
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.polarisation import (
@@ -17,6 +17,7 @@ from raycrafter.core.polarisation import (
     is_followed,
     share_words,
 )
+from raycrafter.core.state import PlacedLens
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.status_readouts import footer_width, paint_readouts
@@ -90,12 +91,20 @@ class GlassReadout(QPushButton):
             transmitted = percent_text(transmission.total)
         # Its own readout, as it changes with a turn of a plate and the glass does not (#592)
         polarised = model.compute_polarisation()
+        gdd = gdd_text(dispersion.gdd_fs2)
+        lead = ""
+        uncounted = dispersion.objectives_not_counted  # datasheet objectives: GDD not known
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
+        elif objective and uncounted and _all_left_out(model, objective):
+            lead = "Objective not counted:   "  # said once, ahead of both numbers
+            uncounted = []
         elif objective:
             transmitted += " (objective not counted)"
-        self._glass_text = f"Glass/coatings {transmitted}   " if has_glass else ""
-        self._gdd_text = f"   GDD {gdd_text(dispersion.gdd_fs2)}" if has_glass else ""
+        if uncounted:
+            gdd += " (objective not counted)"
+        self._glass_text = f"{lead}Glass/coatings {transmitted}   " if has_glass else ""
+        self._gdd_text = f"   GDD {gdd}" if has_glass else ""
         # As in the total, without what is left out of that
         self._show_text((transmission.polarisation or polarised[0]) if polarised else None)
         if reasons and has_glass:
@@ -106,6 +115,9 @@ class GlassReadout(QPushButton):
             self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
         else:
             self.setToolTip(self.normal_tooltip)
+        if has_glass and dispersion.objectives_not_counted:
+            said = objective_not_counted_note(dispersion.objectives_not_counted)
+            self.setToolTip(f"{self.toolTip()}\n{said}.")
         if polarised:
             warned = dict.fromkeys(each for result in polarised for each in result.warnings)
             self.setToolTip("\n".join([*warned, POLARISATION_TOOLTIP, self.toolTip()]).strip())
@@ -136,3 +148,12 @@ class GlassReadout(QPushButton):
         self.refresh()
         self.dialog.raise_()
         self.dialog.activateWindow()
+
+
+def _all_left_out(model: OpticalModel, left_out: frozenset[int]) -> bool:
+    """True if every datasheet objective is among the elements the transmission leaves out."""
+    return all(
+        index in left_out
+        for index, element in enumerate(model.state.elements)
+        if isinstance(element, PlacedLens) and element.is_objective
+    )

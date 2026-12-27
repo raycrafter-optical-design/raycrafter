@@ -52,7 +52,10 @@ def glass_chips(
     if result.polarisation is not None:  # (#592)
         chips.append((SHARE_NAME, _share_left(result.polarisation)))
     if not dispersion.unavailable_reason:
-        chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
+        label = "Glass GDD"
+        if dispersion.objectives_not_counted:
+            label += " (objective not counted)"
+        chips.append((label, html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
 
 
@@ -132,10 +135,13 @@ def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
         lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
     )
     notes = list(dict.fromkeys(dispersion.notes + spectrum.notes))
+    subtitle = f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
+    if dispersion.objectives_not_counted:
+        subtitle += ", the objective not counted"
     return dict(
         key="dispersion",
         title="Pulse dispersion",
-        subtitle_html=f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
+        subtitle_html=subtitle,
         body=body + _dispersion_table(dispersion) + figures.notes_html(notes),
         width_class="span-3",
     )
@@ -226,12 +232,15 @@ def _dispersion_table(result: DispersionResult) -> str:
         [box.lens_name, "black box (surrogate)", "", "", f"{box.gdd_fs2:.0f}"]
         for box in result.black_boxes
     ]
+    rows += [[name, "", "", "", "not counted"] for name in result.objectives_not_counted]
     total_name = "All lenses and media" if result.media else "All lenses"
     rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])
     pulses = ", ".join(
         f"{input_fs:g} fs → {result.pulse_duration_fs(input_fs):.0f} fs"
         for input_fs in EXAMPLE_PULSES_FS
     )
+    if result.objectives_not_counted:
+        pulses += " (the objective comes on top)"
     return _table(["Lens", "Glass", "Path (mm)", "GVD (fs²/mm)", "GDD (fs²)"], rows) + (
         f'<p class="pulses">An unchirped Gaussian pulse leaves lengthened: {html.escape(pulses)}'
         "</p>"
