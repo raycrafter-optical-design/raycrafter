@@ -263,3 +263,19 @@ def test_the_tube_lens_is_drawn_with_the_focal_length_asked_for(lenses):
     height, (last_z, last), (image_z, _focus) = rays[2][0][1], rays[2][-2], rays[2][-1]
     assert height / (last / (image_z - last_z)) == pytest.approx(200.0)
     assert not any("f =" in span.text for span in drawn.spans)
+
+
+@pytest.mark.parametrize("form", ALL_FORMS[:5], ids=lambda form: form.key)
+def test_a_line_under_the_number_of_lenses_helps_to_choose(form):
+    """What to start with, and for any other number what it costs in time."""
+    row = next(row for row in form.rows if row.key == "lenses")
+    (box,) = row.boxes
+    assert row.words_below
+    for count, _name in box.choices:
+        values = {**form.starting_values(), "most_lenses": count}
+        words = form.hints(values)["lenses"]
+        assert len(words) < 130  # two lines beside the drawing
+        if count == box.start:
+            assert words.startswith(f"{count} is a good start")
+        else:
+            assert "minutes" in words or "hours" in words or "minute" in words

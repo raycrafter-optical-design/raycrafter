@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
@@ -59,10 +60,14 @@ IN_THE_WAY = "IN THE WAY: "  # in the engines' sentences on the two limits
 
 # The stages, in order
 READ, FEW, THREES, CHECK, BUILD, ADJUST = "read", "few", "threes", "check", "build", "adjust"
+FOURS, FIVES = "fours", "fives"
+LARGER = {"Three lenses": (3, THREES), "Four lenses": (4, FOURS), "Five lenses": (5, FIVES)}
 STAGE_NAMES = {
     READ: "Read the lenses",
     FEW: "Try every pair",
     THREES: "Try groups of three",
+    FOURS: "Add a fourth lens",
+    FIVES: "Add a fifth lens",
     CHECK: "Check the best in full",
     BUILD: "Tolerancing the best designs",
     ADJUST: "Find what to make adjustable",
@@ -72,6 +77,9 @@ DOING_THREES = (
     ("moving", "setting the gaps of the best"),
     ("exchanging", "changing one lens at a time in the best"),
     ("tracing", "the best, with real rays"),
+    ("adding", "in every place of the best with fewer"),
+    ("diverging lens first", "beginning with a diverging lens"),
+    ("equal achromats", "ending with two equal achromats"),
     ("", "every group, quickly"),
 )
 Advice = tuple[str, str]  # the key of a row of the form, and what to do there
@@ -154,7 +162,7 @@ class Steps:
     ) -> None:
         self.shares = shares
         absent = {
-            THREES: 3 not in shares.by_count,
+            **{key: count not in shares.by_count for count, key in LARGER.values()},
             BUILD: not shares.build,
             ADJUST: not shares.adjust,
         }
@@ -173,9 +181,12 @@ class Steps:
             self._tell(READ, 0.0, text.partition(": ")[2])
         elif text.startswith(("One lens", "Two lenses")):
             self._tell(FEW, fraction / few if few else 1.0)
-        elif text.startswith("Three lenses"):
+        elif text.startswith(tuple(LARGER)):
             doing = next(words for start, words in DOING_THREES if start in text)
-            self._tell(THREES, (fraction - few) / shares.by_count[3], doing)
+            count, stage = LARGER[text.partition(":")[0]]
+            before = sum(share for fewer, share in shares.by_count.items() if fewer < count)
+            if count in shares.by_count:  # else it is only what larger ones are grown from
+                self._tell(stage, (fraction - before) / shares.by_count[count], doing)
         elif text.startswith("Checking"):
             doing = text.removeprefix("Checking ").removesuffix(" with RayCrafter's analyses")
             within = (fraction - shares.search) / shares.check
@@ -386,9 +397,9 @@ class Reporter:
             measure=self.measure(found, built),
             designs=tuple(found),
             beside=tuple(others),
-            lens_counts=_lens_counts(result.by_lens_count, found, others),
+            lens_counts=lens_counts_shown(result.by_lens_count, found, others),
             summary=self._lens_count_words(result.lens_count_advice, built)
-            + _why_not_the_first(result, found),
+            + why_not_the_first(result, found),
             range_words="Eight builds in ten",
             order_words=self._order_words(built, has_ties),
             searched=self.searched(result, built, threes),
@@ -682,8 +693,10 @@ def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool)
 # ------------------------------------------------------------- the numbers of lenses
 
 
-def _lens_counts(
-    rows: Sequence[LensCountQuality], found: list[ReportedDesign], beside: list[ReportedDesign]
+def lens_counts_shown(
+    rows: Sequence[LensCountQuality | LensCountLight],
+    found: list[ReportedDesign],
+    beside: list[ReportedDesign],
 ) -> tuple[LensCount, ...]:
     """The best design with each number of lenses that was searched, or that is known anyway."""
     counts = []
@@ -699,7 +712,9 @@ def _lens_counts(
     return tuple(counts)
 
 
-def _why_not_the_first(result: TubeLensResult, found: list[ReportedDesign]) -> str:
+def why_not_the_first(
+    result: TubeLensResult | CollectionSearchResult, found: list[ReportedDesign]
+) -> str:
     """Why the design to take is not the first in the list with as many lenses, where it is not."""
     for row in result.by_lens_count:
         if not row.position or not result.lens_count_advice.endswith(f": {row.name}."):
@@ -716,11 +731,17 @@ def coverage_words(coverage: Coverage, threes: str) -> str:
     """How many of one number of lenses were tried. ``threes`` says how groups of three were."""
     if coverage.lens_count == 1:
         return f"All {coverage.lenses:,} lenses alone, each way round counted."
-    what = "pairs" if coverage.lens_count == 2 else "groups of three"
+    what = "pairs" if coverage.lens_count == 2 else f"groups of {coverage.lens_count}"
     if not coverage.finished:
         return f"Not all {what} of these lenses: the search was ended."
     if coverage.lens_count == 2:
         return f"All {coverage.combinations:,} pairs of these lenses."
+    if coverage.lens_count > 3:
+        return (
+            f"{coverage.lens_count} lenses: grown from the best of {coverage.lens_count - 1} and from two other "
+            f"beginnings, {coverage.traced:,} of them with real rays. Not every combination can be "
+            "tried: a good one may have been missed."
+        )
     return f"{threes}, {coverage.traced:,} of them with real rays. A good one may have been missed."
 
 

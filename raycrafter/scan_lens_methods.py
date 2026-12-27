@@ -112,7 +112,7 @@ class ScanLensMethods:
             distance from the last glass to the image (a quarter of the focal length, and at
             least 15 mm).
         fewest_lenses, most_lenses : int
-            2 or 3. A fourth lens does not pay for the errors of mounting it.
+            2 to 5. Four and five are grown from the best with fewer and take a little longer.
         suppliers : sequence of str
             "Thorlabs", "Edmund Optics" or both.
         preferred_supplier : str, optional
@@ -170,7 +170,7 @@ class ScanLensMethods:
             Each design's ``adjustments`` (``AdjustmentAdvice``) says which gap or centring to make
             adjustable, how far and how finely, what that gains as built, and what can be fixed
             (``advice``: in words). ``by_lens_count`` and ``lens_count_advice``: the best design
-            with one, two and three lenses, and whether another lens is worth it. To print:
+            with each number of lenses, and whether another lens is worth it. To print:
             ``adjustments_table()`` and ``lens_count_table()``.
 
         Raises

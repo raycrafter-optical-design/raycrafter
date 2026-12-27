@@ -19,6 +19,8 @@ with a statement of what the search covered.
   aperture and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
   the last millimetre of a lens or of the detector has little room for a lens off centre or a
   gap set wrongly;
+- adds **the best design with each smaller number of lenses** (``SearchOutcome.fewer``) and says how
+  many lenses are worth it (``LIGHT_RULE``, by the rules of ``lens_counts``);
 - says what was searched and what was not (``statement``). Nothing is called proven: the bounds
   that spare the search most pairs are worked out with traced rays (``collection_bounds``), and
   gaps are searched, so a better arrangement of a pair may be missed.
@@ -30,7 +32,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -51,16 +53,23 @@ from raycrafter.core.collection_problem import (
     random_starts,
 )
 from raycrafter.core.collection_scene import (
+    MOST_LENS_SLOTS,
     SQUARE,
     CageCube,
     CollectionScene,
     LensSlot,
     placing_text,
 )
-from raycrafter.core.collection_search import DESIGNS_WANTED, SearchOutcome, Workers
+from raycrafter.core.collection_search import (
+    DESIGNS_WANTED,
+    Candidate,
+    SearchOutcome,
+    Workers,
+)
 from raycrafter.core.collection_trace import Rays, gap_moves, refine, scores
 from raycrafter.core.detector import set_detector
 from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
+from raycrafter.core.lens_counts import CountRule, lens_count_advice, quality_by_lens_count
 from raycrafter.core.placement import make_lens
 from raycrafter.core.state import BeamProfile, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -82,6 +91,8 @@ BOUND_CHECKS = 27_000
 # Scenes with no cube searched with no pair passed over: whether one of the ten best would have been
 LOOK_CHECKS = 20
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
+WORTH_A_LENS = 0.03  # what a further lens must add to the light on the detector
+SEARCH_ERROR = 0.01  # how far the best design found may be below the best there is, typically
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
 # and spread out, a point or more apart (5 mm guide on the PDA45: 63.7 and 65.0 %)
@@ -175,6 +186,14 @@ class FoundDesign:
         )
 
     @property
+    def name(self) -> str:
+        """Its lenses, front to back."""
+        return " + ".join(
+            part + (" (turned round)" if turned else "")
+            for part, turned in zip(self.lenses, self.turned, strict=True)
+        )
+
+    @property
     def safe_name(self) -> str:
         """Its lenses, with only what a file name may have."""
         name = " + ".join(self.lenses)
@@ -189,6 +208,107 @@ class FoundDesign:
         project_file.save_project(self.state, target)
         self.project_file = str(target)
         return target
+
+
+@dataclass
+class LensCountLight:
+    """The best design with one number of lenses: a row of ``lens_counts``.
+
+    Attributes
+    ----------
+    lenses : int
+    searched : bool
+        True: every number up to the one asked for is.
+    name : str
+        The design's parts in order; empty if there is none.
+    position : int
+        Its place in the result's ``designs``, from 1; 0 if it is not among them.
+    delivered : float or None
+        The share of the light on the detector, in a mount.
+    delivered_error : float
+        How far the search is likely to be below the best there is (``SEARCH_ERROR``).
+    length_mm : float or None
+    different_parts : int
+        How many different lenses there are to buy.
+    compared : int
+        How many designs of this number of lenses went through the last tuning.
+    note : str
+        Why there is no design.
+    """
+
+    lenses: int
+    searched: bool
+    name: str = ""
+    position: int = 0
+    delivered: float | None = None
+    delivered_error: float = SEARCH_ERROR
+    length_mm: float | None = None
+    different_parts: int = 0
+    compared: int = 0
+    note: str = ""
+    as_built = True  # of ``lens_counts``: the figure is the one the search ranks by
+
+    @property
+    def figure(self) -> float | None:
+        """What the numbers of lenses are compared by."""
+        return self.delivered
+
+    @property
+    def figure_error(self) -> float:
+        """Its uncertainty."""
+        return self.delivered_error
+
+    @property
+    def figure_on_paper(self) -> float | None:
+        """The same: nothing here is toleranced."""
+        return self.delivered
+
+    def to_plain(self) -> dict:
+        """As plain data, for JSON."""
+        plain = asdict(self)
+        if self.delivered is not None:
+            plain["delivered"] = round(self.delivered, 4)
+        if self.length_mm is not None:
+            plain["length_mm"] = round(self.length_mm, 1)
+        return plain
+
+
+def _light_row(
+    design: FoundDesign, position: int, searched: bool, compared: int, note: str = ""
+) -> LensCountLight:
+    return LensCountLight(
+        len(design.lenses),
+        searched,
+        design.name,
+        position,
+        design.score,
+        length_mm=design.length_mm,
+        different_parts=len(set(zip(design.suppliers, design.lenses, strict=True))),
+        compared=compared,
+        note=note,
+    )
+
+
+def _points(share: float) -> str:
+    points = f"{100.0 * share:.0f}"
+    return f"{points} point{'' if points == '1' else 's'}"
+
+
+# By points of light. A coating's unknown loss at an angle is about as large for each number of lenses
+LIGHT_RULE = CountRule(
+    row=_light_row,
+    score=lambda design: (0.0, design.ranking),
+    length_mm=lambda design: design.length_mm,
+    lens_count=lambda design: len(design.lenses),
+    as_good=SAME_SHARE,
+    worth=WORTH_A_LENS,
+    needed=float("inf"),
+    good=float("inf"),
+    figure=lambda share: f"{100.0 * share:.0f} %",
+    gain=_points,
+    change=lambda before, now: f"{100.0 * before:.0f} \u2192 {100.0 * now:.0f} %",
+    how=("", ""),
+)
 
 
 @dataclass
@@ -221,6 +341,10 @@ class CollectionSearchResult:
         What else to know: the clearance, lenses left out, guessed data.
     outcome : SearchOutcome
         The counts of the search.
+    by_lens_count : list of LensCountLight
+        The best design with each number of lenses, from two to as many as were asked for.
+    lens_count_advice : str
+        How many of them are worth it; empty if there is nothing to compare.
     """
 
     scene: CollectionScene
@@ -233,6 +357,8 @@ class CollectionSearchResult:
     statement: str
     notes: list[str]
     outcome: SearchOutcome
+    by_lens_count: list[LensCountLight] = field(default_factory=list)
+    lens_count_advice: str = ""
 
 
 def finish(
@@ -273,8 +399,9 @@ def finish(
                 )
             if choice == 0:
                 tried, first_try_text = first_try(workers)
-    designs.sort(key=lambda design: -design.ranking)
-    designs = designs[:DESIGNS_WANTED]
+    fewer = _tuned_fewer(outcome, threads)
+    judged = sorted([*designs, *fewer], key=lambda design: -design.ranking)
+    designs = _with_each_count(judged)
     everyone = designs + ([tried] if tried is not None else [])
     notes = _notes(outcome, everyone)  # before the check adds what concerns one design only
     for number, design in enumerate(everyone):
@@ -282,6 +409,11 @@ def finish(
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
             _check(design)
     designs = in_order(designs)
+    counts = range(2, len(outcome.scene.slots) + 1)
+    rows = quality_by_lens_count(
+        judged, [], counts, listed=designs, counts=counts, ended=outcome.stopped, rule=LIGHT_RULE
+    )
+    known = sum(row.delivered is not None for row in rows)
     return CollectionSearchResult(
         scene=outcome.scene,
         ceiling=outcome.ceiling,
@@ -293,7 +425,39 @@ def finish(
         statement=statement(outcome, designs),
         notes=notes,
         outcome=outcome,
+        by_lens_count=rows,
+        lens_count_advice=(
+            lens_count_advice(rows, LIGHT_RULE, MOST_LENS_SLOTS) if known > 1 else ""
+        ),
     )
+
+
+def _tuned_fewer(outcome: SearchOutcome, threads: int) -> list[FoundDesign]:
+    """The best designs with fewer lenses than were asked for, tuned and scored as the others."""
+    placed: dict[int, tuple[Prepared, list[Candidate]]] = {}
+    for found in outcome.fewer.values():
+        for prepared, candidate in found:
+            placed.setdefault(id(prepared), (prepared, []))[1].append(candidate)
+    designs: list[FoundDesign] = []
+    for prepared, mine in placed.values():
+        with Workers(prepared, threads) as workers:
+            chosen = np.array([each.chosen for each in mine])
+            designs += scored_designs(workers, chosen, np.array([each.gaps for each in mine]))
+    return designs
+
+
+def _with_each_count(judged: list[FoundDesign]) -> list[FoundDesign]:
+    """The ``DESIGNS_WANTED`` best, but with the best of each number of lenses among them: it takes
+    the place of the last one whose number of lenses is there more than once."""
+    kept = judged[:DESIGNS_WANTED]
+    for design in judged[DESIGNS_WANTED:]:
+        counts = [len(each.lenses) for each in kept]
+        if len(design.lenses) in counts:
+            continue
+        spare = [place for place, count in enumerate(counts) if counts.count(count) > 1]
+        if spare:
+            kept[spare[-1]] = design
+    return kept
 
 
 def _leaders_task(
@@ -625,9 +789,9 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
 
 
 def _statement_for_more(outcome: SearchOutcome) -> str:
-    """``statement`` for three and four lenses."""
+    """``statement`` for more than two lenses."""
     count = len(outcome.scene.slots)
-    number = {3: "three", 4: "four"}[count]
+    number = {3: "three", 4: "four", 5: "five"}[count]
     asked_for = [each for each in outcome.placings if len(each.scene.slots) == count]
     said = (
         f"A better design may exist: there are {outcome.combinations:,} ways to choose and place "
@@ -738,6 +902,8 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
             None if np.isnan(result.untried_at_most) else round(min(result.untried_at_most, 1.0), 4)
         ),
         "designs": [design_to_plain(design) for design in result.designs],
+        "by_lens_count": [row.to_plain() for row in result.by_lens_count],
+        "lens_count_advice": result.lens_count_advice,
         "first_try": first,
         "first_try_text": result.first_try_text,
         "notes": result.notes,

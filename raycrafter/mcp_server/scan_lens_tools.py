@@ -59,7 +59,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         adjustments: bool = True,
         save_folder: str | None = None,
     ) -> dict:
-        """Find a scan lens made of 2 or 3 catalogue lenses (Thorlabs, Edmund Optics) with an
+        """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
         even, flat, telecentric field. Runs in the background, 1 to 5 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
@@ -185,7 +185,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         gain_error (scale_change_percent: of the focal length); empty: the focus is enough. tried: each adjustment by
         itself. fixed_gaps: gaps that can be plain spacers.
 
-        by_lens_count: the best design with 1, 2 and 3 lenses (strehl, as_built, length_mm,
+        by_lens_count: the best design with each number of lenses (strehl, as_built, length_mm,
         light_passed, gdd_fs2, searched, note), and lens_count_advice, whether another lens is
         worth it: pass it on.
 

@@ -69,6 +69,9 @@ class ScanTask(SearchTask):
     mounting_loss_weight : float
         How much of ``mounting_loss_waves`` goes into the merit, added as squares: the search is
         then for what is good as built. 0 for quality on paper alone.
+    mirror_nearer : float
+        How much nearer than the front focal point the mirror starts, as a share of
+        ``mirror_slack_mm``: the light is narrower then at every lens behind it.
     """
 
     least_mirror_room_mm: float = 18.0
@@ -78,6 +81,7 @@ class ScanTask(SearchTask):
     scan_error_limit_percent: float = 3.0
     focal_length_waves: float = WAVES_PER_PERCENT_OF_FOCAL_LENGTH
     mounting_loss_weight: float = 0.0
+    mirror_nearer: float = 0.0
 
     @property
     def mirror_slack_mm(self) -> float:
@@ -105,6 +109,8 @@ class ScanTask(SearchTask):
         wanted = self.telecentric_distances(combination, gaps_mm)
         nearest = self.nearest_mirror(combination[:, 0])
         wanted = np.where(np.isfinite(wanted), wanted, nearest)
+        if self.mirror_nearer:
+            wanted = wanted - self.mirror_nearer * self.mirror_slack_mm
         return np.clip(wanted, nearest, np.maximum(nearest, self.most_mirror_distance_mm))
 
     def _focal_length_cost(self, combination: np.ndarray, gaps_mm: np.ndarray) -> np.ndarray:

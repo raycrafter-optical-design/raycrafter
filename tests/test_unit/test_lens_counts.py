@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+from raycrafter.core.collection_results import LIGHT_RULE
 from raycrafter.core.lens_counts import lens_count_advice, lens_count_table, quality_by_lens_count
 
 
@@ -91,3 +92,35 @@ def test_without_builds_they_are_compared_on_paper():
 def test_a_search_ended_early_does_not_say_that_there_is_no_design():
     rows = quality_by_lens_count([design("a+b", 0.9)], [], [2, 3], ended=True)
     assert "ended before" in rows[2].note and "none was found" not in rows[2].note
+
+
+def onto_detector(share: float, *lenses: str):
+    return SimpleNamespace(
+        lenses=lenses,
+        name=" + ".join(lenses),
+        score=share,
+        ranking=share,
+        suppliers=("V",) * len(lenses),
+        length_mm=100.0,
+    )
+
+
+def light_advice(*shares: float, most: int = 5) -> str:
+    designs = [onto_detector(each, *"abcde"[: 2 + n]) for n, each in enumerate(shares)]
+    counts = range(2, 2 + len(shares))
+    rows = quality_by_lens_count(designs, [], counts, counts=counts, rule=LIGHT_RULE)
+    return lens_count_advice(rows, LIGHT_RULE, most)
+
+
+def test_onto_a_detector_a_lens_is_judged_by_points_of_light():
+    text = light_advice(0.60, 0.70, 0.71)
+    assert "A third lens is worth it: 60 \u2192 70 %." in text
+    assert "A fourth lens gains 1 point (70 \u2192 71 %): not worth it." in text
+    assert text.endswith("Take three lenses: a + b + c.")
+    assert "gains just under 3 points" in light_advice(0.600, 0.628)
+
+
+def test_a_further_lens_is_suggested_only_if_the_last_was_worth_it_and_more_are_possible():
+    assert "allow 4" in light_advice(0.60, 0.70)
+    assert "allow" not in light_advice(0.60, 0.61)
+    assert "allow" not in light_advice(0.60, 0.70, most=3)

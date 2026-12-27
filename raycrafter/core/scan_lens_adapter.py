@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan, widest_beam_mm
+from raycrafter.core.lens_counts import COUNT_WORDS
+from raycrafter.core.scan_lens_request import (
+    MOST_LENSES,
+    ScanLensRequest,
+    checked_scan,
+    widest_beam_mm,
+)
 from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
@@ -21,6 +27,8 @@ from raycrafter.core.strehl_adapter import (
     BUILD,
     CHECK,
     FEW,
+    FIVES,
+    FOURS,
     READ,
     THREES,
     Advice,
@@ -37,7 +45,16 @@ from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
 # In seconds, measured in December 2026
-TIMES = {READ: 6.0, FEW: 16.0, THREES: 228.0, CHECK: 51.0, BUILD: 72.0, ADJUST: 53.0}
+TIMES = {
+    READ: 6.0,
+    FEW: 16.0,
+    THREES: 228.0,
+    FOURS: 200.0,
+    FIVES: 240.0,
+    CHECK: 51.0,
+    BUILD: 72.0,
+    ADJUST: 53.0,
+}
 THREES_WORDS = (
     "Every group of three of those that truly differ, by quick formulas at a few spacings"
 )
@@ -193,8 +210,8 @@ def _why_nothing(
             "to the image."
         )
         advice = [("longest", "Allow a longer design.")]
-        if request.most_lenses < 3:
-            advice.append(("lenses", "Allow three lenses."))
+        if request.most_lenses < MOST_LENSES:
+            advice.append(("lenses", f"Allow {COUNT_WORDS[request.most_lenses + 1]}."))
         return why, advice + for_width[:1] + more_lenses
     why = (
         "Every design with this focal length loses light at the rim of a lens, or is not "

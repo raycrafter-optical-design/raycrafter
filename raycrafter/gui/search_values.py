@@ -221,9 +221,12 @@ class _RowWidget(QWidget):
         self.hint.setObjectName("hintLabel")
         self.hint.setWordWrap(True)
         self.words, self.is_problem = "", False  # of the hint, and whether they say what is wrong
-        self.setFixedHeight(ROW_HEIGHT_PX)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self.setFixedHeight(ROW_HEIGHT_PX * (2 if row.words_below else 1))
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        layout = QHBoxLayout()
+        whole.addLayout(layout)
         layout.setSpacing(8)
         for box in self.boxes:
             if box.box.kind == HOUSING:
@@ -235,7 +238,14 @@ class _RowWidget(QWidget):
             layout.addWidget(box.widget)
             if box.box.kind == TEXT and box.box.unit:
                 layout.addWidget(QLabel(box.box.unit))
-        layout.addWidget(self.hint, 1)
+        if row.words_below:
+            layout.addStretch(1)
+            self.name.setFixedHeight(ROW_HEIGHT_PX)
+            self.hint.setFixedHeight(ROW_HEIGHT_PX)
+            self.hint.setAlignment(Qt.AlignmentFlag.AlignTop)
+            whole.addWidget(self.hint)
+        else:
+            layout.addWidget(self.hint, 1)
         self._switched(row.switch is not False)
 
     def _show_housing(self, box: _BoxWidget) -> None:
@@ -394,7 +404,10 @@ class ValuesPage(QWidget):
     def _add_row(self, row: Row) -> None:
         widget = _RowWidget(row, self._changed)
         line = self.grid.rowCount()
-        self.grid.addWidget(widget.name, line, 0)
+        top = Qt.AlignmentFlag.AlignTop
+        self.grid.addWidget(
+            widget.name, line, 0, top if widget.row.words_below else Qt.AlignmentFlag(0)
+        )
         self.grid.addWidget(widget, line, 1)
         self.rows[row.key] = widget
 

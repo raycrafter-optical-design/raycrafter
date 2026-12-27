@@ -40,8 +40,8 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         {"kind": "cage_cube", "part": "C4W" or another cage cube or "any" (the search picks),
         "way": "reflected" or "straight"} (optional holds: "mirror", "dichroic_reflects" or
         "nothing"; gap_after_mm to a cube that follows at once). The first and the last part are
-        lens slots; two, three or four slots. Optional: any_placing (false: the lenses stand where
-        parts says; true: three or four are also tried in every other order among the cubes, which
+        lens slots; two to five slots, the most lenses to use. Optional: any_placing (false: the lenses stand where
+        parts says; true: three and more are also tried in every other order among the cubes, which
         often finds much more light), clearance_mm (2: the least air between glass
         and the guide, a cube, the detector's housing or another lens), wavelengths_nm ([555]),
         longest_mm (guide to detector), suppliers (["Thorlabs"], ["Edmund Optics"]; default all),
@@ -82,8 +82,11 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         edge: what get_light_delivered gives on the opened design), checked_by_collection (the
         full calculation through the whole glass), room_for_error (room_for_error_explained), notes and project_file:
         load_project(project_file) puts it on the bench as an ordinary design. first_try: what
-        a person would try first, for comparison. best_of_each_order (three or four lenses): the best
-        share found for each order of the lenses and cubes. notes: what was assumed or left out.
+        a person would try first, for comparison. by_lens_count: the best
+        design with each number of lenses from two up (position: its place in designs), and
+        lens_count_advice: how many are worth it, a further lens having to add 3 points of light;
+        pass it on. best_of_each_order (three lenses and more): the best share found for each
+        order of the lenses and cubes. notes: what was assumed or left out.
         save_note: how long the project files last. An error says so if the job is still
         running, failed or was cancelled."""
         return jobs.result(job_id)

@@ -48,7 +48,7 @@ ROUND, SQUARE = "round", "square"
 DEFAULT_CLEARANCE_MM = 2.0
 DEFAULT_FOCAL_LENGTHS_MM = (8.0, 80.0)
 DEFAULT_MARGIN_POINTS = 5.0
-MOST_LENS_SLOTS = 4
+MOST_LENS_SLOTS = 5
 CEILING_SAMPLES = 2**16
 MOST_SINE_SQUARED = 0.9999
 # The widest lens a cage takes, by the cage's name in ``optomech`` (a mounted lens of the cage's
@@ -234,8 +234,8 @@ def check_scene(scene: CollectionScene) -> None:
     slots = scene.slots
     if not 2 <= len(slots) <= MOST_LENS_SLOTS:
         raise ValueError(
-            f"A search needs two, three or four lens slots, not {len(slots)}: a single lens is not "
-            "served yet, and five are too many to search"
+            f"A search needs two to five lens slots, not {len(slots)}: a single lens is not served "
+            "yet, and six are too many to search"
         )
     if not isinstance(scene.parts[0], LensSlot) or not isinstance(scene.parts[-1], LensSlot):
         raise ValueError(

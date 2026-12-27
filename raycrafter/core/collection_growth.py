@@ -1,4 +1,4 @@
-"""Three and four lenses in the light collection search (#593): grown one lens at a time.
+"""Three to five lenses in the light collection search (#593): grown one lens at a time.
 
 A lens takes only a little of the bending that a small detector asks for, so two lenses together
 at the guide or at the detector can do what one cannot: behind a DFM1/M cube, no catalogue lens
@@ -14,7 +14,9 @@ alone brings more than 65 % of a 5 mm guide's light onto a PDA45. With four lens
    when no such change of any of its best designs is left to try.
 3. **A lens is added** (``_grow_into``) to the best designs that have one lens fewer, wherever
    the placing allows it, in the same way; then that pool is settled in turn. Three lenses with
-   cubes between each two also begin from the look-up tables of ``collection_triples``.
+   cubes between each two also begin from the look-up tables of ``collection_triples``, and five
+   with a lens between the cubes from the front and back halves of the best with four
+   (``_join_halves``).
 
 Designs are judged with each ray's own losses in glass and coatings. **A better design may
 exist**: one that no single change leads to is not found, and the result says so. It has no Qt
@@ -43,6 +45,7 @@ from raycrafter.core.collection_problem import (
 from raycrafter.core.collection_scene import CollectionScene, placings, with_one_less
 from raycrafter.core.collection_search import (
     BOUNDS_SHARE,
+    FEWER_KEPT,
     Candidate,
     PlacingFound,
     Progress,
@@ -77,8 +80,18 @@ REFINED, MOST_TRIALS = 12, 350
 # A placing is left early if its best design, grown from the best ones with fewer lenses and
 # settled, is this much worse than the best design of as many lenses in another placing
 HOPELESS = 0.10
+HOPELESS_OF_FIVE = 0.05  # each placing takes minutes, and nearly all of that is spent after this
 FIRST_PAIRS = 12  # lenses of evenly spread focal lengths, to start the pools of two lenses from
 WIDTH = 6  # designs of a pool that are grown from, and settled
+WIDTH_OF_FIVE = 3  # the same for five lenses
+# Five lenses also begin from this many different first pairs with as many last pairs, taken from the
+# best designs with four lenses of each placing
+HALVES, HALVES_LOOKED_AT = 4, 30
+# Which end; the space between its two lenses; its lenses and its gaps in a design with four
+HALVES_OF = (
+    (0, 0, slice(0, 2), slice(0, 3)),
+    (1, -1, slice(2, 4), slice(5, 8)),
+)
 PASSED_AT_LEAST = 0.02  # a lens that brings less than this is not refined
 SIFT_OF_POOL = 0.5  # of a pool's progress, where it begins with the table sift
 USUAL_CHANGES = 24  # about how many it takes to settle a pool, for the progress bar
@@ -312,7 +325,7 @@ class _Growth:
             else:
                 self.choice_of[scene] = choice
         try:
-            for scene in wanted:
+            for scene in self._most_promising_first(wanted):
                 self._pool_of(scene)
         except _Stopped:
             self.outcome.stopped = True
@@ -320,6 +333,37 @@ class _Growth:
             if pool.found:
                 best = pool.found[pool.best(1)[0]]
                 self.outcome.placings.append(PlacingFound(scene, best[1], best[0]))
+                self._keep_if_fewer(scene, pool)
+
+    def _most_promising_first(self, wanted: Sequence[CollectionScene]) -> list[CollectionScene]:
+        """Placings of five lenses in the order of the best with one fewer that each can be grown
+        from, so that those far behind are soon known to be."""
+        if len(wanted[0].slots) < 5:
+            return list(wanted)
+
+        def promise(scene: CollectionScene) -> float:
+            parents = [self._pool_of(less) for less, _slot in with_one_less(scene)]
+            return max(
+                (pool.found[pool.best(1)[0]][0] for pool in parents if pool.found), default=0.0
+            )
+
+        return sorted(wanted, key=promise, reverse=True)
+
+    def _keep_if_fewer(self, scene: CollectionScene, pool: _Pool) -> None:
+        """Hand on the best of a placing with fewer lenses than were asked for, unless a lens that
+        the user keeps is the one that is missing."""
+        asked = self.outcome.scene
+        kept = [sum(slot.part_number is not None for slot in each.slots) for each in (scene, asked)]
+        if len(scene.slots) == len(asked.slots) or kept[0] < kept[1]:
+            return
+        best = [(lenses, *pool.found[lenses]) for lenses in pool.best(FEWER_KEPT)]
+        self.outcome.add_fewer(
+            pool.prepared,
+            [
+                Candidate(0, lenses, tuple(gaps.tolist()), score, ranking)
+                for lenses, ranking, score, gaps in best
+            ],
+        )
 
     def _pool_of(self, scene: CollectionScene) -> _Pool:
         """The settled pool of a placing, with fewer lenses or all of them."""
@@ -341,15 +385,18 @@ class _Growth:
             self._start(pool)
         elif prepared.slot_count == 3 and all(scene.spacers) and not pool.found:
             self._sift_into(pool)
-        for number in range(WIDTH if parents else 1):
+        width = WIDTH_OF_FIVE if prepared.slot_count == 5 else WIDTH
+        for number in range(width if parents else 1):
             for parent, slot in parents:
                 self._grow_into(pool, parent, slot, number)
+            if number == 0 and prepared.slot_count == 5:
+                self._join_halves(pool)
             if number == 0:
                 self._settle(pool, 1)
                 if self._is_hopeless(pool):
                     break
         else:
-            self._settle(pool, WIDTH)
+            self._settle(pool, width)
         self.pools_done += 1
         return pool
 
@@ -383,7 +430,7 @@ class _Growth:
 
     def _is_hopeless(self, pool: _Pool) -> bool:
         """True if another placing of as many lenses, with these cubes or others, has a design that
-        is better by ``HOPELESS``."""
+        is better by ``HOPELESS`` (five lenses: ``HOPELESS_OF_FIVE``)."""
         slots = pool.prepared.slot_count
         best = [
             each.found[each.best(1)[0]][0]
@@ -393,7 +440,8 @@ class _Growth:
         if pool.prepared.scene in self.choice_of and self.outcome.leaders:
             best.append(self.outcome.leaders[0].ranking)
         mine = pool.found[pool.best(1)[0]][0] if pool.found else 0.0
-        return bool(best) and mine < max(best) - HOPELESS
+        behind = HOPELESS_OF_FIVE if slots == 5 else HOPELESS
+        return bool(best) and mine < max(best) - behind
 
     def _grow_into(self, pool: _Pool, parent: _Pool, slot: int, number: int) -> None:
         """Add a lens in ``slot`` to a pool's design ``number`` (from its best) with one lens fewer."""
@@ -408,6 +456,34 @@ class _Growth:
         for share in NEARER if slot else NEARER[:1]:
             wider[0] = least_mm + share * (gaps[0] - least_mm) if slot else 0.0
             self._change(pool, design, wider.copy(), slot, True)
+
+    def _join_halves(self, pool: _Pool) -> None:
+        """Begin five lenses from their two ends: the first two lenses of one good design with four
+        and the last two of another, with every lens tried between them. A lens added to one design
+        never leads there."""
+        spacers = pool.prepared.scene.spacers
+        halves: list[list[tuple[tuple[int, ...], np.ndarray]]] = [[], []]
+        for ends, beside, lenses_of, gaps_of in HALVES_OF:
+            known = []
+            for each in self.pools.values():
+                if (
+                    each.prepared.slot_count == 4
+                    and each.prepared.scene.spacers[beside] == (spacers[beside])
+                ):
+                    known += [
+                        (each.found[lenses][0], lenses[lenses_of], each.found[lenses][2][gaps_of])
+                        for lenses in each.best(HALVES_LOOKED_AT)
+                    ]
+            known.sort(key=lambda each: -each[0])
+            for _rank, lenses, gaps in known:
+                if all(lenses != other for other, _gaps in halves[ends]):
+                    halves[ends].append((lenses, gaps))
+        for first, first_gaps in halves[0][:HALVES]:
+            for last, last_gaps in halves[1][:HALVES]:
+                middle = pool.prepared.slot_rows[2][0]
+                design = np.array([*first, middle, *last])
+                gaps = np.concatenate([first_gaps, np.zeros(4), last_gaps])
+                self._change(pool, design, gaps, 2, True)
 
     def _settle(self, pool: _Pool, width: int) -> None:
         """Change one lens of the best designs, the best design first, until no change of any of
@@ -516,7 +592,8 @@ class _Growth:
 
     def _report_share(self, pools: float) -> None:
         """Tell the progress: ``pools`` of all are settled."""
-        best = self.outcome.leaders[0].score if self.outcome.leaders else 0.0
+        found = [pool.found[pool.best(1)[0]][1] for pool in self.pools.values() if pool.found]
+        best = max([*found, *(each.score for each in self.outcome.leaders[:1])], default=0.0)
         self.report(
             BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * min(pools / self.pools_in_all, 0.99),
             f"{self.outcome.tried} groups tried, best {100 * best:.1f} % in a mount",
@@ -584,7 +661,7 @@ def search_growing(
     report: Progress,
     must_stop: Callable[[], bool],
 ) -> None:
-    """Search one choice of cubes for three or four lenses in every placing the scene allows,
+    """Search one choice of cubes for three to five lenses in every placing the scene allows,
     adding to ``outcome``. ``outcome.prepared[choice]`` is the placing that the scene gives; the
     designs already found in it are grown from too."""
     wanted = placings(workers.prepared.scene)

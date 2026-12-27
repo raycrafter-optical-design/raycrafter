@@ -88,7 +88,12 @@ from raycrafter.core.searched_design import (
     refocus,
 )
 from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
-from raycrafter.core.tube_lens_request import LensChoice, TubeLensRequest, checked
+from raycrafter.core.tube_lens_request import (
+    MOST_LENSES,
+    LensChoice,
+    TubeLensRequest,
+    checked,
+)
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -1000,5 +1005,11 @@ def find_tube_lenses(
         stopped=stopped,
         seconds=time.monotonic() - started,
     )
-    compare_lens_counts(result, judged, [(achromat, "the best single achromat")], counts)
+    compare_lens_counts(
+        result,
+        judged,
+        [(achromat, "the best single achromat")],
+        counts,
+        most_possible=MOST_LENSES,
+    )
     return result

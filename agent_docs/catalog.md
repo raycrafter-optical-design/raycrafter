@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -161,13 +161,16 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     `polish` moves gaps and mirror.
   - `c.scan_lens_combinations`: `representatives`, `all_triples` (first-order filter as a table, third-order sums, best
     20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
+  - `c.scan_lens_growth` `larger_designs`: four and five lenses, from the best with one fewer (every kind of lens in every
+    place) and from two beginnings drawn at random (a diverging lens first; two equal achromats last); `varied` keeps the
+    best of each order of converging and diverging lenses, then exchanges as with three. `_searched_each_place(smaller=)`.
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
     for quality as built.
   - `c.scan_lens_measures`: `refocus_evenly`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
   - `c.scan_lens_request` `ScanLensRequest`, `checked_scan`, `mirror_sentence` (does the beam fit the mirror), `room_sentence`;
     `c.scan_lens_result` `ScanDesign` (`made_for`), `ScanLensResult` (`achromat_pair`, `others_to_buy`), `scan_bought_sentence`; `c.scan_lens_search` `find_scan_lenses`.
-  - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
+  - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_growth` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
 - `c.tube_lens_result` `comparison`: the first design against another in words, for all three searches; with
   `unknown_loss` for a bought lens (`bought_sentence`), whose own making errors nobody knows. Limits do not hold for what
   is only compared: `compared_notes` says so, in the notes and in the sentence.
@@ -179,7 +182,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
-- What to make adjustable, and quality against number of lenses (#593), for all three searches (`c.search_finish`:
+- What to make adjustable, and quality against number of lenses (#593), for all searches (`c.search_finish`:
   `advise_designs` after the ranking, `compare_lens_counts`; a new recipe calls both):
   - WHAT THE RANKING ASSUMES IS ADJUSTED. Tube and scan lens (`searched_design.as_built`): in every build the image plane
     is refocused AND, where the tolerance analysis finds that one gap helps, that gap is set (+-2 mm; which:
@@ -194,7 +197,9 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     and the coarsest that cost <= `SLACK_STREHL`. The first `CHECKED_BUILDS` builds are traced (`quick_builds`); the difference is
     in `gain_error`. Off by more than `MODEL_OFF_STREHL` (very poor designs): `TRACED_IF_OFF` builds are traced instead.
   - `c.lens_counts` `quality_by_lens_count` -> `LensCountQuality` rows, `lens_count_advice`: from designs already judged,
-    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty.
+    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty. `CountRule`: by which figure (Strehl
+    ratio by default; points of light on a detector: `collection_results.LIGHT_RULE`). `most_possible`: says to allow one
+    more if the largest number allowed was worth it.
   - In the search window (`c.strehl_adapter`): the list from `needed`, "not sure" unless `is_sure`, then the focus and the
     plain spacers in its own words (`advice` would say the list twice); lens counts by `position` in `designs` (0: the one
     beside them of that `name`, or none), under `lens_count_advice`; `adjusted_gap` in the design's notes.

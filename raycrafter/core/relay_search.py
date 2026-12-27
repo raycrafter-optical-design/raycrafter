@@ -48,6 +48,7 @@ from raycrafter.core.relay_measures import (
 )
 from raycrafter.core.relay_request import (
     FEWEST_OF_SCAN_LENS,
+    MOST_LENSES,
     MOST_OF_EACH,
     RelayRequest,
     checked_relay,
@@ -980,5 +981,5 @@ def find_scan_relays(
         gain=gain,
     )
     totals = sorted({scan + tube for scan, tube in counts})
-    compare_lens_counts(result, judged, [], totals, counts=totals)
+    compare_lens_counts(result, judged, [], totals, counts=totals, most_possible=MOST_LENSES)
     return result

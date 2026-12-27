@@ -1,18 +1,21 @@
-"""Quality against number of lenses, for one request (#593): the best design found with one, two
-and three lenses side by side, and whether another lens is worth it.
+"""Quality against number of lenses, for one request (#593): the best design found with each number
+of lenses side by side, and whether another lens is worth it.
 
 ``quality_by_lens_count`` makes it from the designs that a search has already judged; nothing is
 searched again. A number of lenses that the search left out (``fewest_lenses``, ``most_lenses``) is said
 to be so. The figure is the median Strehl ratio as built that the search ranks by.
 
 Another lens costs money, light, length and work, so it has to add ``WORTH_A_LENS``, and more than so
-few builds can be wrong by; near ties go to fewer lenses. It has no Qt code.
+few builds can be wrong by; near ties go to fewer lenses.
+
+A search that ranks by another figure has its own ``CountRule`` and its own kind of row (the light on
+a detector: ``collection_results.LIGHT_RULE``). It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -83,6 +86,21 @@ class LensCountQuality:
     compared: int = 0
     note: str = ""
 
+    @property
+    def figure(self) -> float | None:
+        """What the numbers of lenses are compared by."""
+        return self.strehl
+
+    @property
+    def figure_error(self) -> float:
+        """Its uncertainty."""
+        return self.strehl_error
+
+    @property
+    def figure_on_paper(self) -> float | None:
+        """The figure to compare by if not every row has one as built."""
+        return self.strehl_on_paper
+
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
         return _plain(asdict(self))
@@ -114,6 +132,49 @@ def _of_design(
     )
 
 
+@dataclass(frozen=True)
+class CountRule:
+    """By which figure numbers of lenses are compared, and what a further lens must add to it.
+
+    Attributes
+    ----------
+    row : callable
+        A design as a row: from the design, its place in the list, whether its number of lenses was
+        searched, how many were compared, and a note. A row has ``lenses``, ``searched``, ``name``,
+        ``note``, ``as_built``, ``figure``, ``figure_error`` and ``figure_on_paper``.
+    score : callable
+        Of a design: (class, figure); of designs of the same class the higher figure is better.
+    length_mm, lens_count : callable
+        Of a design.
+    as_good : float
+        Designs this near the best are as good: the shortest of them is shown.
+    worth : float
+        What a further lens must add.
+    needed, good : float
+        A lens that adds ``needed``, or brings the figure to ``good``, is called needed.
+    figure, gain, change : callable
+        The words for a figure, for what is gained, and for a change from one figure to another.
+    how : (str, str)
+        Behind a figure: as built, and on paper.
+    """
+
+    row: Callable[..., Any] = _of_design
+    score: Callable[[Any], tuple[float, float]] = lambda design: design.score
+    length_mm: Callable[[Any], float] = lambda design: design.measures.length_mm
+    lens_count: Callable[[Any], int] = lambda design: len(design.parts)
+    as_good: float = AS_GOOD_STREHL
+    worth: float = WORTH_A_LENS
+    needed: float = A_NEEDED_LENS
+    good: float = GOOD_STREHL
+    figure: Callable[[float], str] = lambda value: f"{value:.2f}"
+    gain: Callable[[float], str] = lambda value: f"{value:.2f}"
+    change: Callable[[float, float], str] = lambda before, now: f"{before:.2f} \u2192 {now:.2f}"
+    how: tuple[str, str] = (" as built", " on paper")
+
+
+STREHL_RULE = CountRule()
+
+
 def quality_by_lens_count(
     designs: Sequence[Any],
     beside: Sequence[tuple[Any, str]],
@@ -122,7 +183,8 @@ def quality_by_lens_count(
     listed: Sequence[Any] = (),
     counts: Sequence[int] = LENS_COUNTS,
     ended: bool = False,
-) -> list[LensCountQuality]:
+    rule: CountRule = STREHL_RULE,
+) -> list[Any]:
     """The best design of each number of lenses.
 
     Parameters
@@ -142,6 +204,11 @@ def quality_by_lens_count(
         The numbers of lenses to have a row for.
     ended : bool, optional
         True if the search was ended early: a number of lenses without a design may well have one.
+    rule : CountRule, optional
+
+    Returns
+    -------
+    list of LensCountQuality, or of the rows that ``rule`` makes.
     """
     positions = {id(design): place for place, design in enumerate(listed, start=1)}
     rows = []
@@ -150,8 +217,8 @@ def quality_by_lens_count(
             rows.append(LensCountQuality(count, False, note=impossible[count]))
             continue
         was_searched = count in searched
-        found = [each for each in designs if len(each.parts) == count]
-        extra = [(each, what) for each, what in beside if len(each.parts) == count]
+        found = [each for each in designs if rule.lens_count(each) == count]
+        extra = [(each, what) for each, what in beside if rule.lens_count(each) == count]
         known = [each for each in [*found, *(each for each, _ in extra)] if each is not None]
         if not known:
             note = "not searched"
@@ -159,60 +226,83 @@ def quality_by_lens_count(
                 note = ENDED if ended else NONE_JUDGED
             rows.append(LensCountQuality(count, was_searched, note=note))
             continue
-        highest = max(each.score for each in known)
+        highest = max(rule.score(each) for each in known)
         # Of designs as good as the best for any use, one that is listed, then the shortest
         as_good = [
             each
             for each in known
-            if each.score[0] == highest[0] and each.score[1] >= highest[1] - AS_GOOD_STREHL
+            if rule.score(each)[0] == highest[0]
+            and rule.score(each)[1] >= highest[1] - rule.as_good
         ]
-        best = min(as_good, key=lambda each: (id(each) not in positions, each.measures.length_mm))
+        best = min(as_good, key=lambda each: (id(each) not in positions, rule.length_mm(each)))
         note = next((what for each, what in extra if each is best), "")
         if not was_searched:
             note = f"not searched: this is {note}"
-        same_kind = sum(each.score[0] == best.score[0] for each in known)
-        rows.append(_of_design(best, positions.get(id(best), 0), was_searched, same_kind, note))
+        same_kind = sum(rule.score(each)[0] == rule.score(best)[0] for each in known)
+        rows.append(rule.row(best, positions.get(id(best), 0), was_searched, same_kind, note))
     return rows
 
 
-def lens_count_advice(rows: Sequence[LensCountQuality]) -> str:
-    """How many lenses to take, in plain words."""
-    known = [row for row in rows if row.strehl is not None]
+def lens_count_advice(
+    rows: Sequence[Any], rule: CountRule = STREHL_RULE, most_possible: int | None = None
+) -> str:
+    """How many lenses to take, in plain words.
+
+    Parameters
+    ----------
+    rows : sequence of LensCountQuality, or of the rows that ``rule`` makes
+    rule : CountRule, optional
+    most_possible : int, optional
+        The most lenses that this kind of search can be asked for: if the last one that was allowed
+        was worth it, and more can be, the advice says to allow one more.
+    """
+    known = [row for row in rows if row.figure is not None]
     if not known:
         return ""
-    how = "as built" if all(row.as_built for row in known) else "on paper"
+    is_built = all(row.as_built for row in known)
+    how = rule.how[0] if is_built else rule.how[1]
 
-    def value(row: LensCountQuality) -> float:
-        strehl = row.strehl if how == "as built" else row.strehl_on_paper
-        assert strehl is not None
-        return strehl
+    def value(row: Any) -> float:
+        figure = row.figure if is_built else row.figure_on_paper
+        assert figure is not None
+        return figure
 
     chosen = known[0]
-    said = [f"{COUNT_WORDS[chosen.lenses].capitalize()}: {value(chosen):.2f} {how}."]
+    said = [f"{COUNT_WORDS[chosen.lenses].capitalize()}: {rule.figure(value(chosen))}{how}."]
     for row in known[1:]:
         gain = value(row) - value(chosen)
-        error = math.hypot(row.strehl_error, chosen.strehl_error) if how == "as built" else 0.0
-        change = f"{value(chosen):.2f} → {value(row):.2f} {how}"
+        error = math.hypot(row.figure_error, chosen.figure_error) if is_built else 0.0
+        change = f"{rule.change(value(chosen), value(row))}{how}"
         lens = f"A {ORDINALS[row.lenses]} lens"
-        if gain < WORTH_A_LENS:
-            verdict = f"gains {gain:.2f}" if gain >= 0.005 else "gains nothing"
-            if round(gain, 2) >= WORTH_A_LENS:  # e.g. 0.047: "gains 0.05" would contradict the rule
-                verdict = f"gains just under {WORTH_A_LENS:.2f}"
+        if gain < rule.worth:
+            shown, least = rule.gain(gain), rule.gain(rule.worth)
+            is_nothing = gain <= 0.0 or shown == rule.gain(0.0)
+            verdict = "gains nothing" if is_nothing else f"gains {shown}"
+            if shown == least:  # e.g. 0.047: "gains 0.05" would contradict the rule
+                verdict = f"gains just under {least}"
             said.append(f"{lens} {verdict} ({change}): not worth it.")
         elif gain <= LIKELY_ERRORS * error:
-            said.append(f"{lens} may gain {gain:.2f} ({change}), too close to call: not worth it.")
-        else:
-            needed = value(chosen) < GOOD_STREHL and (
-                value(row) >= GOOD_STREHL or gain >= A_NEEDED_LENS
+            said.append(
+                f"{lens} may gain {rule.gain(gain)} ({change}), too close to call: not worth it."
             )
+        else:
+            needed = value(chosen) < rule.good and (value(row) >= rule.good or gain >= rule.needed)
             said.append(f"{lens} is {'needed' if needed else 'worth it'}: {change}.")
             chosen = row
-    left_out = [row for row in rows if row.strehl is None or not row.searched]
+    left_out = [row for row in rows if row.figure is None or not row.searched]
     for row in left_out:
-        if row.note and row.strehl is None:
+        if row.note and row.figure is None:
             said.append(f"{COUNT_WORDS[row.lenses].capitalize()}: {row.note}.")
         elif row.note:
             said.append(f"({COUNT_WORDS[row.lenses].capitalize()} {row.note}.)")
+    most = max((row.lenses for row in rows if row.searched), default=chosen.lenses)
+    if (
+        most_possible is not None
+        and most < most_possible
+        and chosen.lenses == most
+        and chosen is not known[0]
+    ):
+        said.append(f"A further lens may gain more: allow {most + 1}.")
     said.append(f"Take {COUNT_WORDS[chosen.lenses]}: {chosen.name}.")
     return " ".join(said)
 

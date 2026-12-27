@@ -204,6 +204,7 @@ def compare_lens_counts(
     searched: Sequence[int],
     impossible: dict[int, str] | None = None,
     counts: Sequence[int] = LENS_COUNTS,
+    most_possible: int | None = None,
 ) -> None:
     """Fill in a result's best design with each number of lenses, and the advice.
 
@@ -215,6 +216,8 @@ def compare_lens_counts(
         As ``lens_counts.quality_by_lens_count``.
     beside : sequence of (FoundDesign or None, str)
         The simple designs it is compared with, those there are.
+    most_possible : int, optional
+        As ``lens_counts.lens_count_advice``.
     """
     if not judged:
         return
@@ -225,4 +228,4 @@ def compare_lens_counts(
     rows = result.by_lens_count
     if result.stopped and sum(row.strehl is not None for row in rows) < 2:
         return  # ended before there was anything to choose between
-    result.lens_count_advice = lens_count_advice(rows)
+    result.lens_count_advice = lens_count_advice(rows, most_possible=most_possible)

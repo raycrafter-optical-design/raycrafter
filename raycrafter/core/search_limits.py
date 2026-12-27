@@ -271,6 +271,8 @@ def place_words(place: str | int) -> str:
         BEHIND: "behind the last lens",
         f"{NAMED_GAP}1": "between the first lens and the second",
         f"{NAMED_GAP}2": "between the second lens and the third",
+        f"{NAMED_GAP}3": "between the third lens and the fourth",
+        f"{NAMED_GAP}4": "between the fourth lens and the fifth",
     }
     return words[place]
 

@@ -58,6 +58,7 @@ from raycrafter.core.collection_scene import (
 )
 
 DESIGNS_WANTED = 10
+FEWER_KEPT = 4  # the same of each smaller number of lenses
 LEADERS_KEPT = 30  # handed on to be refined and ranked with many rays
 # Pairs tried between two looks at the bounds and the tenth best. Not so many for each thread: what
 # is dropped or passed over depends on it, and the result may not depend on the computer
@@ -159,6 +160,9 @@ class SearchOutcome:
         which have no bound of their own.
     placings : list of PlacingFound
         More than two lenses: the best of each placing, those with fewer lenses too.
+    fewer : dict
+        More than two lenses: by each smaller number of lenses the ``FEWER_KEPT`` best that the
+        search found on its way, each with the placing it stands in (its ``choice`` is not used).
     stopped : bool
         True if it was stopped, or its time ran out.
     seconds : float
@@ -177,6 +181,7 @@ class SearchOutcome:
     stopped: bool = False
     seconds: float = 0.0
     placings: list[PlacingFound] = field(default_factory=list)
+    fewer: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
 
     @property
     def tenth_ranking(self) -> float:
@@ -192,6 +197,13 @@ class SearchOutcome:
         self.leaders = sorted([*self.leaders, *some_light], key=lambda each: -each.ranking)[
             :LEADERS_KEPT
         ]
+
+    def add_fewer(self, prepared: Prepared, found: Sequence[Candidate]) -> None:
+        """Take in designs with fewer lenses than were asked for, all of one placing."""
+        known = self.fewer.setdefault(prepared.slot_count, [])
+        known += [(prepared, each) for each in found if each.score > 0.0]
+        known.sort(key=lambda each: -each[1].ranking)
+        del known[FEWER_KEPT:]
 
     def add_once(self, found: Sequence[Candidate]) -> None:
         """``add`` for designs that may have been met before: each is kept once, with the better

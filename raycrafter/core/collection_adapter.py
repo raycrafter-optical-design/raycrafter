@@ -77,6 +77,7 @@ from raycrafter.core.search_report import (
 )
 from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
 from raycrafter.core.state import OpticalState, detector_from_dict
+from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
 from raycrafter.optomech import load_part
 
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
@@ -100,6 +101,7 @@ SHARES = {
     2: (0.12, 0.53, 0.08, 0.23, 0.04),
     3: (0.02, 0.10, 0.75, 0.10, 0.03),
     4: (0.01, 0.0, 0.89, 0.08, 0.02),
+    5: (0.01, 0.0, 0.92, 0.05, 0.02),
 }
 # With no cube between two lenses nearly every pair could be the best, so none is ruled out early
 SHARES_OF_TWO_WITHOUT_CUBES = (0.07, 0.14, 0.68, 0.09, 0.02)
@@ -385,6 +387,9 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         measure=_measure(min(figures), 100.0 * result.ceiling),
         designs=tuple(found),
         beside=beside,
+        lens_counts=lens_counts_shown(result.by_lens_count, found, list(beside)),
+        summary=result.lens_count_advice
+        and result.lens_count_advice + why_not_the_first(result, found),
         range_words="Depending on the coatings",
         order_words=(
             "Equally good designs are in order of how much they forgive a lens off its place."

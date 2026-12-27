@@ -16,8 +16,10 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
+from raycrafter.core.collection_scene import MOST_LENS_SLOTS
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
+from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
 from raycrafter.core.search_form import (
     AT_LEAST,
@@ -145,8 +147,34 @@ def lenses_row(most: int, start: int, fewest: int = 1) -> Row:
                 tip="The greatest number of lenses",
             ),
         ),
-        hint="designs with fewer are shown too" if start > fewest else "",
+        words_below=True,
     )
+
+
+def lens_number_words(
+    values: Values, usual: int, more: str, fewer: str, minutes: Callable[[Values], str]
+) -> str:
+    """The line under the number of lenses: what is usual, and what another number costs.
+
+    Parameters
+    ----------
+    values : dict
+    usual : int
+        The number to start with.
+    more, fewer : str
+        What more lenses than that do, and what a design with fewer lacks.
+    minutes : callable
+        How long the search takes, from the values.
+    """
+    most = values["most_lenses"]
+    start = minutes({**values, "most_lenses": usual})
+    if most == usual:
+        return f"{usual} is a good start: the best with fewer is shown too. {more}"
+    here = minutes(values)
+    time = f"{here[0].upper()}{here[1:]}" + (
+        f"; with {usual} lenses {start}" if here != start else ""
+    )
+    return f"{more if most > usual else fewer} {time}."
 
 
 def makers_row() -> Row:
@@ -310,14 +338,19 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
 # With two and three lenses. Measured with the starting values on a Mac of 8 cores in December 2026,
 # since the simulated builds are worked out quickly: a tube lens of one 44 s, of two 69 s, of three
 # 214 and 234 s; a scan lens of two 86 s, of three 190 s; a beam expander of two 57 s, of three 75 s
-TUBE_MINUTES = ("1 to 2 minutes", "about 4 minutes")
-SCAN_MINUTES = ("1 to 2 minutes", "3 to 4 minutes")
-EXPANDER_MINUTES = "1 to 2 minutes"
+TUBE_MINUTES = {1: "about 1 minute", 2: "1 to 2 minutes", 3: "about 4 minutes"}
+SCAN_MINUTES = {
+    2: "1 to 2 minutes",
+    3: "3 to 4 minutes",
+    4: "about 5 minutes",
+    5: "about 6 minutes",
+}
+EXPANDER_MINUTES = {2: "about 1 minute", 3: "1 to 2 minutes"}
 
 
-def _minutes(most_lenses: int, several: tuple[str, str]) -> str:
-    """About how long a tube or scan lens search takes."""
-    return "about 1 minute" if most_lenses == 1 else several[min(most_lenses, 3) - 2]
+def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
+    """About how long a search takes, by its number of lenses."""
+    return lambda values: minutes[values["most_lenses"]]
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
@@ -327,6 +360,9 @@ FOUR_AND_TWO_CUBES_MINUTES = 10.0
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
+# Behind a small guide thousands of pairs bring nearly all the light, so few can be ruled out: 2 mm
+# of NA 0.3 with one cube
+SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
 KINDS_OF_CUBE = {0: 1, 1: 6, 2: 26}  # tried for "whichever is best", by the number of cubes
 
 
@@ -336,6 +372,8 @@ def _minutes_onto_detector(values: Values) -> str:
     minutes = DETECTOR_MINUTES[lenses]
     if lenses == 4 and cubes == 2:
         minutes = FOUR_AND_TWO_CUBES_MINUTES
+    if lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
+        minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
         minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
     if values["cube"] == ANY_CUBE:
@@ -418,6 +456,9 @@ def tube_lens_form() -> SearchForm:
             "beam": back_aperture_words(values),
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
+            "lenses": lens_number_words(
+                values, 3, "", "A third lens is often worth it.", _minutes_of(TUBE_MINUTES)
+            ),
         }
 
     def problem(values: Values) -> tuple[str, str]:
@@ -511,7 +552,7 @@ def tube_lens_form() -> SearchForm:
             *unconfirmed_words(values),
             SCANNING_TOO,
             colours_words(values),
-            time_words(_minutes(values["most_lenses"], TUBE_MINUTES)),
+            time_words(TUBE_MINUTES[values["most_lenses"]]),
         ],
         folded=shared_words,
         hints=hints,
@@ -565,7 +606,15 @@ def scan_lens_form() -> SearchForm:
 
     def hints(values: Values) -> dict[str, str]:
         image_mm = _image_mm(values["focal_mm"], values["angle_deg"])
-        return {**shared_hints(values), "angle": f"scans a line {image_mm:.1f} mm long"}
+        lenses = lens_number_words(
+            values,
+            3,
+            "4 or 5 help most over a wide range of colours.",
+            "A third lens is often worth it.",
+            _minutes_of(SCAN_MINUTES),
+        )
+        angle = f"scans a line {image_mm:.1f} mm long"
+        return {**shared_hints(values), "angle": angle, "lenses": lenses}
 
     def problem(values: Values) -> tuple[str, str]:
         if values["longest"] < 0.5 * values["focal_mm"]:
@@ -605,7 +654,7 @@ def scan_lens_form() -> SearchForm:
                 held=AT_LEAST,
             ),
             colours_row(LASER_NM, ONE_BY_ONE),
-            lenses_row(3, 3, fewest=2),
+            lenses_row(MOST_SCAN_LENSES, 3, fewest=2),
         ),
         more=(
             makers_row(),
@@ -626,7 +675,7 @@ def scan_lens_form() -> SearchForm:
                 "with a tube lens behind it.",
             ),
             colours_words(values),
-            time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),
+            time_words(SCAN_MINUTES[values["most_lenses"]]),
         ],
         folded=shared_words,
         hints=hints,
@@ -657,7 +706,10 @@ def expander_form() -> SearchForm:
         )
         ratio = values["out_mm"] / values["in_mm"]
         width = f"{ratio:.3g} times as wide as before"
-        return {**shared_hints(values), "out": width, "focus": focus}
+        lenses = lens_number_words(
+            values, 2, "A third lens is seldom needed.", "", _minutes_of(EXPANDER_MINUTES)
+        )
+        return {**shared_hints(values), "out": width, "focus": focus, "lenses": lenses}
 
     return SearchForm(
         EXPANDER,
@@ -706,7 +758,7 @@ def expander_form() -> SearchForm:
         ),
         outlook=lambda values: [
             colours_words(values),
-            time_words(EXPANDER_MINUTES),
+            time_words(EXPANDER_MINUTES[values["most_lenses"]]),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,
@@ -722,12 +774,25 @@ def _sizes_chosen(values: Values) -> dict | None:
     return own_plain(changed_detector(Detector(), part_number=chosen))
 
 
-def _placings(values: Values) -> str:
-    """How the lenses are placed among the cubes, beside their number."""
+def detector_lens_words(values: Values) -> str:
+    """The line under the number of lenses onto a detector."""
+    return lens_number_words(
+        values,
+        3,
+        "4 or 5 help most with two cubes.",
+        "A third lens is often worth it.",
+        _minutes_onto_detector,
+    )
+
+
+def _placings(values: Values) -> tuple[str, str]:
+    """How the lenses are placed among the cubes, for the outlook."""
     if values["most_lenses"] == 2:
-        return "one before the cubes, one behind" if values["cubes"] else ""
-    where = "in every order before, between and behind the cubes; " if values["cubes"] else ""
-    return f"tried {where}not every combination"
+        return "One lens before the cubes, one behind", "All pairs of lenses are considered."
+    return (
+        "Lenses are tried in every order",
+        "Before, between and behind the cubes. Not every combination can be tried.",
+    )
 
 
 def detector_name(values: Values) -> str:
@@ -755,16 +820,20 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
             **shared_hints(values),
             "aperture": f"light leaves it at up to {half_deg:.0f}\u00b0",
             "cubes": "the first turns the light" if values["cubes"] else "",
-            "lenses": _placings(values),
+            "lenses": detector_lens_words(values),
         }
 
     def problem(values: Values) -> tuple[str, str]:
-        if values["most_lenses"] == 4 and values["cubes"] == 2 and values["cube"] == ANY_CUBE:
-            return "lenses", "4 with every pair of cubes takes hours: choose the cube, or 3 lenses"
+        most = values["most_lenses"]
+        if most > 3 and values["cubes"] == 2 and values["cube"] == ANY_CUBE:
+            why = f"{most} with every pair of cubes takes hours: choose the cube, or 3 lenses"
+            return "lenses", why
         return shared_problem(values)
 
     def outlook(values: Values) -> list[tuple[str, str]]:
         lines = [colours_words(values), time_words(_minutes_onto_detector(values))]
+        if values["cubes"]:
+            lines.insert(1, _placings(values))
         most = ceiling(values)
         if most is not None:
             best = f"At best {100.0 * most:.0f} % of the light can land"
@@ -846,20 +915,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                 ),
                 "kept clear of the lenses",
             ),
-            Row(
-                "lenses",
-                "Lenses",
-                (
-                    Box(
-                        "most_lenses",
-                        JOINED,
-                        3,
-                        choices=((2, "2"), (3, "3"), (4, "4")),
-                        tip="The number of lenses",
-                    ),
-                ),
-                "exactly this many",
-            ),
+            lenses_row(MOST_LENS_SLOTS, 3, fewest=2),
         ),
         more=(
             makers_row(),

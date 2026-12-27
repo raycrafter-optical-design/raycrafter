@@ -44,6 +44,7 @@ from raycrafter.core.expander_measures import (
 from raycrafter.core.expander_request import (
     FOCUS_ALLOWED,
     FOCUS_ONLY,
+    MOST_LENSES,
     NO_FOCUS,
     ExpanderRequest,
     checked_expander,
@@ -788,6 +789,11 @@ def find_beam_expanders(
         simple_pair=simple,
     )
     compare_lens_counts(
-        result, judged, [(simple, "the best two simple lenses")], counts, {1: ONE_LENS_WORDS}
+        result,
+        judged,
+        [(simple, "the best two simple lenses")],
+        counts,
+        {1: ONE_LENS_WORDS},
+        most_possible=MOST_LENSES,
     )
     return result

@@ -19,7 +19,7 @@ from raycrafter.core.search_sketch import Sketch
 # The kinds of box
 NUMBER = "number"  # a number box
 CHOICE = "choice"  # a drop-down
-JOINED = "joined"  # joined buttons, for two to four short choices
+JOINED = "joined"  # joined buttons, for two to five short choices
 TICK = "tick"  # a tick box with its own text
 HOUSING = "housing"  # a button for the drawing and sizes of the detector chosen in front of it
 TEXT = "text"  # a line of text
@@ -131,6 +131,8 @@ class Row:
         is shown before the hint. Empty where a box says it: "within" 1 %, "at most" 120 fs.
     shown : callable or None
         As ``Box.shown``, for the whole row.
+    words_below : bool
+        True for words that help to choose: they stand under the boxes, where a sentence has room.
     """
 
     key: str
@@ -140,6 +142,7 @@ class Row:
     switch: bool | None = None
     held: str = ""
     shown: Callable[[Values], bool] | None = None
+    words_below: bool = False
 
 
 def _no_hints(_values: Values) -> dict[str, str]:

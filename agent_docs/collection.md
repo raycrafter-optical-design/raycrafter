@@ -80,11 +80,11 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`. It sees only the placing the scene gives.
-  - `c.collection_growth.search_growing` (3 lenses after the sift, whose leaders it starts from, so never worse; 4 lenses alone): a `_Pool` of designs for each
+  - `c.collection_growth.search_growing` (3 lenses after the sift, whose leaders it starts from, so never worse; 4 and 5 lenses alone): a `_Pool` of designs for each
     placing, those with fewer lenses first. A *change* = every catalogue lens looked up in one slot of a design (`_look_up`: 16 choices of the two gaps beside it x 11 detector
     distances, 128 rays, real losses), the best 32 refined roughly, 12 in full. `_grow_into` adds a lens to the `WIDTH` best designs with one fewer that differ in two
     lenses or more, also with the first lens nearer the guide (`NEARER`: another basin, 2 points); `_settle` changes one lens of the best designs until none is left; a placing `HOPELESS`
-    behind another of as many lenses once first settled (width 1) is left. Three lenses with a cube between each two also begin from the table sift (`_sift_into`: 5 points). Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
+    behind another of as many lenses once first settled (width 1) is left. Three lenses with a cube between each two also begin from the table sift (`_sift_into`: 5 points); five with room for 2 + 1 + 2 also from fronts and backs of the best with four (`_join_halves`). Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
     other path), so `Candidate.choice` says cubes AND placing; `SearchOutcome.placings` = the best of each. Stop between pieces of work, a second or less.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
@@ -93,7 +93,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
     overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
     90 % of their clear aperture and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
-    `untried_at_most`), `result_to_plain`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
+    `untried_at_most`), `result_to_plain`. Fewer lenses than asked for: `SearchOutcome.fewer` (the best few of each number, from the parents'
+    pools), tuned and scored as the others, the best of each always listed; `by_lens_count` + `lens_count_advice` by `LIGHT_RULE`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,

@@ -213,7 +213,7 @@ class SearchTask:
                 tries.append(trial)
             trial = given.copy()
             trial[:, -1] = smallest[:, -1]
-            trial[:, place] = self._gap_for_focal_length(some, trial, place)
+            trial[:, place] = self.gap_for_focal_length(some, trial, place)
             fits = trial[:, place] >= smallest[:, place]
             tries.append(np.where(fits[:, None], trial, given))
             for trial in tries:
@@ -224,7 +224,7 @@ class SearchTask:
         gaps_mm[off] = found
         return gaps_mm
 
-    def _gap_for_focal_length(
+    def gap_for_focal_length(
         self, combination: np.ndarray, gaps_mm: np.ndarray, place: int
     ) -> np.ndarray:
         """The gap behind lens ``place`` that gives the focal length, the others as given; -1

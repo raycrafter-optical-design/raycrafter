@@ -42,7 +42,7 @@ class CollectionSearchMethods:
         scene : CollectionScene or dict
             What is asked for (``raycrafter.core.collection_scene``): the guide, lens slots and
             cubes in order, the detector, clearance, wavelengths, suppliers, lenses to keep.
-            ``collection_scene.recipe_a`` makes the usual ones, whose three or four lenses are tried
+            ``collection_scene.recipe_a`` makes the usual ones, whose three to five lenses are tried
             in every order among the cubes (``any_placing``). A dict is read as
             ``scene_from_plain`` reads it.
         threads : int, optional

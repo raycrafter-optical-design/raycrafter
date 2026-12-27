@@ -346,7 +346,9 @@ def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
     fractions = [each.fraction for each in told]
     assert fractions == sorted(fractions) and fractions[-1] <= 1.0
     assert told[-1].best is not None and len(told[-1].best.parts) == 4
-    assert all(len(design.parts) == 4 for design in result.report.designs)
+    counts = [row.lenses for row in result.report.lens_counts]
+    assert counts == [2, 3, 4] == sorted({len(design.parts) for design in result.report.designs})
+    assert "A third lens" in result.report.summary and "Take " in result.report.summary
     orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
     assert "2 lenses, DFM1/M, 2 lenses" in orders and "3 lenses, DFM1/M, 1 lens" in orders
 
