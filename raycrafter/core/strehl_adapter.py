@@ -170,7 +170,7 @@ class Steps:
         few = sum(share for count, share in shares.by_count.items() if count < 3)
         checked = shares.search + shares.check
         if text.startswith("Reading"):
-            self._tell(READ, 0.0)
+            self._tell(READ, 0.0, text.partition(": ")[2])
         elif text.startswith(("One lens", "Two lenses")):
             self._tell(FEW, fraction / few if few else 1.0)
         elif text.startswith("Three lenses"):

@@ -86,6 +86,7 @@ from raycrafter.core.searched_design import (
     measure,
     refocus,
 )
+from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
 from raycrafter.core.tube_lens_request import LensChoice, TubeLensRequest, checked
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
@@ -227,6 +228,19 @@ def _task(request: TubeLensRequest, lenses: OrientedLenses) -> SearchTask:
         least_room_behind_mm=request.least_room_behind_mm,
         limits=task_limits(request, lenses, request.pupil_distance_mm),
     )
+
+
+def _simple_merit(request: TubeLensRequest, table: LensShapeTable, stop: Stop) -> float:
+    """The merit (waves) of the best single lens or pair for a request; infinite if none."""
+    lenses = _lenses_for(request, table).oriented
+    if not len(lenses):
+        return math.inf
+    task = _task(request, lenses)
+    merits = []
+    for count in range(1, min(2, request.most_lenses) + 1):
+        found, _coverage = search(task, count, lambda fraction, text: None, stop)
+        merits += [float(found.merit[0])] if len(found) else []
+    return min(merits, default=math.inf)
 
 
 def _limits_in_the_way(
@@ -734,7 +748,7 @@ def find_tube_lenses(
     started = time.monotonic()
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
-    request = checked(request)
+    asked, request = request, checked(request)
     best_so_far = BestSoFar(on_better)
 
     if catalog is None or catalog is load_catalog():
@@ -743,6 +757,15 @@ def find_tube_lenses(
         table = LensShapeTable(catalog)
     report(0.0, "Reading the lenses")
     refuse_unknown_parts(request, catalog)
+    nearest_mm, distance_sentence = request.pupil_distance_mm, ""
+    assert nearest_mm is not None
+    if request.farthest_pupil_distance_mm is not None:
+        request, distance_sentence = best_distance(
+            asked,
+            lambda one: _simple_merit(one, table, stop),
+            lambda number, count: report(0.0, f"Reading: distance {number} of {count}"),
+            stop,
+        )
     lenses = _lenses_for(request, table)
     shape_count = len(lenses.oriented.shapes)
     counts = list(range(request.fewest_lenses, request.most_lenses + 1))
@@ -774,6 +797,7 @@ def find_tube_lenses(
             else "No design with another focal length is taken."
         ),
         *limit_sentences(request),
+        *([distance_sentence] if distance_sentence else []),
     ]
 
     shares = shares_of(request)
@@ -939,10 +963,21 @@ def find_tube_lenses(
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
             f"{GOOD_STREHL:g}. " + tolerance_sentence()
         )
+
+    def advise(
+        design: FoundDesign, tell: Callable[[float, str], None], stop: Stop
+    ) -> AdjustmentAdvice:
+        if request.farthest_pupil_distance_mm is not None:
+            assert design.state is not None
+            design.good_pupil_range_mm = good_range_mm(
+                design.state, _light(request), request, nearest_mm, catalog, stop
+            )
+        return advice_for_image(design, request, tell, stop)
+
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            advise,
             (request.as_built, request.adjustments),
             covered,
             lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),

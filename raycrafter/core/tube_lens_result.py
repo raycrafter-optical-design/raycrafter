@@ -79,6 +79,9 @@ class FoundDesign:
     adjustments : AdjustmentAdvice or None
         What to make adjustable, how far and how finely, and what can be fixed; None if it was not
         worked out.
+    good_pupil_range_mm : (float, float) or None
+        Where the search chose the distance from the pupil: over which distances the design stays
+        about as good (``tube_lens_distance.good_range_mm``). None if it was not worked out.
     """
 
     kind: str
@@ -98,6 +101,7 @@ class FoundDesign:
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
     project_file: str = ""
     adjustments: AdjustmentAdvice | None = None
+    good_pupil_range_mm: tuple[float, float] | None = None
 
     @property
     def lens_count(self) -> int:
@@ -139,6 +143,7 @@ class FoundDesign:
             "coatings": self.coatings,
             "gaps_mm": [round(gap, 3) for gap in self.gaps_mm],
             "pupil_distance_mm": self.pupil_distance_mm,
+            "good_pupil_range_mm": self.good_pupil_range_mm,
             "suppliers": self.suppliers,
             "merit_waves": self.merit_waves,
             "spherical_sizes_waves": self.spherical_sizes_waves,
