@@ -34,7 +34,8 @@ from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.core.wavefront import trace_pupil_points
 
 FEW_RAYS = (6, 12)  # rings and spokes of each light: enough for aberrations up to the tenth order
-# For the image of a wavefront whose phase turns too far from one of those rays to the next
+# For the image of a wavefront whose phase turns too far from one of those rays to the next, and for
+# light that a rim cuts: its edge falls between the rays (a point was up to 0.037 off with few)
 MANY_RAYS = (12, 36)
 # Planes tried between the fields' own best foci, and then again between the best's neighbours
 FOCUS_TRIALS = 41
@@ -189,6 +190,11 @@ class BuildModel:
         that leaves every light (by build and light)."""
         _waves, error, _shift, travel = self._focused(errors)
         return travel, np.sqrt(np.maximum(error, 0.0))
+
+    @property
+    def is_cut(self) -> bool:
+        """True if some of a light's rays do not get through."""
+        return bool((self.share == 0.0).any())
 
     @property
     def strehl_as_it_is(self) -> np.ndarray:

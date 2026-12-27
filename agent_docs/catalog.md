@@ -139,7 +139,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     `is_behind` ends it after `FEWEST_BUILDS`). `compute_psf(with_picture=False)` for the numbers alone.
   - `c.quick_builds` `simulated_builds`, `strehl_of_build`: the draws of the tolerance analysis, each build traced with few
     rays (`build_model`'s quadrature) where a few lights put the plane: 0.1 s a build with 13 fields and 5 wavelengths, where
-    `tolerancing.evaluate_build` takes 5 s; medians within 0.005. A wavefront over `SCATTERED_WAVES` (0.17 RMS) gets `MANY_RAYS` and a scan for its peak: with few rays
+    `tolerancing.evaluate_build` takes 5 s; medians within 0.005. Light cut by a rim gets `MANY_RAYS`; a wavefront over `SCATTERED_WAVES` (0.17 RMS) too, and a scan for its peak: with few rays
     such images came out as 0 to 0.7 for 0.05. A gap is picked as `_pick_gap` does. Do not go back to
     `run_tolerance_analysis` in a search: two lenses took 42 minutes. Test `test_quick_builds` compares the two.
   - `c.tube_lens_request`: `TubeLensRequest`, `checked` (defaults as shares of the focal length, refusals).

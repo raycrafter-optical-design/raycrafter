@@ -10,7 +10,7 @@ from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
-from raycrafter.core.tolerancing import field_grid
+from raycrafter.core.tolerancing import evaluate_build, field_grid
 
 BUILDS = 6
 WAVELENGTHS_NM = [920.0, 1040.0]
@@ -107,3 +107,24 @@ def test_a_build_with_no_light_scores_nothing():
     grid = field_grid(state, WAVELENGTHS_NM)
     assert strehl_of_build(state, grid, {}).min() > 0.8
     assert strehl_of_build(state, grid, {0: ElementErrors(decentre_y_mm=40.0)}).max() == 0.0
+
+
+def test_light_that_a_rim_cuts_gets_rays_enough():
+    # With few, the edge of the light fell between them: one point of the field was 0.05 too good
+    state = bench_of([("AC254-500-B", False)], [], 20.0, angle_deg=3.0).state()
+    grid = field_grid(state, [980.0])
+    full = np.ravel(evaluate_build(state, grid, {}).strehl)
+    assert strehl_of_build(state, grid, {}) == pytest.approx(full, abs=0.006)
+
+
+def test_the_seed_of_the_design_chooses_the_builds():
+    state = bench_of(FAST_PAIR, [2.8], 10.0).state()
+
+    def strehl(**settings):
+        *_, last = simulated_builds(
+            with_tolerances(state, settings), [980.0], 3, 3, lambda *_: None
+        )
+        return last.strehl
+
+    assert np.array_equal(strehl(), strehl())
+    assert not np.allclose(strehl(), strehl(seed=state.tolerances.seed + 1), atol=1e-3)
