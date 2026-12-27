@@ -105,9 +105,9 @@ def test_a_search_that_fails_says_so_at_the_values(opened):
 def test_values_that_cannot_be_searched_with_stop_the_search_button(opened):
     window, _searches = opened
     window.choose(forms.TUBE_LENS)
-    window.values_page.set_values({"wavelengths": "blue"})
+    window.values_page.set_values({"from_nm": 1000.0, "to_nm": 900.0})
     assert not window.main_button.isEnabled()
-    window.values_page.set_values({"wavelengths": "920"})
+    window.values_page.set_values({"to_nm": 1000.0})
     assert window.main_button.isEnabled()
 
 

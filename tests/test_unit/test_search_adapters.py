@@ -53,7 +53,7 @@ TUBE = {"focal_mm": 200.0, "beam_mm": 20.0, "angle_deg": 3.0, "to_lens_mm": 150.
 
 def tube_values(**changes) -> dict:
     form = tube_lens_adapter.joined_form()
-    return {**form.starting_values(), **TUBE, "wavelengths": "980", **changes}
+    return {**form.starting_values(), **TUBE, "from_nm": 980.0, "to_nm": 980.0, **changes}
 
 
 def never() -> bool:
@@ -201,7 +201,7 @@ def test_a_beam_expander_search_from_values_to_report(monkeypatch):
     told = []
     limits = {FREE_SPACE: True, "free_mm": 20.0, PULSE: True}
     values = {**expander_adapter.joined_form().starting_values(), **limits}
-    values |= {"in_mm": 4.0, "out_mm": 12.0, "wavelengths": "980"}
+    values |= {"in_mm": 4.0, "out_mm": 12.0, "from_nm": 980.0, "to_nm": 980.0}
     result = expander_adapter.run(values, told.append, never)
     report = result.report
     assert_told_in_order(told, report)
@@ -220,7 +220,7 @@ def test_a_limit_nothing_can_keep_is_named(monkeypatch):
     catalog = small_expander_catalog()
     few_lenses(monkeypatch, expander_adapter, "find_beam_expanders", find_beam_expanders, catalog)
     values = {**expander_adapter.joined_form().starting_values(), "in_mm": 4.0, "out_mm": 12.0}
-    values |= {FREE_SPACE: True, "free_mm": 190.0, "wavelengths": "980"}
+    values |= {FREE_SPACE: True, "free_mm": 190.0, "from_nm": 980.0, "to_nm": 980.0}
     report = expander_adapter.run(values, lambda _news: None, never).report
     assert not report.designs and "not 190 mm" in report.why_nothing
     assert report.try_instead[0][0] == FREE_SPACE
@@ -234,7 +234,7 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
     )
     told = []
     form = scan_lens_adapter.joined_form()
-    values = {**form.starting_values(), "to_lens_mm": 18.0, "wavelengths": "980"}
+    values = {**form.starting_values(), "to_lens_mm": 18.0, "from_nm": 980.0, "to_nm": 980.0}
     result = scan_lens_adapter.run(values, told.append, never)
     report = result.report
     assert_told_in_order(told, report)

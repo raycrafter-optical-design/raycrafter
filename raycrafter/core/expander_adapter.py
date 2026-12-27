@@ -54,7 +54,7 @@ def request_of(values: Values) -> ExpanderRequest:
     """What the form asks for."""
     return ExpanderRequest(
         beam_in_mm=values["in_mm"],
-        wavelengths_nm=wavelengths_of(values["wavelengths"]),
+        wavelengths_nm=wavelengths_of(values),
         beam_out_mm=values["out_mm"],
         longest_mm=values["longest"],
         focus=FOCUS_ALLOWED if values["focus"] else NO_FOCUS,

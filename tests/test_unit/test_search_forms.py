@@ -70,7 +70,7 @@ def test_a_pulse_limit_is_the_dispersion_that_stretches_a_pulse_to_it():
 @pytest.mark.parametrize(
     ("changes", "row"),
     [
-        ({"wavelengths": "blue"}, "colours"),
+        ({"from_nm": 700.0, "to_nm": 600.0}, "colours"),
         ({"thorlabs": False, "edmund": False}, "makers"),
         ({"pulse": True, "pulse_fs": 100.0, "stretched_fs": 90.0}, forms.PULSE),
         ({"longest": 50.0}, "longest"),
@@ -82,8 +82,22 @@ def test_what_cannot_be_searched_for_is_said_at_its_row(changes, row):
     assert where == row and why
 
 
-def test_wavelengths_are_read_with_commas_or_spaces():
-    assert wavelengths_of("1040, 920") == wavelengths_of("920 1040") == (920.0, 1040.0)
+def test_a_range_of_wavelengths_is_searched_at_its_ends_and_between():
+    assert wavelengths_of({"from_nm": 450.0, "to_nm": 650.0}) == (450.0, 500.0, 550.0, 600.0, 650.0)
+    assert wavelengths_of({"from_nm": 920.0, "to_nm": 920.0}) == (920.0,)
+
+
+@pytest.mark.parametrize("form", ALL_FORMS[:-1], ids=lambda form: form.key)
+def test_every_form_asks_for_a_range_of_wavelengths(form):
+    """Not the last: a lens is swapped for the light that is on the bench."""
+    values = form.starting_values()
+    is_for_a_laser = form.key in (forms.SCAN_LENS, forms.SCAN_AND_TUBE, forms.EXPANDER)
+    start = forms.LASER_NM if is_for_a_laser else forms.VISIBLE_NM
+    assert (values["from_nm"], values["to_nm"]) == start
+    one = {**values, "to_nm": values["from_nm"]}
+    assert form.problem(one) == ("", "")
+    assert "Only one wavelength" in dict(form.outlook(one))
+    assert not any("Only one" in heading for heading, _words in form.outlook(values))
 
 
 def test_a_report_comes_back_from_plain_data_as_it_was():

@@ -40,7 +40,7 @@ from raycrafter.core.search_adapter import (
     tie_groups,
 )
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of, without_rows
-from raycrafter.core.search_forms import FREE_SPACE, PULSE, onto_detector_form
+from raycrafter.core.search_forms import COLOURS, FREE_SPACE, PULSE, onto_detector_form
 from raycrafter.core.search_report import (
     FOUND,
     SIMPLE,
@@ -103,7 +103,7 @@ def scene_of(values: Values) -> CollectionScene:
         cubes=values["cubes"],
         lenses=values["most_lenses"],
         cube=values["cube"],
-        wavelengths_nm=wavelengths_of(values["wavelengths"]),
+        wavelengths_nm=wavelengths_of(values),
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
@@ -379,7 +379,7 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
 
 def _no_lens(asked: str, scene: CollectionScene) -> SearchReport:
     """The report when there is no lens that can be used."""
-    advice = [("wavelengths", "Ask for other colours, or fewer.")]
+    advice = [(COLOURS, "Ask for other wavelengths, or a shorter range.")]
     if len(scene.suppliers or ()) < 2:
         advice.append(("makers", "Take the lenses of both makers."))
     return SearchReport(

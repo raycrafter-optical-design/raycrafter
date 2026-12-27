@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import tube_lens_form
+from raycrafter.core.search_forms import COLOURS, tube_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -50,7 +50,7 @@ def request_of(values: Values) -> TubeLensRequest:
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
         field_deg=values["angle_deg"],
-        wavelengths_nm=wavelengths_of(values["wavelengths"]),
+        wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
         pupil_distance_mm=values["to_lens_mm"],
         longest_mm=values["longest"],
@@ -124,7 +124,7 @@ def _why_nothing(
     smaller = ("angle", "Ask for a smaller angle: the light is then narrower at the lenses.")
     narrower = ("beam", "Ask for narrower light.")
     coating = ("coating", "Allow any coating: there are more lenses, but each may lose more light.")
-    colours = ("colours", "Ask for fewer colours: one coating has to suit them all.")
+    colours = (COLOURS, "Ask for a shorter range of wavelengths: one coating has to suit it all.")
     makers = ("makers", "Take the lenses of both makers.")
     width = request.clear_diameter_needed_mm
     more_lenses: list[tuple[str, str]] = []
@@ -149,8 +149,8 @@ def _why_nothing(
     elif not any(each.allowed for each in result.coverage):
         why = (
             f"No lenses wide enough for this light, {width:.0f} mm across at the first lens, give "
-            f"a focal length of {request.focal_length_mm:g} mm with {request.least_room_behind_mm:g} "
-            f"mm or more behind the last lens and {request.longest_mm:g} mm or less in all."
+            f"a focal length of {request.focal_length_mm:g} mm with "
+            f"{request.least_room_behind_mm:g} mm or more behind the last lens and {request.longest_mm:g} mm or less in all."
         )
         advice = [("longest", "Allow a longer design.")]
         if request.least_room_behind_mm:

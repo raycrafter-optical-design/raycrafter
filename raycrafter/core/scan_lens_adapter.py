@@ -80,7 +80,7 @@ def request_of(values: Values) -> ScanLensRequest:
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
         field_deg=values["angle_deg"],
-        wavelengths_nm=wavelengths_of(values["wavelengths"]),
+        wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
