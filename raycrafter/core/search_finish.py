@@ -216,6 +216,9 @@ def compare_lens_counts(
         return
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
-        judged, known, searched, impossible, result.designs, counts
+        judged, known, searched, impossible, result.designs, counts, result.stopped
     )
-    result.lens_count_advice = lens_count_advice(result.by_lens_count)
+    rows = result.by_lens_count
+    if result.stopped and sum(row.strehl is not None for row in rows) < 2:
+        return  # ended before there was anything to choose between
+    result.lens_count_advice = lens_count_advice(rows)
