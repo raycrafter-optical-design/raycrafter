@@ -8,10 +8,16 @@ from raycrafter.core.build_model import MANY_RAYS, _brightest_tilt, _peak, imagi
 from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.pupil_quadrature import polar_nodes
-from raycrafter.core.quick_builds import _with_gap_set, simulated_builds, strehl_of_build
+from raycrafter.core.quick_builds import Builds, _with_gap_set, simulated_builds, strehl_of_build
+from raycrafter.core.searched_design import _as_built_of
 from raycrafter.core.tolerance_analyses import error_terms, run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
-from raycrafter.core.tolerancing import MIN_COMPENSATOR_GAP_MM, evaluate_build, field_grid
+from raycrafter.core.tolerancing import (
+    MIN_COMPENSATOR_GAP_MM,
+    FieldGrid,
+    evaluate_build,
+    field_grid,
+)
 
 BUILDS = 6
 WAVELENGTHS_NM = [920.0, 1040.0]
@@ -149,3 +155,21 @@ def test_a_gap_is_not_closed_until_the_lenses_touch():
     off[:, 0] = 3.0, -3.0
     changes_mm = _with_gap_set(state, model, 0, off)[:, model.coordinates.index((0, "gap_mm"))]
     assert min(changes_mm) == pytest.approx(-room_mm, abs=1e-6) and max(changes_mm) > 0.0
+
+
+def test_a_design_and_each_place_count_by_the_worst():
+    # Two builds of three places (the middle, half way, the edge) at two wavelengths
+    points = [(0.0, 0.0), (0.0, 0.5), (0.0, -0.5), (1.0, 0.0)]
+    grid = FieldGrid([], points, [500.0, 600.0], 2.0, 0)
+    strehl = np.full((2, 8), 0.9)
+    strehl[:, 4] = 0.8  # the middle, second wavelength
+    strehl[:, 2] = 0.7  # half way, the other side
+    strehl[:, 7] = 0.6, 0.4  # the edge, second wavelength
+    found = _as_built_of(Builds(grid, strehl, 0.95, 1), [500.0, 600.0])
+    assert found.median_strehl == pytest.approx(0.5) and found.adjusted_gap == 2
+    places = [(each.at, each.median_strehl) for each in found.by_place]
+    assert places == [
+        (0.0, pytest.approx(0.8)),
+        (0.5, pytest.approx(0.7)),
+        (1.0, pytest.approx(0.5)),
+    ]
