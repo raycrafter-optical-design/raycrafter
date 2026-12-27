@@ -155,7 +155,7 @@ def _distance_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]
     if design.good_pupil_range_mm is not None:
         nearest, farthest = design.good_pupil_range_mm
         if farthest - nearest > 1.0:
-            place = f", good from {nearest:.0f} to {farthest:.0f} mm"
+            place = f" ({nearest:.0f}–{farthest:.0f})"  # short: on one line of the side pane
         words = (
             f"about as good from {nearest:.0f} to {farthest:.0f} mm, focused again"
             if farthest - nearest > 1.0

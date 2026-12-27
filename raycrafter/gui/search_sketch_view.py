@@ -119,11 +119,13 @@ class SketchView(QWidget):
         return QPointF(self._left + self._across * z, self._middle - self._up * y)
 
     def _words(self, painter: QPainter, x: float, y: float, text: str, colour: str) -> None:
-        """Words centred on x, kept inside the drawing, their middle at y."""
+        """Words centred on x, kept inside the drawing, the middle of their last line at y."""
         metrics = painter.fontMetrics()
-        width = metrics.horizontalAdvance(text) + 8
+        lines = text.split("\n")
+        width = max(metrics.horizontalAdvance(line) for line in lines) + 8
         left = min(max(x - 0.5 * width, 2.0), self.width() - width - 2.0)
-        box = QRectF(left, y - 0.5 * metrics.height(), width, metrics.height())
+        height = metrics.height() * len(lines)
+        box = QRectF(left, y + 0.5 * metrics.height() - height, width, height)
         painter.fillRect(box, colour_with_alpha(palette.PAPER, 215))  # over a band or the light
         painter.setPen(QColor(colour))
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
@@ -170,7 +172,24 @@ class SketchView(QWidget):
         )
         painter.drawLine(top, foot)
         y = top.y() if self._names_y is None else min(top.y(), self._names_y)
-        self._words(painter, self._at(plane.z, 0.0).x(), y - 14, plane.name, colour)
+        x = self._at(plane.z, 0.0).x()
+        self._words(painter, x, y - 14, self._name_beside_lenses(painter, x, plane.name), colour)
+
+    def _name_beside_lenses(self, painter: QPainter, x: float, name: str) -> str:
+        """A plane's name, on two lines where on one it would run into a lens beside it."""
+        assert self.sketch is not None
+        width = painter.fontMetrics().horizontalAdvance(name) + 8
+        left = min(max(x - 0.5 * width, 2.0), self.width() - width - 2.0)  # as ``_words`` has it
+        in_the_way = any(
+            abs(self._at(lens.z, 0.0).x() - (left + 0.5 * width))
+            < 0.5 * width + 0.5 * LENS_STEP_PX * (lens.count - 1) + 0.5 * LENS_WIDTH_PX
+            for lens in self.sketch.lenses
+        )
+        words = name.split(" ")
+        if not in_the_way or len(words) < 2:
+            return name
+        half = (len(words) + 1) // 2
+        return " ".join(words[:half]) + "\n" + " ".join(words[half:])
 
     def _cube(self, painter: QPainter, cube: SketchCube) -> None:
         """A cage cube cut through: brass walls with an opening for the light, and its dichroic."""

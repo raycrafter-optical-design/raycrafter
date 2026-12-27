@@ -106,11 +106,9 @@ class HousingDrawing(QWidget):
             x = front_x - 14.0 - LANE_PX * (len(part.openings) - 1 - number)
             top, bottom = at(0.0, 0.5 * opening.diameter_mm), at(0.0, -0.5 * opening.diameter_mm)
             edge_x = at(opening.from_mm - part.active_depth_mm, 0.0).x()
-            self._upright(
-                painter, x, top.y(), bottom.y(), edge_x, f"\u2300 {opening.diameter_mm:g}"
-            )
+            self._upright(painter, x, top.y(), bottom.y(), edge_x, f"Ø{opening.diameter_mm:g}")
         top, bottom = at(0.0, half_mm), at(0.0, -half_mm)
-        words = f"\u2300 {self.detector.diameter_mm:g}"
+        words = f"Ø{self.detector.diameter_mm:g}"
         if self.detector.shape != DetectorShape.ROUND:
             words = f"{self.detector.width_mm:g} \u00d7 {self.detector.height_mm:g}"
         self._upright(painter, active_x + 24.0, top.y(), bottom.y(), active_x, words, to_right=True)

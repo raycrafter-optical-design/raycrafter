@@ -61,7 +61,7 @@ def test_its_name_and_housing_are_kept_apart_from_a_makers():
     state = OpticalState(detector=narrowed())
     assert state.detector.name == "Custom detector"
     set_detector(state, label=" My PMT ", diameter_mm=4.5)
-    assert state.detector.size_text == "My PMT, \u2300 4.5 mm"
+    assert state.detector.size_text == "My PMT, Ø4.5 mm"
     with pytest.raises(ValueError, match="its own housing"):
         changed_detector(NAMED, label="mine")
     named = set_detector(state, part_number="PDA45")
