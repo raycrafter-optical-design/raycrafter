@@ -6,6 +6,7 @@ spots, and real lenses pinned to the values of the camera lens lesson (#99).
 
 import json
 import math
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -366,3 +367,17 @@ def test_the_field_of_view_of_a_scan_relay_is_in_degrees():
     assert out_y == pytest.approx(out_x, rel=0.03)
     heading = field_of_view_heading(model.compute_footprint(), [distortion])
     assert heading.endswith("° out, ±5° in") and "mm" not in heading
+
+
+def test_the_angles_in_and_out_of_a_beam_expander_belong_together():
+    """An ideal expander that makes angles a third: "0.94 × 0.94° out" was given for "±2° in",
+    whose light leaves over 1.33 degrees; the grid's sides are at 2 / sqrt(2) degrees."""
+    model = paraxial_camera(50.0)
+    model.insert_element(model.make_paraxial_lens(150.0, LENS_Z_MM + 200.0, 50.0))
+    model.state.fields[0].angle_deg = 2.0
+    distortion = model.compute_distortion("chief_ray", "f-tan")
+    heading = field_of_view_heading(model.compute_footprint(), [distortion])
+    out_x, out_y, angle_in = map(
+        float, re.fullmatch(r"([\d.]+) × ([\d.]+)° out, ±([\d.]+)° in", heading).groups()
+    )
+    assert out_x == out_y == pytest.approx(2.0 * angle_in / 3.0, rel=0.01)
