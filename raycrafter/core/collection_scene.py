@@ -536,7 +536,7 @@ def _own_from_plain(plain: Any) -> Detector:
     sizes = ["diameter_mm"] if shape == DetectorShape.ROUND else ["width_mm", "height_mm"]
     for size in (plain.get(name) for name in sizes):
         is_number = isinstance(size, Real) and not isinstance(size, bool)
-        if not is_number or not math.isfinite(size) or size <= 0.0:
+        if not is_number or not 0.0 < float(size) < math.inf:  # type: ignore[arg-type]
             raise ValueError(
                 f"A {shape} detector of your own needs {' and '.join(sizes)} in mm, more than 0"
             )

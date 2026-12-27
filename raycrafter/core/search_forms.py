@@ -317,7 +317,7 @@ DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0}
 FOUR_AND_TWO_CUBES_MINUTES = 10.0
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
-TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 4.0}  # by the number of makers
+TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
 KINDS_OF_CUBE = {0: 1, 1: 6, 2: 26}  # tried for "whichever is best", by the number of cubes
 
 

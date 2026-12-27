@@ -203,7 +203,7 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
     ("lenses", "cubes", "cube", "time"),
     [
         (2, 1, "DFM1/M", "about 1 minute"),
-        (2, 0, "DFM1/M", "about 4 minutes"),  # hardly a pair is ruled out
+        (2, 0, "DFM1/M", "about 5 minutes"),  # hardly a pair is ruled out
         (4, 1, "DFM1/M", "about 5 minutes"),
         (4, 2, "DFM1/M", "about 10 minutes"),
         (3, 1, ANY_CUBE, "about 25 minutes"),

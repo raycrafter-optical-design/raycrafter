@@ -26,9 +26,10 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         scene: dict, threads: int = 2, time_limit_s: float | None = None
     ) -> dict:
         """Find the catalogue lenses that put most of a light guide's light on a detector. Runs in
-        the background: two lenses take two or three minutes, three about five and four
-        about ten, and only a part of their combinations can be tried. Returns a job_id at once; it does not use or
-        change the design on the bench.
+        the background: two lenses take two or three minutes (more with no cube between them and
+        every supplier: then most pairs are only looked at, looked_up in the result), three about five
+        and four about ten, and only a part of their combinations can be tried. Returns a job_id at
+        once; it does not use or change the design on the bench.
 
         scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
         "parts": [...in the order the light meets them...],

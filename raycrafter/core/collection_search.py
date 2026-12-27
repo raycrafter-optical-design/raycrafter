@@ -56,14 +56,16 @@ from raycrafter.core.collection_scene import (
 
 DESIGNS_WANTED = 10
 LEADERS_KEPT = 30  # handed on to be refined and ranked with many rays
-BATCH = 48  # pairs tried between two looks at the bounds, for each thread
+# Pairs tried between two looks at the bounds and the tenth best. Not so many for each thread: what
+# is dropped or passed over depends on it, and the result may not depend on the computer
+BATCH = 192
 WORTH_MORE_STARTS = 0.9  # of the tenth best score: such a pair is tried again from more starts
 MORE_STARTS = 8
 # With no cube between two lenses hardly a pair's bound is low: 425,000 pairs would need their gaps
-# searched, 15 minutes. After this many (a scene with a cube needs fewer) a pair is first looked at
-# at a few gaps, and passed over if that gives less than this share of the tenth best. Measured on
-# 7500 pairs with no cube: 1 in 80 gives as much, and all that belong to the ten best give 0.7 or more
-SEARCHED_ALL, LEAST_LOOK = 20_000, 0.33
+# searched, 15 minutes. After this many a pair is first looked at at a few gaps, and passed over if
+# that gives less than this share of the tenth best. Not proven: in twenty scenes searched in full
+# the pairs of the ten best gave 0.46 of it or more (log/collection.md)
+SEARCHED_ALL, LEAST_LOOK = 20_000, 0.2
 MORE_REFINED = 4
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
@@ -136,7 +138,7 @@ class SearchOutcome:
         lenses on the way are counted too, and a design met twice counts twice.
     looked_up : int
         How many were looked at, at a few gaps each, and not searched further. With two lenses
-        only where there are very many (``SEARCHED_ALL``).
+        only where no cube stands between them and there are very many (``SEARCHED_ALL``).
     trials : int
         Designs traced.
     complete : bool
@@ -417,6 +419,7 @@ def _search_pairs(
     order = trial_order(prepared, bound)
     at_first = max(len(order), 1)
     is_tried = np.zeros(len(flat_bound), dtype=bool)
+    has_cubes = any(prepared.scene.spacers)
     batch = 0
     while True:
         order = order[flat_bound[order] >= outcome.tenth_ranking]
@@ -425,12 +428,12 @@ def _search_pairs(
         if must_stop():
             outcome.stopped = True
             break
-        now, order = order[: BATCH * workers.count], order[BATCH * workers.count :]
+        now, order = order[:BATCH], order[BATCH:]
         chosen = np.stack([front[now // len(back)], back[now % len(back)]], axis=1)
         worth = WORTH_MORE_STARTS * max(outcome.tenth_ranking, 0.0)
-        least_look = LEAST_LOOK * max(outcome.tenth_ranking, 0.0)
-        if outcome.tried + outcome.looked_up < SEARCHED_ALL:
-            least_look = 0.0
+        least_look = 0.0
+        if not has_cubes and outcome.tried + outcome.looked_up >= SEARCHED_ALL:
+            least_look = LEAST_LOOK * max(outcome.tenth_ranking, 0.0)
         pieces = [(piece, worth, batch, least_look) for piece in workers.split(chosen)]
         found = []
         for piece, (score, gaps, trials, passed) in zip(pieces, workers.run(_pairs_task, pieces)):

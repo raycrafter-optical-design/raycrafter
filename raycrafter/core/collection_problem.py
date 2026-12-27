@@ -634,7 +634,8 @@ def pair_starts(
         starts.append(start)
     random = np.random.default_rng(seed)
     for _ in range(random_starts):
-        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
+        # the same for every design, so that a design's do not depend on which others are with it
+        reach = random.random(least.shape[1]) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])

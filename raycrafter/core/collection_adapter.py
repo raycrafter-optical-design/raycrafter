@@ -534,7 +534,10 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
     if result.complete and left <= best + HARDLY_MORE_PERCENT:
         looked_at = ""
         if outcome.looked_up:
-            looked_at = f", {outcome.looked_up:,} at a few, where they were far behind"
+            looked_at = (
+                f", {outcome.looked_up:,} only at a few, as they were far behind there (a rule of "
+                "thumb: one of them may still belong here)"
+            )
         compared = "less than the best here" if left <= best else "hardly more than the best here"
         lines.append(
             f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps{looked_at}; each of the "

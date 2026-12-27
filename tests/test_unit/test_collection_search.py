@@ -19,6 +19,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import (
+    collection_adapter,
     collection_bounds,
     collection_problem,
     collection_results,
@@ -27,6 +28,7 @@ from raycrafter.core import (
     lens_shapes,
 )
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.collection_problem import pair_starts
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
     CageCube,
@@ -231,7 +233,10 @@ HOUSING = {
         ({"diameter_mm": -3.0, "housing": HOUSING}, "needs diameter_mm in mm, more than 0"),
         ({"diameter_mm": 3.0, "housing": {}}, "housing needs active_depth_mm, front_width_mm"),
         ({"diameter_mm": 3.0, "housing": {**HOUSING, "openings": [5]}}, "openings, each with"),
-        ({"diameter_mm": 3.0, "part_number": 7, "housing": HOUSING}, "part_number of a detector of your own must be a text"),
+        (
+            {"diameter_mm": 3.0, "part_number": 7, "housing": HOUSING},
+            "part_number of a detector of your own must be",
+        ),
         ({"diameter_mm": 3.0}, "needs its housing"),
     ],
 )
@@ -499,20 +504,103 @@ def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing(monkeypatch):
     assert at_once.designs == [] and "Nothing was found" in at_once.statement
 
 
+def look_soon(patch, least_look: float = 0.8) -> None:
+    """Pairs are only looked at after the first 16 of the 64, and passed over sooner."""
+    patch.setattr(collection_search, "BATCH", 16)
+    patch.setattr(collection_search, "SEARCHED_ALL", 16)
+    patch.setattr(collection_search, "LEAST_LOOK", least_look)
+
+
 @pytest.mark.usefixtures("quick_search")
 def test_with_very_many_pairs_those_far_behind_are_only_looked_at(monkeypatch):
-    monkeypatch.setattr(collection_search, "BATCH", 8)  # of the 64 pairs
-    monkeypatch.setattr(collection_search, "LEAST_LOOK", 0.8)
-    full = search_collection(small_scene())
+    full = search_collection(small_scene(cubes=0))
     assert not full.looked_up  # so few are all searched
-    monkeypatch.setattr(collection_search, "SEARCHED_ALL", 1)
-    quick = search_collection(small_scene())
+    look_soon(monkeypatch)
+    quick = search_collection(small_scene(cubes=0))
     assert quick.looked_up and quick.tried + quick.looked_up == full.tried
-    assert [each.chosen for each in quick.leaders[:4]] == [each.chosen for each in full.leaders[:4]]
-    said = collection_results.statement(
-        quick, collection_results.finish(quick, check=False).designs
+    ten = [each.chosen for each in full.leaders[:10]]
+    assert [each.chosen for each in quick.leaders[:10]] == ten
+
+    # The result says that they were passed over by no bound, in each of its forms
+    result = collection_results.finish(quick, check=False)
+    count = f"{quick.looked_up:,}"
+    assert result.complete and f"{count} more were looked at" in result.statement
+    assert "no bound, so one of them may still belong here" in result.statement
+    plain = collection_results.result_to_plain(result)
+    assert plain["looked_up"] == quick.looked_up and "no bound" in plain["complete_explained"]
+    in_window = " ".join(collection_adapter._searched(result))
+    assert f"{count} only at a few" in in_window and "may still belong here" in in_window
+    assert "looked at" not in collection_results.finish(full, check=False).statement
+
+
+def test_the_look_keeps_well_clear_of_the_pairs_that_belong_to_the_ten_best():
+    """Of a 5 mm guide onto a PDA45 the tenth best is the pair that the look sells shortest: 0.47 of
+    what it brings. A share of a third would leave it a margin of 1.4 only."""
+    kept = (
+        LensSlot(part_number="LB5774", turned=False),
+        LensSlot(part_number="ACL25416U-A", turned=False),
     )
-    assert quick.complete and f"{quick.looked_up:,} more were looked at" in said
+    scene = replace(
+        recipe_a(
+            5.0, detector="PDA45", cubes=0, wavelengths_nm=(450.0, 500.0, 550.0, 600.0, 650.0)
+        ),
+        parts=kept,
+    )
+    pair = collection_problem.prepare(scene)
+    chosen = np.array([[pair.slot_rows[0][0], pair.slot_rows[1][0]]])
+    starts = pair_starts(pair, chosen, 0, 0)
+    look = collection_problem.first_look(pair, chosen, starts[0])
+    _score, gaps, _trials = collection_problem.evaluate(pair, chosen, starts)
+    brings = collection_problem.true_scores(pair, chosen, gaps)
+    assert brings[0] == pytest.approx(0.54, abs=0.02)
+    assert look[0] >= 2.0 * collection_search.LEAST_LOOK * brings[0]
+
+
+def test_exactly_the_pairs_whose_look_gives_too_little_are_passed_over():
+    pairs = collection_problem.prepare(small_scene(cubes=0))
+    chosen = every_pair(pairs)
+    look = collection_problem.first_look(pairs, chosen, pair_starts(pairs, chosen, 0, 0)[0])
+    least = float(np.median(look))
+    searched = collection_search._pairs_task(pairs, chosen, 1.0, 0)[0]
+    score, _gaps, _trials, passed = collection_search._pairs_task(pairs, chosen, 1.0, 0, least)
+    assert passed == (look < least).sum() > 0
+    np.testing.assert_array_equal(score, np.where(look < least, 0.0, searched))
+
+
+def test_the_look_counts_the_light_inside_the_clear_apertures_as_the_ranking_does():
+    pairs = collection_problem.prepare(small_scene(cubes=0))
+    chosen = every_pair(pairs)
+    gaps = pair_starts(pairs, chosen, 0, 0)[0]
+    look = collection_problem.first_look(pairs, chosen, gaps)
+    to_the_edge = replace(pairs, lenses=pairs.whole_glass)
+    assert (collection_problem.first_look(to_the_edge, chosen, gaps) - look).max() > 0.1
+
+
+@pytest.mark.usefixtures("quick_search")
+def test_with_a_cube_between_the_lenses_no_pair_is_only_looked_at(monkeypatch):
+    """The bounds do well there. "Whichever is best" once came to it, as it counted the pairs of
+    all the cubes together."""
+    look_soon(monkeypatch, 1.0)
+    for way in ("reflected", "straight"):
+        scene = small_scene()
+        cube = CageCube("C4W", way)
+        with_cube = search_collection(replace(scene, parts=(FEW, cube, FEW)))
+        assert with_cube.tried > 16 and not with_cube.looked_up
+
+
+@pytest.mark.usefixtures("quick_search")
+@pytest.mark.parametrize("cubes", [0, 1])
+def test_the_number_of_threads_changes_nothing(monkeypatch, cubes):
+    """What is dropped or passed over depended on it, and so did the random gaps to start from."""
+    look_soon(monkeypatch)
+    monkeypatch.setattr(collection_search, "WORTH_MORE_STARTS", 0.3)  # more pairs start at random
+    one, three = (search_collection(small_scene(cubes=cubes), threads=n) for n in (1, 3))
+    assert one.leaders == three.leaders
+    assert (one.tried, one.looked_up, one.trials) == (three.tried, three.looked_up, three.trials)
+    first, second = (collection_results.finish(each, check=False).designs for each in (one, three))
+    assert [(each.lenses, each.gaps_mm, each.score) for each in first] == [
+        (each.lenses, each.gaps_mm, each.score) for each in second
+    ]
 
 
 @pytest.mark.usefixtures("quick_search")
