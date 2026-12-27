@@ -16,8 +16,8 @@ from raycrafter.gui.aperture_settings import show_value
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_row
 from raycrafter.lenscatalog import cousa
 
-GLASS_BOX_WIDTH_PX = 84  # holds "-0.00 mm"
-GAP_BOX_WIDTH_PX = 92  # holds "0.000 mm"
+GLASS_BOX_WIDTH_PX = 84  # holds "-0.32 mm"
+GAP_BOX_WIDTH_PX = 92  # holds "5.622 mm"
 GLASS_STEP_MM = 0.05
 GAP_STEP_MM = 0.01
 

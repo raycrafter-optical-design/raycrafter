@@ -2,12 +2,6 @@
 
 **Before 0.2.0 is released**, everything in [issue #455](https://github.com/raycrafter-optical-design/raycrafter/issues/455) must be in place: it changes how releases are tested against the `evaluation` repo.
 
-## The Cousa's published lenses are not on `main`
-
-- The commit "Keep the Cousa's published lenses out of main until their licence is clear" is on `main` only. While it
-  stands, `main` must not be merged into `dev` (so skip the merge back after a tag): it would take the lens out there too.
-- Once the licence is given, revert that commit on `main` (`git revert <commit>`); then merging back is safe again.
-
 ## Releases
 
 - **Optiland check, before the code review.** When a release is being prepared, first check

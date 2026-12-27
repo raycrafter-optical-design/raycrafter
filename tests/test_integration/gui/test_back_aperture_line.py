@@ -12,6 +12,7 @@ from raycrafter.core.element_drawing import OPENING_LINE_WIDTH_PX, lens_outline
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.lenscatalog import cousa
 
 OBJECTIVE = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
 
@@ -71,3 +72,17 @@ def test_the_svg_and_the_folded_view_have_it_too(window, tmp_path):
     assert len(lens.blades) == 2
     for _horizontal, vertical in lens.blades:  # across the leg that goes up
         assert np.ptp(vertical) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_housing_with_its_lenses_in_it_shows_the_stop_too(window):
+    """The published Cousa: the pupil stop inside its first glass has blades of its own."""
+    model = window.model
+    model.delete_element(0)
+    model.append_element(model.make_catalogue_part(cousa.PART_NUMBER, vendor="Other")[0][0])
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    (objective,) = model.state.elements
+    blades = lens_outline(objective).blades
+    assert len(blades) == 4  # and a surface with an opening smaller than the glass
+    drawn_z, _drawn_y = window.side_view.element_graphics[0].shape.blades.getData()
+    assert np.nanmin(drawn_z) == pytest.approx(min(z[0] for z, _y in blades))

@@ -4,7 +4,8 @@
 catalogue lenses and mirrors, black boxes (the maker is the first words of their name),
 scanners, cage cubes and named detectors. **Not to be ordered as it stands**: ideal lenses,
 datasheet objectives, windows, wave plates, cubes and mirrors given only by size and glass,
-lenses that match no catalogue part, designs from patents and books (vendor "Other"), and
+lenses that match no catalogue part, designs from patents and books (vendor "Other"; not the Cousa from
+its published lenses, which can be bought), and
 custom detectors, each with what is known and the reason.
 
 Equal parts are one row with a quantity, in the order of their first element; a detector comes
