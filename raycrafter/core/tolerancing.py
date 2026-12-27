@@ -568,8 +568,8 @@ def _best_common_focus(waves: list[PupilWave]) -> float:
     own_best = np.where(c > 0.0, -b / np.where(c > 0.0, c, 1.0), 0.0)
     # The worst field's variance is lowest between the fields' own best foci.
     low, high = float(own_best.min()), float(own_best.max())
-    if high - low < REFOCUS_TOLERANCE_MM:
-        return float(own_best.mean())
+    if not high > low:
+        return low
     shifts = np.linspace(low, high, REFOCUS_POINTS)
     variance = a[:, None] + 2.0 * b[:, None] * shifts + c[:, None] * shifts**2
     return float(shifts[np.argmin(variance.max(axis=0))])

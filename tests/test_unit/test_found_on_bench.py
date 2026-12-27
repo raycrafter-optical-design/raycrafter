@@ -171,6 +171,16 @@ def test_the_tolerance_analysis_finds_the_focus_of_a_fast_objective(design):
     assert away == pytest.approx(best, abs=0.003)
 
 
+@pytest.mark.parametrize("focal_mm", [10.0, 12.5])
+def test_refocusing_a_build_never_makes_its_worst_light_worse(judged, focal_mm):
+    """The foci of the fields then lie within 1 um, and their mean is not the best of all."""
+    state, light = judged
+    bench = with_real_objective(state, light, focal_mm)
+    grid = field_grid(bench, [float(each) for each in COLOURS])
+    as_searched = strehl_ratios(state).min()
+    assert evaluate_build(bench, grid, {}).strehl.min() > as_searched - 0.01
+
+
 def test_the_objective_is_kept_in_a_project_and_an_older_raycrafter_refuses_it(tmp_path, design):
     path = tmp_path / "relay.raycrafter"
     project_file.save_project(design.on_bench[0].state, path, design.on_bench)
