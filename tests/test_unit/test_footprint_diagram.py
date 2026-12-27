@@ -17,7 +17,7 @@ import pytest
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import footprint_diagram as footprint_diagram_module
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.examples import scan_relay
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, compute_back_aperture
 from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
@@ -292,7 +292,7 @@ def test_the_plot_draws_the_rim_by_default_and_every_ray_when_asked():
 
 
 def test_the_4f_scan_system_draws_a_ring_for_each_field():
-    state = EXAMPLES["4f scan system"]()
+    state = scan_relay()
     result = compute_footprint_diagram(state)
     assert result.footprints
     for footprint in result.footprints:

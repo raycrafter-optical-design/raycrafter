@@ -1,4 +1,4 @@
-"""The example designs (Help > Examples): each is built, and does what its name says."""
+"""The example designs (Help's example submenus): each is built, and does what its name says."""
 
 from dataclasses import replace
 
@@ -98,10 +98,17 @@ def scaled_reverse_telephoto():
     return optic
 
 
+def scaled_cooke_triplet():
+    """Optiland's Cooke triplet, scaled as the example is."""
+    optic = CookeTriplet()
+    optic.updater.scale_system(examples.COOKE_TRIPLET_SCALE)
+    return optic
+
+
 @pytest.mark.parametrize(
     "build, optiland_sample",
     [
-        (examples.cooke_triplet, CookeTriplet),
+        (examples.cooke_triplet, scaled_cooke_triplet),
         (examples.reverse_telephoto, scaled_reverse_telephoto),
     ],
 )
@@ -118,15 +125,15 @@ def test_the_optiland_samples_image_as_in_optiland(build, optiland_sample):
         assert rays_through(state, number) == rays_through(state, 0)
 
 
-def test_the_cooke_triplet_is_the_50_mm_f5_lens_of_optiland():
+def test_the_cooke_triplet_is_optilands_f5_lens_doubled():
     state = examples.cooke_triplet()
     assert [lens.part_number for lens in state.lenses] == [
         f"Cooke triplet lens {number}" for number in (1, 2, 3)
     ]
     assert state.lenses[1].is_stop
     assert [light.angle_deg for light in state.fields[:3]] == [0.0, 14.0, 20.0]
-    assert {light.diameter_mm for light in state.fields} == {10.0}
-    assert state.image_z - state.last_back_z() == pytest.approx(42.20778)
+    assert {light.diameter_mm for light in state.fields} == {20.0}
+    assert state.image_z - state.last_back_z() == pytest.approx(2 * 42.20778)
 
 
 def test_the_reverse_telephoto_is_scaled_to_50_mm():

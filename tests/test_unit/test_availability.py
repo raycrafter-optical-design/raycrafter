@@ -7,7 +7,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import availability
+from raycrafter.core import availability, examples
 from raycrafter.core.eyepiece_sky import compute_eyepiece_view
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
@@ -138,11 +138,11 @@ def telescope(spacing_error_mm: float) -> Bench:
     return bench
 
 
-@pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
+@pytest.mark.parametrize("name", ["scan_relay", "galilean_beam_expander"])
 def test_a_nearly_afocal_example_has_no_focal_length_or_f_number(name):
     """They are 219 m and -126 m long, through rounding and lens data (#130)."""
     model = act508_model()
-    model.new_design_from_example(name)
+    model.state = getattr(examples, name)()
 
     summary = DesignTools(model).get_summary()
     for key in ("effective_focal_length_mm", "back_focal_length_mm", "f_number"):

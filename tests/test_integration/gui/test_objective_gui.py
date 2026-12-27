@@ -384,11 +384,19 @@ def test_the_limits_are_set_in_the_drawer(application):
     panel.pupil_distance_box.setValue(0.0)
     assert placed().pupil_distance_mm is None and panel.pupil_distance_box.text() == "f"
 
-    # The front aperture first offered is at the front, just wide enough for the cone.
+    # A new objective's limit is automatic: the front aperture's boxes show it, and follow f.
+    assert panel.kind_box.currentText() == "Automatic"
+    automatic_mm = 2 * (0.6 * 0.8 / 0.6 + 9.0 * 11 / 180)  # cone radius + field radius
+    assert panel.front_diameter_box.value() == pytest.approx(automatic_mm, abs=1e-3)
+    panel.focal_length_box.setValue(18.0)
+    assert panel.front_diameter_box.value() == pytest.approx(automatic_mm + 1.1, abs=1e-3)
+    panel.focal_length_box.setValue(9.0)
+
+    # Chosen as the user's own, the front aperture starts from the same numbers.
     choose(panel.kind_box, "Front aperture")
     offered = placed().field_limit
     assert offered.distance_mm == 0.6
-    assert 1.6 < offered.diameter_mm <= 1.61  # 2 x 0.6 mm x tan(53.13 deg) = 1.6 mm
+    assert offered.diameter_mm == pytest.approx(automatic_mm)
     assert panel.sketch.curve.shares[0] == pytest.approx(1.0)
     panel.front_diameter_box.setValue(1.2)
     panel.front_distance_box.setValue(0.5)

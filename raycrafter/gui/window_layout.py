@@ -626,7 +626,7 @@ class WindowLayout(_MainWindowPart):
         help_menu.setToolTipsVisible(True)
         comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
         comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
-        self.files.add_examples_menu(help_menu, "Examples")
+        self.files.add_examples_menus(help_menu)
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
         connect_codex = add_action(help_menu, "Connect to Codex...", self.open_connect_to_codex)

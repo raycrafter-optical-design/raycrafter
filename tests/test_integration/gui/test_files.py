@@ -11,8 +11,8 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.api import Bench
-from raycrafter.core import image_simulation
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core import examples, image_simulation
+from raycrafter.core.examples import EXAMPLE_MENUS, EXAMPLES
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions, recent_files, svg_export_dialog
 from raycrafter.gui.main_window import MainWindow
@@ -25,6 +25,12 @@ from raycrafter.report.report_process import ReportProcess
 from tests.act508 import act508_model
 
 from .helpers import FakeClick, scene_point_on_axis
+
+
+def open_scan_relay(window) -> None:
+    """Put the 4f scan relay on the window, as opening an example does."""
+    window.model.state = examples.scan_relay()
+    window.show_replaced_design()
 
 
 def test_file_menu_new_save_open_import_and_export(
@@ -184,7 +190,7 @@ def test_an_example_opens_the_microscope_with_its_readouts(application):
     window = MainWindow(act508_model())
     window.show()
     help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
-    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
+    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples: basic")
     next(a for a in examples_menu.actions() if a.text() == "Basic microscope").trigger()
     window.recompute_and_redraw()
     window.update_slow_plots()
@@ -205,12 +211,16 @@ def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_ch
     window.show()
     help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
     names = [action.text() for action in help_menu.actions()]
-    assert "Examples" in names
+    assert set(EXAMPLE_MENUS) <= set(names)
+    assert set(EXAMPLES) == set(examples.UNLISTED_EXAMPLES).union(*EXAMPLE_MENUS.values())
     teaching_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Teaching")
     assert "Optics tutorials" in [action.text() for action in teaching_menu.actions()]
-    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
-    assert [action.text() for action in examples_menu.actions()] == list(EXAMPLES)
-    for action in examples_menu.actions():
+    actions = []
+    for title, examples_of in EXAMPLE_MENUS.items():
+        menu = next(a.menu() for a in help_menu.actions() if a.text() == title)
+        assert [action.text() for action in menu.actions()] == list(examples_of)
+        actions += menu.actions()
+    for action in actions:
         action.trigger()
         window.recompute_and_redraw()
         window.update_slow_plots()
@@ -549,7 +559,7 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
     axis = wavefront.getPlotItem().getAxis("left")
     assert axis.labelText == "RMS wavefront (waves)"
 
-    window.files.new_from_example("4f scan system")  # collimated: no image
+    open_scan_relay(window)  # collimated: no image
     window.update_slow_plots()
     # A PSF that is an angle (#596), and a Strehl ratio against a plane wave (#114).
     tabs = window.tabs_holding(psf)
@@ -594,7 +604,7 @@ def test_the_image_simulation_window_renders_when_asked(
     assert not simulation_window.is_rendering
     simulation_window.render_image()
     application.processEvents()  # the stopped one's late "finished" leaves this one running
-    window.files.new_from_example("4f scan system")  # while rendering the old design
+    open_scan_relay(window)  # while rendering the old design
     simulation_window.wait_until_rendered()
     assert simulation_window.source_item.image.shape == (10, 20, 3)
     simulation_window.render_image()

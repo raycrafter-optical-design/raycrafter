@@ -109,5 +109,5 @@ scan mirrors, often a second relay images one onto the other.
 - The **Back aperture** tab shows the beams on the element marked as the back aperture
   (right-click one to mark it). The objective and its aperture are locked together: drag them
   back towards the tube lens and watch the beams come together.
-- **Help ▸ Examples ▸ 4f scan system** builds such a relay from real lenses. How far do its
-  beams walk?
+- **Help ▸ Examples: scanning ▸ 4f relay between two galvos** builds such a relay from
+  real lenses. How far do its beams walk?

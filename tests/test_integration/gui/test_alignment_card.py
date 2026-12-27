@@ -12,7 +12,7 @@ from raycrafter.core.alignment_card import (
     AlignmentCardResult,
     default_card_plane,
 )
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.examples import EXAMPLES, scan_relay
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.alignment_card_panel import diameter_text, length_text, ring_labels
@@ -60,7 +60,7 @@ def test_the_card_is_beside_the_footprints_and_shows_the_beam(window):
 
 def test_the_card_is_offered_for_a_focusing_design_too(application):
     model = OpticalModel()
-    model.state = EXAMPLES["4f scan system"]()
+    model.state = scan_relay()
     model.state.image_z -= 50.0  # not on any focus
     window = MainWindow(model)
     window.show()

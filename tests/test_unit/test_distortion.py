@@ -16,7 +16,7 @@ from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.distortion import compute_distortion
-from raycrafter.core.examples import EXAMPLES, basic_microscope
+from raycrafter.core.examples import basic_microscope, scan_relay
 from raycrafter.core.fields import pivoted, set_finite_object
 from raycrafter.core.optic_builder import build_optic_for_object, glass
 from raycrafter.core.placement import make_paraxial_lens
@@ -377,7 +377,7 @@ def test_the_4f_scan_system_is_no_longer_hundreds_of_percent_off():
     # Its image plane is where the scanner is imaged, so every angle landed within 0.1 mm of
     # the axis and the distortion measured there was 558 %. The leaving angles tell a
     # different story (the Zemax values are in test_zemax_values).
-    result = compute_distortion(EXAMPLES["4f scan system"]())
+    result = compute_distortion(scan_relay())
     assert result.output_angles
     assert abs(result.max_distortion_percent) < 0.3
     assert abs(result.magnification) == pytest.approx(0.203727, abs=1e-6)

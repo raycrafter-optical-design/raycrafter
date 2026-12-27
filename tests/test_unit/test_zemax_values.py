@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core.distortion import compute_distortion
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.examples import scan_relay
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     launch_rays,
@@ -54,7 +54,7 @@ ZEMAX_AFOCAL_DISTORTION = [(1.77170, -0.030371), (3.54002, -0.121190), (5.0, -0.
 def test_the_distortion_of_a_collimated_output_agrees_with_zemaxs_afocal_image_space(
     angle_deg, zemax_percent
 ):
-    state = EXAMPLES["4f scan system"]()
+    state = scan_relay()
     # As the file Zemax measured: the gap the example finds may change by some micrometres.
     change_mm = ZEMAX_4F_GAP_MM - (state.elements[2].z - state.elements[1].back_z)
     for element in state.elements[2:]:

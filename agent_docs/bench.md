@@ -279,7 +279,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   tissue and is kept, but `_restore_source_gap` puts back the medium before if the tissue's is still there from a
   coverslip since removed), `phantom_warnings` (no warning for no coverslip or air above; none for the wavelength: `set_tissue_phantom` gives every fld the phantom's, `fields.set_wavelengths`), `tissue_top_properties`
   (`get_design`'s `tissue_top`: z_mm, coverslip, medium) and `tissue_top_summary` (its line in `phantom_details`), `clear_tissue_phantom` (`_restore_source_gap`),
-  `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of the object-field radius, 1 um, depth 0),
+  `set_emitter` (from `emitter_in_use`; None = `default_emitter`, a disc of 500 um radius, 5 um thick, 100 um deep), `follow_emitter` (the fields are the
+  emitter's; `fields.check_no_phantom` refuses edits), `settle_opened_phantom` (files of 0.1.8 and earlier),
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
@@ -595,7 +596,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   own sample lenses, `optiland.samples.objectives`, unchanged, as in its gallery; `_optiland_sample`
   imports them by `c.optiland_json.import_optic`, names the lenses, sizes each `LENS_SIZE_MARGIN`
   wider than its rays; the reverse telephoto is scaled from Optiland's f = 2 mm to 50 mm, Rob
-  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples.
+  261222, and its stop in air is dropped by the import; the Cooke triplet is doubled to f = 100 mm), parts on the
+  bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `ExampleView`
+  (`show_example_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
+  example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
   Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
