@@ -339,7 +339,7 @@ def _why_no_scan_lens(design: ScanDesign, request: ScanLensRequest) -> str:
         return not value <= limit + LIMIT_SLACK
 
     if over(scan.telecentric_deg, request.telecentric_limit_deg):
-        return "the light reaches the image too far from square"
+        return "it is not telecentric enough"
     error = scan.f_theta_percent if request.scan_law == "f-theta" else scan.f_tan_theta_percent
     if over(error, request.scan_error_limit_percent):
         return f"the spot is too far from {request.scan_law}"
@@ -740,8 +740,8 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
         f"The mirror stands where each design is best, from {request.least_mirror_room_mm:g} to "
         f"{request.most_mirror_distance_mm:g} mm in front of the first glass; that of a "
         "bought lens is moved from its maker's place only where that helps.",
-        f"The middle of the beam reaches the image within {request.telecentric_limit_deg:g} deg of "
-        f"square, and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
+        f"Telecentric to within {request.telecentric_limit_deg:g} deg (the middle of the beam at "
+        f"every scan angle), and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
         "over these limits are left out.",
         *filter(None, [mirror_sentence(request)]),
         *limit_sentences(request),

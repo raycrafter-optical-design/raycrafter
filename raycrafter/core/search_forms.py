@@ -18,6 +18,7 @@ from dataclasses import replace
 
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
+from raycrafter.core.scan_lens_request import ScanLensRequest
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -603,8 +604,9 @@ def scan_lens_form() -> SearchForm:
         ),
         outlook=lambda values: [
             (
-                "The light leaves it square to the image",
-                "So that it works with a tube lens behind it, not only on paper.",
+                f"Telecentric, to within {ScanLensRequest.telecentric_limit_deg:g}\u00b0",
+                "The beam meets the image at a right angle at every scan angle, so that it works "
+                "with a tube lens behind it.",
             ),
             colours_words(values),
             time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),

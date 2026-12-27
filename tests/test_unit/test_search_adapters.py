@@ -309,6 +309,10 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
     summary = compute_design_summary(result.benches[best.key])
     assert facts["Focal length"] == f"{summary.effective_focal_length_mm:.1f} mm"
     assert float(facts["Scanner to first lens"].removesuffix(" mm")) >= 18.0
+    assert float(facts["Telecentric to within"].removesuffix("\u00b0")) >= 0.0
+    heading, words = form.outlook(values)[0]
+    assert heading == "Telecentric, to within 1\u00b0"
+    assert "a right angle at every scan angle" in words and "tube lens" in words
     assert form.problem({**values, "angle_deg": 20.0})[0] == "angle"  # more than the scanner turns
     assert "lost" in form.hints({**values, "beam_mm": 9.0})["beam"]
 

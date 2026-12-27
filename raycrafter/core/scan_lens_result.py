@@ -87,7 +87,7 @@ class ScanDesign(FoundDesign):
                 f"the axis, for a depth of focus of {scan.depth_of_focus_mm:.2f} mm each way. "
             )
         return text + (
-            f"The beam reaches the image within {scan.telecentric_deg:.1f} deg of square, and the "
+            f"It is telecentric to within {scan.telecentric_deg:.1f} deg, and the "
             f"spot is within {scan.f_theta_percent:.1f} % of f-theta and "
             f"{scan.f_tan_theta_percent:.1f} % of f-tan-theta."
         )

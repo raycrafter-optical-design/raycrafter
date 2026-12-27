@@ -142,7 +142,7 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to image"),
         Fact(
-            "Square to the image within",
+            "Telecentric to within",
             f"{scan.telecentric_deg:.1f}\u00b0",
             "the middle of the beam, over the whole scan",
         ),
@@ -197,7 +197,7 @@ def _why_nothing(
             advice.append(("lenses", "Allow three lenses."))
         return why, advice + for_width[:1] + more_lenses
     why = (
-        "Every design with this focal length loses light at the rim of a lens, or does not leave "
-        "the light square to the image."
+        "Every design with this focal length loses light at the rim of a lens, or is not "
+        "telecentric enough."
     )
     return why, for_width + more_lenses
