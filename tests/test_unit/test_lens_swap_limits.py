@@ -10,6 +10,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter.api import Bench
 from raycrafter.control.lens_swap_tools import swap_result_to_plain
 from raycrafter.core import lens_swap_sifting
 from raycrafter.core.design_request import EXPAND, FOCUS_TO_SPOT, RELAY
@@ -20,7 +21,7 @@ from raycrafter.core.lens_swap_bench import apply_lens_swap
 from raycrafter.core.lens_swap_limits import measured
 from raycrafter.core.lens_swap_request import LensSwapRequest, complete_request
 from raycrafter.core.light_guide import LightGuide
-from raycrafter.core.placement import make_lens
+from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.search_limits import TOO_MUCH_GDD, free_lengths
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -147,6 +148,45 @@ def test_a_space_that_no_lens_leaves_says_how_much_there_can_be():
     )
     told_mm = float(re.search(r"is about (\d+) mm, not 1500 mm", said).group(1))
     assert told_mm == pytest.approx(longest_mm, abs=5.0)  # to first order
+
+
+def test_an_objective_whose_dispersion_is_not_counted_is_named():
+    """It counts as 0 fs^2, which is no promise about the real one."""
+    bench = Bench(empty=True)
+    bench.add_objective(10.0, 0.3)
+    state = bench._state()
+    objective = state.elements[0]
+    first = lens("AC254-100-A", 10.0)
+    objective.z = first.back_z + 60.0
+    state.elements = [first, objective]
+    state.image_z = objective.back_z + 10.0
+    state.fields = [BeamField(diameter_mm=4.0, angle_deg=0.0, wavelength_nm=550.0)]
+    said = f"The objective's own pulse stretching is not known and not counted ({objective.name})"
+    for limit in (None, 1e5):
+        asked = LensSwapRequest(0, FOCUS_TO_SPOT, (1,), designs=2, largest_gdd_fs2=limit)
+        result = find_better_lenses(state, asked, table=table_of("AC254-150-A"))
+        (note,) = [each for each in result.notes() if said in each]
+        assert note.endswith("the limit is for the rest alone") == (limit is not None)
+        assert said in result.table()
+        for plain in swap_result_to_plain(result)["designs"]:
+            assert said in plain["in_words"] and said in plain["gdd_note"]
+            assert plain["gdd_fs2"] > 0.0
+    without = expander_without_limits()
+    assert "not counted" not in without.table() + " ".join(without.notes())
+
+
+def test_an_ideal_lens_that_is_swapped_is_not_said_to_stretch_nothing():
+    state = expander()
+    ideal = make_paraxial_lens(150.0, state.elements[1].z)
+    ideal.element_id = state.elements[1].element_id
+    state.elements[1] = ideal
+    result = find_better_lenses(state, replace(ASKED, designs=3), table=small_table())
+    assert any("The present lens is ideal" in each for each in result.notes())
+    assert result.gdd_not_counted == "" and others(result)  # the other lenses are real
+    for each in others(result):
+        assert "present lens: ideal, so not known" in result.in_words(each)
+        assert each.space_and_pulse.gdd_note == ""
+    assert "is not known and not counted" in result.in_words(result.present)
 
 
 def test_without_limits_every_design_lists_its_space_and_pulse():

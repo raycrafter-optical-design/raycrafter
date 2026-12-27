@@ -462,6 +462,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   two neighbouring elements of any kind (`free_space_gaps`; "before" / "behind" the lens swapped, "gap N" behind the Nth lens, "between", an element id),
   `space_problem` / `pulse_problem` refuse, `SpaceKept` is a limit in every trial (`GapTrials.short_of_space_mm`), in the solver's shortest gaps and in the quick trace.
   GDD: on the axis with no medium the lens's glass alone decides (`adds_up_on_axis`); else the leaders are measured. The present lens is kept, last, `keeps_limits` False.
+  Datasheet objectives and ideal lenses count as 0 GDD: `gdd_not_counted` names them in `gdd_note`, notes, words and table.
 - `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
   cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
   the task by the full check, else any). Tests `test_design_form`.

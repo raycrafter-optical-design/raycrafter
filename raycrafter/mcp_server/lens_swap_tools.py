@@ -84,7 +84,9 @@ def lens_swap_job_tools(
         "gap 2", ..., or an element id (the gap behind it). Too short a gap that is not to change
         is refused. Pulse stretching, of the whole design:
         largest_gdd_fs2, the most dispersion the glass may add, or pulse_fs with
-        longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). Ask
+        longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). A
+        datasheet objective's or an ideal lens's own pulse stretching is not known and not counted,
+        though a real objective often adds more than all the other lenses: tell the user. Ask
         for these rather than sort the lenses yourself: the search finds the best WITH them. The
         present lens is listed all the same, last if it does not keep them (keeps_limits false).
 
@@ -153,7 +155,8 @@ def lens_swap_job_tools(
         supplier, kind, coating, turned_round, focal_length_mm, diameter_mm, transmission (the least
         over the wavelengths, of its glass and coatings; coating_unknown and absorption_unknown
         mark a guess), gdd_fs2 (how much the whole design stretches a short pulse, at the result's
-        gdd_wavelength_nm; null if not known, gdd_note says why), pulse_behind_fs (if pulse_fs was
+        gdd_wavelength_nm; null if not known, gdd_note says why, or names an
+        objective or ideal lens whose own is not counted: pass this on), pulse_behind_fs (if pulse_fs was
         given), free_before_mm, free_between_mm (between each two elements) and free_behind_mm (the
         empty lengths, rims included), keeps_limits, discontinued, same_shape (parts that trace
         alike), gaps (before_mm and after_mm) and check (quality: the RMS spot or angle over all fields, magnification,

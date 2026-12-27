@@ -79,6 +79,7 @@ from raycrafter.core.lens_swap_first_order import MOST_STARTS
 from raycrafter.core.lens_swap_limits import (
     SpaceKept,
     can_change,
+    gdd_not_counted,
     lens_reach_mm,
     measured,
     stretches_mm,
@@ -694,6 +695,10 @@ class _LensSwap(LensSifting):
             element_id=self.lens.element_id,
             gdd_fs2=math.nan if now.gdd_fs2 is None else now.gdd_fs2,
             gdd_wavelength_nm=self.request.pulse_wavelength_nm,
+            gdd_not_counted=""
+            if now.gdd_fs2 is None
+            else gdd_not_counted(self.state, but=self.index),
+            present_is_ideal=self.lens.is_paraxial,
             limits_in_the_way=()
             if stopped or not all(each.over_limits for each in listed)
             else tuple(self.limits_in_the_way()),

@@ -108,7 +108,9 @@ class LensSwapMethods:
         largest_gdd_fs2 : float, optional
             The most group delay dispersion that the glass of the whole design may add, in fs^2:
             how much a short pulse is stretched. Each design's is listed, limit or not. Refused
-            where it is not known, as for some black boxes and light guides.
+            where it is not known, as for some black boxes and light guides. A datasheet objective's
+            own, or an ideal lens's, is not known and not counted: the result says so, and the limit
+            is for the rest alone.
         pulse_fs, longest_pulse_fs : float, optional
             The same limit as pulse lengths (FWHM, Gaussian): in front, and the longest behind.
         pulse_wavelength_nm : float, optional

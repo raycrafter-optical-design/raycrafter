@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 # a lens is left out early only if it is short of the space by more than this and this share of it.
 SPACE_MARGIN_MM = 2.0
 SPACE_MARGIN_SHARE = 0.05
+NOT_COUNTED = "is not known and not counted"
 
 
 # -------------------------------------------------------------------- where the space is
@@ -279,9 +280,34 @@ def lens_reach_mm(lens: PlacedLens) -> tuple[float, float]:
 # ------------------------------------------------------------------------- the pulse
 
 
+def gdd_not_counted(state: OpticalState, but: int | None = None) -> str:
+    """A sentence that names the datasheet objectives and ideal lenses of a design ("" with none):
+    they have no glass to work the GDD out from, and count as 0, but the real ones do stretch a
+    pulse, an objective often more than all the other lenses. ``but`` is an element to pass over."""
+    objectives: list[str] = []
+    ideal: list[str] = []
+    for index, element in enumerate(state.elements):
+        if index != but and isinstance(element, PlacedLens) and element.is_paraxial:
+            (objectives if element.is_objective else ideal).append(element.name)
+    said = []
+    if objectives:
+        whose = "The objective's" if len(objectives) == 1 else "The objectives'"
+        said.append(f"{whose} own pulse stretching {NOT_COUNTED} ({', '.join(objectives)})")
+    if ideal:
+        what = "the ideal lens" if len(ideal) == 1 else "the ideal lenses"
+        said.append(f"The pulse stretching of {what} {NOT_COUNTED} ({', '.join(ideal)})")
+    return ". ".join(said)
+
+
 def measured(state: OpticalState, request: LensSwapRequest) -> SpaceAndPulse:
-    """What a design leaves free and does to a pulse, along the field nearest the axis."""
-    return space_and_pulse(state, request, field_nearest_axis(state))
+    """What a design leaves free and does to a pulse, along the field nearest the axis. Its
+    ``gdd_note`` names what the GDD leaves out (``gdd_not_counted``)."""
+    found = space_and_pulse(state, request, field_nearest_axis(state))
+    if found.gdd_fs2 is not None:
+        found.gdd_note = ". ".join(
+            each for each in (found.gdd_note, gdd_not_counted(state)) if each
+        )
+    return found
 
 
 def rest_gdd(state: OpticalState, request: LensSwapRequest) -> SpaceAndPulse:
