@@ -157,3 +157,8 @@ def test_the_drawings_name_the_objective_rear_focal_plane():
     for form in (ALL_FORMS[0], ALL_FORMS[2]):
         names = [plane.name for plane in form.sketch(form.starting_values()).planes]
         assert "objective rear focal plane" in names
+
+
+def test_the_tube_lens_form_says_that_it_serves_a_scanning_microscope_and_what_is_not_checked():
+    words = dict(ALL_FORMS[0].outlook(ALL_FORMS[0].starting_values()))
+    assert "Not checked" in words["It serves a scanning microscope too"]

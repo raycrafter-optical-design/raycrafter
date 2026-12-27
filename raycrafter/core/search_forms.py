@@ -296,6 +296,15 @@ def _time_words(minutes: str) -> tuple[str, str]:
 # -------------------------------------------------------------------- the forms
 
 
+# What the search scores is the wavefront from the objective to one flat image plane, the same along
+# the same rays whichever way the light goes. Where the scanner is imaged it does not look at.
+SCANNING_TOO = (
+    "It serves a scanning microscope too",
+    "There the light runs the other way, from the scan lens to the objective, and is as sharp. Not "
+    "checked: whether it brings the scanner onto the objective rear focal plane.",
+)
+
+
 def tube_lens_form() -> SearchForm:
     """A tube lens behind an infinity-corrected objective."""
 
@@ -376,6 +385,7 @@ def tube_lens_form() -> SearchForm:
                 "Lenses are never quite centred or spaced as drawn. Tolerancing works out each "
                 "good design many times with the usual errors, and the list is in that order.",
             ),
+            SCANNING_TOO,
             colours_words(values),
             _time_words(_minutes(values["most_lenses"])),
         ],
