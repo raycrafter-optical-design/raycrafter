@@ -463,6 +463,22 @@ def test_a_stopped_search_gives_the_best_so_far_and_claims_nothing(monkeypatch):
 
 
 @pytest.mark.usefixtures("quick_search")
+def test_with_very_many_pairs_those_far_behind_are_only_looked_at(monkeypatch):
+    monkeypatch.setattr(collection_search, "BATCH", 8)  # of the 64 pairs
+    monkeypatch.setattr(collection_search, "LEAST_LOOK", 0.8)
+    full = search_collection(small_scene())
+    assert not full.looked_up  # so few are all searched
+    monkeypatch.setattr(collection_search, "SEARCHED_ALL", 1)
+    quick = search_collection(small_scene())
+    assert quick.looked_up and quick.tried + quick.looked_up == full.tried
+    assert [each.chosen for each in quick.leaders[:4]] == [each.chosen for each in full.leaders[:4]]
+    said = collection_results.statement(
+        quick, collection_results.finish(quick, check=False).designs
+    )
+    assert quick.complete and f"{quick.looked_up:,} more were looked at" in said
+
+
+@pytest.mark.usefixtures("quick_search")
 def test_a_kept_lens_stays_and_a_preferred_supplier_costs_the_others_its_margin():
     kept = LensSlot(part_number="ACL25416U-A", turned=True)
     scene = replace(small_scene(), parts=(kept, CageCube("C4W"), FEW))

@@ -41,6 +41,7 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     Prepared,
     evaluate,
+    first_look,
     pair_starts,
     prepare,
     true_scores,
@@ -58,6 +59,11 @@ LEADERS_KEPT = 30  # handed on to be refined and ranked with many rays
 BATCH = 48  # pairs tried between two looks at the bounds, for each thread
 WORTH_MORE_STARTS = 0.9  # of the tenth best score: such a pair is tried again from more starts
 MORE_STARTS = 8
+# With no cube between two lenses hardly a pair's bound is low: 425,000 pairs would need their gaps
+# searched, 15 minutes. After this many (a scene with a cube needs fewer) a pair is first looked at
+# at a few gaps, and passed over if that gives less than this share of the tenth best. Measured on
+# 7500 pairs with no cube: 1 in 80 gives as much, and all that belong to the ten best give 0.7 or more
+SEARCHED_ALL, LEAST_LOOK = 20_000, 0.33
 MORE_REFINED = 4
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
@@ -129,11 +135,13 @@ class SearchOutcome:
         How many of them had their gaps searched; with more than two lenses those of fewer
         lenses on the way are counted too, and a design met twice counts twice.
     looked_up : int
-        More than two lenses: how many were looked at, at a few gaps each.
+        How many were looked at, at a few gaps each, and not searched further. With two lenses
+        only where there are very many (``SEARCHED_ALL``).
     trials : int
         Designs traced.
     complete : bool
-        Two lenses: True if no untried pair's bound reaches the tenth best.
+        Two lenses: True if no untried pair's bound reaches the tenth best (one that was looked
+        at counts as tried).
     highest_bound_left : float
         The highest bound among the pairs not tried (0 if there is none); NaN for more lenses,
         which have no bound of their own.
@@ -339,10 +347,23 @@ def slot_bounds(workers: Workers, report: Progress, must_stop: Callable[[], bool
 
 
 def _pairs_task(
-    prepared: Prepared, chosen: np.ndarray, worth: float, seed: int
-) -> tuple[np.ndarray, np.ndarray, int]:
+    prepared: Prepared, chosen: np.ndarray, worth: float, seed: int, least_look: float = 0.0
+) -> tuple[np.ndarray, np.ndarray, int, int]:
     """Search the gaps of pairs, those near the ten best again from more starts; then their
-    true scores."""
+    true scores. A pair that gives less than ``least_look`` at every start is passed over and
+    scores 0. Returned: the scores, the gaps, the designs traced, the pairs passed over."""
+    if least_look > 0.0:
+        starts = pair_starts(prepared, chosen, 0, seed)
+        look = first_look(prepared, chosen, starts[0])
+        near = np.flatnonzero(look >= least_look)
+        score, gaps = np.zeros(len(chosen)), starts[1].copy()
+        traced = starts[0].shape[0] * starts[0].shape[1]
+        if len(near):
+            score[near], gaps[near], more_traced, _ = _pairs_task(
+                prepared, chosen[near], worth, seed
+            )
+            traced += more_traced
+        return score, gaps, traced, len(chosen) - len(near)
     score, gaps, trials = evaluate(prepared, chosen, pair_starts(prepared, chosen, 0, seed))
     again = np.flatnonzero(score - prepared.penalty[chosen].sum(axis=1) >= worth)
     if len(again):
@@ -351,7 +372,7 @@ def _pairs_task(
         gaps[again] = np.where((score2 > score[again])[:, None], gaps2, gaps[again])
         trials = trials.copy()
         trials[again] += trials2
-    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum())
+    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum()), 0
 
 
 def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
@@ -407,10 +428,15 @@ def _search_pairs(
         now, order = order[: BATCH * workers.count], order[BATCH * workers.count :]
         chosen = np.stack([front[now // len(back)], back[now % len(back)]], axis=1)
         worth = WORTH_MORE_STARTS * max(outcome.tenth_ranking, 0.0)
-        pieces = [(piece, worth, batch) for piece in workers.split(chosen)]
+        least_look = LEAST_LOOK * max(outcome.tenth_ranking, 0.0)
+        if outcome.tried + outcome.looked_up < SEARCHED_ALL:
+            least_look = 0.0
+        pieces = [(piece, worth, batch, least_look) for piece in workers.split(chosen)]
         found = []
-        for piece, (score, gaps, trials) in zip(pieces, workers.run(_pairs_task, pieces)):
+        for piece, (score, gaps, trials, passed) in zip(pieces, workers.run(_pairs_task, pieces)):
             outcome.trials += trials
+            outcome.looked_up += passed
+            outcome.tried -= passed
             for lenses, value, gap in zip(piece[0], score, gaps):
                 ranking = float(value - prepared.penalty[lenses].sum())
                 found.append(
@@ -424,7 +450,10 @@ def _search_pairs(
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
-        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} % in a mount")
+        report(
+            min(done, 0.99),
+            f"{outcome.tried + outcome.looked_up} pairs tried, best {100 * best:.1f} % in a mount",
+        )
     if not is_tried.all():
         left = float(flat_bound[~is_tried].max())
         outcome.highest_bound_left = max(outcome.highest_bound_left, left)

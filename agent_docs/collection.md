@@ -72,6 +72,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     reads "our upper bound", never "proven".
   - `c.collection_search`: `search_collection(scene, progress, stop, threads, time_limit_s)` -> `SearchOutcome`. Two lenses: pairs
     in `trial_order` (bound, then a designer's liking), dropped once their bound < the tenth best; `complete` when none is left.
+    With no cube between them hardly a pair has a low bound (425,000 of 787,000 to search): after `SEARCHED_ALL` pairs one gets a `first_look`
+    (its starts, 64 rays) and is passed over below `LEAST_LOOK` of the tenth best (`looked_up`; the statement says so): 15 minutes became 2.
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`. It sees only the placing the scene gives.

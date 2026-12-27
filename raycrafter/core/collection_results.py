@@ -589,10 +589,16 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     preferred = outcome.scene.preferred_supplier
     counted = f" (after the margin for lenses not from {preferred})" if preferred else ""
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
+    looked_at = ""
+    if outcome.looked_up:
+        looked_at = (
+            f" {outcome.looked_up:,} more were looked at, at a few gaps each, and passed over, as they "
+            "were far behind there."
+        )
     if not outcome.complete:
         return (
             f"The search was stopped after {outcome.seconds:.0f} s, so a better pair may exist. "
-            f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched; one of "
+            f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched.{looked_at} One of "
             f"the others could deliver up to {left:.1f} % in a mount{counted}."
         )
     searched = "A pair whose gaps were searched may do better at gaps that the search did not find."
@@ -606,7 +612,7 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     )
     return (
         f"Every one of the {outcome.combinations:,} pairs of these lenses was considered. "
-        f"{outcome.tried:,} had their gaps searched. By our upper bound each of the others delivers "
+        f"{outcome.tried:,} had their gaps searched.{looked_at} By our upper bound each of the others delivers "
         f"at most {left:.1f} % in a mount{counted}, {compared}. The bound is not a mathematical proof; it held "
         f"in {BOUND_CHECKS:,} checks. {searched}"
     )

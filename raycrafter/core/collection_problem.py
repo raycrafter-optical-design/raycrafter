@@ -63,6 +63,7 @@ from raycrafter.lenscatalog.vendors import load_catalog
 
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
+LOOK_RAYS = 64  # for ``first_look``
 RANKING_RAYS, RANKING_SEED = 4096, 12
 SOFT_EDGE_MM = 0.3  # the ramp at the detector's edge while gaps are searched
 FURTHEST_MM = 60.0  # how far beyond its least a gap is searched
@@ -655,6 +656,26 @@ def random_starts(
     return within_length(gaps, least, prepared.longest_gap_sum_mm(chosen)), least, most
 
 
+def _start_scores(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays
+) -> np.ndarray:
+    """The score of each design at each of its starts: (designs, starts)."""
+    designs, start_count, gap_count = gaps.shape
+    everyone = np.repeat(chosen, start_count, axis=0)
+    flat = gaps.reshape(-1, gap_count)
+    light = scores(
+        prepared.lenses, prepared.path, rays, everyone, flat, ASSUMED, SOFT_EDGE_MM
+    )  # fmt: skip
+    return light.reshape(designs, start_count)
+
+
+def first_look(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
+    """About the best score of each design at its starts (``pair_starts``), with nothing refined."""
+    scene = prepared.scene
+    rays = guide_rays(scene.source, len(scene.wavelengths_nm), LOOK_RAYS, SEARCH_SEED)
+    return _start_scores(prepared, chosen, gaps, rays).max(axis=1)
+
+
 def evaluate(
     prepared: Prepared,
     chosen: np.ndarray,
@@ -676,16 +697,7 @@ def evaluate(
     gaps, least, most = starts
     designs, start_count, gap_count = gaps.shape
     slots = chosen.shape[1]
-    everyone = np.repeat(chosen, start_count, axis=0)
-    first = scores(
-        prepared.lenses,
-        prepared.path,
-        rays,
-        everyone,
-        gaps.reshape(-1, gap_count),
-        ASSUMED,
-        SOFT_EDGE_MM,
-    ).reshape(designs, start_count)
+    first = _start_scores(prepared, chosen, gaps, rays)
     best = np.argsort(-first, axis=1)[:, :refined]
     kept = best.shape[1]
     again = np.repeat(chosen, kept, axis=0)
