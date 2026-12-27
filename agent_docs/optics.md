@@ -256,10 +256,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   stop, `Aim.to_stop`) and `trace_to_image` (`c.pupil_fit`'s probes and fitted pattern, the plain
   grid of `c.spots`): no OPD, no records on the surfaces (it empties them). Runs of plain surfaces
   (`_is_plain`: `Plane` / `_ConicNearestVertexPlane` square to the axis, round rim or none, refracting,
-  uniform media) in one loop; an even asphere through OL's compiled trace (`_asphere_alone`); any other surface by its own `trace`, in turn. It repeats OL's arithmetic
+  uniform media) in one loop; an even asphere through OL's compiled trace (`_asphere_alone`), only once `load_asphere_trace` found it on the disk; any other surface by its own `trace`, in turn. It repeats OL's arithmetic
   and `_ConicNearestVertexPlane.distance` to the last bit (`test_compiled_trace`): **change either and
   change `_distance_to_conic`**. A new kind of face or rim is traced the slow way until added there.
-  `compile_now` runs at start-up (`g.app`).
+  At start-up `g.app` runs `compile_plain_trace` (2 s after an install) and `load_asphere_trace`; if that finds nothing,
+  a process of its own compiles it (30-90 s) for the next start. Scripts, workers and the MCP server never load it: their aspheres take
+  their own `trace`, same bits.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
