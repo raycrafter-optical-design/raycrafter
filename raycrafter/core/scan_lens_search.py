@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -66,9 +67,11 @@ from raycrafter.core.scan_lens_result import (
 )
 from raycrafter.core.scan_lens_task import ScanTask, polish
 from raycrafter.core.search_finish import (
-    adjustments_share,
+    BestSoFar,
+    StepShares,
     advise_designs,
     compare_lens_counts,
+    step_shares,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -687,6 +690,7 @@ def _judge_as_built(
     request: ScanLensRequest,
     progress: Progress,
     stop: Stop,
+    best_so_far: BestSoFar,
 ) -> bool:
     """Work out the quality as built of the designs, then of those they are compared with.
     True if it was stopped before the end."""
@@ -710,6 +714,8 @@ def _judge_as_built(
             _add_as_built(design, asked, tell, stop, best if found else None)
         except Stopped:
             return True
+        if found:
+            best_so_far.add(design)
         built = design.measures.as_built
         if built is not None and (best is None or built.median_strehl > best.median_strehl):
             best = built
@@ -741,11 +747,17 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
     ]
 
 
+def shares_of(request: ScanLensRequest) -> StepShares:
+    """About what share of the time each step takes."""
+    return step_shares(request, built=0.7, searched=0.65, weights=STAGE_WEIGHTS)
+
+
 def find_scan_lenses(
     request: ScanLensRequest,
     catalog: LensCatalog | None = None,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    on_better: Callable[[FoundDesign], None] | None = None,
 ) -> ScanLensResult:
     """Search the catalogue for scan lenses (module docstring).
 
@@ -760,6 +772,9 @@ def find_scan_lenses(
     stop : callable, optional
         Asked often; once it returns True the search ends soon with the best of what it has
         (designs then lack their quality as built, and ``covered`` says how far it got).
+    on_better : callable, optional
+        Called with each design that is the best so far (``FoundDesign.score``) once it has been
+        measured, and again once it has been judged as built.
 
     Raises
     ------
@@ -771,6 +786,7 @@ def find_scan_lenses(
     started = time.monotonic()
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
+    best_so_far = BestSoFar(on_better)
     request = checked_scan(request)
     if catalog is None or catalog is load_catalog():
         catalog, table = load_catalog(), lens_shape_table()  # read once, then shared
@@ -796,16 +812,12 @@ def find_scan_lenses(
     task = _task(request, lenses.oriented)
     covered = _what_was_searched(request, lenses, task.light)
 
-    # What share of the time each part takes, roughly
-    adjust_share = adjustments_share(request.as_built, request.adjustments)
-    as_built_share = 0.7 - adjust_share if request.as_built else 0.0
-    search_share = (1.0 - as_built_share - adjust_share) * 0.65
-    total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
+    shares = shares_of(request)
     coverage: list[Coverage] = []
     candidates: list[_ScanCandidate] = []
     done = 0.0
     for count in counts:
-        share = search_share * STAGE_WEIGHTS[count] / total_weight
+        share = shares.by_count[count]
 
         def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
             report(base + share * fraction, text)
@@ -830,7 +842,6 @@ def find_scan_lenses(
     comparison_notes = [note for note in (achromat_note, pair_note, *bought_notes) if note]
 
     shortlist = _shortlist(candidates, request, stopped)
-    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     dropped: Counter = Counter()
     for number, candidate in enumerate(shortlist):
@@ -838,7 +849,7 @@ def find_scan_lenses(
             stopped = True
             break
         report(
-            done + check_share * number / len(shortlist),
+            done + shares.check * number / len(shortlist),
             f"Checking design {number + 1} of {len(shortlist)} with RayCrafter's analyses",
         )
         try:
@@ -851,16 +862,17 @@ def find_scan_lenses(
             dropped[reason] += 1
         else:
             designs.append(design)
+            best_so_far.add(design)
     if dropped:
         covered.append(
             "RayCrafter's own check dropped "
             + "; ".join(f"{count} design(s) where {reason}" for reason, count in dropped.items())
             + "."
         )
-    done += check_share
+    done += shares.check
     designs.sort(key=_promise_measured)  # the tolerance analysis takes these in this order
     stopped = stopped or (request.as_built and stop())
-    if request.as_built and not stopped:
+    if request.as_built and designs and not stopped:
         to_build = _designs_to_build(designs, request, _promise_measured)
         compared: list[FoundDesign] = [
             design for design in (achromat, pair, bought, *others_to_buy) if design is not None
@@ -869,8 +881,9 @@ def find_scan_lenses(
             to_build,
             compared,
             request,
-            lambda fraction, text: report(done + as_built_share * fraction, text),
+            lambda fraction, text: report(done + shares.build * fraction, text),
             stop,
+            best_so_far,
         )
         if not stopped and len(designs) > len(to_build):
             covered.append(
@@ -912,7 +925,7 @@ def find_scan_lenses(
             lambda design, tell, stop: advice_for_image(design, request, tell, stop),
             (request.as_built, request.adjustments),
             covered,
-            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),
             stop,
         )
     if designs:

@@ -1,14 +1,15 @@
 """The window that searches the catalogue for lenses (#593): one for every kind of search.
 
-It goes through the same four steps whatever is built: **choose** what to build from drawings, give
-a few **values**, watch it **search**, and **compare** about ten designs, of which one can be opened on the
-bench. "Find a better lens..." in a lens's menu starts at the second step.
+It goes through the same four steps whatever is built: **choose** what to build from drawings, give a
+few **values**, watch it **search**, and **compare** about ten designs, of which one can be opened on
+the bench. "Find a better lens..." in a lens's menu starts at the second step. Every page leads back
+to the first one, "All searches"; a search under way goes on meanwhile (``RunningBar``).
 
-The window knows no optics and no search. It is given the searches (``core.search_report.Search``), each
-with its form, and shows the progress and the report they hand back; ``core.search_report`` is the whole
-interface. It is not modal: the main window stays usable while it searches, and nothing on the bench
-changes until a design is opened, which the main window does (``raycrafter.gui.search_actions``), as
-one undo step, when it gets ``design_opened``.
+The window knows no optics and no search. It is given the searches (``core.search_report.Search``),
+each with its form, and shows the progress and the report they hand back; ``core.search_report`` is
+the whole interface. It is not modal: the main window stays usable while it searches, and nothing on
+the bench changes until a design is opened, which the main window does
+(``raycrafter.gui.search_actions``), as one undo step, when it gets ``design_opened``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
 from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
 from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
-from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage
+from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage, time_left_text
 from raycrafter.gui.search_values import FOLD_ICON_PX, ValuesPage, fold_icon
 from raycrafter.gui.style import section_label
 
@@ -49,6 +50,7 @@ TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
 CHOOSE_TITLE = "What would you like to build?"
 OPENED = "Opened on the bench. Undo there takes it back."
+ALL_SEARCHES = "All searches"
 
 
 class StepTrail(QWidget):
@@ -106,6 +108,38 @@ class _Dash(QWidget):
         painter.end()
 
 
+class RunningBar(QFrame):
+    """A line that stands over every other page while a search goes on, and once it has ended, so
+    that nobody loses it.
+
+    Signals
+    -------
+    wanted()
+        Its button was pressed: go to that search.
+    """
+
+    wanted = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("searchPaper")
+        self.words = QLabel()
+        self.button = QPushButton("Show")
+        self.button.setObjectName("slimButton")
+        self.button.setAutoDefault(False)
+        self.button.clicked.connect(self.wanted)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 5, 6, 5)
+        row.addWidget(self.words, 1)
+        row.addWidget(self.button)
+        self.hide()
+
+    def say(self, name: str, words: str, button: str) -> None:
+        """What the search of that name does, and what the button is called."""
+        self.words.setText(f"{name}: {words}")
+        self.button.setText(button)
+
+
 class SearchedPanel(QFrame):
     """What was searched and what was left out: folded away, it opens over the list's foot."""
 
@@ -149,6 +183,7 @@ class ComparePage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.report: SearchReport | None = None
+        self.summary = words_label()
         self.strip = CountStrip()
         self.designs = DesignList()
         self.heading = ScaleHeading(self.designs)
@@ -167,6 +202,7 @@ class ComparePage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
+        layout.addWidget(self.summary)
         layout.addWidget(self.strip)
         layout.addLayout(body, 1)
 
@@ -180,6 +216,8 @@ class ComparePage(QWidget):
         """Compare the designs of this report."""
         self.report = report
         self.heading.show_measure(report.measure)
+        self.summary.setText(report.summary)
+        self.summary.setVisible(bool(report.summary))
         self.strip.show_report(report)
         measure = report.measure
         mark = (
@@ -236,7 +274,10 @@ class SearchWindow(QDialog):
         self.searches = {search.form.key: search for search in searches}
         self.search: Search | None = None
         self.running: RunningSearch | None = None
-        self.report: SearchReport | None = None
+        self.running_search: Search | None = None  # whose it is; the user may look at another
+        self.reports: dict[str, SearchReport] = {}  # the last of each search, by its form's key
+        self.ended_unseen = ""  # the form's key of a search that ended while another page showed
+        self.failure = ""  # why it failed, if it did
         self.values_pages: dict[str, ValuesPage] = {}
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(POLL_MS)
@@ -255,12 +296,16 @@ class SearchWindow(QDialog):
         self.asked.setObjectName("sliderLabel")
         self.asked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.trail = StepTrail()
+        self.all_button = QPushButton(ALL_SEARCHES)
+        self.all_button.setToolTip("Back to the first page. A search that is running goes on.")
+        self.running_bar = RunningBar()
         words = QVBoxLayout()
         words.setSpacing(0)
         words.addWidget(self.title)
         words.addWidget(self.asked)
         head = QHBoxLayout()
         head.setSpacing(16)
+        head.addWidget(self.all_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addLayout(words, 1)
         head.addWidget(self.trail, 0, Qt.AlignmentFlag.AlignTop)
 
@@ -300,17 +345,26 @@ class SearchWindow(QDialog):
         buttons.addWidget(self.message, 1)
         buttons.addWidget(self.main_button)
         buttons.addWidget(self.close_button)
-        for button in (self.back_button, self.searched_button, self.main_button, self.close_button):
+        for button in (
+            self.all_button,
+            self.back_button,
+            self.searched_button,
+            self.main_button,
+            self.close_button,
+        ):
             button.setAutoDefault(False)  # Enter ends the typing of a number, and no more
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 14)
         layout.setSpacing(12)
         layout.addLayout(head)
+        layout.addWidget(self.running_bar)
         layout.addWidget(self.pages, 1)
         layout.addLayout(buttons)
         self.searched_panel = SearchedPanel(self)
 
+        self.all_button.clicked.connect(lambda: self.show_page(self.choose_page))
+        self.running_bar.wanted.connect(self.show_running)
         self.trail.step_wanted.connect(self.go_to_step)
         self.choose_page.chosen.connect(self.choose)
         self.nothing_page.change_wanted.connect(self.change_value)
@@ -337,6 +391,11 @@ class SearchWindow(QDialog):
         page = self.pages.currentWidget()
         assert page is not None
         return page
+
+    @property
+    def report(self) -> SearchReport | None:
+        """The last result of the search chosen."""
+        return self.reports.get(self.search.form.key) if self.search is not None else None
 
     @property
     def values_page(self) -> ValuesPage | None:
@@ -373,6 +432,7 @@ class SearchWindow(QDialog):
             asked = self.search.form.asked(self.values_page.values())
         self.asked.setText(asked)
         self.asked.setToolTip(asked)
+        self.all_button.setVisible(step != CHOOSE)
         self.back_button.setVisible(step != CHOOSE)
         self.back_button.setText(
             "Cancel"
@@ -389,15 +449,20 @@ class SearchWindow(QDialog):
             "Finish now" if running else "Open on the bench" if close_look else "Search"
         )
         self.main_button.setEnabled(
-            self.values_page.is_ready if values and self.values_page is not None else True
+            self._can_search(self.values_page.is_ready)
+            if values and self.values_page is not None
+            else True
         )
         open_steps = {CHOOSE}
         if self.search is not None:
             open_steps.add(VALUES)
         if self.running is not None:
-            open_steps = {SEARCH}
-        elif self.report is not None:
+            open_steps.add(SEARCH)
+        if self.report is not None:
             open_steps.add(COMPARE)
+        if comparing and self.search is not None and self.search.form.key == self.ended_unseen:
+            self.ended_unseen = ""
+        self._show_running_bar()
         self.trail.show_step(step, open_steps)
         if page is self.choose_page:
             self.choose_page.cards[0].setFocus()
@@ -406,8 +471,6 @@ class SearchWindow(QDialog):
 
     def choose(self, key: str) -> None:
         """Start on the search of that key: show its form, as it was left."""
-        if self.search is None or self.search.form.key != key:
-            self.report = None  # it was for another search
         self.search = self.searches[key]
         if key not in self.values_pages:
             page = ValuesPage(self.search.form)
@@ -431,6 +494,8 @@ class SearchWindow(QDialog):
             self.show_page(self.choose_page)
         elif step == VALUES and self.values_page is not None:
             self.show_page(self.values_page)
+        elif step == SEARCH:
+            self.show_running()
         elif step == COMPARE and self.report is not None:
             self._show_report(self.report)
 
@@ -455,7 +520,43 @@ class SearchWindow(QDialog):
 
     def _ready_changed(self, is_ready: bool) -> None:
         if self.page is self.values_page:
-            self.main_button.setEnabled(is_ready)
+            self.main_button.setEnabled(self._can_search(is_ready))
+
+    def _can_search(self, is_ready: bool) -> bool:
+        """One search at a time: with another under way, its bar says so."""
+        return is_ready and self.running is None
+
+    def show_running(self) -> None:
+        """Go to the search under way, or to what the one that ended has found."""
+        if self.running is not None:
+            self.search = self.running_search
+            self.show_page(self.running_page)
+            self.poll()
+        elif self.ended_unseen:
+            self.search = self.searches[self.ended_unseen]
+            self.ended_unseen, failure = "", self.failure
+            if self.report is not None and not failure:
+                self._show_report(self.report)
+            elif self.values_page is not None:
+                self.show_page(self.values_page)
+                self.message.setText(failure)
+
+    def _show_running_bar(self) -> None:
+        """Say on every other page how far the search is, or that it has ended."""
+        away = self.running is not None and self.page is not self.running_page
+        self.running_bar.setVisible(away or bool(self.ended_unseen))
+        if away and self.running is not None and self.running_search is not None:
+            left = time_left_text(self.running.progress().seconds_left)
+            words = f"searching. {left}."
+            if self.page is self.values_page:
+                words += " The next search can start when it has ended."
+            self.running_bar.say(self.running_search.form.name, words, "Show the search")
+        elif self.ended_unseen:
+            name = self.searches[self.ended_unseen].form.name
+            if self.failure:
+                self.running_bar.say(name, self.failure, "Show the values")
+            else:
+                self.running_bar.say(name, "the search has ended.", "Show the result")
 
     # ------------------------------------------------------------------ the search
 
@@ -470,6 +571,8 @@ class SearchWindow(QDialog):
         except ValueError as problem:
             self.message.setText(f"The search cannot start: {problem}")
             return
+        self.running_search = self.search
+        self.ended_unseen = self.failure = ""
         self.show_page(self.running_page)
         self.poll()
         self.poll_timer.start()
@@ -481,21 +584,32 @@ class SearchWindow(QDialog):
         try:
             report = self.running.report()
         except RuntimeError as problem:
-            self._end_search()
-            if self.values_page is not None:
-                self.show_page(self.values_page)
-            self.message.setText(f"The search failed: {problem}")
-            self.search_ended.emit()
+            self._search_over(None, f"The search failed: {problem}")
             return
         if report is not None:
-            self._end_search()
-            self.report = report
-            self._show_report(report)
-            self.search_ended.emit()
+            self._search_over(report)
+            return
+        if self.page is not self.running_page:
+            self._show_running_bar()
             return
         progress = self.running.progress()
         self.running_page.show_progress(progress)
         self.main_button.setEnabled(progress.can_finish)
+
+    def _search_over(self, report: SearchReport | None, failure: str = "") -> None:
+        """The search under way has its report, or has failed. Show that, unless the user is
+        looking at something else: the bar over the page then says so."""
+        search, was_watched = self.running_search, self.page is self.running_page
+        assert search is not None
+        self._end_search()
+        if report is not None:
+            self.reports[search.form.key] = report
+        self.ended_unseen, self.failure = search.form.key, failure
+        if was_watched:
+            self.show_running()
+        else:
+            self.show_page(self.page)
+        self.search_ended.emit()
 
     def finish_now(self) -> None:
         """End the search soon, with the best designs so far."""
@@ -509,12 +623,13 @@ class SearchWindow(QDialog):
         """End the search with nothing, and go back to the values."""
         if self.running is not None:
             self.running.cancel()
+            self.search = self.running_search
             self._end_search()
         if self.values_page is not None:
             self.show_page(self.values_page)
 
     def _end_search(self) -> None:
-        self.running = None
+        self.running = self.running_search = None
         self.poll_timer.stop()
 
     # ------------------------------------------------------------------ the designs

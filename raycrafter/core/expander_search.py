@@ -65,9 +65,11 @@ from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses, lenses_for_search
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.search_finish import (
-    adjustments_share,
+    BestSoFar,
+    StepShares,
     advise_designs,
     compare_lens_counts,
+    step_shares,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -556,11 +558,17 @@ def _what_was_searched(request: ExpanderRequest, lenses: SearchLenses) -> list[s
     ]
 
 
+def shares_of(request: ExpanderRequest) -> StepShares:
+    """About what share of the time each step takes."""
+    return step_shares(request, built=0.6, searched=0.7, weights=STAGE_WEIGHTS)
+
+
 def find_beam_expanders(
     request: ExpanderRequest,
     catalog: LensCatalog | None = None,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    on_better: Callable[[FoundDesign], None] | None = None,
 ) -> BeamExpanderResult:
     """Search the catalogue for beam expanders (module docstring).
 
@@ -570,6 +578,9 @@ def find_beam_expanders(
         What is wanted.
     catalog, progress, stop
         As ``tube_lens_search.find_tube_lenses``.
+    on_better : callable, optional
+        Called with each design that is the best so far (``FoundDesign.score``) once it has been
+        measured, and again once it has been judged as built.
 
     Raises
     ------
@@ -581,6 +592,7 @@ def find_beam_expanders(
     started = time.monotonic()
     report = progress or (lambda fraction, text: None)
     stop = stop or (lambda: False)
+    best_so_far = BestSoFar(on_better)
     space_asked_mm = request.free_space_mm
     request = checked_expander(request)
     if catalog is None or catalog is load_catalog():
@@ -602,16 +614,13 @@ def find_beam_expanders(
     covered = _what_was_searched(request, lenses)
     if space_asked_mm is not None and request.free_space_mm is None:
         covered.append(PARALLEL_SPACE_SENTENCE)
-    adjust_share = adjustments_share(request.as_built, request.adjustments)
-    as_built_share = 0.6 - adjust_share if request.as_built else 0.0
-    search_share = (1.0 - as_built_share - adjust_share) * 0.7
-    total_weight = sum(STAGE_WEIGHTS[count] for count in counts)
+    shares = shares_of(request)
     task = _task(request, lenses.oriented)
     coverage: list[Coverage] = []
     candidates: list[_ExpanderCandidate] = []
     done = 0.0
     for count in counts:
-        share = search_share * STAGE_WEIGHTS[count] / total_weight
+        share = shares.by_count[count]
 
         def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
             report(base + share * fraction, text)
@@ -643,7 +652,6 @@ def find_beam_expanders(
     simple, simple_spacing, simple_note = _simple_pair(request, table, catalog)
     comparison_notes = [each for each in (simple_note, _bought_expander_note(catalog)) if each]
     shortlist = _shortlist(candidates, request, stopped)
-    check_share = 1.0 - as_built_share - adjust_share - search_share
     designs: list[FoundDesign] = []
     spacings: dict[int, Spacing] = {}
     dropped: Counter = Counter()
@@ -652,7 +660,7 @@ def find_beam_expanders(
             stopped = True
             break
         report(
-            done + check_share * number / len(shortlist),
+            done + shares.check * number / len(shortlist),
             f"Checking design {number + 1} of {len(shortlist)} with RayCrafter's analyses",
         )
         try:
@@ -666,13 +674,14 @@ def find_beam_expanders(
         else:
             designs.append(design)
             spacings[id(design)] = spacing
+            best_so_far.add(design)
     if dropped:
         covered.append(
             "RayCrafter's own check dropped "
             + "; ".join(f"{count} design(s) where {reason}" for reason, count in dropped.items())
             + "."
         )
-    done += check_share
+    done += shares.check
     designs.sort(
         key=lambda design: (
             max(_promise_measured(design), AS_GOOD_AS_PERFECT_WAVES),
@@ -680,7 +689,7 @@ def find_beam_expanders(
         )
     )
     stopped = stopped or (request.as_built and stop())
-    if request.as_built and not stopped:
+    if request.as_built and designs and not stopped:
         to_build = _with_each_kind(_designs_to_build(designs, request), designs)
         jobs: list[tuple[FoundDesign, Spacing]] = [
             (design, spacings[id(design)]) for design in to_build
@@ -694,7 +703,7 @@ def find_beam_expanders(
                 fraction: float, text: str, number: int = number, name: str = job_design.name
             ) -> None:
                 report(
-                    done + as_built_share * (number + fraction) / len(jobs),
+                    done + shares.build * (number + fraction) / len(jobs),
                     f"As built, design {number + 1} of {len(jobs)} ({name}): {text}",
                 )
 
@@ -710,6 +719,8 @@ def find_beam_expanders(
             except Stopped:
                 stopped = True
                 break
+            if number < len(to_build):
+                best_so_far.add(job_design)
             built = job_design.measures.as_built
             if built is not None and (best is None or built.median_strehl > best.median_strehl):
                 best = built
@@ -757,7 +768,7 @@ def find_beam_expanders(
             ),
             (request.as_built, request.adjustments),
             covered,
-            lambda fraction, text: report(1.0 - adjust_share * (1.0 - fraction), text),
+            lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),
             stop,
             has_image=False,
         )

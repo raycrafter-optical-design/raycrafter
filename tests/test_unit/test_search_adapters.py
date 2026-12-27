@@ -11,24 +11,49 @@ from raycrafter.control import lens_search_jobs, lens_search_worker
 from raycrafter.core import (
     collection_adapter,
     collection_results,
+    expander_adapter,
     lens_search,
+    scan_lens_adapter,
     search_adapter,
     tube_lens_adapter,
 )
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import LensSlot
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
-from raycrafter.core.search_forms import FREE_SPACE, ONTO_DETECTOR, PULSE, TUBE_LENS
-from raycrafter.core.search_report import BOUGHT, SIMPLE, report_from_plain, report_to_plain
+from raycrafter.core.expander_search import find_beam_expanders
+from raycrafter.core.fast_trace import Light
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.scan_lens_search import find_scan_lenses
+from raycrafter.core.search_forms import (
+    EXPANDER,
+    FREE_SPACE,
+    ONTO_DETECTOR,
+    PULSE,
+    SCAN_LENS,
+    TUBE_LENS,
+)
+from raycrafter.core.search_report import (
+    BOUGHT,
+    SIMPLE,
+    design_figures,
+    practice_words,
+    report_from_plain,
+    report_to_plain,
+)
+from raycrafter.core.searched_design import PlacedPart, build_design, measure
 from raycrafter.core.tube_lens_search import find_tube_lenses
+from raycrafter.lenscatalog.vendors import load_catalog
+from tests.small_expander_table import small_expander_catalog
 from tests.small_lens_table import small_catalog
+from tests.small_scan_lens_table import small_scan_catalog
 
 TUBE = {"focal_mm": 200.0, "beam_mm": 20.0, "angle_deg": 3.0, "to_lens_mm": 150.0}
 
 
 def tube_values(**changes) -> dict:
     form = tube_lens_adapter.joined_form()
-    return {**form.starting_values(), **TUBE, "wavelengths": "980", **changes}
+    return {**form.starting_values(), **TUBE, "from_nm": 980.0, "to_nm": 980.0, **changes}
 
 
 def never() -> bool:
@@ -73,11 +98,13 @@ def few_collecting_lenses(monkeypatch):
 
 def test_the_forms_have_only_the_rows_their_search_takes():
     tube = tube_lens_adapter.joined_form()
-    assert not {FREE_SPACE, PULSE} & {row.key for row in tube.every_row}
-    assert not {FREE_SPACE, PULSE} & set(tube.starting_values())
+    scan, expander = scan_lens_adapter.joined_form(), expander_adapter.joined_form()
+    for form in (tube, scan, expander):
+        assert {FREE_SPACE, PULSE} <= {row.key for row in form.every_row}
+    assert "free_where" not in expander.starting_values()  # elsewhere its light is parallel
     light = collection_adapter.joined_form()
     assert not {"source", "coating", FREE_SPACE, PULSE} & {row.key for row in light.every_row}
-    for form in (tube, light):
+    for form in (tube, scan, expander, light):
         values = form.starting_values()
         assert form.problem(values) == ("", "")
         assert form.asked(values) and form.outlook(values) and form.sketch(values)
@@ -93,10 +120,20 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert told[-1].best is not None and told[-1].best.low is not None  # judged as built
     assert not told[0].can_finish and told[-1].can_finish
 
-    assert report.measure.name == "Strehl ratio when built"
-    best = report.designs[0]
+    best, measure = report.designs[0], report.measure
+    assert measure.name == "Strehl ratio" and measure.in_practice
+    assert [where for where, _value in best.places] in (
+        ["middle", "edge"],
+        ["middle", "half way", "edge"],
+    )
+    figures = " \u00b7 ".join(f"{value:.2f} {where}" for where, value in best.places)
+    assert design_figures(measure, best) == figures
+    assert practice_words(measure, best) == f"tolerancing suggests {best.value:.2f} in practice"
+    assert report.order_words.startswith("In order of what tolerancing suggests in practice")
+    assert "Tolerancing the best designs" in told[-1].stages
+    assert "built" not in report.summary and "worst place" in report.summary
     assert best.tie_group == 1 and best.low <= best.value <= best.high
-    assert not best.adjustments_known
+    assert best.adjustments_known and best.advice and report.summary
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
     assert [each.lenses for each in report.lens_counts] == [1, 2, 3]
     assert set(result.benches) == {each.key for each in report.everything}
@@ -108,6 +145,23 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert facts["Focal length"] == f"{shown:.1f} mm"
 
 
+@pytest.mark.parametrize(
+    "angle_deg, edge", [(1.0, (0.65, 0.78)), (2.0, (0.0, 0.15)), (3.0, (0.0, 0.04))]
+)
+def test_one_achromat_is_sharp_in_the_middle_and_blurred_at_the_edge(angle_deg, edge):
+    """The operator's AC508-200-A looked like a fault with one figure for both: focused on the
+    axis it is nearly perfect there, and the edge of the image is far out of focus."""
+    light = Light(semi_diameter_mm=10.0, field_deg=angle_deg, wavelengths_nm=(555.0,))
+    catalog = load_catalog()
+    part = PlacedPart("Thorlabs", "AC508-200-A")
+    model = OpticalModel(catalog, empty=True)
+    model.state = build_design(catalog, [part], [], 150.0, light, 190.0)
+    model.autofocus(move_source=False)
+    strehl = measure(model.state, light, catalog).strehl
+    assert strehl[0] == pytest.approx(0.996, abs=0.003)
+    assert edge[0] <= strehl[-1] <= edge[1]
+
+
 def test_a_tube_lens_nothing_can_make_says_why_and_what_would_help(few_tube_lenses):
     wide = tube_lens_adapter.run(tube_values(beam_mm=80.0), lambda _news: None, never)
     assert not wide.benches and "wide enough" in wide.report.why_nothing
@@ -117,6 +171,81 @@ def test_a_tube_lens_nothing_can_make_says_why_and_what_would_help(few_tube_lens
     rows = {row.key for row in tube_lens_adapter.joined_form().every_row}
     for each in (wide.report, report):
         assert each.try_instead and {key for key, _words in each.try_instead} <= rows
+
+
+def few_lenses(monkeypatch, adapter, name, find, catalog) -> None:
+    """A small table in place of the catalogue for one adapter, and few designs and builds."""
+    monkeypatch.setattr(
+        adapter, name, lambda request, _catalog, *others: find(request, catalog, *others)
+    )
+    asked = adapter.request_of
+    monkeypatch.setattr(
+        adapter,
+        "request_of",
+        lambda values: replace(asked(values), designs=1, as_built_builds=10),
+    )
+
+
+def assert_told_in_order(told, report) -> None:
+    fractions = [each.fraction for each in told]
+    assert fractions == sorted(fractions) and 0.0 <= fractions[0] and fractions[-1] <= 1.0001
+    assert {each.stage for each in told} == set(range(len(told[-1].stages)))  # none was missed
+    assert told[-1].best is not None and told[-1].best.low is not None  # judged as built
+    plain = json.loads(json.dumps(report_to_plain(report)))
+    assert json.loads(json.dumps(report_to_plain(report_from_plain(plain)))) == plain
+
+
+def test_a_beam_expander_search_from_values_to_report(monkeypatch):
+    catalog = small_expander_catalog()
+    few_lenses(monkeypatch, expander_adapter, "find_beam_expanders", find_beam_expanders, catalog)
+    told = []
+    limits = {FREE_SPACE: True, "free_mm": 20.0, PULSE: True}
+    values = {**expander_adapter.joined_form().starting_values(), **limits}
+    values |= {"in_mm": 4.0, "out_mm": 12.0, "from_nm": 980.0, "to_nm": 980.0}
+    result = expander_adapter.run(values, told.append, never)
+    report = result.report
+    assert_told_in_order(told, report)
+    best = report.designs[0]
+    assert best.low <= best.value <= best.high and best.drawing.image is None
+    assert len(best.lengths) == best.lens_count - 1 and best.parts[-1].gap_after_mm is None
+    facts = {fact.name: fact.value for fact in best.facts}
+    shown = compute_collimation(result.benches[best.key])
+    assert facts["Beam behind"] == f"{shown.output_diameter_mm:.2f} mm"
+    assert float(facts["Free space"].removesuffix(" mm")) >= 20.0
+    assert float(facts["Pulses behind"].removesuffix(" fs")) <= 120.0
+    assert [each.lenses for each in report.lens_counts] == [2]  # one cannot expand a beam
+
+
+def test_a_limit_nothing_can_keep_is_named(monkeypatch):
+    catalog = small_expander_catalog()
+    few_lenses(monkeypatch, expander_adapter, "find_beam_expanders", find_beam_expanders, catalog)
+    values = {**expander_adapter.joined_form().starting_values(), "in_mm": 4.0, "out_mm": 12.0}
+    values |= {FREE_SPACE: True, "free_mm": 190.0, "from_nm": 980.0, "to_nm": 980.0}
+    report = expander_adapter.run(values, lambda _news: None, never).report
+    assert not report.designs and "not 190 mm" in report.why_nothing
+    assert report.try_instead[0][0] == FREE_SPACE
+    refused = {**values, "free_mm": 250.0}
+    assert expander_adapter.joined_form().problem(refused)[0] == FREE_SPACE
+
+
+def test_a_scan_lens_search_from_values_to_report(monkeypatch):
+    few_lenses(
+        monkeypatch, scan_lens_adapter, "find_scan_lenses", find_scan_lenses, small_scan_catalog()
+    )
+    told = []
+    form = scan_lens_adapter.joined_form()
+    values = {**form.starting_values(), "to_lens_mm": 18.0, "from_nm": 980.0, "to_nm": 980.0}
+    result = scan_lens_adapter.run(values, told.append, never)
+    report = result.report
+    assert_told_in_order(told, report)
+    assert {each.kind for each in report.beside} == {SIMPLE, BOUGHT}
+    best = report.designs[0]
+    facts = {fact.name: fact.value for fact in best.facts}
+    summary = compute_design_summary(result.benches[best.key])
+    assert facts["Focal length"] == f"{summary.effective_focal_length_mm:.1f} mm"
+    assert float(facts["Scanner to first lens"].removesuffix(" mm")) >= 18.0
+    assert form.problem({**values, "angle_deg": 20.0})[0] == "angle"  # more than the scanner turns
+    assert "lost" in form.hints({**values, "beam_mm": 9.0})["beam"]
 
 
 def test_a_light_search_from_values_to_report(few_collecting_lenses):
@@ -155,7 +284,7 @@ def jobs():
 
 def test_every_joined_search_has_its_worker(jobs):
     keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs)]
-    assert keys == [TUBE_LENS, ONTO_DETECTOR]
+    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, ONTO_DETECTOR]
     assert set(lens_search_worker.RUN) == set(keys)
 
 
@@ -190,3 +319,16 @@ def test_a_search_can_be_finished_early_or_cancelled(jobs):
     assert not worker.is_running
     with pytest.raises(RuntimeError, match="cancelled"):
         second.report()
+
+
+def test_the_longest_design_follows_the_cubes_and_must_hold_them():
+    form = collection_adapter.joined_form()
+    start = form.starting_values()
+    assert start["cube"] == "DFM1/M" and start["longest"] == 200.0
+    box = next(box for row in form.more for box in row.boxes if box.key == "longest")
+    two_large = {**start, "cubes": 2, "cube": "DFM2"}
+    taken = sum(collection_adapter.cubes_mm(two_large))
+    assert box.follows(two_large) == pytest.approx(taken + 150.0, abs=5.0)
+    assert f"the cubes take {taken:.0f} mm" in form.hints(two_large)["longest"]
+    assert form.problem({**two_large, "longest": taken})[0] == "longest"
+    assert form.problem({**two_large, "longest": box.follows(two_large)}) == ("", "")

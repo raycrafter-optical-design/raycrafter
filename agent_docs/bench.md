@@ -476,13 +476,29 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   right); `report_to_plain` for another process or a file. So a search needs only an adapter from its own result.
 - `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
   `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
-  space to keep free, `greatest_gdd_fs2` for pulses). `c.search_sketch`: the drawing beside a form, ideal lenses with
-  the values in it (`Sketch`, `ray_through`). Tests `test_search_forms`.
+  space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
+  follows other values until it is typed. `c.search_sketch`: the drawing beside a form, ideal lenses with
+  the values in it (`Sketch`, `ray_through`); onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
+- **Ten rules for every search's form and result** (#593, asked for by the user; build each once, as a shared row or a
+  shared part of the result, and go through them before a search joins):
+  1. A microscopist's words that name the thing on the table ("back aperture diameter", not "width of the light").
+  2. Ask nothing the user may not know or care about: such a row has "any", and the search says what it chose and how
+     far one may move from it. Offer to work out what needs optics (an angle) from what people know.
+  3. Every number says how strictly it is held to: exactly, at most, at least, within so much.
+  4. A wavelength range, from and to; one wavelength only on purpose, and its consequence is said.
+  5. The drawing shows what is searched, from the same scene: every lens place, cube and housing.
+  6. A limit follows what it depends on until the user types one, and what is already used up is shown.
+  7. The design's own figure first, with where it is taken, then "tolerancing suggests ... in practice"
+     (`design_figures`, `practice_words` of `c.search_report`: the only words for it). Never the worst alone.
+  8. A plain way back to the first page from everywhere.
+  9. Start values are the usual case, and a part that is not in the list can be given by hand.
+  10. Numbers that change live stay in their places.
 - **Joining a search to the window**: an adapter module with `joined_form()` (its `SearchForm`; `without_rows` takes out
   what the search has no choice for) and `run(values, news, stop)` -> `SearchResult` (the report, and each design's OS by
   its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
-  `Teller`: progress as stages and shares of the time, measured on real searches). `c.tube_lens_adapter`,
-  `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
+  `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
+  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
