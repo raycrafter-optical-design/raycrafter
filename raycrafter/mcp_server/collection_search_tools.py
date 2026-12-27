@@ -47,6 +47,10 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         preferred_supplier with preference_margin_points (5): another supplier's lens only if the
         design is better by more.
 
+        Not offered, unlike in the other searches: keeping a length free for a filter or a mount (only
+        clearance_mm, and gap_after_mm behind a cube), and a limit on pulse stretching. Say so if the
+        user asks for room.
+
         A scene that cannot be served is refused with the reason. Then
         collection_search_status(job_id) now and then, and collection_search_result(job_id) once
         it is done. finish_collection_search(job_id) ends it early with the best so far;

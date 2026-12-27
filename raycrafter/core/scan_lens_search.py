@@ -52,6 +52,7 @@ from raycrafter.core.scan_lens_measures import (
 from raycrafter.core.scan_lens_request import (
     ScanLensRequest,
     checked_scan,
+    less_mirror_room,
     mirror_sentence,
     room_sentence,
 )
@@ -467,8 +468,7 @@ def _set_up_bought(
             f"Its focal length is {entry.focal_length:.1f} mm, not the "
             f"{request.focal_length_mm:g} mm asked for"
         )
-    if mirror_mm < room:
-        notes.append(f"Its mirror is nearer than the {room:g} mm of room asked for")
+    notes += less_mirror_room(mirror_mm, room)
     made_for = None
     if entry.vendor == whitebox.VENDOR_NAME:
         made_for_deg = whitebox.surrogate(entry.part_number).vendor_field_deg
@@ -568,7 +568,8 @@ def _compared_with(
         )
         there = _at_angle(state, light, catalog)
     assert bought.space_and_pulse is not None
-    limits = " ".join(compared_notes(bought.space_and_pulse, request))
+    less_room = less_mirror_room(bought.pupil_distance_mm, request.least_mirror_room_mm)
+    limits = ". ".join([*less_room, *compared_notes(bought.space_and_pulse, request)])
     return scan_bought_sentence(best, bought, there, limits)
 
 

@@ -32,6 +32,10 @@ class CollectionSearchMethods:
         lenses take a minute or two, three about five and four about ten, and only a part of the
         combinations of more than two can be tried. The bench is neither used nor changed.
 
+        The limits of the other searches are not offered here: no room can be asked to stay free for
+        something else (only ``clearance_mm`` on either side of each lens, and ``gap_after_mm`` behind a
+        cube), and pulses do not matter for collected light.
+
         Parameters
         ----------
         scene : CollectionScene or dict

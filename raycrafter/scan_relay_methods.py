@@ -72,9 +72,10 @@ class ScanRelayMethods:
         microscope: scan mirror, scan lens, tube lens, objective.
 
         What one lens does wrong the other can undo, so only the light that arrives at the
-        objective is judged, and the result says what that gains over the best scan lens and the
-        best tube lens found apart (``find_scan_lens``, ``find_tube_lens``). It takes 15 to
-        25 minutes, and about half with ``as_built=False``. The bench is neither used nor changed.
+        objective is judged, and the result says what that gains at most over a scan lens and a
+        tube lens found apart, each by a quicker search than ``find_scan_lens`` and
+        ``find_tube_lens``. It takes 20 to 35 minutes, and about half with ``as_built=False``. The
+        bench is neither used nor changed.
 
         Parameters
         ----------
@@ -122,7 +123,7 @@ class ScanRelayMethods:
         Returns
         -------
         RelayResult
-            ``gain``: what searching for both together gains, in a sentence. ``designs``: best
+            ``gain``: what searching for both together gains at most, in a sentence. ``designs``: best
             first, each with ``relay`` (magnification, wander, lateral colour, lengths) and
             ``light_sentence()``; ``apart``, the best two found apart; ``bought_lens`` and
             ``others_to_buy``, pairs to buy, each at its own magnification; ``covered``, what was

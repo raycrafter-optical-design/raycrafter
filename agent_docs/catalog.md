@@ -195,13 +195,13 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.relay_task`: `RelayTask`, `Relays`. `complete` sets in closed form one gap in the scan lens (its focal length, free in a
     range), one in the tube lens (`magnification` times that), the gap between (parallel light), and where the mirror is imaged
     from where it stands. `trace_at`: real rays against parallel light at the back aperture, ONE curvature for all angles and
-    colours, and how far the beam wanders. `polish` moves what is free. Magnification >= 1.
+    colours, and how far the beam wanders, as a share of the BACK APERTURE (not of the beam). `polish` moves what is free. Magnification >= 1.
   - `c.relay_combinations`: wavefront errors ADD: `judged` traces each scan lens and each tube lens (from the objective's side, the
     beam turned over by the image) once, `joined_groups` compares all pairs of two lists by a matrix product on `NUMBERS_KEPT`
     numbers, `improved_by_swaps`, `with_one_more`.
   - `c.relay_lists`: `searched_relays` (lists at each of `focal_grid`, `MIRROR_SHIFTS`, then polish, swaps, a third tube lens
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
-  - `c.relay_measures`: `build_relay`: source plane = middle of the mirror; an IDEAL LENS (no errors, f / 10) at the back aperture, marked
+  - `c.relay_measures`: `build_relay`: source plane = middle of the mirror; an IDEAL LENS (no errors, f / 10; as wide as a beam that overfills the aperture) at the back aperture, marked
     as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
     `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);

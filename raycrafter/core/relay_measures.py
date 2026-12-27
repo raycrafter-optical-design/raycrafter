@@ -46,7 +46,7 @@ from raycrafter.lenscatalog.scanners import find_scanner
 from raycrafter.lenscatalog.vendors import load_catalog
 
 PERFECT_OBJECTIVE_F_NUMBER = 10.0
-WIDER_THAN_APERTURE = 1.2  # the ideal lens, over the back aperture
+WIDER_THAN_APERTURE = 1.2  # the ideal lens, over the back aperture or a beam wider than it
 WANDER_POINTS = 9  # scan angles at which the beam is looked at on the back aperture
 SOURCE_BEFORE_SCANNER_MM = 50.0
 SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
@@ -116,6 +116,7 @@ def build_relay(
     objective_mm: float,
     light: Light,
     aperture_mm: float,
+    magnification: float,
 ) -> OpticalState:
     """A relay as a bench (module docstring).
 
@@ -132,6 +133,9 @@ def build_relay(
         At the mirror.
     aperture_mm : float
         The back aperture's diameter.
+    magnification : float
+        About how much wider the beam is there than at the mirror. A beam wider than the back
+        aperture needs a wider ideal lens: what the aperture cuts off is not lost in the relay.
 
     Raises
     ------
@@ -150,8 +154,11 @@ def build_relay(
         model.set_gap(index, float(gap_mm))
     focal_mm = PERFECT_OBJECTIVE_F_NUMBER * aperture_mm
     last_z = max(element.back_z for element in model.state.elements)
+    beam_mm = 2.0 * light.semi_diameter_mm * magnification
     objective = model.make_paraxial_lens(
-        focal_mm, last_z + float(objective_mm), WIDER_THAN_APERTURE * aperture_mm
+        focal_mm,
+        last_z + float(objective_mm),
+        WIDER_THAN_APERTURE * max(aperture_mm, beam_mm),
     )
     model.insert_element(objective)
     number = len(model.state.elements) - 1

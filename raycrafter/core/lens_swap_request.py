@@ -312,5 +312,5 @@ def _check_limits(request: LensSwapRequest) -> None:
         raise ValueError("The margin for a preferred supplier must be 0 % or more")
     if request.suppliers is not None and not request.suppliers:
         raise ValueError("Give at least one supplier, or none at all for every supplier")
-    if request.designs < 1:
-        raise ValueError("At least one design must be asked for")
+    if not (request.designs >= 1 and request.designs == int(request.designs)):
+        raise ValueError("The number of designs must be a whole number, at least 1")
