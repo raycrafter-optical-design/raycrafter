@@ -22,6 +22,9 @@ from raycrafter.core.collection_results import (
     finish,
 )
 from raycrafter.core.collection_scene import (
+    ANY_CUBE,
+    CAGE_LENS_MM,
+    REFLECTED,
     CageCube,
     CollectionScene,
     check_scene,
@@ -30,6 +33,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
+from raycrafter.core.detector_parts import find_part, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
     Stop,
@@ -51,10 +55,13 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
+from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
 from raycrafter.core.state import OpticalState
+from raycrafter.optomech import load_part
 
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
+USUAL_CUBE, USUAL_CAGE = "DFM1/M", "30 mm cage"
 MOST_THREADS = 4
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
 STAGES = (
@@ -73,7 +80,7 @@ BENCH_NOTE = "The bench warns: "
 
 def joined_form() -> SearchForm:
     """The form, with only the rows the search takes."""
-    form = without_rows(onto_detector_form(ceiling), *NOT_TAKEN)
+    form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
     # Without the row that asks what the light comes from
     names = {"source_mm": "Width of the guide", "aperture": "NA of the guide"}
 
@@ -108,6 +115,42 @@ def scene_of(values: Values) -> CollectionScene:
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
     )
+
+
+def sketch_of(values: Values) -> Sketch:
+    """The drawing beside the form, from the scene that the search is given: every place for a lens,
+    every cube and the detector's housing, in the order the light meets them."""
+    scene = scene_of(values)
+    way: list[SketchCube | None] = []
+    for part in scene.parts:
+        if isinstance(part, CageCube):
+            name = "any cube" if part.part == ANY_CUBE else part.part
+            turns = ", turns the light" if part.way == REFLECTED else ""
+            half_mm = 0.5 * float(np.ptp(load_part(_drawn_cube(part)).extent_mm[0]))
+            way.append(SketchCube(0.0, half_mm, name + turns))
+        else:
+            way.append(None)
+    detector = scene.detector.part_number
+    assert detector is not None
+    housed = find_part(detector)
+    width_mm = housed.diameter_mm if housed.diameter_mm is not None else housed.width_mm
+    assert width_mm is not None
+    cubes = [part for part in scene.parts if isinstance(part, CageCube)]
+    cage = load_part(_drawn_cube(cubes[0])).cage if cubes else USUAL_CAGE
+    return onto_detector(
+        scene.source.diameter_mm,
+        scene.source.numerical_aperture,
+        way,
+        0.5 * CAGE_LENS_MM[cage],
+        width_mm,
+        housing_profile_mm(housed),
+        ("light guide", detector),
+    )
+
+
+def _drawn_cube(cube: CageCube) -> str:
+    """The part whose size a cube is drawn with: any one of the usual cage where all are tried."""
+    return USUAL_CUBE if cube.part == ANY_CUBE else cube.part
 
 
 def ceiling(values: Values) -> float | None:
@@ -189,7 +232,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     check_scene(scene)
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))  # the window needs one too
     progress = _Progress(scene, news)
-    form = onto_detector_form(ceiling)
+    form = onto_detector_form(ceiling, sketch_of)
     asked = form.asked({**form.starting_values(), **values})
     try:
         outcome = search_collection(

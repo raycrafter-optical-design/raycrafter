@@ -98,6 +98,10 @@ class SketchView(QWidget):
             painter.drawPolyline(QPolygonF([self._at(z, y) for z, y in ray.points]))
         for lens in sketch.lenses:
             self._lens(painter, lens)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(palette.DETECTOR), 1.2))
+        for line in sketch.housing:
+            painter.drawPolyline(QPolygonF([self._at(z, y) for z, y in line]))
         for plane in sketch.planes:
             self._plane(painter, plane)
         for span in sketch.spans:

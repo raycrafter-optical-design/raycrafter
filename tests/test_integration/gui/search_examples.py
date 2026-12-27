@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from raycrafter.core import search_forms as forms
+from raycrafter.core.collection_adapter import sketch_of
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
     PRESENT,
@@ -119,7 +120,7 @@ def example_searches() -> list[ExampleSearch]:
         ExampleSearch(forms.scan_and_tube_form(), tube),
         ExampleSearch(forms.expander_form(), tube),
         ExampleSearch(
-            forms.onto_detector_form(lambda _values: GUIDE_CEILING),
+            forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
             example_report(forms.ONTO_DETECTOR),
         ),
         ExampleSearch(

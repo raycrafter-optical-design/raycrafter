@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from raycrafter.core import search_forms as forms
+from raycrafter.core.collection_adapter import scene_of, sketch_of
+from raycrafter.core.collection_scene import CageCube
 from raycrafter.core.dispersion import broadened_pulse_fs
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_form import wavelengths_of
@@ -39,7 +41,7 @@ ALL_FORMS = [
     forms.scan_lens_form(),
     forms.scan_and_tube_form(),
     forms.expander_form(),
-    forms.onto_detector_form(lambda _values: 0.5),
+    forms.onto_detector_form(lambda _values: 0.5, sketch_of),
     forms.better_lens_form(((0, "LA1131-A"), (1, "AC508-150-A")), 1, "focus", DRAWING),
 ]
 
@@ -131,3 +133,21 @@ def test_a_measure_has_a_word_for_each_stretch_whichever_way_is_better():
     less = Measure("", "", 0, 9, words=((2, "fine"), (5, "poor")), higher_is_better=False)
     assert [more.word(each) for each in (0.95, 0.85, 0.5, None)] == ["very sharp", "sharp", "", ""]
     assert [less.word(each) for each in (1, 4, 8)] == ["fine", "poor", ""]
+
+
+@pytest.mark.parametrize("cubes", [0, 1, 2])
+@pytest.mark.parametrize("lenses", [2, 3])
+def test_the_drawing_onto_a_detector_has_what_is_searched_in_its_order(cubes, lenses):
+    values = {**ALL_FORMS[4].starting_values(), "cubes": cubes, "most_lenses": lenses}
+    drawn = sketch_of(values)
+    order = sorted(
+        [(lens.z, "lens") for lens in drawn.lenses] + [(c.z, "cube") for c in drawn.cubes]
+    )
+    searched = ["cube" if isinstance(p, CageCube) else "lens" for p in scene_of(values).parts]
+    assert [what for _z, what in order] == searched
+    edges = [(c.z - c.half_width, c.z + c.half_width) for c in drawn.cubes]
+    assert all(
+        before[1] <= after[0] + 1e-9 for before, after in zip(edges, edges[1:], strict=False)
+    )
+    assert not any(low < lens.z < high for lens in drawn.lenses for low, high in edges)
+    assert len(drawn.housing) == 2  # above and below the axis

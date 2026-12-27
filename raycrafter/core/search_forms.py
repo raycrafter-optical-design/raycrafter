@@ -39,7 +39,6 @@ from raycrafter.core.search_sketch import (
     add_space,
     expander,
     focusing_lens,
-    onto_detector,
     scan_and_tube,
 )
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -55,7 +54,6 @@ FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
 COLOURS = "colours"  # the row of the wavelengths
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
-DETECTORS_MM = {"PMT5101/M": 5.0, "PDA45": 3.0}  # the width of each one's active area
 
 Ceiling = Callable[[Values], float | None]
 
@@ -628,7 +626,7 @@ def expander_form() -> SearchForm:
     )
 
 
-def onto_detector_form(ceiling: Ceiling) -> SearchForm:
+def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
     """Light from a guide, or from the back of an objective, onto a small detector.
 
     Parameters
@@ -636,18 +634,10 @@ def onto_detector_form(ceiling: Ceiling) -> SearchForm:
     ceiling : callable
         From the values, the most of the light (0 to 1) that any lenses could bring to the
         detector; None if it is not known.
+    sketch : callable
+        The drawing, from the values: made from what the search itself is given
+        (``collection_adapter.sketch_of``), so that the two cannot differ.
     """
-
-    def sketch(values: Values) -> Sketch:
-        return onto_detector(
-            values["source_mm"],
-            values["aperture"],
-            values["cubes"],
-            DETECTORS_MM[values["detector"]],
-            values["most_lenses"],
-            "light guide",
-            values["detector"],
-        )
 
     def hints(values: Values) -> dict[str, str]:
         half_deg = math.degrees(math.asin(min(values["aperture"], 1.0)))
