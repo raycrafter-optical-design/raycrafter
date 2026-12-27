@@ -84,6 +84,7 @@ class _BoxWidget:
         self.box = box
         self.is_typed = False  # by the user: it then follows no other value (``Box.follows``)
         self.is_ours = True  # while the program changes it
+        self.lowered_from: Any = None  # the user's choice while it cannot be used (``Box.refused``)
         self.words: QLabel | None = None  # those in front of it
         self.widget: QWidget
         self.value: Callable[[], Any]
@@ -134,6 +135,26 @@ class _BoxWidget:
             return False
         self.is_ours = True
         self.set_value(value)
+        self.is_ours = False
+        return True
+
+    def leave_refused(self, values: dict[str, Any]) -> bool:
+        """Grey the choices that the others rule out, with the reason, and leave one of them for
+        the next one down; take it again once it can be used. True if the value changed."""
+        if self.box.refused is None:
+            return False
+        refused = self.box.refused(values)
+        choices = [value for value, _name in self.box.choices]
+        for value, button in zip(choices, self.widget.findChildren(QPushButton), strict=True):
+            button.setEnabled(value not in refused)
+            button.setToolTip(refused.get(value, ""))
+        wanted = self.value() if self.lowered_from is None else self.lowered_from
+        usable = [value for value in choices[: choices.index(wanted) + 1] if value not in refused]
+        self.lowered_from = None if wanted not in refused else wanted
+        if not usable or usable[-1] == self.value():
+            return False
+        self.is_ours = True
+        self.set_value(usable[-1])
         self.is_ours = False
         return True
 
@@ -189,7 +210,14 @@ class _BoxWidget:
             button.setAutoDefault(False)
             group.addButton(button, number)
             row.addWidget(button)
-        group.idToggled.connect(lambda _number, is_on: changed() if is_on else None)
+
+        def toggled(_number: int, is_on: bool) -> None:
+            if is_on:
+                if not self.is_ours:  # the user's own choice, which nothing takes back
+                    self.lowered_from = None
+                changed()
+
+        group.idToggled.connect(toggled)
         values = [value for value, _name in choices]
         self.widget = holder
         self.value = lambda: values[group.checkedId()]
@@ -455,7 +483,9 @@ class ValuesPage(QWidget):
         values = self.values()
         for row in self.rows.values():
             for box in row.boxes:
-                if box.follow(values):  # which brings everything up to date itself
+                if box.follow(values) or box.leave_refused(
+                    values
+                ):  # which brings everything up to date itself
                     return
             for box in row.boxes:
                 box.show_if_needed(values)

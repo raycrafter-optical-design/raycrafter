@@ -114,6 +114,18 @@ def add_design(
     return design
 
 
+def keep_version(designs: list[NamedDesign], design: NamedDesign) -> str:
+    """Add a design to the list, and return the name it has there: with a number behind it if
+    another has its name. The one in the list is used if it is the same design."""
+    name, number = design.name, 1
+    while any(each.name == name for each in designs):
+        if same_design(find(designs, name).state, kept_copy(design.state)):
+            return name
+        number += 1
+        name = f"{design.name} {number}"
+    return add_design(designs, design.state, name, design.note).name
+
+
 def update_design(designs: list[NamedDesign], name: str, state: OpticalState) -> None:
     """Replace a design's bench with a copy of ``state``; its name and note stay.
 

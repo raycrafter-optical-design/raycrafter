@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.found_on_bench` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -217,12 +217,18 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - `c.relay_measures`: `build_relay`: source plane = middle of the mirror; an IDEAL LENS (no errors, f / 10; as wide as a beam that overfills the aperture) at the back aperture, marked
     as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
-    `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
+    `measure_relay` -> `DesignMeasures` + `RelayMeasures`.
+  - `c.found_on_bench` `put_on_bench` (relay AND scan lens search, at their end): `FoundDesign.on_bench`, two `NamedDesign`s: first
+    `with_scanner` (one wavelength, 5 angles, uniform beam as judged; no scanner named: `plain_mirror_mm`), then the fixed beams. The
+    project file, `open_found_design`, the window's button and Compare take the first; `FoundDesign.state` stays what was judged (slow
+    lens): curves and measures use that. Relay: `with_real_objective` = `c.sine_lens` of `objective_for` (given, else 15 mm, else the shortest
+    for NA 0.95), focused again. A thin ideal lens there flatters (0.02 to 0.12 at f = 15 to 10 mm). The bench's tolerance set has every
+    colour, and the scan-to-tube gap as compensator. Window: `SearchResult.on_bench` -> `WorkerSearch.versions` -> `OpticalModel.open_versions`.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
     `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
     `on_better` first while the lists are made (`_EarlyBest`).
   - `adjustments.relay_advice`; `lens_counts` takes the numbers of lenses to compare (`counts`).
-  - Tests: unit `test_relay_search` `test_scan_relay_jobs`, table `tests/small_relay_table.py`.
+  - Tests: unit `test_relay_search` `test_scan_relay_jobs` `test_found_on_bench`, table `tests/small_relay_table.py`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.
   - `c.expander_task`: `ExpanderTask`: `solved` (the gaps in closed form: two lenses, parallel light; three, the exact ratio
     too), `allowed`, `sums` (third order + colour, foci counted), `trace` (one fan, RMS wavefront against a plane wave).

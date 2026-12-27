@@ -194,6 +194,8 @@ def element_problem(state: OpticalState, element: AnyElement) -> str | None:
     if isinstance(element, PlacedLens):
         if element.is_objective:
             return f"{name} is a datasheet objective, which works one way only"
+        if element.sine_condition:
+            return f"{name} is an ideal objective, which works one way only"
         if element.aberrations is not None:
             return f"{name} has aberrations given for light going one way"
     if isinstance(element, PlacedMirror):

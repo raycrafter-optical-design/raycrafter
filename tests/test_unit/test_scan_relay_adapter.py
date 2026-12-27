@@ -25,6 +25,7 @@ def test_the_form_starts_with_a_relay_that_can_be_searched_for():
     assert form.problem(values) == ("", "") and form.sketch(values)
     request = adapter.request_of(values)
     assert request.back_aperture_mm == pytest.approx(2.0 * 12.5 * values[NA])
+    assert request.objective_focal_mm == 12.5
     assert request.wavelengths_nm == (920.0, 980.0, 1040.0) and request.free_space_mm == 50.0
     assert "5\u00d7 wider" in form.hints(values)["back"]
 
@@ -33,6 +34,20 @@ def test_the_scan_angle_follows_from_the_objective_and_its_field():
     values = values_with(field_mm=1.0)
     slope = 0.5 / 12.5 * 20.0 / 4.0
     assert adapter.request_of(values).field_deg == pytest.approx(math.degrees(math.atan(slope)))
+
+
+def test_the_drawing_shows_the_objective_of_the_bench():
+    form = adapter.joined_form()
+
+    def objective_of(**changes):
+        drawn = form.sketch(values_with(**changes))
+        return drawn.names[0].text, form.hints(values_with(**changes))["back"]
+
+    assert objective_of()[0] == "objective, f = 12.5 mm"
+    name, words = objective_of(angle_how=AS_ANGLE)
+    assert name == "objective, f = 15 mm" and "shortest" not in words
+    name, words = objective_of(back_mm=30.0)
+    assert name == "objective, f = 15.8 mm" and "the shortest for it in air" in words
 
 
 @pytest.mark.parametrize(
@@ -95,6 +110,11 @@ def test_a_design_is_drawn_up_to_the_objective_and_opened_with_it(searched):
     design = result.report.designs[0]
     bench = result.benches[design.key]
     assert bench.elements[-1].is_paraxial  # it stands for the objective
+    scanning, fixed = result.on_bench[design.key]
+    assert scanning.name.startswith("CRS 8 kHz") and fixed.name.startswith("Fixed beams")
+    assert scanning.state.elements[-1].paraxial_focal_length_mm == 15.0
+    (sample,) = (fact for fact in design.facts if fact.name == "Scan at the sample")
+    assert "f = 15 mm, assumed, as none was given" in sample.detail
     assert len(design.parts) == len(bench.elements) - 1 == len(design.lengths)
     assert design.lengths[-1].end_mm == without_objective(bench).image_z
     assert all(point.place_mm is None for point in design.curve.points)

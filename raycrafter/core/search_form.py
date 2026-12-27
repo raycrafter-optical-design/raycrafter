@@ -69,6 +69,10 @@ class Box:
         None: always.
     empty : str
         For a number that need not be given: what stands in the box for its least value, 0.
+    refused : callable or None
+        For a ``JOINED`` box: the choices that cannot be used with the values of the others, each
+        with the reason. They are greyed. If the one chosen becomes one of them, the next one down
+        takes its place, until it can be used again.
     """
 
     key: str
@@ -84,6 +88,7 @@ class Box:
     shown: Callable[[Values], bool] | None = None
     empty: str = ""
     sign: str = ""
+    refused: Callable[[Values], dict[Any, str]] | None = None
 
 
 EITHER_SIDE = "\u00b1 "  # ``Box.sign`` of an angle either side of the axis

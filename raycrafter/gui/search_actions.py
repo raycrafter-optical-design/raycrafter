@@ -8,8 +8,10 @@ does. A design that is opened takes the place of the bench as one undo step.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.style import style_sheet
 
@@ -23,6 +25,7 @@ BETTER_LENS_ENTRY = "Find a better lens\u2026"
 MESSAGE_MS = 20000
 ENDED = "The search for lenses has ended: Analyse > Lens optimiser\u2026 shows it"
 NOT_OPENED = "Not opened: the bench of your lesson was kept."
+OPENED_BRIEFLY = "Opened: Undo takes it back"  # with more to say behind it
 OPENED = "Design opened: Undo brings the old one back"
 
 
@@ -89,15 +92,19 @@ class SearchActions:
         if self.search_window is not None and not self.search_window.isVisible():
             self.window.statusBar().showMessage(ENDED, MESSAGE_MS)
 
-    def open_design(self, state: OpticalState) -> None:
-        """Put a design that was found on the bench, as one undo step, and show it."""
+    def open_design(self, state: OpticalState, versions: Sequence[NamedDesign] = ()) -> None:
+        """Put a design that was found on the bench, as one undo step, and show it. Its
+        ``versions``, if it has more than one, the opened one first, are kept as named designs."""
         window = self.window
         if not window.lessons.leave_lesson("opening the design"):
             if self.search_window is not None:
                 self.search_window.message.setText(NOT_OPENED)
             return
         window.finish_pending_redraw()  # an earlier change is a step of its own
-        window.model.replace_bench(state)
+        if versions:
+            window.model.open_versions(list(versions))
+        else:
+            window.model.replace_bench(state)
         # The image plane is where the search put it, for the whole image and every colour
         lock_change = window.suit_lock_focus_to_chosen_design()
         window.aberrations.forget_lens()  # its lens was in the design before
@@ -105,6 +112,9 @@ class SearchActions:
         window.side_view.zoom.fit()
         window.show_new_design()  # redraws, which makes it an undo step
         said = f"{OPENED} ({lock_change})" if lock_change else OPENED
+        if versions and versions[0].note:
+            opened = f"{OPENED_BRIEFLY} ({lock_change})." if lock_change else f"{OPENED_BRIEFLY}."
+            said = f"{opened} {versions[0].note}"
         window.statusBar().showMessage(said, MESSAGE_MS)
         window.raise_()
         window.activateWindow()

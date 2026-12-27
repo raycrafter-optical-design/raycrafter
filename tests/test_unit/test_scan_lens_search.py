@@ -324,4 +324,4 @@ def test_bench_finds_and_opens_a_design_ranked_as_built():
     assert 0.3 < design.measures.as_built.median_strehl <= min(design.measures.strehl) + 0.02
     assert result.achromat_pair.measures.as_built is not None
     assert "Ranked by the median Strehl ratio of 20 builds" in " ".join(result.covered)
-    assert len(bench.open_found_design(design)["elements"]) == 2
+    assert len(bench.open_found_design(design)["elements"]) == 3  # with its mirror

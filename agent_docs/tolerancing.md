@@ -21,7 +21,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
   rear; the EP goes with the lens behind it). The refocus steps go on until one is under
-  `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
+  `REFOCUS_TOLERANCE_MM`, or for fast light under what costs `REFOCUS_STREHL_LOSS` (#593) (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
   note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
   whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
   (`moved_light`). Scanners (#375): y = fast scanner's angle, x = slow one's; one scanner: the 5

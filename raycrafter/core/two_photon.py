@@ -517,7 +517,7 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
         if setting is not None:
             return f"{TISSUE_NOTE}. {COLLAR_FIXED_NOTE.format(glass=setting[0])}", []
         return TISSUE_NOTE, []
-    if not last.is_ideal_thin_lens:  # a datasheet objective: it obeys the sine condition itself
+    if not last.is_ideal_thin_lens or last.sine_condition:  # it obeys the sine condition itself
         return IDEAL_LENS_NOTE, []
     included = TISSUE_NOTE if last.aberrations is not None else IDEAL_LENS_NOTE
     if light.as_objective:

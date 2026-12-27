@@ -217,6 +217,10 @@ class TubeLensMethods:
         """Put a design that ``find_tube_lens`` or ``find_collection_lenses`` found on
         the bench, in place of what is there, as ``load_project`` does. Returns the design.
 
+        A scan lens, alone or with its tube lens, has its scan mirror on the bench, at the middle
+        wavelength; the same with fixed beams at every angle and wavelength, as judged, is a named
+        design beside it (``choose_design``).
+
         A design that has not been saved (``FoundDesign.save_project``) has no project file on
         the bench either. In a connected window it has one, in a temporary folder: save it
         somewhere else to keep it.

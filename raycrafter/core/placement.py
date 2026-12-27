@@ -196,6 +196,21 @@ def make_objective(
     return lens
 
 
+def make_ideal_objective(focal_length_mm: float, z: float, diameter_mm: float) -> PlacedLens:
+    """An ideal lens that sends parallel light to its focus as an objective does, by the sine
+    condition (``raycrafter.core.sine_lens``), at ``z``, not yet on the bench.
+
+    Raises
+    ------
+    ValueError
+        If the focal length or the diameter is not positive.
+    """
+    lens = make_paraxial_lens(focal_length_mm, z, diameter_mm)
+    lens.sine_condition = True
+    _set_paraxial_properties(lens, focal_length_mm, diameter_mm)  # its name
+    return lens
+
+
 def set_objective(state: OpticalState, element_index: int, objective: AplanaticObjective) -> None:
     """Give a datasheet objective on the bench new values (it stays at its principal plane).
 
@@ -264,6 +279,7 @@ def set_lens_aberrations(
     if aberrations is not None:
         check_aberrations(aberrations)
     lens.aberrations = aberrations
+    lens.sine_condition = lens.sine_condition and aberrations is None
     assert lens.paraxial_focal_length_mm is not None  # a paraxial lens has one
     _set_paraxial_properties(lens, lens.paraxial_focal_length_mm, 2.0 * lens.semi_aperture)
 
@@ -282,6 +298,10 @@ def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_
         raise ValueError("A paraxial lens needs a diameter greater than 0 mm")
     kind = "Paraxial" if lens.aberrations is None else "Aberrated"
     lens.part_number = f"{kind} f={focal_length_mm:+g} mm"
+    if lens.sine_condition:
+        if focal_length_mm < 0.0:
+            raise ValueError("An ideal objective needs a positive focal length")
+        lens.part_number = f"Ideal objective f={focal_length_mm:.4g} mm"
     lens.paraxial_focal_length_mm = focal_length_mm
     lens.is_negative = focal_length_mm < 0
     lens.semi_aperture = diameter_mm / 2.0

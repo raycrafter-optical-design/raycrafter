@@ -147,6 +147,10 @@ class ExampleSearch:
         """In place of the design, its key."""
         return key
 
+    def versions(self, _key: str) -> list:
+        """None: there is only the one."""
+        return []
+
 
 def example_searches() -> list[ExampleSearch]:
     """Every search the window can offer; the tube lens's report where there is no example."""

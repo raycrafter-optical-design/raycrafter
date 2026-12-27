@@ -157,6 +157,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             "the aberrations of paraxial lenses with aberrations (they are written as plain "
             "paraxial lenses)"
         )
+    if any(getattr(element, "sine_condition", False) for element in state.elements):
+        left_out.append(
+            "the sine condition of ideal objectives (they are written as paraxial lenses, behind "
+            "which errors of the light count for less)"
+        )
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")

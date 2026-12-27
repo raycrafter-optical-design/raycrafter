@@ -9,7 +9,8 @@ from PyQt6.QtCore import QEvent
 from raycrafter.control import lens_search_jobs
 from raycrafter.core import search_forms as forms
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.placement import make_ideal_objective, make_paraxial_lens
 from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.gui import search_actions
 from raycrafter.gui.element_menu import build_element_menu
@@ -263,3 +264,38 @@ def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opene
     assert state_to_dict(model.state) == bench and model.named_designs == kept
     assert (model.history.can_undo, model.history.can_redo) == (history.can_undo, history.can_redo)
     assert model.undo() and places(model) == [100.0]  # the change before it, not a comparison
+
+
+def test_the_version_with_the_scanner_is_opened_and_the_other_kept_beside_it(opened):
+    window, search_window, search = opened
+    model = window.model
+    fixed = copy.deepcopy(FOUND)
+    fixed.image_z = 126.0
+    note = "One colour at a time."
+    pair = [NamedDesign("With it (found 1)", note, FOUND), NamedDesign("Fixed", "", fixed)]
+    search.versions = lambda _key: copy.deepcopy(pair)
+    search_and_open(window, search_window)
+    assert note in search_window.message.text() and note in window.statusBar().currentMessage()
+    assert model.current_design() == "With it (found 1)" and model.state.image_z == 125.0
+    assert [each.name for each in model.named_designs] == ["With it (found 1)", "Fixed"]
+    window.undo_action.trigger()  # one step
+    window.finish_pending_redraw()
+    assert places(model) == [100.0] and model.current_design() is None
+    search_and_open(window, search_window)  # again: they are in the list already
+    assert len(model.named_designs) == 2
+    window.design_bar.choose("Fixed")
+    assert model.state.image_z == 126.0
+
+
+def test_the_bar_says_what_an_ideal_objective_is(opened):
+    window, _search_window, _search = opened
+    bar = window.context_bar
+    window.side_view.set_selected_element(0)
+    assert bar.sine_words.isHidden() and bar.sign_button.isEnabled()
+    window.model.insert_element(make_ideal_objective(15.0, 150.0, 20.0))
+    window.request_update()
+    window.finish_pending_redraw()
+    window.side_view.set_selected_element(1)
+    assert not bar.sine_words.isHidden() and not bar.sign_button.isEnabled()
+    window.side_view.set_selected_element(0)
+    assert bar.sine_words.isHidden() and bar.sign_button.isEnabled()

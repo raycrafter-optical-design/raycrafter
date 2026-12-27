@@ -1,0 +1,71 @@
+"""An ideal lens that obeys Abbe's sine condition, as a microscope objective does (#593).
+
+An ideal thin lens sends the ray that arrives parallel to the axis at height h towards its focus
+at the angle whose TANGENT is h / f. A microscope objective is corrected so that the SINE is h / f.
+For a slow lens the two are the same. For a fast one they are not, and it matters to the light's
+errors: a ray that arrives with a slope error e lands f e beside the focus either way, but its
+wavefront error grows with h as that times the change of the sine of its angle, so behind the thin
+lens each step of the wavefront error is cos^3 of what it was in front. A beam 20 mm wide with a
+Strehl ratio of 0.81 has 0.89 behind a thin lens of 15 mm, and 0.81 behind this one and behind a
+slow thin lens.
+
+**The map.** In optical direction cosines p = n (L, M), a ray that crosses the lens at P goes
+through the point Y = f p of the focal plane, n' f behind, with p' = (Y - P) / f there: the sine
+condition, for the axis and for tilted light alike. The path of such a map follows from it
+(Malus: along any wavefront, what arrives at Y changes by p' . dY): Y^2 / (2 f) - Y . P / f, beside
+that of the axis. So a plane wave, tilted or not, gives a perfect point, and the wavefront error of
+any other is what it was in front of the lens. The rays leave from the sphere of radius n' f about
+the focus, at the height at which they came.
+
+A tilted beam lands at f sin(angle), a thin lens's at f tan(angle): 0.1 % apart at 2.5 degrees.
+Paraxially it is the thin lens. It is right for light that arrives (nearly) parallel; no lens obeys
+the sine condition for an object at every distance. A ray further from the axis than its angle
+allows (a sine of 1) is stopped.
+
+The datasheet objective (``raycrafter.core.objective``) obeys the same condition, for light that
+comes from the sample; it cannot be turned round. This lens is for light that goes to the sample.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+from optiland.interactions.thin_lens_interaction_model import ThinLensInteractionModel
+
+
+class SineThinLens(ThinLensInteractionModel):
+    """Optiland's thin lens, with real rays that obey the sine condition (module docstring)."""
+
+    def interact_real_rays(self, rays: Any) -> Any:
+        """Bend each ray, and add its path beside that of the axis."""
+        focal_mm = float(np.ravel(np.asarray(self.f, dtype=float))[0])
+        before = np.asarray(self.material_pre.n(rays.w), dtype=float)
+        after = np.asarray(self.material_post.n(rays.w), dtype=float)
+        x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
+        at_x = focal_mm * before * np.asarray(rays.L, dtype=float)  # in the focal plane
+        at_y = focal_mm * before * np.asarray(rays.M, dtype=float)
+        cos_x, cos_y = (at_x - x) / (after * focal_mm), (at_y - y) / (after * focal_mm)
+        cos_z_squared = 1.0 - cos_x**2 - cos_y**2
+        too_steep = ~(cos_z_squared > 0.0)
+        cos_z = np.sqrt(np.where(too_steep, 1.0, cos_z_squared))
+        rays.L = np.where(too_steep, 0.0, cos_x)
+        rays.M = np.where(too_steep, 0.0, cos_y)
+        rays.N = cos_z
+        rays.i = np.where(too_steep, 0.0, rays.i)
+        rays.z = np.asarray(rays.z, dtype=float) + after * focal_mm * (1.0 - cos_z)
+        rays.opd = rays.opd + (
+            (at_x**2 + at_y**2) / (2.0 * focal_mm) - (at_x * x + at_y * y) / focal_mm
+        )
+        return rays
+
+
+def give_sine_condition(surface: Any, focal_length_mm: float) -> None:
+    """Make the Optiland paraxial surface of an ideal lens (built by ``optic_builder``) obey the
+    sine condition."""
+    plain = surface.interaction_model
+    surface.interaction_model = SineThinLens(
+        surface, focal_length_mm, plain.is_reflective, plain.coating, plain.bsdf
+    )

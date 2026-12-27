@@ -9,15 +9,14 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.found_on_bench import BenchObjective
 from raycrafter.core.relay_lists import MIRROR_SHIFTS, RelayCoverage
 from raycrafter.core.relay_measures import RelayMeasures
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.scan_lens_result import written_beside
-from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import (
     FoundDesign,
     TubeLensResult,
@@ -44,28 +43,15 @@ class RelayDesign(FoundDesign):
         What RayCrafter's analyses say of it as a relay.
     mounting_loss_waves : float or None
         As ``ScanDesign.mounting_loss_waves``.
-    scanner : str
-        The scanner's part number; empty if none was named.
-    with_scanner : OpticalState or None
-        The same relay with that scanner on the bench, at one wavelength. A saved project has it
-        beside the design, as the named design "With the <scanner>".
+    objective : BenchObjective or None
+        The objective it has on the bench; None while the search runs.
     """
 
     scan_count: int = 1
     objective_distance_mm: float = 0.0
     relay: RelayMeasures | None = None
     mounting_loss_waves: float | None = None
-    scanner: str = ""
-    with_scanner: OpticalState | None = field(default=None, repr=False)
-
-    def _named_designs(self) -> list[NamedDesign]:
-        if self.with_scanner is None:
-            return []
-        note = (
-            "The scanner itself at the scan mirror's place, at one wavelength at a time. The project's "
-            "own design has the beams at every wavelength, from the middle of the mirror"
-        )
-        return [NamedDesign(f"With the {self.scanner}", note, self.with_scanner)]
+    objective: BenchObjective | None = None
 
     @property
     def scan_lens(self) -> str:
@@ -113,7 +99,11 @@ class RelayDesign(FoundDesign):
             "objective_distance_mm": self.objective_distance_mm,
             "relay": self.relay.to_plain(),
             "light": self.light_sentence(),
-            "design_with_scanner": f"With the {self.scanner}" if self.with_scanner else "",
+            "bench_objective": self.objective
+            and {
+                **asdict(self.objective),
+                "why": self.objective.words,
+            },
         }
 
 

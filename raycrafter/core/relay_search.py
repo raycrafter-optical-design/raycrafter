@@ -30,6 +30,7 @@ from raycrafter.core import focusing
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
 from raycrafter.core.build_model import imaging_model
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.found_on_bench import objective_for, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.mounting_loss import mounting_loss_waves
@@ -43,7 +44,6 @@ from raycrafter.core.relay_measures import (
     focus_relay,
     measure_relay,
     spacing_per_focus,
-    with_scanner,
     without_objective,
 )
 from raycrafter.core.relay_request import (
@@ -326,17 +326,17 @@ def _why_not(design: RelayDesign, request: RelayRequest) -> str:
     return why_over_limits(design.space_and_pulse, request)
 
 
-def _add_scanner(designs: list[RelayDesign], request: RelayRequest) -> None:
-    """Give each design its variant with the scanner on the bench."""
-    if request.scanner is None:
-        return
+def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
+    """Give each design its scan mirror and an objective of a real one's size, for the bench."""
+    light = _light(request)
+    assert request.back_aperture_mm is not None
     for design in designs:
-        assert design.state is not None
-        try:
-            design.with_scanner = with_scanner(design.state, _light(request), request.scanner)
-            design.scanner = request.scanner
-        except ValueError as reason:
-            design.notes.append(f"The {request.scanner} is not shown on the bench: {reason}")
+        assert design.relay is not None
+        width_mm = max(request.back_aperture_mm, design.relay.beam_mm)
+        design.objective = objective_for(
+            width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
+        )
+        put_on_bench(design, light, request.scanner, design.objective, design.scan_count)
 
 
 def _expected_error(design: RelayDesign, request: RelayRequest) -> float:
@@ -952,7 +952,7 @@ def find_scan_relays(
             stop,
             has_image=False,
         )
-    _add_scanner([*designs, *(each for each in (apart, *bought) if each is not None)], request)
+    _put_on_bench([*designs, *(each for each in (apart, *bought) if each is not None)], request)
     as_many, not_kept = None, ""
     if apart is not None:
         not_kept = _not_kept(apart, request)

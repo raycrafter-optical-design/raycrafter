@@ -199,7 +199,9 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         one is missing. covered: sentences to pass on: the room for the scanner first, what was
         searched and left out, whether it was stopped, and how the first design compares with
         each lens to buy; with no design, why. notes of
-        a design: e.g. lenses of different diameters. project_file: open it with load_project;
+        a design: e.g. lenses of different diameters. project_file: open it with load_project:
+        the scan mirror is on the bench at the middle wavelength; bench_designs names its versions,
+        that one first, then the one with fixed beams at every angle and wavelength, as judged;
         save_note says how long the files last. An error says so if the job is still running,
         failed or was cancelled.
         """

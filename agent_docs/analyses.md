@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -654,6 +654,9 @@ choose, as Zemax's plot, else -1 to 1) and
   the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
+- `c.sine_lens` `give_sine_condition`: `PlacedLens.sine_condition`, an ideal lens (`is_paraxial`) that obeys the sine condition: height =
+  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_ideal_objective`
+  (no tool places one); project key `sine_condition`, written only where true; one way only; ZMX: written as PARAXIAL, and said.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction(state, optic, lights, groups)` puts right
   the traced rays' optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`):
   the line integral of the change in optical direction cosines across the lens, along the straight line

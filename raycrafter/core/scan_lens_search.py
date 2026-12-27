@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.found_on_bench import put_on_bench
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
@@ -983,6 +984,9 @@ def find_scan_lenses(
             for design in (bought, *others_to_buy)
             if design is not None
         ]
+    for each in (*designs, achromat, pair, bought, *others_to_buy):
+        if each is not None:
+            put_on_bench(each, _light(request), request.scanner)
     report(1.0, "Done")
     result = ScanLensResult(
         request=request,

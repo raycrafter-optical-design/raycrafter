@@ -83,6 +83,9 @@ class FoundDesign:
     good_pupil_range_mm : (float, float) or None
         Where the search chose the distance from the pupil: over which distances the design stays
         about as good (``tube_lens_distance.good_range_mm``). None if it was not worked out.
+    on_bench : list of NamedDesign
+        The design as it goes on the bench, where that is not simply ``state``: the first is what
+        is opened, the others are kept beside it (``found_on_bench``).
     """
 
     kind: str
@@ -103,6 +106,7 @@ class FoundDesign:
     project_file: str = ""
     adjustments: AdjustmentAdvice | None = None
     good_pupil_range_mm: tuple[float, float] | None = None
+    on_bench: list[NamedDesign] = field(default_factory=list, repr=False)
 
     @property
     def lens_count(self) -> int:
@@ -122,17 +126,15 @@ class FoundDesign:
         """Its name with only what a file name may have."""
         return "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in self.name)
 
-    def _named_designs(self) -> list[NamedDesign]:
-        """Variants of the design that its project file holds beside it (``named_designs``)."""
-        return []
-
     def save_project(self, file_path: str | Path) -> Path:
-        """Save the design as a RayCrafter project, which opens like any other."""
+        """Save the design as a RayCrafter project, which opens like any other: as it goes on the
+        bench, with its other versions as named designs (``on_bench``)."""
         assert self.state is not None
         target = Path(file_path).expanduser()
         if not target.suffix:
             target = target.with_name(target.name + project_file.FILE_EXTENSION)
-        project_file.save_project(self.state, target, self._named_designs())
+        state = self.on_bench[0].state if self.on_bench else self.state
+        project_file.save_project(state, target, self.on_bench)
         self.project_file = str(target)
         return target
 
@@ -157,6 +159,7 @@ class FoundDesign:
             "adjustments": self.adjustments and self.adjustments.to_plain(),
             "notes": self.notes,
             "project_file": self.project_file,
+            "bench_designs": [each.name for each in self.on_bench],
         }
 
 

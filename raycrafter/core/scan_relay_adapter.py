@@ -40,7 +40,7 @@ from raycrafter.core.search_adapter import (
 )
 from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import PULSE
-from raycrafter.core.search_objective import ANGLE, FIELD, is_from_objective
+from raycrafter.core.search_objective import ANGLE, FIELD, is_from_objective, objective_focal_mm
 from raycrafter.core.search_report import BOUGHT, FOUND, SIMPLE, Fact, SearchResult
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
@@ -132,6 +132,7 @@ def request_of(values: Values) -> RelayRequest:
     limits = {**request_limits({**values, "free_space": False}), "free_space_mm": values["room_mm"]}
     return RelayRequest(
         back_aperture_mm=values["back_mm"],
+        objective_focal_mm=objective_focal_mm(values) if is_from_objective(values) else None,
         scanner=values["scanner"] or None,
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
@@ -313,6 +314,15 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         ),
         light_lost(design, request.wavelengths_nm),
     ]
+    if design.objective is not None:
+        focal = f"f = {design.objective.focal_length_mm:.4g} mm"
+        facts.append(
+            Fact(
+                "Scan at the sample",
+                f"{design.objective.field_mm:.2f} mm wide",
+                f"on the bench, with an ideal objective of {focal}, {design.objective.words}",
+            )
+        )
     if relay.curvature_depths is not None:
         depths = f"{relay.curvature_depths:.1f} depths of focus"
         facts.append(

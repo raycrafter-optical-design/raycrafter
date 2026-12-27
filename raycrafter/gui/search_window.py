@@ -289,15 +289,16 @@ class SearchWindow(QDialog):
 
     Signals
     -------
-    design_opened(object)
-        The ``OpticalState`` of a design to be opened on the bench.
+    design_opened(object, object)
+        The ``OpticalState`` of a design to be opened on the bench, and the versions to keep of it
+        (a list of ``NamedDesign``, the opened one first; empty if there is only the one).
     search_ended()
         A search has its result, or has failed; not sent when it was cancelled.
     closed()
         The window was closed; a search under way goes on.
     """
 
-    design_opened = pyqtSignal(object)
+    design_opened = pyqtSignal(object, object)
     search_ended = pyqtSignal()
     closed = pyqtSignal()
 
@@ -762,12 +763,14 @@ class SearchWindow(QDialog):
         key = self.compare_page.designs.chosen_key
         if self.search is not None and key:
             try:
-                design = self.search.design(key)
+                design, versions = self.search.design(key), self.search.versions(key)
             except ValueError as problem:  # it was made for a bench that is no longer there
                 self.message.setText(str(problem))
                 return
-            self.message.setText(OPENED)  # before it is handed over: that may be refused
-            self.design_opened.emit(design)
+            note = versions[0].note if versions else ""
+            # Before it is handed over: that may be refused
+            self.message.setText(f"{OPENED} {note}".strip())
+            self.design_opened.emit(design, versions)
 
     def compare_designs(self) -> None:
         """Show the ticked designs side by side on the comparison page, in the web browser. The

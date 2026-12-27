@@ -21,13 +21,14 @@ import copy
 import types
 import typing
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Any, Protocol
 
 import numpy as np
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.state import OpticalState
 
@@ -415,10 +416,13 @@ class SearchProgress:
 @dataclass(frozen=True)
 class SearchResult:
     """What a search hands back when it ends: the report to show, and each of its designs, by its
-    key, as a bench to open."""
+    key, as a bench: as the search judged it (``benches``) and, where that is not what is opened,
+    as the versions that go on the user's bench, first the one that is shown (``on_bench``,
+    ``found_on_bench``)."""
 
     report: SearchReport
     benches: dict[str, OpticalState]
+    on_bench: dict[str, list[NamedDesign]] = field(default_factory=dict)
 
 
 class RunningSearch(Protocol):
@@ -476,6 +480,11 @@ class Search(Protocol):
 
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
+        ...
+
+    def versions(self, key: str) -> list[NamedDesign]:
+        """That design's versions to keep beside each other, the one to open first; empty if it
+        has only the one."""
         ...
 
 

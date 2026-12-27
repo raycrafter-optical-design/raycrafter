@@ -188,6 +188,7 @@ def _element_properties(element: AnyElement) -> dict:
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
         "objective": None if element.objective is None else element.objective.to_dict(),
+        "sine_condition": element.sine_condition,
         "provenance": element.provenance or None,
         "discontinued": vendors.is_discontinued(element.part_number, element.vendor),
         "reversed": element.is_black_box and element.flipped,

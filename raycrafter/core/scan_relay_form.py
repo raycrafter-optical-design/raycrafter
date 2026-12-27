@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -51,6 +52,7 @@ from raycrafter.core.search_objective import (
     back_aperture_boxes,
     is_from_objective,
     largest_angle_deg,
+    objective_focal_mm,
     objective_words,
     unconfirmed_words,
 )
@@ -74,6 +76,21 @@ def angle_at_mirror_deg(values: Values) -> float:
     return math.degrees(math.atan(slope))
 
 
+def objective_of(values: Values) -> BenchObjective:
+    """The objective that a design gets on the bench."""
+    given = objective_focal_mm(values) if is_from_objective(values) else None
+    slope = math.tan(math.radians(angle_at_mirror_deg(values))) / widened(values)
+    return objective_for(values["back_mm"], given, math.degrees(math.atan(slope)))
+
+
+def too_wide_words(values: Values) -> str:
+    """That the back aperture is too wide for the objective's focal length, where it is."""
+    objective = objective_of(values)
+    if objective.chosen != SHORTEST:
+        return ""
+    return f"; on the bench f = {objective.focal_length_mm:.4g} mm, the shortest for it in air"
+
+
 def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = None) -> SearchForm:
     """A scan lens and a tube lens chosen as one system. ``longest_mm`` gives the length to start
     with for the other values."""
@@ -91,6 +108,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             scan_f_mm,
             ratio * scan_f_mm,
             1,  # how many are in each is for the search to say
+            objective_of(values).focal_length_mm,
         )
         focus = SketchPlane(
             2.0 * scan_f_mm,
@@ -98,7 +116,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             IMAGE,
             "first focus",
         )
-        end_z = drawn.planes[-1].z
+        end_z = drawn.spans[0].end
         drawn.planes.append(focus)
         add_space(drawn, BEHIND, values["room_mm"], end_z)
         return drawn
@@ -110,7 +128,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
         shows = f"\u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror, "
         return {
             **shared_hints(values),
-            "back": f"made {ratio:.3g}\u00d7 wider, to fill it",
+            "back": f"made {ratio:.3g}\u00d7 wider, to fill it{too_wide_words(values)}",
             ANGLE: (shows if is_from_objective(values) else "") + at_objective,
             OBJECTIVE: objective_words(values),
             FIELD: "at the sample: the width of the scan",

@@ -21,6 +21,7 @@ from raycrafter.core.collection_results import CollectionSearchResult, LensCount
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_adapter import (
     News,
     Teller,
@@ -379,17 +380,20 @@ class Reporter:
         built = any(design.measures.as_built is not None for design in result.designs)
         groups = tie_groups([design.rank for design in result.designs])
         benches: dict[str, OpticalState] = {}
+        on_bench: dict[str, list[NamedDesign]] = {}
         found, others = [], []
         for number, (design, group) in enumerate(zip(result.designs, groups, strict=True), 1):
             found.append(self.design(design, f"found {number}", FOUND, group, built))
             assert design.state is not None
             benches[found[-1].key] = self._as_opened(design.state)
+            on_bench[found[-1].key] = design.on_bench
         names = {design.name for design in result.designs}
         for each in beside:
             if each.design is not None and each.design.name not in names:
                 others.append(self.design(each.design, each.key, each.kind, 0, built, each.title))
                 assert each.design.state is not None
                 benches[each.key] = self._as_opened(each.design.state)
+                on_bench[each.key] = each.design.on_bench
                 names.add(each.design.name)
         has_ties = len(set(groups)) < len(groups)
         report = SearchReport(
@@ -406,7 +410,7 @@ class Reporter:
             left_out=(*_catalogue_left_out(result), *map(in_plain_units, left_out)),
             stopped=result.stopped,
         )
-        return SearchResult(report, benches)
+        return SearchResult(report, benches, {key: each for key, each in on_bench.items() if each})
 
     def _as_opened(self, state: OpticalState) -> OpticalState:
         """The design with the middle colour's beam selected, straight on: the bench then says the

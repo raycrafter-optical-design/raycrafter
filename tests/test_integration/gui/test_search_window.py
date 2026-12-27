@@ -6,11 +6,13 @@ import pytest
 from PyQt6.QtCore import QEvent, QRectF, Qt
 from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QAbstractButton
+from PyQt6.QtWidgets import QAbstractButton, QPushButton
 
 from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
+from raycrafter.core.collection_scene import ANY_CUBE
 from raycrafter.core.scan_relay_form import scan_and_tube_form
+from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
 from raycrafter.gui.design_drawing import RAY_COLOURS
@@ -725,3 +727,23 @@ def test_designs_with_the_same_parts_have_names_of_their_own():
     report = dataclasses.replace(report, designs=(first, twin))
     (name, _note), (other, _other_note) = compared_names(report, [first.key, "twin"])
     assert name == first.name and other == f"{first.name} (2)"
+
+
+def test_the_form_lowers_the_number_of_lenses_that_would_take_hours(opened):
+    """Every pair of cubes: at most three lenses, and the user's own number again after that."""
+    window, _searches = opened
+    window.choose(forms.ONTO_DETECTOR)
+    page = window.values_page
+    lenses = page.rows["lenses"].boxes[0]
+    four, five = lenses.widget.findChildren(QPushButton)[2:]
+    assert page.values()["most_lenses"] == 4 and four.isEnabled()
+    page.set_values({"cubes": 2, "cube": ANY_CUBE})
+    assert page.values()["most_lenses"] == 3 and page.is_ready
+    assert not four.isEnabled() and not five.isEnabled() and "takes hours" in four.toolTip()
+    assert page.rows["lenses"].words.startswith("At most 3 with every pair of cubes")
+    page.set_values({"cube": USUAL_CUBE})  # chosen again
+    assert page.values()["most_lenses"] == 4 and four.isEnabled() and not four.toolTip()
+    page.set_values({"cube": ANY_CUBE})
+    lenses.widget.findChildren(QPushButton)[0].click()  # the user's own choice stays
+    page.set_values({"cubes": 1})
+    assert page.values()["most_lenses"] == 2

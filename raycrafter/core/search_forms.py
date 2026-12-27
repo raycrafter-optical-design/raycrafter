@@ -133,7 +133,12 @@ def colours_words(values: Values) -> tuple[str, str]:
     return f"Looked at {named}", words
 
 
-def lenses_row(most: int, start: int, fewest: int = 1) -> Row:
+def lenses_row(
+    most: int,
+    start: int,
+    fewest: int = 1,
+    refused: Callable[[Values], dict[int, str]] | None = None,
+) -> Row:
     """The greatest number of lenses."""
     return Row(
         "lenses",
@@ -145,6 +150,7 @@ def lenses_row(most: int, start: int, fewest: int = 1) -> Row:
                 start,
                 choices=tuple((count, str(count)) for count in range(fewest, most + 1)),
                 tip="The greatest number of lenses",
+                refused=refused,
             ),
         ),
         words_below=True,
@@ -781,8 +787,25 @@ def _sizes_chosen(values: Values) -> dict | None:
     return own_plain(changed_detector(Detector(), part_number=chosen))
 
 
+def too_many_lenses(values: Values) -> dict[int, str]:
+    """The numbers of lenses onto a detector that would take hours, each with the reason: more than
+    three where every pair of cubes is tried."""
+    if values["cubes"] != 2 or values["cube"] != ANY_CUBE:
+        return {}
+    return {
+        count: f"{count} with every pair of cubes takes hours: choose the cube"
+        for count in range(4, MOST_LENS_SLOTS + 1)
+    }
+
+
 def detector_lens_words(values: Values) -> str:
     """The line under the number of lenses onto a detector."""
+    refused = too_many_lenses(values)
+    if refused:
+        return (
+            f"At most {min(refused) - 1} with every pair of cubes: more takes hours. Choose the "
+            f"cube for more. This: {_minutes_onto_detector(values)}."
+        )
     return lens_number_words(
         values,
         4,  # with one cube or two it brought 6 to 10 points of light in four scenes
@@ -831,10 +854,9 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         }
 
     def problem(values: Values) -> tuple[str, str]:
-        most = values["most_lenses"]
-        if most > 3 and values["cubes"] == 2 and values["cube"] == ANY_CUBE:
-            why = f"{most} with every pair of cubes takes hours: choose the cube, or 3 lenses"
-            return "lenses", why
+        refused = too_many_lenses(values).get(values["most_lenses"])
+        if refused is not None:  # the form lowers it by itself; a script may not have
+            return "lenses", f"{refused}, or 3 lenses"
         return shared_problem(values)
 
     def outlook(values: Values) -> list[tuple[str, str]]:
@@ -922,7 +944,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                 ),
                 "kept clear of the lenses",
             ),
-            lenses_row(MOST_LENS_SLOTS, 4, fewest=2),
+            lenses_row(MOST_LENS_SLOTS, 4, fewest=2, refused=too_many_lenses),
         ),
         more=(
             makers_row(),

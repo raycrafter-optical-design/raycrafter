@@ -306,16 +306,29 @@ def focusing_lens(
 
 
 def scan_and_tube(
-    beam_mm: float, angle_deg: float, scan_f_mm: float, tube_f_mm: float, lenses: int
+    beam_mm: float,
+    angle_deg: float,
+    scan_f_mm: float,
+    tube_f_mm: float,
+    lenses: int,
+    objective_mm: float | None = None,
 ) -> Sketch:
-    """A scan lens and a tube lens that image the scanner onto the objective's back aperture."""
+    """A scan lens and a tube lens that image the scanner onto the objective's back aperture, and
+    behind it the light's way to the sample if the objective's focal length is given."""
     slope = math.tan(math.radians(angle_deg))
     tube_z = 2.0 * scan_f_mm + tube_f_mm
     end_z = tube_z + tube_f_mm
     beam_out_mm = beam_mm * tube_f_mm / scan_f_mm
     half_height = 1.15 * (0.5 * beam_out_mm + slope * scan_f_mm)
+    bends, last_z = [(scan_f_mm, scan_f_mm), (tube_z, tube_f_mm)], end_z
+    names = []
+    if objective_mm is not None:
+        bends.append((end_z, objective_mm))
+        last_z = end_z + objective_mm
+        words = f"objective, f = {objective_mm:.4g} mm"
+        names.append(SketchName(end_z, last_z, 0.55 * beam_out_mm, words))
     return Sketch(
-        rays=_scanned_rays(beam_mm, slope, [(scan_f_mm, scan_f_mm), (tube_z, tube_f_mm)], end_z),
+        rays=_scanned_rays(beam_mm, slope, bends, last_z),
         lenses=[
             SketchLens(scan_f_mm, half_height, "scan lens", lenses),
             SketchLens(tube_z, half_height, "tube lens", lenses),
@@ -324,6 +337,7 @@ def scan_and_tube(
             SketchPlane(0.0, 0.8 * beam_mm, MIRROR, "scanner"),
             SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, REAR_FOCAL_PLANE),
         ],
+        names=names,
         spans=[SketchSpan(0.0, end_z, f"about {end_z:.0f} mm")],
     )
 

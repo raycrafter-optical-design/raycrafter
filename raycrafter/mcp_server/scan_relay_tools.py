@@ -161,8 +161,11 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         aperture). ALWAYS show these: one may be better than every design. by_lens_count and
         lens_count_advice: whether more lenses are worth it. covered: sentences to pass on, what is
         the user's to check first, then what was searched and what was not. project_file: open it
-        with load_project: the source plane is the middle of the scan mirror and the last element
-        an ideal lens in the place of the objective. An error says so if the job is still running,
+        with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle
+        wavelength (set_field_wavelengths shows another), and the last element is an ideal objective
+        (bench_objective: its focal length and why that; field_mm, the scan at the sample).
+        bench_designs names its versions, that one first; choose_design(the second) has fixed beams
+        at every angle and wavelength, as judged. An error says so if the job is still running,
         failed or was cancelled.
         """
         return jobs.result(job_id)

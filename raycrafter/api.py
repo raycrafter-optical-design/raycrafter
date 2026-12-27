@@ -285,6 +285,9 @@ class ElementInfo:
         Of a datasheet objective: its values (``focal_length_mm``, ``numerical_aperture``,
         ``object_index``, ``working_distance_mm``, ``pupil_diameter_mm``, ``pupil_distance_mm``,
         ``field_limit``; None where not stated). None for every other element.
+    sine_condition : bool
+        True for an ideal lens that sends light to the sample as an objective does: the one that a
+        relay found by ``find_scan_relay`` has at the back aperture. It is a paraxial lens too.
     provenance : str or None
         How far the part can be trusted: "datasheet-only" for a datasheet objective, else None.
     discontinued : bool
@@ -383,6 +386,7 @@ class ElementInfo:
     aberrations: dict | None = None
     is_objective: bool = False
     objective: dict | None = None
+    sine_condition: bool = False
     provenance: str | None = None
     discontinued: bool = False
     scan: dict | None = None
@@ -1257,6 +1261,7 @@ class Bench(
             aberrations=None if element.aberrations is None else asdict(element.aberrations),
             is_objective=element.objective is not None,
             objective=None if element.objective is None else element.objective.to_dict(),
+            sine_condition=element.sine_condition,
             provenance=element.provenance or None,
             discontinued=vendors.is_discontinued(element.part_number, element.vendor),
             tilt_x_deg=float(element.tilt_x_deg),

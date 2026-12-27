@@ -269,8 +269,14 @@ def test_a_design_opens_as_an_ordinary_one(result, tmp_path):
     bench = Bench(empty=True)
     best = result.designs[0]
     opened = bench.open_found_design(best)
-    assert len(opened["elements"]) == best.lens_count + 1  # and the ideal lens for the objective
-    assert {round(field["angle_deg"], 3) for field in opened["fields"]} == {0.0, 6.5, 13.0}
+    assert len(opened["elements"]) == best.lens_count + 2  # and the scanner and the objective
+    assert len(opened["fields"]) == 5
+    assert len(best.state.elements) == best.lens_count + 1  # as judged: with the slow ideal lens
+    assert [round(field.angle_deg, 3) for field in best.on_bench[1].state.fields[::3]] == [
+        0,
+        6.5,
+        13,
+    ]
     json.dumps(result.to_plain(), allow_nan=False)
     saved = result.save_projects(tmp_path)
     assert len(saved) == len(result.designs) + len(list(result.compared()))

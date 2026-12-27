@@ -275,10 +275,13 @@ def last_lens(state: OpticalState) -> PlacedLens | None:
 
 
 def ends_in_ideal_lens(state: OpticalState) -> bool:
-    """True if nothing but an ideal lens makes the final cone: there is no glass behind it."""
+    """True if nothing but an ideal lens makes the final cone: there is no glass behind it. False
+    for one that obeys the sine condition itself (``sine_lens``)."""
     last = last_lens(state)
     bending = [element for element in state.elements if not bends_nothing(element)]
-    return last is not None and last.is_ideal_thin_lens and bending[-1] is last
+    if last is None or last.sine_condition:
+        return False
+    return last.is_ideal_thin_lens and bending[-1] is last
 
 
 def _sine_condition_na(numerical_aperture: float, index: float) -> float:

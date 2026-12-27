@@ -91,6 +91,7 @@ from raycrafter.core.prescription import (
     model_glass_offset,
 )
 from raycrafter.core.scanner_optiland import give_scanning_mirror
+from raycrafter.core.sine_lens import give_sine_condition
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -539,7 +540,14 @@ def _add_element_and_image_surfaces(
                 aperture=radial_aperture(element.semi_aperture),
                 **medium,
             )
-            if element.aberrations is not None:  # a paraxial lens with aberrations (#323)
+            if element.sine_condition:
+                assert (
+                    element.paraxial_focal_length_mm is not None
+                )  # an ideal lens that stands for an objective (#593)
+                give_sine_condition(
+                    optic.surfaces.surfaces[surface_index], element.paraxial_focal_length_mm
+                )
+            elif element.aberrations is not None:  # a paraxial lens with aberrations (#323)
                 give_aberrations(optic.surfaces.surfaces[surface_index], element)
             surface_index += 1
             continue

@@ -72,7 +72,12 @@ def _answer(request: dict, replies: TextIO) -> dict:
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
     benches = {key: state_to_dict(state) for key, state in result.benches.items()}
-    return {"result": {"report": report_to_plain(result.report), "benches": benches}}
+    versions = {
+        key: [{"name": v.name, "note": v.note, "state": state_to_dict(v.state)} for v in each]
+        for key, each in result.on_bench.items()
+    }
+    report = report_to_plain(result.report)
+    return {"result": {"report": report, "benches": benches, "versions": versions}}
 
 
 def _answer_curve(request: dict) -> dict:

@@ -282,6 +282,9 @@ class PlacedLens:
         its diagonal sends the light.
     polarisation : PolarisationPlate or None
         Set only for a wave plate or a polariser (#592), which is also a (round) ``window``.
+    sine_condition : bool
+        True for an ideal lens that sends light to a sample as an objective does
+        (``raycrafter.core.sine_lens``, #593): a paraxial lens but for its real rays.
     """
 
     part_number: str
@@ -312,6 +315,7 @@ class PlacedLens:
     outside_diameter_mm: float | None = None
     cube: BeamSplitterCube | None = None
     polarisation: PolarisationPlate | None = None
+    sine_condition: bool = False
 
     @property
     def has_outside_size(self) -> bool:
