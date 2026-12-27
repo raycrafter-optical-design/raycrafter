@@ -826,11 +826,11 @@ class Detector:
 
     @property
     def size_text(self) -> str:
-        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
+        """The size for display, e.g. "Ø10 mm" or "13.3 x 8 mm" (width by height), with
         ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle,
         and in front a named detector's part number, or the name of one with a housing."""
         size = (
-            f"\u2300 {self.diameter_mm:g} mm"
+            f"Ø{self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
             else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
         )

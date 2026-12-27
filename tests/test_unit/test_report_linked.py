@@ -4,7 +4,9 @@ import re
 
 import pytest
 
+from raycrafter.core.parts_list import element_texts, parts_list
 from raycrafter.report import build_report_html, linking, report_linked, viewer_3d
+from raycrafter.report.parts_list_report import parts_list_card
 
 
 def test_link_ids_become_attributes_in_the_inline_svg():
@@ -36,6 +38,16 @@ def test_the_parts_table_has_a_row_for_each_element_with_the_cores_numbers(two_f
     assert table.count('class="part-row"') == len(two_field_model.state.elements) == 1
     assert "ACT508-200-A" in table and "200" in table
     assert 'data-tip="ACT508-200-A' in table and "f = 200" in table
+
+
+def test_parts_are_numbered_from_0_in_the_report_as_in_the_window(two_field_model):
+    """The report's tables counted from 1, so its lens 1 was the lens 0 of every message."""
+    table = report_linked.parts_table_html(two_field_model.state)
+    assert re.findall(r'<td class="num">(\d+)</td>', table)[0] == "0"
+    card = parts_list_card(two_field_model)
+    (order,) = parts_list(two_field_model.state, two_field_model.catalog).to_order
+    assert order.elements == (0,)
+    assert f"<td>{element_texts(order.elements)}</td>" in card
 
 
 def test_the_parts_table_names_ideal_lenses_apertures_and_mirrors():

@@ -376,7 +376,7 @@ class ContextBar(QToolBar):
         self.focal_length.setToolTip("Focal length of the paraxial (ideal thin) lens")
         layout.addWidget(group(focal_length_label, self.focal_length))
 
-        diameter_label = QLabel("⌀ =")  # the diameter sign
+        diameter_label = QLabel("Ø =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
         self.diameter = ScaledSlider(
             DIAMETER_SLIDER_MAXIMUM_MM,

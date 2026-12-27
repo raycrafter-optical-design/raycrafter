@@ -1,7 +1,7 @@
 """The report's parts list (#594): what to buy for the design, with the suppliers' links.
 
 The rules are those of ``raycrafter.core.parts_list``. The element numbers are those of the
-report's Parts table, which counts from 1.
+report's Parts table and of the window, from 0.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _body_html(parts: PartsList) -> str:
                 html.escape(row.description)
                 + (" <b>Discontinued</b>" if row.discontinued else "")
                 + (f" Now sold: {html.escape(row.replacement)}." if row.replacement else ""),
-                element_texts(row.elements, first=1),
+                element_texts(row.elements),
             ]
             for row in parts.to_order
         ]
@@ -53,7 +53,7 @@ def _body_html(parts: PartsList) -> str:
                 html.escape(row.size),
                 html.escape(row.glass),
                 html.escape(row.reason),
-                element_texts(row.elements, first=1),
+                element_texts(row.elements),
             ]
             for row in parts.not_to_order
         ]

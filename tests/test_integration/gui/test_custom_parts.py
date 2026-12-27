@@ -296,7 +296,7 @@ def test_parts_are_sorted_by_kind_and_a_renamed_mirror_is_labelled_anew(applicat
     kinds = {part.name: part_kind(part) for part in model.user_parts()}
     assert kinds == {"Lens": LENS, "Mirror": MIRROR, "Pair": ASSEMBLY}
     labels = {part.name: part_label(part) for part in model.user_parts()}
-    assert labels["Mirror"] == "Mirror  (⌀ 25.4 mm)"
+    assert labels["Mirror"] == "Mirror  (Ø 25.4 mm)"
 
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_CUSTOM_MIRROR].trigger()

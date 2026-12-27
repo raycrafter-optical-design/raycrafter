@@ -22,6 +22,7 @@ from raycrafter.core.materials import (
     IMMERSION_MEDIA,
     ISO_OIL,
     WATER,
+    material_label,
 )
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, glass
@@ -88,6 +89,7 @@ def test_iso_immersion_oil_has_the_numbers_of_the_standard():
 
 
 def test_every_medium_loads():
+    assert material_label("SEAWATER") == "Sea water"  # of the glass catalogues, in no list
     for medium in IMMERSION_MEDIA:
         assert 1.0 <= index_at(medium.name, 555.0) < 1.6
 

@@ -128,6 +128,34 @@ def test_a_gaussian_beam_is_weighed_by_its_profile() -> None:
     assert any("Gaussian" in note for note in light.notes)
 
 
+@pytest.mark.parametrize("profile", ["uniform", "gaussian"])
+def test_what_misses_the_first_scan_mirror_is_lost(profile: str) -> None:
+    """A round mirror 5 mm across that stands at 45 degrees, in a beam 8 mm wide, against the
+    beam's brightness summed over the ellipse that the mirror is as the beam sees it."""
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=8.0, wavelength_nm=920.0)
+    bench.add_mirror(z_mm=50.0, diameter_mm=5.0, shape="round")
+    bench.set_mirror_scan(0, max_angle_deg=2.0)
+    bench.set_beam_profile(profile)  # after the scan, which makes it Gaussian
+    bench.set_image_z(150.0)
+    bench.set_source_power(100.0)
+
+    x, y = np.meshgrid(np.linspace(-9.0, 9.0, 3601), np.linspace(-9.0, 9.0, 3601))
+    radius = np.hypot(x, y)
+    bright = np.exp(-2.0 * (radius / 4.0) ** 2) if profile == "gaussian" else 1.0 * (radius <= 4.0)
+    on_mirror = np.hypot(x / 2.5, y / (2.5 * math.cos(math.radians(45.0)))) <= 1.0
+    expected = float(bright[on_mirror].sum() / bright.sum())
+
+    light = bench.light_on_target()
+    assert expected < 0.6
+    assert light.arrives == pytest.approx(expected, abs=SAMPLING)
+    ((place, lost),) = light.lost
+    assert place == bench.state().elements[0].name
+    assert lost == pytest.approx(1.0 - light.arrives)
+    assert light.power_mw == pytest.approx(100.0 * light.share)
+    assert not any("Gaussian" in note for note in light.notes)  # all of the beam is counted
+
+
 def test_the_return_pass_and_a_plain_split() -> None:
     light = double_pass(30.0).light_on_target()
     assert light.polarisation == pytest.approx(math.sin(math.radians(60.0)) ** 2)

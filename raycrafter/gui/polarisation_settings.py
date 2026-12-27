@@ -90,7 +90,7 @@ class PolarisationPlateSettings(QWidget):
         self.diameter_box = number_box(SIZE_BOX_WIDTH_PX, SIZE_RANGE_MM, 2, " mm")
         self.diameter_box.setToolTip("Diameter of the plate")
         self._report(self.diameter_box, "diameter_mm")
-        layout.addWidget(group("⌀", self.diameter_box))
+        layout.addWidget(group("Ø", self.diameter_box))
         self.thickness_box = number_box(SIZE_BOX_WIDTH_PX, THICKNESS_RANGE_MM, 2, " mm")
         self.thickness_box.setToolTip("Thickness of the plate, face to face")
         self._report(self.thickness_box, "thickness_mm")

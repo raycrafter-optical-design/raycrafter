@@ -81,9 +81,9 @@ SIZE_CONTROLS = (
     (
         "diameter_mm",
         {
-            MirrorShape.ROUND: ("⌀ =", "Diameter of the face"),
+            MirrorShape.ROUND: ("Ø =", "Diameter of the face"),
             MirrorShape.ELLIPSE: (
-                "minor ⌀ =",
+                "minor Ø =",
                 "The ellipse's minor diameter, across the tilt; along the tilt it is "
                 "√2 times as long, so that the face is round seen along the beam at 45°",
             ),
