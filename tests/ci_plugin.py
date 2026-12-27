@@ -48,7 +48,9 @@ def memory_line(proc: Path = Path("/proc")) -> str:
                 for line in (folder / "status").read_text().splitlines()
                 if ":" in line
             )
-            sizes.append((int(status["VmRSS"].split()[0]) / 1e6, f"{status['Name'].strip()} {folder.name}"))
+            sizes.append(
+                (int(status["VmRSS"].split()[0]) / 1e6, f"{status['Name'].strip()} {folder.name}")
+            )
         except (OSError, KeyError):  # it has ended meanwhile, or is the system's own
             continue
     largest = ", ".join(f"{name} {size:.1f}" for size, name in sorted(sizes, reverse=True)[:3])
