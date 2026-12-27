@@ -7,8 +7,8 @@ from dataclasses import replace
 
 import pytest
 
+from raycrafter.core import relay_lists, search_adapter
 from raycrafter.core import scan_relay_adapter as adapter
-from raycrafter.core import search_adapter
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_search import find_scan_relays
 from raycrafter.core.search_objective import AS_ANGLE, NA
@@ -63,6 +63,7 @@ def searched():
                 *others,
             ),
         )
+        patch.setattr(relay_lists, "MIRROR_SHIFTS", relay_lists.MIRROR_SHIFTS[3:4])
         patch.setattr(search_adapter, "load_catalog", lambda: catalog)
         patch.setattr(adapter, "request_of", asked)
         values = values_with(angle_how=AS_ANGLE, angle_deg=13.0, most_lenses=4)
@@ -79,7 +80,7 @@ def test_a_search_from_values_to_report(searched):
     assert told[-1].best.low is not None  # judged as built
     apart, bought = report.beside
     assert (apart.kind, bought.kind) == (SIMPLE, BOUGHT)
-    assert "of the back aperture" in bought.title
+    assert bought.title.startswith("Bought: fills ") and bought.title.endswith("%")
     facts = {fact.name: fact.value for fact in report.designs[0].facts}
     assert facts["Fills"].startswith("100") and "%" in facts["Laser moves by"]
     plain = json.loads(json.dumps(report_to_plain(report)))

@@ -632,13 +632,13 @@ class _EarlyBest:
     def __call__(self, relays: Relays) -> None:
         if not len(relays) or float(relays.merit.min()) >= self.least_merit:
             return
-        self.least_merit = float(relays.merit.min())
         best = _of_relays(self.task, relays.best(1), self.lenses, self.request)
         try:
             design = _measured(best[0], self.request, self.catalog)
         except (ValueError, IndexError):
             return
-        if not _why_not(design, self.request):
+        if not _why_not(design, self.request):  # else a worse one that is allowed may follow
+            self.least_merit = float(relays.merit.min())
             self.best_so_far.add(design)
 
 

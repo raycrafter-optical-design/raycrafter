@@ -639,13 +639,16 @@ def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
     if has_image:
         said = ["The focus is always set, by moving the camera or image plane"]
     else:
-        said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
+        said = [
+            f"The light is always set parallel, by {advice.focus_what.split(',')[0].split(' (')[0]}"
+        ]
     said[0] += (
         f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
         f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
-        named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)
+        *others, last = [f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps]
+        named = f"{', '.join(others)} and {last}" if others else last
         some = len(advice.fixed_gaps) > 1
         said.append(
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "

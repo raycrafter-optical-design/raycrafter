@@ -451,6 +451,8 @@ def searched_relays(
         coverage.triples += scans.triples
         coverage.tube_triples += tubes.triples
         together = found_apart(task, scans.alone, tubes.alone, focal_mm)
+        if together is not None and on_found is not None:
+            on_found(together)  # minutes before the first of those chosen together
         found = _joined_at(
             task, scans.groups, tubes.groups, focal_mm, coverage, tell(0.3, 0.6), stop
         )

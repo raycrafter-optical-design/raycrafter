@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import numpy as np
+
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, RelayRequest, checked_relay
 from raycrafter.core.relay_result import RelayDesign, RelayResult
@@ -62,6 +64,10 @@ APART_KEY, BOUGHT_KEY = "apart", "bought"
 SEARCH = "search"
 # In seconds, measured in December 2026 (six lenses, 5x)
 TIMES = {READ: 23.0, SEARCH: 1630.0, CHECK: 185.0, BUILD: 115.0, ADJUST: 130.0}
+# How far the engine's bar is within the search, and the share of its time gone by then (measured:
+# the first focal length takes longest, and the lists of single parts more than their share)
+SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
+SEARCH_TIME = (0.0, 0.29, 0.42, 0.6, 0.66, 0.735, 0.84, 0.885, 0.955, 1.0)
 NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
 # What the engine is doing (the first words that fit), and how the window says it
 DOING = (
@@ -181,6 +187,8 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
             return
         start, end = bounds[key]
         within = (fraction - start) / (end - start) if end > start else 0.0
+        if key == SEARCH:
+            within = float(np.interp(within, SEARCH_BAR, SEARCH_TIME))
         teller.tell(keys.index(key), within, doing, can_finish=teller.best is not None)
 
     def on_better(design: FoundDesign) -> None:
@@ -222,9 +230,9 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
     beside = [Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone")]
     bought = result.bought_lens
     if isinstance(bought, RelayDesign):
-        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought, fills {_fills(bought)}"))
+        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
     others = [
-        f"{each.name} (fills {_fills(each)}"
+        f"{each.name} (fills {_share(each)}"
         + (
             f", {each.measures.as_built.median_strehl:.2f} in practice)"
             if each.measures.as_built is not None
@@ -232,9 +240,17 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
         )
         for each in result.others_to_buy
     ]
-    left_out = [f"Other pairs to buy: {'; '.join(others)}."] if others else []
-    found = reporter.report(asked, result, beside, "", left_out)
+    found = reporter.report(asked, result, beside, "", [])
     report = found.report
+    if others:
+        said = f"Other pairs to buy: {'; '.join(others)}."
+        report = replace(
+            report,
+            beside=tuple(
+                replace(each, notes=(said, *each.notes)) if each.key == BOUGHT_KEY else each
+                for each in report.beside
+            ),
+        )
     return replace(
         found,
         report=replace(
@@ -245,9 +261,13 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
     )
 
 
-def _fills(design: RelayDesign) -> str:
+def _share(design: RelayDesign) -> str:
     assert design.relay is not None
-    return f"{100.0 * min(design.relay.fills, 1.0):.0f} % of the back aperture"
+    return f"{100.0 * min(design.relay.fills, 1.0):.0f} %"
+
+
+def _fills(design: RelayDesign) -> str:
+    return f"{_share(design)} of the back aperture"
 
 
 def _gain_words(result: RelayResult) -> str:
@@ -288,7 +308,6 @@ def _facts(design: FoundDesign) -> list[Fact]:
         ),
         Fact("Length", f"{relay.relay_length_mm:.0f} mm", "scanner to objective"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
-        Fact("Room to the objective", f"{design.objective_distance_mm:.0f} mm", "from the glass"),
         Fact(
             "Angle at the objective", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
         ),
