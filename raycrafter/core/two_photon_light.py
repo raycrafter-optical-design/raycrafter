@@ -33,6 +33,7 @@ from raycrafter.core.pupil_density import (
 from raycrafter.core.pupil_quadrature import fitted_jacobian, polar_jacobian, polar_nodes
 from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens, bends_nothing
+from raycrafter.core.stated_aperture import stated_lens_aperture
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
@@ -40,7 +41,6 @@ from raycrafter.core.wavefront import (
     with_quadrature,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import cousa, vendors, whitebox
 
 # The points of the pupil the waves come from: more than the Strehl ratio needs, as the sum over the
 # volume goes to where the light is far out of focus.
@@ -371,16 +371,8 @@ def stated_numerical_aperture(state: OpticalState) -> float:
     last = last_lens(state)
     if last is None:
         return math.nan
-    if last.black_box is not None:  # its input is its back aperture
-        stated = None if last.flipped else whitebox.numerical_aperture(last.black_box)
-    elif cousa.is_cousa(last.part_number):  # its front is its back aperture, as a black box's
-        stated = None if last.flipped else cousa.NUMERICAL_APERTURE
-    elif not last.flipped:  # a catalogue design's front is its sample side
-        stated = None
-    else:
-        entry = vendors.load_catalog().get(last.part_number, last.vendor)
-        stated = None if entry is None else entry.numerical_aperture
-    return math.nan if stated is None else stated
+    stated, sample_in_front = stated_lens_aperture(last)
+    return math.nan if stated is None or sample_in_front else stated
 
 
 def evenly_filled_light(

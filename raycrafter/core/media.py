@@ -322,8 +322,8 @@ def check_numerical_apertures(state: OpticalState) -> None:
     """
     medium = state.medium_at_source()
     for number, light in enumerate(state.fields):
-        if not isinstance(light, ObjectPoint):
-            continue
+        if not isinstance(light, ObjectPoint) or light.in_tissue is not None:
+            continue  # a phantom's points follow the media (``emitter_points.objective_cone``)
         index = medium_index(medium, light.wavelength_nm)
         if not light.numerical_aperture < index:
             raise ValueError(

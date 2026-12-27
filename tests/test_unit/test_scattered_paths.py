@@ -89,11 +89,12 @@ def test_more_scattering_widens_the_envelope_and_the_angles():
 
 
 def test_the_envelope_holds_the_ballistic_rays():
-    """The on-axis field's rays (NA 0.1, inside the objective's acceptance) lie within the
-    envelope at every surface behind the tissue top."""
+    """The rays of the emitter's middle in the inner half of the objective's acceptance lie
+    within the envelope at every surface behind the tissue top."""
     model = water_relay_model(radius_um=1.0)
     phantom, emitter = design_phantom(model.state)
     paths = compute_scattered_paths(model.state, phantom, emitter)
+    model.state.fields[0].numerical_aperture *= 0.5
     rays = model.trace_fast().paths[0]
     for z_row, y_row in zip(rays.z, rays.y):
         inside = np.isfinite(z_row) & (z_row > 0.0)

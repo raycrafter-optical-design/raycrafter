@@ -139,8 +139,19 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append("the coatings given to lenses")
     if state.tissue_phantom is not None:
         left_out.append(
-            "the tissue phantom and its emitter (a sequential file has no scattering volume)"
+            "the tissue phantom and its emitter (a sequential file has no scattering volume; the "
+            "fields written are the unscattered rays, from the emitter's depth in the tissue)"
         )
+        if any(
+            isinstance(light, ObjectPoint)
+            and light.in_tissue is not None
+            and light.in_tissue.cone_about_axis
+            for light in state.fields
+        ):
+            left_out.append(
+                "how the unscattered rays are spread in their cone (evenly over the objective's "
+                "back aperture; the cones themselves are written, with a telecentric object space)"
+            )
     if any(getattr(element, "aberrations", None) is not None for element in state.elements):
         left_out.append(
             "the aberrations of paraxial lenses with aberrations (they are written as plain "

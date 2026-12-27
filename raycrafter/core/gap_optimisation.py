@@ -62,6 +62,7 @@ from raycrafter.core import (
     focusing,
     gaps,
     optic_builder,
+    phantom_settings,
     placement,
     return_pass,
     return_pass_edits,
@@ -77,7 +78,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.spot_pupil import SpotPupil, spot_pupil
 from raycrafter.core.spots import MIN_SPOT_RAYS
-from raycrafter.core.state import AnyElement, AnyField, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, AnyField, ObjectPoint, OpticalState, PlacedLens
 
 COLLIMATE = "collimate"
 FOCUS = "focus"
@@ -87,6 +88,10 @@ MERIT_UNITS = {COLLIMATE: "µrad", FOCUS: "µm"}  # what each goal's merit is me
 MAX_GAP_MM = 1000.0  # "collimate" looks for gaps up to this long
 COARSE_STEPS = 41  # trial gaps in the first scan across the allowed range
 GAP_TOLERANCE_MM = 1e-3  # the refined gap is found to about this precision
+# A tissue phantom's rays fill the objective anew at each gap: the search is repeated until their NA
+# agrees to this share with that of the gap found, but at most so many times.
+SAME_EMITTER_NA = 5e-3
+MOST_EMITTER_PASSES = 12
 # The share of light through a heavily cut beam is found by probing, which is only this exact.
 FITTED_LIGHT_TOLERANCE = 0.1
 # The merit of a gap that loses light, so that it is never chosen: far above any real merit, but
@@ -552,6 +557,54 @@ def optimise_gap(
         If the gap cannot be optimised (``check_can_optimise``), or no light gets through
         at any gap in the allowed range.
     """
+    result = _optimise_gap_of_light(state, element_index, goal, measure_after_element_index)
+    if state.tissue_phantom is not None:
+        result = _settled_with_emitter(state, result)
+    if consider_flips:
+        result = suggest_flip(state, result)
+    return result
+
+
+def _settled_with_emitter(state: OpticalState, result: GapOptimisation) -> GapOptimisation:
+    """``optimise_gap`` for a tissue phantom, whose cones fill the objective at every gap: one
+    search keeps the light as it is, so it is repeated with the light that the gap found lets
+    through, until the two agree (or, after ``MOST_EMITTER_PASSES``, nearly do)."""
+    before = result
+    applied = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    for _pass in range(MOST_EMITTER_PASSES):
+        old_na = _numerical_aperture(applied)
+        apply_gap(applied, result.element_index, result.goal, result.gap_after_mm)
+        phantom_settings.follow_emitter(applied)
+        if math.isclose(old_na, _numerical_aperture(applied), rel_tol=SAME_EMITTER_NA):
+            break
+        result = _optimise_gap_of_light(
+            applied,
+            result.element_index,
+            result.goal,
+            result.measured_after_element_index,
+        )
+    return replace(
+        result,
+        gap_before_mm=before.gap_before_mm,
+        merit_before=before.merit_before,
+        rays_through_before=before.rays_through_before,
+        shortest_gap_mm=before.shortest_gap_mm,
+        longest_gap_mm=before.longest_gap_mm,
+    )
+
+
+def _numerical_aperture(state: OpticalState) -> float:
+    light = state.selected_field
+    return light.numerical_aperture if isinstance(light, ObjectPoint) else 0.0
+
+
+def _optimise_gap_of_light(
+    state: OpticalState,
+    element_index: int,
+    goal: str,
+    measure_after_element_index: int | None,
+) -> GapOptimisation:
+    """``optimise_gap`` with the fields as they are."""
     places = return_pass.layout(state)
     if places is not None:  # a gap the light meets on its way back is one of the first pass
         element_index = places.first_pass_gap(element_index)
@@ -605,7 +658,7 @@ def optimise_gap(
             rays_through_best = trials.evaluate(best_gap_mm).rays_through
 
     at_bound = min(best_gap_mm - shortest_mm, longest_mm - best_gap_mm) < AT_BOUND_TOLERANCE_MM
-    result = GapOptimisation(
+    return GapOptimisation(
         element_index=element_index,
         goal=goal,
         measured_after_element_index=measure_after_element_index,
@@ -621,9 +674,6 @@ def optimise_gap(
         rays_through_before=before.rays_through,
         rays_through_after=rays_through_best,
     )
-    if consider_flips:
-        result = suggest_flip(state, result)
-    return result
 
 
 def flippable_neighbours(state: OpticalState, element_index: int) -> list[int]:

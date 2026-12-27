@@ -410,7 +410,7 @@ def _trace_fan(
     start = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     heading = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
     source_index = medium_index(state.medium_at_source(), light.wavelength_nm)
-    at_start = source_index * path_at_start(light, start, heading)
+    at_start = path_at_start(light, start, heading, source_index)
     trace_rays(optic, rays)
     through = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])

@@ -57,6 +57,7 @@ from raycrafter.core.design_check import (
 )
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest
+from raycrafter.core.emitter_points import held_cone_note
 from raycrafter.core.first_order_gaps import first_order_gaps
 from raycrafter.core.gap_descent import Place
 from raycrafter.core.gap_optimisation import FOCUS, current_gap_mm, least_light_allowed
@@ -720,6 +721,7 @@ class _LensSwap(LensSifting):
             limits_in_the_way=()
             if stopped or not all(each.over_limits for each in listed)
             else tuple(self.limits_in_the_way()),
+            light_note=held_cone_note(self.state),
         )
 
     def _applied(self, candidate: Candidate) -> OpticalState:

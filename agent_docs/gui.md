@@ -364,7 +364,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
   points, or `switch_off` (clear) + beams/points; the list and settings are hidden meanwhile (`list_panel`, and the values page the settings are on; the
   controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
-  phantom's values, the emitter's
+  phantom's values, the line on the unscattered rays (`rays_label`), the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;

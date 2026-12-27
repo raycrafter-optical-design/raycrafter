@@ -44,6 +44,7 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from raycrafter.core import (
+    emitter_view,
     evaluation_plane,
     eyepieces,
     gaps,
@@ -66,11 +67,13 @@ from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import (
     AnyElement,
+    ObjectPoint,
     OpticalState,
     PlacedLens,
     PlacedMirror,
     bends_nothing,
 )
+from raycrafter.core.stop import filled_stop
 from raycrafter.lenscatalog import whitebox
 
 FRONT_FOCAL = "front focal point"
@@ -650,15 +653,31 @@ def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) ->
     return found
 
 
+def light_looks_from_z_mm(state: OpticalState) -> float:
+    """The z (mm), seen from the first lens, of what the light starts from: the source plane, or
+    with a tissue phantom its emitter, at the middle of its thickness, where the smallest spot of
+    its unscattered rays looks to be (``emitter_view.best_focus_z_mm``)."""
+    light = state.fields[0] if state.fields else None
+    if not isinstance(light, ObjectPoint) or light.in_tissue is None:
+        return state.source_z
+    axial = replace(light, height_x_mm=0.0, height_y_mm=0.0)
+    numerical_aperture = light.numerical_aperture
+    if filled_stop(state) is not None:  # the stop says how wide the cone is, not the point
+        edge = launch_rays(state, axial, build_optic(state), np.zeros(1), np.ones(1))
+        index_above = medium_index(state.medium_at_source(), light.wavelength_nm)
+        numerical_aperture = index_above * float(np.hypot(edge.L[0], edge.M[0]))
+    return emitter_view.best_focus_z_mm(state, axial, numerical_aperture)
+
+
 def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
     """The source, as a plane to put a lens's focal point on: in a list of one if it is the
     object plane, the pivot of beams at several angles (#286) or the point
     that diverging beams come from (#300), and stays put while ``moving_indices`` move, else
     empty. Beams at several angles with the plane on the first lens by a lock with no gap
     offer nothing. Collimated beams at one angle have no place to build on, so offer nothing."""
-    source_z = state.source_z
+    source_z = light_looks_from_z_mm(state)
     if state.has_finite_object:
-        owner = "object plane"
+        owner = "object plane" if state.tissue_phantom is None else "emitter"
     elif has_angled_beams(state):
         owner = "source plane"
     elif (distance_mm := diverging_point_distance_mm(state)) is not None:

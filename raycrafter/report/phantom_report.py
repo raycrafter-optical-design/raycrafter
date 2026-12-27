@@ -71,8 +71,9 @@ def scattered_light_paths(state: OpticalState) -> ScatteredPaths | None:
 # an image (``availability.NOT_FOR_AFOCAL_PHANTOM``, which the window greys out too, #348; the
 # spot diagram's card is "spot"), the light delivered of the ballistic rays and their detector
 # card (the phantom's cards have the light), and the focus comparisons.
+CARD_KEYS = {"spot_diagram": "spot", "field_curvature": "field"}  # where not the plot's name
 AFOCAL_LEFT_OUT = (
-    *("spot" if kind == "spot_diagram" else kind for kind in NOT_FOR_AFOCAL_PHANTOM),
+    *(CARD_KEYS.get(kind, kind) for kind in NOT_FOR_AFOCAL_PHANTOM),
     "collection",
     "detector",
     "phantom-focus",
@@ -111,7 +112,7 @@ def unavailable_card(result: ScatteredCollection) -> dict:
         "title": TITLE,
         "subtitle_html": html.escape(result.phantom.name),
         "body": f"<p>The phantom's light cannot be followed: {html.escape(reason)}. "
-        "The other cards show the ballistic light only.</p>",
+        "The other cards show the unscattered rays only.</p>",
         "width_class": "span-6",
         "with_help": False,
     }

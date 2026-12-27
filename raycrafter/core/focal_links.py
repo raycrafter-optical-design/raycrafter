@@ -28,17 +28,20 @@ import copy
 from collections.abc import Iterable
 from dataclasses import astuple, dataclass, fields, replace
 
-from raycrafter.core import key_planes, placement, scanners
+from raycrafter.core import key_planes, phantom_settings, placement, scanners
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
     SOURCE_GAP_INDEX,
     block_indices,
     fixed_in_assembly_reason,
+    minimum_gap_mm,
     minimum_image_gap_mm,
 )
+from raycrafter.core.scattered_collection import coverslip_element
 from raycrafter.core.state import (
     AXIS_START_Z,
+    AnyElement,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -60,6 +63,12 @@ ON_FOCUS_MIN_MM = 0.005
 # A plane off a focal point by less than this share of the focal distance is close to it:
 # near enough that it was probably meant to be on it.
 NEAR_SHARE = 0.25
+# The emitter of a tissue phantom is put on a focal point to within this (mm), in at most so many
+# steps. (0.1 um: an objective of NA 1 is in focus over about 1 um.)
+EMITTER_TOLERANCE_MM = 1e-4
+EMITTER_ON_FOCUS_MM = 1e-3  # and counts as on it within this
+MOST_EMITTER_STEPS = 8
+SHOWN_IN_UM_MM = 0.01  # a distance shorter than this is given in um
 CACHE_SIZE = 256  # lenses whose focal distances are remembered
 
 # (plane, aperture's number along the axis or None, side): which relation a link is.
@@ -72,6 +81,13 @@ def on_focus_tolerance_mm(focal_distance_mm: float) -> float:
     """How close (mm) a plane must be to a focal point to count as on it."""
     share = ON_FOCUS_SHARE * abs(focal_distance_mm)
     return min(ON_FOCUS_MM, max(ON_FOCUS_MIN_MM, share))
+
+
+def _short_length(length_mm: float) -> str:
+    """A length with its unit: "9.17 mm", or in um where that would read "0.00 mm"."""
+    if length_mm < SHOWN_IN_UM_MM:
+        return f"{1000.0 * length_mm:.1f} µm"
+    return f"{length_mm:.2f} mm"
 
 
 @dataclass(frozen=True)
@@ -91,6 +107,9 @@ class FocalLink:
     # The scanner's target is the scan lens's scan plane, not F (``focus_z_mm`` is that
     # plane and ``focal_distance_mm`` its distance from the glass).
     is_scan_plane: bool = False
+    # How near counts as on it; None for ``on_focus_tolerance_mm``. A tissue phantom's emitter has
+    # its own: it is often less deep than that, and fills an objective of a high NA.
+    tolerance_mm: float | None = None
 
     @property
     def key(self) -> LinkKey:
@@ -105,7 +124,10 @@ class FocalLink:
     @property
     def is_on(self) -> bool:
         """Whether the plane is on the focal point."""
-        return abs(self.offset_mm) <= on_focus_tolerance_mm(self.focal_distance_mm)
+        tolerance_mm = self.tolerance_mm
+        if tolerance_mm is None:
+            tolerance_mm = on_focus_tolerance_mm(self.focal_distance_mm)
+        return abs(self.offset_mm) <= tolerance_mm
 
     @property
     def is_near(self) -> bool:
@@ -128,7 +150,9 @@ class FocalLink:
         if self.is_on:
             return f"on {self.target_name} of {self.owner}"
         direction = "behind" if self.offset_mm > 0 else "in front of"
-        return f"{abs(self.offset_mm):.2f} mm {direction} {self.target_name} of {self.owner}"
+        return (
+            f"{_short_length(abs(self.offset_mm))} {direction} {self.target_name} of {self.owner}"
+        )
 
 
 @dataclass(frozen=True)
@@ -183,8 +207,14 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
     if state.focusing_elements[0] is not state.elements[units[0][0]]:
         pass  # a curved mirror comes first: it bends the light on its way to the first lens
     elif scanner is None:
-        source_name = "Object plane" if state.has_finite_object else "Source plane"
-        add(units[0], FRONT, SOURCE, source_name, state.source_z, gap_index=SOURCE_GAP_INDEX)
+        # Behind a coverslip on a tissue phantom it is the first lens that focuses, not that window
+        lens = state.first_lens_behind_windows() if state.tissue_phantom is not None else None
+        unit = units[0] if lens is None else key_planes.lens_unit(state, _index_of(state, lens))
+        if unit:
+            z = key_planes.light_looks_from_z_mm(state)
+            tolerance_mm = None if state.tissue_phantom is None else EMITTER_ON_FOCUS_MM
+            source = dict(gap_index=SOURCE_GAP_INDEX, tolerance_mm=tolerance_mm)
+            add(unit, FRONT, SOURCE, _source_name(state), z, **source)
     else:
         z, gap_index = _scanner_reference(state, scanner, units[0])
         add(units[0], FRONT, SCANNER, "Scanner", z, gap_index=gap_index, element_index=scanner)
@@ -217,6 +247,19 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
         gap_index=last_element if beside in unit_of else None,
     )
     return links
+
+
+def _source_name(state: OpticalState) -> str:
+    """What the light starts from, where no scanner stands in front of the lenses: a tissue
+    phantom's emitter, the object plane or the source plane."""
+    if state.tissue_phantom is not None:
+        return "Emitter"
+    return "Object plane" if state.has_finite_object else "Source plane"
+
+
+def _index_of(state: OpticalState, element: AnyElement) -> int:
+    """Where an element is in the design (by identity: two equal lenses are two elements)."""
+    return next(index for index, each in enumerate(state.elements) if each is element)
 
 
 def _front_scanner(state: OpticalState) -> int | None:
@@ -312,6 +355,7 @@ def gap_notes(state: OpticalState, point_out_near: bool) -> dict[int, GapNote]:
         if is_scanner or (point_out_near and link.is_near):
             offset = abs(link.offset_mm)
             shown = f"{offset:.1f}" if offset >= 1.0 else f"{offset:.2f}"
+            shown = shown if offset >= SHOWN_IN_UM_MM else _short_length(offset)
             notes[link.gap_index] = GapNote(f"{shown} off {link.short_name}", True, sentence)
     return notes
 
@@ -325,11 +369,11 @@ def source_link(state: OpticalState) -> FocalLink | None:
 
 
 def source_noun(state: OpticalState) -> str:
-    """What ``source_link`` is about, in a sentence: "scanner", "object plane" or "source
-    plane"."""
+    """What ``source_link`` is about, in a sentence: "scanner", "emitter", "object plane" or
+    "source plane"."""
     if _front_scanner(state) is not None:
         return "scanner"
-    return "object plane" if state.has_finite_object else "source plane"
+    return _source_name(state).lower()
 
 
 def put_source_on_focus_text(state: OpticalState) -> str | None:
@@ -352,6 +396,11 @@ def put_source_on_focus(state: OpticalState) -> None:
     start of the axis (or, for an object plane, in front of what stands there). A scanner
     moves as when dragged, with what locked gaps join to it (a pair's other mirror, #501).
 
+    With a tissue phantom it is its emitter, not the tissue's top, that goes on F: the middle of
+    its thickness, where its unscattered rays look to come from, refracted at the tissue's top
+    (the smallest spot, ``emitter_view.best_focus_z_mm``: where autofocus finds the light in
+    focus). The tissue moves, with the coverslip on it.
+
     Raises
     ------
     ValueError
@@ -367,6 +416,9 @@ def put_source_on_focus(state: OpticalState) -> None:
     if link.plane == SCANNER:
         _move_scanner_onto(state, link, may_shift_design=False)
         return
+    if state.tissue_phantom is not None:
+        _put_emitter_on_focus(state, link)
+        return
     if state.source_gap_locked:
         raise ValueError(
             f"The gap from the {noun} is locked, which holds it to the first lens: unlock it "
@@ -378,6 +430,72 @@ def put_source_on_focus(state: OpticalState) -> None:
             f"start of the axis, so the {noun} cannot go there: move the lenses back first"
         )
     placement.set_source_z(state, link.focus_z_mm)
+
+
+def _put_emitter_on_focus(
+    state: OpticalState, link: FocalLink, even_in_locked_gap: bool = False
+) -> None:
+    """``put_source_on_focus`` with a tissue phantom: the tissue moves, with its coverslip.
+
+    Raises
+    ------
+    ValueError
+        If something holds the tissue, or it has no room. Nothing is changed then.
+    """
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    trial_link: FocalLink | None = link
+    # A cone that fills a lens changes with the distance, and where its light is in focus with it
+    for _step in range(MOST_EMITTER_STEPS):
+        if trial_link is None or abs(trial_link.offset_mm) < EMITTER_TOLERANCE_MM:
+            break
+        _move_tissue(trial, -trial_link.offset_mm, link.owner, even_in_locked_gap)
+        phantom_settings.follow_emitter(trial)
+        trial_link = source_link(trial)
+    state.source_z, state.fields = trial.source_z, trial.fields
+    for element, moved in zip(state.elements, trial.elements, strict=True):
+        element.z = moved.z
+
+
+def _move_tissue(
+    state: OpticalState, shift_mm: float, owner: str, even_in_locked_gap: bool
+) -> None:
+    """Move a phantom's tissue along the axis: the source plane, and the coverslip on it.
+
+    Raises
+    ------
+    ValueError
+        If a locked gap holds it to the lens, or there is no room.
+    """
+    source_z, coverslip = state.source_z + shift_mm, coverslip_element(state)
+    if coverslip is not None and state.elements[coverslip].assembly_id is not None:
+        raise ValueError(fixed_in_assembly_reason(state, coverslip))
+    held = (
+        state.source_gap_locked if coverslip is None else state.elements[coverslip].locked_to_next
+    )
+    if held and not even_in_locked_gap:
+        raise ValueError(
+            f"A locked gap holds the tissue to the first lens: unlock it to put the emitter on F "
+            f"of {owner}"
+        )
+    if source_z < AXIS_START_Z:
+        raise ValueError(
+            f"With the emitter on F of {owner} the tissue would be {AXIS_START_Z - source_z:.1f} mm "
+            "in front of the start of the axis: move the lenses back first"
+        )
+    if coverslip is None:
+        highest_z = placement.highest_source_z(state)
+    else:
+        window, behind = state.elements[coverslip], state.elements[coverslip + 1]
+        room_mm = behind.z - window.back_z - minimum_gap_mm(state, coverslip)
+        highest_z = state.source_z + max(room_mm, 0.0)
+    if source_z > highest_z + placement.Z_TOLERANCE_MM:
+        raise ValueError(
+            f"The emitter cannot reach F of {owner}: the tissue would touch what is in front of it "
+            "by then. Make the emitter less deep"
+        )
+    state.source_z = min(source_z, highest_z)
+    if coverslip is not None:
+        state.elements[coverslip].z += state.source_z - source_z + shift_mm
 
 
 class FocusWatch:
@@ -481,8 +599,13 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
             raise ValueError(f"{link.side} of {link.owner} is not behind the last element")
         state.image_z = link.focus_z_mm
     else:
-        shortfall_mm = max(0.0, AXIS_START_Z - link.focus_z_mm)
+        # The plane itself, or with a tissue phantom its emitter, which looks to be below it
+        wanted_z = state.source_z - link.offset_mm
+        shortfall_mm = max(0.0, AXIS_START_Z - wanted_z)
         _shift_design(state, shortfall_mm)
+        if state.tissue_phantom is not None:
+            _put_emitter_on_focus(state, link, even_in_locked_gap=True)
+            return
         state.source_z = link.focus_z_mm + shortfall_mm
         problem = placement.source_plane_problem(state)
         if problem:

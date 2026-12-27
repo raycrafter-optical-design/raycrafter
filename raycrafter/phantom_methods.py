@@ -53,7 +53,8 @@ class PhantomMethods:
     @property
     def emitter(self) -> Emitter:
         """Where in the phantom the light starts: the design's emitter, or by default a disc of
-        radius 500 um, 5 um thick, 100 um deep. The object points follow its size."""
+        radius 500 um, 5 um thick, 100 um deep. The unscattered rays start at its
+        middle and its edge."""
         return emitter_in_use(self._state())
 
     def set_tissue_phantom(
