@@ -59,7 +59,9 @@ class InstrumentTools:
         Each has its ``kind`` (the name to pass), ``title``, ``description`` and ``inputs``:
         for each input its ``name``, ``label``, ``unit``, ``default``, ``minimum`` and
         ``maximum`` (or ``choices`` and what the window calls them, ``choice_labels``, for one
-        chosen from a list) and ``description``.
+        chosen from a list) and ``description``. One taken from a paper also has its
+        ``publication``: the paper's ``citation`` and ``url``, and its ``licence`` ("" if the paper
+        gives none).
         """
         kinds = []
         for kind in instruments.KINDS.values():
@@ -86,14 +88,19 @@ class InstrumentTools:
                         "description": spec.description,
                     }
                 )
-            kinds.append(
-                {
-                    "kind": kind.name,
-                    "title": kind.title,
-                    "description": kind.description,
-                    "inputs": inputs,
+            described: dict[str, object] = {
+                "kind": kind.name,
+                "title": kind.title,
+                "description": kind.description,
+                "inputs": inputs,
+            }
+            if (paper := kind.publication) is not None:
+                described["publication"] = {
+                    "citation": paper.citation,
+                    "url": paper.url,
+                    "licence": paper.licence,
                 }
-            )
+            kinds.append(described)
         return {"kinds": kinds}
 
     @says_where_medium_ends
@@ -111,7 +118,8 @@ class InstrumentTools:
         a plain assembly. ``get_design`` lists the instruments (``instruments``: id, kind, name,
         element_indices, inputs, results). The result includes ``instrument``, the new
         instrument's id. A telescope replaces the fields by beams on the axis and at the edge of
-        its field, at the wavelengths they had; ``set_instrument_inputs`` does so again.
+        its field, at the wavelengths they had; ``set_instrument_inputs`` does so again. One taken from
+        a paper brings the paper's light when it is placed as the first thing on the bench.
         """
         instrument_id = self.model.add_instrument(kind, inputs or {}, front_z_mm)
         return {**self.get_design(), "instrument": instrument_id}

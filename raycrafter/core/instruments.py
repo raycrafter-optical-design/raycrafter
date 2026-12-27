@@ -32,6 +32,9 @@ The rules (Rob, 2026-12-15):
   fields fill it; placed last, the image plane goes to the instrument's focus. A rebuild of
   the last instrument keeps the image plane where it was relative to that focus (a focus
   moved by hand stays as far off it), unless the image gap is locked.
+- **Scanners in an instrument** scan as any on the bench: a rebuild makes the fields again
+  (``scanners.sync_fields``). An instrument with light of its own (``InstrumentKind.light``) sets it
+  when it is placed first on the path, and leaves it to the user after that.
 - **A telescope sets the fields** (#459): placing or rebuilding one makes them a beam on the
   axis and one at the edge of the field seen, at the wavelengths they had
   (``telescope_fields``), so the edge follows the eyepiece.
@@ -62,18 +65,25 @@ from raycrafter.core import (
     gaps,
     hubble,
     lens_coating,
+    media,
     newtonian,
+    parabolic_scan_engine,
     placement,
+    polarisation,
     refractor,
     relay_4f,
+    scanners,
     sct,
     stop,
     telescope_fields,
 )
-from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentResult
+from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentLight, InstrumentResult
 from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.state import (
+    AXIS_START_Z,
     AnyElement,
+    BeamField,
+    BeamProfile,
     Instrument,
     InstrumentInput,
     OpticalState,
@@ -90,6 +100,7 @@ KINDS: dict[str, InstrumentKind] = {
         sct.KIND,
         hubble.KIND,
         cage_cubes.KIND,
+        parabolic_scan_engine.KIND,
     )
 }
 
@@ -99,6 +110,9 @@ KINDS: dict[str, InstrumentKind] = {
 _FREE_ATTRIBUTES = {"z", "label", "coating", "is_stop", "is_back_aperture", "assembly_id"}
 # Those of the last element that belong to the gap behind the instrument, not to it.
 _GAP_BEHIND_ATTRIBUTES = {"locked_to_next", "medium_after"}
+# Those of a catalogue scanner's mirror that follow the number of mirrors in front of it
+# (``scanner_parts.resync_parts``): a fold mirror put in front of the instrument does not change it.
+_SCANNER_PART_ATTRIBUTES = {"outline_mm"}
 Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding after the instrument is moved
 
 
@@ -321,8 +335,25 @@ def insert_instrument(
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
     _take_up_stop_and_focus(state, kind, checked, new_indices)
+    if new_indices[0] == 0 and kind.light is not None:
+        _take_up_light(state, kind.light)
     telescope_fields.set_telescope_fields(state, kind, checked)
     return new_indices
+
+
+def _take_up_light(state: OpticalState, light: InstrumentLight) -> None:
+    """Make the light the one an instrument at the front of the bench is made for: one beam, at
+    every scan point of the scanners, the one on the axis selected."""
+    state.fields = [BeamField(diameter_mm=light.diameter_mm, wavelength_nm=light.wavelength_nm)]
+    state.selected_field_index = 0
+    state.set_aside_fields = ()  # they belonged to the fields replaced
+    state.beam_profile = BeamProfile.UNIFORM
+    if light.source_gap_mm:
+        state.source_z = max(state.elements[0].z - light.source_gap_mm, AXIS_START_Z)
+        state.source_gap_locked = False  # a lock would put it back at the first lens
+    if light.polarised:
+        polarisation.set_source(state, "linear", 90.0)
+    scanners.set_scan_pattern(state, light.scan_pattern.value)
 
 
 def _take_up_stop_and_focus(
@@ -339,6 +370,8 @@ def _take_up_stop_and_focus(
             stop.set_fields_fill_stop(state, True)
     if kind.focus_behind_mm is not None and new_indices[-1] == len(state.elements) - 1:
         state.image_z = state.elements[-1].back_z + kind.focus_behind_mm(inputs)
+        if kind.image_medium != AIR:
+            media.set_gap_medium(state, new_indices[-1], kind.image_medium)
 
 
 def _check_mirrors_in_air(
@@ -419,7 +452,7 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         # As far off its focus as it was, but never on or in front of the last element.
         state.image_z = max(
             state.image_z + new_focus_z - old_focus_z,
-            new_elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM,
+            new_elements[-1].back_z + gaps.minimum_image_gap_mm(state),
         )
     else:
         state.image_z += shift_mm  # the image plane is always behind the last element
@@ -432,6 +465,7 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     if state.assembly_names.get(assembly_id) == kind.default_name(instrument.inputs):
         state.assembly_names[assembly_id] = kind.default_name(inputs)  # not renamed by the user
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
+    scanners.sync_fields(state)  # the fields of its scanners, if it has any
     telescope_fields.set_telescope_fields(state, kind, inputs)
 
 
@@ -626,6 +660,8 @@ def _same_instrument(
         ignored = _FREE_ATTRIBUTES
         if ignore_marks or position == len(old_elements) - 1:
             ignored = ignored | _GAP_BEHIND_ATTRIBUTES
+        if isinstance(old, PlacedMirror) and old.scan is not None and old.scan.part is not None:
+            ignored = ignored | _SCANNER_PART_ATTRIBUTES
         for attribute in fields(old):
             if attribute.compare and attribute.name not in ignored:
                 if getattr(old, attribute.name) != getattr(new, attribute.name):
