@@ -309,11 +309,25 @@ def _minutes(most_lenses: int, several: tuple[str, str]) -> str:
     return "1 to 5 minutes" if most_lenses == 1 else several[min(most_lenses, 3) - 2]
 
 
+# Onto a detector, with one kind of cube, by the number of lenses: measured in December 2026
+DETECTOR_MINUTES = {2: 2.0, 3: 4.0, 4: 5.0}
+FOUR_AND_TWO_CUBES_MINUTES = 10.0
+KINDS_OF_CUBE = {0: 1, 1: 6, 2: 26}  # tried for "whichever is best", by the number of cubes
+
+
 def _minutes_onto_detector(values: Values) -> str:
     """About how long a search for the lenses onto a detector takes."""
-    if values["cubes"] and values["cube"] == ANY_CUBE:
-        return "about 10 minutes" if values["cubes"] == 1 else "about half an hour"
-    return "about 2 minutes" if values["most_lenses"] == 2 else "about 5 minutes"
+    lenses, cubes = values["most_lenses"], values["cubes"]
+    minutes = DETECTOR_MINUTES[lenses]
+    if lenses == 4 and cubes == 2:
+        minutes = FOUR_AND_TWO_CUBES_MINUTES
+    if values["cube"] == ANY_CUBE:
+        minutes *= KINDS_OF_CUBE[cubes]
+    if minutes < 15.0:
+        return f"about {minutes:.0f} minutes"
+    if minutes < 75.0:
+        return f"about {5.0 * round(minutes / 5.0):.0f} minutes"
+    return f"about {round(minutes / 60.0)} hours"
 
 
 def time_words(minutes: str) -> tuple[str, str]:
@@ -776,6 +790,14 @@ def _sizes_chosen(values: Values) -> dict | None:
     return own_plain(changed_detector(Detector(), part_number=chosen))
 
 
+def _placings(values: Values) -> str:
+    """How the lenses are placed among the cubes, beside their number."""
+    if values["most_lenses"] == 2:
+        return "one before the cubes, one behind" if values["cubes"] else ""
+    where = "in every order before, between and behind the cubes; " if values["cubes"] else ""
+    return f"tried {where}not every combination"
+
+
 def detector_name(values: Values) -> str:
     """What the chosen detector is called."""
     is_own = values["detector"] == OWN_DETECTOR
@@ -801,8 +823,13 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
             **shared_hints(values),
             "aperture": f"light leaves it at up to {half_deg:.0f}\u00b0",
             "cubes": "the first turns the light" if values["cubes"] else "",
-            "lenses": "too many to try every group" if values["most_lenses"] > 2 else "",
+            "lenses": _placings(values),
         }
+
+    def problem(values: Values) -> tuple[str, str]:
+        if values["most_lenses"] == 4 and values["cubes"] == 2 and values["cube"] == ANY_CUBE:
+            return "lenses", "4 with every pair of cubes takes hours: choose the cube, or 3 lenses"
+        return shared_problem(values)
 
     def outlook(values: Values) -> list[tuple[str, str]]:
         lines = [colours_words(values), time_words(_minutes_onto_detector(values))]
@@ -893,8 +920,8 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                     Box(
                         "most_lenses",
                         JOINED,
-                        2,
-                        choices=((2, "2"), (3, "3")),
+                        3,
+                        choices=((2, "2"), (3, "3"), (4, "4")),
                         tip="The number of lenses",
                     ),
                 ),
@@ -916,5 +943,5 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         outlook=outlook,
         folded=shared_words,
         hints=hints,
-        problem=shared_problem,
+        problem=problem,
     )
