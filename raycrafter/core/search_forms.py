@@ -169,7 +169,8 @@ def lens_number_words(
     most = values["most_lenses"]
     start = minutes({**values, "most_lenses": usual})
     if most == usual:
-        return f"{usual} is a good start: the best with fewer is shown too. {more}"
+        fewer_too = ": the best with fewer is shown too" if usual > 2 else ""
+        return f"{usual} is a good start{fewer_too}. {more}"
     here = minutes(values)
     time = f"{here[0].upper()}{here[1:]}" + (
         f"; with {usual} lenses {start}" if here != start else ""

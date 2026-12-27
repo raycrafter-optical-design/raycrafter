@@ -95,9 +95,9 @@ def test_a_scan_lens_and_an_expander_say_it_too():
         small_scan_catalog(),
     )
     assert scan.designs[0].adjustments.advice
-    one, two, three = scan.by_lens_count
+    one, two = scan.by_lens_count
     assert not one.searched and one.note == "not searched: this is the best single achromat"
-    assert two.strehl is not None and three.strehl is None
+    assert two.strehl is not None
 
     asked = ExpanderRequest(4.0, (980.0,), ratio=3.0, designs=2, as_built_builds=10)
     expander = find_beam_expanders(asked, small_expander_catalog())

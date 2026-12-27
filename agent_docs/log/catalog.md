@@ -8,9 +8,11 @@ D: four and five are grown from the best with one fewer and begun from a divergi
 the limit on the angle at the image allows), for these only. W: light is narrower then behind a diverging lens; else such designs are
 refused for light at a rim before their gaps are moved. One to three lenses are searched as before.
 W: median Strehl ratio as built, two / three / four / five lenses. The form's start (f = 50, 4 mm, 13 deg, 920-1040): .73 .85 .86 .86. f = 75,
-5.5 mm, 11 deg: at 920 nm .80 .94 .93 .93; 800-1040 nm in one focus, each colour at its own place .71 .82 .89 .88, with any coating four .91,
+5.5 mm, 11 deg: at 920 nm .80 .94 .93 .93; 800-1040 nm in one focus, each colour at its own place .71 .83 .89 .88, with any coating four .91,
 five .94; all colours at one place (lateral colour counts) .58 .76 .79 .81.
 So a fourth lens pays over a wide range of colours, seldom else; supersedes "four are not searched".
+D: with four or five allowed the first four of each number are judged as built (`BUILT_OF_EACH_COUNT`). W: one of each was, and the third on
+paper of three lenses is .94 as built, the first .90: the advice compared the wrong ones.
 D: the limits stay: 2.4 to 2.5 f for the length (at 3 f the form's start gives the same designs; good ones for 75 mm are 1.6 to 2.4 f) and coated lenses.
 
 ### 261224 A black-box tube lens goes on the bench flipped
