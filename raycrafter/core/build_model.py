@@ -16,7 +16,7 @@ its square. A ``BuildModel`` then gives, for any errors:
   peak of each image; ``strehl_of_lights``: that of each.
 
 What it leaves out is how two errors change each other's effect. ``adjustments``, which uses it,
-therefore traces some of the builds in full and says how far off the model was. It has no Qt code.
+therefore traces some of the builds and says how far off the model was. It has no Qt code.
 """
 
 from __future__ import annotations

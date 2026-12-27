@@ -56,7 +56,7 @@ from raycrafter.core.tolerancing import (
 GAP, CENTRING = "gap", "centring"  # the kinds of adjustment
 
 BUILDS = 300  # compared with the fast model
-CHECKED_BUILDS = 4  # of them, traced in full before and after
+CHECKED_BUILDS = 4  # of them, traced (``quick_builds``) before and after
 WORTH_STREHL = 0.02  # an adjustment that adds less to the median is not worth making
 MOST_ADJUSTMENTS = 2
 GAP_PREFERENCE = 0.01  # a centring must beat the best gap by this much
@@ -70,7 +70,7 @@ LOW_PERCENT = 10.0  # nine builds in ten are better
 RESAMPLES = 200  # of the builds, for how sure a difference of medians is
 LIKELY_ERRORS = 2.0
 # With the model further off than this, as in a very poor design, the Strehl ratios given are those
-# of this many builds traced in full instead
+# of this many traced builds instead
 MODEL_OFF_STREHL = 0.03
 TRACED_IF_OFF = 20
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
@@ -171,7 +171,7 @@ class AdjustmentAdvice:
     next_gain : float
         What the best further adjustment would add.
     builds, checked_builds : int
-        How many builds were compared, and how many of them were traced in full.
+        How many builds were compared, and how many of them were traced.
     model_difference : float
         How far those were from the fast model (the mean difference of the Strehl ratio, the
         larger of before and after). Where that is over ``MODEL_OFF_STREHL`` the model's numbers
@@ -449,10 +449,10 @@ def _advice(
         travels, precisions = limits
         ladder.append(values)
 
-    # Some of the builds in full: with the focus alone, and with all that is worth it
+    # Some of the builds traced: with the focus alone, and with all that is worth it
     left = comparison.as_set(chosen, travels, precisions)
 
-    def in_full(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
+    def traced_builds(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
         """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced."""
         strehls = []
         for number, rows in enumerate(jobs):
@@ -460,7 +460,7 @@ def _advice(
             for build in range(count):
                 tell(
                     0.6 + 0.4 * (number + build / count) / len(jobs),
-                    f"Tracing build {build + 1} of {count} in full",
+                    f"Tracing build {build + 1} of {count}",
                 )
                 values.append(traced(errors_of(model.coordinates, rows[build])))
             strehls.append(np.array(values))
@@ -471,7 +471,7 @@ def _advice(
     differences = [
         float(np.mean(seen - modelled[:count]))
         for seen, (_, modelled) in zip(
-            in_full([rows for rows, _ in ends], count), ends, strict=True
+            traced_builds([rows for rows, _ in ends], count), ends, strict=True
         )
     ]
     model_error = abs(differences[-1] - differences[0])
@@ -481,7 +481,7 @@ def _advice(
             comparison.as_set(chosen[:number], travels[:number], precisions[:number])
             for number in range(len(chosen) + 1)
         ]
-        ladder = in_full(rungs, count)
+        ladder = traced_builds(rungs, count)
         gains = np.diff([np.median(each) for each in ladder])
         worth = next(
             (number for number, gain in enumerate(gains) if gain < WORTH_STREHL), len(gains)
