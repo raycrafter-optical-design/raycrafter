@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QAbstractButton
 from raycrafter.core import collection_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
-from raycrafter.core.search_report import design_figures, practice_words
+from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import DOT, bold_font, fitted, small_font, two_lines
@@ -268,10 +268,16 @@ def test_nothing_is_said_of_adjustments_that_were_not_worked_out(opened):
 
 
 def test_the_time_left_is_said_in_round_numbers():
-    assert time_left_text(None) == "Working out how long it takes"
-    assert time_left_text(33.0) == "About 30 seconds left"
-    assert time_left_text(62.0) == "About 1 minute left"
-    assert time_left_text(431.0) == "About 7 minutes left"
+    def words(seconds, stage=0):
+        progress = SearchProgress(0.5, ("first", "last"), stage, seconds_left=seconds)
+        return time_left_text(progress)
+
+    assert words(None) == "Working out how long it takes"
+    assert words(33.0) == "About 30 seconds left"
+    assert words(62.0) == "About 1 minute left"
+    assert words(431.0) == "About 7 minutes left"
+    assert words(5.0, stage=1) == "Nearly done"
+    assert words(5.0, stage=0) == "Less than a minute left"  # an early estimate, often too short
 
 
 def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_everywhere(opened):

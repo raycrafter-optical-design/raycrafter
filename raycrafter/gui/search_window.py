@@ -581,7 +581,7 @@ class SearchWindow(QDialog):
         away = self.running is not None and self.page is not self.running_page
         self.running_bar.setVisible(away or bool(self.ended_unseen))
         if away and self.running is not None and self.running_search is not None:
-            left = time_left_text(self.running.progress().seconds_left)
+            left = time_left_text(self.running.progress())
             words = f"searching. {left}."
             if self.page is self.values_page:
                 words += " The next search can start when it has ended."
@@ -725,8 +725,8 @@ class SearchWindow(QDialog):
             except ValueError as problem:  # it was made for a bench that is no longer there
                 self.message.setText(str(problem))
                 return
+            self.message.setText(OPENED)  # before it is handed over: that may be refused
             self.design_opened.emit(design)
-            self.message.setText(OPENED)
 
     def _show_searched(self, is_open: bool) -> None:
         self.searched_button.setIcon(fold_icon(is_open))

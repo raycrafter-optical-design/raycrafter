@@ -225,12 +225,15 @@ class StageList(QWidget):
         painter.end()
 
 
-def time_left_text(seconds: float | None) -> str:
-    """The time left in words that do not jump about."""
+def time_left_text(progress: SearchProgress) -> str:
+    """The time left in words that do not jump about. An early estimate may be far too short, so
+    "nearly done" is for the last stage only."""
+    seconds = progress.seconds_left
     if seconds is None:
         return "Working out how long it takes"
+    is_last_stage = progress.stage >= len(progress.stages) - 1
     if seconds < 10:
-        return "Nearly done"
+        return "Nearly done" if is_last_stage else "Less than a minute left"
     if seconds < 50:
         return f"About {10 * round(seconds / 10)} seconds left"
     minutes = max(1, round(seconds / 60))
@@ -293,7 +296,7 @@ class RunningPage(QWidget):
         """Show how far it is."""
         self.stages.show_stage(progress.stages, progress.stage)
         self.bar.setValue(round(PROGRESS_STEPS * progress.fraction))
-        self.time_left.setText(time_left_text(progress.seconds_left))
+        self.time_left.setText(time_left_text(progress))
         stage = progress.stages[progress.stage] if progress.stages else ""
         self.doing.setText(": ".join(escape(word) for word in (stage, progress.doing) if word))
         best = progress.best
