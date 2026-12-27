@@ -74,7 +74,7 @@ def test_rim_rays_stay_at_the_edge_and_unblocked_when_aimed_from_the_last_soluti
     model.trace_fast()  # something to start from
     for _ in range(5):
         model.state.elements[2].z += 0.3
-        warm = model.trace_fast()
+        warm = model.trace_fast(from_memory=True)
         cold = analysis.trace_fast(model.state)
         for warm_spot, cold_spot in zip(warm.spots, cold.spots):
             assert warm_spot.x.size == cold_spot.x.size

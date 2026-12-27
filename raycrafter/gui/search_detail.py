@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
     QFrame,
@@ -37,16 +37,19 @@ from raycrafter.core.search_report import (
 )
 from raycrafter.gui.design_drawing import DesignPicture
 from raycrafter.gui.search_curve import CurveView
+from raycrafter.gui.search_list import DOT
 from raycrafter.gui.style import section_label, serif_family
 
+BETWEEN_FIGURES = "&nbsp;\u00b7&nbsp; "
+TABLE_CHANGES = (QEvent.Type.LayoutRequest, QEvent.Type.Show, QEvent.Type.Hide)
+SCROLL_ROOM_PX = 22  # for the scroll bar beside the pane, and the margin before it
+WIDEST_NEEDED_PX = 480  # the list beside it needs room too, in a very wide font
 CURVE_PX = 300  # the figure beside the drawing
 PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
 NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
-ONLY_THE_FOCUS = (
-    "Only what sets the focus needs to be adjustable: fixed mounts will do for the rest."
-)
+FIXED_MOUNTS = "Fixed mounts will do for the rest."
 
 
 def adjustment_words(adjustment: Adjustment) -> str:
@@ -159,11 +162,12 @@ class DesignPane(QFrame):
         self.build_rule = rule()
         column.addWidget(self.build_rule)
         column.addWidget(self.build)
-        scroller = QScrollArea()
+        scroller = self.scroller = QScrollArea()
         scroller.setObjectName("searchScroller")
         scroller.setWidgetResizable(True)
         scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroller.setWidget(inside)
+        self.curve.installEventFilter(self)
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.closer_button)
@@ -176,6 +180,14 @@ class DesignPane(QFrame):
         layout.addLayout(buttons)
         self.closer_button.clicked.connect(self.look_closer)
         self.open_button.clicked.connect(self.open_wanted)
+
+    def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
+        """Keep the pane as wide as the table beside the curve needs: it cannot be scrolled to."""
+        if watched is self.curve and event is not None and event.type() in TABLE_CHANGES:
+            width = self.curve.minimumSizeHint().width() + SCROLL_ROOM_PX
+            width = min(width, WIDEST_NEEDED_PX) if self.curve.isVisibleTo(self) else 0
+            self.scroller.setMinimumWidth(width)
+        return super().eventFilter(watched, event)
 
     def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
         """Show this design of the report."""
@@ -200,14 +212,11 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
         word, size = f"{under}: {word}" if word else under, 17
     else:
         name, figures, size = escape(measure.name), design_figures(measure, design), 21
-    text = (
-        f"<span style=\"font-family: '{serif_family()}'; font-size: {size}px; font-weight: bold;\">"
-        f"{escape(figures)}</span>&nbsp; {name}"
-        + (
-            (f"<br><b>{escape(word)}</b>" if practice else f": <b>{escape(word)}</b>")
-            if word
-            else ""
-        )
+    style = f"font-family: '{serif_family()}'; font-size: {size}px; font-weight: bold;"
+    # The dots between them in the window's own font: the serif one has none, and Qt misplaces it
+    large = [f'<span style="{style}">{escape(each)}</span>' for each in figures.split(DOT)]
+    text = f"{BETWEEN_FIGURES.join(large)}&nbsp; {name}" + (
+        (f"<br><b>{escape(word)}</b>" if practice else f": <b>{escape(word)}</b>") if word else ""
     )
     if design.low is not None and design.high is not None and report.range_words:
         limits = f"{measure.text(design.low)} to {measure.text(design.high)}"
@@ -226,10 +235,13 @@ def build_words(design: ReportedDesign, brief: bool) -> str:
     first = "Make adjustable: " if brief else ""
     chosen = design.adjustments[:1] if brief else design.adjustments
     lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
-    if not lines:
-        lines = [ONLY_THE_FOCUS if design.advice else NOTHING_TO_ADJUST]
+    advice = [escape(each) for each in design.advice]
+    if not lines and advice:  # only what sets the focus, which the advice begins with
+        lines, advice = [f"{advice[0]} {FIXED_MOUNTS}"], advice[1:]
+    elif not lines:
+        lines = [NOTHING_TO_ADJUST]
     if not brief:
-        lines += [escape(each) for each in design.advice]
+        lines += advice
     return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
 
 

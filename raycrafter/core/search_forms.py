@@ -52,6 +52,7 @@ from raycrafter.core.search_objective import (
     magnification_words,
     objective_words,
     tube_lens_mm,
+    unconfirmed_words,
 )
 from raycrafter.core.search_sketch import (
     MIRROR,
@@ -223,8 +224,7 @@ def space_row(
                 else []
             ),
         ),
-        hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
-        + "for a cube, a dichroic or a mount",
+        hint=("" if len(places) > 1 else f"{names[places[0]]}, ") + "for a cube or a mount",
         switch=False,
         held=AT_LEAST,
     )
@@ -298,21 +298,26 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
 
 
-# With two and three lenses. Measured with the starting values and one other heavy program running,
-# in December 2026: a tube lens of two 3 minutes, of three 10; a scan lens of two 3, of three 7 to 8. With
-# three lenses about half of it is the search itself.
-TUBE_MINUTES = ("3 to 8 minutes", "8 to 20 minutes")
-SCAN_MINUTES = ("3 to 8 minutes", "6 to 15 minutes")
+# With two and three lenses. Measured with the starting values on a Mac of 8 cores in December 2026,
+# since the simulated builds are worked out quickly: a tube lens of one 44 s, of two 69 s, of three
+# 214 and 234 s; a scan lens of two 86 s, of three 190 s; a beam expander of two 57 s, of three 75 s
+TUBE_MINUTES = ("1 to 2 minutes", "about 4 minutes")
+SCAN_MINUTES = ("1 to 2 minutes", "3 to 4 minutes")
+EXPANDER_MINUTES = "1 to 2 minutes"
 
 
 def _minutes(most_lenses: int, several: tuple[str, str]) -> str:
     """About how long a tube or scan lens search takes."""
-    return "1 to 5 minutes" if most_lenses == 1 else several[min(most_lenses, 3) - 2]
+    return "about 1 minute" if most_lenses == 1 else several[min(most_lenses, 3) - 2]
 
 
-# Onto a detector, with one kind of cube, by the number of lenses: measured in December 2026
-DETECTOR_MINUTES = {2: 2.0, 3: 4.0, 4: 5.0}
+# Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
+# 218 s (187 s with no cube), four 239 s with no cube
+DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0}
 FOUR_AND_TWO_CUBES_MINUTES = 10.0
+# Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
+# are nine times as many as with Thorlabs alone
+TWO_WITHOUT_CUBES_MINUTES = {1: 3.0, 2: 15.0}  # by the number of makers
 KINDS_OF_CUBE = {0: 1, 1: 6, 2: 26}  # tried for "whichever is best", by the number of cubes
 
 
@@ -322,10 +327,12 @@ def _minutes_onto_detector(values: Values) -> str:
     minutes = DETECTOR_MINUTES[lenses]
     if lenses == 4 and cubes == 2:
         minutes = FOUR_AND_TWO_CUBES_MINUTES
+    if lenses == 2 and not cubes:
+        minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
     if values["cube"] == ANY_CUBE:
         minutes *= KINDS_OF_CUBE[cubes]
     if minutes < 15.0:
-        return f"about {minutes:.0f} minutes"
+        return f"about {minutes:.0f} minute{'' if minutes == 1.0 else 's'}"
     if minutes < 75.0:
         return f"about {5.0 * round(minutes / 5.0):.0f} minutes"
     return f"about {round(minutes / 60.0)} hours"
@@ -335,8 +342,8 @@ def time_words(minutes: str) -> tuple[str, str]:
     """How long a search takes, for a form's outlook."""
     return (
         f"It takes {minutes}",
-        ("Longest on a busy computer. " if " to " in minutes else "")
-        + "You can go on working meanwhile, and end it early with the best designs so far.",
+        "Longer on a busy computer. You can go on working meanwhile, and end it early with the best "
+        "designs so far.",
     )
 
 
@@ -362,6 +369,7 @@ FROM_THE_BACK = "from the back of the objective"
 DRAWN_AT_SHARE = 0.4  # of the focal length: where the drawing has the first lens if any will do
 LARGEST_ANGLE_DEG, LARGEST_SCAN_DEG = 30.0, 40.0
 BACK_APERTURE = "Back aperture diameter"  # of the objective
+TOO_SHORT = "Too short for this focal length"
 
 
 def tube_lens_form() -> SearchForm:
@@ -408,7 +416,7 @@ def tube_lens_form() -> SearchForm:
                 f"More than {LARGEST_ANGLE_DEG:g}\u00b0 either way: too much for this search",
             )
         if values["longest"] < 0.5 * values["focal_mm"]:
-            return "longest", "Too short for this focal length"
+            return "longest", TOO_SHORT
         if values["room_mm"] >= values["longest"]:
             return "room", "There must be more length than room behind"
         return shared_problem(values)
@@ -488,6 +496,7 @@ def tube_lens_form() -> SearchForm:
                 "Lenses are never quite centred or spaced as drawn. Tolerancing works out each "
                 "good design many times with the usual errors, and the list is in that order.",
             ),
+            *unconfirmed_words(values),
             SCANNING_TOO,
             colours_words(values),
             time_words(_minutes(values["most_lenses"], TUBE_MINUTES)),
@@ -538,6 +547,11 @@ def scan_lens_form() -> SearchForm:
     def hints(values: Values) -> dict[str, str]:
         image_mm = _image_mm(values["focal_mm"], values["angle_deg"])
         return {**shared_hints(values), "angle": f"scans a line {image_mm:.1f} mm long"}
+
+    def problem(values: Values) -> tuple[str, str]:
+        if values["longest"] < 0.5 * values["focal_mm"]:
+            return "longest", TOO_SHORT
+        return shared_problem(values)
 
     return SearchForm(
         SCAN_LENS,
@@ -596,7 +610,7 @@ def scan_lens_form() -> SearchForm:
         ],
         folded=shared_words,
         hints=hints,
-        problem=shared_problem,
+        problem=problem,
     )
 
 
@@ -622,8 +636,8 @@ def expander_form() -> SearchForm:
             else "safe for strong pulses, and shorter"
         )
         ratio = values["out_mm"] / values["in_mm"]
-        wider = f"{ratio:.2g} times wider" if ratio >= 1.0 else f"{1.0 / ratio:.2g} times narrower"
-        return {**shared_hints(values), "out": wider, "focus": focus}
+        width = f"{ratio:.3g} times as wide as before"
+        return {**shared_hints(values), "out": width, "focus": focus}
 
     return SearchForm(
         EXPANDER,
@@ -672,7 +686,7 @@ def expander_form() -> SearchForm:
         ),
         outlook=lambda values: [
             colours_words(values),
-            time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes"),
+            time_words(EXPANDER_MINUTES),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,
@@ -783,6 +797,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                             *((name, name) for name in part_numbers()),
                         ),
                         tip="Which cube",
+                        shown=lambda values: values["cubes"] > 0,
                     ),
                 ),
             ),
@@ -835,8 +850,8 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         sketch=sketch,
         asked=lambda values: (
             f"{values['source_mm']:g} mm guide of NA {values['aperture']:g} onto "
-            f"{detector_name(values)}, {values['cubes']} cube"
-            f"{'' if values['cubes'] == 1 else 's'}, {in_words(values)}"
+            f"{detector_name(values)}, {('no cube', '1 cube', '2 cubes')[values['cubes']]}, "
+            f"{in_words(values)}"
         ),
         outlook=outlook,
         folded=shared_words,

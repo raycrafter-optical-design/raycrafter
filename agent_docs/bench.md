@@ -502,7 +502,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   5. The drawing shows what is searched, from the same scene: every lens place, cube and housing.
   6. A limit follows what it depends on until the user types one, and what is already used up is shown.
   7. The design's own figure first, with where it is taken, then "tolerancing suggests ... in practice"
-     (`design_figures`, `practice_words` of `c.search_report`: the only words for it). Never the worst alone.
+     (`design_figures`, `practice_words` of `c.search_report`: the only words for it, in few words in a narrow place). Never the worst alone.
+     The light onto a detector and a swapped lens are not toleranced: their explanation says so. The bench opens at
+     the colour the figures are for (`strehl_adapter.Reporter._as_opened`), so that it shows the same ones.
   8. A plain way back to the first page from everywhere.
   9. Start values are the usual case, and a part that is not in the list can be given by hand.
   10. Numbers that change live stay in their places.

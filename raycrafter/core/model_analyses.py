@@ -104,8 +104,14 @@ class ModelAnalyses:
         exact_lit_pupil: bool = True,
         fan_along: str = "y",
         spots_within_s: float | None = None,
+        from_memory: bool = False,
     ) -> analysis.FastTrace:
-        """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
+        """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``).
+
+        ``from_memory`` starts aiming at a filled stop from the last trace, for the window's
+        redraws: quicker, but see ``AimMemory``. The default is as the design opened afresh."""
+        if not from_memory:
+            self.aim_memory = AimMemory()
         return analysis.trace_fast(
             self.state,
             detector_ray_count,
@@ -121,9 +127,13 @@ class ModelAnalyses:
         spot_rings: int = analysis.SPOT_RINGS,
         exact_lit_pupil: bool = True,
         spots_within_s: float | None = None,
+        from_memory: bool = False,
     ) -> analysis.FastTrace:
         """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
-        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
+        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane.
+        ``from_memory``: as for ``trace_fast``."""
+        if not from_memory:
+            self.aim_memory = AimMemory()
         return analysis.trace_fast(
             self.evaluated_state(),
             0,

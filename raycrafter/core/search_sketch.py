@@ -131,7 +131,9 @@ def add_space(sketch: Sketch, where: str, length: float, image_z: float) -> None
     lens_zs = [lens.z for lens in sketch.lenses]
     first, last = min(lens_zs), max(lens_zs)
     if where == BEFORE:
-        start = first - length - 0.1 * abs(first - sketch.z_range[0])
+        begins = sketch.z_range[0]
+        spare = first - begins - length
+        start = begins + 0.5 * spare if spare > 0.0 else first - 1.1 * length
     elif where == BETWEEN and last > first:
         start = 0.5 * (first + last - length)
     else:  # one group of lenses is drawn as one: what is between them shows beside it

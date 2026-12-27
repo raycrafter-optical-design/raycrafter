@@ -20,10 +20,7 @@ from dataclasses import dataclass, replace
 
 from raycrafter.core.search_form import CHOICE, EXACTLY, UP_TO, Box, Row, Values, number
 
-MAKER_TIP = (
-    "Whose objective. Its magnification is for the maker's own tube lens. For Zeiss 164.5 mm is taken, "
-    "which no page of Zeiss's confirms: if yours differs, type the focal length below."
-)
+MAKER_TIP = "Its magnification is for this maker's own tube lens"
 ANGLE, OBJECTIVE, FIELD = "angle", "objective", "field"  # the rows
 ANGLE_HOW, FROM_OBJECTIVE, AS_ANGLE = "angle_how", "from an objective", "as an angle"
 MAKER, MAGNIFIES, NA, FIELD_MM = "objective_maker", "objective_x", "objective_na", "field_mm"
@@ -40,11 +37,14 @@ class Maker:
         The focal length of that tube lens.
     source : str
         Where the maker says so. All looked at in December 2026.
+    is_confirmed : bool
+        False if no page of the maker's own gives that focal length: the form then says so.
     """
 
     name: str
     tube_lens_mm: float
     source: str
+    is_confirmed: bool = True
 
 
 MAKERS = (
@@ -67,6 +67,7 @@ MAKERS = (
         "Zeiss",
         164.5,
         "Zeiss, basic principles of infinity optical systems (a list that names no maker)",
+        is_confirmed=False,
     ),
     # Some of the objectives that Thorlabs sells are for 180 mm, and say so
     Maker("Thorlabs", 200.0, "Thorlabs, infinity-corrected tube lenses, objectgroup_id=5834"),
@@ -141,7 +142,25 @@ def back_aperture_words(values: Values) -> str:
 
 def objective_words(values: Values) -> str:
     """The words beside the objective: what is taken from it."""
-    return f"f = {objective_focal_mm(values):.2f} mm: nothing else of it is used"
+    maker = BY_NAME[values[MAKER]]
+    focal = f"f = {objective_focal_mm(values):.2f} mm"
+    if not maker.is_confirmed:
+        return f"{maker.tube_lens_mm:g} mm tube lens: not confirmed by {maker.name}"
+    return f"{focal}: nothing else of it is used"
+
+
+def unconfirmed_words(values: Values) -> list[tuple[str, str]]:
+    """For a form's outlook: that a maker's tube lens is an assumption, where it is one."""
+    maker = BY_NAME[values[MAKER]]
+    if maker.is_confirmed or not is_from_objective(values):
+        return []
+    return [
+        (
+            f"A {maker.name} tube lens is taken to be {maker.tube_lens_mm:g} mm",
+            f"We found no page of {maker.name}'s that says so. The objective's magnification is for "
+            "that lens: if yours differs, give the largest angle instead.",
+        )
+    ]
 
 
 def magnification_words(values: Values, focal_mm: float) -> str:

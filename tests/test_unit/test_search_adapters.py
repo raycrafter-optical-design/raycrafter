@@ -26,6 +26,7 @@ from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import LensSlot
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.model import OpticalModel
@@ -51,6 +52,7 @@ from raycrafter.core.search_report import (
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
+from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_expander_table import small_expander_catalog
@@ -159,7 +161,30 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     facts = {fact.name: fact.value for fact in best.facts}
     assert facts["Focal length"] == f"{shown:.1f} mm"
     assert "Strehl ratio of the design" not in facts  # the curve has it
+    # The bench opens at the colour the window's figures are for, and shows the same
+    bench = result.benches[best.key]
+    middle = bench.fields[bench.selected_field_index]
+    colours = sorted({light.wavelength_nm for light in bench.fields})
+    middle_nm = colours[len(colours) // 2]
+    assert middle.wavelength_nm == middle_nm and middle.angle_deg == 0.0
+    stretched = facts["Stretches pulses by"].replace(",", "")
+    assert stretched == f"{compute_dispersion(bench).gdd_fs2:.0f} fs\u00b2 at {middle_nm:g} nm"
+    share, _per_cent, *colour = facts["Light lost"].split()
+    assert len(colour) == (3 if len(colours) > 1 else 0)  # "at 450 nm"
+    lost_at_nm = float(colour[1]) if colour else middle_nm
+    passed = compute_transmission(with_colour(bench, lost_at_nm)).glass_and_coatings
+    assert float(share) == pytest.approx(100.0 * (1.0 - passed), abs=0.6)
     check_curve(best, result.benches[best.key])
+
+
+def with_colour(bench, wavelength_nm):
+    """The bench with its light on the axis at that wavelength selected."""
+    chosen = next(
+        number
+        for number, light in enumerate(bench.fields)
+        if light.wavelength_nm == wavelength_nm and light.angle_deg == 0.0
+    )
+    return replace(bench, selected_field_index=chosen)
 
 
 def check_curve(design, bench):
@@ -296,10 +321,11 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     assert report.measure.mark == pytest.approx(94.5, abs=0.5)
     assert best.low <= best.value <= best.high < report.measure.mark
     facts = {fact.name: fact.value for fact in best.facts}
-    whole = float(facts["Through the whole glass"].removesuffix(" %"))
+    whole = float(facts["As the bench shows it"].removesuffix(" %"))
     assert whole >= best.value - 0.1  # a mount can only take light away
     shown = 100.0 * compute_collection(result.benches[best.key]).delivered
     assert shown == pytest.approx(whole, abs=1.0)
+    assert not any("element" in note for each in report.everything for note in each.notes)
 
 
 def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
@@ -434,3 +460,26 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
     )
     if before != 0.78:  # the sentence for scripts is written again with the numbers
         assert f"{before} \u2192 {after}" in advice.advice
+
+
+def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
+    """Hardly a pair is ruled out there: at the shares with a cube, "nearly done" stood for
+    minutes."""
+    values = collection_adapter.joined_form().starting_values()
+    search = collection_adapter.SEARCH
+    for cubes, share in ((0, 0.80), (1, 0.08)):
+        scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
+        told = []
+        progress = collection_adapter._Progress(scene, told.append)
+        progress.search(0.25, "10 pairs tried")
+        progress.search(1.0, "20 pairs tried")
+        assert {each.stage for each in told} == {search}
+        assert told[1].fraction - told[0].fraction == pytest.approx(share, abs=0.01)
+
+
+def test_a_light_form_without_cubes_asks_for_no_cube_and_says_so():
+    form = collection_adapter.joined_form()
+    values = {**form.starting_values(), "cubes": 0}
+    box = next(box for row in form.every_row for box in row.boxes if box.key == "cube")
+    assert box.shown is not None and not box.shown(values) and box.shown({**values, "cubes": 1})
+    assert "no cube" in form.asked(values)

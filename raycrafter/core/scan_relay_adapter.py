@@ -161,7 +161,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     request = checked_relay(request_of(values))
     reporter = Reporter(
         request,
-        _facts,
+        lambda design: _facts(design, request),
         "at the worst scan angle and the worst colour",
         shown_as=_up_to_the_objective,
         set_parallel=SET_PARALLEL,
@@ -289,7 +289,7 @@ def _up_to_the_objective(design: FoundDesign) -> OpticalState:
     return without_objective(design.state)
 
 
-def _facts(design: FoundDesign) -> list[Fact]:
+def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
     assert isinstance(design, RelayDesign) and design.relay is not None
     relay = design.relay
     cut = 100.0 * (1.0 - relay.edge_share)
@@ -311,7 +311,7 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Angle at the objective", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
         ),
-        light_lost(design),
+        light_lost(design, request.wavelengths_nm),
     ]
     if relay.curvature_depths is not None:
         depths = f"{relay.curvature_depths:.1f} depths of focus"

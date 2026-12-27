@@ -870,4 +870,6 @@ W: a CRS 8 kHz in an 8 mm beam read 100 % on the detector where 61 % falls on th
 ### 261227 A cut beam's measured spot may not be far wider than its drawn rays (evaluation#318 Job 32, review)
 D: `spots._wider_than_drawn` (RMS 1.4 times the drawn rays', 30 or more through): measured by the plain grid instead.
 W: where a pupil folds over, a few measuring rays aimed from the last redraw's solutions crossed the stop from the other side: 14.0 µm after an edit, 9.0 µm
-opened anew (reversed US02528212-1). Left: smaller differences (13 % in 1 of about 1500 well-lit cases, a lens used backwards); a fresh aiming at every redraw would cure them, but is slow.
+opened anew (reversed US02528212-1).
+Also where they land over twice as far out as the drawn ones (`REACHES_BEYOND_DRAWN`): reversed WO2017-138250_Example02P read
+211 µm opened anew, 183 µm after edits and by 48 rings: there the fresh aim was the wrong one.

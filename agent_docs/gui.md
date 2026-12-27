@@ -382,6 +382,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
   plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most). One pass at a time: the next waits for a stale one to end. Should
   the pass fail, `MW.measure_spots_in_redraw` measures them in the redraw: held-back spots never stay.
+  After a redraw aimed at a filled stop from the one before (`FastTrace.aimed_from_memory`), the pass comes after
+  `SETTLED_MS` (0.3 s; `HELD_BACK_MS` if spots are held back) and traces all the redraw shows (`DrawnDesign`: the rays drawn too) with an empty
+  `AimMemory` (`FreshTraces`). `MW.show_fresh_traces` gives that memory to the OM and redraws only if something shown
+  differs (`c.trace_agreement`). `changed` also stops a running pass at its next aiming step (`aiming.given_up_when`).
 - `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
   `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
   the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
@@ -434,7 +438,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
   `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`: any
-  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
   heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the

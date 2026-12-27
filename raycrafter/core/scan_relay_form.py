@@ -50,6 +50,7 @@ from raycrafter.core.search_objective import (
     is_from_objective,
     largest_angle_deg,
     objective_words,
+    unconfirmed_words,
 )
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
 
@@ -222,6 +223,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                 "What one lens does wrong the other may put right. The best pair chosen one by "
                 "one stands beside the result, and a pair that you can buy.",
             ),
+            *unconfirmed_words(values),
             relay_colours_words(values),
             time_words(RELAY_MINUTES),
         ],

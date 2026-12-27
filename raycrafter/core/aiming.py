@@ -10,7 +10,9 @@ optics. It has no Qt code.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import numpy as np
@@ -50,8 +52,36 @@ WHILE_DRAGGING = AimingEffort(max_steps=MAX_STEPS_WHILE_DRAGGING, retry_from_lin
 Evaluate = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 
+class AimingGivenUp(Exception):
+    """Aiming stopped because its result is no longer wanted (``given_up_when``)."""
+
+
+# Set within ``given_up_when``; a context variable, so no other thread's aiming is affected.
+_no_longer_wanted: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "aiming_no_longer_wanted", default=None
+)
+
+
+@contextlib.contextmanager
+def given_up_when(no_longer_wanted: Callable[[], bool]) -> Iterator[None]:
+    """Within this block, in this thread, aiming asks ``no_longer_wanted`` before each step and
+    raises ``AimingGivenUp`` once it says True: for work in a thread that an edit overtakes."""
+    token = _no_longer_wanted.set(no_longer_wanted)
+    try:
+        yield
+    finally:
+        _no_longer_wanted.reset(token)
+
+
+def _check_still_wanted() -> None:
+    no_longer_wanted = _no_longer_wanted.get()
+    if no_longer_wanted is not None and no_longer_wanted():
+        raise AimingGivenUp
+
+
 def jacobians(evaluate: Evaluate, unknowns: np.ndarray, rows: np.ndarray, step: float):
     """d(position)/d(unknowns) of each ray, n x 2 x 2, by finite differences (one trace)."""
+    _check_still_wanted()
     count = len(rows)
     offsets = np.array([[0.0, 0.0], [step, 0.0], [0.0, step]])
     probes = (unknowns[None, :, :] + offsets[:, None, :]).reshape(3 * count, 2)
@@ -122,6 +152,7 @@ def aim(
         errors[lost] = evaluate(unknowns[lost], rows[lost]) - targets[lost]
 
     for _ in range(max_steps):
+        _check_still_wanted()
         error_size = np.hypot(errors[:, 0], errors[:, 1])
         unsolved = np.flatnonzero(~(error_size <= tolerance) & np.isfinite(error_size))
         if unsolved.size == 0:

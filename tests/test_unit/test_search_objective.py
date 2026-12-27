@@ -54,6 +54,11 @@ def test_the_tube_lens_is_the_makers_own(maker, tube_mm):
     assert objective.tube_lens_mm(values) == tube_mm
     assert objective.magnification_words(values, tube_mm) == ""
     assert objective.BY_NAME[maker].source
+    # A focal length that no page of the maker's gives is said to be one, beside the objective
+    words = objective.objective_words(values)
+    assert (f"not confirmed by {maker}" in words) == (maker == "Zeiss")
+    said = " ".join(heading for heading, _words in tube_lens_form().outlook(values))
+    assert (f"taken to be {tube_mm:g} mm" in said) == (maker == "Zeiss")
 
 
 def test_another_tube_lens_changes_the_magnification():

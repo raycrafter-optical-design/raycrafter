@@ -490,12 +490,15 @@ def design_figures(measure: Measure, design: ReportedDesign, brief: bool = False
     return " \u00b7 ".join(f"{measure.text(value)} {where}".strip() for where, value in places)
 
 
-def practice_words(measure: Measure, design: ReportedDesign) -> str:
-    """What the tolerancing suggests, in the words used everywhere; empty for another measure."""
+def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False) -> str:
+    """What the tolerancing suggests, in the words used everywhere; empty for another measure. With
+    ``brief``, for a narrow place where the whole sentence stands beside it."""
     if not measure.in_practice:
         return ""
     if design.value is None:
         return "not toleranced"
+    if brief:
+        return f"in practice {measure.text(design.value)}"
     return f"tolerancing suggests {measure.text(design.value)} in practice"
 
 

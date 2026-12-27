@@ -139,3 +139,29 @@ def test_a_space_and_a_pulse_limit_are_asked_for_and_say_if_they_are_in_the_way(
     facts = {fact.name: fact.value for fact in report.designs[0].facts}
     assert float(facts["Free space"].split()[0]) >= 99.9
     assert 100.0 < float(facts["Pulses behind"].split()[0]) <= 400.0
+
+
+def test_a_search_that_was_cancelled_does_not_change_which_lens_is_swapped(searched):
+    bench, _told, result = searched  # it was for lens 1
+
+    class Jobs:
+        def start(self, *_what):
+            return "job"
+
+        def cancel(self, _job):
+            return {}
+
+        def status(self, _job):
+            return {"state": "done"}
+
+        def result(self, _job):
+            benches = {key: state_to_dict(each) for key, each in result.benches.items()}
+            return {"benches": benches, "report": report_to_plain(result.report)}
+
+    search = lens_search_jobs.BetterLensSearch(lambda: bench, 1, Jobs())
+    values = search.form.starting_values()
+    assert search.start(values).report() is not None
+    search.start({**values, "lens": 0}).cancel()
+    opened = search.design("found 1")
+    assert opened.elements[0].part_number == bench.elements[0].part_number
+    assert opened.elements[1].part_number == result.report.designs[0].parts[1].part_number
