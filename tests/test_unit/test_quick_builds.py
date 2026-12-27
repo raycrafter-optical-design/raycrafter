@@ -117,11 +117,18 @@ def test_a_build_with_no_light_scores_nothing():
 
 
 def test_light_that_a_rim_cuts_gets_rays_enough():
-    # With few, the edge of the light fell between them: one point of the field was 0.05 too good
-    state = bench_of([("AC254-500-B", False)], [], 20.0, angle_deg=3.0).state()
+    # With few, the edge of the light fell between them. The image is too good for the other reason
+    # for many rays (``SCATTERED_WAVES``).
+    bench = bench_of([("AC254-200-B", False)], [], 16.0)
+    bench.lock_source_gap(False)
+    bench.set_source_gap(200.0)
+    bench.set_field(0, angle_deg=1.5)
+    state = bench.state()
     grid = field_grid(state, [980.0])
-    full = np.ravel(evaluate_build(state, grid, {}).strehl)
-    assert strehl_of_build(state, grid, {}) == pytest.approx(full, abs=0.006)
+    full = evaluate_build(state, grid, {})
+    assert full.vignetted and full.rms_waves.max() < 0.1
+    # 0.01 off with few
+    assert strehl_of_build(state, grid, {}) == pytest.approx(np.ravel(full.strehl), abs=0.005)
 
 
 def test_the_seed_of_the_design_chooses_the_builds():
