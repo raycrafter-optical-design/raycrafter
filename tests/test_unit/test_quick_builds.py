@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core.build_model import MANY_RAYS, _peak
+from raycrafter.core.build_model import MANY_RAYS, _brightest_tilt, _peak
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
@@ -82,7 +82,9 @@ def test_the_brightest_place_of_a_ring_is_found():
     around = 0.5 * np.linspace(0.0, 1.0, 201)
     ring = [abs(np.sum(share * np.exp(2j * np.pi * (defocus + r * 2.0 * x)))) ** 2 for r in around]
     assert max(ring) > 0.04
-    assert _peak(defocus[None], tilts, share[None]) == pytest.approx(max(ring), abs=2e-3)
+    start = _brightest_tilt(defocus[None], tilts, share[None])
+    found = _peak(defocus[None], tilts, share[None], start)
+    assert found == pytest.approx(max(ring), abs=2e-3)
 
 
 def test_no_gap_is_set_inside_an_assembly_or_against_the_design_s_own_choice():

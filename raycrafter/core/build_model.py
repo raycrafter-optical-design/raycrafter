@@ -166,7 +166,8 @@ class BuildModel:
     ) -> tuple[np.ndarray, np.ndarray]:
         """The lowest Strehl ratio over the lights in each build once the focus is set, and how
         far that was moved (mm; of the middle light if each has its own). ``focus_error_mm``: how
-        far from its best the focus is left in each build."""
+        far from its best the focus is left in each build. The peak of a poor image is not looked
+        for beside its middle, which would take too long for so many: it may come out too low."""
         waves, error, shift, travel = self._focused(errors, focus_error_mm)
         poor = float(np.median(error.max(axis=1))) > POOR_WAVES**2
         looked_at = np.argsort(error, axis=1)[:, -(LIGHTS_IF_POOR if poor else LIGHTS_LOOKED_AT) :]
@@ -181,7 +182,7 @@ class BuildModel:
         waves, _error, shift, _travel = self._focused(errors)
         waves = waves + shift[:, :, None] * self.focus
         tilts = np.broadcast_to(self.tilts, (len(errors), *self.tilts.shape))
-        return _peak(waves, tilts, self.share)
+        return _peak(waves, tilts, self.share, _brightest_tilt(waves, tilts, self.share))
 
     def best_focus(self, errors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """How far the focus is moved in each build (mm), and what RMS wavefront error (waves)
@@ -192,7 +193,8 @@ class BuildModel:
     @property
     def strehl_as_it_is(self) -> np.ndarray:
         """The Strehl ratio of every light of the design itself, its focus left alone."""
-        return _peak(self.parts[0], self.tilts, self.share)
+        waves = self.parts[0]
+        return _peak(waves, self.tilts, self.share, _brightest_tilt(waves, self.tilts, self.share))
 
     def _focused(
         self, errors: np.ndarray, focus_error_mm: np.ndarray | None = None
@@ -233,11 +235,13 @@ class BuildModel:
         return waves, error, shift, travel
 
 
-def _peak(waves: np.ndarray, tilts: np.ndarray, share: np.ndarray) -> np.ndarray:
+def _peak(
+    waves: np.ndarray, tilts: np.ndarray, share: np.ndarray, start: np.ndarray | None = None
+) -> np.ndarray:
     """The peak of the image of each wavefront (the last axis is the rays), over that of a perfect
-    one: found by Newton steps from where the wavefront's mean tilt puts it, or if its error is large
-    from the brightest place near there."""
-    lean = _brightest_tilt(waves, tilts, share)
+    one: found by Newton steps from where the wavefront's mean tilt puts it, or from ``start``
+    (``_brightest_tilt``)."""
+    lean = np.zeros((*waves.shape[:-1], 2)) if start is None else start
     best = np.zeros(waves.shape[:-1])
     phase = 2.0 * np.pi * waves
     turns = 2.0 * np.pi * tilts
