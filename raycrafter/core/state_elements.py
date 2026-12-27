@@ -768,7 +768,7 @@ class DetectorHousing:
     openings: tuple[HousingOpening, ...]
 
 
-@dataclass
+@dataclass(frozen=True)
 class Detector:
     """A sensor's active area on the image plane, centred on the axis (see ``detector``).
 

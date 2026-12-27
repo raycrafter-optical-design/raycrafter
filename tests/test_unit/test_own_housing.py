@@ -113,6 +113,7 @@ def test_the_search_is_given_ones_own_and_takes_it_as_the_makers():
     changed = {**values, "detector": "own", "own": json.loads(json.dumps(own_plain(narrowed(2.0))))}
     scene = collection_adapter.scene_of(changed)
     assert scene_from_plain(json.loads(json.dumps(scene_to_plain(scene)))) == scene
+    assert len({scene, own, named}) == 3  # the search keeps scenes in a set
     assert form.problem(changed) == ("", "") and "own detector" in form.asked(changed)
     assert collection_adapter.ceiling(changed) < collection_adapter.ceiling(
         {**changed, "own": own_plain(NAMED)}

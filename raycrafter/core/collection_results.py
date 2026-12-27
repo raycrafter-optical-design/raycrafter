@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -438,7 +438,7 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
     state.source_z = SOURCE_Z_MM
     detector = scene.detector
     if detector.own is not None:
-        state.detector = replace(detector.own)
+        state.detector = detector.own
     elif detector.part_number is not None:
         set_detector(state, part_number=detector.part_number)
     elif detector.shape == SQUARE:
