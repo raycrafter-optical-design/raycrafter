@@ -18,7 +18,7 @@ from raycrafter.core.scan_lens_request import (
     mirror_reach_mm,
     mirror_sentence,
 )
-from raycrafter.core.search_limits import BEHIND, SearchLimits, checked_limits
+from raycrafter.core.search_limits import BEHIND, SearchLimits, check_numbers, checked_limits
 from raycrafter.core.tube_lens_request import (
     LARGEST_FIELD_DEG,
     MOST_DESIGNS,
@@ -230,15 +230,12 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
         )
     wavelengths = checked_wavelengths(request.wavelengths_nm)
     suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
+    check_numbers(request, MOST_DESIGNS)
     if not FEWEST_LENSES <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:
         raise ValueError(
             f"The numbers of lenses, scan lens and tube lens together, must be from {FEWEST_LENSES} "
             f"to {MOST_LENSES}, the fewest no more than the most"
         )
-    if not 1 <= request.designs <= MOST_DESIGNS:
-        raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
-    if request.as_built_builds < 10:
-        raise ValueError("At least 10 builds are needed to say how a design is as built")
     low, high = _scan_range(request, magnification)
     free_mm = FREE_SPACE_MM if request.free_space_mm is None else request.free_space_mm
     furthest = request.most_mirror_distance_mm

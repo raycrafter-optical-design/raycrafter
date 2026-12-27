@@ -5,6 +5,9 @@ are the packaged catalogue's own.
 
 import functools
 
+from raycrafter.core.scan_lens_request import ScanLensRequest
+from raycrafter.core.scan_lens_result import ScanLensResult
+from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -24,8 +27,18 @@ PARTS = (
 )
 
 
+ASKED = ScanLensRequest(50.0, designs=3, as_built=False)
+
+
 @functools.cache
 def small_scan_catalog() -> LensCatalog:
     """The lenses as a catalogue."""
     everything = load_catalog()
     return LensCatalog([everything.find(part_number) for part_number in PARTS])
+
+
+@functools.cache
+def found_scan_lenses() -> ScanLensResult:
+    """What the search finds among them for ``ASKED``: worked out once for all the tests that
+    look at it (half a minute). They must not change it."""
+    return find_scan_lenses(ASKED, small_scan_catalog())

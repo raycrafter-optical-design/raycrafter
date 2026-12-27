@@ -13,7 +13,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from raycrafter.core.search_limits import SearchLimits, checked_limits, fewest_with_space
+from raycrafter.core.search_limits import (
+    SearchLimits,
+    check_numbers,
+    checked_limits,
+    fewest_with_space,
+)
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 
 SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
@@ -246,6 +251,7 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     _positive("smallest lens diameter", request.smallest_diameter_mm)
     _positive("largest lens diameter", request.largest_diameter_mm)
     _positive("margin for the preferred supplier", request.preference_margin_percent, True)
+    check_numbers(request, MOST_DESIGNS)
     if not 1 <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:
         raise ValueError(
             f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
@@ -253,10 +259,6 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     request = checked_limits(request, wavelengths)
     fewest = fewest_with_space(request, request.fewest_lenses, request.most_lenses)
     suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
-    if not 1 <= request.designs <= MOST_DESIGNS:
-        raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
-    if request.as_built_builds < 10:
-        raise ValueError("At least 10 builds are needed to say how a design is as built")
     focal = request.focal_length_mm
     filled = replace(
         request,

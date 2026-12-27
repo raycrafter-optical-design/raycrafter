@@ -16,7 +16,7 @@ from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.scan_lens_measures import scan_measures
-from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan
+from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.scan_lens_result import bought_sentence, poor_sentence
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.scan_lens_task import even_focus, polish
@@ -24,14 +24,12 @@ from raycrafter.core.searched_design import AsBuilt
 from raycrafter.core.tube_lens_search import are_alike
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
-from tests.small_scan_lens_table import small_scan_catalog
-
-ASKED = ScanLensRequest(50.0, designs=3, as_built=False)
+from tests.small_scan_lens_table import ASKED, found_scan_lenses, small_scan_catalog
 
 
 @pytest.fixture(scope="module")
 def result():
-    return find_scan_lenses(ASKED, small_scan_catalog())
+    return found_scan_lenses()
 
 
 @pytest.fixture(scope="module")
@@ -102,6 +100,7 @@ def test_the_other_scan_lenses_to_buy_are_shown_at_their_own_focal_length(result
     sentence = result.covered[-1]
     assert "is not as good as the bought Thorlabs LSM54-850" in sentence
     assert "8 % longer: larger spots, an easier task" in sentence
+    assert "17.8 mm in front of it, nearer than the 18 mm of room" in sentence
 
 
 def test_what_a_bought_lens_loses_in_its_making_can_only_speak_for_the_design(result):

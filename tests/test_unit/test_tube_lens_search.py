@@ -75,6 +75,23 @@ def test_the_bought_tube_lens_is_beside_them(result):
     assert bought.measures.transmission == [None, None, None]  # a black box does not say
 
 
+def test_what_a_design_loses_as_built_is_told_by_the_builds_own_measure(result):
+    """The Strehl ratios on paper are of another image plane: 0.02 was said to be 0.00."""
+
+    def as_built(design, median, without_errors):
+        built = searched_design.AsBuilt(
+            median, 0.002, median, median, 1.0, without_errors, 30, [980.0], False
+        )
+        measures = replace(design.measures, strehl=[median] * 3, as_built=built)
+        return replace(design, measures=measures)
+
+    best = as_built(result.designs[0], 0.80, 0.86)
+    verdict, _, loss = tube_lens_result.comparison(
+        best, as_built(result.bought_lens, 0.84, 0.86), True
+    )
+    assert loss == pytest.approx(0.06) and verdict == "about as good as"
+
+
 def test_it_says_what_it_covered_and_left_out(result):
     text = " ".join(result.covered)
     assert "9 lens shapes" in text

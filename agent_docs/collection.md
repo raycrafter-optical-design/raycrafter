@@ -41,7 +41,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   `ct.collection_search_worker`: a `BackgroundJobs` kind; stop = a file, as the gap search; every design saved as a project, opened with
   `load_project`). Pipeline:
   - `c.collection_scene`: `CollectionScene` (plain frozen dataclasses: `GuideSource`, parts = `LensSlot` | `CageCube` | `GlassCube` in
-    order, `DetectorChoice` by part or size, `clearance_mm` 2, `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
+    order, `DetectorChoice` by part or size, `clearance_mm` 2 (no free space or pulse limit as in the other searches; the docstrings say so), `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
     `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 5+ slots, a cube first or
     last, a glass cube, a dichroic passed (tilted plate), a medium, unknown parts and suppliers, values that are no numbers); `cube_choices` names every `ANY_CUBE` (all of
     one cage size); `ceiling` = size x NA the detector takes through its housing over the guide's (`detector_samples`);

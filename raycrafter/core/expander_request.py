@@ -14,6 +14,7 @@ from raycrafter.core.search_limits import (
     BEFORE,
     BEHIND,
     SearchLimits,
+    check_numbers,
     checked_limits,
     fewest_with_space,
 )
@@ -170,15 +171,12 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
         or request.preference_margin_percent < 0
     ):
         raise ValueError("The margin for the preferred supplier must be 0 or more")
+    check_numbers(request, MOST_DESIGNS)
     if not FEWEST_LENSES <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:
         raise ValueError(
             f"The numbers of lenses must be from {FEWEST_LENSES} to {MOST_LENSES}, the fewest no "
             "more than the most"
         )
-    if not 1 <= request.designs <= MOST_DESIGNS:
-        raise ValueError(f"The number of designs must be from 1 to {MOST_DESIGNS}")
-    if request.as_built_builds < 10:
-        raise ValueError("At least 10 builds are needed to say how a design is as built")
     suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
     request = checked_limits(request, wavelengths)
     if request.free_space_at in (BEFORE, BEHIND):  # free anyway (``PARALLEL_SPACE_SENTENCE``)

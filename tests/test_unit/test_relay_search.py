@@ -2,6 +2,7 @@
 errors add, the fast numbers against RayCrafter's own, what it returns and what it refuses."""
 
 import json
+from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -17,10 +18,15 @@ from raycrafter.core.relay_combinations import (
     judged,
     pairs,
 )
-from raycrafter.core.relay_lists import focal_grid
-from raycrafter.core.relay_measures import share_inside, spacing_per_focus
+from raycrafter.core.relay_lists import RelayCoverage, focal_grid
+from raycrafter.core.relay_measures import (
+    build_relay,
+    measure_relay,
+    share_inside,
+    spacing_per_focus,
+)
 from raycrafter.core.relay_request import RelayRequest, checked_relay
-from raycrafter.core.relay_result import BETWEEN_PARTS, gain_sentence
+from raycrafter.core.relay_result import BETWEEN_PARTS, gain_sentence, no_relay
 from raycrafter.core.relay_search import find_scan_relays, lens_counts_of
 from raycrafter.core.searched_design import AsBuilt, PlacedPart
 from raycrafter.lenscatalog import whitebox
@@ -137,17 +143,22 @@ def test_designs_keep_what_is_asked(result):
     assert min(result.designs[0].measures.strehl) > 0.6
 
 
-def test_the_fast_numbers_are_raycrafters_own(task_and_lenses, result):
-    """RMS errors by the search's own rays against RayCrafter's PSF, for the first design."""
-    task, lenses = task_and_lenses
-    design = result.designs[0]
+def _combination_of(design, task, lenses):
+    """The search's numbers of a design's lenses."""
     index = {
         (lenses.parts[shape].part_number, bool(way)): number
         for number, (shape, way) in enumerate(
             zip(task.lenses.shape_index, task.lenses.reversed, strict=True)
         )
     }
-    combination = np.array([[index[part.part_number, part.reversed] for part in design.parts]])
+    return np.array([[index[part.part_number, part.reversed] for part in design.parts]])
+
+
+def test_the_fast_numbers_are_raycrafters_own(task_and_lenses, result):
+    """RMS errors by the search's own rays against RayCrafter's PSF, for the first design."""
+    task, lenses = task_and_lenses
+    design = result.designs[0]
+    combination = _combination_of(design, task, lenses)
     traced, objective_mm, wander, _ = task.trace_at(
         combination, np.array([design.gaps_mm]), np.array([design.pupil_distance_mm])
     )
@@ -155,6 +166,47 @@ def test_the_fast_numbers_are_raycrafters_own(task_and_lenses, result):
     assert fast == pytest.approx(max(design.measures.rms_wavefront_waves), abs=0.012)
     assert objective_mm[0] == pytest.approx(design.objective_distance_mm, abs=1e-6)
     assert wander[0] == pytest.approx(design.relay.wander_share, abs=0.003)
+
+
+@pytest.mark.parametrize(("beam_mm", "fills"), [(2.0, 0.5), (5.2, 1.3)])
+def test_a_beam_that_does_not_fit_the_back_aperture(result, beam_mm, fills):
+    """The limit on wander is a share of the back aperture and not of the beam, and a beam that
+    overfills the aperture is not lost at the ideal lens that stands for the objective."""
+    request = checked_relay(replace(ASKED, magnification=5.0, beam_diameter_mm=beam_mm))
+    lenses = relay_search._lenses_for(request, LensShapeTable(small_relay_catalog()))
+    task = relay_search._task(request, lenses)
+    found = result.designs[0]
+    _, _, wander, _ = task.trace_at(
+        _combination_of(found, task, lenses),
+        np.array([found.gaps_mm]),
+        np.array([found.pupil_distance_mm]),
+    )
+    light = relay_search._light(request)
+    state = build_relay(
+        small_relay_catalog(),
+        found.parts,
+        found.gaps_mm,
+        found.pupil_distance_mm,
+        found.objective_distance_mm,
+        light,
+        request.back_aperture_mm,
+        request.magnification,
+    )
+    focal_lengths_mm = found.relay.scan_focal_length_mm, found.relay.tube_focal_length_mm
+    measures, relay = measure_relay(
+        state, light, small_relay_catalog(), request.back_aperture_mm, focal_lengths_mm
+    )
+    assert relay.fills == pytest.approx(fills, rel=0.02)
+    assert wander[0] == pytest.approx(relay.wander_share, abs=0.003) and wander[0] > 0.01
+    assert measures.light_through == pytest.approx(1.0)
+
+
+def test_a_design_on_the_limit_of_wander_says_so(result):
+    relay = result.designs[0].relay
+    for share, said in ((0.029, True), (0.02, False), (0.05, False)):
+        notes = relay_search._on_the_wander_limit(replace(relay, wander_share=share), ASKED)
+        assert bool(notes) == said
+        assert not said or "about as far as the limit of 3 %" in notes[0]
 
 
 def test_together_is_no_worse_than_apart_and_says_what_it_gains(result):
@@ -169,6 +221,12 @@ def test_pairs_to_buy_are_set_up_for_parallel_light(result):
     assert pair.relay.magnification == pytest.approx(4.0, rel=0.03)
     assert min(pair.measures.strehl) > 0.6
     assert any("fills" in note for note in pair.notes)
+    # One whose mirror stands nearer than the scanner's room says so where it is compared
+    (other,) = result.others_to_buy
+    assert other.name.startswith("Thorlabs LSM54-850") and other.pupil_distance_mm < 18.0
+    assert any("nearer than the 18 mm of room" in note for note in other.notes)
+    (sentence,) = [each for each in result.covered if "the bought Thorlabs LSM54-850" in each]
+    assert "nearer than the 18 mm of room" in sentence
     # The mirror is imaged on the back aperture, so the beam stays there
     for each in (pair, *result.others_to_buy):
         assert each.relay.wander_share < 0.05
@@ -183,9 +241,11 @@ def test_a_pair_that_needs_no_new_distance_still_has_its_objective_moved():
         PlacedPart(whitebox.VENDOR_NAME, name)
         for name in ("Thorlabs SL50-2P2", "Thorlabs TL200-2P2")
     ]
-    _, gap_mm, first_mm = relay_search._collimated(catalog, parts, 250.0, 38.0, request, 200.0)
+    _, gap_mm, first_mm = relay_search._collimated(
+        catalog, parts, 250.0, 38.0, request, 50.0, 200.0
+    )
     state, again_mm, second_mm = relay_search._collimated(
-        catalog, parts, gap_mm, 38.0, request, 200.0
+        catalog, parts, gap_mm, 38.0, request, 50.0, 200.0
     )
     assert again_mm == pytest.approx(gap_mm, abs=0.05)
     assert second_mm == pytest.approx(first_mm, abs=0.2) and abs(second_mm - 200.0) > 5.0
@@ -231,10 +291,13 @@ def test_a_search_can_be_stopped():
 
 def test_a_limit_on_pulse_stretching_is_kept():
     limited = find_scan_relays(
-        replace(ASKED, largest_gdd_fs2=1500.0, most_lenses=4), small_relay_catalog()
+        replace(ASKED, largest_gdd_fs2=3000.0, most_lenses=4), small_relay_catalog()
     )
-    assert all(abs(each.space_and_pulse.gdd_fs2) <= 1500.0 for each in limited.designs)
-    assert limited.designs or limited.covered[-1].startswith("NO DESIGN")
+    assert limited.designs
+    assert all(abs(each.space_and_pulse.gdd_fs2) <= 3000.0 for each in limited.designs)
+    # Where it leaves nothing, it is named
+    said = no_relay(limited.request, RelayCoverage(), Counter(), False)
+    assert said.startswith("NO DESIGN") and "PULSE STRETCHING (3,000 fs^2)" in said
 
 
 def test_the_gain_is_said_plainly(result):
@@ -244,10 +307,16 @@ def test_the_gain_is_said_plainly(result):
 
     best = as_built(result.designs[0], 0.70)
     assert "GAINS NOTHING" in gain_sentence(best, as_built(result.apart, 0.69))
-    assert "gains little (0.04)" in gain_sentence(best, as_built(result.apart, 0.66))
-    assert "gains 0.20" in gain_sentence(best, as_built(result.apart, 0.50))
+    assert "gains little (at most about 0.04)" in gain_sentence(best, as_built(result.apart, 0.66))
+    assert "gains at most about 0.20" in gain_sentence(best, as_built(result.apart, 0.50))
     assert "NOTHING BETTER" in gain_sentence(best, as_built(result.apart, 0.80))
     assert "not known" in gain_sentence(best, None)
+    # It promises no more than was compared, and says if the other is held to less
+    assert "makes the gain smaller" in gain_sentence(best, as_built(result.apart, 0.50))
+    wandering = replace(result.apart, relay=replace(result.apart.relay, wander_share=0.041))
+    limits = relay_search._not_kept(wandering, result.request)
+    assert "4.1 % of the back aperture over the scan, more than the 3 %" in limits
+    assert limits in gain_sentence(best, as_built(wandering, 0.80), None, limits)
 
 
 def test_light_inside_the_aperture():

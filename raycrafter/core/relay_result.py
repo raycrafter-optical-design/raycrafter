@@ -194,7 +194,10 @@ class RelayResult(TubeLensResult):
 
 
 def gain_sentence(
-    best: FoundDesign | None, apart: FoundDesign | None, as_many: FoundDesign | None = None
+    best: FoundDesign | None,
+    apart: FoundDesign | None,
+    as_many: FoundDesign | None = None,
+    limits: str = "",
 ) -> str:
     """What the search for both together gains over the best two found apart.
 
@@ -205,6 +208,8 @@ def gain_sentence(
     apart : RelayDesign or None
     as_many : RelayDesign or None
         The best design with no more lenses than ``apart``, where the first has more.
+    limits : str
+        What ``apart`` does not keep of what was asked, which the designs do.
     """
     if best is None:
         return ""
@@ -224,9 +229,9 @@ def gain_sentence(
     elif gain < 0.0:
         start = "SEARCHING FOR BOTH TOGETHER FOUND NOTHING BETTER"
     elif gain < 0.05:
-        start = f"Searching for both together gains little ({gain:.2f})"
+        start = f"Searching for both together gains little (at most about {gain:.2f})"
     else:
-        start = f"Searching for both together gains {gain:.2f}"
+        start = f"Searching for both together gains at most about {gain:.2f}"
     text = (
         f"{start}: the first design is {verdict} the best scan lens and the best tube lens found "
         f"apart and put together ({apart.name}): {numbers}, with {best.lens_count} lenses against "
@@ -236,6 +241,13 @@ def gain_sentence(
         text += (
             f". With no more lenses than that, the best found together has {as_many.score[1]:.2f} "
             f"({as_many.name})"
+        )
+    if limits:
+        text += f". The two found apart are not held to all that was asked: {limits}"
+    if gain >= 0.02:
+        text += (
+            ". Those two come from a quick search for each: find_scan_lens and find_tube_lens look "
+            "further and may find better ones, which makes the gain smaller"
         )
     return text + "."
 
@@ -321,8 +333,14 @@ def no_relay(
     """Why there is no design, as far as the numbers say."""
     if stopped:
         return "NO DESIGN: the search was stopped before it had found one."
+    pulse = ""
+    if request.gdd_limit_fs2 is not None:
+        pulse = (
+            f" THE LIMIT ON PULSE STRETCHING ({request.gdd_limit_fs2:,.0f} fs^2) may be in the way: "
+            "allow more, or leave it out to see what the lenses add."
+        )
     if dropped:
-        return "NO DESIGN: every relay the search found was dropped by RayCrafter's check."
+        return "NO DESIGN: every relay the search found was dropped by RayCrafter's check." + pulse
     assert request.scan_focal_mm is not None and request.tube_focal_mm is not None
     what = "joined" if coverage.scan_lenses and coverage.tube_lenses else "found"
     return (
@@ -332,5 +350,5 @@ def no_relay(
         f"the scanner and {request.free_space_mm:g} mm in front of the objective, all the light "
         f"inside the lenses and the beam within {request.wander_limit_percent:g} % on the back "
         "aperture. Allow more length, less room, wider lenses, longer focal lengths or a smaller "
-        "scan angle."
+        "scan angle." + pulse
     )

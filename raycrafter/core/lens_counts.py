@@ -22,7 +22,7 @@ LENS_COUNTS = (1, 2, 3)
 AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
 A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
-NONE_JUDGED = "searched, but none was among the designs that were judged (ask for more designs)"
+NONE_JUDGED = "searched, but none was found, or none that RayCrafter's check let through"
 COUNT_WORDS = {
     1: "one lens",
     2: "two lenses",

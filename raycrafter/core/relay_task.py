@@ -196,7 +196,9 @@ class RelayTask:
         The least air between two lenses.
     wander_limit : float
         How far the middle of the beam may move on the back aperture over the scan, as a share of
-        the beam's diameter there.
+        the back aperture's diameter.
+    back_aperture_mm : float
+        Its diameter, which the beam need not fill.
     mounting_loss_weight : float
         As ``ScanTask.mounting_loss_weight``.
     gdd_fs2 : ndarray or None
@@ -211,6 +213,7 @@ class RelayTask:
     mirror_range_mm: tuple[float, float]
     objective_range_mm: tuple[float, float]
     longest_mm: float
+    back_aperture_mm: float
     magnification_tolerance: float = 0.01
     least_image_room_mm: float = 5.0
     clearance_mm: float = 1.0
@@ -346,12 +349,12 @@ class RelayTask:
         objective_mm : ndarray [n]
             Where the back aperture is best, behind the last vertex: where the beam wanders least.
         wander : ndarray [n]
-            How far the middle of the beam is from the axis there at most, over its diameter.
+            How far the middle of the beam is from the axis there at most, over the aperture's
+            diameter.
         merit : ndarray [n]
         """
         parts, planes, wanders = [], [], []
         light = self.light
-        diameter_mm = 2.0 * self.magnification * light.semi_diameter_mm
         reach = reach_behind(self.lenses, combination[:, -1])
         for start in range(0, len(combination), CHUNK):
             part = slice(start, start + CHUNK)
@@ -367,7 +370,7 @@ class RelayTask:
                 )
             parts.append(traced)
             planes.append(plane_mm)
-            wanders.append(wander / diameter_mm)
+            wanders.append(wander / self.back_aperture_mm)
         if not parts:
             nothing = np.zeros((0, len(light.relative_fields), len(light.wavelengths_nm)))
             none = np.zeros(0)
