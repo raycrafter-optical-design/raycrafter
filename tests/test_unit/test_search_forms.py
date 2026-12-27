@@ -151,3 +151,9 @@ def test_the_drawing_onto_a_detector_has_what_is_searched_in_its_order(cubes, le
     )
     assert not any(low < lens.z < high for lens in drawn.lenses for low, high in edges)
     assert len(drawn.housing) == 2  # above and below the axis
+
+
+def test_the_drawings_name_the_objective_rear_focal_plane():
+    for form in (ALL_FORMS[0], ALL_FORMS[2]):
+        names = [plane.name for plane in form.sketch(form.starting_values()).planes]
+        assert "objective rear focal plane" in names

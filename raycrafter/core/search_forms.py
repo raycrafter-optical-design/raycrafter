@@ -35,6 +35,7 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, greatest_gdd_fs2
 from raycrafter.core.search_sketch import (
     MIRROR,
+    REAR_FOCAL_PLANE,
     Sketch,
     add_space,
     expander,
@@ -305,7 +306,7 @@ def tube_lens_form() -> SearchForm:
             values["to_lens_mm"],
             values["focal_mm"],
             values["most_lenses"],
-            "objective\u2019s back",
+            REAR_FOCAL_PLANE,
             "camera",
         )
         if values[FREE_SPACE]:

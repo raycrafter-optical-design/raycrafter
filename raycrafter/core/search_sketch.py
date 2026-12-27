@@ -22,6 +22,7 @@ Point = tuple[float, float]
 
 # What a plane is, for its colour
 LIGHT_SOURCE, PUPIL, IMAGE, DETECTOR, MIRROR = "source", "pupil", "image", "detector", "mirror"
+REAR_FOCAL_PLANE = "objective rear focal plane"
 # Where a space is kept free
 BEFORE, BETWEEN, BEHIND = "before", "between", "behind"
 EDGES_AND_MIDDLE = (-1.0, 0.0, 1.0)  # the rays drawn of a beam, in half widths
@@ -196,7 +197,7 @@ def scan_and_tube(
         ],
         planes=[
             SketchPlane(0.0, 0.8 * beam_mm, MIRROR, "scanner"),
-            SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, "objective\u2019s back"),
+            SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, REAR_FOCAL_PLANE),
         ],
         spans=[SketchSpan(0.0, end_z, f"about {end_z:.0f} mm")],
     )
