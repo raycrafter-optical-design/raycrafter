@@ -173,6 +173,8 @@ class SourceFocusOffer(QFrame):
         link = source_link(self.window.model.state)
         assert link is not None  # there is a text for the button
         moved = "the scanner" if link.plane == SCANNER else "the source plane"
+        if self.window.model.state.tissue_phantom is not None:
+            moved = "the emitter, with its tissue,"
         self.put_button.setToolTip(f"Move {moved} to {link.target_name}")
         self.show()
         return True

@@ -145,7 +145,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
 - `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP, or
-  the scanner in front of every lens (#501), onto the first lens's F
+  the scanner in front of every lens (#501), onto the first lens's F (with a phantom its emitter)
   (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
   `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,

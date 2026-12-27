@@ -34,7 +34,7 @@ from raycrafter.core.gap_search import unlike
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.grid_trace import apertures_seen_through
 from raycrafter.core.lens_shape_arrays import SurfaceArrays
-from raycrafter.core.media import image_index
+from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import shortest_source_gap_mm
 from raycrafter.core.prescription import LensSurface
@@ -230,13 +230,21 @@ class BenchFirstOrder:
     def _start(self) -> tuple[float, float]:
         """Height and slope, at the source plane, of a ray at the edge of the light nearest the axis."""
         if isinstance(self.light, ObjectPoint):
-            return 0.0, 1.0
+            return self._looks_below_source_mm(), 1.0
         launched = self._launched(np.zeros(2), np.array([0.0, 1.0]))
         centre, edge = launched[field_nearest_axis(self.state), 1].T
         height, slope = edge - centre
         if not height:
             raise FirstOrderUnavailable("The beam has no width at the source plane")
         return 1.0, float(slope / height)
+
+    def _looks_below_source_mm(self) -> float:
+        """How far in front of the source plane an object point looks to be: 0 but for the points of
+        a tissue phantom's emitter, which are inside the tissue."""
+        if not isinstance(self.light, ObjectPoint) or self.light.in_tissue is None:
+            return 0.0
+        index_above = medium_index(self.state.medium_at_source(), self.wavelength_nm)
+        return self.light.in_tissue.apparent_depth_mm(index_above)
 
     def _launched(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> np.ndarray:
         """Each field's rays at these places in the pupil, as ``at_source_plane`` has them."""
@@ -272,11 +280,15 @@ class BenchFirstOrder:
     def turned_by(self, height_mm: Any, first_gap_mm: Any) -> Any:
         """By how much the slope of rays from an object point at this height changes with the gap from
         the source plane: each point's cone is aimed at the middle of the first lens
-        (``field_launch.launch_from_point``), unless a light guide sends it out."""
+        (``field_launch.launch_from_point``), unless a light guide or an objective's cone about
+        the axis (``PointInTissue``) sends it out."""
         is_aimed = self.state.has_finite_object and self.state.light_guide is None
+        if isinstance(self.light, ObjectPoint) and self.light.in_tissue is not None:
+            is_aimed = is_aimed and not self.light.in_tissue.cone_about_axis
         if not is_aimed or gaps.SOURCE_GAP_INDEX not in self.free:
             return 0.0
-        return height_mm * (1.0 / self.gap_mm[0] - 1.0 / first_gap_mm)
+        below_mm = self._looks_below_source_mm()
+        return height_mm * (1.0 / (self.gap_mm[0] + below_mm) - 1.0 / (first_gap_mm + below_mm))
 
     # ---------------------------------------------------------------- the light through it
 

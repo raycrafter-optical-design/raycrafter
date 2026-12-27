@@ -41,6 +41,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import scanners
+from raycrafter.core.emitter_view import lens_from_tissue_mm
 from raycrafter.core.media import medium_index
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.scanner_optiland import SCAN_ANGLES_ATTRIBUTE
@@ -353,7 +354,8 @@ def _launch_from_tissue(
     cross the source plane, refracted into the medium above the tissue.
 
     Inside the tissue they leave the point as Zemax launches them: towards the paraxial entrance
-    pupil, the first lens's front as it is seen from inside the tissue, evenly in the tangent. With
+    pupil, the first lens's front as it is seen from inside the tissue (``lens_from_tissue_mm``:
+    through a coverslip or other window, not at it), evenly in the tangent. With
     ``cone_about_axis`` each cone is instead about the axis and even in the sine of the angle,
     which fills an objective's back aperture evenly. n sin(angle) is the same on both sides of the
     face, so the NA is too. A ray with no refracted one (total internal reflection) gets no
@@ -363,11 +365,10 @@ def _launch_from_tissue(
     assert tissue is not None
     index_above = medium_index(state.medium_at_source(), point.wavelength_nm)
     sine = point.numerical_aperture / tissue.index
-    to_lens_mm = state.first_lens_z() - state.source_z
-    if tissue.cone_about_axis or to_lens_mm <= 0.0:
+    to_pupil_mm = None if tissue.cone_about_axis else lens_from_tissue_mm(state, point)
+    if to_pupil_mm is None:
         across_x, across_y = sine * pupil_x, sine * pupil_y
     else:
-        to_pupil_mm = tissue.depth_mm + to_lens_mm * tissue.index / index_above
         radius_mm = to_pupil_mm * sine / np.sqrt(1.0 - sine**2)
         slope_x = (pupil_x * radius_mm - point.height_x_mm) / to_pupil_mm
         slope_y = (pupil_y * radius_mm - point.height_y_mm) / to_pupil_mm

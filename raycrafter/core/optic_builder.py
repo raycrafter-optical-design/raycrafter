@@ -360,8 +360,12 @@ def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> No
 def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
     """The element whose front surface carries Optiland's stop while the fields fill no stop: the
     first lens, else the first element with a surface. An obstruction is never the stop (#374),
-    nor a cage cube's section (#450), unless nothing else has a surface. None if no element has
-    a surface."""
+    nor a cage cube's section (#450), unless nothing else has a surface. For a tissue phantom's
+    unscattered rays it is the first lens that is not a window, which they are aimed at. None if no
+    element has a surface."""
+    aimed_at = state.first_lens_behind_windows() if state.has_points_in_tissue else None
+    if aimed_at is not None:
+        return aimed_at
     surfaced = [element for element in state.elements if element.surface_count]
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
     if first_lens is not None:

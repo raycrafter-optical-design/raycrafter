@@ -3,7 +3,7 @@
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.stated_aperture`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_correction_collar` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_own_housing` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
@@ -284,6 +284,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `c.model_guards` decorators, `set_back_aperture`, `set_emitter` and each window redraw; colours kept), `settle_opened_phantom` (says when a file's points differ),
   `design_phantom` (for the analyses; refuses no phantom). File form `phantom_to_file` / `emitter_to_file` (inf = null).
   Changes no optics (`OS.modified_since_import` ignores both); ZMX leaves them out (`c.zmx_left_out`), but has the unscattered rays (files.md).
+- `c.emitter_view`: the flat layers between a phantom's emitter and the first lens that is not a window (`layers_to_lens`): how far
+  that lens looks to be from the point (`lens_from_tissue_mm`, where rays not about the axis are aimed: never at the coverslip), and where the
+  point looks to be from it (`best_focus_z_mm`). That lens is `OS.first_lens_behind_windows`; `fields.source_to_lens_mm` goes from the emitter to it.
 - `c.emitter_points`: a phantom's unscattered rays. `emitter_points` = `ObjectPoint`s at the middle of the emitter's thickness (axis, edge in y) with
   `in_tissue` (`PointInTissue`: depth below the SP, tissue index, `cone_about_axis`; never saved, made again on opening). `objective_cone` = the NA:
   stated (datasheet objective; `c.stated_aperture.stated_lens_aperture` for a black box, the Cousa, a catalogue design), else traced on the axis
@@ -442,7 +445,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   replaced. Object points, scanners, light guide: left alone. Tests `test_telescope_fields`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
-- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
+- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; with a phantom repeated until its cone is the one the gap lets through (`_settled_with_emitter`; the other searches keep the cone and say so, `emitter_points.held_cone_note`); a heavily cut beam is
   measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
   infinite one made Brent's refinement warn "invalid value", #302).
@@ -575,7 +578,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
   `put_source_on_focus` (#279; `source_link`, `source_noun`, `put_source_on_focus_text` = the
   action's words, None when nothing to do): SP onto the first unit's F, SP only; refused for a
-  locked source gap or an F in front of the axis start.
+  locked source gap or an F in front of the axis start. With a tissue phantom it is the emitter that goes on F
+  (`_put_emitter_on_focus`; plane name "Emitter"): where the smallest spot of its unscattered rays looks to be
+  (`key_planes.light_looks_from_z_mm`, also the snap plane), so that autofocus agrees; the tissue moves, with its coverslip.
   With a curved mirror in front of every lens there is neither link: the first lens's F says nothing then.
   With the first scanning mirror in front of every lens and curved mirror (#501) there is a
   SCANNER link instead of the SOURCE one, and the same action moves the scanner

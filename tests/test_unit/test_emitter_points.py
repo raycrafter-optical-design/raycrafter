@@ -10,9 +10,19 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import analysis, emitter_points, examples, focus_curves
+from raycrafter.core import (
+    analysis,
+    emitter_points,
+    examples,
+    focal_links,
+    focus_curves,
+    focusing,
+)
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.field_launch import launch_from_point
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.lens_swap_first_order import BenchFirstOrder
+from raycrafter.core.lens_swap_request import LensSwapRequest
 from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective import AplanaticObjective
@@ -20,7 +30,13 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.project_file import project_contents_from_dict, project_to_dict
 from raycrafter.core.ray_launch import launch_rays, trace_rays
-from raycrafter.core.scattered_collection import compute_scattered_collection, phantom_medium
+from raycrafter.core.scattered_collection import (
+    COVERSLIP_GAP_MM,
+    compute_scattered_collection,
+    phantom_medium,
+)
+from raycrafter.core.seidel import _paraxial_system
+from raycrafter.core.seidel_chief_ray import ChiefRayShift
 from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
@@ -261,3 +277,168 @@ def test_the_zmx_file_has_the_object_in_the_tissue(tmp_path):
     assert np.max(np.abs(spots[0].slope_y)) == pytest.approx(
         np.max(np.abs(spots[1].slope_y)), rel=1e-3
     )
+
+
+def lens_bench(coverslip: bool, tissue_index: float = 1.45, depth_mm: float = 2.0) -> OpticalModel:
+    """Two achromats relaying an emitter 1 mm in radius, in water, with or without a coverslip on
+    the tissue (0.17 mm, its front 5 um behind the source plane, as it must be to be one)."""
+    model = OpticalModel(empty=True)
+    model.state.fields = [ObjectPoint()]  # so that the source plane keeps its place
+    model.state.source_z, model.state.source_medium = SOURCE_Z_MM, "WATER"
+    model.state.elements = [
+        model.make_lens("AC254-050-A", SOURCE_Z_MM + 62.0),
+        model.make_lens("AC254-100-A", SOURCE_Z_MM + 110.0),
+    ]
+    if coverslip:
+        glass = make_window(25.0, 0.17, "N-BK7", z=SOURCE_Z_MM + 0.5 * COVERSLIP_GAP_MM)
+        glass.medium_after = "WATER"
+        model.state.elements.insert(0, glass)
+    model.state.image_z = SOURCE_Z_MM + 210.0
+    model.set_tissue_phantom(
+        scattering_length_um=100.0,
+        anisotropy_g=0.9,
+        refractive_index=tissue_index,
+        wavelength_nm=WAVELENGTH_NM,
+    )
+    model.set_emitter("disc", radius_um=1000.0, thickness_um=2.0, depth_um=1000.0 * depth_mm - 1.0)
+    return model
+
+
+@pytest.mark.parametrize("fills_stop", [False, True])
+def test_under_a_coverslip_the_rays_go_to_the_lens_not_to_the_coverslip(fills_stop):
+    """They were aimed at the middle of the coverslip, 5 um above the source plane: those of the
+    emitter's edge set off almost sideways, and none got through."""
+    model = lens_bench(coverslip=True)
+    if fills_stop:
+        model.set_stop(1)
+        model.set_fields_fill_stop(True)
+    state = model.state
+    optic = build_optic(state)
+    edge = state.fields[1]
+    rays = launch_rays(state, edge, optic, np.zeros(1), np.zeros(1))
+    trace_rays(optic, rays)
+    front = state.surface_range(1)[0]
+    assert float(optic.surfaces.y[front][0]) == pytest.approx(0.0, abs=2e-3)  # its chief ray
+    axial, off_axis = (analysis.trace_spot(state, light) for light in state.fields)
+    assert off_axis.measuring_ray_count >= axial.measuring_ray_count
+    # As without the coverslip, but for its glass
+    without = lens_bench(coverslip=False).state
+    without.image_z = state.image_z
+    assert off_axis.rms_radius == pytest.approx(
+        analysis.trace_spot(without, without.fields[1]).rms_radius, rel=0.02
+    )
+
+
+def test_under_a_coverslip_the_analyses_match_the_tissue_traced_as_glass():
+    state = lens_bench(coverslip=True).state
+    as_glass = with_tissue_as_glass(state)
+    for wave, expected in zip(
+        trace_wavefronts(state, state.fields, 32), trace_wavefronts(as_glass, as_glass.fields, 32)
+    ):
+        assert not wave.unavailable_reason
+        assert wave.phase_mm == pytest.approx(expected.phase_mm, abs=2e-6)
+
+
+def test_the_zmx_file_of_a_coverslip_design_has_its_stop_at_the_lens(tmp_path):
+    """With the stop on the coverslip the file's rays from the emitter's edge missed the lens."""
+    model = lens_bench(coverslip=True)
+    model.save_zmx(str(tmp_path / "coverslip.zmx"))
+    opened = OpticalModel(empty=True)
+    opened.load_zmx(str(tmp_path / "coverslip.zmx"))
+    spots = [analysis.trace_spot(each, each.fields[1]) for each in (model.state, opened.state)]
+    assert spots[1].has_light
+    assert spots[0].rms_radius == pytest.approx(spots[1].rms_radius, rel=1e-2)
+
+
+@pytest.mark.parametrize(("numerical_aperture", "tissue_index"), [(0.5, 1.36), (1.0, 1.36)])
+def test_put_source_on_focus_puts_the_emitter_where_autofocus_finds_it(
+    numerical_aperture, tissue_index
+):
+    """Then the smallest spot is on the rear focal point of the tube lens, to within the emitter's
+    depth of focus (0.1 um in the tissue, 0.04 mm at 20x). With the paraxial focus of the emitter
+    there instead it is 0.45 mm away at NA 1, and with the tissue's top, 40 mm."""
+    model = objective_bench(numerical_aperture, tissue_index, depth_mm=0.1)
+    state = model.state
+    assert focal_links.put_source_on_focus_text(state).startswith("Put emitter on F of")
+    with pytest.raises(ValueError, match="locked gap holds the tissue"):
+        model.put_source_on_focus()
+    model.set_source_gap_locked(False)
+    model.put_source_on_focus()
+    apparent_depth_mm = 0.1 * WATER / tissue_index
+    moved_mm = state.source_z - SOURCE_Z_MM
+    assert 0.9 * apparent_depth_mm < moved_mm < apparent_depth_mm  # a wide cone: less deep
+    state.image_z = state.elements[1].z + 180.0
+    assert focusing.focus_z(state) == pytest.approx(state.image_z, abs=0.04)
+    assert focal_links.put_source_on_focus_text(state) is None  # there is nothing left to do
+    model.set_emitter("disc", depth_um=20.0)
+    assert focal_links.put_source_on_focus_text(state) is not None
+
+
+def test_put_source_on_focus_moves_the_coverslip_with_the_tissue():
+    """The emitter looks to be on F through the coverslip too."""
+    model = lens_bench(coverslip=True, depth_mm=0.5)
+    state = model.state
+    for element in state.elements:
+        element.z += 100.0
+    state.source_z += 100.0
+    state.image_z += 100.0
+    gap_mm = state.elements[0].z - state.source_z
+    model.put_source_on_focus()
+    assert state.elements[0].z - state.source_z == pytest.approx(gap_mm, abs=1e-9)
+    # A narrow cone about the axis leaves the lens parallel to it.
+    optic = build_optic(state)
+    narrow = replace(state.fields[0], numerical_aperture=0.9 * state.fields[0].numerical_aperture)
+    front, back = state.surface_range(1)
+    rays = launch_rays(state, narrow, optic, np.zeros(1), np.full(1, 0.02))
+    trace_rays(optic, rays)
+    slope = [float(optic.surfaces.M[number][0]) for number in (front - 1, back)]
+    assert abs(slope[1]) < 0.01 * abs(slope[0])
+
+
+def test_the_image_of_the_emitter_is_not_that_of_the_tissues_top():
+    state = lens_bench(coverslip=False).state
+    state.elements[0].z += 10.0
+    expected = focusing.source_image_z(with_tissue_as_glass(state))
+    assert focusing.source_image_z(state) == pytest.approx(expected, abs=1e-3)
+
+
+def test_the_gap_optimiser_reports_what_the_design_then_has():
+    """The cone fills the lens anew at the gap it finds: it said 4 mrad, and there were 189."""
+    model = OpticalModel(empty=True)
+    model.state.fields = [ObjectPoint()]
+    model.state.elements = [model.make_lens("LA1951-A", 60.0)]
+    model.state.image_z = 200.0
+    model.set_tissue_phantom("ZINTER_2011_LS100")
+    model.set_source_gap_locked(False)
+    result = model.optimise_gap(SOURCE_GAP_INDEX, "collimate")
+    model.apply_gap_optimisation(result)
+    again = model.optimise_gap(SOURCE_GAP_INDEX, "collimate")
+    assert result.merit_after == pytest.approx(again.merit_before, rel=0.02)
+    assert "0.55" in emitter_points.held_cone_note(model.state)
+    assert emitter_points.held_cone_note(objective_bench().state) == ""  # its NA is stated
+
+
+def test_the_first_order_rays_start_at_the_emitter():
+    state = lens_bench(coverslip=False).state
+    request = LensSwapRequest(1, "relay", (SOURCE_GAP_INDEX, 0, 1), 2.0).design_request()
+    height, slope = BenchFirstOrder(state, request, 1).start
+    assert height / slope == pytest.approx(2.0 * WATER / 1.45)
+
+
+@pytest.mark.parametrize("coverslip", [False, True])
+def test_the_chief_ray_of_the_seidel_terms_is_the_one_launched(coverslip):
+    """Towards the middle of the first lens, and parallel to the axis for a cone about it."""
+    model = lens_bench(coverslip)
+    state = model.state
+    state.selected_field_index = 1
+    lens = 1 if coverslip else 0
+    for marked, about_axis in ((None, False), (lens, True)):
+        model.set_back_aperture(marked)
+        assert state.fields[1].in_tissue.cone_about_axis is about_axis
+        optic, _largest = _paraxial_system(state)
+        shift, _notes = ChiefRayShift.of(optic, state)
+        heights, slopes = shift.chief_ray(optic)
+        front = state.surface_range(lens)[0]
+        assert heights[front] == pytest.approx(1.0 if about_axis else 0.0, abs=1e-6)
+        if about_axis:
+            assert slopes[0] == pytest.approx(0.0, abs=1e-12)

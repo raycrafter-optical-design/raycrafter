@@ -24,6 +24,7 @@ from raycrafter.core import aiming
 from raycrafter.core.aim_maps import AimMap, fit_map
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory, Chiefs, OneChief, Solution
 from raycrafter.core.compiled_trace import CompiledTrace
+from raycrafter.core.emitter_view import lens_from_tissue_mm
 from raycrafter.core.field_launch import (
     beam_slope_x,
     beam_slope_y,
@@ -640,11 +641,25 @@ class Aim:
             beams = [light for light in self.lights if isinstance(light, BeamField)]
             return np.array([[beam.offset_x_mm, beam.offset_mm] for beam in beams])
         points = [light for light in self.lights if isinstance(light, ObjectPoint)]
+        if points[0].in_tissue is not None:
+            return self._first_guess_from_tissue(points)
         distance_mm = self.state.first_lens_z() - self.state.source_z
         if distance_mm <= 0.0:
             return np.zeros((len(points), 2))
         # Towards the middle of the first lens.
         return -np.array([[p.height_x_mm, p.height_y_mm] for p in points]) / distance_mm
+
+    def _first_guess_from_tissue(self, points: list[ObjectPoint]) -> np.ndarray:
+        """``_first_guess`` for points inside a tissue phantom: slopes above the tissue that go
+        towards the first lens, seen through the tissue's top and any coverslip."""
+        guesses = np.zeros((len(points), 2))
+        for number, point in enumerate(points):
+            distance_mm = lens_from_tissue_mm(self.state, point)
+            if distance_mm is not None and point.in_tissue is not None:
+                index_above = medium_index(self.state.medium_at_source(), point.wavelength_nm)
+                height_mm = np.array([point.height_x_mm, point.height_y_mm])
+                guesses[number] = -height_mm / distance_mm * point.in_tissue.index / index_above
+        return guesses
 
     def _shifts_in_tissue(self, directions: np.ndarray, rows: np.ndarray) -> np.ndarray | float:
         """How far from their points (n x 2, mm) the rays with these direction cosines (x, y)

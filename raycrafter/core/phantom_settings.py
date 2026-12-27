@@ -32,6 +32,7 @@ from typing import Any
 
 from raycrafter.core import fields, light_guide, media, scanners
 from raycrafter.core.emitter_points import (
+    NA_DECIMALS,
     emitter_points,
     on_source_plane,
     unscattered_rays_text,
@@ -318,7 +319,7 @@ def phantom_details(state: OpticalState) -> list[str]:
         + default,
         "The emitter's photons, sent in every direction and scattered, are followed only by the "
         "tissue-phantom analyses (scripts and agents: get_scattered_collection)",
-        unscattered_rays_text(state) + ": every other analysis is of these",
+        unscattered_rays_text(state) + ": the spot, PSF and other plots are of these",
     ]
     return [*lines[:2], tissue_top_summary(state), *lines[2:], *phantom_warnings(state)]
 
@@ -401,7 +402,7 @@ def settle_opened_phantom(state: OpticalState) -> str:
     light_guide.clear_light_guide(state)
     before = state.fields
     follow_emitter(state)
-    if _points_drawn(before) == _points_drawn(state.fields):
+    if _same_points(before, state.fields):
         return ""
     state.fields_before_phantom = tuple(before)
     return (
@@ -411,20 +412,30 @@ def settle_opened_phantom(state: OpticalState) -> str:
     )
 
 
-def _points_drawn(lights: list[AnyField]) -> list[tuple[float, ...]] | None:
-    """Where object points are (x, y, in mm), their wavelength and NA; None if any is a beam."""
-    points = [light for light in lights if isinstance(light, ObjectPoint)]
-    if len(points) < len(lights):
-        return None
-    return [
-        (
-            light.height_x_mm,
-            round(light.height_y_mm, 9),
-            light.wavelength_nm,
-            round(light.numerical_aperture, 5),
-        )
-        for light in points
-    ]
+def _same_points(before: list[AnyField], after: list[AnyField]) -> bool:
+    """Whether two lists of fields are the same object points: in the same places, with the same
+    wavelengths and NAs. (A traced NA may differ in its last decimal on another machine.)"""
+
+    def drawn(lights: list[AnyField]) -> list[tuple[float, ...]]:
+        return [
+            (
+                light.height_x_mm,
+                light.height_y_mm,
+                light.wavelength_nm,
+                light.numerical_aperture,
+            )
+            for light in lights
+            if isinstance(light, ObjectPoint)
+        ]
+
+    first, second = drawn(before), drawn(after)
+    if not len(first) == len(before) == len(second) == len(after):
+        return False
+    return all(
+        math.isclose(one, other, abs_tol=2.0 * 10**-NA_DECIMALS)
+        for ones, others in zip(first, second, strict=True)
+        for one, other in zip(ones, others, strict=True)
+    )
 
 
 def default_emitter() -> Emitter:

@@ -183,6 +183,25 @@ def on_source_plane(point: ObjectPoint) -> ObjectPoint:
     return replace(point, numerical_aperture=NA_WITHOUT_OBJECTIVE, in_tissue=None)
 
 
+def held_cone_note(state: OpticalState) -> str:
+    """What to know about a search of a phantom's design that keeps the light as it is: its cones
+    are as wide as the design lets through now, and widen or narrow once it is changed. "" where
+    their NA is a stated one, or there is no phantom."""
+    light = state.fields[0] if state.fields else None
+    if not isinstance(light, ObjectPoint) or light.in_tissue is None:
+        return ""
+    if state.fields_fill_stop and stop_index(state) is not None:
+        return ""
+    first = state.first_lens_behind_windows()
+    if first is None or _stated_na(first) is not None:
+        return ""
+    return (
+        f"The unscattered rays are kept at their present NA, {light.numerical_aperture:.2f}, in the "
+        "search. They fill the objective again once the design is changed, so its numbers then "
+        "differ if another NA gets through"
+    )
+
+
 def unscattered_rays_text(state: OpticalState) -> str:
     """One line on the design's unscattered rays, e.g. "Unscattered rays fill the objective,
     NA 0.80" ("" with no phantom)."""

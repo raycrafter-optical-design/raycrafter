@@ -37,7 +37,7 @@ import numpy as np
 from raycrafter.core import scanners
 from raycrafter.core.analysis import _ray_paths, transmitted
 from raycrafter.core.cylinders import cylinder_reason
-from raycrafter.core.fields import pivoted
+from raycrafter.core.fields import pivoted, source_to_lens_mm
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.plate_tilt import has_tilted_mirror, tilted_plates
@@ -282,7 +282,7 @@ def _at_rest(light: AnyField) -> AnyField:
 def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
     """The field put just off the axis, for a paraxial chief ray."""
     if isinstance(light, ObjectPoint):
-        distance_mm = max(state.first_lens_z() - state.source_z, 1.0)
+        distance_mm = max(source_to_lens_mm(state), 1.0)
         return replace(
             light,
             height_x_mm=0.0,

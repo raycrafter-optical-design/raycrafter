@@ -995,6 +995,25 @@ class OpticalState:
         focusing = self.focusing_elements
         return focusing[0].z if focusing else AXIS_START_Z
 
+    def first_lens_behind_windows(self) -> PlacedLens | PlacedMirror | None:
+        """The first lens or curved mirror that is not a window; None if there is none. It is what
+        the rays of a tissue phantom's emitter are aimed at, through a coverslip."""
+        return next(
+            (
+                element
+                for element in self.focusing_elements
+                if not (isinstance(element, PlacedLens) and element.window is not None)
+            ),
+            None,
+        )
+
+    @property
+    def has_points_in_tissue(self) -> bool:
+        """Whether the fields are the unscattered rays of a tissue phantom's emitter
+        (``emitter_points``), which start inside the tissue."""
+        light = self.fields[0] if self.fields else None
+        return isinstance(light, ObjectPoint) and light.in_tissue is not None
+
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
 

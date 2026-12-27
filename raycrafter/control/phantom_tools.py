@@ -95,8 +95,8 @@ class PhantomTools:
         stated NA, else what its back aperture, the aperture stop or the first lens lets
         through (NA 0.1 with none; ``unscattered_rays`` says which). They follow the objective,
         cannot be edited, and removing the phantom brings back the points there were (in the
-        same session). An objective focused on the tissue's top sees them out of focus: move it
-        nearer by about the emitter's depth.
+        same session). An objective focused on the tissue's top sees them out of focus:
+        put_source_on_focus puts the emitter in focus.
 
         ``preset`` is "ZINTER_2011_LS50", "ZINTER_2011_LS75", "ZINTER_2011_LS100" (Zinter &
         Levene 2011: l_s 48.95, 73.43, 97.90 um, g 0.9254, n 1.335 at 520 nm) or
