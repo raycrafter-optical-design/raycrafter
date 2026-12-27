@@ -102,7 +102,7 @@ SHARES = {
     4: (0.01, 0.0, 0.89, 0.08, 0.02),
 }
 # With no cube between two lenses nearly every pair could be the best, so none is ruled out early
-SHARES_OF_TWO_WITHOUT_CUBES = (0.03, 0.10, 0.80, 0.05, 0.02)
+SHARES_OF_TWO_WITHOUT_CUBES = (0.07, 0.14, 0.68, 0.09, 0.02)
 # How the engine's notes on a lens read here
 GLASS_NOTE = re.compile(r"^(.+): no absorption data for .+; taken as clear$")
 BENCH_NOTE = "The bench warns: "
@@ -532,9 +532,15 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
     best = 100.0 * max((design.ranking for design in result.designs), default=0.0)
     if result.complete and left <= best + HARDLY_MORE_PERCENT:
+        looked_at = ""
+        if outcome.looked_up:
+            looked_at = (
+                f", {outcome.looked_up:,} only at a few, as they were far behind there (a rule of "
+                "thumb: one of them may still belong here)"
+            )
         compared = "less than the best here" if left <= best else "hardly more than the best here"
         lines.append(
-            f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps; each of the "
+            f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps{looked_at}; each of the "
             f"others can bring at most {left:.0f} %, {compared}."
         )
     else:

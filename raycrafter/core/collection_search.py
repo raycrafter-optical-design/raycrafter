@@ -5,9 +5,12 @@
 **Two lenses** are searched so that the result can say what was *not* found too. Every pair has
 an upper bound (``collection_bounds``). Pairs are tried in the order of their bounds, the likely
 ones first, each with its gaps searched (``collection_problem.evaluate``); once ten are found,
-every pair whose bound is below the tenth is dropped untried. When none is left the search is
-*complete*: no untried pair can reach the ten. Stopped earlier (``stop``, ``time_limit_s``), it
-says how much it tried and the highest bound left.
+every pair whose bound is below the tenth, or hardly above it (``HARDLY_BETTER``), is dropped
+untried. When none is left the search is *complete*: no untried pair can bring more than the tenth,
+but for that. With no cube between the lenses the bounds rule out
+too few, and most pairs are passed over after a first look at a few gaps (``LEAST_LOOK``): that is no
+bound, and the result says so. Stopped earlier (``stop``, ``time_limit_s``), it says how much it
+tried and the highest bound left.
 
 **Three and four lenses** are far too many for that (10^9 triples). ``collection_triples`` sifts
 three with look-up tables, in the placing the scene gives, and refines the best of what it sifted.
@@ -41,6 +44,7 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     Prepared,
     evaluate,
+    first_look,
     pair_starts,
     prepare,
     true_scores,
@@ -55,10 +59,24 @@ from raycrafter.core.collection_scene import (
 
 DESIGNS_WANTED = 10
 LEADERS_KEPT = 30  # handed on to be refined and ranked with many rays
-BATCH = 48  # pairs tried between two looks at the bounds, for each thread
+# Pairs tried between two looks at the bounds and the tenth best. Not so many for each thread: what
+# is dropped or passed over depends on it, and the result may not depend on the computer
+BATCH = 192
 WORTH_MORE_STARTS = 0.9  # of the tenth best score: such a pair is tried again from more starts
 MORE_STARTS = 8
+# A pair that brings this share of what its glass and coatings let through has hardly a ray left to
+# win, and is not tried again. A small guide has thousands of such pairs near the tenth best
+ALL_THROUGH = 0.98
+# With no cube between two lenses hardly a pair's bound is low: 425,000 pairs would need their gaps
+# searched, 15 minutes. After this many a pair is first looked at at a few gaps, and passed over if
+# that gives less than this share of the tenth best. Not proven: in twenty scenes searched in full
+# the pairs of the ten best gave 0.46 of it or more (log/collection.md)
+SEARCHED_ALL, LEAST_LOOK = 20_000, 0.2
 MORE_REFINED = 4
+# A pair is tried only if its bound is above the tenth best by more than this, 0.2 points. Behind a
+# small guide 21,000 pairs may bring the 98.01 % of the very best, and ten that bring 98.01 % are
+# soon found: the search went on for minutes, for nothing
+HARDLY_BETTER = 0.002
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
 TRIPLES_SHARE = 0.4  # of the rest: three lenses in the placing given, before others are grown
@@ -129,11 +147,13 @@ class SearchOutcome:
         How many of them had their gaps searched; with more than two lenses those of fewer
         lenses on the way are counted too, and a design met twice counts twice.
     looked_up : int
-        More than two lenses: how many were looked at, at a few gaps each.
+        How many were looked at, at a few gaps each, and not searched further. With two lenses
+        only where no cube stands between them and there are very many (``SEARCHED_ALL``).
     trials : int
         Designs traced.
     complete : bool
-        Two lenses: True if no untried pair's bound reaches the tenth best.
+        Two lenses: True if no untried pair's bound is above the tenth best (``HARDLY_BETTER``). One that was looked at
+        counts as tried, though it may still be better.
     highest_bound_left : float
         The highest bound among the pairs not tried (0 if there is none); NaN for more lenses,
         which have no bound of their own.
@@ -339,26 +359,43 @@ def slot_bounds(workers: Workers, report: Progress, must_stop: Callable[[], bool
 
 
 def _pairs_task(
-    prepared: Prepared, chosen: np.ndarray, worth: float, seed: int
-) -> tuple[np.ndarray, np.ndarray, int]:
+    prepared: Prepared, chosen: np.ndarray, worth: float, seed: int, least_look: float = 0.0
+) -> tuple[np.ndarray, np.ndarray, int, int]:
     """Search the gaps of pairs, those near the ten best again from more starts; then their
-    true scores."""
+    true scores. A pair that gives less than ``least_look`` at every start is passed over and
+    scores 0. Returned: the scores, the gaps, the designs traced, the pairs passed over."""
+    if least_look > 0.0:
+        starts = pair_starts(prepared, chosen, 0, seed)
+        look = first_look(prepared, chosen, starts[0])
+        near = np.flatnonzero(look >= least_look)
+        score, gaps = np.zeros(len(chosen)), starts[1].copy()
+        traced = starts[0].shape[0] * starts[0].shape[1]
+        if len(near):
+            score[near], gaps[near], more_traced, _ = _pairs_task(
+                prepared, chosen[near], worth, seed
+            )
+            traced += more_traced
+        return score, gaps, traced, len(chosen) - len(near)
     score, gaps, trials = evaluate(prepared, chosen, pair_starts(prepared, chosen, 0, seed))
-    again = np.flatnonzero(score - prepared.penalty[chosen].sum(axis=1) >= worth)
+    is_near = score - prepared.penalty[chosen].sum(axis=1) >= worth
+    has_more = score < ALL_THROUGH * prepared.head_on[chosen].prod(axis=1)
+    again = np.flatnonzero(is_near & has_more)
     if len(again):
         more = pair_starts(prepared, chosen[again], MORE_STARTS, seed)
         score2, gaps2, trials2 = evaluate(prepared, chosen[again], more, MORE_REFINED)
         gaps[again] = np.where((score2 > score[again])[:, None], gaps2, gaps[again])
         trials = trials.copy()
         trials[again] += trials2
-    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum())
+    return true_scores(prepared, chosen, gaps), gaps, int(trials.sum()), 0
 
 
 def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
     """The pairs (as flat numbers into ``bound``) in the order they are tried: by their bound,
     rounded to a tenth, and among equals as a designer would try them: aspheres, wide lenses and
     strong ones first, with the steeper side towards the cubes. The true ten best stood among
-    the first 44 to 80 pairs of this order in Job 24's tests."""
+    the first 44 to 80 pairs of this order in Job 24's tests. One batch comes before them all: the
+    pairs of the very highest bounds. Behind a small guide they bring just that, and the search is
+    over; in the order of liking, those with the best coatings came late."""
     lenses = prepared.lenses
     every = np.arange(len(prepared.rows))
     front_curve = np.abs(lenses.curvature_per_mm[every, 0])
@@ -372,7 +409,9 @@ def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
     as_last = (base + (front_curve > back_curve + 1e-9) + same)[prepared.slot_rows[-1]]
     liking = (as_first[:, None] + as_last[None, :]) / 10.0
     order = np.argsort(-(np.round(bound, 1) + 0.09 * liking).ravel(), kind="stable")
-    return order[bound.ravel()[order] > LOWEST_BOUND]
+    order = order[bound.ravel()[order] > LOWEST_BOUND]
+    highest = np.argsort(-np.round(bound.ravel()[order], 4), kind="stable")[:BATCH]
+    return np.concatenate([order[highest], np.delete(order, highest)])
 
 
 def _search_pairs(
@@ -396,21 +435,27 @@ def _search_pairs(
     order = trial_order(prepared, bound)
     at_first = max(len(order), 1)
     is_tried = np.zeros(len(flat_bound), dtype=bool)
+    has_cubes = any(prepared.scene.spacers)
     batch = 0
     while True:
-        order = order[flat_bound[order] >= outcome.tenth_ranking]
+        order = order[flat_bound[order] >= outcome.tenth_ranking + HARDLY_BETTER]
         if not len(order):
             break
         if must_stop():
             outcome.stopped = True
             break
-        now, order = order[: BATCH * workers.count], order[BATCH * workers.count :]
+        now, order = order[:BATCH], order[BATCH:]
         chosen = np.stack([front[now // len(back)], back[now % len(back)]], axis=1)
         worth = WORTH_MORE_STARTS * max(outcome.tenth_ranking, 0.0)
-        pieces = [(piece, worth, batch) for piece in workers.split(chosen)]
+        least_look = 0.0
+        if not has_cubes and outcome.tried + outcome.looked_up >= SEARCHED_ALL:
+            least_look = LEAST_LOOK * max(outcome.tenth_ranking, 0.0)
+        pieces = [(piece, worth, batch, least_look) for piece in workers.split(chosen)]
         found = []
-        for piece, (score, gaps, trials) in zip(pieces, workers.run(_pairs_task, pieces)):
+        for piece, (score, gaps, trials, passed) in zip(pieces, workers.run(_pairs_task, pieces)):
             outcome.trials += trials
+            outcome.looked_up += passed
+            outcome.tried -= passed
             for lenses, value, gap in zip(piece[0], score, gaps):
                 ranking = float(value - prepared.penalty[lenses].sum())
                 found.append(
@@ -424,7 +469,10 @@ def _search_pairs(
         batch += 1
         best = outcome.leaders[0].score if outcome.leaders else 0.0
         done = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (1.0 - len(order) / at_first)
-        report(min(done, 0.99), f"{outcome.tried} pairs tried, best {100 * best:.1f} % in a mount")
+        report(
+            min(done, 0.99),
+            f"{outcome.tried + outcome.looked_up} pairs tried, best {100 * best:.1f} % in a mount",
+        )
     if not is_tried.all():
         left = float(flat_bound[~is_tried].max())
         outcome.highest_bound_left = max(outcome.highest_bound_left, left)

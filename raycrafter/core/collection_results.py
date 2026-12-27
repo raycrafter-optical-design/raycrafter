@@ -79,6 +79,8 @@ ROOM_LENS_SHARE = 0.9
 ROOM_DETECTOR_SHARE = 0.8
 # Pairs searched all the same, in nine scenes, and compared with their bound (log/collection.md)
 BOUND_CHECKS = 27_000
+# Scenes with no cube searched with no pair passed over: whether one of the ten best would have been
+LOOK_CHECKS = 20
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
 # Each leading pair's gaps are searched twice more from this many random starts, near the least
 # gaps and far from them, the best few refined: a pair may have two good arrangements, compact
@@ -206,11 +208,13 @@ class CollectionSearchResult:
     first_try_text : str
         What that first try is.
     complete : bool
-        True if every pair of lenses was considered: its gaps searched, or its upper bound below
-        the ten best. False for more lenses, and for a search that was stopped.
+        True if every pair of lenses was considered: its gaps searched, its upper bound below the
+        ten best, or, with no cube between two lenses, passed over after a look at a few gaps
+        (``SearchOutcome.looked_up`` of them), which is no bound: one may still belong to the ten
+        best. False for more lenses, and for a search that was stopped.
     untried_at_most : float
-        The highest upper bound among the pairs whose gaps were not searched, as a share of the
-        light, with the suppliers' margins taken off; 0 if there is none. NaN for more lenses.
+        The highest upper bound among the pairs that were neither searched nor looked at, as a share
+        of the light, with the suppliers' margins taken off; 0 if there is none. NaN for more lenses.
     statement : str
         What was searched and what was not, in plain words.
     notes : list of str
@@ -589,24 +593,32 @@ def statement(outcome: SearchOutcome, designs: list[FoundDesign]) -> str:
     preferred = outcome.scene.preferred_supplier
     counted = f" (after the margin for lenses not from {preferred})" if preferred else ""
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
+    looked_at = ""
+    if outcome.looked_up:
+        looked_at = (
+            f" {outcome.looked_up:,} more were looked at, at a few gaps each, and passed over, as they "
+            "were far behind there. That is a rule of thumb and no bound, so one of them may still "
+            f"belong here; none did in {LOOK_CHECKS} searches that passed over none."
+        )
     if not outcome.complete:
         return (
             f"The search was stopped after {outcome.seconds:.0f} s, so a better pair may exist. "
-            f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched; one of "
+            f"{outcome.tried:,} of {outcome.combinations:,} pairs had their gaps searched.{looked_at} One of "
             f"the others could deliver up to {left:.1f} % in a mount{counted}."
         )
     searched = "A pair whose gaps were searched may do better at gaps that the search did not find."
     if outcome.tried == outcome.combinations:
         return f"All {outcome.combinations:,} pairs of these lenses had their gaps searched. {searched}"
     best = 100.0 * max(design.ranking for design in designs)
-    compared = (
-        "less than the best shown"
-        if left <= best
-        else f"at most {left - best:.1f} points more than the best shown"
-    )
+    if left <= best:
+        compared = "less than the best shown"
+    elif left - best < 0.05:
+        compared = "no more than the best shown"
+    else:
+        compared = f"at most {left - best:.1f} points more than the best shown"
     return (
         f"Every one of the {outcome.combinations:,} pairs of these lenses was considered. "
-        f"{outcome.tried:,} had their gaps searched. By our upper bound each of the others delivers "
+        f"{outcome.tried:,} had their gaps searched.{looked_at} By our upper bound each of the others delivers "
         f"at most {left:.1f} % in a mount{counted}, {compared}. The bound is not a mathematical proof; it held "
         f"in {BOUND_CHECKS:,} checks. {searched}"
     )
@@ -717,6 +729,11 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "ceiling": round(result.ceiling, 4),
         "statement": result.statement,
         "complete": result.complete,
+        "complete_explained": (
+            "every pair of two lenses had its gaps searched, or is ruled out by an upper bound, or is "
+            "one of those looked_up: these were passed over as they were far behind at a few gaps, a "
+            "rule of thumb and no bound, so one of them may still be better"
+        ),
         "untried_at_most": (
             None if np.isnan(result.untried_at_most) else round(min(result.untried_at_most, 1.0), 4)
         ),
