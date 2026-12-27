@@ -89,7 +89,9 @@ def request_from_plain(asked: Mapping[str, Any]) -> LensSwapRequest:
 
 def best_so_far_to_plain(best: BestSoFar) -> dict:
     """The best lens so far as plain data, for a job's status."""
-    return {name: _known(each) for name, each in asdict(best).items()}
+    of_the_bench = ("flipped", "changes")  # the window's: a status stays short
+    plain = asdict(best)
+    return {name: _known(each) for name, each in plain.items() if name not in of_the_bench}
 
 
 def _known(value: Any) -> Any:

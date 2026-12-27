@@ -475,7 +475,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   `c.search_objective`: the largest angle from an objective's maker, magnification and field of view (`MAKERS`: each one's
   tube lens and where that is from; `largest_angle_deg`, `angle_rows`), and the back aperture from the NA. `Box.shown`,
   `Row.shown`: a box or row that only some values need. Tests `test_search_objective`.
-  `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
+  `c.search_forms`: the forms (`tube_lens_form` ... `onto_detector_form`) and the rows all share (makers, coatings, a
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
   follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`); onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
@@ -498,9 +498,16 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
   `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
   `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
-  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`,
+  `c.lens_swap_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
+- The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
+  menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench.
+  `c.lens_swap_adapter`: `joined_form(OS, index)`, `run(values, news, stop, OS)`, `swapped_bench` (the design on the bench as
+  it is by then: refused once its fingerprint is neither the searched one nor one of the designs found). `lens_search_worker.RUN_ON_BENCH`,
+  `lens_search_jobs.BetterLensSearch`. Its figure is the spot or the angle, never Strehl, and has no range, so rules 2, 4 and 7
+  do not all apply. `BestSoFar` has `flipped` and `changes` so that the best so far can be drawn. Tests `test_lens_swap_adapter`.
 - `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.

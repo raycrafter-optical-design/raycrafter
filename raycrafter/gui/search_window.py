@@ -52,6 +52,7 @@ POLL_MS = 200
 CHOOSE_TITLE = "What would you like to build?"
 OPENED = "Opened on the bench. Undo there takes it back."
 ALL_SEARCHES = "All searches"
+ONE_AT_A_TIME = "This search is still going on: cancel it to look for another lens."
 
 
 class StepTrail(QWidget):
@@ -485,6 +486,24 @@ class SearchWindow(QDialog):
         self.show_page(page)
         page.go_to(page.form.rows[0].key)
 
+    def offer(self, search: Search) -> None:
+        """Start on a search that is not on the first page, made for the design on the bench: show
+        its form. One like it that is under way is shown instead, as one runs at a time."""
+        key = search.form.key
+        if self.running_search is not None and self.running_search.form.key == key:
+            self.show_running()
+            self.message.setText(ONE_AT_A_TIME)
+            return
+        self.searches[key] = search
+        self.reports.pop(key, None)  # what was found for the bench as it was then
+        if self.ended_unseen == key:
+            self.ended_unseen = self.failure = ""
+        page = self.values_pages.pop(key, None)
+        self.choose(key)
+        if page is not None:
+            self.pages.removeWidget(page)
+            page.deleteLater()
+
     def change_value(self, key: str) -> None:
         """Go back to the form, to one of its rows."""
         page = self.values_page
@@ -684,7 +703,12 @@ class SearchWindow(QDialog):
         """Hand the chosen design to the main window."""
         key = self.compare_page.designs.chosen_key
         if self.search is not None and key:
-            self.design_opened.emit(self.search.design(key))
+            try:
+                design = self.search.design(key)
+            except ValueError as problem:  # it was made for a bench that is no longer there
+                self.message.setText(str(problem))
+                return
+            self.design_opened.emit(design)
             self.message.setText(OPENED)
 
     def _show_searched(self, is_open: bool) -> None:

@@ -1,5 +1,5 @@
 """The forms of the searches for lenses (#593): tube lens, scan lens, both together, beam expander,
-light onto a small detector, and a better lens for the present design.
+light onto a small detector. That of a better lens for the present design is ``better_lens_form``.
 
 The people who fill them in build microscopes and need not know optics. So a form asks few things,
 in their words, each with a starting value; the words beside a value say what it means for them
@@ -15,9 +15,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
 
-from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -259,15 +257,20 @@ def shared_problem(values: Values) -> tuple[str, str]:
     return "", ""
 
 
-def shared_words(values: Values, says_longest: bool = True) -> str:
-    """What the folded rows say, in one line, such as "both makers, coated for these colours, up to
-    300 mm long". ``says_longest`` is False where the length is not one of them."""
+def maker_words(values: Values) -> str:
+    """Whose lenses may be used."""
     makers = [
         name
         for key, name in (("thorlabs", thorlabs.VENDOR_NAME), ("edmund", edmund_optics.VENDOR_NAME))
         if values[key]
     ]
-    words = ["both makers" if len(makers) == 2 else f"{''.join(makers) or 'no maker'} only"]
+    return "both makers" if len(makers) == 2 else f"{''.join(makers) or 'no maker'} only"
+
+
+def shared_words(values: Values, says_longest: bool = True) -> str:
+    """What the folded rows say, in one line, such as "both makers, coated for these colours, up to
+    300 mm long". ``says_longest`` is False where the length is not one of them."""
+    words = [maker_words(values)]
     words.append("any coating" if values["any_coating"] else "coated for these colours")
     if "longest" in values and says_longest:
         words.append(f"up to {values['longest']:g} mm long")
@@ -305,7 +308,8 @@ def _minutes_onto_detector(values: Values) -> str:
     return "about 2 minutes" if values["most_lenses"] == 2 else "about 5 minutes"
 
 
-def _time_words(minutes: str) -> tuple[str, str]:
+def time_words(minutes: str) -> tuple[str, str]:
+    """How long a search takes, for a form's outlook."""
     return (
         f"It takes {minutes}",
         ("Longest on a busy computer. " if " to " in minutes else "")
@@ -463,7 +467,7 @@ def tube_lens_form() -> SearchForm:
             ),
             SCANNING_TOO,
             colours_words(values),
-            _time_words(_minutes(values["most_lenses"], TUBE_MINUTES)),
+            time_words(_minutes(values["most_lenses"], TUBE_MINUTES)),
         ],
         folded=shared_words,
         hints=hints,
@@ -560,7 +564,7 @@ def scan_lens_form() -> SearchForm:
                 "So that it works with a tube lens behind it, not only on paper.",
             ),
             colours_words(values),
-            _time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),
+            time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),
         ],
         folded=shared_words,
         hints=hints,
@@ -668,7 +672,7 @@ def scan_and_tube_form() -> SearchForm:
                 "one stands beside the result.",
             ),
             colours_words(values),
-            _time_words("about 20 minutes"),
+            time_words("about 20 minutes"),
         ],
         folded=shared_words,
         hints=hints,
@@ -748,7 +752,7 @@ def expander_form() -> SearchForm:
         ),
         outlook=lambda values: [
             colours_words(values),
-            _time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes"),
+            time_words("one to two minutes" if values["most_lenses"] == 2 else "about 10 minutes"),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,
@@ -779,7 +783,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         }
 
     def outlook(values: Values) -> list[tuple[str, str]]:
-        lines = [colours_words(values), _time_words(_minutes_onto_detector(values))]
+        lines = [colours_words(values), time_words(_minutes_onto_detector(values))]
         most = ceiling(values)
         if most is not None:
             best = f"At best {100.0 * most:.0f} % of the light can land"
@@ -879,79 +883,5 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         outlook=outlook,
         folded=shared_words,
         hints=hints,
-        problem=shared_problem,
-    )
-
-
-def better_lens_form(
-    lenses: tuple[tuple[int, str], ...], chosen: int, task: str, drawing: FoldedDrawing
-) -> SearchForm:
-    """Another lens in the place of one lens of the present design.
-
-    Parameters
-    ----------
-    lenses : tuple of (int, str)
-        The lenses that can be swapped: each one's place among the elements, and its name.
-    chosen : int
-        The place of the lens whose menu was used.
-    task : str
-        What the design does, in words, e.g. "expand the beam 3 times".
-    drawing : FoldedDrawing
-        The present design's (``search_report.drawing_of``).
-    """
-    names: dict[Any, str] = dict(lenses)
-
-    def sketch(values: Values) -> Sketch:
-        return Sketch(design=drawing, chosen=values["lens"])
-
-    return SearchForm(
-        BETTER_LENS,
-        "A better lens",
-        "Tries every other lens in the place of one of yours.",
-        rows=(
-            Row(
-                "lens",
-                "Lens to swap",
-                (Box("lens", CHOICE, chosen, choices=lenses, tip="Which lens"),),
-                "marked in the drawing",
-            ),
-            Row(
-                "task",
-                "The design is to",
-                (Box("task", CHOICE, task, choices=((task, task),), tip="What it is judged by"),),
-            ),
-            Row(
-                "keep",
-                "What may change",
-                (
-                    Box(
-                        "gaps",
-                        CHOICE,
-                        True,
-                        choices=((True, "the lens and the gaps"), (False, "only the lens")),
-                        tip="What may change",
-                    ),
-                ),
-                "the other lenses always stay",
-            ),
-        ),
-        more=(
-            makers_row(),
-            coating_row(),
-            longest_row(300.0, "from the first glass to the last"),
-            space_row((BETWEEN, BEFORE, BEHIND), 30.0),
-            pulse_row(),
-        ),
-        sketch=sketch,
-        asked=lambda values: f"in place of {names[values['lens']]}, to {values['task']}",
-        outlook=lambda values: [
-            (
-                "Your own lens stays in the list",
-                "Also turned round, which alone is often much better.",
-            ),
-            _time_words("one to six minutes"),
-        ],
-        folded=shared_words,
-        hints=shared_hints,
         problem=shared_problem,
     )

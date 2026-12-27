@@ -10,7 +10,10 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import OpticalState
 from raycrafter.gui import search_actions
+from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.search_actions import BETTER_LENS_ENTRY
+from tests.test_unit.test_lens_swap import expander
 
 from .search_examples import example_searches
 
@@ -152,3 +155,58 @@ def test_a_search_that_cannot_start_says_why(opened):
     search_window.start()
     assert search_window.page is search_window.values_page
     assert "are running already" in search_window.message.text()
+
+
+def better_lens_entry(window, index):
+    menu = build_element_menu(window, index)
+    return next(each for each in menu.actions() if each.text() == BETTER_LENS_ENTRY), menu
+
+
+def test_a_better_lens_is_asked_for_in_the_lens_s_own_menu(opened):
+    window, search_window, _search = opened
+    window.model.replace_bench(expander())
+    window.show_new_design()
+    entry, _menu = better_lens_entry(window, 1)
+    entry.trigger()
+    assert search_window.search.form.key == forms.BETTER_LENS
+    assert search_window.values_page.values()["lens"] == 1
+    first = search_window.search
+    entry.trigger()  # again: a form for the bench as it is now, in place of the last one
+    assert search_window.search is not first
+    assert search_window.pages.currentWidget() is search_window.values_page
+
+
+def test_a_better_lens_is_not_offered_where_it_cannot_be_searched_for(opened):
+    window, *_ = opened
+    bench = expander()
+    bench.elements[1].assembly_id = "a pair"
+    window.model.replace_bench(bench)
+    assert not better_lens_entry(window, 1)[0].isEnabled()
+    entry, menu = better_lens_entry(window, 1)
+    assert "split the assembly" in entry.toolTip() and menu.toolTipsVisible()
+
+
+def test_a_design_for_a_bench_that_has_changed_is_not_opened(opened):
+    window, search_window, search = opened
+    before = places(window.model)
+
+    def refuse(_key):
+        raise ValueError("The design on the bench has changed.")
+
+    search.design = refuse
+    search_and_open(window, search_window)
+    assert places(window.model) == before
+    assert search_window.message.text() == "The design on the bench has changed."
+
+
+def test_a_better_lens_search_under_way_is_shown_rather_than_a_second_form(opened):
+    window, search_window, _search = opened
+    better = next(each for each in example_searches() if each.form.key == forms.BETTER_LENS)
+    search_window.offer(better)
+    search_window.start()
+    search_window.go_to_step(0)
+    search_window.offer(
+        next(each for each in example_searches() if each.form.key == forms.BETTER_LENS)
+    )
+    assert search_window.running_search is better and search_window.running is not None
+    assert "still going on" in search_window.message.text()

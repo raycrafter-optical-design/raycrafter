@@ -1,10 +1,10 @@
 """The worker process of the search window's searches (#593): ``python -m`` runs it.
 
 Used by ``raycrafter.control.lens_search_jobs``. It is fed one line of JSON (which search, the
-values of its form, and the name of the stop file) and answers with progress lines, each with the
-search's ``SearchProgress`` as news, and then with the report and every design as a bench. Once the
-stop file exists, the search ends with the best designs so far. A line with a bench under
-``curve_of`` is answered with the points of its curve instead.
+values of its form, the bench if the search begins with it, and the name of the stop file) and
+answers with progress lines, each with the search's ``SearchProgress`` as news, and then with the
+report and every design as a bench. Once the stop file exists, the search ends with the best designs
+so far. A line with a bench under ``curve_of`` is answered with the points of its curve instead.
 """
 
 from __future__ import annotations
@@ -16,11 +16,12 @@ from typing import TextIO
 from raycrafter.core import (
     collection_adapter,
     expander_adapter,
+    lens_swap_adapter,
     scan_lens_adapter,
     tube_lens_adapter,
 )
 from raycrafter.core.search_curve import strehl_by_angle
-from raycrafter.core.search_forms import EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
+from raycrafter.core.search_forms import BETTER_LENS, EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
@@ -36,6 +37,7 @@ RUN = {
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
+RUN_ON_BENCH = {BETTER_LENS: lens_swap_adapter.run}  # these begin with the design on the bench
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
@@ -53,7 +55,11 @@ def _answer(request: dict, replies: TextIO) -> dict:
         replies.flush()
 
     try:
-        result = RUN[request["search"]](request["values"], news, Path(request["stop_file"]).exists)
+        key, values, stop = request["search"], request["values"], Path(request["stop_file"]).exists
+        if key in RUN_ON_BENCH:
+            result = RUN_ON_BENCH[key](values, news, stop, state_from_dict(request["bench"]))
+        else:
+            result = RUN[key](values, news, stop)
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
     benches = {key: state_to_dict(state) for key, state in result.benches.items()}

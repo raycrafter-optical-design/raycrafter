@@ -283,8 +283,10 @@ class CloseLook(QWidget):
         ):
             column = QVBoxLayout()
             column.setSpacing(8)
-            column.addWidget(section_label(heading, 15))
+            title = section_label(heading, 15)
+            column.addWidget(title)
             if inside is None:
+                self.build_heading = title
                 column.addWidget(self.build)
                 column.addWidget(self.notes)
             elif isinstance(inside, QWidget):
@@ -332,6 +334,7 @@ class CloseLook(QWidget):
         self.build.setVisible(bool(self.build.text()))
         self.notes.setText("<br><br>".join(escape(note) for note in design.notes))
         self.notes.setVisible(bool(design.notes))
+        self.build_heading.setVisible(bool(self.build.text() or design.notes))
         self._share_height()
         everything = report.everything
         place = everything.index(design)

@@ -405,6 +405,24 @@ class _LensSwap:
             quality_unit=check.quality_unit,
             magnification=check.magnification,
             length_mm=check.length_mm,
+            flipped=candidate.flipped,
+            changes=self._changes(candidate),
+        )
+
+    def _changes(self, candidate: _Candidate) -> tuple[GapChange, ...]:
+        """The gaps set for a lens, with their lengths on the bench now."""
+        assert candidate.gaps_mm is not None
+        elements = self.state.elements
+        return tuple(
+            GapChange(
+                gap,
+                "" if gap == gaps.SOURCE_GAP_INDEX else elements[gap].element_id,
+                float(before_mm),
+                float(after_mm),
+            )
+            for gap, before_mm, after_mm in zip(
+                self.asked.gap_indices, self.now_mm, candidate.gaps_mm, strict=True
+            )
         )
 
     def search_all(self, own: list[_Candidate], candidates: list[_Candidate]) -> None:
@@ -936,7 +954,6 @@ class _LensSwap:
                 and (self.request.allow_discontinued or not each.discontinued)
                 and (self.request.suppliers is None or each.vendor in self.request.suppliers)
             )
-        elements = self.state.elements
         return LensAlternative(
             rank=rank,
             is_present_lens=is_present,
@@ -959,17 +976,7 @@ class _LensSwap:
             absorption_unknown=candidate.absorption_unknown,
             discontinued=False if part is None else part.discontinued,
             same_shape=same_shape,
-            changes=tuple(
-                GapChange(
-                    gap,
-                    "" if gap == gaps.SOURCE_GAP_INDEX else elements[gap].element_id,
-                    float(before_mm),
-                    float(after_mm),
-                )
-                for gap, before_mm, after_mm in zip(
-                    self.asked.gap_indices, self.now_mm, candidate.gaps_mm, strict=True
-                )
-            ),
+            changes=self._changes(candidate),
             check=candidate.check,
             gdd_fs2=candidate.gdd_fs2,
             searched_fully=candidate.searched_fully,

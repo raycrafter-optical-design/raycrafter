@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QInputDialog, QMenu
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
 from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
+from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.return_pass import is_met_twice, part_index
 from raycrafter.core.state import (
     PlacedAperture,
@@ -19,6 +20,7 @@ from raycrafter.core.state import (
     is_beam_splitter_cube,
 )
 from raycrafter.gui.move_to_menu import add_move_to_menu
+from raycrafter.gui.search_actions import BETTER_LENS_ENTRY
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
 LARGEST_PUPIL_DIAMETER_MM = 200.0
@@ -155,6 +157,15 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if isinstance(element, PlacedLens) and not is_objective:  # no catalogue lens takes its place
         menu.addSeparator()
         window.replacer.add_menu_entries(menu, element_index)
+        better_action = menu.addAction(BETTER_LENS_ENTRY)
+        problem = swap_problem(window.model.state, element_index)
+        better_action.setEnabled(problem is None)
+        if problem is not None:
+            better_action.setToolTip(problem)
+            menu.setToolTipsVisible(True)
+        better_action.triggered.connect(
+            lambda: window.lens_searches.show_better_lens(element_index)
+        )
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
     if isinstance(element, PlacedMirror):

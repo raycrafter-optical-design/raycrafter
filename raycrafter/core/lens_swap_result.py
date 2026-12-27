@@ -36,6 +36,8 @@ class BestSoFar:
     quality_unit: str
     magnification: float  # NaN if there is none
     length_mm: float
+    flipped: bool  # as LensAlternative's, and the gaps too: enough to put it on a bench
+    changes: tuple[GapChange, ...]
 
 
 @dataclass(frozen=True)

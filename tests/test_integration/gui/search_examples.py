@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from raycrafter.core import search_forms as forms
+from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import sketch_of
 from raycrafter.core.search_curve import ANGLES, finer
 from raycrafter.core.search_form import SearchForm
@@ -162,7 +163,18 @@ def example_searches() -> list[ExampleSearch]:
             example_report(forms.ONTO_DETECTOR),
         ),
         ExampleSearch(
-            forms.better_lens_form(lenses, 0, "expand the beam 3 times", present.drawing), better
+            better_lens_form(
+                lenses,
+                0,
+                {"expand": "change the width of the beam"},
+                "expand",
+                {"expand": 3.0},
+                207.0,
+                "486, 555, 656 nm",
+                present.drawing,
+                "",
+            ),
+            better,
         ),
     ]
 
