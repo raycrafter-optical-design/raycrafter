@@ -3,8 +3,8 @@
 ``SketchView`` paints a ``core.search_sketch.Sketch``: the places of the lenses to be found as pale
 glass in dashed outline, since no lens is chosen yet, the light through them, the lengths, and a
 space to be kept free as a hatched band. Its height is stretched where the design is long and thin,
-as the side view's is. For a better lens in the present design it paints that design, the lens to swap
-in red-brown.
+as the side view's is. For a better lens in the present design it paints that design, the lens to
+swap in red-brown.
 """
 
 from __future__ import annotations
