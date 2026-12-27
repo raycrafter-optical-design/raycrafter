@@ -70,8 +70,8 @@ class TubeLensMethods:
     ) -> TubeLensResult:
         """Find a tube lens made of 1 to 3 catalogue lenses that is better than one achromat.
 
-        It takes 5 to 15 minutes, most of it the builds of the tolerance analysis for each design,
-        and about 2 with ``as_built=False``. The bench is neither used nor changed.
+        It takes 1 to 5 minutes, most of it the builds of the tolerance analysis for each design,
+        and less with ``as_built=False``. The bench is neither used nor changed.
 
         Parameters
         ----------

@@ -929,7 +929,7 @@ def face_area_mm2(mirror: PlacedMirror) -> float:
     return math.pi / 4.0 * mirror.diameter_mm**2
 
 
-def _part_entry(mirror: PlacedMirror) -> scanner_catalogue.ScannerEntry | None:
+def part_entry(mirror: PlacedMirror) -> scanner_catalogue.ScannerEntry | None:
     """The catalogue scanner a scanning mirror is a mirror of, or None."""
     if mirror.scan is None or mirror.scan.part is None:
         return None
@@ -953,7 +953,7 @@ def automatic_fast_number(state: OpticalState) -> int:
     d. The first scanning mirror on the path (also the only one).
     """
     mirrors = scanning_mirrors(state)
-    entries = [_part_entry(mirror) for mirror in mirrors]
+    entries = [part_entry(mirror) for mirror in mirrors]
     for number, entry in enumerate(entries):
         if entry is not None and entry.kind == "resonant":
             return number

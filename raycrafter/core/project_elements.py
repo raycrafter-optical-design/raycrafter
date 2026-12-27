@@ -111,6 +111,7 @@ OBJECTIVE_VALUE_KEYS = [
     "field_limit",
 ]
 FIELD_LIMIT_KEYS = {
+    "Automatic": ["type"],
     "FrontAperture": ["type", "diameter_mm", "distance_mm"],
     "FieldFalloff": ["type", "heights_mm", "shares"],
 }

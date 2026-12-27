@@ -53,6 +53,8 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
+from raycrafter.core.scanned_light import drawn_light
+from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -269,7 +271,8 @@ def _draw_rays(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> None
     if not state.fields:
         return
     rays = drawing.layer("Fields")
-    fields = zip(state.fields, trace.paths, field_colours(state))
+    paths_drawn = drawn_light(state, trace.paths, Y_SECTION)
+    fields = zip(state.fields, paths_drawn, field_colours(state))
     for number, (light, paths, colour) in enumerate(fields, start=1):
         name = f"Field {number}: {field_position_text(light)}, {light.wavelength_nm:g} nm"
         layer = drawing.layer(name, rays)

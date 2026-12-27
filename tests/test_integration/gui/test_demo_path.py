@@ -134,9 +134,7 @@ def test_the_demo_path_from_the_default_design(application, tmp_path, monkeypatc
     window.close()
 
 
-@pytest.mark.parametrize(
-    "example", ["Relay imaging a tissue phantom", "Relay imaging an optical fibre"]
-)
+@pytest.mark.parametrize("example", ["Relay imaging an optical fibre"])
 def test_the_demo_examples_open_and_every_tab_draws(application, example):
     window = MainWindow()
     window.show()

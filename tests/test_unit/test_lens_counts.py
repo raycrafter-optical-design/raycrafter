@@ -33,6 +33,11 @@ def test_a_lens_that_adds_little_is_not_worth_it():
     assert text.endswith("Take two lenses: a+b.")
 
 
+def test_a_gain_that_rounds_to_the_limit_is_said_to_be_under_it():
+    text = advice(design("a", 0.850), design("a+b", 0.897))
+    assert "A second lens gains just under 0.05 (0.85 → 0.90 as built): not worth it." in text
+
+
 def test_a_third_lens_is_compared_with_what_was_chosen_before():
     text = advice(design("a", 0.70), design("a+b", 0.73), design("a+b+c", 0.77))
     assert "A second lens gains 0.03" in text and "A third lens is worth it: 0.70 → 0.77" in text

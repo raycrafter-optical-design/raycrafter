@@ -421,6 +421,7 @@ def set_field_value(
         (``check_wavelength``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
+    check_no_phantom(state)
     light_guide.check_may_set(state, [attribute])
     scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
@@ -585,6 +586,15 @@ def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> No
     )
     state.fields = crossed
     state.selected_field_index = selected_number * len(wavelengths) + within
+
+
+def check_no_phantom(state: OpticalState) -> None:
+    """ValueError if the fields may not be edited, as a tissue phantom's emitter makes them."""
+    if state.tissue_phantom is not None:
+        raise ValueError(
+            "With a tissue phantom its emitter sets the object points: change the emitter, "
+            "or take the phantom off"
+        )
 
 
 def set_finite_object(state: OpticalState, finite: bool) -> None:

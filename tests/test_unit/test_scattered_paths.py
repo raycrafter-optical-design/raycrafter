@@ -71,6 +71,7 @@ def test_more_scattering_widens_the_envelope_and_the_angles():
     and the collected light leaves the objective at larger angles."""
     model = water_relay_model()
     phantom, emitter = design_phantom(model.state)
+    emitter = replace(emitter, radius_um=1.0, depth_um=300.0)  # a source small beside the spread
     clear = compute_scattered_paths(
         model.state, replace(phantom, scattering_length_um=1000.0), emitter
     )

@@ -196,6 +196,8 @@ def lens_count_advice(rows: Sequence[LensCountQuality]) -> str:
         lens = f"A {ORDINALS[row.lenses]} lens"
         if gain < WORTH_A_LENS:
             verdict = f"gains {gain:.2f}" if gain >= 0.005 else "gains nothing"
+            if round(gain, 2) >= WORTH_A_LENS:  # e.g. 0.047: "gains 0.05" would contradict the rule
+                verdict = f"gains just under {WORTH_A_LENS:.2f}"
             said.append(f"{lens} {verdict} ({change}): not worth it.")
         elif gain <= LIKELY_ERRORS * error:
             said.append(f"{lens} may gain {gain:.2f} ({change}), too close to call: not worth it.")

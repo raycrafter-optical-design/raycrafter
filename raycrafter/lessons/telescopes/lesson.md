@@ -146,5 +146,5 @@ lenses, and it lands **4.80 mm** out, close to ideal. The telescope now magnifie
   delete the eye and collimate the output again (right-click the gap between the objective and
   the eyepiece, unlocking it first if need be); the status bar shows the magnification. How do
   it and the eye relief change?
-- **Help ▸ Examples ▸ Galilean telescope** has a negative eyepiece. How does its image on the
-  retina differ in direction, and how long is it?
+- **Help ▸ Examples: basic ▸ Galilean telescope** has a negative eyepiece. How does its
+  image on the retina differ in direction, and how long is it?

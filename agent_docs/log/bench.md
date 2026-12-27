@@ -609,3 +609,13 @@ X: tolerances in the ranking ("as built"): minutes for each lens; the result say
 D: `c.image_gives_way`: the edit is made with the IP out of the way, the IP then goes back or along, and the window refocuses.
 W: the IP follows the last lens, so as an obstacle it let a lens go only its gap to the IP - 1 mm with each mouse event (0.9 mm for a Nikon 16x).
 X: refocusing between small steps (one trace per mm); no obstacle for what does not focus (an iris would jump past a focus it cannot move).
+
+### 261227 Examples in three submenus, each opening with its own plots
+D: `EXAMPLE_MENUS` (basic, custom optics, scanning) with an `ExampleView` each. The 4f scan system and the phantom relay are in no menu but still open by name from scripts (the published guide does so). Cooke triplet doubled. The Cousa example scans with a GVS002 pair (#599).
+W: the operator: too many in one list; what was shown before stayed open; the 4f system tilted beams with no scan mirrors.
+
+### 261227 Published instruments, with their scanners, are in the Instruments menu again
+D: (the operator) an instrument from a paper may hold scanners: the parabolic scan engine is the first. This settles anew what #453 decided for the kinds it removed, which stay removed (their files open detached).
+D: a kind with a `Publication` is placed whole, with the paper's light, after a window that says what it is and links the paper. One input, the scan angle; Detach for anything else.
+W: #453's reasons were three builders beside the hand-built way, and mirrors unlike the real parts. Here the example and the instrument share one builder, and its results show no clip check of their own: the bench's do.
+D: Help's scanning examples keep the version from catalogue parts, renamed to say so. X: both there: the same thing twice.

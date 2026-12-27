@@ -6,6 +6,8 @@ same calculation (``raycrafter.core.cube_ways``), drawn with matplotlib.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.cube_ways import (
@@ -15,7 +17,6 @@ from raycrafter.core.cube_ways import (
     strength,
     ways_drawing,
 )
-from raycrafter.core.field_colours import field_colours
 from raycrafter.core.state import OpticalState
 
 FONT_SIZE = 8.0
@@ -24,7 +25,13 @@ WORDS_WIDTH_MM = 12.0  # what "100%" takes at the scale of an ordinary bench
 ABOVE_LENSES, UNDER_LABELS = 4.5, 5.8  # zorder of the stubs and of the words
 
 
-def draw_cube_ways(axes, state: OpticalState, field_paths: list[RayPaths], alpha: float) -> None:
+def draw_cube_ways(
+    axes,
+    state: OpticalState,
+    field_paths: list[RayPaths],
+    alpha: float,
+    colours: Sequence[str],
+) -> None:
     """Draw what leaves each cube the other way, and the share going each way.
 
     Parameters
@@ -37,8 +44,9 @@ def draw_cube_ways(axes, state: OpticalState, field_paths: list[RayPaths], alpha
         The rays drawn, for each field.
     alpha : float
         The opacity of the fields' rays, less than 1 while a teaching overlay fades them.
+    colours : sequence of str
+        The colour of each field's rays.
     """
-    colours = field_colours(state)
     for drawing in ways_drawing(state, cube_ways(state), field_paths):
         shares = drawing.ways.field_shares
         for lines, colour, share in zip(drawing.lines, colours, shares):

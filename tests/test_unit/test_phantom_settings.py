@@ -8,6 +8,7 @@ import math
 import pytest
 
 from raycrafter.core import media, phantom_settings
+from raycrafter.core.fields import set_field_value
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
@@ -15,8 +16,8 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.phantom_settings import (
     CUSTOM_NAME,
+    clear_tissue_phantom,
     default_emitter,
-    emitter_in_use,
     phantom_medium,
     set_emitter,
     set_tissue_phantom,
@@ -145,16 +146,27 @@ def test_taking_the_coverslip_away_is_refused_until_the_phantom_is_set_again():
     assert not any("cannot be followed" in each for each in warnings)
 
 
-def test_the_default_emitter_is_a_disc_as_wide_as_the_object_field():
+def test_the_default_emitter_is_a_disc_of_radius_500_um():
+    assert default_emitter() == Emitter("disc", radius_um=500.0, thickness_um=5.0, depth_um=100.0)
     state = relay()
-    assert state.emitter is None
-    assert default_emitter(state) == Emitter(
-        "disc", radius_um=1000.0 * FIELD_RADIUS_MM, thickness_um=1.0
-    )
-    assert emitter_in_use(OpticalModel().state).radius_um == 1.0  # beams: no object field
     emitter = set_emitter(state, depth_um=200.0)  # from the default, one value changed
-    assert emitter.shape == "disc" and emitter.radius_um == 1000.0 * FIELD_RADIUS_MM
+    assert emitter.shape == "disc" and emitter.radius_um == 500.0
     assert state.emitter.depth_um == 200.0
+
+
+def test_the_emitter_sets_the_object_points_and_nothing_else_can():
+    state = relay()
+    own_heights = [light.height_y_mm for light in state.fields]
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    assert [light.height_y_mm for light in state.fields] == [0.0, 0.5]
+    set_emitter(state, radius_um=1200.0)
+    assert [light.height_y_mm for light in state.fields] == [0.0, 1.2]
+    set_emitter(state, "pencil")
+    assert [light.height_y_mm for light in state.fields] == [0.0]
+    with pytest.raises(ValueError, match="emitter"):
+        set_field_value(state, 0, "height_y_mm", 2.0)
+    clear_tissue_phantom(state)
+    assert [light.height_y_mm for light in state.fields] == own_heights
 
 
 def test_an_emitter_outside_the_phantom_is_refused():
@@ -174,18 +186,15 @@ def test_clearing_takes_both_away():
         phantom_settings.design_phantom(state)
 
 
-def test_the_phantom_changes_no_optics_of_an_imported_design_but_its_wavelength():
-    """The phantom and emitter are not optics; the wavelength the fields take from it is."""
+def test_the_phantom_changes_the_fields_of_an_imported_design():
+    """The emitter's object points take the place of the imported design's fields."""
     state = relay(source_medium="WATER")
     for light in state.fields:
         light.wavelength_nm = 520.0  # the preset's
     state.imported_from = ImportedSource("zmx", "a.zmx", "", "", "test", copy.deepcopy(state))
     assert state.modified_since_import() is False
     set_tissue_phantom(state, "ZINTER_2011_LS100")
-    set_emitter(state, depth_um=100.0)
-    assert state.modified_since_import() is False
-    set_tissue_phantom(state, wavelength_nm=800.0)
-    assert state.modified_since_import() is True
+    assert state.modified_since_import() is True  # the emitter's object points
 
 
 # ----------------------------------------------------------------------------- state and files
@@ -222,10 +231,49 @@ def test_infinite_lengths_are_null_in_the_file(tmp_path):
     data = project_to_dict(state)
     assert data["tissue_phantom"]["scattering_length_um"] is None
     assert data["tissue_phantom"]["absorption_length_um"] is None
-    assert data["emitter"] is None
+    # The default emitter too is written out: None means another one to 0.1.8 and earlier
+    assert data["emitter"]["radius_um"] == 500.0 and data["emitter"]["depth_um"] == 100.0
     path = tmp_path / "plain.raycrafter"
     save_project(state, path)
-    assert math.isinf(load_project(path).tissue_phantom.scattering_length_um)
+    loaded = load_project(path)
+    assert math.isinf(loaded.tissue_phantom.scattering_length_um)
+    assert loaded.emitter is None  # still the default
+
+
+def saved_by_an_earlier_version(state, path, **changes):
+    """The state's file as 0.1.8 or earlier wrote it, with an emitter of None and its fields its
+    own; ``changes`` go in as well."""
+    data = json.loads(json.dumps(project_to_dict(state)))
+    own_fields = json.loads(json.dumps(project_to_dict(relay())))["fields"]
+    data.update({"emitter": None, "fields": own_fields} | changes)
+    path.write_text(json.dumps(data))
+    return read_project(path)
+
+
+def test_an_earlier_file_keeps_the_emitter_it_implied(tmp_path):
+    """A disc as wide as its object field, 1 um thick, at the top, so its results stay."""
+    state = relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    project = saved_by_an_earlier_version(state, tmp_path / "earlier.raycrafter")
+    assert project.state.emitter == Emitter(
+        "disc", radius_um=1000.0 * FIELD_RADIUS_MM, thickness_um=1.0
+    )
+    heights_mm = [light.height_y_mm for light in project.state.fields]
+    assert heights_mm == [0.0, pytest.approx(FIELD_RADIUS_MM)]
+
+
+def test_an_earlier_files_own_points_are_replaced_with_a_note(tmp_path):
+    state = relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    state.emitter = Emitter("disc", radius_um=300.0, thickness_um=5.0)
+    emitter = project_to_dict(state)["emitter"]
+    project = saved_by_an_earlier_version(state, tmp_path / "own.raycrafter", emitter=emitter)
+    assert [light.height_y_mm for light in project.state.fields] == [0.0, 0.3]
+    assert any("tissue phantom" in note and "plots differ" in note for note in project.notes)
+    clear_tissue_phantom(project.state)
+    assert [light.height_y_mm for light in project.state.fields] == [
+        light.height_y_mm for light in relay().fields
+    ]
 
 
 @pytest.mark.parametrize(

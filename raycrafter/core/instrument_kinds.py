@@ -21,7 +21,8 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from raycrafter.core.state import AnyElement, InstrumentInput
+from raycrafter.core.materials import AIR
+from raycrafter.core.state import AnyElement, InstrumentInput, ScanPattern
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,65 @@ class TelescopeOptics:
 
 
 @dataclass(frozen=True)
+class InstrumentLight:
+    """The light an instrument is made for: one uniform beam, which its scanners turn.
+
+    Attributes
+    ----------
+    diameter_mm : float
+        The beam's width where it enters.
+    wavelength_nm : float
+        Its wavelength.
+    polarised : bool
+        True for light polarised along y, for an instrument with a polarising cube.
+    scan_pattern : ScanPattern
+        Which combinations of two scanners' angles are fields.
+    source_gap_mm : float
+        How far in front of the instrument the source plane is, so that the light is seen arriving
+        at a mirror.
+    """
+
+    diameter_mm: float
+    wavelength_nm: float
+    polarised: bool = False
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS
+    source_gap_mm: float = 0.0
+
+
+@dataclass(frozen=True)
+class Publication:
+    """Where a published instrument comes from, and what the window says of it before it is placed.
+
+    Attributes
+    ----------
+    introduction : tuple of str
+        A few short paragraphs of plain text for a microscopist: what the instrument is for, and
+        what is put on the bench.
+    authors, paper_title, journal : str
+        The paper; ``journal`` with its volume, page and year.
+    url : str
+        The paper's address, a DOI link.
+    licence, licence_url : str
+        The licence the design is published under and the address of its text; "" if the paper
+        gives none.
+    """
+
+    introduction: tuple[str, ...]
+    authors: str
+    paper_title: str
+    journal: str
+    url: str
+    licence: str = ""
+    licence_url: str = ""
+
+    @property
+    def citation(self) -> str:
+        """The paper in one line, for agents and scripts."""
+        authors = self.authors.replace("\u00a0", " ")  # they keep a name on one line in the window
+        return f'{authors}, "{self.paper_title}", {self.journal}'
+
+
+@dataclass(frozen=True)
 class InstrumentKind:
     """A kind of instrument: its inputs, how it is built, and the results it shows.
 
@@ -201,6 +261,17 @@ class InstrumentKind:
         ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
         instrument that forms one of its own (a telescope at prime focus). The image plane is
         put there while the instrument is the last thing on the bench. None for none.
+    image_medium : str
+        What is between its last element and that image, e.g. tissue behind a coverslip; put
+        there when it is placed as the last thing on the bench.
+    light : InstrumentLight or None
+        The light it is made for, which takes the place of the bench's when it is placed as the
+        first thing on the bench; the user may change it afterwards. None to leave the light as it
+        is.
+    publication : Publication or None
+        For an instrument taken from a paper: where it comes from. The Instruments menu lists these
+        last, below a divider, and shows this in place of asking for the inputs, which are on
+        the context bar once it is on the bench.
     collimating_focus_behind_mm : callable or None
         ``collimating_focus_behind_mm(inputs)``: for a telescope whose ``focus_behind_mm`` is not
         the d line's paraxial focus (a refractor's is a compromise), where that focus is, which
@@ -258,6 +329,9 @@ class InstrumentKind:
     in_instruments_menu: bool = True
     single_part: bool = False
     opens_folded: bool = False
+    image_medium: str = AIR
+    light: InstrumentLight | None = None
+    publication: Publication | None = None
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

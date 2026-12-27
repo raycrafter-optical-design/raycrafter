@@ -91,7 +91,10 @@ class ObjectiveMethods:
             The back aperture's distance behind the principal plane (default f, the back focal
             plane, which makes the objective telecentric in object space).
         field_limit : dict, optional
-            How much of the NA cone an off-axis object point sends in (off by default):
+            How much of the NA cone an off-axis object point sends in. Left out:
+            ``{"type": "Automatic"}``, a front aperture estimated from f, NA and working
+            distance (a field radius of 0.061 f) that follows changes to them;
+            ``{"type": "none"}`` for no limit; or
             ``{"type": "FrontAperture", "diameter_mm": ..., "distance_mm": ...}`` or
             ``{"type": "FieldFalloff", "heights_mm": [0, ...], "shares": [1, ...]}``. One fitted
             to a measured fall-off is calibrated, not independent.

@@ -124,6 +124,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
   Tool `ADD_CAGE_CUBE` ("C") opens the optomech drawer (`g.optomech_browser`, see optomech).
   Tests: `test_instrument_previews`.
+- `published_instrument_dialog.PublishedInstrumentDialog`: the window for a kind with a `publication`: title,
+  introduction, paper and link, licence if any, OK and Cancel; as high as its text needs. Instruments lists
+  these kinds last, below a divider (`InstrumentActions.introduce`); their inputs are only on the
+  context bar. Tests: gui `test_published_instrument_dialog`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -664,7 +668,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
 - `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The window cannot be made too short to show every tool (`shortest_below_bar_px`, the height of `MW.palette_room`; about 580 px with 13 buttons). The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
-- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example submenus of Help (`EXAMPLE_MENUS`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
@@ -747,6 +751,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the ghosts (`Placement.section`); one element alone: `drawn_element` (picking). Every straight design has both
   sections. Folded, `refresh` greys the pill if the other section has a fold out of its plane
   (`folded_refusal`), and shows the other if only that can be drawn, going back on Unfold (`straight_section`).
+  A design opened (New, Open, Import, an example) that scans only in x is first shown in x/z, and the view goes back
+  for the next (`show_opened`, `c.scan_view.opening_section`); no edit, undo or placing turns it.
   Texts that name a direction come from the design's own element, never the drawn one.
   The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
 - `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never

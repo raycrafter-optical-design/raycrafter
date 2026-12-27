@@ -136,7 +136,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
     return SearchForm(
         SCAN_AND_TUBE,
         "Scan and tube lens together",
-        "Brings a scanned laser into an objective, still and filling its back.",
+        "Fills the objective's back aperture with a scanned laser that stays still there.",
         rows=(
             scanner_row(),
             Row(

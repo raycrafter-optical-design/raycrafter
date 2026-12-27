@@ -8,7 +8,7 @@ from raycrafter.gui.main_window import MainWindow
 
 from .helpers import NARROW_SCREEN_PX
 
-OBJECTIVE = 3  # in the example
+OBJECTIVE = 5  # in the example, behind its two galvo mirrors
 
 
 @pytest.fixture
@@ -60,7 +60,8 @@ def test_set_for_this_bench(window, application):
     window.finish_pending_redraw()
     select(window, application, OBJECTIVE)
     window.context_bar.collar_settings.best_button.click()
-    assert window.context_bar.collar_settings.glass_box.value() == pytest.approx(0.5, abs=0.02)
+    # Not the glass's own 0.5: the whole of the scan is judged, its corners too (#599)
+    assert window.context_bar.collar_settings.glass_box.value() == pytest.approx(0.45, abs=0.02)
     assert "Collar gap 5.7" in window.statusBar().currentMessage()
 
 

@@ -15,10 +15,12 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.availability import AFOCAL_PHANTOM_REASON
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.examples import ExampleView
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_guides import focus_guides, folded_polylines, straight_polylines
 from raycrafter.core.fold_path import image_orientation_text
+from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.instruments import has_telescope
 from raycrafter.core.light_cut_policy import quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
@@ -37,6 +39,7 @@ from raycrafter.gui.cube_ways_marks import remember_ways_shown
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
+from raycrafter.gui.footprint_diagram_panel import surface_key
 from raycrafter.gui.safety_net import collected_failures, run_part_guarded
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 
@@ -196,6 +199,23 @@ class AnalysisTabControl(_MainWindowPart):
         pane = self.tabs_holding(panel)
         if pane is not None and self.docked.covers(pane):
             self.docked.show_view(DockedView.PLOTS)
+
+    def show_example_view(self, view: ExampleView) -> None:
+        """Show the plots chosen for an example just opened, whatever was shown before."""
+        self.show_in_bottom_right(self.right_tabs)
+        self.docked.show_view(DockedView.PLOTS)
+        self.quality_panel.choose(view.quality)
+        state = self.model.state
+        self.footprint_diagram_panel.chosen_key = None  # its usual surface
+        if view.footprints_on_image:
+            image = next(each for each in footprint_surfaces(state) if each.is_image_plane)
+            self.footprint_diagram_panel.chosen_key = surface_key(state, image)
+        self.set_analysis_mode(Mode(view.mode))
+        for key in view.plots:
+            self.show_tab(self.panes.tabs[key][1])
+        self.update_shown_plots()
+        if view.view_3d:
+            self.docked.show_view(DockedView.VIEW_3D)
 
     def is_in_front(self, panel: QWidget) -> bool:
         """True if ``panel`` is the tab in front of its pane, and the pane is not covered by a

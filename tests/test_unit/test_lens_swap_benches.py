@@ -209,6 +209,7 @@ def test_an_objective_or_a_black_box_is_refused():
 
 def test_the_published_cousa_is_refused_but_the_tube_lens_in_front_of_it_is_not():
     state = examples.two_photon_cousa()
+    del state.elements[:2]  # the galvos: a swap needs lenses on one axis
     cousa = next(number for number, each in enumerate(state.elements) if has_collar(each))
     assert "An objective is not swapped" in swap_problem(state, cousa)
     assert swap_problem(state, cousa - 1) is None

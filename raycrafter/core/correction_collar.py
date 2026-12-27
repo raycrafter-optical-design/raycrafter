@@ -22,7 +22,14 @@ the selected wavelength together, each gap at its own best focus, one for all th
 light is the bench's own, so the scan and tube lenses count. ``set_for_bench`` then focuses again as
 one does at the microscope, by the distance from the objective to the sample, so the depth in the water
 stays. With the paper's glass and water it gives the paper's gaps to 0.011 mm, which is 0.025 mm of
-cover glass and changes the RMS wavefront error by less than 0.01 waves. A collar already within
+cover glass and changes the RMS wavefront error by less than 0.01 waves.
+
+The best gap is the best for that light, and need not be the mark of the glass that is there (#599).
+It depends on which scan points there are (the corners of a square scan count too), on where each
+scan mirror stands, as a beam that turns away from the scan lens's focus crosses the objective off
+centre, and on where the beam is cut. Behind 0.5 mm of glass the two-photon example, with a 3 x 3
+scan of a galvo pair, is best at 5.750 mm, the mark for 0.45 mm, with 0.096 waves left; three beams
+in a row that all turn at the focus are best at 5.769 mm (0.50 mm) with 0.066 waves. A collar already within
 0.002 waves of the best stays as it is.
 
 It has no Qt code.

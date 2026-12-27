@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QDialog, QMessageBox
 from raycrafter.core import newtonian, relay_4f, user_parts
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.folded_drawing import folded_drawing
-from raycrafter.core.instruments import instrument_id, instrument_results
+from raycrafter.core.instruments import KINDS, instrument_id, instrument_results
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
@@ -17,6 +17,7 @@ from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -62,6 +63,69 @@ def test_the_menu_has_no_4f_relay(application):
     )
     texts = [action.text() for action in menu.actions()]
     assert "Newtonian telescope…" in texts and "4f relay…" not in texts
+    window.close()
+
+
+def instruments_menu(window: MainWindow):
+    """The Instruments menu of the window."""
+    return next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+
+
+def test_the_instruments_from_papers_come_last_below_a_divider(application):
+    window = MainWindow(act508_model())
+    entries = [
+        "divider" if action.isSeparator() else action.text()
+        for action in instruments_menu(window).actions()
+    ]
+    published = [f"{kind.title}…" for kind in KINDS.values() if kind.publication is not None]
+    assert "Parabolic scan engine…" in published
+    assert entries.count("divider") == 1
+    assert entries[entries.index("divider") + 1 :] == published
+    window.close()
+
+
+@pytest.mark.parametrize("answer", [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected])
+def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
+    application, monkeypatch, answer
+):
+    shown = []
+
+    def answered(dialog):
+        shown.append(dialog.kind.title)
+        return answer
+
+    monkeypatch.setattr(PublishedInstrumentDialog, "exec", answered)
+    window = MainWindow(act508_model())
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    before = window.model.state
+    next(
+        action
+        for action in instruments_menu(window).actions()
+        if action.text() == "Parabolic scan engine…"
+    ).trigger()
+
+    assert shown == ["Parabolic scan engine"]
+    state = window.model.state
+    if answer == QDialog.DialogCode.Rejected:
+        assert state is before and not state.instruments
+        window.close()
+        return
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert len(state.elements) == 5 and len(state.fields) == 25
+    settings = window.context_bar.instrument_settings
+    title = settings.title_label
+    assert title.fontMetrics().horizontalAdvance(title.text()) <= title.width()
+    assert list(settings.boxes) == ["scan_deg"]
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    settings.boxes["scan_deg"].setValue(4.0)
+    settings.rebuild_button.click()
+    (instrument,) = window.model.state.instruments.values()
+    assert instrument.inputs == {"scan_deg": 4.0}
+    assert max(light.scan_angles_deg[0] for light in window.model.state.fields) == 4.0
     window.close()
 
 

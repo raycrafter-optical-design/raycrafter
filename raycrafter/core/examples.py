@@ -2,7 +2,7 @@
 
 Each example is a function that returns a new ``OpticalState``: just parts on the bench, with
 no teaching text (the lessons are ``raycrafter.lessons``). The GUI offers them under
-Help > Examples (``EXAMPLES``); scripts and agents can call them
+Help, in submenus (``EXAMPLE_MENUS``); scripts and agents can call them
 directly. Where a design needs a collimated output, the gap is found by ``gap_optimisation``
 and left locked.
 """
@@ -10,6 +10,7 @@ and left locked.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from optiland.optic import Optic
@@ -22,13 +23,11 @@ from raycrafter.core import (
     assemblies,
     correction_collar,
     focusing,
-    fold_mirrors,
     gap_optimisation,
     gaps,
     key_planes,
     light_guide,
     media,
-    oap_parts,
     optiland_json,
     phantom_settings,
     placement,
@@ -37,6 +36,7 @@ from raycrafter.core import (
     scanners,
     windows,
 )
+from raycrafter.core import parabolic_scan_engine as pse
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import make_lens, make_paraxial_lens
@@ -51,7 +51,7 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.lenscatalog import cousa, off_axis_parabolas, vendors
+from raycrafter.lenscatalog import cousa, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.catalog import LensCatalog
 
@@ -62,8 +62,11 @@ LASER_DIAMETER_MM = 2.5
 TELESCOPE_FIELD_ANGLE_DEG = 1.5  # of the tilted beam into either telescope
 LENS_SIZE_MARGIN = 1.05  # an Optiland sample's lens is this much wider than its light
 REVERSE_TELEPHOTO_FOCAL_LENGTH_MM = 50.0  # Optiland's is 2 mm
+COOKE_TRIPLET_SCALE = 2.0  # Optiland's, of 50 mm focal length, is tiny on the bench
 TWO_PHOTON_NM = 920.0
-COUSA_SCAN_MIRROR_Z_MM = 8.15
+COUSA_SCAN_FOCUS_Z_MM = 8.15  # the scan lens's front focus, on the scale of these positions
+COUSA_SCAN_DEG = 7.5  # optical, each way
+COUSA_BEAM_MM = 5.0
 COUSA_SCAN_LENS_Z_MM = 61.075  # of one lens; its Plossl pair is about the same centre
 COUSA_TUBE_LENS_Z_MM = 314.246
 COUSA_OBJECTIVE_Z_MM = 526.865
@@ -342,17 +345,9 @@ def paraxial_kohler_illumination() -> OpticalState:
     return state
 
 
-# The parabolic scan engine (Holdsworth et al. 2011, Section 2) of ``parabolic_scan_engine``.
-PSE_BEAM_DIAMETER_MM = 5.0
-PSE_WAVELENGTH_NM = 790.0
-PSE_OAP = "MPD249-P01"  # Thorlabs 90 degree OAP: RFL 101.6 mm, 2 in. across
-PSE_PLAIN_MIRROR_MM = 7.0  # plain scanning mirrors: the smallest whole millimetre that clips none
+# The engine of ``parabolic_scan_engine_catalogue``; the paper's is ``core.parabolic_scan_engine``.
 PSE_GALVOS = ("QS7X-AG", "QS7Y-AG")  # first (x) and second (y) galvo, 7 mm beams
-PSE_SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
-PSE_SCAN_ANGLE_COUNT = 5
-PSE_BACK_APERTURE_MM = 20.0
-PSE_BACK_APERTURE_GAP_MM = 15.0  # behind the second scanner
-# The catalogue PSE's scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
+# Its scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
 # scanner (flipped), as Rob placed it (261222): 0.91 waves rms at the scan's corners against 1.08
 # the other way round, 0.005 against 0.010 on axis.
 PSE_SCAN_LENS = "49390"
@@ -374,9 +369,14 @@ def parabolic_scan_engine() -> OpticalState:
     light instead); the source plane is 40 mm in front of it. An aperture 20 mm across, 15 mm
     behind the second scanner, marked as the back aperture, stands for the scan lens's
     entrance (the paper's image aperture). ``parabolic_scan_engine_catalogue`` has catalogue
-    galvos in place of the plain mirrors.
+    galvos in place of the plain mirrors. The elements are those of the instrument
+    (``raycrafter.core.parabolic_scan_engine``), here as separate elements.
     """
-    return _parabolic_scan_engine(galvos=False)
+    state = _pse_light()
+    state.elements = pse.make_elements(front_z=FIRST_LENS_Z_MM)
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    state.image_z = state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
+    return state
 
 
 def parabolic_scan_engine_catalogue() -> OpticalState:
@@ -394,64 +394,40 @@ def parabolic_scan_engine_catalogue() -> OpticalState:
     pivot does, so the pivot's depth moves the chief rays by under 5 um over the whole scan
     (``tests/test_unit/test_hand_built_oap_relays.py``).
     """
-    return _parabolic_scan_engine(galvos=True)
-
-
-def _parabolic_scan_engine(galvos: bool) -> OpticalState:
-    """The parabolic scan engine with catalogue galvos or plain scanning mirrors."""
-    state = OpticalState(
-        fields=[BeamField(diameter_mm=PSE_BEAM_DIAMETER_MM, wavelength_nm=PSE_WAVELENGTH_NM)],
-        source_gap_locked=False,  # the source plane stays in front of the first scanner
-        colour_rule=ColourRule.ANGLE,  # the scan points, as the automatic rule does (scanners)
-    )
-    parabola = off_axis_parabolas.find(PSE_OAP)
-    rfl_mm = parabola.focal_length
-    # Scanner, OAP 1, OAP 2, scanner: 1, 2, 2 and 1 RFL apart (the OAPs' foci are the scanners).
-    first_scanner_z = FIRST_LENS_Z_MM
-    for scanner_number, rotation_deg, z in (
-        (0, 0.0, first_scanner_z),  # scans across the OAPs' plane
-        (None, 90.0, first_scanner_z + rfl_mm),  # OAP 1: turns the light up, collimates
-        (None, 270.0, first_scanner_z + 3.0 * rfl_mm),  # OAP 2: the other way (a U), focuses
-        # Scans in the plane; the catalogue PSE sends its light on to -y (Rob, 261222).
-        (1, 270.0 if galvos else 90.0, first_scanner_z + 4.0 * rfl_mm),
-    ):
-        if scanner_number is None:
-            mirror = oap_parts.make_catalogue_mirror(
-                parabola, z, turn_deg=rotation_deg, collimates=rotation_deg == 90.0
-            )
-            placement.insert_elements(state, [mirror])
-        elif galvos:
-            scanner = scanner_catalogue.find_scanner(PSE_GALVOS[scanner_number])
-            scanner_parts.insert_scanner(state, scanner, z, rotation_deg)
-        else:
-            mirror = fold_mirrors.make_mirror(
-                z, turn_deg=rotation_deg, diameter_mm=PSE_PLAIN_MIRROR_MM
-            )
-            placement.insert_elements(state, [mirror])
-    scan = {"max_angle_deg": PSE_SCAN_DEG, "angle_count": PSE_SCAN_ANGLE_COUNT}
-    if not galvos:
-        scan["pivot_depth_mm"] = 0.0
+    state = _pse_light()
+    rfl_mm = pse.parabola_focal_length_mm()
+    # Scanner, OAP 1, OAP 2, scanner: 1, 2 and 1 RFL apart (the OAPs' foci are the scanners).
+    first_galvo, second_galvo = map(scanner_catalogue.find_scanner, PSE_GALVOS)
+    first_z = FIRST_LENS_Z_MM
+    scanner_parts.insert_scanner(state, first_galvo, first_z, 0.0)  # scans across the OAPs' plane
+    for z, collimates in ((first_z + rfl_mm, True), (first_z + 3.0 * rfl_mm, False)):
+        placement.insert_elements(state, [pse.make_parabola(z, collimates)])
+    # Scans in the plane, and sends its light on to -y (Rob, 261222).
+    scanner_parts.insert_scanner(state, second_galvo, first_z + 4.0 * rfl_mm, 270.0)
+    scan = {"max_angle_deg": pse.SCAN_DEG, "angle_count": pse.SCAN_ANGLE_COUNT}
     for index in (0, 3):
         scanners.change_scan(state, index, True, scan)
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a scanner made the beam Gaussian, and a galvo as wide as it is rated for; the
-    # paper's is 5 mm, and evenly lit.
+    # Placing a galvo made the beam Gaussian, and as wide as the galvo is rated for; the paper's is
+    # 5 mm, and evenly lit.
     state.beam_profile = BeamProfile.UNIFORM
-    all_fields.set_all_fields(state, "diameter_mm", PSE_BEAM_DIAMETER_MM)
-    state.source_z = first_scanner_z - 40.0
-    if galvos:
-        _put_lens_on_plane(
-            state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics"
-        )
-        set_back_aperture(state, len(state.elements) - 1)
-        state.image_z = state.elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM
-        state.image_z = focusing.autofocus(state)
-        return state
-    aperture_z = state.elements[-1].z + PSE_BACK_APERTURE_GAP_MM
-    state.elements.append(apertures.make_aperture(aperture_z, PSE_BACK_APERTURE_MM))
+    all_fields.set_all_fields(state, "diameter_mm", pse.BEAM_DIAMETER_MM)
+    _put_lens_on_plane(state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics")
     set_back_aperture(state, len(state.elements) - 1)
-    state.image_z = aperture_z + gaps.MIN_IMAGE_GAP_MM
+    state.image_z = state.elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM
+    state.image_z = focusing.autofocus(state)
     return state
+
+
+def _pse_light() -> OpticalState:
+    """An empty bench with the parabolic scan engine's beam, its source plane in front of where the
+    first scanner goes."""
+    return OpticalState(
+        fields=[BeamField(diameter_mm=pse.BEAM_DIAMETER_MM, wavelength_nm=pse.WAVELENGTH_NM)],
+        source_z=FIRST_LENS_Z_MM - pse.SOURCE_GAP_MM,
+        source_gap_locked=False,  # the source plane stays in front of the first scanner
+        colour_rule=ColourRule.ANGLE,  # the scan points, as the automatic rule does (scanners)
+    )
 
 
 # The lens relays built from catalogue parts: a close-coupled galvo pair with a scan lens and a
@@ -576,32 +552,38 @@ def two_photon_cousa() -> OpticalState:
     """A two-photon microscope's scan engine with the Cousa from its published lenses
     (``lenscatalog.cousa``), its sample under 0.17 mm of cover glass and 0.35 mm of sea water.
 
-    The source plane is the scan mirrors, which turn a 5 mm Gaussian beam of 920 nm through 7.5
-    degrees either way. The scan lens is a Plossl pair of two AC508-100-B (f 50 mm), the tube lens
-    an ACT508-200-B, and together they make the beam 20 mm wide at the objective, whose input stop
-    is 20 mm across. The objective's correction collar is at its mark for 0.17 mm. The distances
-    are those that ``optimise_gap`` gave for the lenses, and the sample is where the light focuses.
+    A GVS002 close-coupled galvo pair turns a 5 mm Gaussian beam of 920 nm through 7.5 degrees
+    either way on each axis (3 x 3 scan points), its midpoint where the scan lens's focus is. The
+    objective's input face is the back aperture. The scan lens is a Plossl pair of two
+    AC508-100-B (f 50 mm), the tube lens an ACT508-200-B, and together they make the beam 20 mm
+    wide at the objective, whose input stop is 20 mm across. The objective's correction collar is
+    at its mark for 0.17 mm. (With a thicker glass its best setting is not quite the glass's mark:
+    ``correction_collar``.) The distances are those that ``optimise_gap`` gave for the lenses,
+    and the sample is where the light focuses.
     """
-    beams: list[AnyField] = [
-        BeamField(diameter_mm=5.0, angle_deg=angle, wavelength_nm=TWO_PHOTON_NM)
-        for angle in (-7.5, 0.0, 7.5)
-    ]
-    state = OpticalState(
-        fields=beams,
-        selected_field_index=1,
-        colour_rule=ColourRule.ANGLE,  # the scan angles, as the automatic rule does
-        beam_profile=BeamProfile.GAUSSIAN,
-        source_z=COUSA_SCAN_MIRROR_Z_MM,
-        source_gap_locked=False,
+    state = OpticalState(fields=[BeamField()], colour_rule=ColourRule.ANGLE)
+    scanner_parts.insert_scanner(state, scanner_catalogue.find_scanner(PAIR_PART), FIRST_LENS_Z_MM)
+    scanners.set_scan_pattern(state, ScanPattern.GRID.value)
+    for index in range(len(state.elements)):
+        scanners.change_scan(
+            state, index, True, {"max_angle_deg": COUSA_SCAN_DEG, "angle_count": 3}
+        )
+    all_fields.set_all_fields(state, "diameter_mm", COUSA_BEAM_MM)
+    all_fields.set_all_fields(state, "wavelength_nm", TWO_PHOTON_NM)
+    state.beam_profile = BeamProfile.GAUSSIAN
+    state.selected_field_index = len(state.fields) // 2  # the centre of the scan
+    # The distances from the scan lens's focus on are those of the lenses; put it midway
+    # between the mirrors.
+    offset_mm = 0.5 * (state.elements[0].z + state.elements[-1].z) - COUSA_SCAN_FOCUS_Z_MM
+    scan_lens = make_lens(
+        vendors.load_catalog().find("AC508-100-B", "Thorlabs"), COUSA_SCAN_LENS_Z_MM + offset_mm
     )
-    state.elements = [
-        make_lens(vendors.load_catalog().find("AC508-100-B", "Thorlabs"), COUSA_SCAN_LENS_Z_MM)
-    ]
-    plossl.make_plossl(state, 0)
+    placement.insert_elements(state, [scan_lens])
+    plossl.make_plossl(state, len(state.elements) - 1)
     tube_lens = _catalogue_lens("ACT508-200-B", flipped=True)
-    tube_lens.z = COUSA_TUBE_LENS_Z_MM
+    tube_lens.z = COUSA_TUBE_LENS_Z_MM + offset_mm
     objective = _catalogue_lens(cousa.PART_NUMBER, vendor="Other")
-    objective.z = COUSA_OBJECTIVE_Z_MM
+    objective.z = COUSA_OBJECTIVE_Z_MM + offset_mm
     correction_collar.set_cover_glass_of(objective, cousa.USUAL_COVER_GLASS_MM)
     glass = windows.make_window(
         COVER_GLASS_SIZE_MM,
@@ -610,6 +592,7 @@ def two_photon_cousa() -> OpticalState:
         z=objective.back_z + COUSA_TO_COVER_GLASS_MM,
     )
     state.elements += [tube_lens, objective, glass]
+    set_back_aperture(state, len(state.elements) - 2)
     state.image_z = glass.back_z + cousa.WATER_BEHIND_GLASS_MM
     media.set_gap_medium(state, len(state.elements) - 1, "SEAWATER")
     return state
@@ -619,11 +602,14 @@ def cooke_triplet() -> OpticalState:
     """Optiland's Cooke triplet (``optiland.samples.objectives.CookeTriplet``), as in its
     through-focus spot diagram example.
 
-    Three glass lenses (SK16, F2, SK16) of 50 mm focal length at f/5, with the stop on the
-    back of the middle one. Beams 10 mm across at 0, 14 and 20 degrees, at 550 nm, and on
-    the axis at 480 and 650 nm. Each lens is sized to the light, as in ``_optiland_sample``.
+    Three glass lenses (SK16, F2, SK16) at f/5, with the stop on the back of the middle one,
+    scaled up COOKE_TRIPLET_SCALE times, to 100 mm focal length. Beams 20 mm across at 0, 14 and
+    20 degrees, at 550 nm, and on the axis at 480 and 650 nm. Each lens is sized to the light,
+    as in ``_optiland_sample``.
     """
-    return _optiland_sample(CookeTriplet(), "Cooke triplet lens")
+    optic = CookeTriplet()
+    optic.updater.scale_system(COOKE_TRIPLET_SCALE)
+    return _optiland_sample(optic, "Cooke triplet lens")
 
 
 def reverse_telephoto() -> OpticalState:
@@ -703,20 +689,86 @@ def _collimate_and_lock(
     gap_optimisation.apply_optimisation(state, result, lock=True)
 
 
-# The examples offered in the GUI, by the name shown in the menu.
-EXAMPLES: dict[str, Callable[[], OpticalState]] = {
-    "Galilean beam expander": galilean_beam_expander,
-    "Galilean telescope": galilean_telescope,
-    "Keplerian telescope": keplerian_telescope,
+@dataclass(frozen=True)
+class ExampleView:
+    """What the window shows when an example is opened.
+
+    Attributes
+    ----------
+    mode : str
+        The analysis mode (``"Summary"``, ``"Rays"``, ``"Field"`` or ``"Wavefront"``).
+    plots : tuple of str
+        The tabs brought to the front, by the window's plot keys.
+    view_3d : bool
+        Show the 3D view in place of the middle and right panes.
+    footprints_on_image : bool
+        The footprint diagram is of the image plane, not of its usual surface.
+    quality : str
+        The view of the "Quality" tab.
+    """
+
+    mode: str = "Summary"
+    plots: tuple[str, ...] = ("spot", "field_curvature", "mtf")
+    view_3d: bool = False
+    footprints_on_image: bool = False
+    quality: str = "RMS spot"
+
+
+_TELESCOPE_VIEW = ExampleView(plots=("spot", "distortion", "wavefront_map"))
+_SCAN_FOOTPRINT_VIEW = ExampleView(
+    "Field", ("footprint_diagram",), view_3d=True, footprints_on_image=True
+)
+
+# The examples offered in the GUI: the submenus, and in each the names and designs.
+EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], ExampleView]]] = {
+    "Examples: basic": {
+        "Galilean beam expander": (
+            galilean_beam_expander,
+            ExampleView(plots=("spot", "alignment_card", "zernike")),
+        ),
+        "Galilean telescope": (galilean_telescope, _TELESCOPE_VIEW),
+        "Keplerian telescope": (keplerian_telescope, _TELESCOPE_VIEW),
+        "Basic microscope": (basic_microscope, ExampleView()),
+        "Relay imaging an optical fibre": (
+            light_guide_relay,
+            ExampleView(plots=("spot", "footprint_diagram")),
+        ),
+        "Paraxial Kohler illumination": (
+            paraxial_kohler_illumination,
+            ExampleView(plots=("spot", "footprint_diagram"), footprints_on_image=True),
+        ),
+    },
+    "Examples: custom optics": {
+        "Reverse telephoto (Optiland)": (
+            reverse_telephoto,
+            ExampleView(plots=("spot", "distortion", "mtf")),
+        ),
+        "Cooke triplet (Optiland)": (cooke_triplet, ExampleView()),
+    },
+    "Examples: scanning": {
+        "Parabolic scan engine from catalogue parts": (
+            parabolic_scan_engine_catalogue,
+            ExampleView(plots=("spot",), view_3d=True),
+        ),
+        "Galvo pair, scan and tube lens": (galvo_pair_scan_tube_catalogue, _SCAN_FOOTPRINT_VIEW),
+        "4f relay between two galvos": (relay_4f_galvos_catalogue, _SCAN_FOOTPRINT_VIEW),
+        "Two-photon microscope, Cousa objective": (
+            two_photon_cousa,
+            ExampleView(
+                "Field", ("footprint_diagram", "field_curvature", "quality"), quality="Strehl"
+            ),
+        ),
+    },
+}
+# In no menu, but scripts and agents that ask for them by name still get them
+UNLISTED_EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "4f scan system": scan_relay,
-    "Parabolic scan engine": parabolic_scan_engine_catalogue,
-    "Galvo pair, scan and tube lens": galvo_pair_scan_tube_catalogue,
-    "4f relay between two galvos": relay_4f_galvos_catalogue,
-    "Two-photon microscope, Cousa objective": two_photon_cousa,
-    "Basic microscope": basic_microscope,
     "Relay imaging a tissue phantom": phantom_relay,
-    "Relay imaging an optical fibre": light_guide_relay,
-    "Paraxial Kohler illumination": paraxial_kohler_illumination,
-    "Cooke triplet (Optiland)": cooke_triplet,
-    "Reverse telephoto (Optiland)": reverse_telephoto,
+}
+# Every example by its name
+EXAMPLES: dict[str, Callable[[], OpticalState]] = {
+    name: build for menu in EXAMPLE_MENUS.values() for name, (build, _view) in menu.items()
+} | UNLISTED_EXAMPLES
+EXAMPLE_VIEWS: dict[str, ExampleView] = {
+    name: view for menu in EXAMPLE_MENUS.values() for name, (_build, view) in menu.items()
 }

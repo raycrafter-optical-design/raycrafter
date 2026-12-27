@@ -250,7 +250,13 @@ class AnalysisMethods:
         """
         return compute_annotations(self._state(field_index))
 
-    def plot(self, kind: str, field_index: int | None = None, fill_beams: bool = False) -> Figure:
+    def plot(
+        self,
+        kind: str,
+        field_index: int | None = None,
+        fill_beams: bool = False,
+        section: str = figures.AUTOMATIC_SECTION,
+    ) -> Figure:
         """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
 
         Parameters
@@ -270,10 +276,16 @@ class AnalysisMethods:
         fill_beams : bool
             For ``"footprint_diagram"``: also draw the rays over each beam's area. By default
             only the rays round the edge of each beam are drawn, as Zemax does.
+        section : str
+            For ``"ray_diagram"``: ``"y"`` draws the bench from the side (y against z) and
+            ``"x"`` from above (x against z), with every field. ``"auto"``, the default, draws a
+            bench that scans in the section it scans in, or in both, one above the other, with
+            only the ends and the middle of the scan; and any other bench from the side.
 
         Example
         -------
         >>> figure = Bench().plot("mtf")
         >>> figure.savefig("mtf.png", dpi=150)  # doctest: +SKIP
         """
-        return figures.draw_named_plot(self._state(field_index), kind, fill_beams)
+        choices = figures.PlotChoices(section=section)
+        return figures.draw_named_plot(self._state(field_index), kind, fill_beams, choices)

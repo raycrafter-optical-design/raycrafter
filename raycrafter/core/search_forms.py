@@ -838,6 +838,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                         tip="The number of lenses",
                     ),
                 ),
+                "exactly this many",
             ),
         ),
         more=(

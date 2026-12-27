@@ -78,8 +78,11 @@ class ObjectiveTools:
             Where the back aperture is behind the principal plane; f (the back focal plane, so
             telecentric in object space) if left out.
         field_limit : dict, optional
-            How much of the NA cone an off-axis object point sends in, off by default: a
-            front aperture or a tabulated fall-off, as
+            How much of the NA cone an off-axis object point sends in. Left out:
+            ``{"type": "Automatic"}``, a front aperture estimated from f, NA and working
+            distance (a field radius of 0.061 f, field number 22 at a 180 mm tube lens) that
+            follows changes to them. ``{"type": "none"}`` for no limit, or a front aperture or
+            tabulated fall-off, as
             ``{"type": "FrontAperture", "diameter_mm": ..., "distance_mm": ...}`` or
             ``{"type": "FieldFalloff", "heights_mm": [0, ...], "shares": [1, ...]}``. A fitted
             one is calibrated, not independent.
@@ -99,7 +102,7 @@ class ObjectiveTools:
             working_distance_mm,
             pupil_diameter_mm,
             pupil_distance_mm,
-            field_limit,
+            {"type": "Automatic"} if field_limit is None else field_limit,
         )
         new_lens = self.model.make_objective(objective, label=label.strip())
         if front_z_mm is None:
