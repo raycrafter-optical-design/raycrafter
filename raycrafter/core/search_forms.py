@@ -310,6 +310,9 @@ SCANNING_TOO = (
 )
 
 
+BACK_APERTURE = "Back aperture diameter"  # of the objective
+
+
 def tube_lens_form() -> SearchForm:
     """A tube lens behind an infinity-corrected objective."""
 
@@ -352,9 +355,9 @@ def tube_lens_form() -> SearchForm:
             ),
             Row(
                 "beam",
-                "Width of the light",
+                BACK_APERTURE,
                 (number("beam_mm", 20.0, " mm", (0.5, 100.0), 1),),
-                "at the back of the objective",
+                "of the objective",
             ),
             Row("angle", "Largest angle", (number("angle_deg", 3.0, "\u00b0", (0.0, 30.0), 1),)),
             Row(
@@ -381,7 +384,7 @@ def tube_lens_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"f = {values['focal_mm']:g} mm, light {values['beam_mm']:g} mm wide, "
+            f"f = {values['focal_mm']:g} mm, back aperture {values['beam_mm']:g} mm, "
             f"up to {values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -528,7 +531,7 @@ def scan_and_tube_form() -> SearchForm:
             ),
             Row(
                 "back",
-                "Back of the objective",
+                BACK_APERTURE,
                 (number("back_mm", 14.0, " mm", (1.0, 60.0), 1),),
             ),
             colours_row(LASER_NM, TOGETHER),

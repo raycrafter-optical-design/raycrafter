@@ -162,3 +162,9 @@ def test_the_drawings_name_the_objective_rear_focal_plane():
 def test_the_tube_lens_form_says_that_it_serves_a_scanning_microscope_and_what_is_not_checked():
     words = dict(ALL_FORMS[0].outlook(ALL_FORMS[0].starting_values()))
     assert "Not checked" in words["It serves a scanning microscope too"]
+
+
+def test_the_objective_is_given_by_its_back_aperture():
+    for form in (ALL_FORMS[0], ALL_FORMS[2]):
+        assert "Back aperture diameter" in [row.name for row in form.rows]
+    assert "back aperture 20 mm" in ALL_FORMS[0].asked(ALL_FORMS[0].starting_values())
