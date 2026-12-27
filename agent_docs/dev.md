@@ -23,7 +23,7 @@ CLAUDE.md (authoritative).
 - Physics checks (`test_physics`) must always pass. Bug fix -> a test that would have caught it.
 
 ## CI and branches
-- CI (`test_and_deploy.yml`): lint + tests on Linux, Python 3.12, Qt offscreen with apt libs;
+- CI (`test_and_deploy.yml`): lint + tests in 4 parts side by side (`tests/ci_plugin.py`: `RAYCRAFTER_TEST_PART=2/4`; it also logs the memory, as a machine that runs out just stops) on Linux, Python 3.12, Qt offscreen with apt libs;
   runs on pushes to `main`, PRs, tags, manual. Not on `dev` or feature branches.
 - `main` <- `dev` (long jobs) <- feature branches (risky work). PRs target `dev`.
 - Versions: setuptools-scm from tags; pushing `vX.Y.Z` publishes to PyPI (Trusted Publishing). `raycrafter._version` makes

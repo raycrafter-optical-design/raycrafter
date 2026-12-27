@@ -163,6 +163,7 @@ passenv =
     DISPLAY
     XAUTHORITY
     QT_QPA_PLATFORM
+    RAYCRAFTER_TEST_PART
 extras =
     dev
 commands =
