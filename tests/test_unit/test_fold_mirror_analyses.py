@@ -284,8 +284,8 @@ def test_f_number_of_a_beam_a_mirror_clips_does_not_depend_on_the_turn(turn_deg)
         math.sqrt(14.0 * 14.0 * math.cos(math.pi / 4)), rel=0.01
     )
     assert result.beam_is_clipped
-    assert result.transmitted_beam_diameter == pytest.approx(equal_area_diameter, rel=0.015)
-    assert result.f_number == pytest.approx(200.0 / equal_area_diameter, rel=0.015)
+    assert result.transmitted_beam_diameter == pytest.approx(equal_area_diameter, rel=0.002)
+    assert result.f_number == pytest.approx(200.0 / equal_area_diameter, rel=0.002)
 
 
 @pytest.mark.parametrize("turn_deg", [0.0, 90.0])
