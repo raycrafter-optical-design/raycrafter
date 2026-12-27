@@ -144,6 +144,9 @@ raycrafter/
 - Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
   modules you changed (and the topics that use them), not the whole suite. Name in the commit
   message which tests were run.
+- **Feature branches off `dev` run only the tests for what they touched**, as commits to `dev`
+  do: run them before handing the branch over for review, and again only for what the review
+  changes. The full suite runs on the merge into `main` (below).
 - **Sub-agents run only the tests for the files they touched**, never the whole suite (a full
   run takes about a quarter of an hour, and a sub-agent tends to repeat it). The session that
   delegated the work runs the whole suite once, before committing it.
