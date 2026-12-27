@@ -274,9 +274,13 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
 
 
-def _minutes(most_lenses: int) -> str:
+# With three lenses. Measured on a busy PC in December 2026: 41 and 29 minutes
+TUBE_MINUTES, SCAN_MINUTES = "20 to 45 minutes", "20 to 30 minutes"
+
+
+def _minutes(most_lenses: int, longest: str) -> str:
     """About how long a tube or scan lens search takes."""
-    return {1: "less than a minute", 2: "about 5 minutes"}.get(most_lenses, "about 20 minutes")
+    return {1: "less than a minute", 2: "about 5 minutes"}.get(most_lenses, longest)
 
 
 def _minutes_onto_detector(values: Values) -> str:
@@ -289,7 +293,8 @@ def _minutes_onto_detector(values: Values) -> str:
 def _time_words(minutes: str) -> tuple[str, str]:
     return (
         f"It takes {minutes}",
-        "You can go on working meanwhile, and end it early with the best designs so far.",
+        ("Longest on a busy computer. " if " to " in minutes else "")
+        + "You can go on working meanwhile, and end it early with the best designs so far.",
     )
 
 
@@ -387,7 +392,7 @@ def tube_lens_form() -> SearchForm:
             ),
             SCANNING_TOO,
             colours_words(values),
-            _time_words(_minutes(values["most_lenses"])),
+            _time_words(_minutes(values["most_lenses"], TUBE_MINUTES)),
         ],
         folded=shared_words,
         hints=hints,
@@ -476,7 +481,7 @@ def scan_lens_form() -> SearchForm:
                 "So that it works with a tube lens behind it, not only on paper.",
             ),
             colours_words(values),
-            _time_words(_minutes(values["most_lenses"])),
+            _time_words(_minutes(values["most_lenses"], SCAN_MINUTES)),
         ],
         folded=shared_words,
         hints=hints,

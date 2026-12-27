@@ -46,6 +46,7 @@ from raycrafter.core.searched_design import (
     GOOD_STREHL,
     TRIALS_BETWEEN_COLLECTIONS,
     AsBuilt,
+    AsBuiltAt,
     DesignMeasures,
     PlacedPart,
     Stopped,
@@ -464,24 +465,24 @@ def strehl_of_build(
     lights: Sequence[AnyField],
     spacing: Spacing,
     one_spacing: bool,
-) -> tuple[float, float]:
-    """The worst Strehl ratio of a build over the wavelengths once its spacing is set, and how
-    far that was moved; (0, NaN) if no light gets through or it cannot be built."""
+) -> tuple[list[float], float]:
+    """The Strehl ratio of a build at each wavelength once its spacing is set, and how far that
+    was moved; zeros and NaN if no light gets through or it cannot be built."""
     try:
         build = perturbed(state, errors)
         source = errors.get(SOURCE_INDEX, ElementErrors())
         moved = [moved_light(light, source) for light in lights]
         if one_spacing:
             _, setting, change_mm = set_spacing(build, moved, spacing)
-            return min(setting.strehl), change_mm
+            return list(setting.strehl), change_mm
         strehls, changes = [], []
         for light in moved:
             _, setting, change_mm = set_spacing(build, [light], spacing)
             strehls += setting.strehl
             changes.append(change_mm)
-        return min(strehls), changes[len(changes) // 2]
+        return strehls, changes[len(changes) // 2]
     except ValueError:
-        return 0.0, float("nan")
+        return [0.0] * len(lights), float("nan")
 
 
 def expander_as_built(
@@ -504,11 +505,12 @@ def expander_as_built(
     """
     terms = error_terms(state, [spacing.gap])
     generator = np.random.default_rng(state.tolerances.seed)
-    strehls: list[float] = []
+    strehls: list[list[float]] = []
     changes: list[float] = []
 
     def so_far() -> AsBuilt:
-        values = np.array(strehls)
+        by_colour = np.array(strehls)
+        values = by_colour.min(axis=1)
         return AsBuilt(
             median_strehl=float(np.median(values)),
             median_error=median_error(values),
@@ -520,11 +522,15 @@ def expander_as_built(
             wavelengths_nm=[float(light.wavelength_nm) for light in lights],
             shimmed_gap=True,
             adjusted_gap=spacing.gap + 1,
+            by_place=[
+                AsBuiltAt.of(light.wavelength_nm, by_colour[:, number])
+                for number, light in enumerate(lights)
+            ],
         )
 
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often
     try:
-        design_strehl, _ = strehl_of_build(state, {}, lights, spacing, one_spacing)
+        design_strehl = min(strehl_of_build(state, {}, lights, spacing, one_spacing)[0])
         for number in range(builds):
             if stop is not None and stop():
                 raise Stopped

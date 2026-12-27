@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, AdjustmentAdvice
+from raycrafter.core.adjustments import CENTRING, GAP, AdjustmentAdvice
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
@@ -35,6 +35,8 @@ from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, SearchLimits
 from raycrafter.core.search_report import (
     FOUND,
     Adjustment,
+    Curve,
+    CurvePoint,
     Fact,
     LensCount,
     Measure,
@@ -44,7 +46,7 @@ from raycrafter.core.search_report import (
     drawing_of,
     length_words,
 )
-from raycrafter.core.searched_design import GOOD_STREHL
+from raycrafter.core.searched_design import GOOD_STREHL, REPORTED_FIELDS, AsBuilt
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
@@ -287,12 +289,13 @@ class Reporter:
             low=low,
             high=high,
             places=self.places(design),
+            curve=self.curve(design),
             drawing=drawing_of(
                 design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice),
+            adjustments=() if advice is None else _adjustments(advice, as_built, self.has_image),
             adjustments_known=advice is not None,
             advice=() if advice is None else _advice(advice, self.has_image),
             lengths=air_lengths(design.state, self.has_image),
@@ -400,6 +403,35 @@ class Reporter:
             return (ends[0], lowest, ends[1])
         return ends
 
+    def curve(self, design: FoundDesign) -> Curve | None:
+        """The Strehl ratio against the angle, or against the wavelength of light that leaves
+        parallel; None if there is only one."""
+        as_built = design.measures.as_built
+        built = [] if as_built is None else as_built.by_place
+        if self.has_image:
+            across, unit, words = "Angle", "\u00b0", "sharp above this"
+            largest = self.request.field_deg
+            shares = REPORTED_FIELDS[: len(design.measures.strehl)]
+            known = [(each, each * largest) for each in shares]
+            strehls = design.measures.strehl
+        else:
+            across, unit, words = "Wavelength", " nm", "good above this"
+            expander = design.expander  # type: ignore[attr-defined]
+            known = [(each, each) for each in expander.wavelengths_nm]
+            strehls = expander.strehl
+        if len(known) < 2:
+            return None
+        points = []
+        for (key, at), strehl in zip(known, strehls, strict=True):
+            there = next((each for each in built if math.isclose(each.at, key)), None)
+            practice = (
+                (None, None, None)
+                if there is None
+                else (there.median_strehl, there.low_strehl, there.high_strehl)
+            )
+            points.append(CurvePoint(at, strehl, *practice))
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
+
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
         by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
@@ -506,12 +538,6 @@ def field_places(design: FoundDesign) -> str:
     return "middle, half way, edge" if len(design.measures.strehl) > 1 else "middle"
 
 
-def paper_strehl(design: FoundDesign, where: str) -> Fact:
-    """The Strehl ratio without errors."""
-    figures = " / ".join(f"{each:.2f}" for each in design.measures.strehl)
-    return Fact("Strehl ratio of the design", figures, where)
-
-
 def spot_facts(design: FoundDesign, has_colours: bool) -> list[Fact]:
     """The spots in the image; ``has_colours`` if several are used at the same time."""
     measures, places = design.measures, field_places(design)
@@ -552,21 +578,47 @@ def _limit_facts(design: FoundDesign, request: SearchLimits) -> tuple[list[Fact]
     return asked, others
 
 
-def _adjustments(advice: AdjustmentAdvice) -> tuple[Adjustment, ...]:
-    """What is worth making adjustable beside the focus."""
-    return tuple(
-        Adjustment(
-            what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
-            travel_mm=each.travel_mm,
-            precision_mm=each.precision_mm,
-            gain=(
-                f"Tolerancing then suggests {each.strehl_with:.2f} in practice instead of "
-                f"{each.strehl_before:.2f}"
-                + ("." if each.is_sure else ", though that is not sure.")
-            ),
+def _adjustments(
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool
+) -> tuple[Adjustment, ...]:
+    """What is worth making adjustable beside the focus, and what each wins.
+
+    The figure of the list and these differ where the builds of the list had a gap set too
+    (``AsBuilt.adjusted_gap``), and a little because these are other builds: it is said which."""
+    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    has_it = [each.kind == GAP and each.number == set_gap for each in advice.needed]
+    made = []
+    for number, each in enumerate(advice.needed):
+        before = "With only the focus set" if has_image else "With only the light set parallel"
+        if number:
+            before = "With the one before"
+        gain = (
+            f"{before}, tolerancing suggests {each.strehl_before:.2f} in practice; "
+            f"with this too, {each.strehl_with:.2f}"
         )
-        for each in advice.needed
-    )
+        gain += "." if each.is_sure else ", though that is not sure."
+        if as_built is not None:
+            figure = f"The {as_built.median_strehl:.2f} above"
+            if has_it[number]:
+                gain += f" {figure} has it set already."
+            elif number == 0 and set_gap is not None and not any(has_it):
+                gain += f" {figure} has the {ORDINALS[set_gap - 1]} gap set instead."
+            elif number == 0 and set_gap is None and _differ(each.strehl_before, as_built):
+                gain += f" {figure} is from other builds."
+        made.append(
+            Adjustment(
+                what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
+                travel_mm=each.travel_mm,
+                precision_mm=each.precision_mm,
+                gain=gain,
+            )
+        )
+    return tuple(made)
+
+
+def _differ(strehl: float, as_built: AsBuilt) -> bool:
+    """True if the two are not the same as they are shown."""
+    return f"{strehl:.2f}" != f"{as_built.median_strehl:.2f}"
 
 
 def _both_ways(kind: str) -> str:

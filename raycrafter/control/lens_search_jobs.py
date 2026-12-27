@@ -23,8 +23,11 @@ from raycrafter.core import (
     scan_lens_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.search_curve import finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
+    Curve,
+    CurvePoint,
     Measure,
     ReportedDesign,
     SearchProgress,
@@ -66,6 +69,11 @@ class LensSearchJobs(BackgroundJobs):
         job_id = self.start_job(asked, {})
         self._stop_files[job_id] = stop_file
         return job_id
+
+    def start_curve(self, bench: dict, largest: float) -> str:
+        """Start to work out a design's curve up to that angle, and return its job id. Raises
+        ValueError as ``start``."""
+        return self.start_job({"curve_of": bench, "largest": largest}, {})
 
     def cancel(self, job_id: str) -> dict:
         """As ``BackgroundJobs.cancel``; the process ends with its search, so another stands by."""
@@ -140,6 +148,30 @@ class WorkerRun:
         return report_from_plain(result["report"])
 
 
+class WorkerCurve:
+    """A design's finer curve under way (``search_report.RunningCurve``)."""
+
+    def __init__(self, jobs: LensSearchJobs, job_id: str, known: Curve) -> None:
+        self.jobs, self.job_id, self.known = jobs, job_id, known
+
+    def curve(self) -> Curve | None:
+        """The curve; None while it is worked out.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be worked out, with the reason.
+        """
+        status = self.jobs.status(self.job_id)
+        if status["state"] == "running":
+            return None
+        if status["state"] != "done":
+            raise RuntimeError(status.get("error") or CANCELLED)
+        told: Any = self.jobs.result(self.job_id)  # a list, as the worker sent it
+        points = [CurvePoint(**point) for point in told]
+        return finer(self.known, points)
+
+
 class WorkerSearch:
     """One kind of search (``search_report.Search``)."""
 
@@ -156,6 +188,19 @@ class WorkerSearch:
             If too many searches run already.
         """
         return WorkerRun(self, self.jobs.start(self.form.key, values))
+
+    def curve(self, design: ReportedDesign) -> WorkerCurve:
+        """Start to work out what lies between the points of a design's curve.
+
+        Raises
+        ------
+        ValueError
+            If too many searches run already.
+        """
+        assert design.curve is not None
+        largest = design.curve.points[-1].at
+        job_id = self.jobs.start_curve(self.benches[design.key], largest)
+        return WorkerCurve(self.jobs, job_id, design.curve)
 
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""

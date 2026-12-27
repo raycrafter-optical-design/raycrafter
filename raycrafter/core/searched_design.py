@@ -55,6 +55,30 @@ class PlacedPart:
 
 
 @dataclass
+class AsBuiltAt:
+    """The builds' Strehl ratio at one place of the image, or at one wavelength.
+
+    Attributes
+    ----------
+    at : float
+        The field angle as a share of the largest; of an expander, the wavelength (nm).
+    median_strehl, low_strehl, high_strehl : float
+        As those of ``AsBuilt``, of each build's lowest there.
+    """
+
+    at: float
+    median_strehl: float
+    low_strehl: float
+    high_strehl: float
+
+    @classmethod
+    def of(cls, at: float, strehls: np.ndarray) -> AsBuiltAt:
+        """From one value for each build."""
+        low, median, high = np.percentile(strehls, (10, 50, 90))
+        return cls(float(at), float(median), float(low), float(high))
+
+
+@dataclass
 class AsBuilt:
     """A design's quality when it is built with its default tolerances (``tolerance_analyses``:
     the Monte Carlo's worst Strehl ratio over the field of each build, refocused).
@@ -79,6 +103,8 @@ class AsBuilt:
         analysis chooses one where that helps. (An expander's spacing is always set.)
     adjusted_gap : int or None
         Which, from 1; None if only the image plane was moved.
+    by_place : list of AsBuiltAt
+        The same builds at each place of the image, or of an expander at each wavelength.
     """
 
     median_strehl: float
@@ -91,6 +117,7 @@ class AsBuilt:
     wavelengths_nm: list[float]
     shimmed_gap: bool
     adjusted_gap: int | None = None
+    by_place: list[AsBuiltAt] = field(default_factory=list)
 
 
 @dataclass
@@ -412,7 +439,20 @@ def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> As
         wavelengths_nm=[float(w) for w in wavelengths_nm],
         shimmed_gap=bool(result.compensator_gaps),
         adjusted_gap=result.compensator_gaps[0] + 1 if result.compensator_gaps else None,
+        by_place=_by_place(result),
     )
+
+
+def _by_place(result: ToleranceResult) -> list[AsBuiltAt]:
+    """The builds at each distance from the middle of the image, the worst way and wavelength."""
+    monte_carlo, grid = result.monte_carlo, result.grid
+    assert monte_carlo is not None
+    share = np.round([math.hypot(*point) for point in grid.points], 6)
+    shares = np.tile(share, len(grid.wavelengths_nm))
+    return [
+        AsBuiltAt.of(each, monte_carlo.strehls[:, shares == each].min(axis=1))
+        for each in np.unique(share)
+    ]
 
 
 def as_built(

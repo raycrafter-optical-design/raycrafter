@@ -95,7 +95,6 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
 def _facts(design: FoundDesign) -> list[Fact]:
     assert isinstance(design, ExpanderDesign) and design.expander is not None
     measures, expander = design.measures, design.expander
-    by_colour = ", ".join(f"{each:g}" for each in expander.wavelengths_nm)
     focus = expander.inner_focus
     facts = [
         Fact(
@@ -105,11 +104,6 @@ def _facts(design: FoundDesign) -> list[Fact]:
         ),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to last"),
         light_lost(design),
-        Fact(
-            "Strehl ratio of the design",
-            " / ".join(f"{each:.2f}" for each in expander.strehl),
-            f"at {by_colour} nm",
-        ),
         Fact(
             "Focus between lenses",
             "none"

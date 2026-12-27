@@ -141,7 +141,6 @@ BOUGHT_FOCAL_REACH = 0.5
 # does not rank the designs (rank correlation with the built median -0.06); added to the error
 # on paper it raises that from 0.71 to 0.76. So it only chooses which designs are analysed.
 SPHERICAL_SIZE_WEIGHT = 0.03
-MOST_AS_BUILT_WAVELENGTHS = 3
 STAGE_WEIGHTS = {1: 0.01, 2: 0.05, 3: 0.94}
 COATED_FOR_OTHERS = (
     ": outside its range a coating can reflect more than bare glass, and is counted here as bare"
@@ -454,13 +453,10 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
 
 
 def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
-    """The wavelengths a design is judged at as built: all of them, or of more than
-    ``MOST_AS_BUILT_WAVELENGTHS`` the shortest, the middle one and the longest. (One wavelength
-    alone would hide the colour: each build is refocused.)"""
-    wavelengths = list(request.wavelengths_nm)
-    if len(wavelengths) > MOST_AS_BUILT_WAVELENGTHS:
-        wavelengths = [wavelengths[0], wavelengths[len(wavelengths) // 2], wavelengths[-1]]
-    return wavelengths
+    """The wavelengths a design is judged at as built: those of the design itself. With fewer the
+    builds could seem better than the design (#593: in the visible, three wavelengths gave a
+    worst Strehl ratio up to 0.08 above that of seventeen)."""
+    return list(request.wavelengths_nm)
 
 
 def advice_for_image(

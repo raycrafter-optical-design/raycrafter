@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
+from raycrafter.gui.search_curve import CurveAsker
 from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
 from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
 from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage, time_left_text
@@ -282,7 +283,10 @@ class SearchWindow(QDialog):
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(POLL_MS)
         self.poll_timer.timeout.connect(self.poll)
+        self.curves = CurveAsker(self)
         self._build_widgets(drawings)
+        self.curves.ready.connect(lambda _key: self._show_curve())
+        self.compare_page.designs.design_chosen.connect(lambda _key: self._show_curve())
         self.setMinimumSize(SMALLEST_SIZE)
         self.resize(USUAL_SIZE)
         self.show_page(self.choose_page)
@@ -651,7 +655,20 @@ class SearchWindow(QDialog):
         design = self.report.find(key) if self.report is not None else None
         if self.report is not None and design is not None:
             self.close_page.show_design(self.report, design)
+            self._show_curve()
             self.show_page(self.close_page)
+
+    def _show_curve(self) -> None:
+        """Show the curve of the chosen design as well as it is known, and have the rest of it
+        worked out."""
+        key = self.compare_page.designs.chosen_key
+        design = self.report.find(key) if self.report is not None else None
+        if self.search is None or design is None:
+            return
+        curve, failed = self.curves.curve_of(design), self.curves.has_failed(design)
+        for view in (self.compare_page.pane.curve, self.close_page.curve):
+            view.show_curve(curve, failed)
+        self.curves.want(design, self.search.curve)
 
     def _step_design(self, way: int) -> None:
         """The design before or behind the one that is looked at."""

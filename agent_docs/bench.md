@@ -449,10 +449,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   the task by the full check, else any). Tests `test_design_form`.
 - **The searches for lenses, as the window sees them** (#593; the window is `g.search_window`, gui.md). `c.search_report` is
   the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
-  `cancel`, `report`; `design(key)` -> the `OS` to open) and hands back a `SearchReport`: one `Measure`, about ten
+  `cancel`, `report`; `design(key)` -> the `OS` to open; `curve(design)` -> `RunningCurve`) and hands back a `SearchReport`: one `Measure`, about ten
   `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
   or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
-  right); `report_to_plain` for another process or a file. So a search needs only an adapter from its own result.
+  right); `report_to_plain` for another process or a file. `ReportedDesign.curve` (`Curve`): the measure against the angle
+  or the wavelength, for the figure beside a design: what the search knows, with the builds at each place
+  (`AsBuilt.by_place`); `c.search_curve` works out the angles between with `compute_wavefront_vs_field`, in the worker,
+  once a design is looked at. So a search needs only an adapter from its own result.
 - `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
   `c.search_forms`: the six forms (`tube_lens_form` ... `better_lens_form`) and the rows all share (makers, coatings, a
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that

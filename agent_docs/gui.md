@@ -434,7 +434,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
   `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
   `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
-  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
+  with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests

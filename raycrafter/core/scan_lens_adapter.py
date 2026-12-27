@@ -27,9 +27,7 @@ from raycrafter.core.strehl_adapter import (
     Beside,
     Reporter,
     Steps,
-    field_places,
     light_lost,
-    paper_strehl,
     request_limits,
     spot_facts,
     with_engine_check,
@@ -142,7 +140,6 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to image"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to image"),
-        paper_strehl(design, f"{field_places(design)} of the scan; worst colour"),
         Fact(
             "Square to the image within",
             f"{scan.telecentric_deg:.1f}\u00b0",

@@ -173,7 +173,7 @@ def test_an_expanders_model_gives_what_its_own_builds_give(one_spacing):
         traced, _ = strehl_of_build(
             state, adjustments._errors_of(model, row), lights, spacing, one_spacing
         )
-        assert strehl == pytest.approx(traced, abs=0.02)
+        assert strehl == pytest.approx(min(traced), abs=0.02)
     advice = expander_advice(state, lights, spacing, one_spacing, builds=50)
     assert "for parallel light" in advice.advice
     assert advice.fixed_gaps == []  # its one gap sets the light parallel

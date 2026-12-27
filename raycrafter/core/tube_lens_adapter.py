@@ -22,9 +22,7 @@ from raycrafter.core.strehl_adapter import (
     Beside,
     Reporter,
     Steps,
-    field_places,
     light_lost,
-    paper_strehl,
     request_limits,
     spot_facts,
     with_engine_check,
@@ -110,7 +108,6 @@ def _facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to camera"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to camera"),
         light_lost(design),
-        paper_strehl(design, f"{field_places(design)}; worst colour"),
         *spot_facts(design, len(request.wavelengths_nm) > 1),
     ]
 

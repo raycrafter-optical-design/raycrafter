@@ -674,7 +674,7 @@ def expander_advice(
         model = expander_model(state, list(lights), terms, _moves(state), spacing.gap, one_spacing)
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            return strehl_of_build(state, errors, lights, spacing, one_spacing)[0]
+            return min(strehl_of_build(state, errors, lights, spacing, one_spacing)[0])
 
         def ratio(design: OpticalState) -> float:
             seen = compute_collimation(design)

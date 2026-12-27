@@ -2,21 +2,26 @@
 small tables of lenses, and the worker process that runs them."""
 
 import json
+import math
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from raycrafter.control import lens_search_jobs, lens_search_worker
 from raycrafter.core import (
+    adjustments,
     collection_adapter,
     collection_results,
     expander_adapter,
     lens_search,
     scan_lens_adapter,
     search_adapter,
+    strehl_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.adjustments import CENTRING, GAP
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import LensSlot
 from raycrafter.core.collimation import compute_collimation
@@ -25,6 +30,7 @@ from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_lens_search import find_scan_lenses
+from raycrafter.core.search_curve import ANGLES, finer, strehl_by_angle
 from raycrafter.core.search_forms import (
     EXPANDER,
     FREE_SPACE,
@@ -41,7 +47,7 @@ from raycrafter.core.search_report import (
     report_from_plain,
     report_to_plain,
 )
-from raycrafter.core.searched_design import PlacedPart, build_design, measure
+from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_expander_table import small_expander_catalog
@@ -143,6 +149,28 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     shown = compute_design_summary(result.benches[best.key]).effective_focal_length_mm
     facts = {fact.name: fact.value for fact in best.facts}
     assert facts["Focal length"] == f"{shown:.1f} mm"
+    assert "Strehl ratio of the design" not in facts  # the curve has it
+    check_curve(best, result.benches[best.key])
+
+
+def check_curve(design, bench):
+    """What the report knows of the angles, and that the finer curve goes through it."""
+    curve = design.curve
+    assert [each.at for each in curve.points] == [0.0, 1.5, 3.0] and curve.can_be_finer
+    ends = (curve.points[0].design, curve.points[-1].design)
+    assert ends == (design.places[0][1], design.places[-1][1])
+    # Each build's worst place is the figure of the list, so no place alone has a lower one
+    assert design.value <= min(each.practice for each in curve.points) + 1e-9
+    assert all(each.low <= each.practice <= each.high for each in curve.points)
+    points = strehl_by_angle(bench, 3.0)
+    joined = finer(curve, points)
+    assert len(joined.points) == ANGLES and not joined.can_be_finer
+    for known, number in zip(curve.points, (0, 6, 12), strict=True):
+        assert points[number].design == pytest.approx(known.design, abs=0.01)
+        assert joined.points[number].design == known.design
+        assert joined.points[number].practice == known.practice
+    rows = [each.place_mm for each in joined.points if each.place_mm is not None]
+    assert rows == pytest.approx([200.0 * math.tan(math.radians(0.75 * n)) for n in range(5)], 0.03)
 
 
 @pytest.mark.parametrize(
@@ -300,6 +328,11 @@ def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
     assert report.measure.name and run.progress().stages and run.progress().best is not None
     for design in report.everything:
         assert len(tube.design(design.key).elements) == design.lens_count
+    asked = tube.curve(report.designs[0])
+    deadline = time.monotonic() + 120.0
+    while (curve := asked.curve()) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert curve is not None and len(curve.points) == ANGLES
 
 
 def test_a_search_that_makes_no_sense_fails_with_its_reason(jobs):
@@ -332,3 +365,38 @@ def test_the_longest_design_follows_the_cubes_and_must_hold_them():
     assert f"the cubes take {taken:.0f} mm" in form.hints(two_large)["longest"]
     assert form.problem({**two_large, "longest": taken})[0] == "longest"
     assert form.problem({**two_large, "longest": box.follows(two_large)}) == ("", "")
+
+
+def an_adjustment(kind, number, before, after):
+    return adjustments.Adjustment(
+        what=f"{kind} {number}",
+        kind=kind,
+        number=number,
+        travel_mm=1.0,
+        shorter_mm=1.0,
+        precision_mm=0.1,
+        strehl_before=before,
+        strehl_with=after,
+        low_strehl_with=after,
+        gain=after - before,
+        gain_error=0.001,
+        scale_change_percent=0.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "set_gap, first, said",
+    [
+        (2, (CENTRING, 1), "The 0.79 above has the second gap set instead."),
+        (2, (GAP, 2), "The 0.79 above has it set already."),
+        (None, (CENTRING, 1), "The 0.79 above is from other builds."),
+    ],
+)
+def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(set_gap, first, said):
+    built = AsBuilt(0.79, 0.01, 0.7, 0.85, 0.5, 0.85, 60, [980.0], set_gap is not None, set_gap)
+    advice = SimpleNamespace(needed=[an_adjustment(*first, 0.78, 0.82)])
+    (told,) = strehl_adapter._adjustments(advice, built, has_image=True)
+    assert told.gain == (
+        "With only the focus set, tolerancing suggests 0.78 in practice; with this too, 0.82. "
+        + said
+    )
