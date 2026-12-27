@@ -291,6 +291,7 @@ class PhantomEditor(QWidget):
         layout.addLayout(top_row)
         layout.addLayout(middle, stretch=1)
         self.rays_label = QLabel()  # what the unscattered rays fill, and their NA
+        self.rays_label.setWordWrap(True)  # so that it never widens the window
         self.rays_label.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
         self.rays_label.setToolTip("The rays drawn, and used by the spot, PSF and other plots")
         layout.addWidget(self.rays_label)
