@@ -22,6 +22,7 @@ from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
     CHOICE,
+    EITHER_SIDE,
     EXACTLY,
     FROM_NM,
     HOUSING,
@@ -397,7 +398,7 @@ def tube_lens_form() -> SearchForm:
     def hints(values: Values) -> dict[str, str]:
         angle_deg = largest_angle_deg(values)
         image_mm = _image_mm(values["focal_mm"], angle_deg)
-        shows = f"{angle_deg:.2f}\u00b0 either way, " if is_from_objective(values) else ""
+        shows = f"\u00b1{angle_deg:.2f}\u00b0, " if is_from_objective(values) else ""
         chosen = "the search tries several and says which is best"
         return {
             **shared_hints(values),
@@ -413,7 +414,7 @@ def tube_lens_form() -> SearchForm:
             row = FIELD if is_from_objective(values) else ANGLE
             return (
                 row,
-                f"More than {LARGEST_ANGLE_DEG:g}\u00b0 either way: too much for this search",
+                f"More than \u00b1{LARGEST_ANGLE_DEG:g}\u00b0: too much for this search",
             )
         if values["longest"] < 0.5 * values["focal_mm"]:
             return "longest", TOO_SHORT
@@ -568,8 +569,8 @@ def scan_lens_form() -> SearchForm:
             ),
             Row(
                 "angle",
-                "Scan angle, either way",
-                (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1),),
+                "Scan angle",
+                (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1, sign=EITHER_SIDE),),
                 held=UP_TO,
             ),
             Row(

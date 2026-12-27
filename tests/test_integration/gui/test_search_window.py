@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QAbstractButton
 
 from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
+from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
 from raycrafter.gui.design_drawing import RAY_COLOURS
@@ -575,3 +576,17 @@ def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, 
     view.grab()
     name = "objective rear\nfocal plane" if on_two_lines else "objective rear focal plane"
     assert name in drawn
+
+
+@pytest.mark.parametrize("make_form", [forms.scan_lens_form, scan_and_tube_form])
+def test_the_scan_angle_box_shows_its_sign_and_takes_a_plain_number(application, make_form):
+    page = ValuesPage(make_form())
+    row = page.rows["angle"]
+    assert row.name.text() == "Scan angle"
+    box = row.boxes[-1].widget  # of the relay, behind the choice of how the angle is given
+    assert box.text() == "\u00b1 13.0\u00b0"
+    box.selectAll()
+    QTest.keyClicks(box, "11")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert box.text() == "\u00b1 11.0\u00b0" and page.values()["angle_deg"] == 11.0
+    page.deleteLater()

@@ -48,6 +48,9 @@ class Box:
         the choice, in the box in front of it, that stands for a detector of the user's own.
     unit : str
         After the number, with its space; for a text box, a label behind it.
+    sign : str
+        In front of a number, in its box, with its space: "\u00b1 " for an angle either side of
+        the axis. The value stays the plain number.
     limits : (float, float)
         Of a number.
     decimals : int
@@ -80,6 +83,10 @@ class Box:
     follows: Callable[[Values], Any] | None = None
     shown: Callable[[Values], bool] | None = None
     empty: str = ""
+    sign: str = ""
+
+
+EITHER_SIDE = "\u00b1 "  # ``Box.sign`` of an angle either side of the axis
 
 
 def number(
@@ -91,9 +98,12 @@ def number(
     text: str = "",
     tip: str = "",
     empty: str = "",
+    sign: str = "",
 ) -> Box:
     """A number box."""
-    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty)
+    return Box(
+        key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty, sign=sign
+    )
 
 
 # How strictly a search holds to a number

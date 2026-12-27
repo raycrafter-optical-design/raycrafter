@@ -91,6 +91,7 @@ class _BoxWidget:
         if box.kind == NUMBER:
             number = number_box(NUMBER_WIDTH_PX, box.limits, box.decimals, box.unit)
             number.setSpecialValueText(box.empty)
+            number.setPrefix(box.sign)
             number.setKeyboardTracking(True)  # the drawing follows the typing
             number.valueChanged.connect(self._typed)  # before the form asks what follows what
             number.valueChanged.connect(changed)

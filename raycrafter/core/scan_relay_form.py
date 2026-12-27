@@ -11,6 +11,7 @@ from collections.abc import Callable
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
+    EITHER_SIDE,
     EXACTLY,
     JOINED,
     NUMBER,
@@ -113,7 +114,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
     def problem(values: Values) -> tuple[str, str]:
         if angle_at_mirror_deg(values) > LARGEST_SCAN_DEG:
             row = FIELD if is_from_objective(values) else ANGLE
-            return row, f"More than {LARGEST_SCAN_DEG:g}\u00b0 either way at the mirror"
+            return row, f"More than \u00b1{LARGEST_SCAN_DEG:g}\u00b0 at the mirror"
         if values["back_mm"] < values["beam_mm"]:
             return "back", "Narrower than the laser at the mirror: these two lenses make it wider"
         return shared_problem(values)
@@ -129,8 +130,8 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
 
     typed = Row(
         ANGLE,
-        "Scan angle, either way",
-        (number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1),),
+        "Scan angle",
+        (number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),),
         held=UP_TO,
     )
     return SearchForm(
