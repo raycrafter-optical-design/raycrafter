@@ -264,6 +264,16 @@ def test_a_search_can_be_stopped_while_a_design_is_built():
     assert "Stopped while the designs' quality as built" in " ".join(stopped.covered)
 
 
+def test_builds_are_judged_at_every_wavelength_asked_for(result):
+    """With fewer, a build could seem better than the design itself."""
+    best = result.designs[0]
+    design = replace(best, measures=replace(best.measures), notes=[])
+    asked = replace(ASKED, as_built_builds=2)
+    tube_lens_search._add_as_built(design, asked, lambda *_: None, lambda: False)
+    assert design.measures.as_built.wavelengths_nm == list(NEAR_INFRARED_NM)
+    assert design.notes == [] and design.measures.as_built.builds == 2
+
+
 def test_the_designs_are_ranked_as_built(monkeypatch):
     monkeypatch.setattr(tube_lens_search, "EXTRA_AS_BUILT", 0)
     asked = replace(
