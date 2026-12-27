@@ -125,7 +125,7 @@ def test_a_spot_after_edits_is_that_of_the_design_opened_anew():
         lambda: bench.set_aperture(1, diameter_mm=0.6 * stop_mm),
     ):
         edit()
-        edited = model.trace_fast().spots[1]
+        edited = model.trace_fast(from_memory=True).spots[1]
     anew = analysis.trace_fast(model.state, 0, AimMemory()).spots[1]
     assert edited.pattern_rays_through == anew.pattern_rays_through > 40
     assert edited.rms_radius == pytest.approx(anew.rms_radius, rel=0.01)

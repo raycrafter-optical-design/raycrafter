@@ -382,6 +382,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
   plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most). One pass at a time: the next waits for a stale one to end. Should
   the pass fail, `MW.measure_spots_in_redraw` measures them in the redraw: held-back spots never stay.
+  After a redraw aimed at a filled stop from the one before (`FastTrace.aimed_from_memory`), the pass comes after
+  `SETTLED_MS` (0.3 s; `HELD_BACK_MS` if spots are held back) and traces all the redraw shows (`DrawnDesign`: the rays drawn too) with an empty
+  `AimMemory` (`FreshTraces`). `MW.show_fresh_traces` gives that memory to the OM and redraws only if something shown
+  differs (`c.trace_agreement`). `changed` also stops a running pass at its next aiming step (`aiming.given_up_when`).
 - `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
   `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
   the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
