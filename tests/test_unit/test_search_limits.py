@@ -29,7 +29,8 @@ from raycrafter.core.search_limits import (
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from tests.small_lens_table import NEAR_INFRARED_NM, small_catalog
-from tests.small_scan_lens_table import small_scan_catalog
+from tests.small_scan_lens_table import ASKED as SCAN_ASKED
+from tests.small_scan_lens_table import found_scan_lenses, small_scan_catalog
 
 ASKED = TubeLensRequest(
     200.0,
@@ -205,8 +206,7 @@ def test_a_limit_nothing_can_keep_is_named_with_what_would_help():
 
 
 def test_a_scan_lens_keeps_both_limits():
-    asked = ScanLensRequest(50.0, designs=2, as_built=False)
-    free = find_scan_lenses(asked, small_scan_catalog())
+    asked, free = SCAN_ASKED, found_scan_lenses()
     gap_mm = max(free.designs[0].space_and_pulse.free_between_mm)
     spacious = find_scan_lenses(
         replace(asked, free_space_mm=gap_mm + 3.0, longest_mm=150.0), small_scan_catalog()
@@ -219,7 +219,8 @@ def test_a_scan_lens_keeps_both_limits():
     assert thin.designs
     assert all(d.space_and_pulse.gdd_fs2 <= 0.95 * gdd_fs2 for d in thin.designs)
     front = find_scan_lenses(
-        replace(asked, free_space_mm=26.0, free_space_at="before"), small_scan_catalog()
+        replace(asked, free_space_mm=26.0, free_space_at="before", most_lenses=2),
+        small_scan_catalog(),
     )
     assert front.designs
     assert all(d.space_and_pulse.free_before_mm >= 26.0 - 1e-6 for d in front.designs)

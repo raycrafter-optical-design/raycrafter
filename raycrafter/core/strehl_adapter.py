@@ -588,7 +588,7 @@ def _adjustments(
     """What is worth making adjustable beside the focus, and what each wins.
 
     The figure of the list and these differ where the builds of the list had a gap set too
-    (``AsBuilt.adjusted_gap``), and a little because these are other builds: it is said which."""
+    (``AsBuilt.adjusted_gap``): it is said which."""
     set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
     has_it = [each.kind == GAP and each.number == set_gap for each in advice.needed]
     made = []
@@ -607,8 +607,6 @@ def _adjustments(
                 gain += f" {figure} has it set already."
             elif number == 0 and set_gap is not None and not any(has_it):
                 gain += f" {figure} has the {ORDINALS[set_gap - 1]} gap set instead."
-            elif number == 0 and set_gap is None and _differ(each.strehl_before, as_built):
-                gain += f" {figure} is from other builds."
         made.append(
             Adjustment(
                 what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
@@ -618,11 +616,6 @@ def _adjustments(
             )
         )
     return tuple(made)
-
-
-def _differ(strehl: float, as_built: AsBuilt) -> bool:
-    """True if the two are not the same as they are shown."""
-    return f"{strehl:.2f}" != f"{as_built.median_strehl:.2f}"
 
 
 def _both_ways(kind: str) -> str:

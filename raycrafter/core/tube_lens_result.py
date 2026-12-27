@@ -307,11 +307,12 @@ def comparison(
     numbers : str
         The two Strehl ratios and what they are.
     loss : float
-        What the design loses between paper and as built; NaN where the two are compared on paper.
+        What the design loses as built, against itself without errors; NaN where the two are compared on paper.
     """
     if best.measures.as_built is not None and other.measures.as_built is not None:
         ours, theirs = best.measures.as_built.median_strehl, other.measures.as_built.median_strehl
-        loss = max(min(best.measures.strehl) - ours, 0.0)
+        # Of the builds' own measure: ``measures.strehl`` is on another image plane
+        loss = max(best.measures.as_built.design_strehl - ours, 0.0)
         how, tied = "median Strehl ratio as built", are_tied(best, other)
     else:
         ours, theirs = min(best.measures.strehl), min(other.measures.strehl)

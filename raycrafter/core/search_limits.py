@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 # Where a space may be kept free. "gap 1" is the gap behind the first lens, "gap 2" the next.
 BEFORE, BETWEEN, BEHIND = "before", "between", "behind"
 NAMED_GAP = "gap "
+FEWEST_BUILDS, MOST_BUILDS = 10, 1000  # of a design's tolerance analysis
 MOST_NAMED_GAP = 2  # the searches go up to three lenses
 
 GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length's formula, for full widths at half maximum
@@ -221,6 +222,26 @@ def checked_limits(
         free_space_at=check_place(request.free_space_at),
         pulse_wavelength_nm=float(wavelength),
     )
+
+
+def check_numbers(request: Any, most_designs: int) -> None:
+    """Raise ValueError unless the numbers of designs, lenses and builds that a search is asked for
+    are whole and in range. (``nan`` and 2.5 otherwise failed only minutes later.)"""
+    for name, number in (
+        ("lenses", request.fewest_lenses),
+        ("lenses", request.most_lenses),
+        ("designs", request.designs),
+        ("builds", request.as_built_builds),
+    ):
+        if number != number or number in (math.inf, -math.inf) or int(number) != number:
+            raise ValueError(f"The number of {name} must be a whole number, not {number:g}")
+    if not 1 <= request.designs <= most_designs:
+        raise ValueError(f"The number of designs must be from 1 to {most_designs}")
+    if not FEWEST_BUILDS <= request.as_built_builds <= MOST_BUILDS:
+        raise ValueError(
+            f"The builds of each design must be from {FEWEST_BUILDS} to {MOST_BUILDS}: fewer do not "
+            "say how it is as built, more take hours"
+        )
 
 
 def fewest_with_space(request: SearchLimits, fewest: int, most: int) -> int:

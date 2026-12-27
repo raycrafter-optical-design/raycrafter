@@ -16,6 +16,7 @@ from raycrafter.core.adjustments import (
     AdjustmentAdvice,
     Progress,
     Stop,
+    beside_as_built,
 )
 from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
 from raycrafter.core.searched_design import Stopped
@@ -116,8 +117,7 @@ def _adjustments_sentence(has_image: bool) -> str:
     """What ``FoundDesign.adjustments`` compares, for ``covered``."""
     focus = "the image plane" if has_image else "the one gap that makes the light parallel"
     ranking = (
-        " The ranking assumes a little more: there one gap may be set as well "
-        "(as_built.adjusted_gap says which)."
+        " In the ranking one gap may be set as well (as_built.adjusted_gap says which)."
         if has_image
         else ""
     )
@@ -125,7 +125,8 @@ def _adjustments_sentence(has_image: bool) -> str:
         f"What to make adjustable (adjustments): each design is compared on the same {BUILDS} "
         f"simulated builds with only {focus} set, then with one more gap set or one lens centred, "
         f"then two; an adjustment that adds less than {WORTH_STREHL:g} is left out. "
-        f"{CHECKED_BUILDS} of the builds were traced in full to check." + ranking
+        f"{CHECKED_BUILDS} of the builds were traced to check. What each adds is counted from the "
+        "Strehl ratio in the ranking." + ranking
     )
 
 
@@ -176,7 +177,10 @@ def advise_designs(
         try:
             if stop():
                 raise Stopped
-            design.adjustments = advise(design, tell, stop)
+            advice, built = advise(design, tell, stop), design.measures.as_built
+            if built is not None:
+                advice = beside_as_built(advice, built.median_strehl, built.adjusted_gap)
+            design.adjustments = advice
         except Stopped:
             covered.append(
                 f"Stopped while what to make adjustable was worked out: {number} of "

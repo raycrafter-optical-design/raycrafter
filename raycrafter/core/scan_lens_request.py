@@ -161,7 +161,7 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     furthest = request.most_mirror_distance_mm
     if furthest is None:
         furthest = max(MOST_MIRROR_DISTANCE_SHARE * focal, request.least_mirror_room_mm)
-    if furthest < request.least_mirror_room_mm:
+    if not request.least_mirror_room_mm <= furthest < math.inf:
         raise ValueError("The greatest distance to the mirror is less than the scanner's room")
     behind = request.least_room_behind_mm
     filled = replace(
@@ -250,6 +250,16 @@ def room_sentence(request: ScanLensRequest) -> str:
     return text + (
         "It matters: with less room better designs can be found, and with more, worse ones."
     )
+
+
+def less_mirror_room(mirror_mm: float, room_mm: float) -> list[str]:
+    """What to say of a lens to buy whose mirror stands nearer than the room asked for."""
+    if mirror_mm >= room_mm:
+        return []
+    return [
+        f"Its mirror stands {mirror_mm:.1f} mm in front of it, nearer than the {room_mm:g} mm of room "
+        "asked for"
+    ]
 
 
 def mirror_reach_mm(request: ScanLensRequest) -> float:

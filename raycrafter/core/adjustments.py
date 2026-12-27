@@ -591,6 +591,51 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
     return " ".join(said)
 
 
+def beside_as_built(
+    advice: AdjustmentAdvice, median_strehl: float, adjusted_gap: int | None
+) -> AdjustmentAdvice:
+    """The advice with its Strehl ratios counted from the one a design is listed with, so that one
+    thing has one number: the advice has builds of its own, whose median is a little different.
+    What each adjustment adds stays as it was found.
+
+    Parameters
+    ----------
+    advice : AdjustmentAdvice
+        As worked out.
+    median_strehl : float
+        The design's (``AsBuilt.median_strehl``).
+    adjusted_gap : int or None
+        The gap that is set in it beside the focus (``AsBuilt.adjusted_gap``). If that is not the
+        first adjustment of the advice, the two are different things and nothing is changed.
+    """
+    if adjusted_gap is None:
+        shift = median_strehl - advice.strehl_focus_only
+    elif advice.needed and (advice.needed[0].kind, advice.needed[0].number) == (GAP, adjusted_gap):
+        shift = median_strehl - advice.needed[0].strehl_with
+    else:
+        return advice
+
+    def moved(strehl: float) -> float:
+        return min(max(strehl + shift, 0.0), 1.0)
+
+    advice = replace(
+        advice,
+        strehl_focus_only=moved(advice.strehl_focus_only),
+        low_strehl_focus_only=moved(advice.low_strehl_focus_only),
+        needed=[
+            replace(
+                each,
+                strehl_before=moved(each.strehl_before),
+                strehl_with=moved(each.strehl_with),
+                low_strehl_with=moved(each.low_strehl_with),
+            )
+            for each in advice.needed
+        ],
+        tried=[replace(each, strehl_with=moved(each.strehl_with)) for each in advice.tried],
+    )
+    return replace(advice, advice=advice_sentence(advice))
+
+
 def _collected(work: Callable[[], AdjustmentAdvice]) -> AdjustmentAdvice:
     """Do some work that builds many optics, and free them (see ``searched_design.as_built``)."""
     gc.freeze()

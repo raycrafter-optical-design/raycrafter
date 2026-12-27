@@ -5,7 +5,6 @@ import json
 import math
 import time
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 
@@ -410,18 +409,27 @@ def an_adjustment(kind, number, before, after):
 
 
 @pytest.mark.parametrize(
-    "set_gap, first, said",
+    "set_gap, first, before, after, said",
     [
-        (2, (CENTRING, 1), "The 0.79 above has the second gap set instead."),
-        (2, (GAP, 2), "The 0.79 above has it set already."),
-        (None, (CENTRING, 1), "The 0.79 above is from other builds."),
+        (2, (CENTRING, 1), 0.78, 0.82, " The 0.79 above has the second gap set instead."),
+        (2, (GAP, 2), 0.75, 0.79, " The 0.79 above has it set already."),
+        (None, (CENTRING, 1), 0.79, 0.83, ""),
     ],
 )
-def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(set_gap, first, said):
+def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
+    set_gap, first, before, after, said
+):
+    """The advice has builds of its own; where it means the same thing it has the list's number."""
     built = AsBuilt(0.79, 0.01, 0.7, 0.85, 0.5, 0.85, 60, [980.0], set_gap is not None, set_gap)
-    advice = SimpleNamespace(needed=[an_adjustment(*first, 0.78, 0.82)])
+    advice = adjustments.AdjustmentAdvice(
+        "", "the camera", 1.0, 0.01, 0.78, 0.7, [an_adjustment(*first, 0.78, 0.82)], [], [], 0.0,
+        300, 6, 0.0,
+    )  # fmt: skip
+    advice = adjustments.beside_as_built(advice, built.median_strehl, built.adjusted_gap)
     (told,) = strehl_adapter._adjustments(advice, built, has_image=True)
     assert told.gain == (
-        "With only the focus set, tolerancing suggests 0.78 in practice; with this too, 0.82. "
+        f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
         + said
     )
+    if before != 0.78:  # the sentence for scripts is written again with the numbers
+        assert f"{before} \u2192 {after}" in advice.advice

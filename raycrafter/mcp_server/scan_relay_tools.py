@@ -65,7 +65,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         Optics), for a laser scanning microscope: scan mirror, scan lens, tube lens, objective.
         Use this rather than two separate searches when both are to be built: only the light at
         the objective is judged, and one lens may undo the other's errors. Runs in the background,
-        15 to 25 minutes (about half with as_built false); returns a job_id at once. It does not use
+        20 to 35 minutes (about half with as_built false); returns a job_id at once. It does not use
         or change the design on the bench.
 
         Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na. Check
@@ -140,8 +140,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
     def scan_relay_search_result(job_id: str) -> dict:
         """What a finished scan relay search found.
 
-        gain: ALWAYS pass this on: what searching for both lenses together gains over the best scan
-        lens and the best tube lens found apart (apart); it may be nothing.
+        gain: ALWAYS pass this on: what searching for both lenses together gains AT MOST over a scan
+        lens and a tube lens found apart by a quicker search (apart); it may be nothing.
 
         designs: best first, each with rank (the same rank is a tie), light (a sentence on the
         light at the back aperture: pass it on), scan_lens and tube_lens (their parts, front to
