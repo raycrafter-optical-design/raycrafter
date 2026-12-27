@@ -15,7 +15,6 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.availability import AFOCAL_PHANTOM_REASON
 from raycrafter.core.beam_profile import airy_note
-from raycrafter.core.examples import ExampleView
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_guides import focus_guides, folded_polylines, straight_polylines
@@ -25,6 +24,7 @@ from raycrafter.core.instruments import has_telescope
 from raycrafter.core.light_cut_policy import quick_light_cuts
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
+from raycrafter.core.opening_view import OpeningView
 from raycrafter.core.plot_geometry import distortion_current_value
 from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.spots import airy_ring
@@ -200,8 +200,9 @@ class AnalysisTabControl(_MainWindowPart):
         if pane is not None and self.docked.covers(pane):
             self.docked.show_view(DockedView.PLOTS)
 
-    def show_example_view(self, view: ExampleView) -> None:
-        """Show the plots chosen for an example just opened, whatever was shown before."""
+    def show_opening_view(self, view: OpeningView) -> None:
+        """Show the plots chosen for an example just opened or an instrument just placed, whatever
+        was shown before."""
         self.show_in_bottom_right(self.right_tabs)
         self.docked.show_view(DockedView.PLOTS)
         self.quality_panel.choose(view.quality)

@@ -265,6 +265,19 @@ def _rim_sag(surface: Surface) -> float:
     return float(surface.geometry.sag(0.0, aperture.y_max))
 
 
+def _from_tissue(state: OpticalState, light: AnyField, paths: RayPaths) -> RayPaths:
+    """The drawn rays of a field, from their point inside a tissue phantom if it is in one: one
+    more point in front of where they were launched, on the source plane."""
+    if not isinstance(light, ObjectPoint) or light.in_tissue is None:
+        return paths
+    start = np.ones((1, paths.z.shape[1]))
+    return RayPaths(
+        z=np.vstack([start * (state.source_z - light.in_tissue.depth_mm), paths.z]),
+        y=np.vstack([start * light.height_y_mm, paths.y]),
+        x=np.vstack([start * light.height_x_mm, paths.x]),
+    )
+
+
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     """x, y and absolute z along the rays ``which`` of the most recent trace, for drawing.
 
@@ -579,7 +592,7 @@ def trace_fast(
             )
         )
         if beam_paths is None:
-            paths.append(_ray_paths(state, optic, fan_rays))
+            paths.append(_from_tissue(state, beam, _ray_paths(state, optic, fan_rays)))
         else:
             paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan

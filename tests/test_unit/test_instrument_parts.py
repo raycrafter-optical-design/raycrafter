@@ -20,6 +20,7 @@ INPUTS = {
     "sct": {"aperture_in": 11.0, "focal_ratio": 12.0, "secondary": "flat_slower_primary"},
     "hubble": {"mirror": "corrected"},
     "parabolic_scan_engine": {"scan_deg": 6.0},
+    "diesel2p": {"field_mm": 1.5},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",

@@ -90,3 +90,13 @@ in two ways ends up to a point apart. N: with four lenses one scene ended 2 poin
 D: the designs with fewer lenses come from the pools that growth makes anyway, so they cost seconds.
 D: the form starts with four lenses, not three. W: the fourth brought 6 to 10 points in each of the four scenes measured (one cube and two), the fifth 5, 5, 0
 and 0; the search takes 9 minutes with one cube, not 4, and shows the best with two and three too.
+
+### 261227 The emitter's unscattered rays start in the tissue and fill the objective
+D: supersedes "NA 0.1, on the source plane" of the entry above. The points are at the middle of the emitter's thickness and refracted at the tissue's top; their cones fill the objective (stated NA, else what the back aperture, stop or first lens lets through on the axis). They follow every edit. No control. "Unscattered rays" are these, "photons" the Monte Carlo's, which did not change.
+W: the operator: unscattered light fills the objective and uses its full NA. The refraction is done in the launch, as the photons' is, not by a surface: exact, and no module that counts surfaces had to change. Rejected: an apparent depth in the immersion alone (misses the spherical aberration: 0.20 waves RMS at NA 1, 0.1 mm, 1.36 under water).
+W: cones about the axis, even in the sine, for an objective: it is telecentric towards the sample, and this fills its back aperture evenly. Towards the first lens, a point 0.5 mm off axis 2 mm from an objective would miss a side of it. Aiming at the back aperture (`fill_stop_at`) would do too, but costs more on each redraw and must find a chief ray.
+D: an afocal phantom design is still judged by light from the tissue's top as well (`availability.is_afocal_phantom`): the depth of the emitter must not switch its page.
+N: an objective placed at focus on the tissue's top now shows the default emitter, 0.1 mm deeper, out of focus. That is what the photons already did.
+D (review): "Put source on focus" puts the emitter on F, at the smallest spot of its refracted cone, not at its paraxial depth. W: autofocus takes the smallest spot; the two agree to 0.02 mm at 20x, NA 1, 0.1 mm of 1.36 under water, where the paraxial depth is 0.45 mm off (1.3 um in the tissue).
+D (review): the rays are aimed at the first lens that is not a window, and the ZMX file's stop is there. W: a coverslip is 5 um above the source plane, so the emitter's edge aimed at its middle set off almost sideways, and none got through.
+D (review): the gap optimiser is repeated until the cone agrees with the gap; letting the cone follow every trial was rejected: the smallest spot is then at the longest gap, with next to no light.

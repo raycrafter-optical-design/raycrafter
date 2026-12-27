@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from raycrafter.core.materials import AIR
+from raycrafter.core.opening_view import OpeningView
 from raycrafter.core.state import AnyElement, InstrumentInput, ScanPattern
 
 
@@ -309,6 +310,8 @@ class InstrumentKind:
     opens_folded : bool
         True for a kind whose bench the window opens in the folded side view (#498), because
         the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
+    opening_view : OpeningView or None
+        The plots the window shows when it is placed from the menu; None to leave them as they are.
     """
 
     name: str
@@ -329,6 +332,7 @@ class InstrumentKind:
     in_instruments_menu: bool = True
     single_part: bool = False
     opens_folded: bool = False
+    opening_view: OpeningView | None = None
     image_medium: str = AIR
     light: InstrumentLight | None = None
     publication: Publication | None = None

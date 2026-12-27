@@ -99,6 +99,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, codex_connect, palette
+from raycrafter.core import phantom_settings
 from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
@@ -590,6 +591,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.exact_spots.changed()
         self.show_present_tabs()
         start = time.perf_counter()
+        phantom_settings.follow_emitter(state)  # for the few edits made straight on the state
         try:
             self.apply_focus_locks()
         finally:

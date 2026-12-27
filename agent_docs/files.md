@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_emitter_points` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
@@ -503,6 +503,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   is still refused.
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
+- `c.zmx_emitter_points`: `put_object_in_tissue`, a phantom's unscattered rays in the file: the object at the emitter's depth in a model glass of the tissue's index, a flat surface
+  at the SP (none where the SP gap has that index), `FTYP`'s telecentric flag for cones about the axis. Opened again: an aperture holding the immersion, no phantom, and the importer's telecentric warning.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   labels (not mirrors'), open apertures, locks, tolerances, rays per fld, dropped sides (#518);
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting

@@ -1,5 +1,6 @@
 """GUI tests: gap labels at focal points, and the bar that says a plane has left one."""
 
+from raycrafter.core.focal_links import put_source_on_focus_text
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.gui.main_window import MainWindow
 
@@ -191,4 +192,21 @@ def test_a_scan_lens_box_labels_and_offers_its_scan_plane(application):
     settle(window)
 
     assert gap_labels(window)[1] == "17.80 mm  = scan plane"
+    window.close()
+
+
+def test_with_a_tissue_phantom_the_button_moves_the_emitter(application):
+    """It says so, and leaves nothing to do once clicked."""
+    window = window_with_source_off_focus()
+    window.model.set_tissue_phantom("ZINTER_2011_LS100")
+    window.model.set_source_gap_locked(False)
+    settle(window)
+    assert window.source_focus_offer.offer("Out of focus")
+    assert window.source_focus_offer.put_button.text().startswith("Put emitter on F of")
+    assert window.source_focus_offer.put_button.toolTip().startswith(
+        "Move the emitter, with its tissue,"
+    )
+    window.source_focus_offer.put_button.click()
+    settle(window)
+    assert put_source_on_focus_text(window.model.state) is None
     window.close()

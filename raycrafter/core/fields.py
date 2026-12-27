@@ -111,7 +111,14 @@ def set_rays_per_field(state: OpticalState, ray_count: int) -> None:
 
 
 def source_to_lens_mm(state: OpticalState) -> float:
-    """Distance (mm) from the source plane (a finite object's plane) to the first lens."""
+    """Distance (mm) from the source plane (a finite object's plane) to the first lens. From the
+    emitter of a tissue phantom, whose points are below that plane, it is to the first lens that
+    is not a window: the coverslip on the tissue is not what they are aimed at."""
+    light = state.fields[0] if state.has_points_in_tissue else None
+    if isinstance(light, ObjectPoint) and light.in_tissue is not None:
+        lens = state.first_lens_behind_windows()
+        if lens is not None:
+            return lens.z - state.source_z + light.in_tissue.depth_mm
     return state.first_lens_z() - state.source_z
 
 
@@ -592,7 +599,7 @@ def check_no_phantom(state: OpticalState) -> None:
     """ValueError if the fields may not be edited, as a tissue phantom's emitter makes them."""
     if state.tissue_phantom is not None:
         raise ValueError(
-            "With a tissue phantom its emitter sets the object points: change the emitter, "
+            "With a tissue phantom its emitter sets the unscattered rays: change the emitter, "
             "or take the phantom off"
         )
 

@@ -116,6 +116,9 @@ def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
     window.recompute_and_redraw()
     application.processEvents()
     assert len(state.elements) == 5 and len(state.fields) == 25
+    assert window.docked.shown is DockedView.VIEW_3D
+    assert window.is_in_front(window.footprint_diagram_panel)
+    assert "Image" in window.footprint_diagram_panel.surface_box.currentText()
     settings = window.context_bar.instrument_settings
     title = settings.title_label
     assert title.fontMetrics().horizontalAdvance(title.text()) <= title.width()
@@ -126,6 +129,32 @@ def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
     (instrument,) = window.model.state.instruments.values()
     assert instrument.inputs == {"scan_deg": 4.0}
     assert max(light.scan_angles_deg[0] for light in window.model.state.fields) == 4.0
+    window.close()
+
+
+def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, monkeypatch):
+    shown = []
+
+    def accepted(dialog):
+        shown.append(dialog.licence_label.text())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PublishedInstrumentDialog, "exec", accepted)
+    window = MainWindow(OpticalModel(empty=True))
+    menu = instruments_menu(window)
+    entries = [action.text() for action in menu.actions()]
+    assert entries[-2:] == ["Parabolic scan engine…", "Diesel2p…"]
+    menu.actions()[-1].trigger()
+    window.recompute_and_redraw()
+
+    assert "CC BY 4.0" in shown[0] and "creativecommons.org/licenses/by/4.0" in shown[0]
+    model = window.model
+    assert len(model.state.elements) == 22
+    settings = window.context_bar.instrument_settings
+    settings.boxes["field_mm"].setValue(1.0)
+    settings.rebuild_button.click()
+    assert next(iter(model.state.instruments.values())).inputs == {"field_mm": 1.0}
+    assert model.state.image_z - model.state.elements[-1].back_z == pytest.approx(0.5)
     window.close()
 
 

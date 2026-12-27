@@ -9,18 +9,21 @@ adds no dispersion.
 The OAPs are Thorlabs MPD249-P01 (2 in. across), whose focal length, 101.6 mm, is the catalogue's
 nearest to the paper's 100 mm. The scanners are plain mirrors that turn about their own face. The
 light is the paper's: a 5 mm beam at 790 nm, scanned 10 degrees each way (optical; the mirrors turn
-5), every combination of 5 angles of each. An aperture 20 mm across, 15 mm behind the second scanner,
-stands for the entrance of the scan lens and is the back aperture; the light leaves it parallel.
+5), every combination of 5 angles of each. The second scanner sends the light on to -y, away from the
+first scanner (to +y the image would fall on it). An ideal lens of f 100 mm stands for the scan lens,
+its front focus on the second scanner, so that every beam meets the image plane, at its back focus,
+square on.
 
-``examples.parabolic_scan_engine`` has the same elements, not as an instrument (evaluation compares
-it with Zemax). The kind is ``KIND``. This module has no Qt code.
+``examples.parabolic_scan_engine`` has the same mirrors, not as an instrument, with the second
+scanner turned to +y and an aperture in place of the lens (evaluation compares it with Zemax). The
+kind is ``KIND``. This module has no Qt code.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
-from raycrafter.core import apertures, fold_mirrors, gaps, oap_parts, scanners
+from raycrafter.core import fold_mirrors, oap_parts, placement, scanners
 from raycrafter.core.instrument_kinds import (
     InputSpec,
     InstrumentKind,
@@ -28,6 +31,7 @@ from raycrafter.core.instrument_kinds import (
     InstrumentResult,
     Publication,
 )
+from raycrafter.core.opening_view import SCAN_FOOTPRINT_VIEW
 from raycrafter.core.state import AnyElement, InstrumentInput, PlacedMirror, ScanPattern
 from raycrafter.lenscatalog import off_axis_parabolas
 
@@ -39,8 +43,8 @@ SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
 MAX_SCAN_DEG = 12.0  # at 13 the OAPs' rims begin to cut the beam
 SCAN_ANGLE_COUNT = 5
 SOURCE_GAP_MM = 40.0  # the source plane is this far in front of the first scanner
-BACK_APERTURE_MM = 20.0
-BACK_APERTURE_GAP_MM = 15.0  # behind the second scanner
+SCAN_LENS_FOCAL_LENGTH_MM = 100.0  # an ideal lens, this far behind the second scanner
+SCAN_LENS_DIAMETER_MM = 70.0  # clips nothing at the corners of the widest scan; 2 in. would
 
 
 def parabola_focal_length_mm() -> float:
@@ -68,29 +72,32 @@ def _scanner(z: float, turn_deg: float, scan_deg: float) -> PlacedMirror:
     return mirror
 
 
-def make_elements(scan_deg: float = SCAN_DEG, front_z: float = 0.0) -> list[AnyElement]:
-    """The engine's four mirrors and its back aperture, the first scanner at ``front_z``.
+def make_mirrors(
+    scan_deg: float = SCAN_DEG, front_z: float = 0.0, last_turn_deg: float = 270.0
+) -> list[AnyElement]:
+    """The engine's four mirrors, the first scanner at ``front_z``. ``last_turn_deg`` is where the
+    second scanner sends the light: 270 to -y, 90 to +y.
 
     Scanner, OAP 1, OAP 2 and scanner are 1, 2 and 1 focal lengths apart. The first scans across the
     OAPs' plane (x), the second in it (y).
     """
     focal_length_mm = parabola_focal_length_mm()
-    second_scanner_z = front_z + 4.0 * focal_length_mm
-    aperture = apertures.make_aperture(second_scanner_z + BACK_APERTURE_GAP_MM, BACK_APERTURE_MM)
-    aperture.is_back_aperture = True
     return [
         _scanner(front_z, 0.0, scan_deg),
         make_parabola(front_z + focal_length_mm, collimates=True),
         make_parabola(front_z + 3.0 * focal_length_mm, collimates=False),
-        _scanner(second_scanner_z, 90.0, scan_deg),
-        aperture,
+        _scanner(front_z + 4.0 * focal_length_mm, last_turn_deg, scan_deg),
     ]
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     """The instrument's elements, named by what they are for."""
-    elements = make_elements(float(inputs["scan_deg"]))
-    names = ("X scanner", "Parabola 1", "Parabola 2", "Y scanner", "Scan lens entrance")
+    elements = make_mirrors(float(inputs["scan_deg"]))
+    lens_z = elements[-1].z + SCAN_LENS_FOCAL_LENGTH_MM
+    elements.append(
+        placement.make_paraxial_lens(SCAN_LENS_FOCAL_LENGTH_MM, lens_z, SCAN_LENS_DIAMETER_MM)
+    )
+    names = ("X scanner", "Parabola 1", "Parabola 2", "Y scanner", "Scan lens (ideal)")
     for element, name in zip(elements, names, strict=True):
         element.label = name
     return elements
@@ -110,8 +117,8 @@ KIND = InstrumentKind(
     title="Parabolic scan engine",
     description=(
         "The parabolic scan engine of Holdsworth et al. (2011): two scanning mirrors with a relay of "
-        "two off-axis parabolas between them, for a laser scanning microscope. The light leaves it "
-        "parallel, for a scan lens."
+        "two off-axis parabolas between them, for a laser scanning microscope. An ideal "
+        "100 mm lens stands for the scan lens."
     ),
     inputs=(
         InputSpec(
@@ -126,13 +133,14 @@ KIND = InstrumentKind(
     ),
     build=build,
     results=results,
-    focus_behind_mm=lambda _inputs: gaps.MIN_IMAGE_GAP_MM,  # no focus: just behind the aperture
+    focus_behind_mm=lambda _inputs: SCAN_LENS_FOCAL_LENGTH_MM,
     light=InstrumentLight(
         BEAM_DIAMETER_MM,
         WAVELENGTH_NM,
         scan_pattern=ScanPattern.GRID,
         source_gap_mm=SOURCE_GAP_MM,
     ),
+    opening_view=SCAN_FOOTPRINT_VIEW,
     publication=Publication(
         introduction=(
             "The scanning part of a laser scanning microscope. Two curved mirrors relay the beam from "
@@ -140,8 +148,8 @@ KIND = InstrumentKind(
             "not stretch short pulses as lenses do.",
             "On the bench: both scanning mirrors, the two parabolic mirrors (catalogue parts of 101.6 mm "
             "focal length; the paper's have 100 mm), and the paper's 5 mm beam at 790 nm, scanned ±10° "
-            "in x and y. Your scan lens goes behind the last aperture. The 3D button shows how the "
-            "mirrors stand.",
+            "in x and y. An ideal 100 mm lens stands where your scan lens goes. The plots show the "
+            "mirrors in 3D and where every scan point lands on the image plane.",
         ),
         authors="J. L. Holdsworth, G. Sharafutdinova, M. J. Sanderson and D.\u00a0F.\u00a0van\u00a0Helden",
         paper_title="Off-axis parabolic optical relays: almost perfect imaging",

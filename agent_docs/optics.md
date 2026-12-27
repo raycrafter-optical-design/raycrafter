@@ -4,7 +4,7 @@
 `c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design` `c.diesel2p_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus` `c.cylinder_optiland` `c.section_view`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -54,6 +54,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   best focus. Mirrors and the primary's hole (#456: where the light back from the secondary
   crosses the primary's vertex plane) sized by meridional fans to the field's edge
   (`footprint_mm`). ~0.1-0.2 s.
+- `c.diesel2p_design`: the Diesel2p mesoscope's lenses (`c.diesel2p`) from the paper's tables (`PrintedSurface` rows,
+  never changed; source, licence and checks in its docstring), the gaps between the groups, a function per group
+  that gives its lenses from z = 0, and paraxial matrices at 910 nm. Tests `test_diesel2p_design`.
 - `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
   (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
   Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`
@@ -564,9 +567,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   the SP gap is what is above the tissue (immersion, or air when dry) and the light leaves the
   tissue straight into it (the same flat stack with no glass layer: Fresnel, TIR into air). An
   SP gap holding the tissue (`source_gap_holds_tissue`: still the medium `set_tissue_phantom` put
-  there, `OS.source_gap_tissue`; never by index or kind) with no coverslip is refused. The flds stay the object points; the phantom adds no rays to them and
-  no other analysis reads it. Its rays are launched by `c.scattered_collection` (refracted into
+  there, `OS.source_gap_tissue`; never by index or kind) with no coverslip is refused. The flds are the emitter's unscattered rays (next entry). Its photons are launched by `c.scattered_collection` (refracted into
   the SP gap medium, stepped back to SP) at `phantom.wavelength_nm`, not the flds'.
+- An object point in tissue (`ObjectPoint.in_tissue`, `c.emitter_points`) has no surface of its own in the OL system: `field_launch._launch_from_tissue` launches
+  its rays on the SP, already refracted, moved sideways by `shift_in_tissue` (also `stop_aiming.Aim._shifts_in_tissue`), and `wavefront.path_at_start` adds
+  `optical_path_in_tissue_mm`. Exact (same spots and phases as the tissue traced as glass, to 2e-4 waves at NA 1, 1 mm). Paraxial values take the apparent
+  depth (`optic_builder.build_optic_for_object`, `aberrated_lens`). Not in: Seidel terms (a note says so), GDD and glass path. Anything new that
+  starts rays at an object point must go through `ray_launch` / `field_launch`, and copy a point with `replace`, not make one.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
   OL's `objectNA` does. NA means the on-axis marginal ray's sin(theta) (times n), as in Zemax's
   Object Space NA; the other rays are not even in sin(theta) (#220, see `launch_from_point`). OL's ideal lens in a medium focuses at n' f (its f is the power in

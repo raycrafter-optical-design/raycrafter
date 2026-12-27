@@ -670,8 +670,9 @@ def _grown(
         lambda fraction, text: progress(fraction, f"{name}: {text}"),
         stop,
     )
-    coverage = Coverage(lens_count, len(task.lenses), len(pool) ** lens_count, **counts)
-    coverage.finished = not stop()
+    coverage = Coverage(lens_count, len(task.lenses), len(pool) ** lens_count, finished=not stop())
+    for what, number in counts.items():
+        setattr(coverage, what, number)
     return designs, coverage, len(pool)
 
 

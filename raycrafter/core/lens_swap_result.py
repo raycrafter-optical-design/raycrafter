@@ -195,6 +195,7 @@ class LensSwapResult:
     gdd_not_counted: str
     present_is_ideal: bool
     limits_in_the_way: tuple[str, ...] = ()
+    light_note: str = ""  # on a tissue phantom's rays (``emitter_points.held_cone_note``)
 
     @property
     def wider_focal_lengths_mm(self) -> tuple[float, float] | None:
@@ -249,6 +250,8 @@ class LensSwapResult:
         elif best.is_present_lens:
             notes.append("The present lens is the best, turned round")
         notes += limit_sentences(request)
+        if self.light_note:
+            notes.append(self.light_note)
         if self.gdd_not_counted:
             alone = "" if request.gdd_limit_fs2 is None else ": the limit is for the rest alone"
             notes.append(self.gdd_not_counted + alone)

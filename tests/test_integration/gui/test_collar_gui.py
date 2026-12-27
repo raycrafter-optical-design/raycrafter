@@ -2,7 +2,7 @@
 
 import pytest
 
-from raycrafter.core import correction_collar, examples
+from raycrafter.core import correction_collar, examples, history
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui.main_window import MainWindow
 
@@ -28,7 +28,9 @@ def select(window, application, index: int) -> None:
     application.processEvents()
 
 
-def test_the_page_turns_the_collar_and_undo_turns_it_back(window, application):
+def test_the_page_turns_the_collar_and_undo_turns_it_back(window, application, monkeypatch):
+    # Both turns are one undo step however slow the computer that runs this
+    monkeypatch.setattr(history, "MERGE_WINDOW_S", float("inf"))
     bar = window.context_bar
     settings = bar.collar_settings
     select(window, application, OBJECTIVE)

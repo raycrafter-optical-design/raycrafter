@@ -10,7 +10,6 @@ and left locked.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 
 import numpy as np
 from optiland.optic import Optic
@@ -38,6 +37,7 @@ from raycrafter.core import (
 )
 from raycrafter.core import parabolic_scan_engine as pse
 from raycrafter.core.back_aperture import set_back_aperture
+from raycrafter.core.opening_view import SCAN_FOOTPRINT_VIEW, OpeningView
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import (
@@ -345,6 +345,8 @@ def paraxial_kohler_illumination() -> OpticalState:
     return state
 
 
+PSE_ENTRANCE_DIAMETER_MM = 20.0  # of ``parabolic_scan_engine``: its aperture, for the scan lens
+PSE_ENTRANCE_GAP_MM = 15.0  # behind the second scanner
 # The engine of ``parabolic_scan_engine_catalogue``; the paper's is ``core.parabolic_scan_engine``.
 PSE_GALVOS = ("QS7X-AG", "QS7Y-AG")  # first (x) and second (y) galvo, 7 mm beams
 # Its scan lens: Edmund 49390, f 100 mm, 50 mm across, its flatter face to the
@@ -369,11 +371,18 @@ def parabolic_scan_engine() -> OpticalState:
     light instead); the source plane is 40 mm in front of it. An aperture 20 mm across, 15 mm
     behind the second scanner, marked as the back aperture, stands for the scan lens's
     entrance (the paper's image aperture). ``parabolic_scan_engine_catalogue`` has catalogue
-    galvos in place of the plain mirrors. The elements are those of the instrument
-    (``raycrafter.core.parabolic_scan_engine``), here as separate elements.
+    galvos in place of the plain mirrors. The mirrors are those of the instrument
+    (``raycrafter.core.parabolic_scan_engine``), whose second scanner sends the light to -y and
+    which has an ideal scan lens in place of the aperture; this one stays as evaluation's Zemax
+    run has it.
     """
     state = _pse_light()
-    state.elements = pse.make_elements(front_z=FIRST_LENS_Z_MM)
+    state.elements = pse.make_mirrors(front_z=FIRST_LENS_Z_MM, last_turn_deg=90.0)
+    entrance = apertures.make_aperture(
+        state.last_back_z() + PSE_ENTRANCE_GAP_MM, PSE_ENTRANCE_DIAMETER_MM
+    )
+    entrance.is_back_aperture = True
+    state.elements.append(entrance)
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
     state.image_z = state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
     return state
@@ -689,72 +698,44 @@ def _collimate_and_lock(
     gap_optimisation.apply_optimisation(state, result, lock=True)
 
 
-@dataclass(frozen=True)
-class ExampleView:
-    """What the window shows when an example is opened.
-
-    Attributes
-    ----------
-    mode : str
-        The analysis mode (``"Summary"``, ``"Rays"``, ``"Field"`` or ``"Wavefront"``).
-    plots : tuple of str
-        The tabs brought to the front, by the window's plot keys.
-    view_3d : bool
-        Show the 3D view in place of the middle and right panes.
-    footprints_on_image : bool
-        The footprint diagram is of the image plane, not of its usual surface.
-    quality : str
-        The view of the "Quality" tab.
-    """
-
-    mode: str = "Summary"
-    plots: tuple[str, ...] = ("spot", "field_curvature", "mtf")
-    view_3d: bool = False
-    footprints_on_image: bool = False
-    quality: str = "RMS spot"
-
-
-_TELESCOPE_VIEW = ExampleView(plots=("spot", "distortion", "wavefront_map"))
-_SCAN_FOOTPRINT_VIEW = ExampleView(
-    "Field", ("footprint_diagram",), view_3d=True, footprints_on_image=True
-)
+_TELESCOPE_VIEW = OpeningView(plots=("spot", "distortion", "wavefront_map"))
 
 # The examples offered in the GUI: the submenus, and in each the names and designs.
-EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], ExampleView]]] = {
+EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView]]] = {
     "Examples: basic": {
         "Galilean beam expander": (
             galilean_beam_expander,
-            ExampleView(plots=("spot", "alignment_card", "zernike")),
+            OpeningView(plots=("spot", "alignment_card", "zernike")),
         ),
         "Galilean telescope": (galilean_telescope, _TELESCOPE_VIEW),
         "Keplerian telescope": (keplerian_telescope, _TELESCOPE_VIEW),
-        "Basic microscope": (basic_microscope, ExampleView()),
+        "Basic microscope": (basic_microscope, OpeningView()),
         "Relay imaging an optical fibre": (
             light_guide_relay,
-            ExampleView(plots=("spot", "footprint_diagram")),
+            OpeningView(plots=("spot", "footprint_diagram")),
         ),
         "Paraxial Kohler illumination": (
             paraxial_kohler_illumination,
-            ExampleView(plots=("spot", "footprint_diagram"), footprints_on_image=True),
+            OpeningView(plots=("spot", "footprint_diagram"), footprints_on_image=True),
         ),
     },
     "Examples: custom optics": {
         "Reverse telephoto (Optiland)": (
             reverse_telephoto,
-            ExampleView(plots=("spot", "distortion", "mtf")),
+            OpeningView(plots=("spot", "distortion", "mtf")),
         ),
-        "Cooke triplet (Optiland)": (cooke_triplet, ExampleView()),
+        "Cooke triplet (Optiland)": (cooke_triplet, OpeningView()),
     },
     "Examples: scanning": {
         "Parabolic scan engine from catalogue parts": (
             parabolic_scan_engine_catalogue,
-            ExampleView(plots=("spot",), view_3d=True),
+            OpeningView(plots=("spot",), view_3d=True),
         ),
-        "Galvo pair, scan and tube lens": (galvo_pair_scan_tube_catalogue, _SCAN_FOOTPRINT_VIEW),
-        "4f relay between two galvos": (relay_4f_galvos_catalogue, _SCAN_FOOTPRINT_VIEW),
+        "Galvo pair, scan and tube lens": (galvo_pair_scan_tube_catalogue, SCAN_FOOTPRINT_VIEW),
+        "4f relay between two galvos": (relay_4f_galvos_catalogue, SCAN_FOOTPRINT_VIEW),
         "Two-photon microscope, Cousa objective": (
             two_photon_cousa,
-            ExampleView(
+            OpeningView(
                 "Field", ("footprint_diagram", "field_curvature", "quality"), quality="Strehl"
             ),
         ),
@@ -769,6 +750,6 @@ UNLISTED_EXAMPLES: dict[str, Callable[[], OpticalState]] = {
 EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     name: build for menu in EXAMPLE_MENUS.values() for name, (build, _view) in menu.items()
 } | UNLISTED_EXAMPLES
-EXAMPLE_VIEWS: dict[str, ExampleView] = {
+EXAMPLE_VIEWS: dict[str, OpeningView] = {
     name: view for menu in EXAMPLE_MENUS.values() for name, (_build, view) in menu.items()
 }

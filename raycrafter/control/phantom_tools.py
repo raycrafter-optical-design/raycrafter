@@ -13,6 +13,7 @@ import math
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from raycrafter.core.emitter_points import unscattered_rays_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import (
     emitter_in_use,
@@ -30,12 +31,13 @@ DIGITS = 5  # shares are rounded to this many decimals
 
 def phantom_properties(state: OpticalState) -> dict:
     """The design's phantom (null if none), where its top is (null if none) and the emitter
-    in use, as ``get_design`` gives them."""
+    in use, as ``get_design`` gives them, and what its unscattered rays fill, in words."""
     emitter = emitter_in_use(state)
     return {
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
         "tissue_top": tissue_top_properties(state),
         "emitter": {**asdict(emitter), "is_default": state.emitter is None},
+        "unscattered_rays": unscattered_rays_text(state) or None,
     }
 
 
@@ -85,11 +87,16 @@ class PhantomTools:
         one): the light leaves the tissue straight into it, with Fresnel reflection and total
         internal reflection at the tissue's face. It is not changed, except that the tissue's
         medium left there by a coverslip since taken away is replaced by the medium before it.
-        While the design has a phantom its emitter alone sets the fields: object points on
-        the source plane, on the axis and at the emitter's edge in y (NA 0.1), which every
-        other analysis uses; they cannot be edited, and removing the phantom brings back the
-        points there were (in the same session). The light scattered in the tissue is for
-        get_scattered_collection, get_scattered_rays_at and export_scattered_rays.
+        The emitter's light is followed in two ways. Its photons, sent in every direction and
+        scattered in the tissue, are for get_scattered_collection, get_scattered_rays_at and
+        export_scattered_rays. Its unscattered rays are the design's fields, which every other
+        analysis uses: object points at the middle of the emitter's thickness, on the axis and
+        at its edge in y, refracted at the tissue's top, whose cones fill the objective: its
+        stated NA, else what its back aperture, the aperture stop or the first lens lets
+        through (NA 0.1 with none; ``unscattered_rays`` says which). They follow the objective,
+        cannot be edited, and removing the phantom brings back the points there were (in the
+        same session). An objective focused on the tissue's top sees them out of focus:
+        put_source_on_focus puts the emitter in focus.
 
         ``preset`` is "ZINTER_2011_LS50", "ZINTER_2011_LS75", "ZINTER_2011_LS100" (Zinter &
         Levene 2011: l_s 48.95, 73.43, 97.90 um, g 0.9254, n 1.335 at 520 nm) or
@@ -145,7 +152,7 @@ class PhantomTools:
         ``shape`` is "disc" (``radius_um``) or "box" (``size_x_um`` by ``size_y_um``), both
         ``thickness_um`` thick, their top face ``depth_um`` below the tissue top. What is not
         given keeps its value. Until this is called the emitter is a disc of radius
-        500 um, 5 um thick, 100 um deep. The object points follow its size.
+        500 um, 5 um thick, 100 um deep. The unscattered rays (the fields) follow it.
         ``get_design`` gives ``emitter`` (``is_default`` until it is set).
         """
         self.model.set_emitter(

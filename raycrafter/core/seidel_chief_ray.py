@@ -21,7 +21,9 @@ Where the bench's chief ray crosses the axis (``chief_ray_crossing``):
   with no offset crosses in the source plane itself, and one with a pivot (#224) there, as its
   offset is set to do so. That field is then described exactly, as every round lens sees only its
   height and slope;
-- an object point: at the centre of the first lens (or curved mirror), which it is aimed at;
+- an object point: at the centre of the first lens (or curved mirror), which it is aimed at. A point
+  in a tissue phantom is aimed at the first lens behind any window; where its cone is about the
+  axis (``PointInTissue.cone_about_axis``) its chief ray is parallel to the axis and crosses nowhere;
 - a scanning mirror in front of the lenses: at the mirror.
 
 A beam that converges or diverges in front of the lenses (#539) is described at the first lens, and
@@ -50,6 +52,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core import scanners
+from raycrafter.core.emitter_view import lens_from_tissue_mm
 from raycrafter.core.field_launch import beam_slope_x, beam_slope_y
 from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import (
@@ -57,7 +60,8 @@ from raycrafter.core.fields import (
     largest_angle_field_index,
     swung_to_angle,
 )
-from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.media import medium_index
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import filled_stop
 
 # The columns of the Seidel terms (S1 to S5, CL, CT) that are 0 on the axis: all but spherical
@@ -94,14 +98,15 @@ def chief_ray_crossing(state: OpticalState) -> tuple[float | None, list[str]]:
     -------
     crossing_z_mm : float or None
         Its z on the bench (mm; the straight line is carried on behind the source plane or the
-        first lens too), or None where Optiland's chief ray is the bench's: a filled stop.
+        first lens too; infinity where it is parallel to the axis), or None where Optiland's chief
+        ray is the bench's: a filled stop.
     notes : list of str
         What of the fields it leaves out, a line each (module docstring).
     """
     if filled_stop(state) is not None:
         return None, []
-    if not isinstance(state.selected_field, BeamField):
-        return state.first_lens_z(), []
+    if isinstance(state.selected_field, ObjectPoint):
+        return _crossing_of_point(state, state.selected_field), []
     if scanners.is_scanned(state, state.selected_field):
         return scanners.fast_mirror(state).z, []
 
@@ -130,6 +135,20 @@ def chief_ray_crossing(state: OpticalState) -> tuple[float | None, list[str]]:
     ):
         notes.append(DIFFERENT_PIVOTS_NOTE)
     return state.beam_reference_z() - reach_mm, notes
+
+
+def _crossing_of_point(state: OpticalState, point: ObjectPoint) -> float:
+    """``chief_ray_crossing`` for an object point."""
+    tissue = point.in_tissue
+    if tissue is None:
+        return state.first_lens_z()
+    if tissue.cone_about_axis:
+        return math.inf
+    distance_mm = lens_from_tissue_mm(state, point)
+    if distance_mm is None:
+        return state.first_lens_z()
+    index_above = medium_index(state.medium_at_source(), point.wavelength_nm)
+    return state.source_z + (distance_mm - tissue.depth_mm) * index_above / tissue.index
 
 
 def _offset_counts(beam: BeamField, offset_x_mm: float, offset_mm: float) -> bool:
@@ -168,6 +187,8 @@ class ChiefRayShift:
         crossing_z_mm, notes = chief_ray_crossing(state)
         if crossing_z_mm is None:
             return cls(), notes
+        if math.isinf(crossing_z_mm):  # an object point's, parallel to the axis
+            return cls(shift=float(-chief[1][0] / marginal[1][0])), notes
         # Both rays where the bench's chief ray crosses the axis, in the space in front of surface 1.
         distance_mm = state.first_surface_z() - crossing_z_mm
         height, chief_height = (

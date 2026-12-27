@@ -25,26 +25,30 @@ def placed(kind: str = "parabolic_scan_engine", **inputs) -> OpticalModel:
     return model
 
 
-def test_it_is_the_example_with_its_light():
-    """The same mirrors, beam and 25 scan points as ``examples.parabolic_scan_engine``, which
-    evaluation compares with Zemax."""
+def test_it_has_the_mirrors_and_light_of_the_example():
+    """The mirrors, beam and 25 scan points of ``examples.parabolic_scan_engine``, which evaluation
+    compares with Zemax; only the last mirror sends the light the other way."""
     state, example = placed().state, examples.parabolic_scan_engine()
     shift_mm = state.elements[0].z - example.elements[0].z
-    for mine, theirs in zip(state.elements, example.elements, strict=True):
-        theirs = copy.deepcopy(theirs)
-        theirs.z += shift_mm
-        theirs.label, theirs.assembly_id = mine.label, mine.assembly_id
-        theirs.element_id, theirs.locked_to_next = mine.element_id, mine.locked_to_next
-        assert mine.z == pytest.approx(theirs.z)
-        theirs.z = mine.z
-        assert mine == theirs
+    for mine, theirs in zip(state.elements[:4], example.elements[:4], strict=True):
+        assert mine.z == pytest.approx(theirs.z + shift_mm)
+        assert (mine.scan, mine.diameter_mm) == (theirs.scan, theirs.diameter_mm)
+    assert [mirror.turn_deg for mirror in state.elements[:4]] == [0.0, 90.0, 270.0, 270.0]
+    assert [mirror.turn_deg for mirror in example.elements[:4]] == [0.0, 90.0, 270.0, 90.0]
     assert state.fields == example.fields
     assert state.selected_field.scan_angles_deg == (0.0, 0.0)
     assert state.beam_profile == BeamProfile.UNIFORM and state.scan_pattern == ScanPattern.GRID
     assert state.source_z == pytest.approx(example.source_z + shift_mm)
-    assert state.image_z == pytest.approx(example.image_z + shift_mm)
-    rms_waves, light_lost = wavefronts(state)
-    assert rms_waves == pytest.approx([0.0069] * 25, abs=1e-4) and not any(light_lost)
+
+
+def test_an_ideal_scan_lens_stands_one_focal_length_from_the_second_scanner_and_the_image():
+    state = placed().state
+    scanner, lens = state.elements[3:]
+    assert lens.paraxial_focal_length_mm == 100.0 and not any(
+        e.is_back_aperture for e in state.elements
+    )
+    assert lens.z - scanner.z == pytest.approx(100.0)
+    assert state.image_z - lens.back_z == pytest.approx(100.0)
 
 
 def test_a_changed_scan_makes_the_fields_again_and_keeps_the_users_beam():
@@ -63,7 +67,21 @@ def test_a_changed_scan_makes_the_fields_again_and_keeps_the_users_beam():
 
 
 def test_no_light_is_lost_at_the_widest_scan():
-    assert not any(wavefronts(placed(scan_deg=pse.MAX_SCAN_DEG).state)[1])
+    """The scan lens is wide enough for the corners too."""
+    model = placed(scan_deg=pse.MAX_SCAN_DEG)
+    assert not any(wavefronts(model.state)[1])
+    footprints = model.compute_footprint_diagram(4).footprints
+    assert [each.fraction_inside for each in footprints] == pytest.approx([1.0] * 25)
+
+
+def test_the_scan_points_land_in_a_grid_on_the_image():
+    """f tan(angle) from the axis for the middle row and column, each a sharp point."""
+    footprints = placed().compute_footprint_diagram("image").footprints
+    chief_mm = np.array([each.chief_ray_point for each in footprints])
+    assert np.abs(chief_mm).max(axis=0) == pytest.approx(
+        [100.0 * np.tan(np.radians(10.0))] * 2, rel=0.03
+    )
+    assert max(np.ptp(each.x) for each in footprints) < 0.05
 
 
 def test_behind_something_else_it_leaves_the_light_alone():

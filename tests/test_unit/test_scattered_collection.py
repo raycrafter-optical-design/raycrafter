@@ -702,16 +702,17 @@ def real_lens_phantom_state():
     return state
 
 
-def sequential_best_focus_mm(state, depth_um: float, numerical_aperture: float) -> float:
-    """The design's own through-focus best focus (behind the image plane positive) for an on-axis
-    point ``depth_um`` below the source plane, in water, with a fan of this NA."""
+def sequential_best_focus_mm(state, emitter: Emitter) -> float:
+    """The design's own through-focus best focus (behind the image plane positive) of the
+    emitter's unscattered rays."""
     import copy
 
     from raycrafter.core import analysis, focus_curves
+    from raycrafter.core.phantom_settings import follow_emitter
 
     deeper = copy.deepcopy(state)
-    deeper.source_z -= depth_um / 1000.0
-    deeper.fields = [replace(each, numerical_aperture=numerical_aperture) for each in deeper.fields]
+    deeper.emitter = emitter
+    follow_emitter(deeper)
     return focus_curves.compute_through_focus(deeper, analysis.trace_fast(deeper)).best_offset
 
 
@@ -749,25 +750,19 @@ def test_the_focus_does_not_depend_on_the_emitters_size():
 def test_the_ballistic_best_focus_is_the_sequential_one_of_a_point_at_the_emitters_depth():
     """The ballistic photons come from the emitter's depth, so they focus where a point that deep
     does: 5.6 mm from the focus of the tissue top for a 5x relay (longitudinal magnification
-    ~ M^2 x depth). The phantom's ballistic rays fill the objective's whole aperture, so the
-    sequential fan is given that NA (n sin of ``compute_scattered_paths``'s acceptance angle),
-    not the field's 0.1. Relay: the lenses are ideal, so they agree to 0.1 mm. Real lens: the
-    best focus moves 0.6 mm between 0.9 and 1.0 of that NA (the ballistic photons weigh the
-    pupil by solid angle, a fan by its height), so 1.2 mm."""
-    from raycrafter.core.phantom_settings import design_phantom
-    from raycrafter.core.scattered_paths import compute_scattered_paths
-
+    ~ M^2 x depth). Both fill the objective's whole aperture: the unscattered rays by
+    themselves. Relay: the lenses are ideal, so they agree to 0.1 mm. Real lens: the best focus
+    moves 0.6 mm between 0.9 and 1.0 of that NA (the ballistic photons weigh the pupil by solid
+    angle, a fan by its height), so 1.2 mm."""
     for state, tolerance_mm in (
         (examples.phantom_relay(), 0.1),
         (real_lens_phantom_state(), 1.2),
     ):
-        phantom, emitter = design_phantom(state)
-        acceptance = compute_scattered_paths(state, phantom, emitter).acceptance_deg
-        na = phantom.refractive_index * math.sin(math.radians(acceptance))
         ballistic = best_focus_by_kind(state, POINT_DISC)["ballistic"]
-        sequential = sequential_best_focus_mm(state, emitter.depth_um, na)
+        sequential = sequential_best_focus_mm(state, POINT_DISC)
         assert ballistic == pytest.approx(sequential, abs=tolerance_mm)
-        assert abs(sequential) > 0.1  # a deeper point does not focus at the image plane
+        at_the_top = sequential_best_focus_mm(state, replace(POINT_DISC, depth_um=0.0))
+        assert abs(sequential - at_the_top) > 0.1  # a deeper point focuses elsewhere
 
 
 def test_too_few_ballistic_photons_the_map_is_fitted_on_the_kind_itself_and_a_note_says_so():

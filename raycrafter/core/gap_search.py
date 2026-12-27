@@ -40,6 +40,7 @@ from raycrafter.core import gaps, return_pass
 from raycrafter.core.design_check import DesignCheck, as_near, best_of, check_design, still_near
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest, checked_request
+from raycrafter.core.emitter_points import held_cone_note
 from raycrafter.core.first_order_gaps import first_order_gaps
 from raycrafter.core.gap_descent import Place, descend
 from raycrafter.core.gap_optimisation import (
@@ -123,6 +124,7 @@ class GapsOptimisation:
     trials: int
     design: str
     scanner_not_imaged: bool = False
+    light_note: str = ""  # on a tissue phantom's rays (``emitter_points.held_cone_note``)
 
     @property
     def improved(self) -> bool:
@@ -167,6 +169,8 @@ class GapsOptimisation:
             )
         if self.gaps_at_limit:
             notes.append(f"At the end of its range: {_gap_list(self.gaps_at_limit, gap_names)}")
+        if self.light_note and self.improved:
+            notes.append(self.light_note)
         return notes
 
 
@@ -328,6 +332,7 @@ def optimise_gaps(
         trials=trials.count,
         design=design,
         scanner_not_imaged=request.goal == COLLIMATE and has_scanners(state),
+        light_note=held_cone_note(state),
     )
 
 

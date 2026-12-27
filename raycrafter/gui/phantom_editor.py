@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.emitter_points import unscattered_rays_text
 from raycrafter.core.field_colours import wavelength_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_layout import phantom_layout
@@ -289,6 +290,11 @@ class PhantomEditor(QWidget):
         top_row.addWidget(self.preset_box, 1)
         layout.addLayout(top_row)
         layout.addLayout(middle, stretch=1)
+        self.rays_label = QLabel()  # what the unscattered rays fill, and their NA
+        self.rays_label.setWordWrap(True)  # so that it never widens the window
+        self.rays_label.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
+        self.rays_label.setToolTip("The rays drawn, and used by the spot, PSF and other plots")
+        layout.addWidget(self.rays_label)
         layout.addWidget(self.results)
         layout.addWidget(self.warnings_area)
         self.refresh()
@@ -366,6 +372,8 @@ class PhantomEditor(QWidget):
             default_emitter=state.emitter is None,
             ray_colour=wavelength_colours(state).get(shown.wavelength_nm) if in_use else None,
         )
+        self.rays_label.setText(unscattered_rays_text(state))
+        self.rays_label.setVisible(in_use)
         warnings = phantom_warnings(state)
         self.warnings_area.show_lines(warnings)
 

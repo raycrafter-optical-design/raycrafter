@@ -68,10 +68,11 @@ from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
+from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.spots import SpotResult, rms_through_focus
-from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 FOCUS_ON_SPOT = "spot"  # the smallest RMS spot
@@ -157,10 +158,10 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     # A scanner between lenses is not explained by where the source plane is.
     if link is None or link.is_on or (scans and link.plane != focal_links.SCANNER):
         return plain
-    source_z, elements = link.focus_z_mm, state.elements
+    source_z, elements = state.source_z - link.offset_mm, state.elements
     if scans:  # the image of the first mirror, moved with the scanner, from the lens on
         assert link.element_index is not None
-        source_z += elements[link.element_index].z - link.plane_z_mm
+        source_z = link.focus_z_mm + elements[link.element_index].z - link.plane_z_mm
         elements = elements[elements.index(state.focusing_elements[0]) :]
     on_focus = replace(state, imported_from=None, elements=elements, source_z=source_z)
     image_z = source_image_z(on_focus)
@@ -337,7 +338,8 @@ def scanner_image_z(state: OpticalState) -> float | None:
 
 
 def source_image_z(state: OpticalState) -> float | None:
-    """Where the lenses image the source plane (z in mm, paraxial).
+    """Where the lenses image the source plane (z in mm, paraxial), or with a tissue phantom its
+    emitter, inside the tissue.
 
     None if that image is not a real one behind the last element (virtual, at infinity, or
     further than FURTHEST_IMAGE_MM behind the last element).
@@ -352,6 +354,10 @@ def source_image_z(state: OpticalState) -> float | None:
     # A ray leaving the axis at the source plane with unit slope, as it leaves the last
     # surface; it crosses the axis again at the image of the source plane.
     distance_mm = state.first_surface_z() - state.source_z
+    light = state.selected_field
+    if isinstance(light, ObjectPoint) and light.in_tissue is not None:
+        index_above = medium_index(state.medium_at_source(), light.wavelength_nm)
+        distance_mm += light.in_tissue.apparent_depth_mm(index_above)
     height = a * distance_mm + b
     slope = c * distance_mm + d
     if slope == 0.0:

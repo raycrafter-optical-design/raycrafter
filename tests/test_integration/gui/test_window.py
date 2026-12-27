@@ -2,6 +2,7 @@
 
 import gc
 import math
+import time
 import webbrowser
 from pathlib import Path
 
@@ -380,7 +381,11 @@ def test_the_footer_with_a_tissue_phantom_fits_a_small_laptop(application):
     assert window.source_button.button.text() == "Phantom"
     window.recompute_and_redraw()
     window.update_slow_plots()
+    end = time.monotonic() + 60.0  # the phantom's light: its share is wider than "computing"
+    while window.phantom_results.is_computing and time.monotonic() < end:
+        application.processEvents()
     application.processEvents()
+    assert window.footer_row.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
     assert window.width() == NARROW_SCREEN_PX
     window.close()

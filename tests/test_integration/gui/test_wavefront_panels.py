@@ -1,13 +1,15 @@
 """The OPD fan and wavefront map tabs (#346): drawn from ``core.wavefront_map``, with their
 headline numbers in the title, faded while stale and saying why when there is nothing."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.wavefront_panels import OpdFanPanel, WavefrontMapPanel
+from raycrafter.gui.wavefront_panels import OpdFanPanel, WavefrontMapPanel, opd_fan_title
 
 
 def off_axis_model() -> OpticalModel:
@@ -173,3 +175,13 @@ def test_the_window_computes_the_zernike_tab_when_shown(application):
     window.update_slow_plots()
     assert not window.zernike_panel.plot_widget.graphicsEffect().isEnabled()
     window.close()
+
+
+def test_a_large_opd_is_written_out_so_that_its_title_stays_narrow():
+    """5460 waves, not 5.46e+03: it widened the window past a small laptop's screen."""
+    fan = SimpleNamespace(
+        tangential_waves=[np.array([0.0, 5460.4])], sagittal_waves=[], field_index=0
+    )
+    assert opd_fan_title(fan).endswith("P-V 5460 λ")
+    fan.tangential_waves = [np.array([0.0, 0.12345])]
+    assert opd_fan_title(fan).endswith("P-V 0.123 λ")

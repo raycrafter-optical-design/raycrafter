@@ -193,7 +193,7 @@ class FileActions:
             return
         self.model.new_design_from_example(name)
         self.show_replaced_design()
-        self.window.show_example_view(EXAMPLE_VIEWS[name])
+        self.window.show_opening_view(EXAMPLE_VIEWS[name])
 
     def new_design_with(self, build: Callable[[], object]) -> bool:
         """Start a new design and let ``build`` put what it is made of on the empty bench, as
