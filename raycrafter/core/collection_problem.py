@@ -63,6 +63,7 @@ from raycrafter.lenscatalog.vendors import load_catalog
 
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
+LOOK_RAYS = 64  # for ``first_look``
 RANKING_RAYS, RANKING_SEED = 4096, 12
 SOFT_EDGE_MM = 0.3  # the ramp at the detector's edge while gaps are searched
 FURTHEST_MM = 60.0  # how far beyond its least a gap is searched
@@ -75,6 +76,7 @@ START_MAGNIFICATIONS = (
     (-0.8, 0.0), (-1.2, 0.0), (-1.6, 0.0), (0.8, 0.0), (1.6, 0.0), (-1.2, 6.0),
     (-1.6, 6.0), (1.2, 6.0), (-1.2, 15.0), (-1.6, 15.0), (1.2, 15.0),
 )  # fmt: skip
+RANDOM_ROWS = 997  # sets of random starts that the pairs choose from (``pair_starts``)
 CUBE_ROLL = "90"
 
 
@@ -632,8 +634,12 @@ def pair_starts(
         )
         starts.append(start)
     random = np.random.default_rng(seed)
+    # Each pair has random numbers of its own, which do not depend on the pairs that are with it: the
+    # result may not depend on how many threads share the work
+    own_row = (31 * chosen[:, 0] + chosen[:, 1]) % RANDOM_ROWS
     for _ in range(random_starts):
-        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
+        share = random.random((RANDOM_ROWS, least.shape[1]))[own_row]
+        reach = share ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])
@@ -653,6 +659,26 @@ def random_starts(
     gaps = least[:, None, :] + random.random((len(chosen), count, least.shape[1])) ** 1.5 * reach
     gaps = np.clip(gaps, least[:, None, :], most[:, None, :])
     return within_length(gaps, least, prepared.longest_gap_sum_mm(chosen)), least, most
+
+
+def _start_scores(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays
+) -> np.ndarray:
+    """The score of each design at each of its starts: (designs, starts)."""
+    designs, start_count, gap_count = gaps.shape
+    everyone = np.repeat(chosen, start_count, axis=0)
+    flat = gaps.reshape(-1, gap_count)
+    light = scores(
+        prepared.lenses, prepared.path, rays, everyone, flat, ASSUMED, SOFT_EDGE_MM
+    )  # fmt: skip
+    return light.reshape(designs, start_count)
+
+
+def first_look(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
+    """About the best score of each design at its starts (``pair_starts``), with nothing refined."""
+    scene = prepared.scene
+    rays = guide_rays(scene.source, len(scene.wavelengths_nm), LOOK_RAYS, SEARCH_SEED)
+    return _start_scores(prepared, chosen, gaps, rays).max(axis=1)
 
 
 def evaluate(
@@ -676,16 +702,7 @@ def evaluate(
     gaps, least, most = starts
     designs, start_count, gap_count = gaps.shape
     slots = chosen.shape[1]
-    everyone = np.repeat(chosen, start_count, axis=0)
-    first = scores(
-        prepared.lenses,
-        prepared.path,
-        rays,
-        everyone,
-        gaps.reshape(-1, gap_count),
-        ASSUMED,
-        SOFT_EDGE_MM,
-    ).reshape(designs, start_count)
+    first = _start_scores(prepared, chosen, gaps, rays)
     best = np.argsort(-first, axis=1)[:, :refined]
     kept = best.shape[1]
     again = np.repeat(chosen, kept, axis=0)

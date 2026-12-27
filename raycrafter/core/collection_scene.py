@@ -27,10 +27,15 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
-from raycrafter.core.detector_parts import DetectorPart, check_housing, part_of
+from raycrafter.core.detector_parts import (
+    DetectorPart,
+    check_housing,
+    housing_from_plain,
+    part_of,
+)
 from raycrafter.core.glass_path import AIR
 from raycrafter.core.light_guide import check_settings
-from raycrafter.core.state import Detector, detector_from_dict
+from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part, part_numbers
 
@@ -504,6 +509,42 @@ def scene_to_plain(scene: CollectionScene) -> dict:
     return plain
 
 
+def _own_from_plain(plain: Any) -> Detector:
+    """The user's own detector from plain data (``detector_parts.own_plain``'s, or written by hand).
+
+    Raises
+    ------
+    ValueError
+        Saying what it needs, if something is missing or is not what it should be.
+    """
+    if not isinstance(plain, dict):
+        raise ValueError(f"A detector of your own needs named values ({{...}}), not {plain!r}")
+    known = [each.name for each in fields(Detector)]
+    unknown = sorted(str(name) for name in set(plain) - set(known))
+    if unknown:
+        raise ValueError(
+            f"A detector of your own has no {', '.join(unknown)}; it has {', '.join(known)}"
+        )
+    for name in ("part_number", "label"):
+        if not isinstance(plain.get(name) or "", str):
+            raise ValueError(f"The {name} of a detector of your own must be a text, or left out")
+    shape = plain.get("shape", DetectorShape.ROUND)
+    if shape not in list(DetectorShape):
+        raise ValueError(
+            f"The shape of a detector of your own is {' or '.join(DetectorShape)}, not {shape!r}"
+        )
+    sizes = ["diameter_mm"] if shape == DetectorShape.ROUND else ["width_mm", "height_mm"]
+    for size in (plain.get(name) for name in sizes):
+        is_number = isinstance(size, Real) and not isinstance(size, bool)
+        if not is_number or not 0.0 < float(size) < math.inf:  # type: ignore[arg-type]
+            raise ValueError(
+                f"A {shape} detector of your own needs {' and '.join(sizes)} in mm, more than 0"
+            )
+    housing = plain.get("housing")
+    housing = None if housing is None else housing_from_plain(housing)
+    return Detector(**{**plain, "shape": DetectorShape(shape), "housing": housing})
+
+
 def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     """A scene from plain data (``scene_to_plain``'s, or written by hand); what is left out
     takes its default.
@@ -549,8 +590,8 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     if "source" not in plain or "detector" not in plain:
         raise ValueError("A scene needs a source and a detector")
     detector = plain["detector"]
-    if isinstance(detector, dict) and isinstance(detector.get("own"), dict):
-        detector = {**detector, "own": detector_from_dict(detector["own"])}
+    if isinstance(detector, dict) and detector.get("own") is not None:
+        detector = {**detector, "own": _own_from_plain(detector["own"])}
     rest = {
         name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
