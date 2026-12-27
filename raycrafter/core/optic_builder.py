@@ -324,6 +324,14 @@ def build_optic_for_object(
         field_heights_mm = [float(np.hypot(point.height_x_mm, point.height_y_mm))]
     optic = Optic()
     object_distance = max(state.first_surface_z() - state.source_z, 0.0)
+    if point.in_tissue is not None:
+        # The paraxial object is where the point looks to be from above the tissue. The rays
+        # themselves are launched where they cross the source plane (``field_launch``).
+        above = state.medium_at_source()
+        index_above = (
+            1.0 if above == "air" else float(np.ravel(glass(above).n(point.wavelength_um))[0])
+        )
+        object_distance += point.in_tissue.apparent_depth_mm(index_above)
     optic.surfaces.add(
         index=0, radius=np.inf, thickness=object_distance, **_material(state.medium_at_source())
     )

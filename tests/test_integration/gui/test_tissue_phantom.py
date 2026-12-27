@@ -669,7 +669,8 @@ def test_an_afocal_phantom_design_greys_the_image_tabs_as_the_report_leaves_them
         window.back_aperture_panel,
     ):
         assert tab_state(panel)[0]
-    assert not tab_state(window.curvature_panel)[0]  # no focus to curve: greyed on its own
+    # The emitter is deeper than the focus: its unscattered rays come to a far, chance focus.
+    assert tab_state(window.curvature_panel) == (False, AFOCAL_PHANTOM_REASON)
     # Every tab of Wavefront is greyed, so its button is, with the reason.
     button = window.mode_buttons.buttons[Mode.WAVEFRONT]
     assert not button.isEnabled() and button.toolTip() == AFOCAL_PHANTOM_REASON

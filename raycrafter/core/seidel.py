@@ -125,6 +125,10 @@ TILTED_MIRROR_NOTE = (  # ``PlacedMirror.tilt_deg`` (#588): third-order theory n
     "The tilt of the mirror that sends the light back is left out: the terms are those with the "
     "mirror square to the axis"
 )
+TISSUE_TOP_NOTE = (  # the optical system starts at the source plane (``field_launch``)
+    "The spherical aberration that the top of the tissue phantom adds is left out: the spot, "
+    "wavefront and Strehl ratio have it"
+)
 NOTE_TOLERANCE = 0.02  # ``scale_note`` is silent within this of the set rim and full field
 STOP_TOLERANCE = 0.05  # a chief ray this far (of the semi-aperture) off axis: not at the stop
 
@@ -286,6 +290,9 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     shift, result.field_notes = ChiefRayShift.of(optic, state)
     if has_tilted_mirror(state):
         result.field_notes.append(TILTED_MIRROR_NOTE)
+    light = state.selected_field
+    if isinstance(light, ObjectPoint) and light.in_tissue is not None:
+        result.field_notes.append(TISSUE_TOP_NOTE)
     if shift is None:
         result.unavailable_reason = SCANNER_AT_FOCUS_REASON
         return result

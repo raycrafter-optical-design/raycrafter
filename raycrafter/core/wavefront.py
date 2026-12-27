@@ -109,6 +109,7 @@ from raycrafter.core.cylinder_wavefront import (
     narrowest_ratio,
 )
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_launch import optical_path_in_tissue_mm
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
@@ -671,8 +672,8 @@ def _trace_lights(
         )
         # Lengths at the start and behind the last surface are in the media there (#188).
         index = image_index(state, light.wavelength_nm)
-        at_start = medium_index(source_medium, light.wavelength_nm) * path_at_start(
-            light, start[own], heading[own]
+        at_start = path_at_start(
+            light, start[own], heading[own], medium_index(source_medium, light.wavelength_nm)
         )
         chief_cosine = (
             chief.cosine
@@ -949,11 +950,22 @@ def _on_plane_across_chief_ray(
     return phase - zero_mm, from_point[1:][through] @ axes, float(zero_mm)
 
 
-def path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
-    """Each ray's optical path (mm) where it is launched, which puts the rays of a field on
-    one wavefront; only differences matter."""
-    if not isinstance(light, BeamField):  # they leave one point
-        return np.zeros(len(start))
+def path_at_start(
+    light: AnyField, start: np.ndarray, heading: np.ndarray, source_index: float
+) -> np.ndarray:
+    """Each ray's optical path (index times length, mm) where it is launched, in a medium of
+    ``source_index``, which puts the rays of a field on one wavefront; only differences matter."""
+    if isinstance(light, BeamField):
+        return source_index * _beam_length_at_start(light, start, heading)
+    if light.in_tissue is not None:  # from the point up to the source plane, in the tissue
+        return optical_path_in_tissue_mm(
+            light.in_tissue, heading[:, 0], heading[:, 1], source_index
+        )
+    return np.zeros(len(start))  # they leave one point
+
+
+def _beam_length_at_start(light: BeamField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
+    """``path_at_start`` of a beam's rays, as a length."""
     if abs(light.vergence_dioptres) < PLANE_BEAM_VERGENCE_DIOPTRES:
         return start @ heading[0]  # a plane wave across the first ray's direction
     # All the rays' lines pass through one point: the least-squares meeting of them.

@@ -31,9 +31,11 @@ from raycrafter.core.field_launch import (
     launch_as_described,
     local_z,
     rays_through_reference,
+    shift_in_tissue,
     transmitted,
     vignetted_pupil,
 )
+from raycrafter.core.media import medium_index
 from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState, PlacedMirror
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, back_aperture_behind_mm
@@ -644,6 +646,25 @@ class Aim:
         # Towards the middle of the first lens.
         return -np.array([[p.height_x_mm, p.height_y_mm] for p in points]) / distance_mm
 
+    def _shifts_in_tissue(self, directions: np.ndarray, rows: np.ndarray) -> np.ndarray | float:
+        """How far from their points (n x 2, mm) the rays with these direction cosines (x, y)
+        cross the source plane: 0 unless the points are inside a tissue phantom."""
+        light = self.lights[0]
+        if not isinstance(light, ObjectPoint) or light.in_tissue is None:
+            return 0.0
+        shifts = np.zeros_like(directions)
+        for number, point in enumerate(self.lights):
+            assert isinstance(point, ObjectPoint)
+            if point.in_tissue is None:
+                continue
+            own = rows == number
+            index_above = medium_index(self.state.medium_at_source(), point.wavelength_nm)
+            own_x, own_y = directions[own, 0], directions[own, 1]
+            shifts[own] = np.column_stack(
+                shift_in_tissue(point.in_tissue, own_x, own_y, index_above)
+            )
+        return shifts
+
     def _rays(
         self, unknowns: np.ndarray, rows: np.ndarray, height_shifts: np.ndarray | None = None
     ) -> RealRays:
@@ -670,6 +691,7 @@ class Aim:
             if height_shifts is not None:
                 heights = heights + height_shifts
             length = np.sqrt(unknowns[:, 0] ** 2 + unknowns[:, 1] ** 2 + 1.0)
+            heights = heights + self._shifts_in_tissue(unknowns / length[:, None], rows)
             return RealRays(
                 x=heights[:, 0],
                 y=heights[:, 1],

@@ -306,10 +306,9 @@ class GapTrials:
 
     def _paraxial_ray(self, trial: OpticalState) -> RealRays:
         """A ray from the object point on the axis at a very small angle."""
-        light = ObjectPoint(
-            numerical_aperture=PARAXIAL_NA,
-            wavelength_nm=trial.fields[field_nearest_axis(trial)].wavelength_nm,
-        )
+        point = trial.fields[field_nearest_axis(trial)]
+        assert isinstance(point, ObjectPoint)
+        light = replace(point, height_x_mm=0.0, height_y_mm=0.0, numerical_aperture=PARAXIAL_NA)
         return launch_as_described(trial, light, self.optic, np.zeros(1), np.ones(1))
 
     def _focus(self, trial: OpticalState, measures: list[LightMeasure]) -> list[FocusMeasure]:

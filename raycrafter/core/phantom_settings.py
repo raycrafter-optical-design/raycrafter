@@ -14,8 +14,9 @@ dry objective, and the light leaves the tissue straight into it; setting a phant
 it is, or puts back the medium it replaced if a coverslip has been taken away since.
 
 The emitter left unset (None) is ``default_emitter``: a disc of 500 um radius, 5 um thick,
-100 um deep. With a phantom the emitter is the design's light: the fields are object points on
-the source plane, on the axis and at its edge (``follow_emitter``), and nothing else sets them.
+100 um deep. With a phantom the emitter is the design's light: the fields are its unscattered
+rays, from its middle on the axis and at its edge, filling the objective (``follow_emitter``,
+``emitter_points``), and nothing else sets them.
 
 It has no Qt code.
 """
@@ -23,12 +24,18 @@ It has no Qt code.
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import Any
 
 from raycrafter.core import fields, light_guide, media, scanners
+from raycrafter.core.emitter_points import (
+    emitter_points,
+    on_source_plane,
+    unscattered_rays_text,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import material_label
 from raycrafter.core.scattered_collection import (
@@ -60,8 +67,6 @@ CUSTOM_NAME = "Custom phantom"
 DEFAULT_EMITTER_THICKNESS_UM = 5.0
 DEFAULT_EMITTER_RADIUS_UM = 500.0
 DEFAULT_EMITTER_DEPTH_UM = 100.0
-# The NA of the object points that draw the emitter's light (``follow_emitter``)
-EMITTER_POINT_NA = 0.1
 SUMMARY_NAME_CHARS = 20  # of the phantom's name in the status bar, which must fit 1150 px
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
@@ -228,6 +233,12 @@ def clear_tissue_phantom(state: OpticalState) -> str:
         state.fields = list(state.fields_before_phantom)
         state.fields_before_phantom = ()
         state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
+    state.fields = [
+        on_source_plane(light)
+        if isinstance(light, ObjectPoint) and light.in_tissue is not None
+        else light
+        for light in state.fields
+    ]
     state.source_gap_tissue = None  # no phantom, no tissue: whatever is left is a medium
     return note
 
@@ -305,7 +316,9 @@ def phantom_details(state: OpticalState) -> list[str]:
         + " above the tissue",
         f"Emitter: {shape}, {emitter.thickness_um:g} µm thick, {emitter.depth_um:g} µm deep"
         + default,
-        "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
+        "The emitter's photons, sent in every direction and scattered, are followed only by the "
+        "tissue-phantom analyses (scripts and agents: get_scattered_collection)",
+        unscattered_rays_text(state) + ": every other analysis is of these",
     ]
     return [*lines[:2], tissue_top_summary(state), *lines[2:], *phantom_warnings(state)]
 
@@ -343,20 +356,18 @@ def tissue_top_summary(state: OpticalState) -> str:
 
 
 def follow_emitter(state: OpticalState) -> None:
-    """With a phantom, make the fields the emitter's: an object point on the axis and one at
-    the emitter's edge in y (the axis alone for a pencil), on the source plane, the tissue's
-    top. Nothing else sets them then (``fields.check_no_phantom``)."""
-    if state.tissue_phantom is None:
+    """With a phantom, make the fields the emitter's unscattered rays (``emitter_points``): from
+    its middle on the axis and at its edge, filling the objective. Called after every edit
+    (``model_guards``), so they follow the objective too; nothing else sets them
+    (``fields.check_no_phantom``). The points keep their own colours."""
+    phantom = state.tissue_phantom
+    if phantom is None:
         return
-    edge_mm = emitter_in_use(state).lateral_half_extent_mm()[1]
-    heights_mm = [0.0, edge_mm] if edge_mm > 0.0 else [0.0]
+    colours = [light.colour for light in state.fields]
+    points = emitter_points(state, phantom, emitter_in_use(state))
     state.fields = [
-        ObjectPoint(
-            height_y_mm=height_mm,
-            numerical_aperture=EMITTER_POINT_NA,
-            wavelength_nm=state.tissue_phantom.wavelength_nm,
-        )
-        for height_mm in heights_mm
+        replace(point, colour=colour)
+        for point, colour in itertools.zip_longest(points, colours[: len(points)])
     ]
     state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
 
@@ -368,8 +379,9 @@ def settle_opened_phantom(state: OpticalState) -> str:
     A file of 0.1.8 or earlier may hold a phantom with no emitter of its own. That meant a disc
     as wide as the object field, 1 um thick, at the tissue's top, which the design keeps, so
     that its phantom gives the results it did. (A file of a newer version always holds the
-    emitter's values.) Its object points stay if they are on the axis and at the emitter's
-    edge; others are replaced, and a light guide goes.
+    emitter's values.) Its fields are then the emitter's (``follow_emitter``), which says so if
+    they were not (up to 0.1.8 object points of the user's; later, points at the tissue's top with
+    an NA of 0.1), and a light guide goes.
     """
     phantom = state.tissue_phantom
     if phantom is None:
@@ -390,23 +402,28 @@ def settle_opened_phantom(state: OpticalState) -> str:
     before = state.fields
     follow_emitter(state)
     if _points_drawn(before) == _points_drawn(state.fields):
-        state.fields = before  # with the NA and colours they were saved with
         return ""
     state.fields_before_phantom = tuple(before)
     return (
-        "its light is now drawn from object points on the axis and at the edge of the tissue "
-        "phantom's emitter, in place of the fields in the file: spots and other plots differ, "
-        "the phantom's own results do not"
+        "its unscattered rays now start inside the tissue, from the middle and the edge of the "
+        "phantom's emitter, and fill the objective, in place of the fields in the file: spots and "
+        "other plots differ, the phantom's own results do not"
     )
 
 
-def _points_drawn(lights: list[AnyField]) -> list[tuple[float, float, float]] | None:
-    """Where object points are (x, y, in mm) and their wavelength; None if any is a beam."""
+def _points_drawn(lights: list[AnyField]) -> list[tuple[float, ...]] | None:
+    """Where object points are (x, y, in mm), their wavelength and NA; None if any is a beam."""
     points = [light for light in lights if isinstance(light, ObjectPoint)]
     if len(points) < len(lights):
         return None
     return [
-        (light.height_x_mm, round(light.height_y_mm, 9), light.wavelength_nm) for light in points
+        (
+            light.height_x_mm,
+            round(light.height_y_mm, 9),
+            light.wavelength_nm,
+            round(light.numerical_aperture, 5),
+        )
+        for light in points
     ]
 
 

@@ -317,12 +317,17 @@ def set_arriving_vergences(optic: Any, state: OpticalState) -> None:
     if not lenses:
         return
     light = state.selected_field
+    deeper_mm = 0.0
     if isinstance(light, ObjectPoint):  # a ray from the axial object point
         start_height, start_slope = 0.0, 1.0
+        if light.in_tissue is not None:  # deeper than the source plane by what it looks to be
+            above = optic.surfaces.surfaces[0].material_post
+            index_above = float(np.ravel(above.n(light.wavelength_um))[0])
+            deeper_mm = light.in_tissue.apparent_depth_mm(index_above)
     else:  # a ray of the beam 1 mm from its centre
         start_height, start_slope = 1.0, -light.vergence_dioptres / 1000.0
     first_surface_z = first_vertex_local_z(state, optic)
-    start_z = first_surface_z - (state.first_surface_z() - state.source_z)
+    start_z = first_surface_z - (state.first_surface_z() - state.source_z) - deeper_mm
     heights, slopes = (
         np.asarray(values, dtype=float).ravel()
         for values in optic.paraxial.trace_generic(

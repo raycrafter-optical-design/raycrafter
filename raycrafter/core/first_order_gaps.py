@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -91,7 +91,7 @@ def _trace(trials: GapTrials, gaps_mm: np.ndarray) -> np.ndarray | None:
     light = trial.fields[field_nearest_axis(trial)]
     pupil = np.zeros(2), np.array([0.0, 1.0])  # the central ray, and one beside it
     if isinstance(light, ObjectPoint):
-        point = ObjectPoint(numerical_aperture=RAY_NA, wavelength_nm=light.wavelength_nm)
+        point = replace(light, height_x_mm=0.0, height_y_mm=0.0, numerical_aperture=RAY_NA)
         rays, start = launch_from_point(trial, point, trials.optic, *pupil), RAY_NA
     else:
         beam = BeamField(

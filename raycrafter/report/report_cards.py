@@ -480,7 +480,7 @@ def detector_card(
         f"{html.escape(detector_fraction_text(light.fraction))}</span>"
         for index, light in enumerate(detector_light)
     )
-    shown = "ballistic rays only" if with_phantom else f"light on it: {shares}"
+    shown = "unscattered rays only" if with_phantom else f"light on it: {shares}"
     return card_html(
         "detector",
         "Ballistic rays on the detector" if with_phantom else "Detector",

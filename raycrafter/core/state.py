@@ -63,6 +63,7 @@ from raycrafter.core.state_fields import (  # noqa: F401 (re-exported)
     LightBeforeGuide,
     LightGuide,
     ObjectPoint,
+    PointInTissue,
     PolarisationKind,
     SetAsideSource,
     SourcePolarisation,
@@ -1128,7 +1129,14 @@ def _field_from_dict(data: dict) -> AnyField:
     """A field from ``asdict`` output: it does not record the class, but only an object point
     has an NA."""
     if "numerical_aperture" in data:
-        return ObjectPoint(**{**data, "scan_angles_deg": tuple(data.get("scan_angles_deg", ()))})
+        in_tissue = data.get("in_tissue")
+        return ObjectPoint(
+            **{
+                **data,
+                "scan_angles_deg": tuple(data.get("scan_angles_deg", ())),
+                "in_tissue": None if in_tissue is None else PointInTissue(**in_tissue),
+            }
+        )
     return _beam_from_dict(data)
 
 

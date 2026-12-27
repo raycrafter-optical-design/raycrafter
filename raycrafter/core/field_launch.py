@@ -51,6 +51,7 @@ from raycrafter.core.state import (
     GuideRays,
     ObjectPoint,
     OpticalState,
+    PointInTissue,
 )
 
 
@@ -283,6 +284,8 @@ def launch_from_point(
     and is given a circular cone about its chief ray, even in the sine of the angle:
     direction cosines (NA / n px, NA / n py) about the chief ray.
 
+    A point in a tissue phantom (``ObjectPoint.in_tissue``) is launched by ``_launch_from_tissue``.
+
     Parameters
     ----------
     state : OpticalState
@@ -304,6 +307,8 @@ def launch_from_point(
     """
     # The NA is n sin(theta) in the medium the point is in (``media``).
     index = medium_index(state.medium_at_source(), point.wavelength_nm)
+    if point.in_tissue is not None:
+        return _launch_from_tissue(state, point, optic, pupil_x, pupil_y)
     sine = point.numerical_aperture / index
     if draw_guide_beams and draws_guide_beams(state):
         return _launch_guide_beam(state, point, optic, pupil_x, pupil_y, sine)
@@ -335,6 +340,86 @@ def launch_from_point(
         intensity=np.ones(ray_count),
         wavelength=np.full(ray_count, point.wavelength_um),
     )
+
+
+def _launch_from_tissue(
+    state: OpticalState,
+    point: ObjectPoint,
+    optic: Optic,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+) -> RealRays:
+    """The rays of an object point inside a tissue phantom (``ObjectPoint.in_tissue``), where they
+    cross the source plane, refracted into the medium above the tissue.
+
+    Inside the tissue they leave the point as Zemax launches them: towards the paraxial entrance
+    pupil, the first lens's front as it is seen from inside the tissue, evenly in the tangent. With
+    ``cone_about_axis`` each cone is instead about the axis and even in the sine of the angle,
+    which fills an objective's back aperture evenly. n sin(angle) is the same on both sides of the
+    face, so the NA is too. A ray with no refracted one (total internal reflection) gets no
+    intensity.
+    """
+    tissue = point.in_tissue
+    assert tissue is not None
+    index_above = medium_index(state.medium_at_source(), point.wavelength_nm)
+    sine = point.numerical_aperture / tissue.index
+    to_lens_mm = state.first_lens_z() - state.source_z
+    if tissue.cone_about_axis or to_lens_mm <= 0.0:
+        across_x, across_y = sine * pupil_x, sine * pupil_y
+    else:
+        to_pupil_mm = tissue.depth_mm + to_lens_mm * tissue.index / index_above
+        radius_mm = to_pupil_mm * sine / np.sqrt(1.0 - sine**2)
+        slope_x = (pupil_x * radius_mm - point.height_x_mm) / to_pupil_mm
+        slope_y = (pupil_y * radius_mm - point.height_y_mm) / to_pupil_mm
+        length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
+        across_x, across_y = slope_x / length, slope_y / length
+    direction_x = across_x * tissue.index / index_above
+    direction_y = across_y * tissue.index / index_above
+    squared = direction_x**2 + direction_y**2
+    leaves = squared < 1.0
+    direction_x, direction_y = (
+        np.where(leaves, direction_x, 0.0),
+        np.where(leaves, direction_y, 0.0),
+    )
+    shift_x, shift_y = shift_in_tissue(tissue, direction_x, direction_y, index_above)
+    ray_count = pupil_x.size
+    return RealRays(
+        x=point.height_x_mm + shift_x,
+        y=point.height_y_mm + shift_y,
+        z=np.full(ray_count, local_z(state, optic, state.source_z)),
+        L=direction_x,
+        M=direction_y,
+        N=np.sqrt(np.where(leaves, 1.0 - squared, 1.0)),
+        intensity=leaves.astype(float),
+        wavelength=np.full(ray_count, point.wavelength_um),
+    )
+
+
+def shift_in_tissue(
+    tissue: PointInTissue, direction_x: np.ndarray, direction_y: np.ndarray, index_above: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """How far to the side (x, y, mm) of its point in the tissue a ray crosses the source plane,
+    from its direction cosines above the tissue."""
+    ratio = index_above / tissue.index
+    across_x, across_y = ratio * direction_x, ratio * direction_y
+    along = _cosine_from(across_x, across_y)
+    return tissue.depth_mm * across_x / along, tissue.depth_mm * across_y / along
+
+
+def optical_path_in_tissue_mm(
+    tissue: PointInTissue, direction_x: np.ndarray, direction_y: np.ndarray, index_above: float
+) -> np.ndarray:
+    """The optical path (index times length, mm) of a ray from its point in the tissue to the
+    source plane, from its direction cosines above the tissue."""
+    ratio = index_above / tissue.index
+    along = _cosine_from(ratio * direction_x, ratio * direction_y)
+    return tissue.index * tissue.depth_mm / along
+
+
+def _cosine_from(across_x: np.ndarray, across_y: np.ndarray) -> np.ndarray:
+    """The cosine to the axis of directions with these cosines across it (NaN for none)."""
+    with np.errstate(invalid="ignore"):
+        return np.sqrt(1.0 - across_x**2 - across_y**2)
 
 
 def draws_guide_beams(state: OpticalState) -> bool:

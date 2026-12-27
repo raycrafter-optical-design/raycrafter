@@ -564,9 +564,13 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   the SP gap is what is above the tissue (immersion, or air when dry) and the light leaves the
   tissue straight into it (the same flat stack with no glass layer: Fresnel, TIR into air). An
   SP gap holding the tissue (`source_gap_holds_tissue`: still the medium `set_tissue_phantom` put
-  there, `OS.source_gap_tissue`; never by index or kind) with no coverslip is refused. The flds stay the object points; the phantom adds no rays to them and
-  no other analysis reads it. Its rays are launched by `c.scattered_collection` (refracted into
+  there, `OS.source_gap_tissue`; never by index or kind) with no coverslip is refused. The flds are the emitter's unscattered rays (next entry). Its photons are launched by `c.scattered_collection` (refracted into
   the SP gap medium, stepped back to SP) at `phantom.wavelength_nm`, not the flds'.
+- An object point in tissue (`ObjectPoint.in_tissue`, `c.emitter_points`) has no surface of its own in the OL system: `field_launch._launch_from_tissue` launches
+  its rays on the SP, already refracted, moved sideways by `shift_in_tissue` (also `stop_aiming.Aim._shifts_in_tissue`), and `wavefront.path_at_start` adds
+  `optical_path_in_tissue_mm`. Exact (same spots and phases as the tissue traced as glass, to 2e-4 waves at NA 1, 1 mm). Paraxial values take the apparent
+  depth (`optic_builder.build_optic_for_object`, `aberrated_lens`). Not in: Seidel terms (a note says so), GDD and glass path. Anything new that
+  starts rays at an object point must go through `ray_launch` / `field_launch`, and copy a point with `replace`, not make one.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
   OL's `objectNA` does. NA means the on-axis marginal ray's sin(theta) (times n), as in Zemax's
   Object Space NA; the other rays are not even in sin(theta) (#220, see `launch_from_point`). OL's ideal lens in a medium focuses at n' f (its f is the power in

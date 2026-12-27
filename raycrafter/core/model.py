@@ -1207,3 +1207,4 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
         back_aperture.set_back_aperture(self.state, element_index)
+        phantom_settings.follow_emitter(self.state)

@@ -363,7 +363,8 @@ class DesignTools(
         is (null with no phantom): ``z_mm``, ``coverslip`` (its name, null for none) and
         ``medium``, what the light leaves the tissue into (the coverslip's glass, or with
         none the source gap's medium) and ``emitter`` where in it the light starts
-        (``set_emitter``).
+        (``set_emitter``). ``unscattered_rays`` says what the fields, its unscattered rays, fill
+        (null with no phantom).
         """
         state = self.model.state
         gaps = self.model.air_gaps()

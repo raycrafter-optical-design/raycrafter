@@ -204,6 +204,32 @@ class SetAsideSource(NamedTuple):
     moved_locked: bool
 
 
+@dataclass(frozen=True)
+class PointInTissue:
+    """Where an object point of a tissue phantom's emitter really is: inside the tissue, whose
+    top its light is refracted at (``emitter_points``). Its rays are launched on the source plane,
+    where they are above the tissue (``field_launch``).
+
+    Attributes
+    ----------
+    depth_mm : float
+        How far below the source plane the point is.
+    index : float
+        The tissue's refractive index.
+    cone_about_axis : bool
+        Whether the point's cone is about the axis, as an objective takes it, rather than about
+        the direction to the middle of the first lens.
+    """
+
+    depth_mm: float
+    index: float
+    cone_about_axis: bool = False
+
+    def apparent_depth_mm(self, index_above: float) -> float:
+        """How deep it looks, near the axis, from a medium of this index above the tissue."""
+        return self.depth_mm * index_above / self.index
+
+
 @dataclass
 class ObjectPoint(_FieldWavelength):
     """One point of a finite object, at the source plane, lighting the lenses (a "field").
@@ -232,6 +258,9 @@ class ObjectPoint(_FieldWavelength):
         wavelength. Used only under ``ColourRule.CUSTOM``.
     scan_angles_deg : dict
         As for ``BeamField``.
+    in_tissue : PointInTissue or None
+        How deep below the source plane the point is in a tissue phantom, and in what index; None
+        (the default) for a point on the source plane. Made from the emitter, so not saved.
     """
 
     height_x_mm: float = 0.0
@@ -240,6 +269,7 @@ class ObjectPoint(_FieldWavelength):
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
     scan_angles_deg: tuple[float, ...] = ()
+    in_tissue: PointInTissue | None = None
 
 
 # Either kind of field. Every field of one design is of the same kind.
