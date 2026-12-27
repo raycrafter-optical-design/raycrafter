@@ -92,26 +92,20 @@ def test_a_coupled_plane_leaves_the_readouts_as_they_were(window, application):
 
 
 def test_a_narrow_status_line_drops_whole_readouts_not_half_a_word(application):
-    from PyQt6.QtGui import QFont, QFontMetrics
+    from PyQt6.QtWidgets import QLabel
 
-    from raycrafter.gui.status_readouts import MORE_MARK, fitted_readouts, readout_width
+    from raycrafter.gui.status_readouts import DIVIDER_PX, readouts_that_fit
 
-    font = QFont()
-    metrics = QFontMetrics(font)
-    font.setBold(True)
-    values = QFontMetrics(font)
-    line = "   ".join(["BFL=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"])
-    assert fitted_readouts(line, 10_000, metrics, values) == line
-    narrow = (
-        sum(readout_width(item, metrics, values) for item in line.split("   ")[:2])
-        + 24
-        + max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
-    )
-    assert (
-        fitted_readouts(line, narrow, metrics, values) == "BFL=182.9 mm   RMS=0.00 µm" + MORE_MARK
-    )
-    assert fitted_readouts(line, 5, metrics, values) == "BFL=182.9 mm" + MORE_MARK
-    assert fitted_readouts("only one", 5, metrics, values) == "only one"
+    items = ["BFL=182.9 mm", "RMS=0.00 µm", "EFL=-1.0 mm", "Airy radius=15.8 µm"]
+    label = QLabel("   ".join(items))
+    everything = readouts_that_fit(label, 10_000)
+    assert [item for item, _ in everything] == items
+    two = everything[0][1] + DIVIDER_PX + everything[1][1]
+    assert readouts_that_fit(label, two + 40) == everything[:2]  # 40: the mark that says "more"
+    assert readouts_that_fit(label, two) == everything[:1]  # no room for the mark
+    assert readouts_that_fit(label, 5) == everything[:1]
+    label.setText("only one")
+    assert [item for item, _ in readouts_that_fit(label, 5)] == ["only one"]
 
 
 def test_the_status_line_names_the_equivalent_airy_radius_for_gaussian_light(window, application):

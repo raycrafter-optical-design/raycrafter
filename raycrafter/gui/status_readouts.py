@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
@@ -41,11 +42,14 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import AnyField
+from raycrafter.gui.steady_text import SteadyWidths, draw_steady
 
 EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
 SECTION_MARKS = {"y": " (y)", "x": " (x)"}  # after a number of one section (#365)
 
 READOUT_SEPARATOR = "   "
+VALUE_GAP_PX = 6  # between a label and its value
+DIVIDER_PX = 22  # between two readouts, with the line in its middle
 # The readouts that are a label and a value with no "=" between them
 FOOTER_LABELS = (
     "Glass/coatings",
@@ -70,38 +74,60 @@ def _parts(text: str) -> tuple[str, str]:
     return label, value
 
 
-def readout_width(item: str, metrics: QFontMetrics, values: QFontMetrics) -> int:
-    """Width of one label and its bold value, including the gap."""
+def _name(item: str) -> str:
+    """What a readout is called while its number changes: its label or, without one, its words."""
     label, value = _parts(item)
-    return metrics.horizontalAdvance(label) + (6 + values.horizontalAdvance(value) if value else 0)
+    return label if value else re.sub(r"[-\u2212\d.,]+", "#", label)
 
 
-def fitted_readouts(line: str, width_px: int, metrics: QFontMetrics, values: QFontMetrics) -> str:
-    """Fit complete readouts, with a mark if any have to be omitted."""
-    items = line.split(READOUT_SEPARATOR)
+def readout_widths(
+    items: list[str], widget: QLabel | QPushButton, metrics: QFontMetrics, values: QFontMetrics
+) -> list[int]:
+    """The room of each readout: its label, the gap and its bold value. It stays the same while
+    the numbers change (``steady_text``), so that nothing beside them moves."""
+    steady = getattr(widget, "steady_widths", None)
+    if steady is None:
+        steady = widget.steady_widths = SteadyWidths()
+    font = widget.font().toString()
+    widths = []
+    for item in items:
+        label, value = _parts(item)
+        if value:
+            room = steady.width(_name(item), value, values, font)
+            widths.append(metrics.horizontalAdvance(label) + VALUE_GAP_PX + room)
+        else:
+            widths.append(steady.width(_name(item), label, metrics, font, is_value=False))
+    return widths
+
+
+def _metrics(widget: QLabel | QPushButton) -> tuple[QFont, QFontMetrics, QFontMetrics]:
+    """The bold font of the values, and the sizes of the labels' font and of it."""
+    bold = QFont(widget.font())
+    bold.setBold(True)
+    return bold, QFontMetrics(widget.font()), QFontMetrics(bold)
+
+
+def readouts_that_fit(widget: QLabel | QPushButton, width_px: int) -> list[tuple[str, int]]:
+    """The whole readouts that fit into ``width_px``, each with its room; the first always counts.
+    There is room behind them for ``MORE_MARK`` if any are left out."""
+    _, labels, values = _metrics(widget)
+    items = widget.text().split(READOUT_SEPARATOR)
+    fitted = list(zip(items, readout_widths(items, widget, labels, values), strict=True))
+    mark_px = max(labels.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
     remaining = width_px
-    for index, item in enumerate(items):
-        remaining -= readout_width(item, metrics, values) + (24 if index else 0)
-        reserve = (
-            max(metrics.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
-            if index < len(items) - 1
-            else 0
-        )
+    for index, (_, width) in enumerate(fitted):
+        remaining -= width + (DIVIDER_PX if index else 0)
+        reserve = mark_px if index < len(fitted) - 1 else 0
         if index and remaining < reserve:
-            return READOUT_SEPARATOR.join(items[:index]) + MORE_MARK
-    return line
+            return fitted[:index]
+    return fitted
 
 
 def footer_width(widget: QLabel | QPushButton) -> int:
     """Width of the supplementary readouts, including their divider."""
-    font = QFont(widget.font())
-    font.setBold(True)
+    _, labels, values = _metrics(widget)
     items = widget.text().split(READOUT_SEPARATOR)
-    return (
-        sum(readout_width(item, widget.fontMetrics(), QFontMetrics(font)) for item in items)
-        + 24 * (len(items) - 1)
-        + 4
-    )
+    return sum(readout_widths(items, widget, labels, values)) + DIVIDER_PX * (len(items) - 1) + 4
 
 
 def paint_readouts(widget: QLabel | QPushButton) -> None:
@@ -109,31 +135,30 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
     painter = QPainter(widget)
     area = widget.contentsRect()
     normal = widget.font()
-    bold = QFont(normal)
-    bold.setBold(True)
-    labels = QFontMetrics(normal)
-    values = QFontMetrics(bold)
-    items = fitted_readouts(widget.text(), area.width(), labels, values).split(READOUT_SEPARATOR)
+    bold, labels, values = _metrics(widget)
+    fitted = readouts_that_fit(widget, area.width())
     x = area.left()
     y = area.center().y()
     baseline = y + (labels.ascent() - labels.descent()) // 2
-    for index, item in enumerate(items):
+    for index, (item, width) in enumerate(fitted):
         label, value = _parts(item)
-        width = labels.horizontalAdvance(label)
-        value_width = values.horizontalAdvance(value) + 6 if value else 0
         if index:
             painter.setPen(QColor(palette.BORDER))
-            painter.drawLine(x + 12, y - 8, x + 12, y + 8)
-            x += 24
+            painter.drawLine(x + DIVIDER_PX // 2, y - 8, x + DIVIDER_PX // 2, y + 8)
+            x += DIVIDER_PX
         painter.setFont(normal)
         painter.setPen(QColor(palette.TEXT_SECONDARY if value else palette.TEXT))
-        painter.drawText(x, baseline, label)
-        x += width
         if value:
+            painter.drawText(x, baseline, label)
+            value_x = x + labels.horizontalAdvance(label) + VALUE_GAP_PX
             painter.setFont(bold)
             painter.setPen(QColor(palette.WARM_CHARCOAL))
-            painter.drawText(x + 6, baseline, value)
-            x += value_width
+            draw_steady(painter, value_x, baseline, value, values)
+        else:
+            draw_steady(painter, x, baseline, label, labels)
+        x += width
+    if len(fitted) < len(widget.text().split(READOUT_SEPARATOR)):
+        painter.drawText(x, baseline, MORE_MARK)
 
 
 COLLIMATED_TOOLTIP = (
@@ -183,6 +208,7 @@ class StatusReadouts(QLabel):
         self._clashes: list[tuple[int, int]] = []  # lenses in one another's way at a cube (#592)
         self._in_housing: list[int] = []  # elements inside a named detector's housing (#593)
         self._outside_clear: list[LightOutside] = []  # beyond a stated clear aperture (#145)
+        self._warning_count = 0  # how many of the readouts, the first ones, warn of something
         self._measured = False  # whether the f-number and output have been computed
         # Afocal but for a little (#130, #459): its focal lengths are shown as infinite
         self._nearly_afocal = False
@@ -192,6 +218,16 @@ class StatusReadouts(QLabel):
         self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
         # A light guide's image of its whole core (#331): its RMS radius once settled, else None
         self._core_rms_um: float | None = None
+
+    def warnings_width(self) -> int:
+        """The room that the warnings in front need to be shown whole; 0 without any."""
+        if not self._warning_count:
+            return 0
+        _, labels, values = _metrics(self)
+        items = self.text().split(READOUT_SEPARATOR)
+        widths = readout_widths(items, self, labels, values)[: self._warning_count]
+        mark_px = max(labels.horizontalAdvance(MORE_MARK), values.horizontalAdvance(MORE_MARK))
+        return sum(widths) + DIVIDER_PX * (len(widths) - 1) + mark_px
 
     @property
     def output_is_collimated(self) -> bool:
@@ -282,6 +318,7 @@ class StatusReadouts(QLabel):
             more = len(self._outside_clear) - 1
             short = self._outside_clear[0].short_text()
             readouts.append(short + (f" (and {more} more)" if more else ""))
+        self._warning_count = len(readouts)
         # (not the image plane's z: the ruler's zero is arbitrary, #454)
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
