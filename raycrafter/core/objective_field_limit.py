@@ -3,8 +3,8 @@
 A pupil-only (aplanatic) model accepts the whole NA cone from every object point. A real
 objective does not: its small front lens and its rear group cut the cone more and more as the
 point moves off the axis. For scattered light, which leaves the sample far off axis, this
-matters as much as the NA. Two forms of limit are provided, both and a third that
-is the default of a new objective: ``AutomaticFieldLimit``, a front aperture estimated from the
+matters as much as the NA. Two forms of limit are provided, and a third that is
+the default of a new objective: ``AutomaticFieldLimit``, a front aperture estimated from the
 objective's values. An ``AplanaticObjective`` made with no ``field_limit`` has none, the pure
 model.
 

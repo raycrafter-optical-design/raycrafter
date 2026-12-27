@@ -10,6 +10,7 @@ import pytest
 from raycrafter.core import OpticalModel, analysis
 from raycrafter.core.plot_geometry import F_NUMBER_HELP, f_number_text
 from raycrafter.core.spots import airy_radius
+from raycrafter.core.transmitted_beam import transmitted_beam_diameter
 
 
 def test_back_focal_length_matches_the_catalogue(focused_model):
@@ -81,13 +82,12 @@ def bench_with(part_number: str, beam_diameter_mm: float) -> OpticalModel:
 
 def test_a_lens_rim_limits_the_beam_to_the_lens_diameter():
     # LA1116 is Ø6 mm and convex side first, so rays converge inside it and the front rim
-    # is what limits the beam: a 10 mm beam is cut down to 6 mm (to within one probe ray).
+    # is what limits the beam: a 10 mm beam is cut down to 6 mm.
     model = bench_with("LA1116", beam_diameter_mm=10.0)
-    probe_step_mm = 10.0 * 2 / (analysis.PUPIL_PROBE_RAYS - 1)
-    assert analysis.transmitted_beam_diameter(model.state) == pytest.approx(6.0, abs=probe_step_mm)
+    assert transmitted_beam_diameter(model.state) == pytest.approx(6.0, abs=2e-4)
 
     # A beam narrower than the lens passes whole.
-    assert analysis.transmitted_beam_diameter(bench_with("ACT508-200-A", 10.0).state) == 10.0
+    assert transmitted_beam_diameter(bench_with("ACT508-200-A", 10.0).state) == 10.0
 
 
 def test_analyses_use_only_the_rays_that_get_through_a_small_lens():

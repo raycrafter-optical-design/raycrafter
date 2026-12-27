@@ -34,7 +34,7 @@ from raycrafter.core.state import ImportedSource, state_from_dict, state_to_dict
 from raycrafter.core.tissue_scattering import ZINTER_2011_LS100, Emitter
 from raycrafter.core.windows import make_window
 from raycrafter.core.zmx_left_out import left_out_of_zmx
-from tests.test_unit.test_collection import relay
+from tests.test_unit.test_collection import FIELD_RADIUS_MM, relay
 
 
 def coverslip_relay():
@@ -231,10 +231,49 @@ def test_infinite_lengths_are_null_in_the_file(tmp_path):
     data = project_to_dict(state)
     assert data["tissue_phantom"]["scattering_length_um"] is None
     assert data["tissue_phantom"]["absorption_length_um"] is None
-    assert data["emitter"] is None
+    # The default emitter too is written out: None means another one to 0.1.8 and earlier
+    assert data["emitter"]["radius_um"] == 500.0 and data["emitter"]["depth_um"] == 100.0
     path = tmp_path / "plain.raycrafter"
     save_project(state, path)
-    assert math.isinf(load_project(path).tissue_phantom.scattering_length_um)
+    loaded = load_project(path)
+    assert math.isinf(loaded.tissue_phantom.scattering_length_um)
+    assert loaded.emitter is None  # still the default
+
+
+def saved_by_an_earlier_version(state, path, **changes):
+    """The state's file as 0.1.8 or earlier wrote it, with an emitter of None and its fields its
+    own; ``changes`` go in as well."""
+    data = json.loads(json.dumps(project_to_dict(state)))
+    own_fields = json.loads(json.dumps(project_to_dict(relay())))["fields"]
+    data.update({"emitter": None, "fields": own_fields} | changes)
+    path.write_text(json.dumps(data))
+    return read_project(path)
+
+
+def test_an_earlier_file_keeps_the_emitter_it_implied(tmp_path):
+    """A disc as wide as its object field, 1 um thick, at the top, so its results stay."""
+    state = relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    project = saved_by_an_earlier_version(state, tmp_path / "earlier.raycrafter")
+    assert project.state.emitter == Emitter(
+        "disc", radius_um=1000.0 * FIELD_RADIUS_MM, thickness_um=1.0
+    )
+    heights_mm = [light.height_y_mm for light in project.state.fields]
+    assert heights_mm == [0.0, pytest.approx(FIELD_RADIUS_MM)]
+
+
+def test_an_earlier_files_own_points_are_replaced_with_a_note(tmp_path):
+    state = relay()
+    set_tissue_phantom(state, "ZINTER_2011_LS100")
+    state.emitter = Emitter("disc", radius_um=300.0, thickness_um=5.0)
+    emitter = project_to_dict(state)["emitter"]
+    project = saved_by_an_earlier_version(state, tmp_path / "own.raycrafter", emitter=emitter)
+    assert [light.height_y_mm for light in project.state.fields] == [0.0, 0.3]
+    assert any("tissue phantom" in note and "plots differ" in note for note in project.notes)
+    clear_tissue_phantom(project.state)
+    assert [light.height_y_mm for light in project.state.fields] == [
+        light.height_y_mm for light in relay().fields
+    ]
 
 
 @pytest.mark.parametrize(

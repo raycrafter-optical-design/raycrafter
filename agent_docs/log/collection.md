@@ -66,4 +66,5 @@ N: tried and changed: leaving a placing after its first growth, unsettled, dropp
 
 ### 261227 With a phantom, the emitter alone sets the object points
 D: `follow_emitter` makes them: on the axis and at the emitter's edge in y, NA 0.1, on the source plane (not at the emitter's depth); editing fields is refused; removing the phantom brings the old points back (this session only). Default emitter: disc, 500 um radius, 5 um thick, 100 um deep.
-W: Rob: the drawn rays must be the light the phantom describes; points left over from "object points" (2 mm off axis on a 9 mm objective) were meaningless.
+D: files: the emitter is always written out (0.1.8 reads None as its own default); None read with a phantom = 0.1.8's default, kept as an explicit emitter, so the phantom's results stay (`settle_opened_phantom`). Saved points that differ are replaced, with a note.
+W: the operator: the drawn rays must be the light the phantom describes; points left over from "object points" (2 mm off axis on a 9 mm objective) were meaningless.

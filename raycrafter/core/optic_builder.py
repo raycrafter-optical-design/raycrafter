@@ -257,7 +257,7 @@ def build_optic_for_beam(
         gives the same, turned about the axis).
     beam_diameter_mm : float, optional
         Use this entrance pupil diameter instead of the beam's (the MTF uses the part of the
-        beam that gets through; see ``analysis.transmitted_beam_diameter``).
+        beam that gets through; see ``transmitted_beam.transmitted_beam_diameter``).
     field_angles_x : list of float, optional
         The fields' angles in x, one for each of ``field_angles``; by default all 0.
 

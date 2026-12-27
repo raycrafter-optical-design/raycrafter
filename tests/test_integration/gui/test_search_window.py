@@ -385,6 +385,7 @@ def test_the_strehl_ratio_at_each_angle_is_in_view_and_gets_finer(opened):
     head, *rows = table_of(view)
     assert head == ["Angle", "In the image", "Design", "In practice"]
     assert not view.state.text()
+    assert "worst angle of each build" in view.worst.text() and view.worst.isVisible()
     best = searches[forms.TUBE_LENS].report.designs[0]
     assert rows[0][2] == f"{best.places[0][1]:.2f}" and rows[-1][2] == f"{best.places[-1][1]:.2f}"
     for row, colour in zip((rows[0], rows[2], rows[4]), RAY_COLOURS, strict=True):

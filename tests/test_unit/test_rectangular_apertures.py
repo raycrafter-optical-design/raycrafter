@@ -10,7 +10,7 @@ import pytest
 from scipy.special import erf
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.analysis import stop_clipped_by, transmitted_beam_diameter
+from raycrafter.core.analysis import stop_clipped_by
 from raycrafter.core.back_aperture import clear_radius_mm, clear_rectangle_half_sides_mm
 from raycrafter.core.element_drawing import aperture_radius_mm
 from raycrafter.core.field_launch import pupil_points
@@ -20,6 +20,7 @@ from raycrafter.core.section_view import X_SECTION, drawn_state
 from raycrafter.core.state import BeamProfile, state_from_dict, state_to_dict
 from raycrafter.core.tolerance_analyses import is_round
 from raycrafter.core.tolerancing import field_grid
+from raycrafter.core.transmitted_beam import transmitted_beam_diameter
 
 FOCAL_LENGTH_MM = 100.0
 BEAM_RADIUS_MM = 10.0
@@ -168,18 +169,18 @@ def cut_by(kind: str, width_mm: float, height_mm: float) -> OpticalModel:
 @pytest.mark.parametrize("kind", ["aperture", "window"])
 def test_the_f_number_is_that_of_the_circle_of_the_rectangles_area(kind):
     """A 12 x 6 mm opening wholly inside the beam: f / (2 sqrt(W H / pi)), whichever way round
-    it is. The fans of rays end short of the edges by up to a ray's step (0.1 mm), so the
-    diameter comes out about 1 % small."""
+    it is."""
     wide, tall = (cut_by(kind, *sides).compute_f_number() for sides in ((12.0, 6.0), (6.0, 12.0)))
     expected_mm = 2.0 * math.sqrt(12.0 * 6.0 / math.pi)
     assert wide.beam_is_clipped and tall.beam_is_clipped
-    assert wide.transmitted_beam_diameter == pytest.approx(expected_mm, rel=0.012)
-    assert wide.f_number == pytest.approx(FOCAL_LENGTH_MM / expected_mm, rel=0.012)
+    assert wide.transmitted_beam_diameter == pytest.approx(expected_mm, rel=1e-3)
+    assert wide.f_number == pytest.approx(FOCAL_LENGTH_MM / expected_mm, rel=1e-3)
     assert tall.transmitted_beam_diameter == pytest.approx(wide.transmitted_beam_diameter, rel=1e-9)
 
 
 def test_the_widest_ray_through_a_rectangle_is_at_its_corner():
     widest = transmitted_beam_diameter(bench_with((12.0, 6.0)).state)
+    # Up to the nearest of the lines of rays, 2.5 degrees apart.
     assert widest == pytest.approx(math.hypot(12.0, 6.0), rel=0.02)
 
 

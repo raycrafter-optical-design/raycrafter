@@ -139,7 +139,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     `is_behind` ends it after `FEWEST_BUILDS`). `compute_psf(with_picture=False)` for the numbers alone.
   - `c.quick_builds` `simulated_builds`, `strehl_of_build`: the draws of the tolerance analysis, each build traced with few
     rays (`build_model`'s quadrature) where a few lights put the plane: 0.1 s a build with 13 fields and 5 wavelengths, where
-    `tolerancing.evaluate_build` takes 5 s; medians within 0.002. A gap is picked as `_pick_gap` does. Do not go back to
+    `tolerancing.evaluate_build` takes 5 s; medians within 0.005. Light cut by a rim gets `MANY_RAYS`; a wavefront over `SCATTERED_WAVES` (0.17 RMS) too, and a scan for its peak: with few rays
+    such images came out as 0 to 0.7 for 0.05. A gap is picked as `_pick_gap` does. Do not go back to
     `run_tolerance_analysis` in a search: two lenses took 42 minutes. Test `test_quick_builds` compares the two.
   - `c.tube_lens_request`: `TubeLensRequest`, `checked` (defaults as shares of the focal length, refusals).
   - `c.tube_lens_result`: `FoundDesign` (parts, gaps, `measures`, `score`, `save_project`), `TubeLensResult`
@@ -213,7 +214,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
     `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
-    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`).
+    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
+    `on_better` first while the lists are made (`_EarlyBest`).
   - `adjustments.relay_advice`; `lens_counts` takes the numbers of lenses to compare (`counts`).
   - Tests: unit `test_relay_search` `test_scan_relay_jobs`, table `tests/small_relay_table.py`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.

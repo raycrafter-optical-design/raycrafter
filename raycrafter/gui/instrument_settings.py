@@ -33,6 +33,7 @@ MAX_INPUTS_ON_BAR = 4
 WIDE_TITLE_WIDTH_PX = 140  # holds "Newtonian telescope"
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
+WIDEST_TITLE_WIDTH_PX = 175  # beside a single input there is room for "Parabolic scan engine"
 
 
 def input_box(spec: InputSpec) -> QDoubleSpinBox | CurrentFirstComboBox:
@@ -155,9 +156,11 @@ class InstrumentSettings(QWidget):
                 self.inputs_row.addWidget(group(f"{spec.label} =", box))
         # The dialog's OK rebuilds; a cage cube is rebuilt by each change in its drawer.
         self.rebuild_button.setVisible(not (self.inputs_in_dialog or kind.single_part))
-        self.title_label.setFixedWidth(
-            WIDE_TITLE_WIDTH_PX if self.inputs_in_dialog else TITLE_WIDTH_PX
-        )
+        if self.inputs_in_dialog:
+            title_width_px = WIDE_TITLE_WIDTH_PX
+        else:
+            title_width_px = WIDEST_TITLE_WIDTH_PX if len(self.boxes) == 1 else TITLE_WIDTH_PX
+        self.title_label.setFixedWidth(title_width_px)
         self.kind_shown = kind.name
 
     def show_instrument(

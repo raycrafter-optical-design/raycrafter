@@ -69,6 +69,7 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
+from raycrafter.core.scanned_light import drawn_light
 from raycrafter.core.section_view import Y_SECTION, drawn_element, drawn_paths, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -442,15 +443,16 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             # Fields were added or removed, so the highlighted index may be another field now.
             self.highlighted_field_index = None
         self.curves_by_height = self.colour_by_height and len(field_paths) == 1
+        light_drawn = drawn_light(self.model.state, field_paths, self.section)
         if self.curves_by_height:
-            field_rays = ray_polylines(field_paths[0], self.section)
+            field_rays = ray_polylines(light_drawn[0], self.section)
             classes = fan_ray_classes(len(field_rays))
             ray_groups = [
                 [ray for ray, ray_class in zip(field_rays, classes) if ray_class == height_class]
                 for height_class in range(HEIGHT_CLASS_COUNT)
             ]
         else:
-            ray_groups = [ray_polylines(paths, self.section) for paths in field_paths]
+            ray_groups = [ray_polylines(paths, self.section) for paths in light_drawn]
         self._match_ray_curve_count(len(ray_groups))
         for rays, curve in zip(ray_groups, self.ray_curves):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])

@@ -52,9 +52,9 @@ from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.phantom_settings import (
     emitter_from_file,
     emitter_to_file,
-    follow_emitter,
     phantom_from_file,
     phantom_to_file,
+    settle_opened_phantom,
 )
 from raycrafter.core.placement import put_source_in_front, source_plane_problem
 from raycrafter.core.project_elements import element_from_dict, element_to_dict
@@ -324,7 +324,7 @@ def _design_to_dict(state: OpticalState) -> dict:
             has_return_pass=bool(state.return_passes),
         ),
         "tissue_phantom": phantom_to_file(state.tissue_phantom),
-        "emitter": emitter_to_file(state.emitter),
+        "emitter": emitter_to_file(state),
         "source_medium_before_phantom": state.source_medium_before_phantom,
         "source_gap_tissue": state.source_gap_tissue,
         "light_guide": light_guide_to_dict(state.light_guide),
@@ -648,7 +648,9 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
         check_black_box_media(state)  # a box in an immersion medium stops every trace (#270)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
-    follow_emitter(state)  # a file from before the emitter set the object points
+    changed = settle_opened_phantom(state)
+    if changed and notes is not None:
+        notes.append(f"The {prefix}design has a tissue phantom, and {changed}.")
     return state
 
 

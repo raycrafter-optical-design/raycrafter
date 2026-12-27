@@ -16,7 +16,7 @@ its square. A ``BuildModel`` then gives, for any errors:
   peak of each image; ``strehl_of_lights``: that of each.
 
 What it leaves out is how two errors change each other's effect. ``adjustments``, which uses it,
-therefore traces some of the builds in full and says how far off the model was. It has no Qt code.
+therefore traces some of the builds and says how far off the model was. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -33,7 +33,10 @@ from raycrafter.core.tolerance_analyses import ErrorTerm
 from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.core.wavefront import trace_pupil_points
 
-RINGS, SPOKES = 6, 12  # the rays of each light: enough for aberrations of up to the tenth order
+FEW_RAYS = (6, 12)  # rings and spokes of each light: enough for aberrations up to the tenth order
+# For the image of a wavefront whose phase turns too far from one of those rays to the next, and for
+# light that a rim cuts: its edge falls between the rays (a point was up to 0.037 off with few)
+MANY_RAYS = (12, 36)
 # Planes tried between the fields' own best foci, and then again between the best's neighbours
 FOCUS_TRIALS = 41
 # Of each build, the lights with the largest error: one of them is the worst. In a poor image the
@@ -41,6 +44,12 @@ FOCUS_TRIALS = 41
 LIGHTS_LOOKED_AT, LIGHTS_IF_POOR = 4, 20
 POOR_WAVES = 0.12  # RMS, of the median build's worst light
 PEAK_STEPS = 3  # Newton steps to the peak of an image
+# The image of a wavefront with a larger error (waves, RMS) may be darkest where its tilt puts it, or
+# have several peaks. So the brightest place is first looked for on a grid of tilts (waves RMS,
+# either way; the first dark ring of a perfect image is at 0.305).
+SCATTERED_WAVES = 0.17
+SCAN_WAVES, SCAN_TILTS = 1.0, 17
+MOST_SCANNED = 512  # wavefronts at a time, for the memory
 SETTING_STEPS = 6  # to the best settings of all the adjustments together
 # What can be adjusted goes further than its tolerance, so what it does is measured over a longer
 # step (mm): what goes with the square of a move is then told from the rounding of the rays
@@ -158,7 +167,8 @@ class BuildModel:
     ) -> tuple[np.ndarray, np.ndarray]:
         """The lowest Strehl ratio over the lights in each build once the focus is set, and how
         far that was moved (mm; of the middle light if each has its own). ``focus_error_mm``: how
-        far from its best the focus is left in each build."""
+        far from its best the focus is left in each build. The peak of a poor image is not looked
+        for beside its middle, which would take too long for so many: it may come out too low."""
         waves, error, shift, travel = self._focused(errors, focus_error_mm)
         poor = float(np.median(error.max(axis=1))) > POOR_WAVES**2
         looked_at = np.argsort(error, axis=1)[:, -(LIGHTS_IF_POOR if poor else LIGHTS_LOOKED_AT) :]
@@ -173,7 +183,24 @@ class BuildModel:
         waves, _error, shift, _travel = self._focused(errors)
         waves = waves + shift[:, :, None] * self.focus
         tilts = np.broadcast_to(self.tilts, (len(errors), *self.tilts.shape))
-        return _peak(waves, tilts, self.share)
+        return _peak(waves, tilts, self.share, _brightest_tilt(waves, tilts, self.share))
+
+    def best_focus(self, errors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """How far the focus is moved in each build (mm), and what RMS wavefront error (waves)
+        that leaves every light (by build and light)."""
+        _waves, error, _shift, travel = self._focused(errors)
+        return travel, np.sqrt(np.maximum(error, 0.0))
+
+    @property
+    def is_cut(self) -> bool:
+        """True if some of a light's rays do not get through."""
+        return bool((self.share == 0.0).any())
+
+    @property
+    def strehl_as_it_is(self) -> np.ndarray:
+        """The Strehl ratio of every light of the design itself, its focus left alone."""
+        waves = self.parts[0]
+        return _peak(waves, self.tilts, self.share, _brightest_tilt(waves, self.tilts, self.share))
 
     def _focused(
         self, errors: np.ndarray, focus_error_mm: np.ndarray | None = None
@@ -214,10 +241,13 @@ class BuildModel:
         return waves, error, shift, travel
 
 
-def _peak(waves: np.ndarray, tilts: np.ndarray, share: np.ndarray) -> np.ndarray:
+def _peak(
+    waves: np.ndarray, tilts: np.ndarray, share: np.ndarray, start: np.ndarray | None = None
+) -> np.ndarray:
     """The peak of the image of each wavefront (the last axis is the rays), over that of a perfect
-    one: found by Newton steps from where the wavefront's mean tilt puts it."""
-    lean = np.zeros((*waves.shape[:-1], 2))
+    one: found by Newton steps from where the wavefront's mean tilt puts it, or from ``start``
+    (``_brightest_tilt``)."""
+    lean = np.zeros((*waves.shape[:-1], 2)) if start is None else start
     best = np.zeros(waves.shape[:-1])
     phase = 2.0 * np.pi * waves
     turns = 2.0 * np.pi * tilts
@@ -243,6 +273,23 @@ def _peak(waves: np.ndarray, tilts: np.ndarray, share: np.ndarray) -> np.ndarray
     return best
 
 
+def _brightest_tilt(waves: np.ndarray, tilts: np.ndarray, share: np.ndarray) -> np.ndarray:
+    """How much of the two ``tilts`` leads to about the peak of each image: none, unless the
+    wavefront's error is more than ``SCATTERED_WAVES``."""
+    lean = np.zeros((*waves.shape[:-1], 2))
+    shares = np.broadcast_to(share, waves.shape)
+    large = np.argwhere(np.sum(shares * waves**2, axis=-1) > SCATTERED_WAVES**2)
+    tried = np.linspace(-SCAN_WAVES, SCAN_WAVES, SCAN_TILTS)
+    for start in range(0, len(large), MOST_SCANNED):
+        chosen = tuple(large[start : start + MOST_SCANNED].T)
+        across = np.exp(2j * np.pi * tilts[chosen][:, :, None, :] * tried[:, None])
+        field_here = shares[chosen] * np.exp(2j * np.pi * waves[chosen])
+        image = np.abs((across[:, 0] * field_here[:, None, :]) @ np.swapaxes(across[:, 1], 1, 2))
+        first, second = np.divmod(image.reshape(len(image), -1).argmax(axis=1), SCAN_TILTS)
+        lean[chosen] = np.column_stack([tried[first], tried[second]])
+    return lean
+
+
 # ------------------------------------------------------------------ from a design
 
 
@@ -257,9 +304,11 @@ class _Waves:
     along: np.ndarray  # the direction cosine along the axis
 
 
-def _traced(state: OpticalState, lights: list[AnyField], collimated: bool) -> _Waves:
-    """The lights traced at the model's rays, less piston and tilt."""
-    x, y, share = polar_nodes(RINGS, SPOKES)
+def _traced(
+    state: OpticalState, lights: list[AnyField], collimated: bool, rays_of: tuple[int, int]
+) -> _Waves:
+    """The lights traced at the model's rays (rings and spokes), less piston and tilt."""
+    x, y, share = polar_nodes(*rays_of)
     waves = np.full((len(lights), x.size), np.nan)
     amplitude = np.zeros_like(waves)
     cosines = np.zeros((len(lights), 2, x.size))
@@ -297,11 +346,12 @@ def _model(
     terms: Sequence[ErrorTerm],
     moves: Sequence[Coordinate],
     collimated: bool,
+    rays_of: tuple[int, int] = FEW_RAYS,
 ) -> tuple[BuildModel, _Waves]:
     """The model without its focus (filled in by the two functions below)."""
     tolerance = {(term.element_index, term.error): term.tolerance for term in terms}
     coordinates = [*tolerance, *(move for move in moves if move not in tolerance)]
-    design = _traced(state, lights, collimated)
+    design = _traced(state, lights, collimated, rays_of)
     lit = np.isfinite(design.waves)
     changes, bends = [], []
     for element, error in coordinates:
@@ -314,13 +364,14 @@ def _model(
             moved = lights
             if element == SOURCE_INDEX:
                 moved = [moved_light(light, errors) for light in lights]
-            ends.append(_traced(perturbed(state, {element: errors}), moved, collimated).waves)
+            build = perturbed(state, {element: errors})
+            ends.append(_traced(build, moved, collimated, rays_of).waves)
         changes.append((ends[0] - ends[1]) / (2.0 * step))
         bends.append(((ends[0] + ends[1]) / 2.0 - design.waves) / step**2)
         lit &= np.isfinite(ends[0]) & np.isfinite(ends[1])
     if not lit.any(axis=1).all():
         raise ValueError("a small error keeps all the light of a field from getting through")
-    share = design.amplitude * polar_nodes(RINGS, SPOKES)[2] * lit
+    share = design.amplitude * polar_nodes(*rays_of)[2] * lit
     share /= share.sum(axis=1, keepdims=True)
     parts = np.where(lit, np.array([design.waves, *changes, *bends]), 0.0)
     model = BuildModel(
@@ -362,6 +413,7 @@ def imaging_model(
     grid: FieldGrid,
     terms: Sequence[ErrorTerm],
     moves: Sequence[Coordinate],
+    rays_of: tuple[int, int] = FEW_RAYS,
 ) -> BuildModel:
     """The model of a design with an image: ``grid``'s fields, the image plane refocused.
 
@@ -375,8 +427,10 @@ def imaging_model(
         ``tolerance_analyses.error_terms``'s.
     moves : sequence of (int, str)
         What may be adjusted too: ``(1, "gap_mm")``, ``(0, "decentre_x_mm")``.
+    rays_of : (int, int)
+        Rings and spokes of the rays of each light.
     """
-    model, design = _model(state, grid.lights, terms, moves, collimated=False)
+    model, design = _model(state, grid.lights, terms, moves, False, rays_of)
     focus = np.zeros_like(model.share)
     for number, light in enumerate(grid.lights):
         first, second = design.cosines[number]

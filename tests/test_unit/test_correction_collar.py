@@ -1,16 +1,19 @@
 """Turning a microscope objective's correction collar (``core.correction_collar``): what moves, what is
 refused, and the ways to do it (undo, scripts, the saved file)."""
 
+import copy
+
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import correction_collar, examples
+from raycrafter.core import apertures, correction_collar, examples, windows
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.lenscatalog import cousa
 from tests.return_pass_benches import tools_for_empty_bench
 
 OBJECTIVE = 5  # in the example, behind its two galvo mirrors
+SCAN_DEG = examples.COUSA_SCAN_DEG
 
 
 @pytest.fixture
@@ -91,7 +94,6 @@ def test_a_collar_at_its_best_stays(state):
     assert correction_collar.collar_gap_mm(state.elements[OBJECTIVE]) == gap_mm
 
 
-@pytest.mark.xfail(strict=True, reason="#599: the galvo example finds another collar setting")
 def test_set_for_bench_keeps_the_depth_in_the_water(state):
     state.elements[OBJECTIVE + 1] = OpticalModel.make_window(
         12.0, 0.5, "N-BK7", "Uncoated", state.elements[OBJECTIVE + 1].z
@@ -99,13 +101,74 @@ def test_set_for_bench_keeps_the_depth_in_the_water(state):
     state.elements[OBJECTIVE + 1].medium_after = "SEAWATER"
     state.image_z = state.elements[OBJECTIVE + 1].back_z + 0.35
     setting = correction_collar.set_for_bench(state, OBJECTIVE)
-    assert setting.gap_mm == pytest.approx(5.77, abs=0.01)
+    # 5.769 mm and 0.066 waves with three beams tilted at one point (#599): see the tests below
+    assert setting.gap_mm == pytest.approx(5.750, abs=0.005)
+    assert setting.rms_waves == pytest.approx(0.096, abs=0.002)
     assert setting.rms_waves < setting.rms_before_waves
     assert state.image_z - state.elements[OBJECTIVE + 1].back_z == pytest.approx(0.35)
     # Looked for again from there, nothing is left to do
     again = correction_collar.best_setting(state, OBJECTIVE)
     assert again.is_as_it_was
     assert again.refocus_mm == pytest.approx(0.0, abs=1e-4)
+
+
+def without_galvos(state: OpticalState, turn_z_mm: float, angles: list) -> OpticalState:
+    """The example's lenses with 5 mm beams, cut off at 5 mm, that turn by these (y, x) angles
+    in degrees at ``turn_z_mm``, in place of its galvo pair."""
+    plain = copy.deepcopy(state)
+    plain.elements = plain.elements[2:]
+    plain.source_gap_locked = False
+    plain.source_z = turn_z_mm
+    plain.fields = [
+        BeamField(
+            diameter_mm=examples.COUSA_BEAM_MM,
+            angle_deg=y_deg,
+            angle_x_deg=x_deg,
+            wavelength_nm=examples.TWO_PHOTON_NM,
+        )
+        for y_deg, x_deg in angles
+    ]
+    plain.selected_field_index = 0
+    return plain
+
+
+def with_thick_glass(state: OpticalState) -> OpticalState:
+    windows.set_window(state, OBJECTIVE + 1, thickness_mm=0.5)
+    return state
+
+
+@pytest.mark.parametrize(("mirror", "angles_yx_deg"), [(0, (0, SCAN_DEG)), (1, (SCAN_DEG, 0))])
+def test_the_best_setting_is_the_same_however_the_beam_is_turned(state, mirror, angles_yx_deg):
+    """#599: scanned beams, whose launch, weights and cut pupil are worked out in their own way,
+    give the setting of plain beams that turn where the mirror stands, if both are cut at 5 mm."""
+    with_thick_glass(state)
+    tilted = without_galvos(state, state.elements[mirror].z, [angles_yx_deg])
+    expected = correction_collar.best_setting(tilted, OBJECTIVE - 2)
+
+    scan_angles = angles_yx_deg[::-1]  # one of each mirror, in their order: x, then y
+    state.fields = [light for light in state.fields if light.scan_angles_deg == scan_angles]
+    assert len(state.fields) == 1
+    state.selected_field_index = 0
+    state.elements.insert(0, apertures.make_aperture(48.0, examples.COUSA_BEAM_MM, None))
+    found = correction_collar.best_setting(state, OBJECTIVE + 1)
+    assert found.gap_mm == pytest.approx(expected.gap_mm, abs=0.003)
+    assert found.rms_waves == pytest.approx(expected.rms_waves, abs=0.0005)
+
+
+def test_the_corners_of_a_scan_raise_the_error_that_is_left(state):
+    """#599: why the example has 0.096 waves left where three beams in a row had 0.066."""
+    with_thick_glass(state)
+    middle_mm = 0.5 * (state.elements[0].z + state.elements[1].z)
+    angles = (-SCAN_DEG, 0.0, SCAN_DEG)
+    row = correction_collar.best_setting(
+        without_galvos(state, middle_mm, [(y_deg, 0.0) for y_deg in angles]), OBJECTIVE - 2
+    )
+    assert row.gap_mm == pytest.approx(5.769, abs=0.002)
+    assert row.rms_waves == pytest.approx(0.066, abs=0.001)
+    grid = correction_collar.best_setting(
+        without_galvos(state, middle_mm, [(y, x) for y in angles for x in angles]), OBJECTIVE - 2
+    )
+    assert grid.rms_waves == pytest.approx(0.091, abs=0.001)
 
 
 def test_undo_and_the_saved_file(tmp_path):

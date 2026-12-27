@@ -188,7 +188,7 @@ class FileActions:
         self.show_replaced_design()
 
     def new_from_example(self, name: str) -> None:
-        """Help > Examples > ``name``: start again from that example design."""
+        """An example submenu of Help > ``name``: start again from that example design."""
         if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design_from_example(name)
@@ -611,6 +611,7 @@ class FileActions:
         self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.docked.frame_next_scene()  # the camera was placed for the design before
         self.window.side_view.zoom.fit()  # likewise what was zoomed in on
+        self.window.side_view.section_switch.show_opened(self.model.state)
         self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 

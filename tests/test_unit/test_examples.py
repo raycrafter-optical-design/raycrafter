@@ -1,4 +1,4 @@
-"""The example designs (Help > Examples): each is built, and does what its name says."""
+"""The example designs (Help's example submenus): each is built, and does what its name says."""
 
 from dataclasses import replace
 

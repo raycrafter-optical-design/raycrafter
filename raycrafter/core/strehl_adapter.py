@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, GAP, AdjustmentAdvice
+from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
@@ -55,7 +55,6 @@ WORDS = ((0.9, "very sharp"), (0.8, "sharp"), (0.5, "soft"), (0.0, "blurred"))
 WORDS_WITHOUT_IMAGE = ((0.9, "nearly perfect"), (0.8, "good"), (0.5, "fair"), (0.0, "poor"))
 USUAL_LOWEST = 0.7  # of the scale, unless a design is below it
 MOST_ADVICE = 4  # what is said to help a request that nothing can meet
-ORDINALS = ("first", "second")  # gaps
 IN_THE_WAY = "IN THE WAY: "  # in the engines' sentences on the two limits
 
 # The stages, in order
@@ -183,10 +182,10 @@ class Steps:
             self._tell(CHECK, within, doing if " of " in doing else "")
         elif text.startswith("As built"):
             within = (fraction - checked) / shares.build
-            self._tell(BUILD, within, _which_design(text.removeprefix("As built, ")))
+            self._tell(BUILD, within, which_design(text.removeprefix("As built, ")))
         elif text.startswith("What to adjust"):
             within = (fraction - checked - shares.build) / shares.adjust
-            self._tell(ADJUST, within, _which_design(text.removeprefix("What to adjust, ")))
+            self._tell(ADJUST, within, which_design(text.removeprefix("What to adjust, ")))
 
     def _tell(self, key: str, within: float, doing: str = "") -> None:
         stage = self.keys.index(key)
@@ -199,7 +198,7 @@ class Steps:
         self.teller.measure = reporter.measure([self.teller.best], built)
 
 
-def _which_design(text: str) -> str:
+def which_design(text: str) -> str:
     """ "design 2 of 9 (LA1 + LB2)" of an engine's "design 2 of 9 (LA1 + LB2): tracing"."""
     doing = text.rsplit("): ", 1)[0]
     return doing + ")" * (doing.count("(") - doing.count(")"))
@@ -232,12 +231,19 @@ class Reporter:
         Where the worst Strehl ratio is taken, e.g. "at the worst place of the image".
     has_image : bool
         False if the light leaves parallel.
+    shown_as : callable, optional
+        The bench to draw a design from, if not its own.
+    set_parallel : str
+        What is set to make the light parallel, where a design has an image only because an ideal
+        lens stands for the objective behind it; empty for all others.
     """
 
     request: Any
     facts: Callable[[FoundDesign], list[Fact]]
     judged_at: str
     has_image: bool = True
+    shown_as: Callable[[FoundDesign], OpticalState] | None = None
+    set_parallel: str = ""
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
         """The Strehl ratio in practice; the design's own if none was toleranced."""
@@ -250,7 +256,9 @@ class Reporter:
         ]
         lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
         design = "The design itself is without errors"
-        if self.has_image:
+        if self.set_parallel:
+            design += ", with one focus for all angles and colours"
+        elif self.has_image:
             design += ", focused where the image as a whole is sharpest"
         practice = (
             f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
@@ -278,7 +286,8 @@ class Reporter:
         elif as_built is not None:
             value, low, high = as_built.median_strehl, as_built.low_strehl, as_built.high_strehl
         wavelengths = self.request.wavelengths_nm
-        advice = design.adjustments
+        advice, focuses = design.adjustments, self.has_image and not self.set_parallel
+        shown = design.state if self.shown_as is None else self.shown_as(design)
         return ReportedDesign(
             key=key,
             kind=kind,
@@ -292,14 +301,14 @@ class Reporter:
             places=self.places(design),
             curve=self.curve(design),
             drawing=drawing_of(
-                design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
+                shown, wavelengths[len(wavelengths) // 2], with_image=self.has_image
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice, as_built, self.has_image),
+            adjustments=() if advice is None else _adjustments(advice, as_built, focuses),
             adjustments_known=advice is not None,
-            advice=() if advice is None else _advice(advice, self.has_image),
-            lengths=air_lengths(design.state, self.has_image),
+            advice=() if advice is None else _advice(advice, as_built, focuses),
+            lengths=air_lengths(shown, self.has_image),
             notes=self._notes(design),
             title=title,
         )
@@ -322,7 +331,9 @@ class Reporter:
         as_built = design.measures.as_built
         if as_built is not None:
             gap = as_built.adjusted_gap
-            if not self.has_image:
+            if self.set_parallel:
+                said = f"{self.set_parallel} set anew"
+            elif not self.has_image:
                 said = "the space between the lenses set anew"
             else:
                 said = "the focus set anew"
@@ -429,7 +440,7 @@ class Reporter:
         if len(known) < 2:
             return None
         places: list[float | None] = [None] * len(known)
-        if self.has_image and design.state is not None:
+        if self.has_image and not self.set_parallel and design.state is not None:
             places = image_places_mm(design.state, [at for _key, at in known])
         points = []
         for (key, at), strehl, place in zip(known, strehls, places, strict=True):
@@ -440,7 +451,8 @@ class Reporter:
                 else (there.median_strehl, there.low_strehl, there.high_strehl)
             )
             points.append(CurvePoint(at, strehl, practice, low, high, place))
-        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
+        in_an_image = not self.set_parallel
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image, in_an_image)
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
@@ -636,22 +648,31 @@ def _both_ways(kind: str) -> str:
     return ", sideways and up and down" if kind == CENTRING else ""
 
 
-def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
+def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool) -> tuple[str, ...]:
     """The focus, which is always set, and what can be fixed."""
     if has_image:
         said = ["The focus is always set, by moving the camera or image plane"]
     else:
-        said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
+        said = [
+            f"The light is always set parallel, by {advice.focus_what.split(',')[0].split(' (')[0]}"
+        ]
     said[0] += (
         f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
         f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
-        named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)
+        *others, last = [f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps]
+        named = f"{', '.join(others)} and {last}" if others else last
         some = len(advice.fixed_gaps) > 1
         said.append(
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
             f"{'plain spacers' if some else 'a plain spacer'}."
+        )
+    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    if as_built is not None and set_gap is not None and not advice.needed:
+        said.append(
+            f"The {as_built.median_strehl:.2f} above is with the {ORDINALS[set_gap - 1]} gap set too. "
+            f"With only the focus set, tolerancing suggests {advice.strehl_focus_only:.2f}."
         )
     if advice.builds == advice.checked_builds:
         said.append(f"This is known only roughly, from {advice.builds} builds.")

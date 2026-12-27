@@ -54,7 +54,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
-        better than one achromat. Runs in the background, 5 to 15 minutes (about 2 with
+        better than one achromat. Runs in the background, 1 to 5 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 

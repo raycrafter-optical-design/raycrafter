@@ -5,6 +5,7 @@ import json
 import math
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,7 @@ from raycrafter.core import (
     lens_search,
     scan_lens_adapter,
     search_adapter,
+    search_finish,
     strehl_adapter,
     tube_lens_adapter,
 )
@@ -38,6 +40,7 @@ from raycrafter.core.search_forms import (
     FREE_SPACE,
     ONTO_DETECTOR,
     PULSE,
+    SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
 )
@@ -362,7 +365,7 @@ def jobs():
 
 def test_every_joined_search_has_its_worker(jobs):
     keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs)]
-    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, ONTO_DETECTOR]
+    assert keys == [TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE, EXPANDER, ONTO_DETECTOR]
     assert set(lens_search_worker.RUN) == set(keys)
 
 
@@ -451,7 +454,7 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
         "", "the camera", 1.0, 0.01, 0.78, 0.7, [an_adjustment(*first, 0.78, 0.82)], [], [], 0.0,
         300, 6, 0.0,
     )  # fmt: skip
-    advice = adjustments.beside_as_built(advice, built.median_strehl, built.adjusted_gap)
+    advice = adjustments.beside_as_built(advice, 0.79, 0.7, built.adjusted_gap)
     (told,) = strehl_adapter._adjustments(advice, built, has_image=True)
     assert told.gain == (
         f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
@@ -459,6 +462,46 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
     )
     if before != 0.78:  # the sentence for scripts is written again with the numbers
         assert f"{before} \u2192 {after}" in advice.advice
+        lows = (advice.low_strehl_focus_only, advice.needed[0].low_strehl_with)
+        assert any(low == pytest.approx(0.7) for low in lows)
+    else:
+        assert advice.advice.endswith(
+            "(The 0.79 it is ranked by is with the second gap set in each build too.)"
+        )
+
+
+def test_a_gap_that_is_set_in_the_list_but_not_worth_it_is_told():
+    """Then the advice says that the focus is enough, and the list's figure is with the gap set."""
+    built = AsBuilt(0.79, 0.01, 0.7, 0.85, 0.5, 0.85, 60, [980.0], True, 1)
+    advice = adjustments.AdjustmentAdvice(
+        "", "the camera", 1.0, 0.01, 0.78, 0.7, [], [], [1], 0.012, 300, 6, 0.0
+    )
+    *_, told = strehl_adapter._advice(advice, built, has_image=True)
+    assert told == (
+        "The 0.79 above is with the first gap set too. With only the focus set, tolerancing "
+        "suggests 0.78."
+    )
+
+
+@pytest.mark.parametrize("has_image", [True, False])
+def test_the_advice_starts_from_the_number_of_the_list(has_image):
+    """With a beam expander too, whose builds name the gap that makes the light parallel."""
+    gap = None if has_image else 1
+    built = AsBuilt(0.79, 0.01, 0.71, 0.85, 0.5, 0.85, 60, [980.0], gap is not None, gap)
+    design = SimpleNamespace(name="A + B", measures=SimpleNamespace(as_built=built), notes=[])
+    needed = [an_adjustment(CENTRING, 1, 0.77, 0.82)]
+    advice = adjustments.AdjustmentAdvice(
+        "", "the camera", 1.0, 0.01, 0.77, 0.7, needed, [], [], 0.0, 300, 6, 0.0
+    )
+    covered: list[str] = []
+    stopped = search_finish.advise_designs(
+        [design], lambda *_: advice, (True, True), covered, lambda *_: None, never, has_image
+    )
+    assert not stopped and design.notes == []
+    found = design.adjustments
+    assert (found.strehl_focus_only, found.low_strehl_focus_only) == pytest.approx((0.79, 0.71))
+    assert found.needed[0].strehl_before == pytest.approx(0.79)
+    assert found.strehl_with_all == pytest.approx(0.84)
 
 
 def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():

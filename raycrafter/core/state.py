@@ -713,10 +713,11 @@ class OpticalState:
     tissue_phantom : TissuePhantom or None
         The scattering tissue whose top is the source plane (or a coverslip on it), for the
         tissue-phantom analyses; None (the default) if there is none
-        (``raycrafter.core.phantom_settings``). It changes no optics.
+        (``raycrafter.core.phantom_settings``). With one, its emitter sets the fields.
     emitter : Emitter or None
-        Where in the phantom the light starts; None (the default) for a disc as wide as the
-        object field (``phantom_settings.default_emitter``). It changes no optics.
+        Where in the phantom the light starts; None (the default) for
+        ``phantom_settings.default_emitter``. The fields are object points at its middle and
+        edge.
     source_medium_before_phantom : str or None
         The source gap's medium before ``phantom_settings.set_tissue_phantom`` filled it with
         the tissue (under a coverslip), so that clearing the phantom puts it back; None if the
@@ -775,9 +776,10 @@ class OpticalState:
     # The fields as they were before the last switch between beams and object points, so that
     # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
     # Not saved in files.
-    # The object points before a tissue phantom took their place, for this session
-    fields_before_phantom: tuple[AnyField, ...] = field(default=(), compare=False)
     set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
+    # The object points before a tissue phantom's emitter took their place, which
+    # ``phantom_settings.clear_tissue_phantom`` puts back. Not saved in files.
+    fields_before_phantom: tuple[AnyField, ...] = field(default=(), compare=False)
     # Where the source plane was before switching to object points moved it, and where it was
     # moved to (``fields.set_finite_object``). Not saved either.
     set_aside_source: SetAsideSource | None = field(default=None, compare=False)
@@ -1036,8 +1038,8 @@ def state_to_dict(state: OpticalState) -> dict:
 
     A flat surface has an infinite radius. Python's ``json`` module writes and reads that as
     ``Infinity``, which is enough for RayCrafter talking to itself (``state_from_dict``).
-    ``set_aside_fields`` and ``set_aside_source`` are left out: they belong to the session,
-    not the design.
+    ``set_aside_fields``, ``set_aside_source`` and ``fields_before_phantom`` are left out: they
+    belong to the session, not the design.
     """
     data = asdict(
         replace(state, set_aside_fields=(), set_aside_source=None, fields_before_phantom=())

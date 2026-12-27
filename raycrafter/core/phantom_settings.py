@@ -37,7 +37,7 @@ from raycrafter.core.scattered_collection import (
     phantom_medium,
     phantom_unavailable_reason,
 )
-from raycrafter.core.state import ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.tissue_scattering import (
     NON_SCATTERING,
     UM_PER_MM,
@@ -361,6 +361,55 @@ def follow_emitter(state: OpticalState) -> None:
     state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
 
 
+def settle_opened_phantom(state: OpticalState) -> str:
+    """Make a design just read from a file follow its emitter, and say what that changed ("" if
+    nothing).
+
+    A file of 0.1.8 or earlier may hold a phantom with no emitter of its own. That meant a disc
+    as wide as the object field, 1 um thick, at the tissue's top, which the design keeps, so
+    that its phantom gives the results it did. (A file of a newer version always holds the
+    emitter's values.) Its object points stay if they are on the axis and at the emitter's
+    edge; others are replaced, and a light guide goes.
+    """
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return ""
+    if state.emitter is None:
+        radius_mm = max(
+            (
+                math.hypot(light.height_x_mm, light.height_y_mm)
+                for light in state.fields
+                if isinstance(light, ObjectPoint)
+            ),
+            default=0.0,
+        )
+        state.emitter = Emitter("disc", radius_um=max(1.0, radius_mm * UM_PER_MM), thickness_um=1.0)
+    elif state.emitter == default_emitter():
+        state.emitter = None  # it was the default when it was saved
+    light_guide.clear_light_guide(state)
+    before = state.fields
+    follow_emitter(state)
+    if _points_drawn(before) == _points_drawn(state.fields):
+        state.fields = before  # with the NA and colours they were saved with
+        return ""
+    state.fields_before_phantom = tuple(before)
+    return (
+        "its light is now drawn from object points on the axis and at the edge of the tissue "
+        "phantom's emitter, in place of the fields in the file: spots and other plots differ, "
+        "the phantom's own results do not"
+    )
+
+
+def _points_drawn(lights: list[AnyField]) -> list[tuple[float, float, float]] | None:
+    """Where object points are (x, y, in mm) and their wavelength; None if any is a beam."""
+    points = [light for light in lights if isinstance(light, ObjectPoint)]
+    if len(points) < len(lights):
+        return None
+    return [
+        (light.height_x_mm, round(light.height_y_mm, 9), light.wavelength_nm) for light in points
+    ]
+
+
 def default_emitter() -> Emitter:
     """The emitter of a design that sets none: a disc of ``DEFAULT_EMITTER_RADIUS_UM``,
     ``DEFAULT_EMITTER_THICKNESS_UM`` thick, ``DEFAULT_EMITTER_DEPTH_UM`` deep."""
@@ -486,9 +535,13 @@ def phantom_from_file(data: object) -> TissuePhantom | None:
     return TissuePhantom(**values)
 
 
-def emitter_to_file(emitter: Emitter | None) -> dict | None:
-    """The emitter as a project file holds it (None: the default, ``default_emitter``)."""
-    return None if emitter is None else {key: getattr(emitter, key) for key in EMITTER_KEYS}
+def emitter_to_file(state: OpticalState) -> dict | None:
+    """The emitter as a project file holds it: with a phantom always its values, the default's
+    too, as None means another emitter to earlier versions (``settle_opened_phantom``)."""
+    if state.tissue_phantom is None and state.emitter is None:
+        return None
+    emitter = emitter_in_use(state)
+    return {key: getattr(emitter, key) for key in EMITTER_KEYS}
 
 
 def emitter_from_file(data: object) -> Emitter | None:

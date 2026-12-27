@@ -349,3 +349,30 @@ def test_a_part_is_placed_from_above_as_its_ghost_shows(application):
     view.set_hovered_element(0)
     assert "turns light to +x" in view.name_tag.toPlainText()
     window.close()
+
+
+def test_a_design_that_scans_only_in_x_opens_from_above(application, tmp_path):
+    """Opening turns the view, and back for the next design; an edit or the user's own choice of
+    section is left alone."""
+    paths = {}
+    for name, light_to in (("x", "+x"), ("y", "+y")):
+        bench = Bench(empty=True)
+        bench.add_scanner("QS7X-AG", z_mm=40.0, light_to=light_to)
+        paths[name] = tmp_path / f"{name}.raycrafter"
+        save_project(model_of(bench).state, paths[name])
+    window = MainWindow()
+    window.show()
+    switch = window.side_view.section_switch
+    window.files._load_project(str(paths["x"]))
+    assert window.side_view.section == X_SECTION and switch.button.text() == "x/z"
+    window.files._load_project(str(paths["y"]))
+    assert window.side_view.section == Y_SECTION
+
+    window.model.set_mirror(0, turn_deg=0.0)  # an edit: it scans in x now
+    window.request_update()
+    assert window.side_view.section == Y_SECTION
+
+    switch.toggle()  # the user's choice stays for the next design
+    window.files._load_project(str(paths["y"]))
+    assert window.side_view.section == X_SECTION
+    window.close()
