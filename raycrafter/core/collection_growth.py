@@ -83,6 +83,7 @@ HOPELESS = 0.10
 HOPELESS_OF_FIVE = 0.05  # each placing takes minutes, and nearly all of that is spent after this
 FIRST_PAIRS = 12  # lenses of evenly spread focal lengths, to start the pools of two lenses from
 WIDTH = 6  # designs of a pool that are grown from, and settled
+NO_FIFTH = 0.07  # an order of four lenses this far behind the best is given no fifth
 WIDTH_OF_FIVE = 3  # the same for five lenses
 # Five lenses also begin from this many different first pairs with as many last pairs, taken from the
 # best designs with four lenses of each placing
@@ -337,7 +338,8 @@ class _Growth:
 
     def _most_promising_first(self, wanted: Sequence[CollectionScene]) -> list[CollectionScene]:
         """Placings of five lenses in the order of the best with one fewer that each can be grown
-        from, so that those far behind are soon known to be."""
+        from. Those whose best is ``NO_FIFTH`` behind the others' are left out: in three scenes a
+        fifth lens brought at most 5 points."""
         if len(wanted[0].slots) < 5:
             return list(wanted)
 
@@ -347,7 +349,12 @@ class _Growth:
                 (pool.found[pool.best(1)[0]][0] for pool in parents if pool.found), default=0.0
             )
 
-        return sorted(wanted, key=promise, reverse=True)
+        hopes = {scene: promise(scene) for scene in wanted}
+        least = max(hopes.values()) - NO_FIFTH
+        kept = [scene for scene in wanted if hopes[scene] >= least]
+        self.outcome.orders_left_out += len(wanted) - len(kept)
+        self.pools_in_all -= len(wanted) - len(kept)
+        return sorted(kept, key=lambda scene: -hopes[scene])
 
     def _keep_if_fewer(self, scene: CollectionScene, pool: _Pool) -> None:
         """Hand on the best of a placing with fewer lenses than were asked for, unless a lens that

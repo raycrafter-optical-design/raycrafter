@@ -643,6 +643,10 @@ class ScaleHeading(QWidget):
             right -= width + 26
 
 
+def _width(painter: QPainter, text: str) -> int:
+    return painter.fontMetrics().horizontalAdvance(text)
+
+
 class _Tile(QAbstractButton):
     """One number of lenses: the best design with it, on the scale, and how good it is in a word."""
 
@@ -701,6 +705,11 @@ class _Tile(QAbstractButton):
         painter.setPen(QColor(palette.TEXT if self.isEnabled() else palette.TEXT_DISABLED))
         left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        while serif.pixelSize() > 11 and _width(painter, self.name) > top.width():
+            serif.setPixelSize(
+                serif.pixelSize() - 1
+            )  # with five numbers of lenses the tiles are narrow
+            painter.setFont(serif)
         painter.drawText(top, left, self.name)
         if self.design is None:
             painter.setFont(small_font(self.font()))
@@ -712,6 +721,10 @@ class _Tile(QAbstractButton):
         painter.setFont(bold_font(self.font()))
         value = design_figures(self.measure, self.design, brief=True)
         if self.is_tall:
+            if _width(painter, value) > top.width():
+                value = value.replace(" middle", "").replace(
+                    " edge", ""
+                )  # as in the list, in order
             painter.drawText(top.translated(0, 21), left, value)
         else:
             painter.drawText(top, right, value)

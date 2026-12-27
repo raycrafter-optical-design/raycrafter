@@ -802,6 +802,11 @@ def _statement_for_more(outcome: SearchOutcome) -> str:
     said += ", before the search was stopped." if outcome.stopped else "."
     if len(asked_for) > 1:
         said += f" The lenses were tried in {len(asked_for)} orders among the cubes; a poor order was left early."
+    if outcome.orders_left_out:
+        said += (
+            f" {outcome.orders_left_out} more orders were not tried with {number}: with one lens fewer "
+            "they were far behind."
+        )
     return said
 
 

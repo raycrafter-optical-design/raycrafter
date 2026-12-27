@@ -163,6 +163,8 @@ class SearchOutcome:
     fewer : dict
         More than two lenses: by each smaller number of lenses the ``FEWER_KEPT`` best that the
         search found on its way, each with the placing it stands in (its ``choice`` is not used).
+    orders_left_out : int
+        Five lenses: orders among the cubes that were not tried, as they do much worse with four.
     stopped : bool
         True if it was stopped, or its time ran out.
     seconds : float
@@ -182,6 +184,7 @@ class SearchOutcome:
     seconds: float = 0.0
     placings: list[PlacingFound] = field(default_factory=list)
     fewer: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
+    orders_left_out: int = 0
 
     @property
     def tenth_ranking(self) -> float:

@@ -77,3 +77,14 @@ W: behind a 2 mm guide of NA 0.3 thousands of pairs bring all but the coatings' 
 D: `follow_emitter` makes them: on the axis and at the emitter's edge in y, NA 0.1, on the source plane (not at the emitter's depth); editing fields is refused; removing the phantom brings the old points back (this session only). Default emitter: disc, 500 um radius, 5 um thick, 100 um deep.
 D: files: the emitter is always written out (0.1.8 reads None as its own default); None read with a phantom = 0.1.8's default, kept as an explicit emitter, so the phantom's results stay (`settle_opened_phantom`). Saved points that differ are replaced, with a note.
 W: the operator: the drawn rays must be the light the phantom describes; points left over from "object points" (2 mm off axis on a 9 mm objective) were meaningless.
+
+### 261227 Up to five lenses onto a detector; "at most" as in the other searches (#593)
+D: five lenses are grown as four are, but also begun from the first two lenses of one good design with four and the last two of
+another, with every lens tried between them (`_join_halves`), in the order of promise; 3 designs of a pool are grown and settled, not 6; an
+order 7 points behind with four gets no fifth.
+W: 5 mm guide of NA 0.59, two cubes, two to five lenses, per cent on the detector: PDA45 with DFM1/M 48 60 70 75; PDA45 with DFM2 62 74 80 79; PMT5101/M
+with DFM1/M 54 82 90 95. The best has 2 + 1 + 2 lenses about the cubes each time. Without the narrowing 43 min and 74.9 %, with it 31 min and 74.5 %.
+D: what a further lens must add is 3 points of light (`WORTH_A_LENS`), and more than the search's own error, taken as 1 point for each
+(`SEARCH_ERROR`): two such errors, at 1.96, are 2.8 points. W: a lens is an extra part to buy, hold and clean; the same scene searched
+in two ways ends up to a point apart. N: with four lenses one scene ended 2 points apart (90 and 92), so near 3 points the advice can be wrong.
+D: the designs with fewer lenses come from the pools that growth makes anyway, so they cost seconds.
