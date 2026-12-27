@@ -10,6 +10,7 @@ import pytest
 from raycrafter.control import lens_search_jobs, lens_search_worker
 from raycrafter.core import (
     collection_adapter,
+    collection_growth,
     collection_results,
     lens_search,
     search_adapter,
@@ -134,6 +135,22 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     assert whole >= best.value - 0.1  # a mount can only take light away
     shown = 100.0 * compute_collection(result.benches[best.key]).delivered
     assert shown == pytest.approx(whole, abs=1.0)
+
+
+def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
+    few_collecting_lenses, monkeypatch
+):
+    for name, less in (("WIDTH", 1), ("FIRST_PAIRS", 2), ("NEARER", (1.0,)), ("MOST_TRIALS", 100)):
+        monkeypatch.setattr(collection_growth, name, less)
+    told = []
+    values = {**collection_adapter.joined_form().starting_values(), "edmund": False}
+    result = collection_adapter.run({**values, "most_lenses": 4}, told.append, never)
+    fractions = [each.fraction for each in told]
+    assert fractions == sorted(fractions) and fractions[-1] <= 1.0
+    assert told[-1].best is not None and len(told[-1].best.parts) == 4
+    assert all(len(design.parts) == 4 for design in result.report.designs)
+    orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
+    assert "2 lenses, C4W, 2 lenses" in orders and "3 lenses, C4W, 1 lens" in orders
 
 
 def ended(run, within_s: float = 240.0):

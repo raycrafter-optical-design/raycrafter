@@ -42,7 +42,7 @@ ROUND, SQUARE = "round", "square"
 DEFAULT_CLEARANCE_MM = 2.0
 DEFAULT_FOCAL_LENGTHS_MM = (8.0, 80.0)
 DEFAULT_MARGIN_POINTS = 5.0
-MOST_LENS_SLOTS = 3
+MOST_LENS_SLOTS = 4
 CEILING_SAMPLES = 2**16
 MOST_SINE_SQUARED = 0.9999
 # The widest lens a cage takes, by the cage's name in ``optomech`` (a mounted lens of the cage's
@@ -164,6 +164,9 @@ class CollectionScene:
         In points of the share of light (5 means 0.05), for each such lens.
     longest_mm : float or None
         The longest the design may be, from the guide's end to the detector's active area.
+    any_placing : bool
+        True if the lens slots may also stand at other places among the cubes than ``parts``
+        says (``placings``). Two slots have one placing only.
     """
 
     source: GuideSource
@@ -175,6 +178,7 @@ class CollectionScene:
     preferred_supplier: str | None = None
     preference_margin_points: float = DEFAULT_MARGIN_POINTS
     longest_mm: float | None = None
+    any_placing: bool = False
 
     @property
     def slots(self) -> tuple[LensSlot, ...]:
@@ -216,8 +220,8 @@ def check_scene(scene: CollectionScene) -> None:
     slots = scene.slots
     if not 2 <= len(slots) <= MOST_LENS_SLOTS:
         raise ValueError(
-            f"A search needs two or three lens slots, not {len(slots)}: a single lens is not served "
-            "yet, and four are too many to search"
+            f"A search needs two, three or four lens slots, not {len(slots)}: a single lens is not "
+            "served yet, and five are too many to search"
         )
     if not isinstance(scene.parts[0], LensSlot) or not isinstance(scene.parts[-1], LensSlot):
         raise ValueError(
@@ -343,6 +347,55 @@ def cube_choices(scene: CollectionScene) -> list[CollectionScene]:
         if len(cages) <= 1:
             choices.append(replace(scene, parts=tuple(parts)))
     return choices
+
+
+def placings(scene: CollectionScene) -> list[CollectionScene]:
+    """The scene in every placing of its lens slots among its cubes, itself first; only itself
+    unless it has ``any_placing``. The slots keep their order and so do the cubes, and a lens
+    stands first and last: with one cube three lenses are 2 + 1 or 1 + 2 (before + behind)."""
+    if not scene.any_placing:
+        return [scene]
+    slots = scene.slots
+    others = [part for part in scene.parts if not isinstance(part, LensSlot)]
+    found = [scene]
+    for places in itertools.combinations(range(1, len(scene.parts) - 1), len(others)):
+        left_slots, left_others = iter(slots), iter(others)
+        parts = tuple(
+            next(left_others) if place in places else next(left_slots)
+            for place in range(len(scene.parts))
+        )
+        if parts != scene.parts:
+            found.append(replace(scene, parts=parts))
+    return found
+
+
+def with_one_less(scene: CollectionScene) -> list[tuple[CollectionScene, int]]:
+    """The scenes that become this one by one lens slot more, and which slot of this one that is.
+    A scene comes once for each place the new slot may take in it. None for two slots."""
+    if len(scene.slots) <= 2:
+        return []
+    found: list[tuple[CollectionScene, int]] = []
+    slot = -1
+    for place, part in enumerate(scene.parts):
+        if not isinstance(part, LensSlot):
+            continue
+        slot += 1
+        parts = scene.parts[:place] + scene.parts[place + 1 :]
+        if isinstance(parts[0], LensSlot) and isinstance(parts[-1], LensSlot):
+            found.append((replace(scene, parts=parts), slot))
+    return found
+
+
+def placing_text(scene: CollectionScene) -> str:
+    """In what order the lenses and cubes of a scene stand, such as "2 lenses, DFM1/M, 1 lens"."""
+    words = []
+    for is_lens, group in itertools.groupby(scene.parts, lambda part: isinstance(part, LensSlot)):
+        parts = list(group)
+        if is_lens:
+            words.append("1 lens" if len(parts) == 1 else f"{len(parts)} lenses")
+        else:
+            words += [part.part if isinstance(part, CageCube) else "glass cube" for part in parts]
+    return ", ".join(words)
 
 
 def lens_diameter_range_mm(scene: CollectionScene, slot: LensSlot) -> tuple[float, float]:
@@ -510,16 +563,21 @@ def recipe_a(
     """Recipe A of #593: a light guide onto a small detector through one or two cage cubes.
 
     The first cube turns the light by 90 degrees (a dichroic), a second one is empty and passed
-    straight. With two lenses they stand before and behind the cubes; a third stands between
-    two cubes, or behind the first lens where there is one cube. ``settings`` are
-    ``CollectionScene``'s others (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``).
+    straight. With two lenses they stand before and behind the cubes. Three or four are tried in
+    every placing among the cubes (``any_placing``; False for one placing only: a third stands
+    between two cubes, or behind the first lens where there is one cube, and of four two stand
+    before the cubes and two behind). ``settings`` are ``CollectionScene``'s others
+    (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``).
     """
+    settings = {"any_placing": lenses > 2, **settings}
     cube_parts = [CageCube(cube, REFLECTED), CageCube(cube, STRAIGHT)][:cubes]
     parts: list = [LensSlot()]
     if lenses == 3 and cubes == 2:
         parts += [cube_parts[0], LensSlot(), cube_parts[1]]
     elif lenses == 3:
         parts += [LensSlot(), *cube_parts]
+    elif lenses > 3:
+        parts += [LensSlot(), *cube_parts, *[LensSlot()] * (lenses - 3)]
     else:
         parts += cube_parts
     parts.append(LensSlot())

@@ -3,9 +3,9 @@
 ## Scope
 `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
-`c.collection_triples` `c.collection_results` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
+`c.collection_triples` `c.collection_growth` `c.collection_results` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
-`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_clear_aperture`.
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture`.
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
@@ -42,11 +42,12 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   `load_project`). Pipeline:
   - `c.collection_scene`: `CollectionScene` (plain frozen dataclasses: `GuideSource`, parts = `LensSlot` | `CageCube` | `GlassCube` in
     order, `DetectorChoice` by part or size, `clearance_mm` 2, `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
-    `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 4+ slots, a cube first or
+    `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 5+ slots, a cube first or
     last, a glass cube, a dichroic passed (tilted plate), a medium, unknown parts and suppliers, values that are no numbers); `cube_choices` names every `ANY_CUBE` (all of
     one cage size); `ceiling` = size x NA the detector takes through its housing over the guide's (`detector_samples`);
     `scene_to_plain` / `scene_from_plain` (JSON; parts carry `kind`). A lens slot's default diameters = what fits the cubes' cage
-    (`CAGE_LENS_MM`).
+    (`CAGE_LENS_MM`). `any_placing` (off; `recipe_a` sets it for 3 and 4 lenses): the slots may stand in any order among the cubes, `placings(scene)`
+    (itself first; slots and cubes keep their order, a lens first and last); `with_one_less` = the scenes a placing is grown from; `placing_text`.
   - `c.collection_trace`: numba kernels (compiled on first use, cached on disk; numba comes with Optiland). A design = one row of
     `LensData` per slot + gaps `[guide-lens 1, lens 1-spacer, spacer-lens 2, ..., last lens-detector]` (2 x slots; a *spacer* = the
     unfolded openings of the cubes between two slots, maybe none). Per ray: rims, cube openings (`PathData`, outline per degree),
@@ -73,7 +74,13 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     in `trial_order` (bound, then a designer's liking), dropped once their bound < the tenth best; `complete` when none is left.
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
-    middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`.
+    middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`. It sees only the placing the scene gives.
+  - `c.collection_growth.search_growing` (3 lenses after the sift, whose leaders it starts from, so never worse; 4 lenses alone): a `_Pool` of designs for each
+    placing, those with fewer lenses first. A *change* = every catalogue lens looked up in one slot of a design (`_look_up`: 16 choices of the two gaps beside it x 11 detector
+    distances, 128 rays, real losses), the best 32 refined roughly, 12 in full. `_grow_into` adds a lens to the `WIDTH` best designs with one fewer that differ in two
+    lenses or more, also with the first lens nearer the guide (`NEARER`: another basin, 2 points); `_settle` changes one lens of the best designs until none is left; a placing `HOPELESS`
+    behind another of as many lenses after a round is left. Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
+    other path), so `Candidate.choice` says cubes AND placing; `SearchOutcome.placings` = the best of each. Stop between pieces of work, a second or less.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
     on 16384 with the 3 coating variants (in a mount: `score`, `score_range`, JSON `delivered_in_mount`; then through the whole glass: `whole_glass_score`, `delivered_through_whole_glass`), `first_try` (the same ACL condenser twice, steep sides facing; a
@@ -81,7 +88,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
     overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
     90 % of their clear aperture and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
-    `untried_at_most`), `result_to_plain`.
+    `untried_at_most`), `result_to_plain`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
   - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
