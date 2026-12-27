@@ -15,7 +15,7 @@ centring that is hardly better (``GAP_PREFERENCE``): a sliding tube is simpler t
 **The same builds for every choice.** All are compared on the same ``BUILDS`` random builds, with the
 design's default tolerances (``tolerance_analyses.error_terms``), so a difference is that of the
 adjustment and not of luck. They are worked out with ``build_model``; the first ``CHECKED_BUILDS``, set
-as the model says, are then traced in full by the tolerance analysis itself, before and after,
+as the model says, are then traced (``quick_builds``), before and after,
 and how far the two differ is part of ``Adjustment.gain_error``.
 
 **Travel and fineness** are the least travel and the coarsest setting that each cost no more than

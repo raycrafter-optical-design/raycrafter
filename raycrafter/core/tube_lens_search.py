@@ -711,7 +711,7 @@ def _apply_preference(designs: list[FoundDesign], request: LensChoice) -> tuple[
 
 def shares_of(request: TubeLensRequest) -> StepShares:
     """About what share of the time each step takes."""
-    return step_shares(request, built=0.75, searched=0.55, weights=STAGE_WEIGHTS)
+    return step_shares(request, built=0.45, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.25)
 
 
 def find_tube_lenses(

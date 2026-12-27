@@ -13,7 +13,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
-  (waves from `_judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
+  (waves from `judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
   exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field, summed over the same points
   where the wavefront is not too steep (`strehl(over_quadrature=True)`, evaluation #275)
@@ -29,7 +29,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   (`LINE_FOCI_SPREAD`); `half_field_mm` = half the distance between the +-y points' images
   (along the scan, also in x), wherever they are in the grid.
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` (`builds_only=True`:
-  the same Monte Carlo builds and nothing else, `c.searched_design.as_built`, #593) ->
+  the same Monte Carlo builds and nothing else; the searches make them faster, `c.quick_builds`, #593) ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`: never with a
   fold, else by the one rule `c.zmx_export_fields.is_round_about_axis`: tilted plate, OAP, obstruction,

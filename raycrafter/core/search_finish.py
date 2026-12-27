@@ -30,11 +30,6 @@ NEEDS_BUILDS_SENTENCE = (
 Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
 
 
-def adjustments_share(as_built: bool, adjustments: bool) -> float:
-    """What share of a search's time the advice on adjustments takes."""
-    return ADJUSTMENTS_SHARE if as_built and adjustments else 0.0
-
-
 @dataclass(frozen=True)
 class StepShares:
     """What share of its progress bar a search gives each step; they add up to 1.
@@ -63,7 +58,11 @@ class StepShares:
 
 
 def step_shares(
-    request: Any, built: float, searched: float, weights: Mapping[int, float]
+    request: Any,
+    built: float,
+    searched: float,
+    weights: Mapping[int, float],
+    adjust: float = ADJUSTMENTS_SHARE,
 ) -> StepShares:
     """The shares for a request (its numbers of lenses, ``as_built`` and ``adjustments``).
 
@@ -76,9 +75,11 @@ def step_shares(
         What the search takes of the rest; the checks take what is left.
     weights : mapping of int to float
         How long each number of lenses takes, one against another.
+    adjust : float
+        What the advice on adjustments takes of all; it is part of ``built``.
     """
     counts = range(request.fewest_lenses, request.most_lenses + 1)
-    adjust = adjustments_share(request.as_built, request.adjustments)
+    adjust = adjust if request.as_built and request.adjustments else 0.0
     build = built - adjust if request.as_built else 0.0
     rest = 1.0 - build - adjust
     total = sum(weights[count] for count in counts)

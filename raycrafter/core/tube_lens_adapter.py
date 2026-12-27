@@ -43,7 +43,9 @@ from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
 
 SINGLE_KEY, BOUGHT_KEY = "single", "bought"
 # About what share of the time each stage takes (f = 200 mm, three colours)
-TIMES = {READ: 0.01, FEW: 0.01, THREES: 0.10, CHECK: 0.08, BUILD: 0.70, ADJUST: 0.10}
+# In seconds, measured in December 2026
+TIMES = {READ: 5.0, FEW: 6.0, THREES: 290.0, CHECK: 25.0, BUILD: 60.0, ADJUST: 75.0}
+READ_WITH_DISTANCES = 40.0  # where the search chooses the distance: several are tried first
 THREES_WORDS = "Every group of three, by quick formulas at a few spacings"
 
 
@@ -96,7 +98,10 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     request = checked(request_of(values))
     reporter = _reporter(request)
-    steps = Steps(TIMES, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    times = TIMES
+    if request.farthest_pupil_distance_mm is not None:
+        times = {**TIMES, READ: READ_WITH_DISTANCES}
+    steps = Steps(times, shares_of(request), news, {FEW: "Try every single lens and pair"})
     asked = tube_lens_form().asked(values)
     try:
         result = find_tube_lenses(

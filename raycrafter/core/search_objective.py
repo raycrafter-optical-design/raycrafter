@@ -20,6 +20,10 @@ from dataclasses import dataclass, replace
 
 from raycrafter.core.search_form import CHOICE, EXACTLY, UP_TO, Box, Row, Values, number
 
+MAKER_TIP = (
+    "Whose objective. Its magnification is for the maker's own tube lens. For Zeiss 164.5 mm is taken, "
+    "which no page of Zeiss's confirms: if yours differs, type the focal length below."
+)
 ANGLE, OBJECTIVE, FIELD = "angle", "objective", "field"  # the rows
 ANGLE_HOW, FROM_OBJECTIVE, AS_ANGLE = "angle_how", "from an objective", "as an angle"
 MAKER, MAGNIFIES, NA, FIELD_MM = "objective_maker", "objective_x", "objective_na", "field_mm"
@@ -173,7 +177,7 @@ def angle_rows(typed: Row) -> tuple[Row, Row, Row]:
             OBJECTIVE,
             "Objective",
             (
-                Box(MAKER, CHOICE, MAKERS[0].name, choices=names, tip="Whose objective"),
+                Box(MAKER, CHOICE, MAKERS[0].name, choices=names, tip=MAKER_TIP),
                 number(MAGNIFIES, 10.0, "\u00d7", (0.5, 200.0), 1, tip="Its magnification"),
             ),
             shown=is_from_objective,
