@@ -347,9 +347,7 @@ def test_a_named_detector_can_be_chosen_before_placing_and_undone(window):
     # Its depth is not the maker's own figure: the window says so where it names the detector
     assert box.toolTip() == "Which detector (depth derived, not stated)"
     graphics.set_hovered(True)
-    assert (
-        "PMT5101/M, Ø5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
-    )
+    assert "PMT5101/M, Ø5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
 
 
 def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):

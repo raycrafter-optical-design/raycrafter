@@ -343,7 +343,7 @@ choose, as Zemax's plot, else -1 to 1) and
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
   field of view, #108): field of view = chief ray's extent, #45 #78);
   `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
-  Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
+  Airy radius, #46; unavailable where every wavelength leaves parallel, as `wavefront.leaves_parallel` has it); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
   fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
   extents to 4 decimals); `default_max_angle_deg`. GUI: `g.sweep_panels`.
 - `c.footprint_diagram` (#238, Zemax's Footprint Diagram): `compute_footprint_diagram(state,
@@ -465,7 +465,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`c.ray_losses` over the rays that land x black boxes; without the objective's, `objective_to_leave_out`; NaN = unknown, left out with a note) x
   `polarisation`. Each loss in one of them only. The first two (`Landing`) are kept by `all_but_polarisation(state)`; `follow_polarisation` gives the number
   after a turn of a plate with no trace (None if anything else changed); `collection.with_polarisation` does it for light delivered. Of a Gaussian beam: the light within its
-  width. `OS.source_power_mw` (`c.source_power`, optional, moves nothing) adds `power_mw`. Not for object points (`unavailable_reason`): `c.collection`.
+  width; of a scanned one all of it, `scanners.launched_power_share` being what falls on the first scan mirror (the rays start on it), the rest in `lost`. `OS.source_power_mw` (`c.source_power`, optional, moves nothing) adds `power_mw`. Not for object points (`unavailable_reason`): `c.collection`.
   Where the rays miss (a tilted return mirror) it is 0, while the polarisation share, of the light along the path, is not.
   Tests: unit `test_light_on_target` (Malus, Fresnel, areas, Gaussian by hand).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),

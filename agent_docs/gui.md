@@ -551,7 +551,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
   title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
-  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel, with the angles in of that grid's sides, not of its corners), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field
@@ -578,7 +578,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
-  beside another, with a dotted leader back to its gap (`place_labels`, #303). Tab / Shift+Tab in
+  beside another, with a dotted leader back to its gap (`place_labels`, #303). They keep clear of
+  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). Tab / Shift+Tab in
   the box accept it and open the next / previous typeable gap's box along the axis, none past the
   ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
 - `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same

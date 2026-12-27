@@ -289,7 +289,9 @@ def _traced_landing(state: OpticalState, field_index: int, catalog: LensCatalog 
         arrives=launched * landed / sent,
         glass=glass,
         glass_limits=limits,
-        lost=tuple(sorted((each for each in lost.items() if each[1] > 0.0), key=lambda each: -each[1])),
+        lost=tuple(
+            sorted((each for each in lost.items() if each[1] > 0.0), key=lambda each: -each[1])
+        ),
         glass_reason=reason,
     )
 

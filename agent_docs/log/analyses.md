@@ -862,3 +862,7 @@ W: the real collar takes 0 to 1 mm of glass. The maker's file is one configurati
 D: for a beam, rays x glass x polarisation = what lands; the trace is kept, and a turn of a wave plate only multiplies it by the new share.
 W: the operator turns the plate and watches the light on the detector: a trace at each step (20 ms) would be felt, and the shares do not depend on one another. The objective's own losses stay out, as in the footer's other numbers.
 X: the uncut power of a Gaussian beam as 100 %: the beam's edge is where the design starts, and every other share is of the light launched.
+
+### 261227 A scanned beam: what misses the first scan mirror is lost light (#592, review)
+D: `c.light_on_target` multiplies by `scanners.launched_power_share`; the rays start on the mirror, so they never miss it.
+W: a CRS 8 kHz in an 8 mm beam read 100 % on the detector where 61 % falls on the mirror.

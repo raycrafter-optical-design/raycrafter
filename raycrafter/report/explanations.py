@@ -280,7 +280,8 @@ EXPLANATIONS = {
             "of them only.",
             "<b>Rays that reach it</b>: those that no lens rim, aperture or obstruction stops, that "
             "clear a named detector's housing and land on its active area. They are spread over the "
-            "beam and weighed by its profile; a Gaussian beam's light is counted within its width.",
+            "beam and weighed by its profile; a Gaussian beam's light is counted within its width. "
+            "What of a scanned beam misses the first scan mirror counts as lost.",
             "<b>Glass and coatings</b>: what those rays keep, each at its own angles and along its own "
             "path. <b>Left by polarisation</b>: what wave plates, polarisers and beam splitter cubes "
             "leave of the light along the central ray.",
