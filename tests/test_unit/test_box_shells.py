@@ -30,7 +30,7 @@ def test_the_cousa_housing_has_the_drawing_size_and_turns_round_with_the_box():
     assert box_shell(box).front_z == pytest.approx(box.z)
 
 
-@pytest.mark.parametrize("name", ["LSM54-850", "LSM04-BB", "SL50-2P2", "FTH100-1064"])
+@pytest.mark.parametrize("name", ["LSM54-850", "LSM54-1050", "LSM04-BB", "SL50-2P2", "FTH100-1064"])
 def test_each_scan_lens_has_a_housing_ending_at_its_output(name):
     box = act508_model().make_lens(f"Thorlabs {name}", front_z=100.0)
 
@@ -42,9 +42,8 @@ def test_each_scan_lens_has_a_housing_ending_at_its_output(name):
 @pytest.mark.parametrize("flipped", [False, True])
 def test_the_lsm54_1050_is_the_size_of_its_drawing_and_shows_which_side_focuses(flipped):
     """Thorlabs' drawing: 43 mm across, 48.0 mm long and a 4.7 mm thread, on the parallel-light
-    side. The part is not packaged yet, so its housing is put on the LSM54-850's box (as long)."""
-    box = act508_model().make_lens("Thorlabs LSM54-850", front_z=100.0)
-    box.part_number = box.black_box = "Thorlabs LSM54-1050"
+    side."""
+    box = act508_model().make_lens("Thorlabs LSM54-1050", front_z=100.0)
     box.flipped = flipped
 
     shell = box_shell(box)

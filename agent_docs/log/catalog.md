@@ -355,3 +355,10 @@ D: lenses must pass the whole light at the first lens. W: simple to state; a nar
 and `covered` says so.
 D: its own oriented arrays (`c.oriented_lenses`) on the shared shape table. W: `LensShapeTable.choose` has no "any
 coating", no parts refused by name and not the maker's stated clear aperture; the table and its arrays are used unchanged.
+
+### 261227 The LSM54-1050 as a black box, fitted to 24 degrees
+D: fitted to 24 deg, a 6 mm beam radius and 750-1200 nm, order 8, clipping order 7. Drawn 21.5 mm in half-width, its housing.
+W: Thorlabs' file stops at 14.5 deg, before any light is lost; all of a 6 mm beam passes to about 17 deg, 63 % at 20, 4 % at 24. Light beyond 14.5 deg is noted as extrapolated
+(`BOX_VENDOR_FIELD_DEG`).
+D: a box's caveats go in `whitebox.BOX_NOTES` (the entry's `notes`), not in the stated clear aperture of #145. W: `c.clear_aperture` leaves out black boxes, and the drawing's
+35.4 mm is of one end only. The LSM54-850 has the same optics in Thorlabs' files (Zemax's rays are identical), so the two are listed apart only for their image planes and wavelengths.

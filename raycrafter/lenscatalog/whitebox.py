@@ -141,8 +141,23 @@ BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 # (``Surrogate.vendor_field_deg``, #575): between it and the fit's own the box is extrapolated. Not
 # in the packaged surrogates, which hold only the field they were sampled to.
 # - SL50-2P2: 11.5 degrees; the fit was sampled to 16.5, past the corner of a square scan (#575).
+# - LSM54-1050: 14.5 degrees; the fit was sampled to 24, past most of where the lens cuts its beam.
 # The other boxes' vendor ranges are not recorded here.
-BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5}
+BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5, "Thorlabs LSM54-1050": 14.5}
+
+
+# What a user should know of a box that its numbers do not show, by part number: the lens
+# browser's tooltip and the agents' tools give it.
+BOX_NOTES = {
+    "Thorlabs LSM54-1050": (
+        "At the widest angles the real lens may pass less light than shown. This model follows "
+        "Thorlabs' Zemax file, which lets light out through 43 mm at the wide end; their drawing "
+        "gives a clear aperture of 35.4 mm there. A 6 mm beam reaches past that from about 16 "
+        "degrees; the file is made for up to 14.5 degrees. In Thorlabs' files this lens and the "
+        "LSM54-850 have the same optics: Zemax's rays through the two are the same, and only the "
+        "image plane is elsewhere, by 0.12 mm. The coatings are not in this model."
+    ),
+}
 
 
 # How wide (half, mm) each box is drawn and listed, by part number, whatever the fit's range: a
@@ -154,6 +169,7 @@ BOX_DRAWN_SEMI_APERTURE_MM = {
     "Pacific Optica Cousa": 21.636,
     "Thorlabs LSM04-BB": 16.244,
     "Thorlabs LSM54-850": 22.647,
+    "Thorlabs LSM54-1050": 21.5,  # its housing, and its aperture in the vendor's file
     "Thorlabs SL50-2P2": 14.588,
     "Thorlabs TL200-2P2": 24.979,
 }
@@ -319,6 +335,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=LISTED_NAMES.get(part_number, part_number),
         provenance="black-box",
+        notes=BOX_NOTES.get(part_number, ""),
     )
 
 
