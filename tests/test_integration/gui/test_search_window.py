@@ -285,3 +285,49 @@ def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_eve
     for text in texts:
         assert text.index(places[0]) < text.index(places[1]) < text.index(practice)
     assert "In order of what tolerancing suggests" in window.compare_page.order_words.text()
+
+
+def test_every_page_leads_back_to_all_searches_and_a_search_goes_on(opened):
+    window, searches = opened
+    assert not window.all_button.isVisible()  # it is the first page
+    window.choose(forms.TUBE_LENS)
+    window.all_button.click()
+    assert window.page is window.choose_page
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    run = searches[forms.TUBE_LENS].run
+    run.fraction = 0.5
+    window.poll()
+    window.all_button.click()
+    assert window.page is window.choose_page and window.running is run and not run.ended
+    assert "Tube lens: searching" in window.running_bar.words.text()
+    window.choose(forms.EXPANDER)  # another form may be filled in meanwhile
+    assert window.running_bar.isVisible() and not window.main_button.isEnabled()
+    window.running_bar.button.click()
+    assert window.page is window.running_page and not window.running_bar.isVisible()
+    window.all_button.click()
+    run.fraction = 1.0
+    window.poll()  # it ends while the first page shows, which stays
+    assert window.page is window.choose_page and "ended" in window.running_bar.words.text()
+    window.running_bar.button.click()
+    assert window.page is window.compare_page and not window.running_bar.isVisible()
+    window.look_closer()
+    for page in (window.close_page, window.compare_page):
+        window.show_page(page)
+        assert window.all_button.isVisible()
+    window.all_button.click()
+    window.choose(forms.TUBE_LENS)
+    window.go_to_step(3)  # what it found is still there
+    assert window.page is window.compare_page
+
+
+def test_a_search_that_fails_while_another_page_shows_says_so_there(opened):
+    window, searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    window.all_button.click()
+    searches[forms.TUBE_LENS].run.problem = "the catalogue cannot be read"
+    window.poll()
+    assert "cannot be read" in window.running_bar.words.text()
+    window.running_bar.button.click()
+    assert window.page is window.values_page and "cannot be read" in window.message.text()

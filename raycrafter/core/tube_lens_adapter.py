@@ -150,7 +150,8 @@ def _why_nothing(
         why = (
             f"No lenses wide enough for this light, {width:.0f} mm across at the first lens, give "
             f"a focal length of {request.focal_length_mm:g} mm with "
-            f"{request.least_room_behind_mm:g} mm or more behind the last lens and {request.longest_mm:g} mm or less in all."
+            f"{request.least_room_behind_mm:g} mm or more behind the last lens and "
+            f"{request.longest_mm:g} mm or less in all."
         )
         advice = [("longest", "Allow a longer design.")]
         if request.least_room_behind_mm:
