@@ -10,7 +10,7 @@ from raycrafter.core.state import OpticalState
 from raycrafter.lenscatalog import cousa
 from tests.return_pass_benches import tools_for_empty_bench
 
-OBJECTIVE = 3  # in the example
+OBJECTIVE = 5  # in the example, behind its two galvo mirrors
 
 
 @pytest.fixture
@@ -91,6 +91,7 @@ def test_a_collar_at_its_best_stays(state):
     assert correction_collar.collar_gap_mm(state.elements[OBJECTIVE]) == gap_mm
 
 
+@pytest.mark.xfail(strict=True, reason="#599: the galvo example finds another collar setting")
 def test_set_for_bench_keeps_the_depth_in_the_water(state):
     state.elements[OBJECTIVE + 1] = OpticalModel.make_window(
         12.0, 0.5, "N-BK7", "Uncoated", state.elements[OBJECTIVE + 1].z

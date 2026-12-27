@@ -18,7 +18,7 @@ Export SVG writes the bench and the plots as SVG files (``raycrafter.gui.svg_exp
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 offers to install it (and restart) if it is missing.
 
-Help > Examples (built here, by ``add_examples_menu``) starts from one of
+The example submenus of Help (built here, by ``add_examples_menus``) start from one of
 ``raycrafter.core.examples.EXAMPLES``, such as a basic microscope. New, an example, Open, Open
 Recent, Import ZMX and Quit ask first if the design has unsaved changes.
 
@@ -38,7 +38,7 @@ from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
-from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.examples import EXAMPLE_MENUS, EXAMPLE_VIEWS
 from raycrafter.core.project_file import FILE_EXTENSION, ProjectFileError
 from raycrafter.core.step_export import (
     STEP_SUFFIXES,
@@ -133,13 +133,14 @@ class FileActions:
         ):
             export_menu.addAction(text).triggered.connect(slot)
 
-    def add_examples_menu(self, menu: QMenu, title: str) -> None:
-        """Add a submenu of the example designs to ``menu`` (Help > Examples)."""
-        examples_menu = menu.addMenu(title)
-        for name in EXAMPLES:
-            action = examples_menu.addAction(name)
-            # Bind the name now; the lambda would otherwise see the loop's last one.
-            action.triggered.connect(lambda _checked, name=name: self.new_from_example(name))
+    def add_examples_menus(self, menu: QMenu) -> None:
+        """Add the submenus of example designs (``EXAMPLE_MENUS``) to ``menu`` (Help)."""
+        for title, examples in EXAMPLE_MENUS.items():
+            examples_menu = menu.addMenu(title)
+            for name in examples:
+                action = examples_menu.addAction(name)
+                # Bind the name now; the lambda would otherwise see the loop's last one.
+                action.triggered.connect(lambda _checked, name=name: self.new_from_example(name))
 
     @property
     def model(self):
@@ -192,6 +193,7 @@ class FileActions:
             return
         self.model.new_design_from_example(name)
         self.show_replaced_design()
+        self.window.show_example_view(EXAMPLE_VIEWS[name])
 
     def new_design_with(self, build: Callable[[], object]) -> bool:
         """Start a new design and let ``build`` put what it is made of on the empty bench, as

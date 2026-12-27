@@ -85,9 +85,11 @@ class PhantomTools:
         one): the light leaves the tissue straight into it, with Fresnel reflection and total
         internal reflection at the tissue's face. It is not changed, except that the tissue's
         medium left there by a coverslip since taken away is replaced by the medium before it.
-        The object points stay the fields of the design; the phantom only adds the light
-        scattered in the tissue, for get_scattered_collection, get_scattered_rays_at and
-        export_scattered_rays. No other analysis uses it.
+        While the design has a phantom its emitter alone sets the fields: object points on
+        the source plane, on the axis and at the emitter's edge in y (NA 0.1), which every
+        other analysis uses; they cannot be edited, and removing the phantom brings back the
+        points there were (in the same session). The light scattered in the tissue is for
+        get_scattered_collection, get_scattered_rays_at and export_scattered_rays.
 
         ``preset`` is "ZINTER_2011_LS50", "ZINTER_2011_LS75", "ZINTER_2011_LS100" (Zinter &
         Levene 2011: l_s 48.95, 73.43, 97.90 um, g 0.9254, n 1.335 at 520 nm) or
@@ -142,9 +144,9 @@ class PhantomTools:
 
         ``shape`` is "disc" (``radius_um``) or "box" (``size_x_um`` by ``size_y_um``), both
         ``thickness_um`` thick, their top face ``depth_um`` below the tissue top. What is not
-        given keeps its value. Until this is called the emitter is a disc as wide as the
-        object field (its farthest object point), 1 um thick, at depth 0; it then follows the
-        fields. ``get_design`` gives ``emitter`` (``is_default`` while it follows them).
+        given keeps its value. Until this is called the emitter is a disc of radius
+        500 um, 5 um thick, 100 um deep. The object points follow its size.
+        ``get_design`` gives ``emitter`` (``is_default`` until it is set).
         """
         self.model.set_emitter(
             shape,

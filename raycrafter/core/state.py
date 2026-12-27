@@ -775,6 +775,8 @@ class OpticalState:
     # The fields as they were before the last switch between beams and object points, so that
     # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
     # Not saved in files.
+    # The object points before a tissue phantom took their place, for this session
+    fields_before_phantom: tuple[AnyField, ...] = field(default=(), compare=False)
     set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
     # Where the source plane was before switching to object points moved it, and where it was
     # moved to (``fields.set_finite_object``). Not saved either.
@@ -1037,8 +1039,10 @@ def state_to_dict(state: OpticalState) -> dict:
     ``set_aside_fields`` and ``set_aside_source`` are left out: they belong to the session,
     not the design.
     """
-    data = asdict(replace(state, set_aside_fields=(), set_aside_source=None))
-    del data["set_aside_fields"], data["set_aside_source"]
+    data = asdict(
+        replace(state, set_aside_fields=(), set_aside_source=None, fields_before_phantom=())
+    )
+    del data["set_aside_fields"], data["set_aside_source"], data["fields_before_phantom"]
     return data
 
 

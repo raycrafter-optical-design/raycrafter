@@ -609,3 +609,7 @@ X: tolerances in the ranking ("as built"): minutes for each lens; the result say
 D: `c.image_gives_way`: the edit is made with the IP out of the way, the IP then goes back or along, and the window refocuses.
 W: the IP follows the last lens, so as an obstacle it let a lens go only its gap to the IP - 1 mm with each mouse event (0.9 mm for a Nikon 16x).
 X: refocusing between small steps (one trace per mm); no obstacle for what does not focus (an iris would jump past a focus it cannot move).
+
+### 261227 Examples in three submenus, each opening with its own plots
+D: `EXAMPLE_MENUS` (basic, custom optics, scanning) with an `ExampleView` each. The 4f scan system and the phantom relay are in no menu (builders kept for tests and scripts). Cooke triplet doubled. The Cousa example scans with a GVS002 pair (#599).
+W: Rob: too many in one list; what was shown before stayed open; the 4f system tilted beams with no scan mirrors.

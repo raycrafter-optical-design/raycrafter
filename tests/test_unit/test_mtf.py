@@ -8,8 +8,8 @@ from optiland.mtf import FFTMTF
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import examples, mtf_pupil
 from raycrafter.core import mtf as mtf_module
-from raycrafter.core import mtf_pupil
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
 from raycrafter.core.optic_builder import build_optic_for_beam
@@ -566,11 +566,11 @@ def ideal_lens(focal_length_mm: float, diameter_mm: float, image_distance_mm: fl
     return bench
 
 
-@pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
+@pytest.mark.parametrize("name", ["scan_relay", "galilean_beam_expander"])
 def test_a_collimated_output_has_no_mtf_and_every_front_end_says_why(name):
     """It was drawn as spikes under a diffraction limit that did not apply (#126)."""
     model = act508_model()
-    model.new_design_from_example(name)
+    model.state = getattr(examples, name)()
     reason = "No MTF: the output is collimated"
 
     result = model.compute_mtf()

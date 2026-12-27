@@ -521,3 +521,7 @@ D: redraws start aiming from the last one; 0.3 s after the last edit a thread ai
 W: where two rays cross the stop at one place, the one found depends on the start, so an edited design could differ from the same design opened afresh: seldom, unless almost none of the beam gets through (then in about 1 case in 8).
 Rejected: aiming afresh in each redraw (slow); telling the two rays apart by the sign of the slopes' determinant: the same for both. Left: which of the two is found is still not chosen by any rule, so
 the settled number is repeatable but, with under a tenth of the beam through, may be 10 % or more from a dense trace.
+
+### 261227 A new datasheet objective has an automatic field limit
+D: `AutomaticFieldLimit`, a front aperture at the working distance of radius on-axis cone + 0.061 f (field number 22, tube 180 mm), worked out at use, so it follows f, NA and WD until the user sets a limit. Saved benches unchanged.
+W: with none, a point 2 mm off axis was imaged by an f 9 mm, NA 0.7 objective. The window's first-offered aperture (cone only) cut every off-axis point. An estimate: wide-field objectives need it widened.

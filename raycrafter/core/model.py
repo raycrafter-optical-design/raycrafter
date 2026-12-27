@@ -926,6 +926,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         BeamField or ObjectPoint
             The new field (the last in ``state.fields``).
         """
+        fields.check_no_phantom(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
@@ -947,6 +948,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         IndexError
             If any index is not a field; nothing is removed then.
         """
+        fields.check_no_phantom(self.state)
         light_guide.check_may_add_or_remove(self.state)
         scanners.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
@@ -994,6 +996,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     def set_field_wavelengths(self, wavelengths_nm: list[float]) -> None:
         """Give every angle (or object point) every one of these wavelengths (see
         ``fields.set_wavelengths``)."""
+        fields.check_no_phantom(self.state)
         fields.set_wavelengths(self.state, wavelengths_nm)
 
     def set_colour_rule(self, rule: str) -> None:
@@ -1011,6 +1014,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     @edits_fields
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
+        if not finite:  # a phantom's points are object points already
+            fields.check_no_phantom(self.state)
         fields.set_finite_object(self.state, finite)
 
     # ---------------------------------------------------------------- key planes
@@ -1061,6 +1066,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         rays: str | None = None,
     ) -> None:
         """Give the design a light guide, or change it (see ``light_guide.set_light_guide``)."""
+        fields.check_no_phantom(self.state)
         light_guide.set_light_guide(self.state, diameter_mm, numerical_aperture, rays)
 
     @edits_fields

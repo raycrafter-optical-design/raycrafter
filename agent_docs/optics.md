@@ -65,13 +65,16 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.objective` (#355): the datasheet objective, an aplanatic virtual objective with no lenses
   (provenance `datasheet-only`). `AplanaticObjective` (frozen: f, NA, object index n, working
   distance, back aperture diameter (default 2 f NA) and distance behind the principal plane
-  (default f), optional `field_limit`); `leave`, `trace(positions, directions)` (the exit rays,
+  (default f), `field_limit`); `leave`, `trace(positions, directions)` (the exit rays,
   `TracedRays`), `opd_mm`, `trace_rays`, `acceptance_share`. Abbe sine condition: exit position
   P = Y + n f (L, M); output collimated, tan(alpha) = |Y| / (n' f). Frame: object focal plane
   z = 0, principal plane z = n f, so a validation script calls `AplanaticObjective.trace` on
   its own rays and `opd_mm` for the wavefront. Object side only at infinite conjugate; not
   flippable, not a stop (its stop is its back aperture). `c.objective_field_limit`:
-  `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`.
+  `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`,
+  `AutomaticFieldLimit` (the default of a new objective from the GUI, tools and API; the core
+  dataclass's own default is None). Read `AplanaticObjective.applied_field_limit`, not
+  `field_limit`, wherever the limit's numbers are needed.
   `c.objective_optiland`: `AplanaticInteractionModel` (OL `BaseInteractionModel` on a sphere of
   radius -n f; adds the Debye plane-path correction n (rho - P.u) to OL's path so the OPD is
   the plane's: 0 on axis, tilt and piston only per field), `give_objective`. `c.optic_builder`

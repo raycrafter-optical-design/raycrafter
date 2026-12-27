@@ -52,6 +52,7 @@ from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.phantom_settings import (
     emitter_from_file,
     emitter_to_file,
+    follow_emitter,
     phantom_from_file,
     phantom_to_file,
 )
@@ -647,6 +648,7 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
         check_black_box_media(state)  # a box in an immersion medium stops every trace (#270)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
+    follow_emitter(state)  # a file from before the emitter set the object points
     return state
 
 

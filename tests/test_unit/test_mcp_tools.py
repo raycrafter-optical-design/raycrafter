@@ -416,7 +416,8 @@ def test_setting_a_phantom_and_an_emitter_shows_in_the_design(tools):
     result = tools.set_tissue_phantom("ZINTER_2011_LS100", absorption_length_um=2000.0)
     assert result["tissue_phantom"]["scattering_length_um"] == 97.9
     assert result["tissue_phantom"]["name"] == "Custom phantom"
-    assert any("object" in warning for warning in result["warnings"])  # beams: no emitter
+    # The emitter is the light now: object points on the axis and at its edge
+    assert [field["height_y_mm"] for field in result["fields"]] == [0.0, 0.5]
     result = tools.set_emitter(shape="box", size_x_um=100.0, size_y_um=100.0, depth_um=500.0)
     assert result["emitter"]["depth_um"] == 500.0 and not result["emitter"]["is_default"]
     assert result["tissue_top"] == {

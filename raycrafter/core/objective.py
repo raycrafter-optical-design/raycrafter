@@ -101,13 +101,17 @@ from functools import cached_property
 import numpy as np
 
 from raycrafter.core.objective_field_limit import (
+    AutomaticFieldLimit,
     FieldFalloff,
     FrontAperture,
     cone_directions,
     field_limit_from_dict,
 )
 
-FieldLimitType = FrontAperture | FieldFalloff
+FieldLimitType = AutomaticFieldLimit | FrontAperture | FieldFalloff
+# The automatic field limit assumes a field number of 22 mm behind a 180 mm tube lens, which
+# gives the field's radius in the sample as this share of the focal length.
+AUTOMATIC_FIELD_RADIUS_PER_FOCAL_LENGTH = 22.0 / 2.0 / 180.0
 # The catalogue's fidelity tier of an objective made of datasheet numbers
 # (``raycrafter.lenscatalog.catalog.PROVENANCE_MEANINGS``)
 OBJECTIVE_PROVENANCE = "datasheet-only"
@@ -141,7 +145,7 @@ class AplanaticObjective:
     pupil_distance_mm : float or None
         Where the back aperture is, measured from the principal plane toward the image side;
         None for ``focal_length_mm``, the back focal plane, where an objective's stop is.
-    field_limit : FrontAperture or FieldFalloff or None
+    field_limit : AutomaticFieldLimit or FrontAperture or FieldFalloff or None
         A limit on the field the objective accepts (None: off).
     """
 
@@ -214,6 +218,23 @@ class AplanaticObjective:
         sphere: anything in object space in front of it is crossed before the sphere (the limit
         of the working distance and of a front aperture's distance)."""
         return self.object_sphere_radius_mm * math.sqrt(1.0 - self.sin_theta_max**2)
+
+    @property
+    def automatic_front_aperture(self) -> FrontAperture:
+        """The front aperture that passes the whole NA cone from every point of the estimated
+        field: at the working distance (or half way to the principal sphere's rim), of radius
+        the on-axis cone's plus the field's. Further out the cone is cut off gradually."""
+        distance_mm = self.working_distance_mm or 0.5 * self.front_limit_distance_mm
+        cone_radius_mm = distance_mm * math.tan(math.asin(self.sin_theta_max))
+        field_radius_mm = AUTOMATIC_FIELD_RADIUS_PER_FOCAL_LENGTH * self.focal_length_mm
+        return FrontAperture(2.0 * (cone_radius_mm + field_radius_mm), distance_mm)
+
+    @property
+    def applied_field_limit(self) -> FrontAperture | FieldFalloff | None:
+        """The field limit that cuts the rays: ``field_limit``, the automatic one worked out."""
+        if isinstance(self.field_limit, AutomaticFieldLimit):
+            return self.automatic_front_aperture
+        return self.field_limit
 
     # ---- serialisation ----------------------------------------------------------------------
 
@@ -335,10 +356,11 @@ class AplanaticObjective:
             np.hypot(at_pupil[:, 0], at_pupil[:, 1])
             <= self.back_aperture_diameter_mm / 2.0 * (1 + _LIMIT_TOLERANCE)
         )
-        if self.field_limit is None:
+        field_limit = self.applied_field_limit
+        if field_limit is None:
             inside_field = reached.copy()
         else:
-            inside_field = reached & self.field_limit.accepts(
+            inside_field = reached & field_limit.accepts(
                 field_xy, safe_direction, self.sin_theta_max
             )
         return exit_positions, exit_directions, at_pupil, inside_na, inside_pupil, inside_field

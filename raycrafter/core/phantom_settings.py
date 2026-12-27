@@ -13,20 +13,22 @@ without a coverslip) the source gap is what is above the tissue, the immersion o
 dry objective, and the light leaves the tissue straight into it; setting a phantom leaves it as
 it is, or puts back the medium it replaced if a coverslip has been taken away since.
 
-The emitter left unset (None) is ``default_emitter``: a disc as wide as the object field,
-1 um thick, at the top of the tissue, so it follows the fields as they change.
+The emitter left unset (None) is ``default_emitter``: a disc of 500 um radius, 5 um thick,
+100 um deep. With a phantom the emitter is the design's light: the fields are object points on
+the source plane, on the axis and at its edge (``follow_emitter``), and nothing else sets them.
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import Any
 
-from raycrafter.core import collection, fields, media, scanners
+from raycrafter.core import fields, light_guide, media, scanners
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import material_label
 from raycrafter.core.scattered_collection import (
@@ -35,7 +37,7 @@ from raycrafter.core.scattered_collection import (
     phantom_medium,
     phantom_unavailable_reason,
 )
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.tissue_scattering import (
     NON_SCATTERING,
     UM_PER_MM,
@@ -55,9 +57,11 @@ PRESETS: dict[str, TissuePhantom] = {
     "NON_SCATTERING": NON_SCATTERING,
 }
 CUSTOM_NAME = "Custom phantom"
-DEFAULT_EMITTER_THICKNESS_UM = 1.0
-# The default emitter's radius when the object field has none (one on-axis point, or beams)
-MIN_EMITTER_RADIUS_UM = 1.0
+DEFAULT_EMITTER_THICKNESS_UM = 5.0
+DEFAULT_EMITTER_RADIUS_UM = 500.0
+DEFAULT_EMITTER_DEPTH_UM = 100.0
+# The NA of the object points that draw the emitter's light (``follow_emitter``)
+EMITTER_POINT_NA = 0.1
 SUMMARY_NAME_CHARS = 20  # of the phantom's name in the status bar, which must fit 1150 px
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
@@ -204,7 +208,12 @@ def set_tissue_phantom(
     else:
         # A medium the user chose since is no news here: only a medium put back is said
         restored = _restore_source_gap(state, say_kept=False)
+    if state.tissue_phantom is None:
+        light_guide.clear_light_guide(state)  # the emitter is the light now
+        fields.set_finite_object(state, True)
+        state.fields_before_phantom = tuple(copy.deepcopy(state.fields))
     state.tissue_phantom = phantom
+    follow_emitter(state)
     return ([restored] if restored else []) + phantom_warnings(state)
 
 
@@ -215,6 +224,10 @@ def clear_tissue_phantom(state: OpticalState) -> str:
     note = _restore_source_gap(state)
     state.tissue_phantom = None
     state.emitter = None
+    if state.fields_before_phantom:  # the user's own points come back (this session only)
+        state.fields = list(state.fields_before_phantom)
+        state.fields_before_phantom = ()
+        state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
     state.source_gap_tissue = None  # no phantom, no tissue: whatever is left is a medium
     return note
 
@@ -329,18 +342,39 @@ def tissue_top_summary(state: OpticalState) -> str:
 # ---------------------------------------------------------------- the emitter
 
 
-def default_emitter(state: OpticalState) -> Emitter:
-    """The emitter of a design that sets none: a disc as wide as the object field (at least
-    ``MIN_EMITTER_RADIUS_UM``), ``DEFAULT_EMITTER_THICKNESS_UM`` thick, at the tissue top."""
-    radius_um = MIN_EMITTER_RADIUS_UM
-    if state.has_finite_object:
-        radius_um = max(radius_um, collection.object_radius_mm(state) * UM_PER_MM)
-    return Emitter("disc", radius_um=radius_um, thickness_um=DEFAULT_EMITTER_THICKNESS_UM)
+def follow_emitter(state: OpticalState) -> None:
+    """With a phantom, make the fields the emitter's: an object point on the axis and one at
+    the emitter's edge in y (the axis alone for a pencil), on the source plane, the tissue's
+    top. Nothing else sets them then (``fields.check_no_phantom``)."""
+    if state.tissue_phantom is None:
+        return
+    edge_mm = emitter_in_use(state).lateral_half_extent_mm()[1]
+    heights_mm = [0.0, edge_mm] if edge_mm > 0.0 else [0.0]
+    state.fields = [
+        ObjectPoint(
+            height_y_mm=height_mm,
+            numerical_aperture=EMITTER_POINT_NA,
+            wavelength_nm=state.tissue_phantom.wavelength_nm,
+        )
+        for height_mm in heights_mm
+    ]
+    state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
+
+
+def default_emitter() -> Emitter:
+    """The emitter of a design that sets none: a disc of ``DEFAULT_EMITTER_RADIUS_UM``,
+    ``DEFAULT_EMITTER_THICKNESS_UM`` thick, ``DEFAULT_EMITTER_DEPTH_UM`` deep."""
+    return Emitter(
+        "disc",
+        radius_um=DEFAULT_EMITTER_RADIUS_UM,
+        thickness_um=DEFAULT_EMITTER_THICKNESS_UM,
+        depth_um=DEFAULT_EMITTER_DEPTH_UM,
+    )
 
 
 def emitter_in_use(state: OpticalState) -> Emitter:
     """The design's emitter, or ``default_emitter`` if it sets none."""
-    return default_emitter(state) if state.emitter is None else state.emitter
+    return default_emitter() if state.emitter is None else state.emitter
 
 
 def design_phantom(state: OpticalState) -> tuple[TissuePhantom, Emitter]:
@@ -390,6 +424,7 @@ def set_emitter(
     emitter = replace(emitter_in_use(state), **changes)  # Emitter checks its values
     _check_emitter_fits(state.tissue_phantom, emitter)
     state.emitter = emitter
+    follow_emitter(state)
     return emitter
 
 

@@ -3,8 +3,10 @@
 A pupil-only (aplanatic) model accepts the whole NA cone from every object point. A real
 objective does not: its small front lens and its rear group cut the cone more and more as the
 point moves off the axis. For scattered light, which leaves the sample far off axis, this
-matters as much as the NA. Two forms of limit are provided, both **off by default**
-(``AplanaticObjective.field_limit`` is None), so the pure model is unchanged unless one is set.
+matters as much as the NA. Two forms of limit are provided, both and a third that
+is the default of a new objective: ``AutomaticFieldLimit``, a front aperture estimated from the
+objective's values. An ``AplanaticObjective`` made with no ``field_limit`` has none, the pure
+model.
 
 ``FrontAperture`` (the geometric form)
     A circular opening of diameter ``diameter_mm`` in the plane ``distance_mm`` in front of the
@@ -77,6 +79,17 @@ class FieldLimit(Protocol):
         """Boolean array: whether each ray (a line through the focal plane at ``focal_plane_xy_mm``
         with the unit ``directions``, both (N, 2) and (N, 3)) passes the limit."""
         ...
+
+
+@dataclass(frozen=True)
+class AutomaticFieldLimit:
+    """The default limit of a new objective: a front aperture worked out from the objective's
+    own values each time it is used, so it follows any change to them
+    (``AplanaticObjective.applied_field_limit``)."""
+
+    def to_dict(self) -> dict:
+        """Plain-data form, for ``AplanaticObjective.to_dict``."""
+        return {"type": "Automatic"}
 
 
 @dataclass(frozen=True)
@@ -194,11 +207,14 @@ class FieldFalloff:
         }
 
 
-def field_limit_from_dict(data: dict | None) -> FrontAperture | FieldFalloff | None:
+def field_limit_from_dict(
+    data: dict | None,
+) -> AutomaticFieldLimit | FrontAperture | FieldFalloff | None:
     """Rebuild a field limit from ``to_dict`` output (None stays None).
 
     The kind is its "type", or, for the plain ``dataclasses.asdict`` form of the design's state
-    (``raycrafter.core.state.state_to_dict``), the keys it has.
+    (``raycrafter.core.state.state_to_dict``), the keys it has (none: the automatic limit).
+    The type "none" asks for no limit.
 
     Raises
     ------
@@ -207,7 +223,13 @@ def field_limit_from_dict(data: dict | None) -> FrontAperture | FieldFalloff | N
     """
     if data is None:
         return None
+    if not data:  # ``asdict`` of a limit with no values
+        return AutomaticFieldLimit()
     kind = data.get("type")
+    if kind == "none":
+        return None
+    if kind == "Automatic":
+        return AutomaticFieldLimit()
     if kind is None:
         kind = "FieldFalloff" if "heights_mm" in data else "FrontAperture"
     if kind == "FrontAperture":

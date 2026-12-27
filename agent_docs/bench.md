@@ -582,7 +582,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   own sample lenses, `optiland.samples.objectives`, unchanged, as in its gallery; `_optiland_sample`
   imports them by `c.optiland_json.import_optic`, names the lenses, sizes each `LENS_SIZE_MARGIN`
   wider than its rays; the reverse telephoto is scaled from Optiland's f = 2 mm to 50 mm, Rob
-  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text; Help > Examples.
+  261222, and its stop in air is dropped by the import), parts on the bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `ExampleView`
+  (`show_example_view` applies it); `scan_relay` and `phantom_relay` are in no menu (tests and scripts use them). The Cousa
+  example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
   Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
