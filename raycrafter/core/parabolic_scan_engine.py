@@ -9,9 +9,10 @@ adds no dispersion.
 The OAPs are Thorlabs MPD249-P01 (2 in. across), whose focal length, 101.6 mm, is the catalogue's
 nearest to the paper's 100 mm. The scanners are plain mirrors that turn about their own face. The
 light is the paper's: a 5 mm beam at 790 nm, scanned 10 degrees each way (optical; the mirrors turn
-5), every combination of 5 angles of each. The second scanner sends the light on to -y, away from
-the first scanner (to +y the image would fall on it). An ideal lens of f 100 mm stands for the scan lens, its front focus on the
-second scanner, so that every beam meets the image plane, at its back focus, square on.
+5), every combination of 5 angles of each. The second scanner sends the light on to -y, away from the
+first scanner (to +y the image would fall on it). An ideal lens of f 100 mm stands for the scan lens,
+its front focus on the second scanner, so that every beam meets the image plane, at its back focus,
+square on.
 
 ``examples.parabolic_scan_engine`` has the same mirrors, not as an instrument, with the second
 scanner turned to +y and an aperture in place of the lens (evaluation compares it with Zemax). The
