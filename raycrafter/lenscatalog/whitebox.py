@@ -54,6 +54,7 @@ KNOWN_BLACK_BOXES = {
     "FTH100-1064": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
+    "LSM54-1050": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "TL200-2P2": ("Thorlabs", TUBE_LENSES, "Tube lens"),
 }

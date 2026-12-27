@@ -7,7 +7,7 @@ import pytest
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.box_shells import box_shell
-from raycrafter.core.element_drawing import lens_outline
+from raycrafter.core.element_drawing import black_box_stamp, engraved_trace, lens_outline
 from raycrafter.core.plot_geometry import axis_ranges
 from raycrafter.lenscatalog import whitebox
 from raycrafter.report.ray_diagram_figures import draw_ray_diagram
@@ -37,6 +37,32 @@ def test_each_scan_lens_has_a_housing_ending_at_its_output(name):
     shell = box_shell(box)
     assert shell.back_z == pytest.approx(box.back_z, abs=0.1)
     assert shell.front_z == pytest.approx(box.z, abs=5.0)  # only the thread sticks out
+
+
+@pytest.mark.parametrize("flipped", [False, True])
+def test_the_lsm54_1050_is_the_size_of_its_drawing_and_shows_which_side_focuses(flipped):
+    """Thorlabs' drawing: 43 mm across, 48.0 mm long and a 4.7 mm thread, on the parallel-light
+    side. The part is not packaged yet, so its housing is put on the LSM54-850's box (as long)."""
+    box = act508_model().make_lens("Thorlabs LSM54-850", front_z=100.0)
+    box.part_number = box.black_box = "Thorlabs LSM54-1050"
+    box.flipped = flipped
+
+    shell = box_shell(box)
+    assert shell.radius_mm == 21.5
+    assert shell.back_z - shell.front_z == pytest.approx(48.0 + 4.7)
+    wide_end_z = shell.front_z if flipped else shell.back_z
+    assert wide_end_z == pytest.approx(box.z if flipped else box.back_z)
+    z, y = shell.silhouette
+    towards_wide_end = -1.0 if flipped else 1.0
+    thread = np.abs(z - wide_end_z) > 48.5
+    assert np.abs(y[thread]).max() == pytest.approx(12.5, abs=0.2)  # M25
+
+    stamp = black_box_stamp(box)
+    assert stamp.text == "LSM54-1050"
+    infinity_sign, _lens, *rays = engraved_trace(stamp, 12.0, (0.2, 0.2))
+    focus_z = {float(ray_z[-1]) for ray_z, _ray_y in rays}
+    assert len(focus_z) == 1  # the rays meet, towards the wide end
+    assert towards_wide_end * (focus_z.pop() - infinity_sign[0].mean()) > 0.0
 
 
 def test_the_tube_lens_is_a_plain_tube_with_its_thread_towards_the_objective():
