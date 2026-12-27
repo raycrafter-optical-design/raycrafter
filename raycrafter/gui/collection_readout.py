@@ -30,7 +30,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.polarisation import is_followed
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.gui.light_delivered_dialog import LightDeliveredDialog
-from raycrafter.gui.status_readouts import footer_width, paint_readouts
+from raycrafter.gui.status_readouts import StatusReadouts, footer_width, paint_readouts
 from raycrafter.report.collection_report import delivered_text
 
 TOOLTIP = "Where the light goes"
@@ -64,8 +64,11 @@ class CollectionReadout(QPushButton):
         The breakdown, kept up to date with the number.
     """
 
-    def __init__(self, model_source, parent: QWidget | None = None) -> None:
-        """``model_source`` returns the window's model when asked."""
+    def __init__(
+        self, model_source, parent: QWidget | None = None, line: StatusReadouts | None = None
+    ) -> None:
+        """``model_source`` returns the window's model when asked. ``line`` is the line of readouts
+        that shares the status bar, whose warnings go first (``_crowds_out_a_warning``)."""
         super().__init__(parent)
         self.setObjectName("collectionReadout")
         self.setFlat(True)
@@ -73,6 +76,7 @@ class CollectionReadout(QPushButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
         self.setToolTip(TOOLTIP)
         self._model_source = model_source
+        self._line = line
         self.dialog = LightDeliveredDialog(self)
         # The last light delivered, with all it depends on but the polarisation
         self._delivered: tuple[CollectionResult, tuple] | None = None
@@ -131,7 +135,15 @@ class CollectionReadout(QPushButton):
         self.setToolTip(target_tooltip(light))
         if self.dialog.isVisible():
             self._fill_dialog(light)
-        self.show()
+        self.setVisible(not self._crowds_out_a_warning())
+
+    def _crowds_out_a_warning(self) -> bool:
+        """Whether a warning in the line beside it would be cut off, in a narrow window. Only the
+        number at the image plane gives way: with a detector it is what the design is for."""
+        if self._line is None or self._model_source().state.detector is not None:
+            return False
+        room = self._line.width() + (self.width() if self.isVisible() else 0)
+        return room - self.sizeHint().width() < self._line.warnings_width()
 
     def _fill_dialog(self, light: LightOnTarget) -> None:
         """Show a beam's light in the breakdown, with what each lens loses."""
