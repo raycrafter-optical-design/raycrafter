@@ -609,6 +609,7 @@ class FileActions:
         self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.docked.frame_next_scene()  # the camera was placed for the design before
         self.window.side_view.zoom.fit()  # likewise what was zoomed in on
+        self.window.side_view.section_switch.show_opened(self.model.state)
         self.window.show_replaced_design(counts_as_saved=counts_as_saved)
         self.update_title()
 

@@ -4,6 +4,8 @@ A small pill that names the section shown, "y/z" or "x/z" (Rob 261222: it replac
 glyph); clicking it shows the other. x/z turns the bench to be seen from above: what is drawn
 then is ``core.section_view``'s, the elements cut by the x-z plane and a fan of rays along x.
 
+A design opened that scans only in x is first shown in x/z (``SectionSwitch.show_opened``).
+
 The straight side view shows either section of any design. The folded one draws a section only if
 every fold stays in its plane (``section_view.folded_refusal``): while folded, the pill is greyed,
 with the reason as its tooltip, if the other section cannot be drawn; and if only the other one
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QPushButton
 
+from raycrafter.core.scan_view import opening_section
 from raycrafter.core.section_view import X_SECTION, Y_SECTION, folded_refusal, other_section
 from raycrafter.core.state import OpticalState
 
@@ -46,6 +49,7 @@ class SectionSwitch(QObject):
         self.section = Y_SECTION
         # The section to go back to once straight, if folding changed it; else None
         self.straight_section: str | None = None
+        self.turned_for_design = False  # shown from above by ``show_opened``, not the user
         self.button = QPushButton(view.viewport())
         self.button.setObjectName("viewPill")
         self.button.setFixedWidth(PILL_WIDTH_PX)  # "y/z" and "x/z" alike: it never resizes
@@ -55,6 +59,7 @@ class SectionSwitch(QObject):
     def toggle(self) -> None:
         """Show the other section."""
         self.straight_section = None  # the user's own choice stays
+        self.turned_for_design = False
         self.set_section(other_section(self.section))
 
     def set_section(self, section: str, quietly: bool = False) -> None:
@@ -66,6 +71,20 @@ class SectionSwitch(QObject):
         self._label()
         if not quietly:
             self.changed.emit()
+
+    def show_opened(self, state: OpticalState) -> None:
+        """For a design just opened: seen from above if all it scans is in x
+        (``scan_view.opening_section``), as from the side its scan would not show. A section
+        turned to here is turned back for the next design; one the user chose stays. Quiet, as
+        a redraw follows. Nothing else turns the view: not an edit, an undo or a scanner placed."""
+        wanted = opening_section(state)
+        self.straight_section = None  # that was for the design before
+        if wanted == X_SECTION and self.section != X_SECTION:
+            self.set_section(X_SECTION, quietly=True)
+            self.turned_for_design = True
+        elif wanted != X_SECTION and self.turned_for_design:
+            self.set_section(Y_SECTION, quietly=True)
+            self.turned_for_design = False
 
     def refresh(self, state: OpticalState, folded: bool) -> bool:
         """Before each redraw, and when the bench is drawn straight again: show a section that

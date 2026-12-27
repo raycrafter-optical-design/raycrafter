@@ -49,8 +49,18 @@ def field_colours(state: OpticalState) -> list[str]:
             else palette.wavelength_colour(light.wavelength_nm)
             for light in state.fields
         ]
-    values = _ruled_values(state, state.colour_rule)
-    distinct_values = list(dict.fromkeys(values))  # in the order they first appear
+    return _coloured_apart(_ruled_values(state, state.colour_rule))
+
+
+def scan_colours(state: OpticalState, number: int) -> list[str]:
+    """The colour of each field by the "angle" rule, with the angle of the scanner ``number``
+    (among ``scanners.scanning_mirrors``) counted: for a picture of that scanner's sweep."""
+    return _coloured_apart(_ruled_values(state, ColourRule.ANGLE, number))
+
+
+def _coloured_apart(values: list[tuple[float, ...]]) -> list[str]:
+    """A colour for each value, equal ones sharing it, in the order they first appear."""
+    distinct_values = list(dict.fromkeys(values))
     return [palette.field_colour(distinct_values.index(value)) for value in values]
 
 
@@ -167,15 +177,20 @@ def set_field_colour(state: OpticalState, field_index: int, colour: str | None) 
     state.fields[field_index].colour = colour
 
 
-def _ruled_values(state: OpticalState, rule: ColourRule) -> list[tuple[float, ...]]:
+def _ruled_values(
+    state: OpticalState, rule: ColourRule, scanner: int | None = None
+) -> list[tuple[float, ...]]:
     """The value of each field that the "angle" or "offset" rule colours it by.
 
     With scanners on the bench, "angle" adds the angle of the one that spreads the beams in the
     side view (``scanners.drawn_number``), so that beams seen apart there differ in colour. That
     need not be the fast scanner: a close-coupled pair's fast mirror scans across the view. Other
-    scanners' angles are left out: fields that differ only in them share a colour.
+    scanners' angles are left out: fields that differ only in them share a colour. ``scanner``
+    counts another scanner's angle instead.
     """
-    drawn = scanners.drawn_number(state) if scanners.has_scanners(state) else None
+    drawn = scanner
+    if drawn is None and scanners.has_scanners(state):
+        drawn = scanners.drawn_number(state)
     values = []
     for light in state.fields:
         value: tuple[float, ...]

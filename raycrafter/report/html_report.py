@@ -58,6 +58,7 @@ from raycrafter.core.plot_geometry import (
     strehl_text,
 )
 from raycrafter.core.polarisation import polarisation_warnings
+from raycrafter.core.scan_view import scan_views
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import (
@@ -76,6 +77,7 @@ from raycrafter.report import (
     report_linked,
     report_page,
     report_sections,
+    scan_figure,
     viewer_3d,
 )
 from raycrafter.report.aberration_report import (
@@ -401,7 +403,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "Ray diagram",
             ray_subtitle,
             figures.figure_to_inline_svg(
-                ray_diagram_figures.draw_ray_diagram(
+                scan_figure.draw_scan_diagram(state, collimation.is_collimated)
+                if scan_views(state)
+                else ray_diagram_figures.draw_ray_diagram(
                     state,
                     fast_trace,
                     scattered=phantom_report.scattered_light_paths(state)

@@ -36,6 +36,7 @@ Each release also has a release message on
 - **An objective's back aperture is easier to see**: the edge about it, and about any other opening inside a lens, is drawn 2 pixels wide, on high-density screens too, so that you see which way round the lens is. Also in *Fold*, the report and SVG files.
 - **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 - **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
+- **Pictures of a bench that scans show the scan.** The report's ray diagram and `Bench.plot("ray_diagram")` draw it from above for a scan in x, from the side for one in y, and both, one above the other, for a pair. Each shows the two ends and the middle of the scan in their own colours, to one scale, so that a mirror at 45° looks like one. `section="y"` or `"x"` draws one of them with every beam. A project or example that scans only in x also opens in the x/z view.
 
 **Results that change**
 
@@ -50,6 +51,8 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Scanners are called "X galvo", "Y galvo", "resonant" or by the name you gave them in the report and the plots**, a close-coupled pair "X and Y galvos", and no tag covers another. A fold mirror is tagged only where the drawing cannot show which way it turns the light.
+- **A beam is drawn parallel right up to a scanner.** With the mirror swung far, it seemed to spread or narrow just in front of it. Only the drawing was wrong.
 - **The tolerance dialog says which wavelength builds are judged at** (*Wavelength judged*), and offers the design's own together where it has several. The default is as before: the wavelength of the largest field.
 - **The tolerance dialog keeps what it is given**: 0 simulated builds came back as 1, and of several gaps set by a script it kept only the first.
 - **The tolerance report says when a gap need not be adjustable.** A gap chosen by hand was listed under *Must do* even where setting it wins nothing. Where many builds end at the limit of the range a gap may be set in (2 mm either way), the report says so and no longer gives that limit as the shim needed.
