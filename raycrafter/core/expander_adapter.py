@@ -99,7 +99,7 @@ def _facts(design: FoundDesign) -> list[Fact]:
     focus = expander.inner_focus
     facts = [
         Fact(
-            "Beam behind",
+            "Beam out",
             f"{expander.beam_out_mm:.2f} mm",
             f"{expander.ratio:.3g} times as wide as before",
         ),

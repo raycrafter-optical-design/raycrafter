@@ -646,14 +646,14 @@ def expander_form() -> SearchForm:
         rows=(
             Row(
                 "in",
-                "Beam before",
+                "Beam in",
                 (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),),
                 "its width",
                 held=EXACTLY,
             ),
             Row(
                 "out",
-                "Beam behind",
+                "Beam out",
                 (number("out_mm", 6.0, " mm", (0.1, 100.0), 1), within_box(OUT_WITHIN, 5.0)),
             ),
             colours_row(LASER_NM),

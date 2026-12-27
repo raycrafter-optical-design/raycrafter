@@ -20,6 +20,7 @@ from raycrafter.core import (
     scan_lens_adapter,
     search_adapter,
     search_finish,
+    search_forms,
     strehl_adapter,
     tube_lens_adapter,
 )
@@ -274,7 +275,7 @@ def test_a_beam_expander_search_from_values_to_report(monkeypatch):
     assert len(best.lengths) == best.lens_count - 1 and best.parts[-1].gap_after_mm is None
     facts = {fact.name: fact.value for fact in best.facts}
     shown = compute_collimation(result.benches[best.key])
-    assert facts["Beam behind"] == f"{shown.output_diameter_mm:.2f} mm"
+    assert facts["Beam out"] == f"{shown.output_diameter_mm:.2f} mm"
     assert float(facts["Free space"].removesuffix(" mm")) >= 20.0
     assert float(facts["Pulses behind"].removesuffix(" fs")) <= 120.0
     assert [each.lenses for each in report.lens_counts] == [2]  # one cannot expand a beam
@@ -525,3 +526,8 @@ def test_a_light_form_without_cubes_asks_for_no_cube_and_says_so():
     box = next(box for row in form.every_row for box in row.boxes if box.key == "cube")
     assert box.shown is not None and not box.shown(values) and box.shown({**values, "cubes": 1})
     assert "no cube" in form.asked(values)
+
+
+def test_the_beam_expander_s_rows_are_the_beam_in_and_the_beam_out():
+    names = {row.key: row.name for row in search_forms.expander_form().every_row}
+    assert names["in"] == "Beam in" and names["out"] == "Beam out"
