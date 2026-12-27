@@ -1,10 +1,13 @@
 """The forms of the lens searches (#593), and the plain data of their reports."""
 
+import ast
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+import raycrafter
 from raycrafter.core import search_forms as forms
 from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import scene_of, sketch_of
@@ -287,3 +290,55 @@ def test_a_line_under_the_number_of_lenses_helps_to_choose(form):
             assert words.startswith(f"{count} is a good start")
         else:
             assert "minutes" in words or "hours" in words or "minute" in words
+
+
+def test_a_quantity_that_two_searches_ask_for_has_one_name_sign_and_unit():
+    """The beam on the scanning mirror, the angle either side of the axis and the back aperture."""
+    named: dict[str, set[tuple[str, str]]] = {}
+    for form in ALL_FORMS[:4]:  # the other two ask for none of these
+        for row in form.every_row:
+            for box in row.boxes:
+                if box.kind == NUMBER and box.key in ("angle_deg", "beam_mm", "back_mm"):
+                    quantity = box.key
+                    if box.key == "beam_mm" and form.key == forms.TUBE_LENS:
+                        quantity = "back_mm"  # the tube lens's beam fills the back aperture
+                    named.setdefault(quantity, set()).add((box.sign, box.unit))
+                    if quantity != "angle_deg":
+                        named[quantity].add(("name", row.name))
+    assert named == {
+        "angle_deg": {("\u00b1 ", "\u00b0")},
+        "beam_mm": {("", " mm"), ("name", forms.BEAM_DIAMETER)},
+        "back_mm": {("", " mm"), ("name", forms.BACK_APERTURE)},
+    }
+
+
+@pytest.mark.parametrize("form", ALL_FORMS[:4], ids=lambda form: form.key)
+def test_a_form_says_that_any_coating_takes_much_longer(form):
+    values = {**form.starting_values(), "any_coating": True}
+    said = [line for pair in form.outlook(values) for line in pair]
+    assert "It takes much longer with any coating" in said
+    assert not any("minutes" in line for line in said)
+    assert "minutes" not in form.hints(values).get("lenses", "")
+    coating = next(row for row in form.every_row if row.key == "coating")
+    assert "much longer" in coating.hint
+
+
+def test_no_text_beside_a_value_says_either_way():
+    """Read out of the source: every string that is not a docstring."""
+    found = []
+    for path in Path(raycrafter.__file__).parent.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = {
+            id(node.value)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        found += [
+            f"{path.name}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+            and "either way" in node.value
+        ]
+    assert not found

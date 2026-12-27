@@ -437,7 +437,7 @@ def _fields_text(grid: FieldGrid) -> str:
             f"{start}and full field in +x, −x, +y and −y, and the four diagonals at full field. "
             f"{both_sides}"
         )
-    return f"{start}and full scan either way along the one scanner's line. {both_sides}"
+    return f"{start}and full scan to both sides along the one scanner's line. {both_sides}"
 
 
 # The marks that tie each tolerance to where it comes from, in the order they are first needed;

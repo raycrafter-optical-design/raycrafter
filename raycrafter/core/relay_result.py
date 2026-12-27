@@ -214,14 +214,16 @@ def gain_sentence(
         gain = best.score[1] - apart.score[1]
     else:
         gain = min(best.measures.strehl) - min(apart.measures.strehl)
+    # What is said is the difference of the two Strehl ratios as ``numbers`` writes them
+    said_gain = _as_written(best, judged) - _as_written(apart, judged)
     if are_tied(best, apart) or abs(gain) < 0.02:
         start = "SEARCHING FOR BOTH TOGETHER GAINS NOTHING THAT CAN BE TOLD"
     elif gain < 0.0:
         start = "SEARCHING FOR BOTH TOGETHER FOUND NOTHING BETTER"
     elif gain < 0.05:
-        start = f"Searching for both together gains little (at most about {gain:.2f})"
+        start = f"Searching for both together gains little (at most about {said_gain:.2f})"
     else:
-        start = f"Searching for both together gains at most about {gain:.2f}"
+        start = f"Searching for both together gains at most about {said_gain:.2f}"
     text = (
         f"{start}: the first design is {verdict} the best scan lens and the best tube lens found "
         f"apart and put together ({apart.name}): {numbers}, with {best.lens_count} lenses against "
@@ -240,6 +242,12 @@ def gain_sentence(
             "further and may find better ones, which makes the gain smaller"
         )
     return text + "."
+
+
+def _as_written(design: RelayDesign, judged: bool) -> float:
+    """The design's Strehl ratio as a comparison writes it."""
+    figure = design.measures.as_built.median_strehl if judged else min(design.measures.strehl)
+    return round(figure, 2)
 
 
 def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> str:

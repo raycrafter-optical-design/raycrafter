@@ -224,7 +224,7 @@ def test_a_stopped_search_answers_with_what_it_has():
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"ratio": None}, "Give the width"),
+        ({"ratio": None}, "Give the beam diameter"),
         ({"beam_out_mm": 10.0}, "not 10 mm"),
         ({"ratio": 1.0}, "needs no beam expander"),
         ({"ratio": 100.0}, "ratio must be"),

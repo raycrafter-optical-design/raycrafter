@@ -510,7 +510,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
   follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`); a scan lens as 2 to 5 thin lenses that ARE telecentric (`telecentric_lenses`, for every value of the form),
-  a tube lens as close ones of the focal length asked for; f is a name over them (`SketchName`), never a length; onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
+  a tube lens as close ones of the focal length asked for; f is a name over them (`SketchName`), never a length; onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`. A quantity in two searches has one name, sign and unit: constants `BEAM_DIAMETER`, `BACK_APERTURE`, angles `EITHER_SIDE`. The minutes are those with coatings for the colours: `time_words(..., any_coating)`. No "either way" in user text (a test reads the source).
 - A detector of the user's own (#593): `Detector.housing` (`DetectorHousing`, `HousingOpening` in `c.state_elements`) and
   `label`, only where `part_number` is None; `c.detector_parts` `part_of` gives a `DetectorPart` for it as for a named one, so
   all that counts, warns or draws a housing takes both (ask `detector.part_number is None` where a part number is meant).

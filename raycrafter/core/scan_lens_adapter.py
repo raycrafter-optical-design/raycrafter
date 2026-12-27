@@ -188,7 +188,7 @@ def _why_nothing(
     for_width: list[Advice] = [
         ("to_lens", "Bring the first lens nearer: the light is narrower there."),
         ("angle", "Ask for a smaller scan angle."),
-        ("beam", "Ask for a narrower laser."),
+        ("beam", "Ask for a smaller beam diameter."),
     ]
     more_lenses: list[Advice] = []
     if not request.any_coating:

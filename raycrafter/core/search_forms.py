@@ -173,6 +173,9 @@ def lens_number_words(
         How long the search takes, from the values.
     """
     most = values["most_lenses"]
+    if values.get("any_coating"):  # the times were measured with coatings for the colours
+        usually = f"{usual} is a good start. " if most == usual else ""
+        return f"{usually}{more if most >= usual else fewer}".strip()
     start = minutes({**values, "most_lenses": usual})
     if most == usual:
         fewer_too = ": the best with fewer is shown too" if usual > 2 else ""
@@ -222,7 +225,7 @@ def coating_row() -> Row:
                 tip="Which coatings are taken",
             ),
         ),
-        hint="others lose more light at each lens",
+        hint="any takes much longer to search, and loses more light",
     )
 
 
@@ -398,8 +401,15 @@ def _minutes_onto_detector(values: Values) -> str:
     return f"about {round(minutes / 60.0)} hours"
 
 
-def time_words(minutes: str) -> tuple[str, str]:
-    """How long a search takes, for a form's outlook."""
+def time_words(minutes: str, any_coating: bool = False) -> tuple[str, str]:
+    """How long a search takes, for a form's outlook. ``minutes`` are with coatings made for the
+    colours: with any coating there are many more lenses to try."""
+    if any_coating:
+        return (
+            "It takes much longer with any coating",
+            "It can take hours. You can go on working meanwhile, and end it early with the best "
+            "designs so far.",
+        )
     return (
         f"It takes {minutes}",
         "Longer on a busy computer. You can go on working meanwhile, and end it early with the best "
@@ -429,6 +439,7 @@ FROM_THE_BACK = "from the back of the objective"
 DRAWN_AT_SHARE = 0.4  # of the focal length: where the drawing has the first lens if any will do
 LARGEST_ANGLE_DEG, LARGEST_SCAN_DEG = 30.0, 40.0
 BACK_APERTURE = "Back aperture diameter"  # of the objective
+BEAM_DIAMETER = "Beam diameter"  # of the laser, on the scanning mirror
 TOO_SHORT = "Too short for this focal length"
 
 
@@ -496,7 +507,16 @@ def tube_lens_form() -> SearchForm:
                 Row(
                     ANGLE,
                     "Largest angle",
-                    (number("angle_deg", 3.0, "\u00b0", (0.0, LARGEST_ANGLE_DEG), 1),),
+                    (
+                        number(
+                            "angle_deg",
+                            3.0,
+                            "\u00b0",
+                            (0.0, LARGEST_ANGLE_DEG),
+                            1,
+                            sign=EITHER_SIDE,
+                        ),
+                    ),
                     held=UP_TO,
                 )
             ),
@@ -565,7 +585,7 @@ def tube_lens_form() -> SearchForm:
             *unconfirmed_words(values),
             SCANNING_TOO,
             colours_words(values),
-            time_words(TUBE_MINUTES[values["most_lenses"]]),
+            time_words(TUBE_MINUTES[values["most_lenses"]], values["any_coating"]),
         ],
         folded=shared_words,
         hints=hints,
@@ -587,7 +607,7 @@ def scanner_row() -> Row:
                 tip="The scanning mirror",
             ),
         ),
-        "its mirror sets the widest beam",
+        "its mirror sets the largest beam diameter",
     )
 
 
@@ -642,7 +662,7 @@ def scan_lens_form() -> SearchForm:
             scanner_row(),
             Row(
                 "beam",
-                "Width of the laser",
+                BEAM_DIAMETER,
                 (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
                 "on the scanning mirror",
                 held=EXACTLY,
@@ -678,7 +698,7 @@ def scan_lens_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"f = {values['focal_mm']:g} mm, laser {values['beam_mm']:g} mm wide, "
+            f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm, "
             f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -688,7 +708,7 @@ def scan_lens_form() -> SearchForm:
                 "with a tube lens behind it.",
             ),
             colours_words(values),
-            time_words(SCAN_MINUTES[values["most_lenses"]]),
+            time_words(SCAN_MINUTES[values["most_lenses"]], values["any_coating"]),
         ],
         folded=shared_words,
         hints=hints,
@@ -733,7 +753,7 @@ def expander_form() -> SearchForm:
                 "in",
                 "Beam in",
                 (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),),
-                "its width",
+                "its diameter",
                 held=EXACTLY,
             ),
             Row(
@@ -771,7 +791,7 @@ def expander_form() -> SearchForm:
         ),
         outlook=lambda values: [
             colours_words(values),
-            time_words(EXPANDER_MINUTES[values["most_lenses"]]),
+            time_words(EXPANDER_MINUTES[values["most_lenses"]], values["any_coating"]),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,

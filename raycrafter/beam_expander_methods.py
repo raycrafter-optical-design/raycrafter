@@ -69,7 +69,7 @@ class BeamExpanderMethods:
         Parameters
         ----------
         beam_in_mm : float
-            The width of the beam in front: an evenly lit beam's diameter, a Gaussian beam's at
+            The beam diameter in front: an evenly lit beam's diameter, a Gaussian beam's at
             1/e^2.
         beam_out_mm, ratio : float, optional
             The width behind, or how many times that in front it is. Give one. Under the width in

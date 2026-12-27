@@ -26,6 +26,7 @@ from raycrafter.core.search_form import (
 )
 from raycrafter.core.search_forms import (
     BACK_APERTURE,
+    BEAM_DIAMETER,
     LARGEST_SCAN_DEG,
     LASER_NM,
     PULSE,
@@ -146,7 +147,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             row = FIELD if is_from_objective(values) else ANGLE
             return row, f"More than \u00b1{LARGEST_SCAN_DEG:g}\u00b0 at the mirror"
         if values["back_mm"] < values["beam_mm"]:
-            return "back", "Narrower than the laser at the mirror: these two lenses make it wider"
+            return "back", "Narrower than the beam at the mirror: these two lenses make it wider"
         return shared_problem(values)
 
     def folded(values: Values) -> str:
@@ -172,7 +173,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             scanner_row(),
             Row(
                 "beam",
-                "Width of the laser",
+                BEAM_DIAMETER,
                 (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
                 "on the scanning mirror",
                 held=EXACTLY,
@@ -187,7 +188,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             colours_row(LASER_NM),
             Row(
                 "lenses",
-                "Lenses in all, at most",
+                "Lenses, at most",
                 (
                     Box(
                         "most_lenses",
@@ -236,7 +237,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             ),
             Row(
                 WANDER,
-                "Laser may move by",
+                "Beam may move by",
                 (number("wander_percent", 3.0, " %", (0.1, 20.0), 1),),
                 "of the back aperture, over the scan",
                 held=AT_MOST,
@@ -245,7 +246,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"laser {values['beam_mm']:g} mm wide at \u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
+            f"beam diameter {values['beam_mm']:g} mm at \u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
             f"onto {values['back_mm']:g} mm, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -256,7 +257,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             ),
             *unconfirmed_words(values),
             relay_colours_words(values),
-            time_words(RELAY_MINUTES),
+            time_words(RELAY_MINUTES, values["any_coating"]),
         ],
         folded=folded,
         hints=hints,

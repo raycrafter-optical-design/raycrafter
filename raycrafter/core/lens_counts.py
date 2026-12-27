@@ -275,11 +275,13 @@ def lens_count_advice(
     said = [f"{COUNT_WORDS[chosen.lenses].capitalize()}: {rule.figure(value(chosen))}{how}."]
     for row in known[1:]:
         gain = value(row) - value(chosen)
+        # What is said is the difference of the two numbers as they are written, so that they add up
+        said_gain = max(round(value(row), 2) - round(value(chosen), 2), 0.0)
         error = math.hypot(row.figure_error, chosen.figure_error) if is_built else 0.0
         change = f"{rule.change(value(chosen), value(row))}{how}"
         lens = f"A {ORDINALS[row.lenses]} lens"
         if gain < rule.worth:
-            shown, least = rule.gain(gain), rule.gain(rule.worth)
+            shown, least = rule.gain(said_gain), rule.gain(rule.worth)
             is_nothing = gain <= 0.0 or shown == rule.gain(0.0)
             verdict = "gains nothing" if is_nothing else f"gains {shown}"
             if shown == least:  # e.g. 0.047: "gains 0.05" would contradict the rule
@@ -287,7 +289,7 @@ def lens_count_advice(
             said.append(f"{lens} {verdict} ({change}): not worth it.")
         elif gain <= LIKELY_ERRORS * error:
             said.append(
-                f"{lens} may gain {rule.gain(gain)} ({change}), too close to call: not worth it."
+                f"{lens} may gain {rule.gain(said_gain)} ({change}), too close to call: not worth it."
             )
         else:
             needed = value(chosen) < rule.good and (value(row) >= rule.good or gain >= rule.needed)

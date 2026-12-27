@@ -173,7 +173,7 @@ def magnification_words(values: Values, focal_mm: float) -> str:
 
 def asked_words(values: Values) -> str:
     """The angle in the line that says what was asked."""
-    angle = f"up to {largest_angle_deg(values):.3g}\u00b0"
+    angle = f"\u00b1{largest_angle_deg(values):.3g}\u00b0"
     if not is_from_objective(values):
         return angle
     return f"{values[MAKER]} {values[MAGNIFIES]:g}\u00d7, field {values[FIELD_MM]:g} mm ({angle})"

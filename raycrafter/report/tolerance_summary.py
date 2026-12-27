@@ -47,7 +47,7 @@ BOTH_AXES_WORDS = {
     "wedge_x_deg": "wedge",
 }
 END_OF_RANGE = (
-    f"the end of the range it may be set in ({GAP_SEARCH_SPAN_MM:g} mm either way, at least "
+    f"the end of the range it may be set in (±{GAP_SEARCH_SPAN_MM:g} mm, at least "
     f"{MIN_COMPENSATOR_GAP_MM:g} mm from touching)"
 )
 # How often a report that is still filling in reloads itself (ms). The script keeps the

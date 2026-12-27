@@ -295,13 +295,13 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
     relay = design.relay
     cut = 100.0 * (1.0 - relay.edge_share)
     facts = [
-        Fact("Fills", _fills(design), f"the laser is {relay.beam_mm:.1f} mm wide there"),
+        Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
         Fact(
-            "Laser moves by",
+            "Beam moves by",
             f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)",
             f"on the back aperture, over the scan; costs {cut:.1f} % of the light at most",
         ),
-        Fact("Magnification", f"{relay.magnification:.2f}\u00d7", "of the width of the laser"),
+        Fact("Magnification", f"{relay.magnification:.2f}\u00d7", "of the beam diameter"),
         Fact(
             "Focal lengths",
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
@@ -336,7 +336,7 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
 def _advice(request: RelayRequest) -> list[Advice]:
     """Which rows of the form to change where nothing is found."""
     advice: list[Advice] = [
-        (WANDER, "Let the laser move further on the back aperture."),
+        (WANDER, "Let the beam move further on the back aperture."),
         ("longest", "Allow a longer design."),
         (RELAY_ROOM, "Ask for less room to the objective."),
     ]

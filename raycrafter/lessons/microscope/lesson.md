@@ -61,7 +61,7 @@ now the **aperture stop**: every point's cone is made to fill it. It sets the NA
 The **chief ray** of each point, through the centre of the stop, now leaves the specimen
 parallel to the axis. Seen from the specimen, the stop is infinitely far away: the **entrance
 pupil is at infinity**, and the microscope is **telecentric** there. Move the specimen 0.5 mm
-either way, and the centre of the 1 mm point's blur stays **6.67 mm** from the axis. The
+towards or away from the lens, and the centre of the 1 mm point's blur stays **6.67 mm** from the axis. The
 picture blurs but keeps its size, so lengths can be measured from it.
 
 **In RayCrafter**

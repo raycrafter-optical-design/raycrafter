@@ -100,7 +100,7 @@ def test_a_search_from_values_to_report(searched):
     assert (apart.kind, bought.kind) == (SIMPLE, BOUGHT)
     assert bought.title.startswith("Bought: fills ") and bought.title.endswith("%")
     facts = {fact.name: fact.value for fact in report.designs[0].facts}
-    assert facts["Fills"].startswith("100") and "%" in facts["Laser moves by"]
+    assert facts["Fills"].startswith("100") and "%" in facts["Beam moves by"]
     plain = json.loads(json.dumps(report_to_plain(report)))
     assert json.loads(json.dumps(report_to_plain(report_from_plain(plain)))) == plain
 
