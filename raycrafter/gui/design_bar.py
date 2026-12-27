@@ -10,9 +10,8 @@ Beside it:
 - **⋯** renames the current design, changes its note, or deletes it (the design
   shown before it, or else the next in the list, takes its place on the bench);
 - **Compare** opens a page in the web browser with every design side by side. While the page
-  is built and sent, the button stays pressed and greyed out, and says what is happening; the
-  page is served from this computer (``raycrafter.report.page_server``), so the window knows
-  when the browser has shown it.
+  is built and sent, the button stays pressed and greyed out, and says what is happening
+  (``raycrafter.gui.comparison_opener`` does the work).
 
 When the context bar is short of room it collapses these controls (``DesignBar.set_compact``)
 to one button showing the current design, whose menu holds the designs and every action.
@@ -25,11 +24,9 @@ would not move.
 
 from __future__ import annotations
 
-import threading
-import webbrowser
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QDialog,
@@ -46,18 +43,15 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.named_designs import MAX_NAME_LENGTH, suggested_name
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
+from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.report.comparison import ComparedDesign, comparison_request
-from raycrafter.report.page_server import PageServer
-from raycrafter.report.report_process import ReportProcess
+from raycrafter.report.comparison import ComparedDesign
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
 COMPARE_TEXT = "Compare"
-SHOW_TIMEOUT_MS = 30000  # give up waiting for the browser to show the comparison after this
-BUILD_FAILED = "error: "  # starts what the building thread sends back when it failed
 DESIGN_BOX_WIDTH_PX = 170
 COMPACT_BUTTON_WIDTH_PX = 140
 COMPACT_BUTTON_PADDING_PX = 16  # inside the pill, either side of its text together
@@ -90,15 +84,7 @@ class DesignDialog(QDialog):
 
 
 class DesignBar(QWidget):
-    """The named designs' drop-down and buttons; they act on ``window``'s model.
-
-    ``comparison_finished`` carries, from the thread that builds a comparison, the page's
-    path or "error: ..." back to the window's thread.
-    """
-
-    comparison_finished = pyqtSignal(str)
-    comparison_fetched = pyqtSignal()
-    comparison_shown = pyqtSignal()
+    """The named designs' drop-down and buttons; they act on ``window``'s model."""
 
     def __init__(self, window: MainWindow) -> None:
         super().__init__()
@@ -160,19 +146,18 @@ class DesignBar(QWidget):
             self.compact_button,
         ):
             layout.addWidget(widget)
-        self.comparison_finished.connect(self._on_comparison_finished)
-        self.comparison_fetched.connect(self._on_comparison_fetched)
-        self.comparison_shown.connect(self._on_comparison_shown)
-        self.comparison_running = False
-        self.page_server: PageServer | None = None
-        self.give_up_timer = QTimer(self)  # if the browser never shows the page
-        self.give_up_timer.setSingleShot(True)
-        self.give_up_timer.timeout.connect(self._on_comparison_not_shown)
+        self.comparison = ComparisonOpener(self)
+        self.comparison.stage.connect(self._set_comparison_stage)
         self.refresh()
 
     @property
     def model(self):
         return self.window.model
+
+    @property
+    def comparison_running(self) -> bool:
+        """True while a comparison is on its way to the browser."""
+        return self.comparison.running
 
     # ------------------------------------------------------------------ showing
 
@@ -391,11 +376,7 @@ class DesignBar(QWidget):
             self._say(f"Design: {target}")
 
     def compare(self) -> None:
-        """Build a page of every design side by side, then open it in the web browser.
-
-        It is built in a separate process, as the report is, from a thread that waits for
-        it, so the window carries on meanwhile.
-        """
+        """Build a page of every design side by side, then open it in the web browser."""
         designs = [
             ComparedDesign(each.name, each.note, each.state)
             for each in self.model.designs_as_shown()
@@ -404,21 +385,7 @@ class DesignBar(QWidget):
             designs.append(
                 ComparedDesign("Bench (not kept)", "The bench as it is now", self.model.state)
             )
-        request = comparison_request(designs)
-        self._set_comparison_stage(
-            f"Building the comparison of {len(designs)} designs…", "Building…"
-        )
-
-        def build() -> None:
-            builder = ReportProcess()
-            try:
-                self.comparison_finished.emit(builder(request))
-            except (OSError, RuntimeError) as error:
-                self.comparison_finished.emit(f"{BUILD_FAILED}{error}")
-            finally:
-                builder.close()
-
-        threading.Thread(target=build, daemon=True).start()
+        self.comparison.open(designs)
 
     # ------------------------------------------------------------------ internals
 
@@ -431,52 +398,13 @@ class DesignBar(QWidget):
 
     def stop(self) -> None:
         """Stop serving the last comparison (when the window closes)."""
-        if self.page_server is not None:
-            self.page_server.stop()
-            self.page_server = None
+        self.comparison.stop()
 
     def _set_comparison_stage(self, message: str, button_text: str | None) -> None:
         """Show how far the comparison has got; None as the text ends it."""
-        self.comparison_running = button_text is not None
         self.compare_button.setText(button_text or COMPARE_TEXT)
         self.refresh()
         self._say(message, None if self.comparison_running else STATUS_MESSAGE_MS)
-
-    def _on_comparison_finished(self, outcome: str) -> None:
-        """The page is built (or failed): serve it and open it in the browser."""
-        if outcome.startswith(BUILD_FAILED):
-            self._set_comparison_stage(
-                f"The comparison failed: {outcome.removeprefix(BUILD_FAILED)}", None
-            )
-            return
-        if self.page_server is not None:
-            self.page_server.stop()  # the last comparison's page stays open, as it was
-        self.page_server = PageServer(
-            outcome, self.comparison_fetched.emit, self.comparison_shown.emit
-        )
-        try:
-            self.page_server.start()
-        except OSError as error:
-            self._set_comparison_stage(f"The comparison could not be served: {error}", None)
-            return
-        self._set_comparison_stage("Sending the comparison to your web browser…", "Opening…")
-        webbrowser.open(self.page_server.url)
-        self.give_up_timer.start(SHOW_TIMEOUT_MS)
-
-    def _on_comparison_fetched(self) -> None:
-        if self.comparison_running:
-            self._set_comparison_stage("Your web browser is drawing the comparison…", "Opening…")
-
-    def _on_comparison_shown(self) -> None:
-        self.give_up_timer.stop()
-        self._set_comparison_stage("Comparison shown in your web browser", None)
-
-    def _on_comparison_not_shown(self) -> None:
-        if self.comparison_running:
-            address = self.page_server.url if self.page_server is not None else ""
-            self._set_comparison_stage(
-                f"The browser has not shown the comparison yet; it is at {address}", None
-            )
 
     def _changed(self) -> None:
         """Show the change in the bar and in the window's title (unsaved changes)."""

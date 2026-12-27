@@ -8,7 +8,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.state import BeamField
-from raycrafter.gui import design_bar
+from raycrafter.gui import comparison_opener
 from raycrafter.gui.main_window import MainWindow
 
 
@@ -108,7 +108,7 @@ def test_a_name_in_use_is_refused_with_a_message(window, monkeypatch):
 
 def test_compare_shows_its_progress_and_when_the_page_is_shown(window, monkeypatch, application):
     opened = []
-    monkeypatch.setattr(design_bar.webbrowser, "open", opened.append)
+    monkeypatch.setattr(comparison_opener.webbrowser, "open", opened.append)
     bar = window.design_bar
     keep(window, monkeypatch, "One")
     window.model.state.fields[0].angle_deg = 1.0
@@ -141,8 +141,9 @@ def test_compare_shows_its_progress_and_when_the_page_is_shown(window, monkeypat
 
 def test_a_page_never_shown_frees_the_button(window, monkeypatch):
     bar = window.design_bar
-    bar._set_comparison_stage("Sending…", "Opening…")
-    bar._on_comparison_not_shown()
+    bar.comparison._tell("Sending…", "Opening…")
+    assert not bar.compare_button.isEnabled()
+    bar.comparison.not_shown()
     assert bar.compare_button.isEnabled() and bar.compare_button.text() == "Compare"
 
 

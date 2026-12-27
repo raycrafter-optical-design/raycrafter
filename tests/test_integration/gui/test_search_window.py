@@ -15,7 +15,15 @@ from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
-from raycrafter.gui.search_list import DOT, bold_font, fitted, small_font, two_lines
+from raycrafter.gui.search_list import (
+    DOT,
+    MOST_COMPARED,
+    bold_font,
+    compared_names,
+    fitted,
+    small_font,
+    two_lines,
+)
 from raycrafter.gui.search_pages import ChoosePage, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
@@ -590,3 +598,111 @@ def test_the_scan_angle_box_shows_its_sign_and_takes_a_plain_number(application,
     QTest.keyClick(box, Qt.Key.Key_Return)
     assert box.text() == "\u00b1 11.0\u00b0" and page.values()["angle_deg"] == 11.0
     page.deleteLater()
+
+
+# ------------------------------------------------------------------ ticks and Compare (#593)
+
+
+def compared_page(window, key=forms.TUBE_LENS):
+    """The compare page after a search of that key, and its list."""
+    search_to_the_end(window, key)
+    return window.compare_page, window.compare_page.designs
+
+
+def click(box) -> None:
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton, pos=box.rect().center())
+
+
+def test_designs_are_ticked_without_being_selected_and_compare_needs_two(opened):
+    window, _searches = opened
+    page, designs = compared_page(window)
+    keys = [design.key for design in designs.report.everything]
+    assert set(designs.tick_boxes) == set(keys)  # bought ones and the others too
+    assert not page.compare_button.isEnabled() and "two" in page.compare_button.toolTip()
+    chosen = designs.chosen_key
+    click(designs.tick_boxes[keys[2]])
+    assert designs.ticked_keys == [keys[2]] and designs.chosen_key == chosen
+    assert not page.compare_button.isEnabled()
+    click(designs.tick_boxes[keys[1]])
+    assert designs.ticked_keys == [keys[1], keys[2]]  # in the order of the list
+    assert page.compare_button.isEnabled()
+    designs.choose(keys[3])  # another row: the ticks stay
+    assert designs.ticked_keys == [keys[1], keys[2]]
+    box = designs.tick_boxes[keys[1]]
+    assert box.accessibleName() == f"Compare {designs.report.find(keys[1]).name}"
+
+
+def test_space_ticks_the_selected_design(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    first = designs.chosen_key
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert designs.ticked_keys == [first]
+    QTest.keyClick(designs, Qt.Key.Key_Down)
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert len(designs.ticked_keys) == 2
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert designs.ticked_keys == [first]
+
+
+def test_no_more_can_be_ticked_than_the_page_takes(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    keys = [design.key for design in designs.report.everything]
+    for key in keys[:MOST_COMPARED]:
+        click(designs.tick_boxes[key])
+    other = designs.tick_boxes[keys[MOST_COMPARED]]
+    assert not other.isEnabled() and str(MOST_COMPARED) in other.toolTip()
+    chosen = designs.chosen_key
+    click(other)  # greyed: nothing happens, and the row is not selected either
+    assert len(designs.ticked_keys) == MOST_COMPARED and designs.chosen_key == chosen
+    designs.choose(keys[MOST_COMPARED])
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert len(designs.ticked_keys) == MOST_COMPARED
+    assert str(MOST_COMPARED) in window.message.text()
+    click(designs.tick_boxes[keys[0]])
+    assert other.isEnabled()
+
+
+def test_ticks_go_when_a_new_search_starts(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    window.show_page(window.choose_page)
+    window.show_running()  # back to the same results
+    assert len(designs.ticked_keys) == 1
+    window.show_page(window.values_page)
+    window.start()
+    window.finish_now()
+    assert designs.ticked_keys == []
+
+
+def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeypatch):
+    window, _searches = opened
+    page, designs = compared_page(window)
+    window.search.design = lambda key: key  # as the example search does
+    asked = []
+    monkeypatch.setattr(window.comparison, "open", asked.append)
+    keys = [design.key for design in designs.report.everything]
+    for key in (keys[-1], keys[0]):
+        click(designs.tick_boxes[key])
+    geometry = designs.geometry()
+    page.compare_button.click()
+    (compared,) = asked
+    assert [each.state for each in compared] == [keys[0], keys[-1]]
+    assert compared[0].name == designs.report.find(keys[0]).name
+    assert compared[1].note == designs.report.find(keys[-1]).title
+    window.comparison.stage.emit("Building the comparison of 2 designs\u2026", "Building\u2026")
+    assert page.compare_button.text() == "Building\u2026" and not page.compare_button.isEnabled()
+    assert "2 designs" in window.message.text() and designs.geometry() == geometry
+    window.comparison.stage.emit("Shown", None)
+    assert page.compare_button.text() == "Compare" and page.compare_button.isEnabled()
+
+
+def test_designs_with_the_same_parts_have_names_of_their_own():
+    report = example_report(forms.TUBE_LENS)
+    first = report.designs[0]
+    twin = dataclasses.replace(first, key="twin")
+    report = dataclasses.replace(report, designs=(first, twin))
+    (name, _note), (other, _other_note) = compared_names(report, [first.key, "twin"])
+    assert name == first.name and other == f"{first.name} (2)"

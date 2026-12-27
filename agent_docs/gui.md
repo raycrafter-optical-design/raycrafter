@@ -441,6 +441,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
+  Each row of the list has a tick box (`DesignList.tick_boxes`; Space on the selected row; a
+  click does not select it; at most `MOST_COMPARED`, as more columns collide on the page), and
+  "Compare" opens the ticked designs (`SearchWindow.compare_designs`: the states of "Open on the
+  bench", named by `compared_names`) with a `ComparisonOpener`. Ticks go when a search starts.
   `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`: any
   `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
   heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
@@ -504,9 +508,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it
-  would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
-  `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
-  says Building…/Opening… until the browser shows the page. The context bar's page stack is as
+  would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is opened by a
+  `comparison_opener` `ComparisonOpener` (also the search window's): built in a separate
+  `ReportProcess` from a thread and served by `r.page_server`; `stage` says how far it is, and the
+  button stays pressed and says Building…/Opening… until the browser shows the page. The context bar's page stack is as
   wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar. In a
   narrow window the bar gives way in order (`ContextBar.fit_to_width`, #128): the title is
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).

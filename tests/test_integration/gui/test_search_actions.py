@@ -1,6 +1,8 @@
 """Analyse > Lens optimiser (#593): the search window joined to the main one, with example searches in
 place of the real ones, whose designs are benches of ideal lenses."""
 
+import copy
+
 import pytest
 from PyQt6.QtCore import QEvent
 
@@ -8,7 +10,7 @@ from raycrafter.control import lens_search_jobs
 from raycrafter.core import search_forms as forms
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.gui import search_actions
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.main_window import MainWindow
@@ -234,3 +236,30 @@ def test_a_better_lens_search_under_way_is_shown_rather_than_a_second_form(opene
     )
     assert search_window.running_search is better and search_window.running is not None
     assert "still going on" in search_window.message.text()
+
+
+def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opened, monkeypatch):
+    window, search_window, _search = opened
+    model = window.model
+    model.add_named_design("mine")
+    model.state.elements[0].z = 120.0
+    window.request_update()
+    window.finish_pending_redraw()
+    asked = []
+    monkeypatch.setattr(search_window.comparison, "open", asked.append)
+    bench = state_to_dict(model.state)
+    kept = copy.deepcopy(model.named_designs)
+    history = copy.deepcopy(model.history)
+    search_window.choose(forms.TUBE_LENS)
+    search_window.start()
+    search_window.finish_now()
+    designs = search_window.compare_page.designs
+    for design in designs.report.everything[:2]:
+        designs.tick_boxes[design.key].click()
+    search_window.compare_page.compare_button.click()
+    window.finish_pending_redraw()
+    (compared,) = asked
+    assert [each.state for each in compared] == [FOUND, FOUND]
+    assert state_to_dict(model.state) == bench and model.named_designs == kept
+    assert (model.history.can_undo, model.history.can_redo) == (history.can_undo, history.can_redo)
+    assert model.undo() and places(model) == [100.0]  # the change before it, not a comparison

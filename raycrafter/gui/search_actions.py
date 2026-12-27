@@ -113,6 +113,7 @@ class SearchActions:
         """End the search and every process, and close the window: RayCrafter ends."""
         if self.search_window is not None and self.jobs is not None:
             self.jobs.close()
+            self.search_window.comparison.stop()
             self.search_window.cancel()
             self.search_window.close()
             self.search_window.deleteLater()
