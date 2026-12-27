@@ -63,11 +63,11 @@ from raycrafter.lenscatalog.scanners import find_scanner
 APART_KEY, BOUGHT_KEY = "apart", "bought"
 SEARCH = "search"
 # In seconds, measured in December 2026 (six lenses, 5x)
-TIMES = {READ: 23.0, SEARCH: 1630.0, CHECK: 185.0, BUILD: 115.0, ADJUST: 130.0}
+TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 189.0, BUILD: 110.0, ADJUST: 166.0}
 # How far the engine's bar is within the search, and the share of its time gone by then (measured:
 # the first focal length takes longest, and the lists of single parts more than their share)
 SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
-SEARCH_TIME = (0.0, 0.29, 0.42, 0.6, 0.66, 0.735, 0.84, 0.885, 0.955, 1.0)
+SEARCH_TIME = (0.0, 0.2, 0.3, 0.51, 0.575, 0.66, 0.78, 0.845, 0.94, 1.0)
 NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
 # What the engine is doing (the first words that fit), and how the window says it
 DOING = (
