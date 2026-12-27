@@ -68,7 +68,8 @@ def searched():
         patch.setattr(relay_search, "MIRROR_TRIALS", (0.0,))
         patch.setattr(search_adapter, "load_catalog", lambda: catalog)
         patch.setattr(adapter, "request_of", asked)
-        values = values_with(angle_how=AS_ANGLE, angle_deg=13.0, most_lenses=4)
+        values = values_with(from_nm=980.0, to_nm=980.0, angle_how=AS_ANGLE, angle_deg=13.0)
+        values["most_lenses"] = 4
         result = adapter.run(values, told.append, lambda: False)
     return told, result
 
