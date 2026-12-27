@@ -39,8 +39,10 @@ LABEL_PADDING_PX = (3.0, 0.0)  # of the paper behind a label: at its sides, abov
 LABEL_GAP_PX = 4.0  # between a label and the light or face beside it
 LABEL_PAPER_ALPHA = 215
 BACK_PREFIX = "back "  # of the shares on the way back, where both passes are drawn at one cube
-# What a label covers costs, by the share of it covered; and a little for each place less liked
+# What a label covers costs, by the share of it covered; and a little for each place less liked. To
+# touch an element at all costs more than any place that is clear.
 VIEW_COST, LABEL_COST, ELEMENT_COST, LIGHT_COST, ORDER_COST = 50.0, 20.0, 2.0, 1.0, 0.05
+TOUCH_COST = 0.5
 WORST_COST = 10.0  # a label that would cost more than this is left out
 
 
@@ -191,6 +193,7 @@ class CubeWaysMarks(pg.GraphicsObject):
                 VIEW_COST * outside
                 + LABEL_COST * sum(_covered(rect, other) for other in taken)
                 + ELEMENT_COST * sum(_covered(rect, other) for other in elements)
+                + TOUCH_COST * any(_covered(rect, other) > 0.0 for other in elements)
                 + LIGHT_COST * sum(_covered(rect, other) for other in light)
                 + ORDER_COST * number
             )

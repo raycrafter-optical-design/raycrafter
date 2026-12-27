@@ -143,6 +143,22 @@ def test_the_words_cover_neither_each_other_nor_captions(application, size) -> N
         assert not any(label.rect.intersects(box) for box in marks._captions_px())
 
 
+def test_the_words_touch_no_plate_behind_the_cube(application) -> None:
+    """ "95%" crossed the front of a quarter-wave plate 15 mm behind the cube by a few pixels."""
+    bench = example()
+    cube = bench.elements[-1]
+    bench.add_polarisation_plate(
+        "quarter_wave_plate",
+        axis_deg=45.0,
+        design_wavelength_nm=633.0,
+        front_z_mm=cube.back_z_mm + 15.0,
+    )
+    marks = shown(bench, application, 1150, 850).side_view.cube_ways
+    assert words(marks) == ["5%", "95%"]
+    for label in marks.labels:
+        assert not any(label.rect.intersects(marks._box_px(box)) for box in marks.elements_mm)
+
+
 def test_the_folded_view_says_which_shares_are_of_the_way_back(application) -> None:
     window = shown(double_pass(30.0), application)
     window.folded.show_folded()

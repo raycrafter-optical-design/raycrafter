@@ -1,8 +1,10 @@
 """GUI tests: the y/z and Fold pills in the side view's corner (#498)."""
 
 import pytest
+from PyQt6.QtCore import QRectF, QSizeF
 from PyQt6.QtWidgets import QDialog
 
+from raycrafter import Bench
 from raycrafter.core import hubble, newtonian, sct
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.section_view import X_SECTION, Y_SECTION
@@ -43,6 +45,29 @@ def test_fold_pill_is_there_only_with_fold_mirrors(application):
     window.delete_element(1)
     window.recompute_and_redraw()
     assert not buttons.fold_button.isVisible()
+    window.close()
+
+
+@pytest.mark.parametrize("width_px", [1000, 1150, 1300])
+def test_the_pills_cover_no_gaps_label(application, width_px):
+    """The Fold pill lay over the label of the last gap but one."""
+    bench = Bench(empty=True)
+    for front_z_mm in (60.0, 440.0, 470.0):
+        bench.add_lens("LB1471", front_z_mm=front_z_mm)
+    bench.add_mirror(z_mm=150.0)
+    window = MainWindow(bench._tools.model)
+    window.resize(width_px, 850)
+    shown(window, application)
+    view, buttons = window.side_view, window.view_buttons
+    assert buttons.fold_button.isVisible()
+    pills = [
+        QRectF(view.mapToScene(view.mapFrom(buttons.stack, pill.pos())), QSizeF(pill.size()))
+        for pill in (buttons.fold_button, buttons.section_button)
+    ]
+    labels = [label for label in view.gap_dimensions.labels if label.isVisible()]
+    assert len(labels) >= 4
+    for label in labels:
+        assert not any(label.sceneBoundingRect().intersects(pill) for pill in pills)
     window.close()
 
 
