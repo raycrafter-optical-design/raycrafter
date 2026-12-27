@@ -169,7 +169,7 @@ COLLAR_GOOD_PEAK_SHARE = 0.8  # below it, the spot is no longer near the best
 COLLAR_GLASS_LEEWAY_MM = 0.05  # so near the setting, neither makes a spot poor
 COLLAR_WATER_LEEWAY_MM = 0.15
 # A collar that turns: water has this share of the effect of as much glass, and the mark is right
-# to this much glass.
+# to this much glass from 850 to 1300 nm.
 WATER_AS_GLASS = 0.92
 COLLAR_MARK_LEEWAY_MM = 0.12
 COLLAR_END_LEEWAY_MM = 0.005  # a gap this near an end of its range is at it

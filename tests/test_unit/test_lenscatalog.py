@@ -24,6 +24,7 @@ from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.core.zmx_optiland_text import for_optiland
 from raycrafter.gui.lens_browser import provenance_line
 from raycrafter.lenscatalog import (
+    cousa,
     edmund_optics,
     mirrors,
     off_axis_parabolas,
@@ -80,8 +81,9 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
 
     # 74 from lens-designs.com, 9 patent objectives (#318); 197 of model glasses and 4 whose
     # glasses are judged by their GCAT, not Optiland's reading (#144); 10 patent and 7 generic eyepieces (#386);
-    # a coma corrector (#397); 99 more from lens-designs.com since Optiland 0.7.0 (2026-12-22)
-    assert len(designs) == 401
+    # a coma corrector (#397); the published Cousa (test_cousa); 99 more from
+    # lens-designs.com since Optiland 0.7.0 (2026-12-22)
+    assert len(designs) == 402
     left_out = other.UNREADABLE_GLASS_PARTS | other.MISSING_IMMERSION_PARTS
     assert not left_out & designs.keys()
     assert not other.NOT_YET_REVIEWED_PARTS & designs.keys()  # #319
@@ -99,7 +101,9 @@ def test_designs_have_short_names_and_types():
     assert len(set(names)) == len(names)
 
     # Every design has a short name (#359): none is listed by part number or patent number.
-    assert [part for part, design in designs.items() if design.short_name in ("", part)] == []
+    assert [part for part, design in designs.items() if design.short_name in ("", part)] == [
+        cousa.PART_NUMBER
+    ]
     assert not any(name.startswith(("#", "Note", "US ", "US0")) for name in names)
     assert max(len(name) for name in names) <= 28  # "Ross-type coma corrector f/4"
 
@@ -268,7 +272,10 @@ def test_designs_whose_model_glass_has_an_implausible_dpgf_are_left_out():
 def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
     designs = other.load_lenses().values()
 
-    assert all(entry.coating == COATING_NOT_STATED for entry in designs)
+    assert all(
+        entry.coating == COATING_NOT_STATED or cousa.is_cousa(entry.part_number)
+        for entry in designs
+    )
     assert all(entry.suits_wavelengths([266.0, 1550.0]) for entry in designs)
 
 

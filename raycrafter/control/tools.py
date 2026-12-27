@@ -20,6 +20,7 @@ from dataclasses import asdict
 
 from raycrafter.control.aberrated_lens_tools import AberratedLensTools, aberration_properties
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
+from raycrafter.control.collar_tools import CollarTools, collar_properties
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.cube_tools import CubeTools, cube_properties
 from raycrafter.control.cylinder_tools import CylinderTools, cylinder_properties
@@ -195,6 +196,7 @@ def _element_properties(element: AnyElement) -> dict:
         "window": window_properties(element),
         "beam_splitter_cube": cube_properties(element),
         "polarisation_plate": plate_properties(element),
+        "correction_collar": collar_properties(element),
         **cylinder_properties(element),
         **tilt_properties(element),
     }
@@ -204,6 +206,7 @@ class DesignTools(
     AberratedLensTools,
     ObjectiveTools,
     AnalysisTools,
+    CollarTools,
     CollimationTools,
     DetectorTools,
     PartsListTools,
@@ -341,8 +344,13 @@ class DesignTools(
         "datasheet-only"; both are null for any other element.
 
         A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
-        its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
+        its diameter as ``input_stop_diameter_mm`` (so has the Cousa from its published lenses;
+        null for any other element): rays beyond
         it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
+
+        The Cousa from its published lenses has a ``correction_collar`` (``set_correction_collar``):
+        the ``cover_glass_mm`` at its mark and the ``gap_mm`` it stands for, with their ranges; null
+        for every other element.
 
         ``evaluation_plane`` is where the image-plane analyses are worked out (see
         ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it

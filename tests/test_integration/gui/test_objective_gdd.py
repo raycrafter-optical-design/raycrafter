@@ -18,7 +18,7 @@ from raycrafter.report.html_report import build_report_html
 SENTENCE = "The objective's own pulse stretching is not known and not counted"
 LOSSES = "The objective's own losses are not known and not counted"
 TUBE_LENS = "AC508-200-A"
-COUSA = "Pacific Optica Cousa"
+COUSA = "Cousa (published lenses)"
 
 
 def bench_with_objective(kind: str, marked: bool = False) -> Bench:

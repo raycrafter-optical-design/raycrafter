@@ -420,10 +420,10 @@ def test_a_pasted_cell_runs_no_formula_and_takes_in_no_other_cell():
     assert cells[4][5] == "'=1+1"
 
 
-def test_a_black_box_is_ordered_from_its_maker():
+def test_the_cousa_from_its_published_lenses_is_the_product_its_black_box_is():
     model = empty_model()
     model.set_field_value(0, "wavelength_nm", 920.0)
-    model.add_lens("Pacific Optica Cousa")
+    model.add_lens("Cousa (published lenses)")
     model.add_lens("Pacific Optica Cousa")
 
     (row,) = listed(model).to_order
