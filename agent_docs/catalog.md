@@ -213,7 +213,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
     `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
-    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`).
+    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
+    `on_better` first while the lists are made (`_EarlyBest`).
   - `adjustments.relay_advice`; `lens_counts` takes the numbers of lenses to compare (`counts`).
   - Tests: unit `test_relay_search` `test_scan_relay_jobs`, table `tests/small_relay_table.py`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.

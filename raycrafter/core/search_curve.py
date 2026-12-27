@@ -70,7 +70,9 @@ def finer(known: Curve, points: Sequence[CurvePoint]) -> Curve:
         for each in known.points:
             if abs(each.at - point.at) <= near:
                 design = point.design if each.design is None else each.design
-                return replace(each, design=design, place_mm=point.place_mm)
-        return point
+                return replace(
+                    each, design=design, place_mm=point.place_mm if known.has_places else None
+                )
+        return point if known.has_places else replace(point, place_mm=None)
 
     return replace(known, points=tuple(map(joined, points)), can_be_finer=False)

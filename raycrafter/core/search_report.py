@@ -207,6 +207,9 @@ class Curve:
         Said at that line.
     can_be_finer : bool
         True if there is more between the points: ``Search.curve`` works it out.
+    has_places : bool
+        False if an angle has no place in an image, as where the light leaves parallel for an
+        objective, for which an ideal lens stands on the bench.
     """
 
     across: str
@@ -215,6 +218,7 @@ class Curve:
     good: float
     good_words: str
     can_be_finer: bool = False
+    has_places: bool = True
 
 
 @dataclass(frozen=True)

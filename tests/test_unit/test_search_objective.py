@@ -7,7 +7,8 @@ import math
 import pytest
 
 from raycrafter.core import search_objective as objective
-from raycrafter.core.search_forms import scan_and_tube_form, tube_lens_form
+from raycrafter.core.scan_relay_form import scan_and_tube_form
+from raycrafter.core.search_forms import tube_lens_form
 from raycrafter.core.tube_lens_adapter import request_of
 
 NIKON_12 = {objective.MAGNIFIES: 12.0, objective.FIELD_MM: 1.5}

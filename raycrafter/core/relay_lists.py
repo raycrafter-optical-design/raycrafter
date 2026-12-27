@@ -401,10 +401,15 @@ def _gone_on_from(
 
 
 def searched_relays(
-    task: RelayTask, counts: list[tuple[int, int]], progress: Progress, stop: Stop
+    task: RelayTask,
+    counts: list[tuple[int, int]],
+    progress: Progress,
+    stop: Stop,
+    on_found: Callable[[Relays], None] | None = None,
 ) -> SearchedRelays:
     """The best relays with each of ``counts``: (lenses in the scan lens, in the tube lens)
-    (module docstring)."""
+    (module docstring). ``on_found`` is called with those of each step that may be the best so
+    far."""
     pool = representatives(task.lenses)
     finer = representatives(task.lenses, FINER_FOR_TRIPLES)
     looser = representatives(task.lenses, LOOSER_FOR_TRIPLES)
@@ -454,10 +459,15 @@ def searched_relays(
             key = (together.scan_count, together.tube_count)
             together = polish(task, together, POLISH_ROUNDS, stop)  # by the limits that hold
             found[key] = found[key].joined(together) if key in found else together
+        if on_found is not None:
+            for relays in found.values():
+                on_found(relays)
         # Each focal length by itself: together, the best of one crowd out what would become better
         here = _gone_on_from(task, found, counts, (pool, wide), to_beat, tell(0.6, 1.0), stop)
         for key, relays in here.items():
             results[key] = results[key].joined(relays) if key in results else relays
+            if on_found is not None:
+                on_found(relays)
         coverage.focal_mm.append(focal_mm)
     coverage.finished = not stop()
     best = {key: results[key].best(BEST_LENGTH) for key in sorted(counts) if key in results}

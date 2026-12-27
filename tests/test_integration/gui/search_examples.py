@@ -20,6 +20,7 @@ import numpy as np
 from raycrafter.core import search_forms as forms
 from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import sketch_of
+from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_curve import ANGLES, finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
@@ -156,7 +157,7 @@ def example_searches() -> list[ExampleSearch]:
     return [
         ExampleSearch(forms.tube_lens_form(), tube),
         ExampleSearch(forms.scan_lens_form(), tube),
-        ExampleSearch(forms.scan_and_tube_form(), tube),
+        ExampleSearch(scan_and_tube_form(), tube),
         ExampleSearch(forms.expander_form(), tube),
         ExampleSearch(
             forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),

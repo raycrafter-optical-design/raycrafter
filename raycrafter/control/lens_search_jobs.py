@@ -22,6 +22,7 @@ from raycrafter.core import (
     expander_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     tube_lens_adapter,
 )
 from raycrafter.core.design_fingerprint import design_fingerprint
@@ -262,5 +263,11 @@ class BetterLensSearch(WorkerSearch):
 
 def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:
     """Every search that can be used in the window, in the order of its first page."""
-    adapters = (tube_lens_adapter, scan_lens_adapter, expander_adapter, collection_adapter)
+    adapters = (
+        tube_lens_adapter,
+        scan_lens_adapter,
+        scan_relay_adapter,
+        expander_adapter,
+        collection_adapter,
+    )
     return [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]

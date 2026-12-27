@@ -195,7 +195,7 @@ class CurveView(QWidget):
                 widget.hide()
                 widget.deleteLater()
         rows = curve_rows(curve)
-        has_place = curve.unit == ANGLE_UNIT
+        has_place = curve.has_places and curve.unit == ANGLE_UNIT
         has_practice = any(point.practice is not None for point, _colour in rows)
         heads = [curve.across, *(["In the image"] if has_place else []), "Design"]
         heads += ["In practice"] if has_practice else []

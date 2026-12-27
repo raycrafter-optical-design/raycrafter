@@ -109,14 +109,17 @@ def back_aperture_mm(values: Values) -> float | None:
     return round(2.0 * values[NA] * objective_focal_mm(values), 1)
 
 
-def back_aperture_boxes(key: str, start_mm: float, limits: tuple[float, float]) -> tuple[Box, Box]:
-    """The back aperture, and the numerical aperture that it can be worked out from."""
+def back_aperture_boxes(
+    key: str, start_mm: float, limits: tuple[float, float], na: float = 0.0
+) -> tuple[Box, Box]:
+    """The back aperture, and the numerical aperture that it can be worked out from (``na`` to start
+    with; 0: not given)."""
     return (
         replace(number(key, start_mm, " mm", limits, 1), follows=back_aperture_mm),
         replace(
             number(
                 NA,
-                0.0,
+                na,
                 "",
                 (0.0, 1.7),
                 2,
@@ -157,9 +160,10 @@ def asked_words(values: Values) -> str:
     return f"{values[MAKER]} {values[MAGNIFIES]:g}\u00d7, field {values[FIELD_MM]:g} mm ({angle})"
 
 
-def angle_rows(typed: Row) -> tuple[Row, Row, Row]:
+def angle_rows(typed: Row, magnifies: float = 10.0, field_mm: float = 2.0) -> tuple[Row, Row, Row]:
     """The rows of the angle: how it is given, the objective, and the field of view. ``typed`` is
-    the form's row with the angle as a number, which is shown for "as an angle"."""
+    the form's row with the angle as a number, which is shown for
+    "as an angle"; ``magnifies`` and ``field_mm`` are the objective to start with."""
     how = Box(
         ANGLE_HOW,
         CHOICE,
@@ -178,7 +182,7 @@ def angle_rows(typed: Row) -> tuple[Row, Row, Row]:
             "Objective",
             (
                 Box(MAKER, CHOICE, MAKERS[0].name, choices=names, tip=MAKER_TIP),
-                number(MAGNIFIES, 10.0, "\u00d7", (0.5, 200.0), 1, tip="Its magnification"),
+                number(MAGNIFIES, magnifies, "\u00d7", (0.5, 200.0), 1, tip="Its magnification"),
             ),
             shown=is_from_objective,
             held=EXACTLY,
@@ -186,7 +190,7 @@ def angle_rows(typed: Row) -> tuple[Row, Row, Row]:
         Row(
             FIELD,
             "Field of view",
-            (number(FIELD_MM, 2.0, " mm", (0.01, 60.0), 2, tip="At the sample"),),
+            (number(FIELD_MM, field_mm, " mm", (0.01, 60.0), 2, tip="At the sample"),),
             "at the sample: the largest width that must be sharp, a camera's diagonal",
             shown=is_from_objective,
             held=UP_TO,
