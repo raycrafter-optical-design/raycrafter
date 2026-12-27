@@ -334,11 +334,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   from a window of its own, the optomech drawer, #450), `single_part` (True: the user sees one
   part, listed, named and deleted whole, never detached: a cage cube; `single_part_indices`,
   `describe_part`)).
-- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
+- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, Ø;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
-  (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
+  (`PlacedObstruction`, Ø = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always
   four vanes of the default width. `telescope_summary` supplies both the live preview and the plain-text `summary`. `retired_inputs` (stock/exact, vanes)
   are dropped on reading a file. Cone width

@@ -300,5 +300,5 @@ class InstrumentKind:
         return inputs
 
     def inputs_text(self, inputs: Mapping[str, InstrumentInput]) -> str:
-        """Every input and its value, e.g. "f1 = 100 mm, f2 = 200 mm, ⌀ = 25.4 mm"."""
+        """Every input and its value, e.g. "f1 = 100 mm, f2 = 200 mm, Ø = 25.4 mm"."""
         return ", ".join(spec.text(inputs[spec.name]) for spec in self.inputs)

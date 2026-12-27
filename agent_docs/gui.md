@@ -31,7 +31,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Columns: beams λ, width, angle, vergence; object points λ, height x, height y, NA. Every
   kind of light has one layout (#454): Light row (with + - λ), the table (a guide's
   wavelengths, styled the same), then a left column (form; values that share a row are in
-  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core ⌀ (mm)" and NA; number boxes only,
+  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core Ø (mm)" and NA; number boxes only,
   the context bar has the sliders; then the settings panel: profile + fill, colour, rays,
   stop box, round box) beside the end view
   (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
@@ -94,7 +94,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `aperture_settings` (#23): the context bar's page for a selected aperture (`ApertureSettings`): Round / Rectangular, then in
   one slot the diameter (`ApertureSlider`) or "size = w × h". Round -> the square as wide, back -> the circle inside.
 - `obstruction_settings` (#374): the context bar's page for an obstruction (`ObstructionSettings`:
-  shape drop-down, one slot (`size_slot`, a stack) holding "⌀ =" or "size = w × h", "x, y ="
+  shape drop-down, one slot (`size_slot`, a stack) holding "Ø =" or "size = w × h", "x, y ="
   (centre), "vanes = n × width at angle"). Labels are terse so the page fits the 1150 px bar
   (`test_window` narrow context bar). `ToolActions.__init__` fills the mirror page once, so it is
   never shown with every size box (it pushed the design bar off when chosen after a wide page). Tool `Tool.ADD_OBSTRUCTION` ("B", beside Aperture),
@@ -221,7 +221,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   ipykernel in a second process, where rc is `Bench.connect(that link)` (`startup_lines`);
   imported only on first use. Keys typed there are kept from the window's shortcuts; Cmd/Ctrl
   ones are the window's, except undo/redo.
-- `window_settings`: the context bar's page for a window (`WindowSettings`: shape (signs "⌀", "▭") and
+- `window_settings`: the context bar's page for a window (`WindowSettings`: shape (signs "Ø", "▭") and
   size (one slot, #23), thickness, material, coating; `window_settings_of`, `changed_window_settings`: a diameter and a
   width and height replace each other). As wide as the bar allows at 1150 px, so terse. Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
@@ -561,7 +561,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   rings 5 to 25 mm across numbered by diameter (`ring_labels`), the print drawn once (fixed
   card); the picture transparent past the rounded corners (`on_card`); no text on the card but
   its print (Rob 261221: no foot line, no plane or z; with no light the heading says "no light",
-  the plot's tooltip why); the beam's D4-sigma in the heading as "beam ⌀ 12.0 mm", to 0.1, "<1 µm" below 1 µm
+  the plot's tooltip why); the beam's D4-sigma in the heading as "beam Ø 12.0 mm", to 0.1, "<1 µm" below 1 µm
   (`diameter_text`, `length_text`, Rob 261221). Offered for every design (Rob 261220)
   but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
   Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while

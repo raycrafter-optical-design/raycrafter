@@ -95,18 +95,13 @@ EXPLANATIONS = {
             "Both are for the current image plane: defocus lowers them.",
             "Light that leaves <b>collimated</b> (a beam expander) has no image: its PSF is then the "
             "<b>far field</b>, an angle, as a perfect lens behind the design would show it (Zemax's "
-            "afocal image space). A slight divergence stays in it; the Strehl ratio "
-            "<b>refocused</b>, given where it is higher, is the best that taking it out can give.",
-            "There is no PSF where the image plane is "
-            "so far from a focus, or the aberrations are so large, that the wavefront changes too "
-            "fast for a diffraction calculation; the RMS wavefront error is still given, as in Zemax.",
-            "The Strehl ratio is then given as <b>≈ 0 (&lt; 0.01)</b> where it is surely that small: "
-            "the image is then nearly the spot blurred by diffraction, and its peak is about the "
-            "light the rays bring within an Airy radius of the brightest place, over the 84 % of "
-            "its light a perfect image puts there. Twice that is the bound given; where it is "
-            "larger, it is given as such (e.g. &lt; 0.03). The RMS wavefront error alone cannot "
-            "give it: at a line focus, or with spherical aberration, the Strehl ratio falls only "
-            "slowly as the error grows (0.01 with 4 waves RMS).",
+            "afocal image space). The Strehl ratio <b>refocused</b>, given where it is higher, is the "
+            "best that taking out a slight divergence can give.",
+            "There is no PSF where the image plane is so far from a focus, or the aberrations so "
+            "large, that the wavefront changes too fast for a diffraction calculation. The RMS "
+            "wavefront error is still given, and the Strehl ratio as <b>≈ 0 (&lt; 0.01)</b> where it "
+            "is surely that small, or as a bound (e.g. &lt; 0.03): twice what the rays bring within an "
+            "Airy radius of the brightest place, over what a perfect image has there.",
         ],
     ),
     "wavefront_map": (

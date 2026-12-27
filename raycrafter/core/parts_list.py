@@ -210,7 +210,7 @@ class OtherRow:
     focal_length_mm : float or None
         Of a lens or curved mirror; None for what has no focal length.
     size : str
-        The diameter or other size, e.g. "\u230025.4 mm"; empty if unknown.
+        The diameter or other size, e.g. "Ø25.4 mm"; empty if unknown.
     glass : str
         The glasses of a lens or plate, front to back; empty for a mirror or an ideal lens.
     reason : str
@@ -439,11 +439,11 @@ def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> No
 
 
 def _entry_description(entry: CatalogEntry) -> str:
-    """E.g. "Achromatic doublet, f = 200 mm, \u230050.8 mm, A: 400-700 nm"."""
+    """E.g. "Achromatic doublet, f = 200 mm, Ø50.8 mm, A: 400-700 nm"."""
     if entry.rectangle_mm is not None:
         size = f"{entry.rectangle_mm[0]:g} x {entry.rectangle_mm[1]:g} mm"
     else:
-        size = f"\u2300{entry.outside_diameter_mm or 2.0 * entry.semi_aperture:g} mm"
+        size = f"Ø{entry.outside_diameter_mm or 2.0 * entry.semi_aperture:g} mm"
     words = [FAMILY_NAMES.get(entry.family, entry.family)]
     if math.isfinite(entry.focal_length) and entry.focal_length != 0.0:
         words.append(f"f = {entry.focal_length:.4g} mm")
@@ -459,7 +459,7 @@ def _capitalised(description: str) -> str:
 def _lens_size_text(lens: PlacedLens) -> str:
     if lens.rectangle_mm is not None:
         return f"{lens.rectangle_mm[0]:g} x {lens.rectangle_mm[1]:g} mm"
-    return f"\u2300{2.0 * lens.outside_semi_diameter_mm:g} mm"
+    return f"Ø{2.0 * lens.outside_semi_diameter_mm:g} mm"
 
 
 def _glasses(lens: PlacedLens) -> str:
@@ -594,7 +594,7 @@ def _add_cage_cube_optic(rows: _Collector, cube: Instrument, index: int) -> None
     part_number, insert = str(cube.inputs["part"]), cube.inputs["insert"]
     width_mm, length_mm, _thickness_mm = load_part(part_number).optic_mm
     is_round = width_mm == length_mm  # as ``cage_cubes.build`` takes it
-    size = f"\u2300{width_mm:g} mm" if is_round else f"{width_mm:g} x {length_mm:g} mm"
+    size = f"Ø{width_mm:g} mm" if is_round else f"{width_mm:g} x {length_mm:g} mm"
     glass = ""
     if insert == cage_cubes.DICHROIC_PASSES:
         size += f", {float(cube.inputs['dichroic_thickness_mm']):g} mm thick"
@@ -646,10 +646,10 @@ def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: Optical
     )
 
 
-def element_texts(elements: tuple[int, ...], first: int = 0) -> str:
-    """The element numbers as shown in a list, e.g. "0, 3", counting from ``first``; "detector"
-    for the detector, which is no element."""
-    return ", ".join(str(index + first) for index in elements) if elements else "detector"
+def element_texts(elements: tuple[int, ...]) -> str:
+    """The element numbers as shown in a list, e.g. "0, 3"; "detector" for the detector, which is
+    no element."""
+    return ", ".join(map(str, elements)) if elements else "detector"
 
 
 # ---------------------------------------------------------------------------- as a table
@@ -664,7 +664,7 @@ def order_notes(row: OrderRow) -> str:
 
 
 def other_details(row: OtherRow) -> str:
-    """What is known of a part that cannot be ordered, e.g. "f = 100 mm, \u230050.8 mm"."""
+    """What is known of a part that cannot be ordered, e.g. "f = 100 mm, Ø50.8 mm"."""
     focal = "" if row.focal_length_mm is None else f"f = {row.focal_length_mm:.4g} mm"
     return ", ".join(word for word in (focal, row.size, row.glass) if word)
 

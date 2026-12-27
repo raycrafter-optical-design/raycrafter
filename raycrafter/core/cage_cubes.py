@@ -672,7 +672,7 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     if channel is None:
         return []
     return [
-        InstrumentResult("clear_diameter_mm", "clear ⌀", clear_diameter_mm(inputs), "mm"),
+        InstrumentResult("clear_diameter_mm", "clear Ø", clear_diameter_mm(inputs), "mm"),
         InstrumentResult("length_mm", "length", channel.length_mm, "mm"),
     ]
 

@@ -75,7 +75,7 @@ PHANTOM_BOX_WIDTH_PX = 112  # holds "5000.00 µm", in Linux's wider serif too
 BEAM_VALUES = [("diameter_mm", "width =", " mm"), ("angle_deg", "angle =", "°"),
                ("offset_mm", "y offset =", " mm")]  # fmt: skip
 POINT_VALUES = [("height_y_mm", "y =", " mm"), ("numerical_aperture", "NA =", "")]
-GUIDE_VALUES = [("guide_diameter_mm", "core ⌀ =", " mm"), ("guide_numerical_aperture", "NA =", "")]
+GUIDE_VALUES = [("guide_diameter_mm", "core Ø =", " mm"), ("guide_numerical_aperture", "NA =", "")]
 CONTROLS: dict[str, ValueControl] = {
     control.attribute: control for control in BEAM_CONTROLS + OBJECT_POINT_CONTROLS + GUIDE_CONTROLS
 }

@@ -70,7 +70,7 @@ KIND = InstrumentKind(
         _focal_length("f2_mm", "f2", 100.0, "second"),
         InputSpec(
             "diameter_mm",
-            "⌀",
+            "Ø",
             25.4,
             "mm",
             SMALLEST_DIAMETER_MM,

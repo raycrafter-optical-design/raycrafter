@@ -311,7 +311,8 @@ class SweepTools:
         whose Airy ring is an ellipse: see get_summary; the equivalent Airy radius with Gaussian
         light, named by airy_radius_name). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
-        first (autofocus) to compare designs.
+        first (autofocus) to compare designs. Light that leaves parallel has no spot: note says so
+        (get_wavefront_vs_field judges it).
         """
         result = self.model.compute_rms_vs_field(max_angle_deg, points)
         return {

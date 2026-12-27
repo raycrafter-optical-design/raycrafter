@@ -73,7 +73,7 @@ class DetectorSettings(QWidget):
         self.size_tooltips: dict[str, str] = {}
         self.size_groups: list[tuple[QWidget, DetectorShape]] = []
         for key, text, shape, tooltip in (
-            ("diameter_mm", "\u2300 =", DetectorShape.ROUND, "Diameter of the active area"),
+            ("diameter_mm", "Ø =", DetectorShape.ROUND, "Diameter of the active area"),
             ("width_mm", "x =", DetectorShape.RECTANGLE, "Width of the active area, along x"),
             (
                 "height_mm",

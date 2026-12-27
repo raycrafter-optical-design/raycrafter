@@ -45,7 +45,7 @@ OBJECT_ROW_SPACING_PX = 10
 PAIRED_ROWS = {
     "offset_x_mm": ("offset", "x"),
     "offset_mm": ("offset", "y"),
-    "guide_diameter_mm": ("guide", "Core ⌀ (mm)"),
+    "guide_diameter_mm": ("guide", "Core Ø (mm)"),
     "guide_numerical_aperture": ("guide", "NA"),
 }
 # The form's label for each shared row (none: the row's own labels say it all).
@@ -178,7 +178,7 @@ GUIDE_PREFIX = "guide_"
 GUIDE_CONTROLS = [
     ValueControl(
         "guide_diameter_mm",
-        "Core ⌀ (mm)",
+        "Core Ø (mm)",
         (0.01, 10.0),
         DIAMETER_RANGE_MM,
         0.05,

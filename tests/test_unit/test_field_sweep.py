@@ -255,11 +255,17 @@ def test_angles_where_light_is_cut_off_are_marked():
     assert result.vignetted.all()
 
 
-def test_a_collimated_output_has_no_airy_radius():
+@pytest.mark.parametrize("off_by_mm", [0.0, 0.05])
+def test_light_that_leaves_parallel_has_no_spot_to_judge(off_by_mm):
+    """Also where it is a little out of adjustment: its cone would give an Airy radius of many mm,
+    which was shown beside the width of the beam."""
     model = paraxial_camera(100.0)
-    model.insert_element(model.make_paraxial_lens(50.0, LENS_Z_MM + 150.0, 25.4))
+    model.insert_element(model.make_paraxial_lens(50.0, LENS_Z_MM + 150.0 + off_by_mm, 25.4))
     model.state.image_z = LENS_Z_MM + 250.0
-    assert np.isnan(compute_rms_vs_field(model.state).airy_radius).all()
+    result = compute_rms_vs_field(model.state)
+    assert "leaves parallel" in result.unavailable_reason
+    assert result.rms_radius.size == result.airy_radius.size == result.angles_deg.size == 0
+    assert DesignTools(model).get_rms_vs_field()["note"] == result.unavailable_reason
 
 
 def test_an_object_on_the_first_lens_cannot_be_swept():
