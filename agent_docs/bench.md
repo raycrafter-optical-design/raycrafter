@@ -2,7 +2,7 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
@@ -350,8 +350,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   Scanners in an instrument: `set_inputs` ends with `scanners.sync_fields`; `_same_instrument` ignores a catalogue
   mirror's `outline_mm`, which `resync_parts` derives from the mirrors in front.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
-  scan points). One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut). `make_elements`
-  and `make_parabola` are also what both PSE examples are built from: one prescription.
+  scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the
+  corners), image at its focus. One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut).
+  `make_mirrors` and `make_parabola` are also what the PSE examples are built from: one prescription.
+  `examples.parabolic_scan_engine` keeps the second scanner to +y and an aperture for the lens: evaluation's Zemax
+  run is of that. `InstrumentKind.opening_view` (`c.opening_view`): the plots shown once it is placed from the menu.
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, Ø;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.
@@ -608,8 +611,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   imports them by `c.optiland_json.import_optic`, names the lenses, sizes each `LENS_SIZE_MARGIN`
   wider than its rays; the reverse telephoto is scaled from Optiland's f = 2 mm to 50 mm, Rob
   261222, and its stop in air is dropped by the import; the Cooke triplet is doubled to f = 100 mm), parts on the
-  bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `ExampleView`
-  (`show_example_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
+  bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `OpeningView`
+  (`show_opening_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
   example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
   Collimating gaps are solved when built, then locked.
 

@@ -1,4 +1,4 @@
-"""Every example opens from its Help submenu with the plots chosen for it (``ExampleView``)."""
+"""Every example opens from its Help submenu with the plots chosen for it (``OpeningView``)."""
 
 import pytest
 

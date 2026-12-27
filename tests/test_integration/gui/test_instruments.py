@@ -116,6 +116,9 @@ def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
     window.recompute_and_redraw()
     application.processEvents()
     assert len(state.elements) == 5 and len(state.fields) == 25
+    assert window.docked.shown is DockedView.VIEW_3D
+    assert window.is_in_front(window.footprint_diagram_panel)
+    assert "Image" in window.footprint_diagram_panel.surface_box.currentText()
     settings = window.context_bar.instrument_settings
     title = settings.title_label
     assert title.fontMetrics().horizontalAdvance(title.text()) <= title.width()
