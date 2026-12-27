@@ -14,7 +14,7 @@ all the lines are one plot item and a label's text is set only when it changes.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import pyqtgraph as pg
@@ -52,16 +52,21 @@ LABEL_COLOURS = {
 
 
 def place_labels(
-    middles_px: list[float], widths_px: list[float], view_left_px: float, view_right_px: float
+    middles_px: list[float],
+    widths_px: list[float],
+    view_left_px: float,
+    view_right_px: float,
+    clear_right_px: Sequence[float] = (np.inf,) * ROW_COUNT,
 ) -> list[tuple[float, int]]:
     """Where each gap label goes: its centre (px along the view) and its row (0 lowest).
 
     The labels are given in order along the axis, each by the middle of its gap and its
     width, in pixels on one scale with the view's edges. A label is centred on its gap where
     it fits inside the view, and moved in from the edge where it does not (#303). It takes the
-    lowest row in which it clears the label before it; once every row is taken, it goes beside
+    lowest row in which it clears the label before it and the buttons in the view's corner,
+    which start at ``clear_right_px`` in each row; once every row is taken, it goes beside
     the label that ends furthest left, unless that would push it out of the view. Only then may
-    two labels overlap.
+    two labels overlap, or a button cover one.
     """
     row_right_edges_px = [-np.inf] * ROW_COUNT
     places = []
@@ -78,6 +83,7 @@ def place_labels(
             row
             for row, right_edge in enumerate(row_right_edges_px)
             if centre_px - half_width_px >= right_edge + LABEL_SPACE_PX
+            and centre_px + half_width_px <= clear_right_px[row]
         ]
         if free_rows:
             row = free_rows[0]
@@ -108,6 +114,8 @@ class GapDimensions:
         self.plot_item = plot_item
         self.gaps: list[AirGap] = []  # those drawn, in the order of the labels
         self.labels: list[pg.TextItem] = []  # a pool: only the first len(gaps) are shown
+        # The width and height (px) that buttons take of the view's bottom-right corner.
+        self.buttons_px: Callable[[], tuple[float, float]] = lambda: (0.0, 0.0)
         # False while zoomed in: the labels of all the gaps out of view would pile up at its edges.
         self.shows_gaps_out_of_view = True
 
@@ -163,6 +171,8 @@ class GapDimensions:
                 shown.append((gap, label))
             else:  # at the edge its gap is beyond, for the box if this gap is being typed
                 label.setPos(min(max(gap.start_z, view_left_z), view_right_z), bottom_y)
+        buttons_width_px, buttons_height_px = self.buttons_px()
+        beside_buttons_px = view_right_z / mm_per_px_z - buttons_width_px
         # A label goes on the middle of the part of its gap that is in view.
         places = place_labels(
             [
@@ -174,6 +184,12 @@ class GapDimensions:
             [label.boundingRect().width() for _gap, label in shown],
             view_left_z / mm_per_px_z,
             view_right_z / mm_per_px_z,
+            [
+                beside_buttons_px
+                if BOTTOM_MARGIN_PX + row * ROW_HEIGHT_PX < buttons_height_px
+                else np.inf
+                for row in range(ROW_COUNT)
+            ],
         )
 
         lines_z, lines_y, extensions_z, extensions_y = [], [], [], []

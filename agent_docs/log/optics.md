@@ -515,3 +515,9 @@ D: it is used only if it is on the disk already; after an install a separate pro
 W: it takes 30 s (90 s at low priority on a busy PC), and the first start waited for it: 37 s to the window, 5 s before Job 32.
 Rejected: compiling in a thread: numba compiles under one lock, so the window would stand still at the next function it needs;
 our own loop for aspheres: OL's iteration stops by the whole bundle (`_effective_tolerance`), hard to keep to the last bit.
+
+### 261227 The window aims afresh once edits have settled (evaluation#318 Job 32, review)
+D: redraws start aiming from the last one; 0.3 s after the last edit a thread aims with nothing remembered, and only a difference is drawn. Reports, scripts and agents always aim afresh.
+W: where two rays cross the stop at one place, the one found depends on the start, so an edited design could differ from the same design opened afresh: seldom, unless almost none of the beam gets through (then in about 1 case in 8).
+Rejected: aiming afresh in each redraw (slow); telling the two rays apart by the sign of the slopes' determinant: the same for both. Left: which of the two is found is still not chosen by any rule, so
+the settled number is repeatable but, with under a tenth of the beam through, may be 10 % or more from a dense trace.

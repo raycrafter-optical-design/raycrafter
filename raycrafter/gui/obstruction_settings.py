@@ -66,7 +66,7 @@ class ObstructionSettings(QWidget):
         layout.addWidget(self.size_slot)
         self.diameter_box = self._box("diameter_mm", SIZE_RANGE_MM, " mm", SIZE_BOX_WIDTH_PX)
         self.diameter_box.setToolTip("Diameter of the body (0: vanes only)")
-        round_row.addWidget(group("⌀ =", self.diameter_box))
+        round_row.addWidget(group("Ø =", self.diameter_box))
         round_row.addStretch(1)
         self.width_box = self._box("width_mm", SIZE_RANGE_MM, " mm", SIZE_BOX_WIDTH_PX)
         self.width_box.setToolTip("Width of the body, along x")

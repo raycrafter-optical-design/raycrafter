@@ -81,6 +81,7 @@ FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the ax
 FOOTPRINT_GRID_POINTS = 11  # x and y angles of the two-dimensional scan; odd likewise
 RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
 MAX_SWEEP_POINTS = 201
+PARALLEL_SPOT_REASON = "No spot to judge: the light leaves parallel, so see its wavefront error"
 BACK_APERTURE_RAYS = 500  # spread over the pupil's area, for each field on the back aperture
 # Round the pupil's rim, for the footprint's outline; a multiple of 4, to reach its extremes.
 BACK_APERTURE_RIM_RAYS = 120
@@ -167,7 +168,7 @@ class RmsVsFieldResult:
     wavelengths_nm: list[float]  # those of the design's fields, shortest first
     rms_radius: np.ndarray  # mm, about each spot's centroid; NaN where no light gets through
     vignetted: np.ndarray  # True where a lens rim or aperture cuts off some of the rays
-    # mm per wavelength, from the cone of the on-axis light; NaN for a parallel beam.
+    # mm per wavelength, from the cone of the on-axis light; NaN where that leaves parallel.
     airy_radius: np.ndarray
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
@@ -516,7 +517,8 @@ def compute_rms_vs_field(
     The selected field is swung through the angles (see the module docstring) at each
     wavelength that any field of the design has. The image plane stays where it is: focus
     it first to compare designs. The Airy radius of each wavelength is that of the swung
-    field on the axis.
+    field on the axis. Light that leaves parallel at every wavelength has no spot: the result is
+    empty and says so.
 
     Parameters
     ----------
@@ -557,6 +559,18 @@ def compute_rms_vs_field(
         for wavelength in wavelengths
         for angle in angles
     ]
+    parallel = _leave_parallel(state, swept[:: angles.size])
+    if all(parallel):
+        empty = np.empty((0, 0))
+        return replace(
+            result,
+            angles_deg=np.empty(0),
+            wavelengths_nm=[],
+            rms_radius=empty,
+            vignetted=empty.astype(bool),
+            airy_radius=np.empty(0),
+            unavailable_reason=PARALLEL_SPOT_REASON,
+        )
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
     result.vignetted[:] = np.reshape(
@@ -569,10 +583,19 @@ def compute_rms_vs_field(
     for row in range(len(wavelengths)):
         # On the axis; None with no light, or a cylinder's (an ellipse, #477)
         airy = single_airy_radius(state, spots[row * angles.size])
-        if airy is not None:
+        if airy is not None and not parallel[row]:
             result.airy_radius[row] = airy
     result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})
     return result
+
+
+def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> list[bool]:
+    """For each light, whether it leaves the design parallel and makes no image, as the PSF judges
+    it: its size on the image plane is then the beam's, and its cone gives no Airy radius."""
+    from raycrafter.core import wavefront  # it imports this module
+
+    waves = wavefront.trace_wavefronts(state, lights, wavefront.SWEEP_PUPIL_SAMPLES)
+    return [wavefront.leaves_parallel(wave) for wave in waves]
 
 
 def trace_to_surface(

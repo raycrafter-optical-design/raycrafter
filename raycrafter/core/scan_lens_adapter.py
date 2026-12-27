@@ -146,7 +146,7 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
             f"{scan.telecentric_deg:.1f}\u00b0",
             "the middle of the beam, over the whole scan",
         ),
-        light_lost(design),
+        light_lost(design, request.wavelengths_nm),
         Fact(
             "Spot out of place by",
             f"{error:.1f} %",

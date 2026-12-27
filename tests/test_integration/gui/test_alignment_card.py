@@ -55,7 +55,7 @@ def test_the_card_is_beside_the_footprints_and_shows_the_beam(window):
     assert result.plane.key == IMAGE_PLANE
     assert result.lights and not result.unavailable_reason
     assert panel.property("headingValue") == diameter_text(result)
-    assert re.fullmatch(r"beam ⌀ \d+\.\d mm", panel.property("headingValue"))
+    assert re.fullmatch(r"beam Ø \d+\.\d mm", panel.property("headingValue"))
 
 
 def test_the_card_is_offered_for_a_focusing_design_too(application):
@@ -162,9 +162,9 @@ def galilean_state():
 @pytest.mark.parametrize(
     ("x_mm", "y_mm", "text"),
     [
-        (1.57e-7, 3.2e-8, "beam ⌀ <1 µm"),  # a paraxial lens's focus: not "<1 µm × <1 µm"
-        (0.15732, 0.15738, "beam ⌀ 157.4 µm"),
-        (12.04, 12.06, "beam ⌀ 12.1 mm"),  # within 1 %: one number, the larger
+        (1.57e-7, 3.2e-8, "beam Ø <1 µm"),  # a paraxial lens's focus: not "<1 µm × <1 µm"
+        (0.15732, 0.15738, "beam Ø 157.4 µm"),
+        (12.04, 12.06, "beam Ø 12.1 mm"),  # within 1 %: one number, the larger
         (12.0, 9.8, "beam 12.0 × 9.8 mm"),
         (1.2, 0.5, "beam 1.2 mm × 500.0 µm"),
         (0.0004, 0.005, "beam <1 µm × 5.0 µm"),

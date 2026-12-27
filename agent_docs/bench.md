@@ -334,11 +334,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   from a window of its own, the optomech drawer, #450), `single_part` (True: the user sees one
   part, listed, named and deleted whole, never detached: a cage cube; `single_part_indices`,
   `describe_part`)).
-- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
+- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, Ø;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
-  (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
+  (`PlacedObstruction`, Ø = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always
   four vanes of the default width. `telescope_summary` supplies both the live preview and the plain-text `summary`. `retired_inputs` (stock/exact, vanes)
   are dropped on reading a file. Cone width
@@ -502,7 +502,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   5. The drawing shows what is searched, from the same scene: every lens place, cube and housing.
   6. A limit follows what it depends on until the user types one, and what is already used up is shown.
   7. The design's own figure first, with where it is taken, then "tolerancing suggests ... in practice"
-     (`design_figures`, `practice_words` of `c.search_report`: the only words for it). Never the worst alone.
+     (`design_figures`, `practice_words` of `c.search_report`: the only words for it, in few words in a narrow place). Never the worst alone.
+     The light onto a detector and a swapped lens are not toleranced: their explanation says so. The bench opens at
+     the colour the figures are for (`strehl_adapter.Reporter._as_opened`), so that it shows the same ones.
   8. A plain way back to the first page from everywhere.
   9. Start values are the usual case, and a part that is not in the list can be given by hand.
   10. Numbers that change live stay in their places.

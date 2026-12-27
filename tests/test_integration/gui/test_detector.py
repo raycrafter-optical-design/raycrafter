@@ -202,7 +202,7 @@ def test_hovering_names_the_detector_and_delete_removes_it(window):
     side_view = window.side_view
     side_view.on_hover(Click(window, window.model.state.image_z).position)
     assert side_view.detector.hovered
-    assert side_view.name_tag.toPlainText() == "Detector ⌀ 10 mm"
+    assert side_view.name_tag.toPlainText() == "Detector Ø10 mm"
 
     window.delete_under_pointer()
     window.recompute_and_redraw()
@@ -347,9 +347,7 @@ def test_a_named_detector_can_be_chosen_before_placing_and_undone(window):
     # Its depth is not the maker's own figure: the window says so where it names the detector
     assert box.toolTip() == "Which detector (depth derived, not stated)"
     graphics.set_hovered(True)
-    assert (
-        "PMT5101/M, ⌀ 5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
-    )
+    assert "PMT5101/M, Ø5 mm (depth derived, not stated)" in window.side_view.name_tag.toPlainText()
 
 
 def test_the_status_bar_warns_of_a_lens_inside_the_housing(window):

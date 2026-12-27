@@ -28,6 +28,7 @@ LEFT_PX, RIGHT_PX, TOP_PX, FOOT_PX = 30, 12, 8, 34
 BAR_PX = 9  # the width of the bar for eight builds in ten
 DOT_PX = 3.2
 BAR_ALPHA = 70
+WORDS_PX = 14  # the height of the words at the line
 SWATCH = "\u25cf"
 ANGLE_UNIT = "\u00b0"
 NOT_KNOWN = "\u2013"
@@ -142,11 +143,36 @@ class CurveFigure(QWidget):
         foot = QRectF(box.left(), box.bottom() + 17, box.width(), 15)
         painter.drawText(foot, flags.AlignHCenter, curve.across)
         painter.setPen(QColor(palette.IMAGE))
-        # On the side of the line where the design's own curve is not
-        is_under = any((each.design or 0.0) > curve.good for each in curve.points)
-        top = good_y + 2 if is_under else good_y - 15
-        beside = QRectF(box.left() + 5, top, box.width() - 10, 14)
-        painter.drawText(beside, flags.AlignLeft, f"{curve.good:g}: {curve.good_words}")
+        words = f"{curve.good:g}: {curve.good_words}"
+        width = painter.fontMetrics().horizontalAdvance(words) + 2.0
+        painter.drawText(_clear_place(curve, box, good_y, width, place), flags.AlignLeft, words)
+
+
+def _clear_place(
+    curve: Curve,
+    box: QRectF,
+    good_y: float,
+    width: float,
+    place: Callable[[float, float], QPointF],
+) -> QRectF:
+    """Where the words at the line of ``curve.good`` are farthest from the curve: over or under
+    the line, at its left or its right end."""
+    line = [place(each.at, each.design) for each in curve.points if each.design is not None]
+    for one, other in list(zip(line, line[1:], strict=False)):  # so that none is stepped over
+        line += [one + (other - one) * share for share in (0.25, 0.5, 0.75)]
+
+    def clear_px(words: QRectF) -> float:
+        beside = [at for at in line if words.left() - 5 <= at.x() <= words.right() + 5]
+        away = (max(words.top() - at.y(), at.y() - words.bottom()) for at in beside)
+        return min(away, default=math.inf)
+
+    lefts = (box.left() + 7, box.right() - width - 7)
+    places = [
+        QRectF(left, top, width, WORDS_PX)
+        for top in (good_y + 2, good_y - WORDS_PX - 1)
+        for left in lefts
+    ]
+    return max(places, key=clear_px)
 
 
 class CurveView(QWidget):

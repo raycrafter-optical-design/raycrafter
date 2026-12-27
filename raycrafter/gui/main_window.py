@@ -78,7 +78,7 @@ import dataclasses
 import time
 import webbrowser
 from collections.abc import Callable, Hashable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QTimer, QUrl
@@ -111,6 +111,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_position_text
 from raycrafter.core.rim_diffraction import without_rim_notes
 from raycrafter.core.state import OpticalState
+from raycrafter.core.trace_agreement import rays_agree, spots_agree
 from raycrafter.gui.aberration_actions import AberrationActions
 from raycrafter.gui.about_dialog import (
     DOCS_URL,
@@ -122,7 +123,7 @@ from raycrafter.gui.analysis_tab_control import AnalysisTabControl
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.context_bar import put_in_title_bar
 from raycrafter.gui.element_commands import ElementCommands
-from raycrafter.gui.exact_spots import ExactSpots
+from raycrafter.gui.exact_spots import DrawnDesign, ExactSpots, FreshTraces
 from raycrafter.gui.failure_cover import FailureCovers
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
@@ -257,7 +258,11 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(
-            self.model.evaluated_state, self.show_exact_spots, self.measure_spots_in_redraw
+            self.model.evaluated_state,
+            self.show_exact_spots,
+            self.drawn_design,
+            self.show_fresh_traces,
+            self.measure_spots_in_redraw,
         )
         self.exact_spots.is_paused = self.is_dragging
         # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
@@ -602,11 +607,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         )
         traces_start = time.perf_counter()
         fast_trace = self.model.trace_fast(
-            self.detector_ray_count(),
-            self.aberrations.drawn_ray_count(),
+            **self._drawing_options(),
             exact_lit_pupil=exact,
-            fan_along=self.side_view.section,  # the side view's rays, in its section (#449)
             spots_within_s=spots_within_s,
+            from_memory=True,  # ``exact_spots`` aims afresh once edits have settled
         )
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
@@ -614,7 +618,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             fast_trace
             if self.model.evaluation_z() is None
             else self.model.trace_at_evaluation_plane(
-                exact_lit_pupil=exact, spots_within_s=spots_within_s
+                exact_lit_pupil=exact, spots_within_s=spots_within_s, from_memory=True
             )
         )
         self.redraw_budget.took(
@@ -641,25 +645,15 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             )
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.colour_by_height = by_height
-        self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
-        self.folded.update(fast_trace, fit=not self.is_dragging())
+        self._draw_rays(fast_trace)
         self.view_buttons.refresh()
         if self.is_dragging():
             self.clear_focus_guides()  # out of date until the slow path draws them again
             self.phantom_results.hold_back()  # until the slow path has the design as it is left
-        if self.context_bar.field_settings is not None:
-            self.context_bar.field_settings.refresh(
-                fast_trace.stop_values[state.selected_field_index]
-                if fast_trace.stop_values
-                else None
-            )
+        self._show_stop_values(fast_trace)
         self.context_bar.image_radius.show_shape(image_shape(state))
         self.context_bar.image_radius.show_aperture(state.image_semi_aperture_mm)
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
-        self.field_editor.show_stop(
-            fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
-        )
-        self.field_editor.field_list.show_stop_values(fast_trace.stop_values)
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.tools.objectives.show_selected()
@@ -723,25 +717,82 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             if self.model.state.light_guide is None:
                 self.exact_spots.settled(evaluated_trace)
 
+    def _drawing_options(self) -> dict[str, Any]:
+        """The arguments of ``trace_fast`` that say which rays a redraw shows."""
+        return {
+            "detector_ray_count": self.detector_ray_count(),
+            "ray_count": self.aberrations.drawn_ray_count(),
+            "fan_along": self.side_view.section,  # the side view's rays, in its section (#449)
+        }
+
+    def _draw_rays(self, fast_trace: FastTrace) -> None:
+        """Draw the traced rays on the bench, in the side view and the folded one."""
+        self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.folded.update(fast_trace, fit=not self.is_dragging())
+
+    def _show_stop_values(self, fast_trace: FastTrace) -> None:
+        """Show what a filled stop sets for each field, wherever the fields are edited."""
+        values = fast_trace.stop_values
+        of_selected = values[self.model.state.selected_field_index] if values else None
+        if self.context_bar.field_settings is not None:
+            self.context_bar.field_settings.refresh(of_selected)
+        self.field_editor.show_stop(of_selected)
+        self.field_editor.field_list.show_stop_values(values)
+
+    def drawn_design(self) -> DrawnDesign:
+        """The design as the side view draws it, for ``exact_spots`` to trace afresh."""
+        is_evaluated = self.model.evaluation_z() is None
+        state = None if is_evaluated else copy.deepcopy(self.model.state)
+        return DrawnDesign(state, self._drawing_options())
+
+    def show_fresh_traces(self, evaluated: OpticalState, fresh: FreshTraces) -> None:
+        """Show the design traced again with its fields aimed afresh (``exact_spots``), and let
+        the next redraw start from there. What agrees with the redraw is left as drawn."""
+        if self.drawn_traces is None:
+            return
+        self.model.aim_memory = fresh.memory
+        fast_trace, evaluated_trace = self.drawn_traces
+        same_rays = rays_agree(fast_trace, fresh.drawn)
+        if (
+            same_rays
+            and not evaluated_trace.spots_held_back
+            and spots_agree(evaluated_trace.spots, fresh.evaluated.spots)
+        ):
+            return
+        if not same_rays:
+            self._draw_rays(fresh.drawn)
+            self._show_stop_values(fresh.drawn)
+            self.tools.show_selected_aperture(fresh.drawn.aperture_open_diameters_mm)
+            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # it says that the rays have settled
+        self._show_settled_traces(evaluated, fresh.drawn, fresh.evaluated)
+
     def show_exact_spots(self, evaluated: OpticalState, exact: FastTrace) -> None:
         """Redraw the spot, through-focus and readouts with every cut spot measured exactly
         (``exact_spots``, on the design as it still is); the side view's rays stay."""
         if self.drawn_traces is None:
             return
         fast_trace, evaluated_trace = self.drawn_traces
-        was_held_back = evaluated_trace.spots_held_back
         exact_evaluated = dataclasses.replace(
             evaluated_trace, spots=exact.spots, spots_held_back=False
         )
         exact_fast = exact_evaluated if evaluated_trace is fast_trace else fast_trace
-        self.drawn_traces = (exact_fast, exact_evaluated)
-        self.settled_trace = (evaluated, exact_evaluated)
+        self._show_settled_traces(evaluated, exact_fast, exact_evaluated)
+
+    def _show_settled_traces(
+        self, evaluated: OpticalState, fast_trace: FastTrace, evaluated_trace: FastTrace
+    ) -> None:
+        """Show the spot, through-focus and readouts of traces that ``exact_spots`` made, in
+        place of the last redraw's."""
+        assert self.drawn_traces is not None
+        was_held_back = self.drawn_traces[1].spots_held_back
+        self.drawn_traces = (fast_trace, evaluated_trace)
+        self.settled_trace = (evaluated, evaluated_trace)
         self.draw_live_plots()
         self.status_label.show_trace(
             self.model,
-            exact_fast,
+            fast_trace,
             False,
-            None if exact_evaluated is exact_fast else exact_evaluated,
+            None if evaluated_trace is fast_trace else evaluated_trace,
         )
         if was_held_back:
             self.redraw_budget.took(

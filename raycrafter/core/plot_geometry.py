@@ -466,6 +466,16 @@ def field_of_view_out_deg(distortions: list[DistortionResult]) -> tuple[float, f
     return None
 
 
+def _angles_in_text(distortions: list[DistortionResult]) -> str:
+    """The angles in (x, y) that ``field_of_view_out_deg`` is over, e.g. "±5°", or "±5 × ±3°" where
+    the two differ: those of the grid's sides, which for beams that are not scanned are not the
+    largest angle of the design (its corners have that)."""
+    grid = next(each for each in distortions if each.has_grid and each.output_angles)
+    half_deg = [0.5 * float(np.ptp(angles)) for angles in (grid.object_x, grid.object_y)]
+    texts = [f"±{half:.3g}" for half in half_deg if half > ZERO_TO_ROUNDING]
+    return " × ".join(texts if len(set(texts)) > 1 else texts[:1]) + "°"
+
+
 def field_of_view_heading(result: FootprintResult, distortions: list[DistortionResult]) -> str:
     """The size of the field of view, short enough to stand beside the plot's name:
     "3.59 × 3.65 mm, ±4°", or for light that leaves parallel the angles it leaves over,
@@ -475,7 +485,8 @@ def field_of_view_heading(result: FootprintResult, distortions: list[DistortionR
     scanned = f"±{result.max_angle_deg:.3g}°"
     out_deg = field_of_view_out_deg(distortions)
     if out_deg is not None:
-        return f"{out_deg[0]:.3g} × {out_deg[1]:.3g}° out, {scanned} in"
+        angles_in = _angles_in_text(distortions)
+        return f"{out_deg[0]:.3g} × {out_deg[1]:.3g}° out, {angles_in} in"
     sizes = field_of_view_sizes_mm(result)
     if not np.isfinite(sizes).all() or not any(sizes):
         return ""

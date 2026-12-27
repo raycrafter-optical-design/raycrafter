@@ -111,9 +111,9 @@ class TelescopeDialog(QDialog):
         if kind == REFRACTOR:
             self._prescription_table()
         elif kind == SCT:
-            self._parts_table(("Part", "Shape", "R (mm)", "⌀ (mm)", "Gap (mm)"), 3)
+            self._parts_table(("Part", "Shape", "R (mm)", "Ø (mm)", "Gap (mm)"), 3)
         else:
-            self._parts_table(("Part", "R (mm)", "Conic", "⌀ (mm)", "Gap (mm)"), 2)
+            self._parts_table(("Part", "R (mm)", "Conic", "Ø (mm)", "Gap (mm)"), 2)
         self.heading = section_label("", 21)
         self.sketch = TelescopeSketch()
         self.detail = QLabel()

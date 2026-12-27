@@ -95,8 +95,9 @@ class LensSearchJobs(BackgroundJobs):
 class WorkerRun:
     """A search under way (``search_report.RunningSearch``)."""
 
-    def __init__(self, search: WorkerSearch, job_id: str) -> None:
+    def __init__(self, search: WorkerSearch, job_id: str, values: Mapping[str, Any]) -> None:
         self.search, self.jobs, self.job_id = search, search.jobs, job_id
+        self.values = dict(values)
         # The last news of how far it is and of the best design, and what each was read as
         self._told: dict | None = None
         self._told_best: dict | None = None
@@ -149,7 +150,7 @@ class WorkerRun:
         if status["state"] != "done":
             raise RuntimeError(status.get("error") or CANCELLED)
         result = self.jobs.result(self.job_id)
-        self.search.benches = result["benches"]
+        self.search.take_designs(result["benches"], self.values)
         return report_from_plain(result["report"])
 
 
@@ -192,7 +193,12 @@ class WorkerSearch:
         ValueError
             If too many searches run already.
         """
-        return WorkerRun(self, self.jobs.start(self.form.key, values))
+        return WorkerRun(self, self.jobs.start(self.form.key, values), values)
+
+    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+        """Keep the designs of a search that has ended, in place of the last one's; ``values`` are
+        those it was started with."""
+        self.benches = benches
 
     def curve(self, design: ReportedDesign) -> WorkerCurve:
         """Start to work out what lies between the points of a design's curve.
@@ -235,7 +241,7 @@ class BetterLensSearch(WorkerSearch):
         super().__init__(lens_swap_adapter.joined_form(now(), element_index), jobs)
         self.now = now
         self.design_asked = design_fingerprint(now())  # what the form was made for
-        self.swapped = element_index  # the lens of the last search
+        self.swapped = element_index  # the lens that ``benches`` are about
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """As ``WorkerSearch.start``; also ValueError if the bench is no longer the form's."""
@@ -243,8 +249,13 @@ class BetterLensSearch(WorkerSearch):
         if design_fingerprint(bench) != self.design_asked:
             raise ValueError(lens_swap_adapter.CHANGED_BEFORE)
         job_id = self.jobs.start(self.form.key, values, state_to_dict(bench))
+        return WorkerRun(self, job_id, values)
+
+    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+        """As ``WorkerSearch.take_designs``, and which lens they are about: another search may be
+        started and cancelled before one of them is opened."""
+        super().take_designs(benches, values)
         self.swapped = values["lens"]
-        return WorkerRun(self, job_id)
 
     def design(self, key: str) -> OpticalState:
         """The bench as it is now with the lens of that design, and its gaps.

@@ -74,7 +74,7 @@ class MirrorForm(QWidget):
         grid_form(
             self,
             [
-                [("f =", self.focal_length_box), ("⌀ =", self.diameter_box)],
+                [("f =", self.focal_length_box), ("Ø =", self.diameter_box)],
                 [("Face", self.face_box), ("K =", self.conic_box)],
                 [("", self.result_label)],
                 [("Name", self.name_box)],

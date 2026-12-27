@@ -243,7 +243,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   face (`Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
-  each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
+  each redraw from the last solution: only `trace_fast(from_memory=True)`, the window's redraws. Every other caller
+  aims afresh (a new `AimMemory`; `analysis.trace_fast` with none makes one, so a script and the window opened afresh
+  agree), and so does the window once edits have settled (`g.exact_spots`, gui.md): never show a number aimed from a memory as final. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
   chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
   `AimMemory` also keeps, by fld (`light_key`), its `c.aim_maps` map and its chief ray with the
   optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
