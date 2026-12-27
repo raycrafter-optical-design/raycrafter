@@ -866,3 +866,8 @@ X: the uncut power of a Gaussian beam as 100 %: the beam's edge is where the des
 ### 261227 A scanned beam: what misses the first scan mirror is lost light (#592, review)
 D: `c.light_on_target` multiplies by `scanners.launched_power_share`; the rays start on the mirror, so they never miss it.
 W: a CRS 8 kHz in an 8 mm beam read 100 % on the detector where 61 % falls on the mirror.
+
+### 261227 A cut beam's measured spot may not be far wider than its drawn rays (evaluation#318 Job 32, review)
+D: `spots._wider_than_drawn` (RMS 1.4 times the drawn rays', 30 or more through): measured by the plain grid instead.
+W: where a pupil folds over, a few measuring rays aimed from the last redraw's solutions crossed the stop from the other side: 14.0 µm after an edit, 9.0 µm
+opened anew (reversed US02528212-1). Left: smaller differences (13 % in 1 of about 1500 well-lit cases, a lens used backwards); a fresh aiming at every redraw would cure them, but is slow.
