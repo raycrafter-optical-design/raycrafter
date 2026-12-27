@@ -21,13 +21,16 @@ from raycrafter.core.beam_profile import (
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
+from raycrafter.core.clear_aperture import LightOutside
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
+from raycrafter.core.far_field import far_field_text
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.polarisation import percent_of
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.spots import SpotResult, airy_radius
 from raycrafter.core.state import (
@@ -62,6 +65,7 @@ MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for 
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 FOOTPRINT_VIEW_MARGIN = 0.04  # of its span, around what the field of view plot must hold
+ZERO_TO_ROUNDING = 1e-9  # of the field of view's larger side (mm): a size below this is none
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 
 
@@ -74,6 +78,7 @@ def axis_ranges(
     close_z: bool = False,
     reach_z: float | None = None,
     incoming: Sequence[AnyElement] = (),
+    reach_y: float = 0.0,
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
@@ -97,6 +102,8 @@ def axis_ranges(
     incoming : sequence of elements, optional
         Elements about to be placed: the height makes room for them already, and for two
         or more (an assembly) the z range leaves room behind the last element to put them.
+    reach_y : float
+        A height (mm) to be shown too: of the light leaving a cube (``cube_ways.reach_mm``).
 
     Returns
     -------
@@ -124,7 +131,7 @@ def axis_ranges(
     elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in lenses), default=0.0)
+    tallest_semi_aperture = max((lens.outside_semi_diameter_mm for lens in lenses), default=0.0)
     for element in incoming:
         if isinstance(element, PlacedMirror):
             height_mm = float(np.abs(mirror_outline_mm(element)[1]).max())
@@ -141,7 +148,7 @@ def axis_ranges(
             lowest, highest = obstructions.y_extent_mm(element)
             tallest_semi_aperture = max(tallest_semi_aperture, abs(lowest), abs(highest))
     y_half_height = max(
-        DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
+        DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION), reach_y
     )
     return (DEFAULT_AXIS_Z_RANGE[0], z_max), (-y_half_height, y_half_height)
 
@@ -319,6 +326,16 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
     return warnings
 
 
+def outside_clear_warnings(state: OpticalState, lights: list[LightOutside]) -> list[str]:
+    """A sentence for each lens that much light passes outside its stated clear aperture
+    (``clear_aperture.light_outside``, #145), naming the worst field where there are several."""
+    several = len(state.fields) > 1 and state.light_guide is None
+    return [
+        f"{field_name(light.worst)}: {light.text()}" if several else light.text()
+        for light in lights
+    ]
+
+
 def collimation_text(result: CollimationResult) -> str:
     """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
     (0.50x), angle -2.00x", or why there is none."""
@@ -419,32 +436,88 @@ def footprint_view_ranges_mm(
     return ranges[0], ranges[1]
 
 
-def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
-    """The field of view tab's title in one short line, to fit a narrow pane (#345): the field
-    of view, and its largest distortion by each rule given, e.g. "3.59 × 3.65 mm, ±4° ·
-    distortion -2.43% f-tan θ, -1.62% f-θ"; where a distortion has no plain value (none to
-    show, or measured on output angles) its own title, ``distortion_title``. A field of view
-    blocked at an end, or not available, is said as ``field_of_view_text`` says it."""
+def field_of_view_sizes_mm(result: FootprintResult) -> list[float]:
+    """The field of view's x and y sizes (mm) for display: 0 for a size that is only rounding,
+    as of light that lands on one point at every angle. NaN where blocked."""
     sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
-    if result.unavailable_reason or not np.isfinite(sizes).all():
-        title = field_of_view_text(result)
-    else:
-        title = f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, ±{result.max_angle_deg:.3g}°"
+    # Of the larger side, and never less than a picometre, for when both are rounding
+    largest = max((size for size in sizes if np.isfinite(size)), default=0.0)
+    rounding_mm = ZERO_TO_ROUNDING * max(largest, 1.0)
+    return [0.0 if abs(size) < rounding_mm else size for size in sizes]
+
+
+def field_of_view_out_deg(distortions: list[DistortionResult]) -> tuple[float, float] | None:
+    """The field of view (x, y) of light that leaves parallel, as the full angles (degrees) its
+    chief rays leave over: every field of a scan relay lands on one point of the back aperture,
+    so mm there say nothing. None for light with an image, or where a side is blocked."""
+    for result in distortions:
+        if not (result.has_grid and result.output_angles):
+            continue
+        middle_row, middle_column = (size // 2 for size in result.image_x.shape)
+        sizes = []
+        for slopes in (result.image_x, result.image_y):
+            # Along the grid's two middle lines: which of them runs along x depends on the scanners
+            lines = (slopes[middle_row, :], slopes[:, middle_column])
+            if not all(np.isfinite(line[[0, -1]]).all() for line in lines):
+                return None
+            out_deg = [np.degrees(np.arctan(line[np.isfinite(line)])) for line in lines]
+            sizes.append(max(float(np.ptp(line)) for line in out_deg))
+        return sizes[0], sizes[1]
+    return None
+
+
+def _angles_in_text(distortions: list[DistortionResult]) -> str:
+    """The angles in (x, y) that ``field_of_view_out_deg`` is over, e.g. "±5°", or "±5 × ±3°" where
+    the two differ: those of the grid's sides, which for beams that are not scanned are not the
+    largest angle of the design (its corners have that)."""
+    grid = next(each for each in distortions if each.has_grid and each.output_angles)
+    half_deg = [0.5 * float(np.ptp(angles)) for angles in (grid.object_x, grid.object_y)]
+    texts = [f"±{half:.3g}" for half in half_deg if half > ZERO_TO_ROUNDING]
+    return " × ".join(texts if len(set(texts)) > 1 else texts[:1]) + "°"
+
+
+def field_of_view_heading(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The size of the field of view, short enough to stand beside the plot's name:
+    "3.59 × 3.65 mm, ±4°", or for light that leaves parallel the angles it leaves over,
+    "3.3 × 3.3° out, ±5° in". "" where there is no size to give."""
+    if result.unavailable_reason:
+        return ""
+    scanned = f"±{result.max_angle_deg:.3g}°"
+    out_deg = field_of_view_out_deg(distortions)
+    if out_deg is not None:
+        angles_in = _angles_in_text(distortions)
+        return f"{out_deg[0]:.3g} × {out_deg[1]:.3g}° out, {angles_in} in"
+    sizes = field_of_view_sizes_mm(result)
+    if not np.isfinite(sizes).all() or not any(sizes):
+        return ""
+    return f"{sizes[0]:.3g} × {sizes[1]:.3g} mm, {scanned}"
+
+
+def field_of_view_title(result: FootprintResult, distortions: list[DistortionResult]) -> str:
+    """The field of view tab's title in one short line, to fit a narrow pane (#345): the largest
+    distortion by each rule given, e.g. "Distortion -2.43% f-tan θ, -1.62% f-θ"; where one has no
+    plain value (none to show, or measured on output angles) its own title, ``distortion_title``.
+    A field of view blocked at an end, or not available, is said as ``field_of_view_text`` says
+    it; otherwise its size is beside the plot's name (``field_of_view_heading``)."""
+    parts = [] if field_of_view_heading(result, distortions) else [field_of_view_text(result)]
     if not distortions:
-        return title
+        return parts[0] if parts else ""
     plain = all(
         d.has_grid and not d.output_angles and np.isfinite(d.max_distortion_percent)
         for d in distortions
     )
     if not plain:
-        return f"{title} · {distortion_title(distortions[0])}"
+        reason = distortion_title(distortions[0])
+        if not result.unavailable_reason and not any(field_of_view_sizes_mm(result)):
+            return reason  # with no size, it says already that all angles land on one point
+        return " · ".join([*parts, reason])
     values = []
     for result_of_rule in distortions:
         value = f"{round(result_of_rule.max_distortion_percent, 2) + 0.0:+.2f}%"
         if result_of_rule.is_angle_field:
             value += f" {MAPPING_NAMES[result_of_rule.mapping]}"
         values.append(value)
-    return f"{title} · distortion {', '.join(values)}"
+    return " · ".join([*parts, f"Distortion {', '.join(values)}"])
 
 
 def field_of_view_text(result: FootprintResult) -> str:
@@ -453,9 +526,11 @@ def field_of_view_text(result: FootprintResult) -> str:
     if result.unavailable_reason:
         return result.unavailable_reason
     angles = f"±{result.max_angle_deg:.4g} deg"
-    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    sizes = field_of_view_sizes_mm(result)
     if not np.isfinite(sizes).any():
         return f"chief ray blocked within {angles}"
+    if not any(sizes):
+        return f"every angle of {angles} lands on one point"
     x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
     return f"x {x}, y {y} mm over {angles}"
 
@@ -784,7 +859,7 @@ def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
 
 def percent_text(fraction: float) -> str:
     """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
-    return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+    return "-" if not np.isfinite(fraction) else f"{percent_of(fraction):.1f}%"
 
 
 def share_with_error_text(fraction: float, standard_error: float = math.nan) -> str:
@@ -850,6 +925,8 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
         notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
     if result.illumination_note:
         notes.append(result.illumination_note)
+    for light in result.outside_clear:
+        notes.append(f"At {result.angles_deg[light.worst]:.4g} deg: {light.text()}")
     warning = unaimable_sweep_text(result.unaimable_angles_deg)
     if warning:
         notes.append(warning)
@@ -875,6 +952,8 @@ def psf_text(result: PsfResult) -> str:
                 f"{result.rms_wavefront_waves:.3f} waves"
             )
         return result.unavailable_reason
+    if result.far_field is not None:  # light that leaves parallel: angles (#596)
+        return far_field_text(result)
     return (
         f"Strehl {strehl_text(result.strehl, result.strehl_bound)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   "

@@ -12,6 +12,13 @@ from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_launch import (
     pupil_points,
 )
+from raycrafter.core.fold_mirrors import make_mirror
+from raycrafter.core.optic_apertures import (
+    RectangularOpening,
+    face_outline,
+    radial_aperture,
+    reach_over_rim_mm,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
@@ -392,3 +399,32 @@ def test_an_open_aperture_behind_a_clipping_one_is_the_same_size_dragged_and_set
     dragged = trace_fast(bench.state, exact_lit_pupil=False).aperture_open_diameters_mm
     settled = trace_fast(bench.state, exact_lit_pupil=True).aperture_open_diameters_mm
     assert dragged[open_index] == settled[open_index]
+
+
+@pytest.mark.parametrize(
+    ("aperture", "over_mm"),
+    [
+        (radial_aperture(5.0), 2.0),  # a point at x = 7 mm is this far outside
+        (RectangularOpening((8.0, 20.0)), 3.0),
+        (face_outline(make_mirror(0.0, shape="ellipse_free", width_mm=10.0, length_mm=16.0)), 2.0),
+        (
+            face_outline(
+                make_mirror(
+                    0.0,
+                    shape="polygon",
+                    outline_mm=((6.0, -9.0), (6.0, 9.0), (-6.0, 9.0), (-6.0, -9.0)),
+                )
+            ),
+            1.0,
+        ),
+    ],
+)
+def test_how_far_a_ray_is_over_a_rim_agrees_with_whether_it_passes(aperture, over_mm):
+    """#593: a search comes back from a rim by this distance; only round rims had one at first."""
+    assert reach_over_rim_mm(aperture, np.array([7.0]), np.array([0.0]))[0] == pytest.approx(
+        over_mm
+    )
+    x, y = np.random.default_rng(1).uniform(-12.0, 12.0, (2, 500))
+    reach_mm = reach_over_rim_mm(aperture, x, y)
+    assert np.isfinite(reach_mm).all()
+    np.testing.assert_array_equal(reach_mm <= 0.0, aperture.contains(x, y))

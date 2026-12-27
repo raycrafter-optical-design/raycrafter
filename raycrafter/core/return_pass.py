@@ -10,11 +10,16 @@ again as the exact mirror images of the run (``mirrored``) after every edit, so 
 never drift apart; ``raycrafter.core.return_pass_edits`` runs the edits. One that has been made
 again keeps its id, and what belongs to it alone: the mark of the back aperture.
 
+**A beam splitter cube** (#592) is the one part that can do another thing on each pass: straight
+through going in and out of its side coming back, or the other way about. Such a cube *parts* the
+light (``state.parts_light``): nothing in front of it is met again, so it is always the first element
+of the run, and what stands behind the return pass starts at its side.
+
 The rule, for a mirror at ``z_m``, is that an element is met again with its front at
 ``2 z_m - back_z``, as the distance is measured along the light. x and y are the same directions
 in space on both passes, so only what depends on the direction of the light is reversed: a lens is
 turned round (an ideal one or a window is the same from both sides), a plate's tilts are negated,
-and a fold turns the light the other way.
+and a fold turns the light the other way (a cube's diagonal too: ``beam_splitter_cube.met_from_behind``).
 
 What goes with the gaps: each gap on the way back is one of the first pass, so it holds the same
 medium and is locked if that one is. The gap behind the last return element is its own (its width
@@ -29,6 +34,7 @@ import copy
 from dataclasses import dataclass, replace
 
 from raycrafter.core import assemblies, gaps, media, scanner_parts
+from raycrafter.core.beam_splitter_cube import met_from_behind
 from raycrafter.core.black_box import check_black_box_media
 from raycrafter.core.state import (
     AnyElement,
@@ -38,6 +44,8 @@ from raycrafter.core.state import (
     PlacedMirror,
     ReturnPass,
     new_element_id,
+    parts_light,
+    turns_light,
 )
 
 # How far (mm) a return element may be from where the rule puts it and still count as in place:
@@ -122,17 +130,27 @@ def is_met_twice(state: OpticalState, index: int) -> bool:
     return places is not None and places.first <= index <= places.last and index != places.mirror
 
 
+def ends_at_a_cube(state: OpticalState) -> bool:
+    """True if the way back leaves by another side of a beam splitter cube than the light came in
+    by (#592): what stands behind it is then placed from the cube, not from the element in front
+    of the run."""
+    places = layout(state)
+    return places is not None and parts_light(state.elements[places.first])
+
+
 def moves_with(state: OpticalState, indices: list[int]) -> list[int]:
     """The elements that move when these do, themselves included: a part met twice is in both of
     its places, the mirror takes the way back and what is behind it along, and so does the element
-    in front of the run, from which what is behind keeps its distance."""
+    in front of the run, or the cube that parts the light (``ends_at_a_cube``), from which what is
+    behind keeps its distance."""
     places = layout(state)
     if places is None:
         return list(indices)
     moving = set(indices)
     if any(index == places.mirror for index in indices):
         moving |= set(range(places.mirror, len(state.elements)))
-    if any(index == places.first - 1 for index in indices):
+    parting = places.first if ends_at_a_cube(state) else places.first - 1
+    if any(places.first_pass_index(index) == parting for index in indices):
         moving |= set(range(places.last + 1, len(state.elements)))
     moving |= {places.twin(index) for index in indices if places.first <= index <= places.last}
     return sorted(moving)
@@ -149,6 +167,8 @@ def mirrored(element: AnyElement, mirror_z: float) -> AnyElement:
         # A window is the same from both sides: a project file keeps no way round for it
         if not twin.is_paraxial and twin.window is None:
             twin.flipped = not twin.flipped
+        if twin.cube is not None:
+            twin.cube = met_from_behind(twin.cube)
         twin.tilt_x_deg = _negated(twin.tilt_x_deg)
         twin.tilt_y_deg = _negated(twin.tilt_y_deg)
     elif isinstance(twin, PlacedMirror):
@@ -275,6 +295,8 @@ def difference(state: OpticalState) -> str | None:
     for index in range(places.first, places.mirror):
         if problem := element_problem(state, state.elements[index]):
             return problem
+        if index > places.first and parts_light(state.elements[index]):
+            return parting_reason(state.elements[index])
     trial = replace(state, elements=list(state.elements))
     trial.elements[places.mirror] = copy.copy(state.elements[places.mirror])
     renew(trial)
@@ -288,9 +310,17 @@ def difference(state: OpticalState) -> str | None:
     return None
 
 
+def parting_reason(cube: AnyElement) -> str:
+    """Why the light goes back no further than this cube."""
+    return (
+        f"{cube.name} sends the light coming back another way than it came, so that light meets "
+        "nothing in front of it again"
+    )
+
+
 def default_first_element(state: OpticalState, mirror_index: int) -> int:
-    """How far back the light goes unless told otherwise: to the first lens behind the last fold
-    (or anything else it cannot go back through) in front of the mirror.
+    """How far back the light goes unless told otherwise: to a cube that parts the light, or
+    else to the first lens behind the last fold (or anything else it cannot go back through) in front of the mirror.
 
     Raises
     ------
@@ -301,6 +331,10 @@ def default_first_element(state: OpticalState, mirror_index: int) -> int:
     for index in range(mirror_index - 1, -1, -1):
         element = state.elements[index]
         if isinstance(element, PlacedMirror) or element_problem(state, element):
+            break
+        if parts_light(element):
+            return index
+        if turns_light(element):  # on both passes: a fold
             break
         if isinstance(element, PlacedLens):
             first = index
@@ -343,6 +377,8 @@ def how_far_back(state: OpticalState, mirror_index: int) -> tuple[list[int], str
         if problem := element_problem(state, state.elements[index]):
             return reachable, problem
         reachable.append(index)
+        if parts_light(state.elements[index]):
+            return reachable, parting_reason(state.elements[index])
     return reachable, None
 
 
@@ -389,6 +425,9 @@ def send_light_back(
     for element in state.elements[first_index:mirror_index]:
         if problem := element_problem(state, element):
             raise ValueError(f"The light cannot be sent back that far: {problem}")
+    for element in state.elements[first_index + 1 : mirror_index]:
+        if parts_light(element):
+            raise ValueError(f"The light cannot be sent back that far: {parting_reason(element)}")
 
     places = ReturnPassLayout(first_index, mirror_index)
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
@@ -455,14 +494,16 @@ def release(state: OpticalState, mirror_index: int | None = None) -> None:
 def last_element_moves_by(state: OpticalState, gap_index: int) -> float:
     """How far (mm) the last element moves back for each mm a gap grows by: 1 on an ordinary
     bench, and 2 where the light passes the gap twice, or it stands in front of a run that keeps
-    what is behind in its place."""
+    what is behind in its place (no cube parts the light there, ``ends_at_a_cube``)."""
     places = layout(state)
     if places is None:
         return 1.0
     gap = places.first_pass_gap(gap_index)
     if places.first <= gap < places.mirror:
         return 2.0
-    is_in_front_of_run = gap == places.first - 1 and gap >= 0  # the source gap moves all
+    is_in_front_of_run = (
+        gap == places.first - 1 and gap >= 0 and not ends_at_a_cube(state)
+    )  # the source gap moves all
     follows_the_parting = (
         places.last < len(state.elements) - 1 and not state.elements[places.last].locked_to_next
     )
@@ -478,6 +519,8 @@ def shortest_gap_mm(state: OpticalState, gap_index: int) -> float:
     """
     places = layout(state)
     if places is None or gap_index != places.first - 1 or gap_index < 0:
+        return 0.0
+    if ends_at_a_cube(state):  # what is behind keeps its distance from the cube
         return 0.0
     last = state.elements[places.last]
     is_last = places.last == len(state.elements) - 1

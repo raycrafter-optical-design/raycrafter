@@ -21,6 +21,7 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tolerance_actions import (
     AUTO_PICK,
     REFOCUS_ONLY,
+    SCRIPT_GAPS,
     ToleranceDialog,
     report_path,
 )
@@ -59,6 +60,63 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     dialog.source_tilt.setValue(10.0)
     assert dialog.settings()["source_tilt_deg"] == pytest.approx(10.0 / 60.0)
     assert dialog.source_decentre.isEnabled() and not dialog.source_gap.isEnabled()
+
+
+def test_no_simulated_builds_is_shown_again_when_the_dialog_is_reopened(application):
+    window = MainWindow(act508_model())
+    dialog = ToleranceDialog(window, window.model)
+    dialog.builds.setValue(0)
+    window.model.set_tolerances(**dialog.settings())
+    again = ToleranceDialog(window, window.model)
+    assert again.builds.value() == 0 and not again.with_monte_carlo
+
+
+def test_several_gaps_set_by_a_script_are_kept_unless_another_choice_is_made(application):
+    window = MainWindow(act508_model())
+    window.model.add_lens("AC254-050-A")
+    window.model.add_lens("AC254-050-A")
+    window.model.set_tolerances(compensator_gaps=[0, 1])
+    dialog = ToleranceDialog(window, window.model)
+    assert dialog.shim.currentText() == "Shim 2 gaps (set by a script)"
+    assert dialog.settings()["compensator_gaps"] == [0, 1]
+    assert not window.tolerancing._differs(dialog.settings())
+    dialog.shim.setCurrentIndex(dialog.shim.findData(1))
+    assert dialog.settings()["compensator_gaps"] == [1]
+    window.model.set_tolerances(**dialog.settings())
+    assert ToleranceDialog(window, window.model).shim.findData(SCRIPT_GAPS) == -1
+
+
+def test_the_dialog_says_and_sets_the_wavelengths_judged(application):
+    window = MainWindow(act508_model())
+    model = window.model
+    model.state.fields[0].wavelength_nm = 555.0
+    dialog = ToleranceDialog(window, model)
+    texts = [dialog.wavelengths.itemText(n) for n in range(dialog.wavelengths.count())]
+    assert texts == ["555 nm, the largest field's"]  # one wavelength: nothing else to offer
+    assert dialog.settings()["wavelengths_nm"] == []
+    for wavelength_nm, angle_deg in ((640.0, 1.0), (488.0, 2.0)):
+        model.add_field()
+        model.state.fields[-1].wavelength_nm = wavelength_nm
+        model.state.fields[-1].angle_deg = angle_deg
+    dialog = ToleranceDialog(window, model)
+    texts = [dialog.wavelengths.itemText(n) for n in range(dialog.wavelengths.count())]
+    assert texts == ["488 nm, the largest field's", "488, 555 and 640 nm together"]
+    assert dialog.settings()["wavelengths_nm"] == []  # the default is as it was
+    dialog.wavelengths.setCurrentIndex(1)
+    assert dialog.settings()["wavelengths_nm"] == [488.0, 555.0, 640.0]
+    assert window.tolerancing._differs(dialog.settings())
+    model.set_tolerances(**dialog.settings())
+    assert ToleranceDialog(window, model).wavelengths.currentIndex() == 1
+    # What a script chose is kept as it is, in its order too.
+    for saved, text in (
+        ([640.0, 488.0, 555.0], "488, 555 and 640 nm together"),
+        ([900.0, 920.0], "900 and 920 nm (saved with the design)"),
+        ([488.0], "488 nm, the largest field's"),
+    ):
+        model.set_tolerances(wavelengths_nm=saved)
+        dialog = ToleranceDialog(window, model)
+        assert dialog.wavelengths.currentText() == text
+        assert dialog.settings()["wavelengths_nm"] == saved
 
 
 def test_the_mount_chosen_is_shown_again_when_the_dialog_is_reopened(application):

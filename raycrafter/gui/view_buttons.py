@@ -4,7 +4,7 @@
 they stay while one view replaces the other:
 
 - **y/z** (or **x/z**): names the section the side view shows; clicking it shows the other
-  (``gui.section_switch``). Greyed where the x-z section is not drawn, and while folded.
+  (``gui.section_switch``). Greyed while folded, if a fold leaves the other section.
 - **Fold** / **Unfold**: to its left, only while the design has fold mirrors (most designs have
   none, and show nothing there). It does what View > Folded side view does, and the two always
   agree.
@@ -73,6 +73,7 @@ class ViewButtons(QObject):
         self.stack.currentChanged.connect(self._show_fit_button)
         self.stack.installEventFilter(self)  # the stack's own resizes
         self.section_button.show()
+        window.side_view.gap_dimensions.buttons_px = self.room_px
         self.place()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -84,18 +85,29 @@ class ViewButtons(QObject):
     def refresh(self) -> None:
         """After each redraw: show Fold where the design has fold mirrors (the menu item is
         enabled exactly then), and name what it will do."""
+        was_shown = not self.fold_button.isHidden()
         self.fold_button.setVisible(self.window.folded.action.isEnabled())
         self._label_fold_button(self.window.folded.action.isChecked())
         self.place()
+        if was_shown == self.fold_button.isHidden():
+            self.window.side_view.gap_dimensions.place()  # clear of the pill, or back
 
     def _show_fit_button(self, *_args) -> None:
         """Show Fit while the side view is there and zoomed in."""
         zoomed = self.window.side_view.zoom.is_zoomed
         self.fit_button.setVisible(zoomed and not self.window.folded.is_shown())
+        self.window.side_view.gap_dimensions.place()
 
     def _label_fold_button(self, folded: bool) -> None:
         self.fold_button.setText("Unfold" if folded else "Fold")
         self.fold_button.setToolTip(UNFOLD_TIP if folded else FOLD_TIP)
+
+    def room_px(self) -> tuple[float, float]:
+        """The width and height that the pills take of the data area's bottom-right corner."""
+        shown = [pill for pill in (self.fold_button, self.fit_button) if not pill.isHidden()]
+        left = min([self.section_button.x(), *(pill.x() for pill in shown)])
+        right = self.section_button.x() + self.section_button.width()
+        return right - left + CORNER_GAP_PX, self.section_button.height() + CORNER_GAP_PX
 
     def place(self, *_args) -> None:
         """Put the y/z pill just inside the bottom-right corner of the plot's data area (that of

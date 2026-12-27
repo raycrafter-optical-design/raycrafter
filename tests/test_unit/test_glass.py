@@ -17,12 +17,13 @@ from raycrafter.core.glass_path import (
     refractive_index,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import PlacedAperture
 from raycrafter.core.transmission import (
     CEMENTED,
     COATED,
     UNCOATED_SURFACE,
-    _internal_transmission,
     compute_transmission,
+    internal_transmission,
 )
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 from raycrafter.report import build_report_html
@@ -206,6 +207,33 @@ def test_a_glass_without_absorption_data_is_said_to_absorb_nothing(capsys):
     assert capsys.readouterr().out == ""  # nothing on the channel agents are spoken to on
 
 
+def test_a_table_that_says_a_glass_absorbs_nothing_anywhere_is_no_data():
+    """B270's in Zemax's catalogue is 1 at every wavelength, though the glass does absorb (#540)."""
+    result = bench_with("ACL2520U").transmission()
+    assert result.pieces[0].glass == "B270"
+    assert not result.pieces[0].has_data
+    assert any("No absorption data for B270" in note for note in result.notes)
+    assert absorption_range_nm("B270") is None
+    assert absorption_range_nm("N-BK7") is not None
+
+
+def test_a_filled_gap_with_an_open_aperture_in_it_absorbs_once():
+    """It counted twice: the aperture has no surface for the gap to end at."""
+    bench = bench_with("LA1951")
+    bench.add_lens("LA1951")
+    state = bench.state()
+    state.elements[1].z = state.elements[0].back_z + 10.0
+    state.elements[0].medium_after = "WATER"
+    state.image_z = state.elements[1].back_z + 40.0
+    (whole,) = compute_transmission(state, 0).media
+    assert whole.length_mm == pytest.approx(10.0)
+
+    aperture = PlacedAperture(z=state.elements[0].back_z + 4.0, medium_after="WATER")
+    state.elements.insert(1, aperture)
+    parts = compute_transmission(state, 0).media
+    assert [part.length_mm for part in parts] == pytest.approx([4.0, 6.0])
+
+
 def test_tracing_a_glass_without_absorption_data_prints_nothing(capsys):
     """Optiland printed a warning there, on the MCP server's channel."""
     from raycrafter.core.optic_builder import _load_glass
@@ -269,7 +297,7 @@ def test_absorption_data_far_from_the_wavelength_are_not_used(material, waveleng
     """Both are transparent there; their data are for other wavelengths."""
     piece = GlassPiece(0, "lens", material, 5.0)
 
-    passed = _internal_transmission(piece, np.array([wavelength_nm]))
+    passed = internal_transmission(piece, np.array([wavelength_nm]))
 
     assert passed == pytest.approx(1.0)
 

@@ -17,6 +17,8 @@ from matplotlib.colors import LogNorm
 
 from raycrafter import palette
 from raycrafter.core.availability import NOT_FOR_AFOCAL_PHANTOM
+from raycrafter.core.collection import RANGE_SHOWN
+from raycrafter.core.detector_parts import housing_text, part_of
 from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.phantom_footprint import (
     density_image,
@@ -38,6 +40,7 @@ from raycrafter.report.figures import (
     SQUARE_MARGINS,
     figure_to_inline_svg,
     new_axes,
+    notes_html,
 )
 
 TITLE = "Tissue phantom light"
@@ -119,13 +122,16 @@ def phantom_tile(result: ScatteredCollection) -> tuple[str, str]:
     the detector (or image plane)."""
     last = result.depths[0].places[-1]
     ballistic = result.depths[0].escape.get("ballistic_of_oba", math.nan)
+    known = math.isfinite(last.with_losses.of_emitted)
+    of_emitted = last.with_losses.of_emitted if known else last.fraction_of_emitted
+    losses = "less glass and coating losses" if known else "glass and coating losses unknown"
     note = (
-        f"of the light collected, onto the {last.place} "
-        f"({percent_text(last.fraction_of_emitted)} of emitted)"
+        f"of the light collected, onto the {last.place}, {losses} "
+        f"({percent_text(of_emitted)} of emitted)"
     )
     if math.isfinite(ballistic):
         note += f"; {percent_text(ballistic)} of that collected is ballistic"
-    return percent_text(last.fraction_of_oba), note
+    return percent_text(result.depths[0].last_share), note
 
 
 def _number_text(value: float) -> str:
@@ -185,6 +191,20 @@ def phantom_card(result: ScatteredCollection) -> dict:
             )
         )
     last, at_last = depth.places[-1], ballistic_share_at(result)
+    flux = last.with_losses
+    if math.isfinite(flux.of_oba):
+        low, high = flux.range_of_oba
+        spread = (
+            f" ({percent_text(low)} to {percent_text(high)})" if high - low >= RANGE_SHOWN else ""
+        )
+        rows.append(
+            (
+                f"Reach {html.escape(last.place)}, less glass and coating losses behind the "
+                "objective, of emitted / of collected",
+                f"{share_text(flux.of_emitted, flux.standard_error_of_emitted)} / "
+                f"{share_text(flux.of_oba, flux.standard_error_of_oba)}{spread}",
+            )
+        )
     rows.append(
         (
             f"Ballistic, of the light reaching the {html.escape(last.place)}",
@@ -331,6 +351,13 @@ def angle_figure(result: ScatteredCollection) -> str:
 DENSITY_DECADES = 3.0  # of density shown below the densest bin, as the window's image
 
 
+def detector_notes_html(state: OpticalState | None) -> str:
+    """What to know of a named detector (``detector_parts``), under its card's plot; "" for any
+    other."""
+    part = None if state is None else part_of(state.detector)
+    return "" if part is None else notes_html([housing_text(part), *part.notes])
+
+
 def detector_density(state: OpticalState, result: ScatteredCollection) -> tuple[str, str] | None:
     """The phantom's photons on the image plane as a density image on a log colour scale (as
     the window's Detector tab), the detector's outline over it: the figure, and a subtitle
@@ -451,7 +478,7 @@ def comparison_cards(
                 "phantom-detector",
                 f"Scattered light on the {where}",
                 density[1],
-                density[0],
+                density[0] + detector_notes_html(state),
                 "span-3",
             ),
         )

@@ -7,8 +7,11 @@ module to keep it a manageable size. The rules and limits are those of
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import functools
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
+from raycrafter.core import media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import IMMERSION_MEDIA, material_label, resolve_material
 from raycrafter.core.model import OpticalModel
@@ -30,6 +33,21 @@ def _asked_medium(
             "number; list_media gives the names"
         )
     return asked
+
+
+def says_where_medium_ends(adding_tool: Callable[..., dict]) -> Callable[..., dict]:
+    """Wrap a tool that puts elements on the bench: if a medium filled the whole bench (one
+    set for the source while it was empty), its result's ``notes`` say where that medium now
+    ends (``media.added_medium_note``)."""
+
+    @functools.wraps(adding_tool)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> dict:
+        medium = media.medium_filling_bench(self.model.state)
+        result = adding_tool(self, *args, **kwargs)
+        note = media.added_medium_note(medium, self.model.state)
+        return result if note is None else {**result, "notes": [*result.get("notes", []), note]}
+
+    return wrapper
 
 
 class MediumTools:
@@ -86,8 +104,8 @@ class MediumTools:
         The fields are then defined in that medium, as for an object under a dipping
         objective: an object point's NA is n sin(theta), which must be less than the index n,
         and a beam's angle is its angle in the medium. The medium is given as for
-        ``set_gap_medium``, which see. With no elements the source plane and the image plane
-        share this gap.
+        ``set_gap_medium``, which see. With no elements the medium fills the whole bench; it
+        then stays in front of the first element put there, and behind that is air.
         """
         asked = _asked_medium(medium, refractive_index, abbe_number, line)
         self.model.set_gap_medium(SOURCE_GAP_INDEX, asked)

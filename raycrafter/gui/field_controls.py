@@ -45,7 +45,7 @@ OBJECT_ROW_SPACING_PX = 10
 PAIRED_ROWS = {
     "offset_x_mm": ("offset", "x"),
     "offset_mm": ("offset", "y"),
-    "guide_diameter_mm": ("guide", "Core ⌀ (mm)"),
+    "guide_diameter_mm": ("guide", "Core Ø (mm)"),
     "guide_numerical_aperture": ("guide", "NA"),
 }
 # The form's label for each shared row (none: the row's own labels say it all).
@@ -59,6 +59,7 @@ FIBRE_DRAWING_HEIGHT_PX = 110
 # padding, the border and a little room
 STYLED_BOX_EXTRA_PX = 30
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
+POLARISATION_BOX_WIDTH_PX = 128  # holds "Right circular", with room for Linux's serif
 PROFILE_BOX_WIDTH_PX = 105
 QWIDGETSIZE_MAX = 16_777_215  # Qt's "no maximum" (PyQt6 has no name for it)
 FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
@@ -177,7 +178,7 @@ GUIDE_PREFIX = "guide_"
 GUIDE_CONTROLS = [
     ValueControl(
         "guide_diameter_mm",
-        "Core ⌀ (mm)",
+        "Core Ø (mm)",
         (0.01, 10.0),
         DIAMETER_RANGE_MM,
         0.05,

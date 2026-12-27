@@ -16,6 +16,7 @@ import html
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.polarisation import SHARE_NAME, PolarisationResult, share_words
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
@@ -30,6 +31,11 @@ from raycrafter.report import chart_specs, figures, glass_figures
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
 
 
+def _share_left(polarisation: PolarisationResult) -> str:
+    """What wave plates, polarisers and cubes leave of the light, with its range if it has one."""
+    return share_words(polarisation.share, polarisation.share_range)
+
+
 def glass_chips(
     result: TransmissionResult, dispersion: DispersionResult, objective_left_out: bool = False
 ) -> list[tuple[str, str]]:
@@ -40,11 +46,16 @@ def glass_chips(
     # A black box without measured data has a GDD (from its surrogate) but no transmission (#289).
     if not result.unavailable_reason:
         label = "Glass and coating transmission"
-        if objective_left_out:
+        if objective_left_out or result.objectives_not_counted:
             label += " (objective not counted)"
-        chips.append((label, percent_text(result.total)))
+        chips.append((label, percent_text(result.glass_and_coatings)))
+    if result.polarisation is not None:  # (#592)
+        chips.append((SHARE_NAME, _share_left(result.polarisation)))
     if not dispersion.unavailable_reason:
-        chips.append(("Glass GDD", html.escape(gdd_text(dispersion.gdd_fs2))))
+        label = "Glass GDD"
+        if dispersion.objectives_not_counted:
+            label += " (objective not counted)"
+        chips.append((label, html.escape(gdd_text(dispersion.gdd_fs2))))
     return chips
 
 
@@ -73,8 +84,11 @@ def _transmission_card(
     ``objective``; if there are any, a checkbox shows it with them instead."""
     body = _transmission_body(model, result, objective)
     subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
-    if objective:
+    if result.polarisation is not None:
+        subtitle += ", with the share left by polarisation"
+    if objective or result.objectives_not_counted:
         subtitle += ", the objective not counted"
+    if objective:
         with_objective = model.compute_transmission()
         if with_objective.unavailable_reason:
             body += figures.notes_html(
@@ -82,6 +96,8 @@ def _transmission_card(
             )
         else:
             total = percent_text(with_objective.total)
+            if with_objective.objectives_not_counted:  # a tick cannot bring this one in
+                total += " (the datasheet objective's own losses are not known)"
             # The style sheet shows one of the two blocks after the checkbox (report.css).
             body = (
                 '<input type="checkbox" class="count-objective" id="count-objective">'
@@ -122,10 +138,13 @@ def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
         lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
     )
     notes = list(dict.fromkeys(dispersion.notes + spectrum.notes))
+    subtitle = f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
+    if dispersion.objectives_not_counted:
+        subtitle += ", the objective not counted"
     return dict(
         key="dispersion",
         title="Pulse dispersion",
-        subtitle_html=f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
+        subtitle_html=subtitle,
         body=body + _dispersion_table(dispersion) + figures.notes_html(notes),
         width_class="span-3",
     )
@@ -165,6 +184,9 @@ def _transmission_table(result: TransmissionResult) -> str:
         )
     for box in result.black_boxes:  # measured for the whole box (#289)
         rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
+    if result.polarisation is not None:  # (#592); the polarisation card says where it goes
+        left = _share_left(result.polarisation)
+        rows.append([SHARE_NAME, "", "", "", left])
     for medium in result.media:  # the filled gaps (#188)
         absorbed = f"{100 * (1 - medium.internal_transmission):.2f}%"
         if not medium.has_data:
@@ -178,6 +200,7 @@ def _transmission_table(result: TransmissionResult) -> str:
                 percent_text(medium.internal_transmission),
             ]
         )
+    rows += [[name, "", "", "", "not counted"] for name in result.objectives_not_counted]
     return _table(["Lens", "Coating", "Reflected", "Absorbed", "Passes"], rows)
 
 
@@ -213,12 +236,15 @@ def _dispersion_table(result: DispersionResult) -> str:
         [box.lens_name, "black box (surrogate)", "", "", f"{box.gdd_fs2:.0f}"]
         for box in result.black_boxes
     ]
+    rows += [[name, "", "", "", "not counted"] for name in result.objectives_not_counted]
     total_name = "All lenses and media" if result.media else "All lenses"
     rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])
     pulses = ", ".join(
         f"{input_fs:g} fs → {result.pulse_duration_fs(input_fs):.0f} fs"
         for input_fs in EXAMPLE_PULSES_FS
     )
+    if result.objectives_not_counted:
+        pulses += " (the objective comes on top)"
     return _table(["Lens", "Glass", "Path (mm)", "GVD (fs²/mm)", "GDD (fs²)"], rows) + (
         f'<p class="pulses">An unchirped Gaussian pulse leaves lengthened: {html.escape(pulses)}'
         "</p>"

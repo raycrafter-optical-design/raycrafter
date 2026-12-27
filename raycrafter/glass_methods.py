@@ -55,7 +55,8 @@ class GlassMethods:
         "coated", "uncoated" or "cemented"), ``pieces`` (each glass's path length and
         ``internal_transmission``) and ``notes``, the assumptions made. A coated surface is
         taken to reflect the vendor's published limit for its coating (see
-        ``raycrafter.core.transmission``).
+        ``raycrafter.core.transmission``). A datasheet objective's own losses are not known:
+        ``objectives_not_counted`` names it, ``notes`` says so, and ``total`` is without them.
 
         Raises
         ------
@@ -73,16 +74,22 @@ class GlassMethods:
 
     def light_delivered(self) -> CollectionResult:
         """Of the light the objective collects from the object field, the share that reaches
-        the detector (or the image plane where there is none), #301.
+        the detector (or the image plane where there is none), #301. With a light guide and no
+        back aperture marked, the share is of all the light the guide sends
+        (``is_of_all_light``): what misses the first lens is lost.
 
         The object is a disc as wide as the farthest object point, sampled evenly by area,
         each point emitting equally in all directions; the objective is the elements up to
         the back aperture where one is marked, else the first element. Every rim, aperture
         and black box behind it counts, and the glass and coating losses behind it where
-        they are known (see ``raycrafter.core.collection``). The result has ``delivered``
-        (0 to 1, the mean over the fields' wavelengths), ``geometric`` (without glass and
+        they are known, for each ray at its own angles and along its own path (see
+        ``raycrafter.core.collection``). The result has ``delivered``
+        (0 to 1, the mean over the fields' wavelengths), ``delivered_range`` (the least and most
+        it can be, as how a maker's coating does at an angle is assumed; ``range_matters`` if
+        it is wide enough to quote), ``geometric`` (without glass and
         coating losses), ``standard_error`` (of the sampling), ``collected_of_all`` (the share
-        of all the light, 4 pi, the objective collects), ``wavelengths`` (each one's numbers,
+        of all the light, 4 pi or a light guide's, that the objective or first lens lets
+        through), ``wavelengths`` (each one's numbers,
         with ``losses``: where the rest is lost) and ``notes``. With beams for fields it is
         NaN and ``unavailable_reason`` says why.
 
@@ -120,7 +127,9 @@ class GlassMethods:
         The result has ``gdd_fs2`` (fs^2), ``lenses`` and ``pieces`` (each one's share),
         ``notes``, and ``pulse_duration_fs(input_fs)``: how long an unchirped Gaussian pulse
         is afterwards. A black box (Whitebox part) adds its GDD from its surrogate's optical
-        path, within its wavelengths (``black_boxes``); it has no transmission.
+        path, within its wavelengths (``black_boxes``); it has no transmission. A datasheet
+        objective's own GDD is not known: ``objectives_not_counted`` names it, ``notes`` says
+        so, and ``gdd_fs2`` and the pulse duration are without it.
 
         Raises
         ------

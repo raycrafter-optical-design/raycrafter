@@ -45,8 +45,9 @@ from PyQt6.QtGui import QCursor, QFont, QPainter
 from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
-from raycrafter.core import moving, return_pass, return_pass_edits
+from raycrafter.core import image_gives_way, moving, return_pass, return_pass_edits
 from raycrafter.core.analysis import RayPaths
+from raycrafter.core.cube_ways import cube_ways, reach_mm, ways_drawing
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
@@ -68,13 +69,14 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.section_view import Y_SECTION, drawn_state
+from raycrafter.core.section_view import Y_SECTION, drawn_element, drawn_paths, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     OpticalState,
 )
 from raycrafter.gui.bench_zoom import AxisRange, BenchViewBox, BenchZoom
+from raycrafter.gui.cube_ways_marks import CubeWaysMarks, elements_mm
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
@@ -188,6 +190,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         )
 
         self.placement: Placement | None = None  # set while new lenses follow the pointer
+        self.ghosts_turned = False  # they come turned round ("F"), until the tool is put away
         self.last_placed_elements: list[AnyElement] = []  # put on the bench by the last click
         self.gap_editor: GapEditor | None = None  # set while a gap is being typed
 
@@ -250,6 +253,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
         self.way_back = WayBackMark(self)  # what is met again behind a mirror (#588)
+        self.cube_ways = CubeWaysMarks(side)  # what leaves cubes the other way (#592)
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -338,7 +342,10 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.drawn_state,
             close_z=self.fit_closely,
             reach_z=self.model.evaluation_z(),
-            incoming=self.placement.elements if self.placement is not None else (),
+            incoming=[drawn_element(element, self.section) for element in self.placement.elements]
+            if self.placement is not None
+            else (),
+            reach_y=reach_mm(self.drawn_state) if self.cube_ways.switched_on else 0.0,
         )
         if (z_range, y_range) == (self.fitted_z_range, self.fitted_y_range):
             return
@@ -460,12 +467,27 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.evaluation_plane.update()
         self.evaluation_plane.draw_ghost_rays(field_paths, field_colours(self.model.state))
         self.detector.update()
-        self.mirror.update(self.model.state)
+        self.mirror.update(self.drawn_state)
         self.media.update()
         self.way_back.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
+        self.update_cube_ways(field_paths)
+
+    def update_cube_ways(self, field_paths: list[RayPaths]) -> None:
+        """Draw the light that leaves beam splitter cubes the other way, if it is switched on."""
+        ways = cube_ways(self.model.state) if self.cube_ways.switched_on else []
+        if not ways:
+            self.cube_ways.clear()
+            return
+        state = self.drawn_state
+        self.cube_ways.show_ways(
+            ways_drawing(state, ways, drawn_paths(field_paths, self.section)),
+            field_colours(self.model.state),
+            state.selected_field_index,
+            elements_mm(state),
+        )
 
     def restyle_ray_curves(self) -> None:
         """Draw each field's rays in its colour, thicker (and on top) if it is highlighted in
@@ -610,6 +632,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.role_markers.update()
             self.guide.place()
         self.way_back.update()
+        self.cube_ways.place()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -771,7 +794,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.update_plane_labels_hover(None)
             self.detector.set_hovered(False)
             if self.detector.placing:
-                self.detector.ghost.hide()
+                self.detector.hide_ghost()
             elif self.placement is not None:
                 self.placement.set_visible(False)
                 assert self.guide is not None  # made with the plot
@@ -800,7 +823,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        curved = not image_shape(state).is_flat_in_side_view
+        curved = not image_shape(self.drawn_state).is_flat_in_side_view
         if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
         self.image_line_curved = curved
@@ -861,9 +884,12 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
             # or the return pass, which cannot follow (#588)
-            reason = moving.box_move_refusal(
-                self.model.state, index, wanted_z
-            ) or return_pass_edits.drag_refusal(self.model.state, index, wanted_z)
+            state = self.model.state
+            asked = {"element_index": index, "requested_front_z": wanted_z}
+            with image_gives_way.for_edit(state, self.model.focus_is_locked, "move_element", asked):
+                reason = moving.box_move_refusal(
+                    state, index, wanted_z
+                ) or return_pass_edits.drag_refusal(state, index, wanted_z)
             if reason is not None:
                 self.message_requested.emit(reason)
         if new_order is not None:

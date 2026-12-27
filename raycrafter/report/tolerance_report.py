@@ -16,8 +16,9 @@ Example
 from __future__ import annotations
 
 import html
-import math
 from datetime import datetime
+
+import numpy as np
 
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_advice import (
@@ -26,6 +27,7 @@ from raycrafter.core.tolerance_advice import (
     MUST,
     RELAXED,
     HolderAdvice,
+    ShimAdvice,
     ToleranceAdvice,
     advise,
 )
@@ -34,6 +36,7 @@ from raycrafter.core.tolerance_analyses import (
     ToleranceResult,
 )
 from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLERANCE_NAMES
+from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.report import report_page, report_sections, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
@@ -41,6 +44,7 @@ from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
 from raycrafter.report.tolerance_summary import (
+    END_OF_RANGE,
     headline,
     keep_place_script,
     limit_text,
@@ -133,10 +137,7 @@ def build_tolerance_report(
                 card_html(
                     "tol_shim",
                     f"Shim: {shim.name}",
-                    html.escape(
-                        f"Design length {shim.nominal_mm:.2f} mm; 9 builds in 10 need it "
-                        f"changed by {shim.range_90_mm[0]:+.2f} to {shim.range_90_mm[1]:+.2f} mm"
-                    ),
+                    html.escape(_shim_subtitle(shim)),
                     figure_to_inline_svg(tolerance_figures.draw_shim(result, number)),
                     "span-3",
                 )
@@ -300,7 +301,12 @@ def _one_lens_note(result: ToleranceResult) -> str:
     )
 
 
+# The middle 9 builds in 10, as the focus travel of the verdict.
+NINE_IN_TEN_PERCENTILES = (5, 50, 95)
+
+
 def _other_effects_table(result: ToleranceResult) -> str:
+    """What the errors do besides blurring: the median build and the range of 9 in 10."""
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None
     rows = [
@@ -314,12 +320,13 @@ def _other_effects_table(result: ToleranceResult) -> str:
     ]
     body = []
     for label, values, form in rows:
-        p10, p50, p90 = monte_carlo.percentiles(values)
-        if not math.isfinite(p50):
+        finite = values[np.isfinite(values)]
+        if not finite.size:
             continue
+        low, middle, high = np.percentile(finite, NINE_IN_TEN_PERCENTILES)
         body.append(
-            f"<tr><td>{html.escape(label)}</td><td>{form.format(p50)}</td>"
-            f"<td>{form.format(p10)} to {form.format(p90)}</td></tr>"
+            f"<tr><td>{html.escape(label)}</td><td>{form.format(middle)}</td>"
+            f"<td>{form.format(low)} to {form.format(high)}</td></tr>"
         )
     vignetted = float(monte_carlo.vignetted.mean())
     note = ""
@@ -331,7 +338,7 @@ def _other_effects_table(result: ToleranceResult) -> str:
     return (
         '<div class="table-scroll"><table class="data numbers"><tr><th>Effect</th>'
         "<th>Median build</th>"
-        f"<th>9 builds in 10 (10th to 90th percentile)</th></tr>{''.join(body)}</table></div>{note}"
+        f"<th>9 builds in 10 (5th to 95th percentile)</th></tr>{''.join(body)}</table></div>{note}"
     )
 
 
@@ -351,7 +358,12 @@ def _method_html(result: ToleranceResult) -> str:
         gaps = ", ".join(result.gap_name(index) for index in result.compensator_gaps)
         compensators += f"; the gap {gaps} ({how}), shimmed for each build"
     elif settings["auto_pick_gap"]:
-        compensators += "; no gap was worth shimming (each was tried)"
+        compensators += (
+            "; no gap was worth shimming (each that can be adjusted was tried, against the two "
+            "focal-length errors that cost most)"
+            if result.gap_pick_scores
+            else "; no gap was tried (none can be adjusted, or no focal-length error is included)"
+        )
     errors = ", ".join(
         "the source's placing" if name == SOURCE_KIND else TOLERANCE_WORDS[name].lower()
         for name in settings["included_tolerances"]
@@ -363,15 +375,19 @@ def _method_html(result: ToleranceResult) -> str:
         f"{result.monte_carlo.builds} builds, every error drawn at once, independently and "
         f"uniformly within ± its tolerance (seed {result.monte_carlo.seed}: the same seed gives "
         "the same builds)."
+        + (
+            " With refocus alone they are the same builds, but the gap not shimmed has its own "
+            "error too."
+            if result.compensator_gaps
+            else ""
+        )
         if result.monte_carlo is not None
         else "not run; the build quality is only an estimate from the sensitivities: the "
         "design's worst Strehl ratio less the root-sum-square of each error's loss at its "
         "tolerance (x and y errors each counted)."
     )
     items = [
-        f"<b>Fields</b>: 13 points from the largest field (±{grid.max_angle_deg:.3g}°): the "
-        "axis, half and full field in +x, −x, +y and −y, and the four diagonals at full field. "
-        "A build's errors break the design's symmetry, so one side of the field is not enough.",
+        f"<b>Fields</b>: {_fields_text(grid)}",
         f"<b>Wavelengths</b>: {wavelengths}.",
         "<b>Image quality</b>: the Strehl ratio of each field, from the peak of its point spread "
         "function (RayCrafter's own wavefront, rays on a square grid over the pupil so each "
@@ -405,6 +421,23 @@ def _method_html(result: ToleranceResult) -> str:
         + f'<div class="table-scroll"><table class="data numbers"><tr><th>Lens</th>{head}</tr>{lens_rows}</table></div>'
         + footnotes
     )
+
+
+def _fields_text(grid: FieldGrid) -> str:
+    """The points of the field a build is judged at, in words."""
+    count = len(grid.points)
+    if count == 1:
+        return "the axis alone, as the design has no field off it."
+    both_sides = (
+        "A build's errors break the design's symmetry, so one side of the field is not enough."
+    )
+    start = f"{count} points from the largest field (±{grid.max_angle_deg:.3g}°): the axis, half "
+    if grid.is_symmetric:
+        return (
+            f"{start}and full field in +x, −x, +y and −y, and the four diagonals at full field. "
+            f"{both_sides}"
+        )
+    return f"{start}and full scan either way along the one scanner's line. {both_sides}"
 
 
 # The marks that tie each tolerance to where it comes from, in the order they are first needed;
@@ -443,6 +476,18 @@ def _tolerance_rows(lenses: list[dict]) -> tuple[str, str]:
         for basis, symbol in marks.items()
     )
     return "".join(rows), f'<ul class="footnotes">{notes}</ul>'
+
+
+def _shim_subtitle(shim: ShimAdvice) -> str:
+    """How far a gap was changed over the builds, or that it ran to the end of its range."""
+    moved = (
+        f"{share_text(shim.at_limit_share)} of builds put it at {END_OF_RANGE}"
+        if shim.runs_to_limit
+        else f"9 builds in 10 change it by {shim.range_90_mm[0]:+.2f} to "
+        f"{shim.range_90_mm[1]:+.2f} mm"
+    )
+    needless = "" if shim.helps else "; it wins nothing"
+    return f"Design length {shim.nominal_mm:.2f} mm; {moved}{needless}"
 
 
 def _focal_subtitle(advice: ToleranceAdvice) -> str:

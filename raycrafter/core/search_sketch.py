@@ -1,0 +1,306 @@
+"""The drawing beside a search's form (#593): what the values mean, before any lens is chosen.
+
+A ``Sketch`` is made of thin lenses, planes and rays worked out from the values with the thin-lens
+formulas (no catalogue lens, no trace), so that it follows the typing at once. It is a drawing to
+read, not a design: ``raycrafter.gui.search_sketch_view`` may stretch its height. z runs to the
+right and y up, in mm.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core.folded_drawing import FoldedDrawing
+
+Point = tuple[float, float]
+
+# What a plane is, for its colour
+LIGHT_SOURCE, PUPIL, IMAGE, DETECTOR, MIRROR = "source", "pupil", "image", "detector", "mirror"
+REAR_FOCAL_PLANE = "objective rear focal plane"
+# Where a space is kept free
+BEFORE, BETWEEN, BEHIND = "before", "between", "behind"
+EDGES_AND_MIDDLE = (-1.0, 0.0, 1.0)  # the rays drawn of a beam, in half widths
+FIVE_RAYS = (-1.0, -0.5, 0.0, 0.5, 1.0)
+
+
+@dataclass(frozen=True)
+class SketchRay:
+    """One ray, as the points it goes through; ``colour`` counts the fields from the axis."""
+
+    points: tuple[Point, ...]
+    colour: int = 0
+
+
+@dataclass(frozen=True)
+class SketchLens:
+    """A lens, or the place of a group of ``count`` of them."""
+
+    z: float
+    half_height: float
+    name: str = ""
+    count: int = 1
+    diverging: bool = False
+
+
+@dataclass(frozen=True)
+class SketchPlane:
+    """A line across the axis, with its name above it."""
+
+    z: float
+    half_height: float
+    what: str
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class SketchSpan:
+    """A length marked under the drawing or, with ``is_space``, a space kept free."""
+
+    start: float
+    end: float
+    text: str
+    is_space: bool = False
+
+
+@dataclass(frozen=True)
+class SketchCube:
+    """A cage cube, seen from the side."""
+
+    z: float
+    half_width: float
+    name: str = ""
+
+
+@dataclass
+class Sketch:
+    """Everything of the drawing, in mm. For a search that starts from the present design,
+    ``design`` is its drawing, and nothing else is drawn; ``chosen`` counts the lens to swap."""
+
+    rays: list[SketchRay] = field(default_factory=list)
+    lenses: list[SketchLens] = field(default_factory=list)
+    planes: list[SketchPlane] = field(default_factory=list)
+    spans: list[SketchSpan] = field(default_factory=list)
+    cubes: list[SketchCube] = field(default_factory=list)
+    housing: list[tuple[Point, ...]] = field(default_factory=list)  # of the detector, as lines
+    design: FoldedDrawing | None = None
+    chosen: int | None = None
+
+    @property
+    def z_range(self) -> tuple[float, float]:
+        """From the first thing to the last."""
+        at = [z for ray in self.rays for z, _y in ray.points]
+        at += [plane.z for plane in self.planes]
+        at += [end for span in self.spans for end in (span.start, span.end)]
+        return min(at), max(at)
+
+    @property
+    def half_height(self) -> float:
+        """The farthest that anything reaches from the axis."""
+        reaches = [abs(y) for ray in self.rays for _z, y in ray.points]
+        reaches += [lens.half_height for lens in self.lenses]
+        reaches += [plane.half_height for plane in self.planes]
+        reaches += [cube.half_width for cube in self.cubes]
+        reaches += [abs(y) for line in self.housing for _z, y in line]
+        return max(reaches)
+
+
+def ray_through(
+    start: Point, slope: float, lenses: list[tuple[float, float]], end_z: float
+) -> tuple[Point, ...]:
+    """A ray through thin lenses, each a (z, focal length), to ``end_z``."""
+    z, y = start
+    points = [start]
+    for lens_z, focal_length in lenses:
+        y += slope * (lens_z - z)
+        z = lens_z
+        points.append((z, y))
+        slope -= y / focal_length
+    points.append((end_z, y + slope * (end_z - z)))
+    return tuple(points)
+
+
+def add_space(sketch: Sketch, where: str, length: float, image_z: float) -> None:
+    """Mark a space of ``length`` kept free: before the first lens, between the lenses, or
+    behind the last. ``image_z`` is where the light goes to."""
+    lens_zs = [lens.z for lens in sketch.lenses]
+    first, last = min(lens_zs), max(lens_zs)
+    if where == BEFORE:
+        begins = sketch.z_range[0]
+        spare = first - begins - length
+        start = begins + 0.5 * spare if spare > 0.0 else first - 1.1 * length
+    elif where == BETWEEN and last > first:
+        start = 0.5 * (first + last - length)
+    else:  # one group of lenses is drawn as one: what is between them shows beside it
+        start = last + 0.3 * max(image_z - last - length, 0.05 * abs(image_z - last))
+    sketch.spans.append(SketchSpan(start, start + length, f"{length:g} mm free", is_space=True))
+
+
+def _scanned_rays(
+    width_mm: float, slope: float, lenses: list[tuple[float, float]], end_z: float
+) -> list[SketchRay]:
+    """Parallel light from z = 0 along the axis and at the largest angle either way."""
+    return [
+        SketchRay(ray_through((0.0, 0.5 * width_mm * edge), share * slope, lenses, end_z), colour)
+        for colour, share in enumerate((0.0, 1.0, -1.0))
+        for edge in EDGES_AND_MIDDLE
+    ]
+
+
+def focusing_lens(
+    beam_mm: float,
+    angle_deg: float,
+    to_lens_mm: float,
+    focal_length_mm: float,
+    lenses: int,
+    start_name: str,
+    image_name: str,
+    start_is: str = PUPIL,
+    to_lens_words: str = "",
+) -> Sketch:
+    """A tube lens or a scan lens: parallel light at three angles from one place, brought to a
+    flat image. ``to_lens_words`` is written at the first distance in place of its number."""
+    image_z = to_lens_mm + focal_length_mm
+    slope = math.tan(math.radians(angle_deg))
+    half_height = 1.15 * (0.5 * beam_mm + slope * to_lens_mm)
+    image_half = max(1.12 * slope * focal_length_mm, 0.4 * half_height)
+    return Sketch(
+        rays=_scanned_rays(beam_mm, slope, [(to_lens_mm, focal_length_mm)], image_z),
+        lenses=[SketchLens(to_lens_mm, half_height, count=lenses)],
+        planes=[
+            SketchPlane(0.0, max(0.62 * beam_mm, 0.15 * half_height), start_is, start_name),
+            SketchPlane(image_z, image_half, IMAGE, image_name),
+        ],
+        spans=[
+            SketchSpan(0.0, to_lens_mm, to_lens_words or f"{to_lens_mm:g} mm"),
+            SketchSpan(to_lens_mm, image_z, f"f = {focal_length_mm:g} mm"),
+        ],
+    )
+
+
+def scan_and_tube(
+    beam_mm: float, angle_deg: float, scan_f_mm: float, tube_f_mm: float, lenses: int
+) -> Sketch:
+    """A scan lens and a tube lens that image the scanner onto the objective's back aperture."""
+    slope = math.tan(math.radians(angle_deg))
+    tube_z = 2.0 * scan_f_mm + tube_f_mm
+    end_z = tube_z + tube_f_mm
+    beam_out_mm = beam_mm * tube_f_mm / scan_f_mm
+    half_height = 1.15 * (0.5 * beam_out_mm + slope * scan_f_mm)
+    return Sketch(
+        rays=_scanned_rays(beam_mm, slope, [(scan_f_mm, scan_f_mm), (tube_z, tube_f_mm)], end_z),
+        lenses=[
+            SketchLens(scan_f_mm, half_height, "scan lens", lenses),
+            SketchLens(tube_z, half_height, "tube lens", lenses),
+        ],
+        planes=[
+            SketchPlane(0.0, 0.8 * beam_mm, MIRROR, "scanner"),
+            SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, REAR_FOCAL_PLANE),
+        ],
+        spans=[SketchSpan(0.0, end_z, f"about {end_z:.0f} mm")],
+    )
+
+
+def expander(
+    in_mm: float, out_mm: float, length_mm: float, with_focus: bool, lenses: int
+) -> Sketch:
+    """A beam expander: two lenses, with a focus between them or without."""
+    ratio = out_mm / in_mm
+    if abs(ratio - 1.0) < 0.01:
+        ratio = 1.01  # as good as no lens: still something to draw
+    if with_focus:
+        first_f = length_mm / (1.0 + ratio)
+        second_f = ratio * first_f
+    else:
+        first_f = length_mm / (1.0 - ratio)
+        second_f = -ratio * first_f
+    margin = 0.22 * length_mm
+    pair = [(0.0, first_f), (length_mm, second_f)]
+    half_height = 0.62 * max(in_mm, out_mm)
+    return Sketch(
+        rays=[
+            SketchRay(ray_through((-margin, 0.5 * in_mm * share), 0.0, pair, length_mm + margin))
+            for share in FIVE_RAYS
+        ],
+        lenses=[
+            SketchLens(0.0, max(0.75 * in_mm, 0.3 * half_height), diverging=first_f < 0.0),
+            SketchLens(
+                length_mm,
+                half_height,
+                count=max(1, lenses - 1),
+                diverging=second_f < 0.0,
+            ),
+        ],
+        spans=[SketchSpan(0.0, length_mm, f"at most {length_mm:g} mm")],
+    )
+
+
+def onto_detector(
+    source_mm: float,
+    aperture: float,
+    way: Sequence[SketchCube | None],
+    lens_half_mm: float,
+    detector_mm: float,
+    housing: tuple[np.ndarray, np.ndarray] | None,
+    names: tuple[str, str],
+) -> Sketch:
+    """Light from a small source, through lenses and cage cubes, onto a small detector. The sizes
+    are true; where the lenses stand between the cubes, and their focal lengths, are only drawn so.
+
+    Parameters
+    ----------
+    source_mm, aperture : float
+        The source's width and NA.
+    way : sequence of SketchCube or None
+        What the light meets, in order: None for the place of a lens. A cube's ``z`` is not used.
+    lens_half_mm : float
+        Half the width of the widest lens that fits.
+    detector_mm : float
+        The width of the active area.
+    housing : (ndarray, ndarray) or None
+        The upper half of the detector's housing: distances in front of (-) the active area, and
+        heights (``detector_parts.housing_profile_mm``).
+    names : (str, str)
+        Of the source and the detector.
+    """
+    focal_length = 1.26 * lens_half_mm
+    gap = 0.63 * lens_half_mm
+    slope = min(math.tan(math.asin(min(aperture, 0.95))), 0.85 * lens_half_mm / focal_length)
+    lens_zs: list[float] = []
+    cubes: list[SketchCube] = []
+    z = focal_length - gap
+    for part in way:
+        if part is None:
+            z += gap
+            lens_zs.append(z)
+            z += gap
+        else:
+            cubes.append(replace(part, z=z + part.half_width))
+            z += 2.0 * part.half_width
+    end_z = lens_zs[-1] + focal_length
+    # The first lens makes the light parallel, the last a focus; one between is weak
+    weak = [(each, math.inf) for each in lens_zs[1:-1]]
+    bending = [(lens_zs[0], focal_length), *weak, (lens_zs[-1], focal_length)]
+    lines = []
+    if housing is not None:
+        lines = [
+            tuple((end_z + float(z), side * float(y)) for z, y in zip(*housing, strict=True))
+            for side in (1.0, -1.0)
+        ]
+    return Sketch(
+        rays=[
+            SketchRay(ray_through((0.0, 0.0), share * slope, bending, end_z)) for share in FIVE_RAYS
+        ],
+        lenses=[SketchLens(each, lens_half_mm) for each in lens_zs],
+        cubes=cubes,
+        planes=[
+            SketchPlane(0.0, max(0.5 * source_mm, 1.5), LIGHT_SOURCE, names[0]),
+            SketchPlane(end_z, max(0.5 * detector_mm, 1.5), DETECTOR, names[1]),
+        ],
+        housing=lines,
+    )

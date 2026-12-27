@@ -12,7 +12,7 @@ with the opposite sign. A longer focal length or a thicker glass is the same len
 Lengths: a longer gap or a thicker lens on the first pass moves the mirror, so the light passes
 the change twice. What stands behind the return pass keeps its distance from where the two passes
 part, as when the bench is edited (``return_pass_edits``), or its gap to the last return element
-where that gap is locked or nothing stands in front.
+where that gap is locked, nothing stands in front, or a beam splitter cube parts the light (#592).
 
 It has no Qt code.
 """
@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from raycrafter.core.return_pass import layout, mirrored
+from raycrafter.core.return_pass import ends_at_a_cube, layout, mirrored
 from raycrafter.core.state import AnyElement, OpticalState
 
 if TYPE_CHECKING:
@@ -120,7 +120,7 @@ def shift_behind_mm(
     last = state.elements[places.last]
     is_last = places.last == len(state.elements) - 1
     is_held = state.image_gap_locked if is_last else last.locked_to_next
-    if is_held or places.first == 0:
+    if is_held or places.first == 0 or ends_at_a_cube(state):
         return back_shift_mm[places.last]
     mirror_shift_mm = built[places.mirror].z - state.elements[places.mirror].z
     return 2.0 * mirror_shift_mm - back_shift_mm[places.first - 1]

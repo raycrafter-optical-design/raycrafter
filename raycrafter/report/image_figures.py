@@ -23,7 +23,7 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
     side: x to the right and y up, so that an inverted image is upside down."""
     figure = Figure(figsize=FIGURE_SIZE)
     source_axes, image_axes = figure.subplots(1, 2)
-    figure.subplots_adjust(left=0.07, right=0.98, top=0.91, bottom=0.12, wspace=0.22)
+    figure.subplots_adjust(left=0.07, right=0.98, top=0.87, bottom=0.12, wspace=0.22)
     if result.evaluation_plane:  # so that no one takes it for the image plane (#249)
         figure.text(
             0.5,
@@ -34,7 +34,7 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
             fontsize=8,
             color=palette.EVALUATION_PLANE,
         )
-        figure.subplots_adjust(top=0.86)
+        figure.subplots_adjust(top=0.82)
     for axes in (source_axes, image_axes):
         axes.tick_params(labelsize=8, colors=palette.TEXT)
     if result.unavailable_reason:
@@ -43,7 +43,8 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
         image_axes.set_axis_off()
         return figure
     unit = result.width_unit
-    source_axes.imshow(np.clip(result.source, 0.0, 1.0), interpolation="nearest")
+    # Drawn as the image is, on the same grid: neither looks sharper for how it is drawn.
+    source_axes.imshow(np.clip(result.shown_source, 0.0, 1.0))
     source_axes.set_title(
         f"Picture: {result.width:.3g} x {result.height:.3g} {unit}",
         fontsize=10,
@@ -52,10 +53,8 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
     source_axes.set_xticks([])
     source_axes.set_yticks([])
     image_axes.imshow(result.shown)
-    wavelengths = ", ".join(f"{value:g}" for value in result.wavelengths_nm)
     image_axes.set_title(
-        f"Image: {2 * result.half_width_mm:.3g} x {2 * result.half_height_mm:.3g} mm "
-        f"at {wavelengths} nm",
+        result.image_title(before_wavelengths="\n"),
         fontsize=10,
         color=palette.TEXT,
     )

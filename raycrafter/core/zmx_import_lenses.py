@@ -22,6 +22,9 @@ a semi-diameter (DIAM) alone only sets the drawn size. RayCrafter blocks rays at
 - A paraxial lens's opening is round: a rectangle becomes the circle inside it. A round aperture
   that is annular or off centre becomes its outer circle. The user is told of each.
   Obscurations and elliptical apertures on a lens surface are not imported, also with a note.
+- The outside size of a round lens's glass (``PlacedLens.outside_diameter_mm``, #145) is the
+  file's mechanical semi-diameter (MEMA), where the file says somebody set it
+  (``outside_diameter_mm``). It stops no light, here as in Zemax.
 """
 
 from __future__ import annotations
@@ -29,9 +32,10 @@ from __future__ import annotations
 from dataclasses import replace
 
 from raycrafter.core.cylinders import QUARTER_TURN_DEG
-from raycrafter.core.prescription import LensSurface
+from raycrafter.core.prescription import LensSurface, glass_elements, surfaces_in_air
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras
+from raycrafter.lenscatalog.outside_sizes import SIZE_TOLERANCE_MM
 
 DEFAULT_SEMI_APERTURE_MM = 12.7  # used for a lens whose file gives no size at all
 
@@ -114,7 +118,47 @@ def imported_lens(
         for surface, size_mm in zip(surfaces, own_sizes_mm)
     ]
     lens.semi_aperture = lens_semi_aperture(apertures, extras)
+    lens.outside_diameter_mm = outside_diameter_mm(lens, extras, notes)
     return lens
+
+
+def outside_diameter_mm(
+    lens: PlacedLens, extras: list[SurfaceExtras], notes: list[str]
+) -> float | None:
+    """The outside diameter (mm) of a round lens's glass, if the file states one (#145).
+
+    A mechanical semi-diameter (MEMA) counts only if it is marked as fixed: somebody, or
+    ``zmx_export.write_outside_sizes``, set it. Zemax works out every other one by itself, from
+    the clear sizes of the face and of its neighbours, and vendors' real sizes left unmarked
+    cannot be told from those. One fixed face is enough, as Zemax makes the others of
+    its glass follow it; of several the largest counts, as for ``PlacedLens.semi_aperture``.
+
+    None, so that the lens keeps one size, if no face has a fixed one, if it is no larger than
+    the clear size, or if the faces cannot be curved out to it without meeting (the user is told).
+    """
+    in_air = {number for number, _z in surfaces_in_air(lens.surfaces)}
+    fixed_mm = [
+        surface.fixed_mechanical_semi_diameter_mm
+        for number, surface in enumerate(extras)
+        if number not in in_air and surface.fixed_mechanical_semi_diameter_mm is not None
+    ]
+    outside_mm = max(fixed_mm, default=0.0)
+    if outside_mm <= lens.semi_aperture + SIZE_TOLERANCE_MM:
+        return None
+    whole = replace(lens, outside_diameter_mm=2.0 * outside_mm).whole_glass()
+    reaches = all(
+        surface.reach_mm >= outside_mm
+        for number, surface in enumerate(whole.surfaces)
+        if number not in in_air
+    )
+    pieces = glass_elements(whole.surfaces, outside_mm)
+    if not reaches or any(piece.thinnest_mm() < 0.0 for piece in pieces):
+        notes.append(
+            f"{lens.part_number} has a mechanical diameter of {2.0 * outside_mm:g} mm in the "
+            "file, which its faces do not reach; it is drawn at its clear size."
+        )
+        return None
+    return 2.0 * outside_mm
 
 
 def _turned(rectangle_mm: tuple[float, float], rotation_deg: float) -> tuple[float, float]:

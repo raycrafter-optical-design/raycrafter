@@ -569,3 +569,43 @@ figures, and the thickness basis names the families it is stated for. Thorlabs' 
 definition of its was found. Two mounts only, Thorlabs parts (SM lens tube, the
 default) and custom machined holders (the defaults of 0.1.7): the operator's decision, 2026-12-25. Two
 cage presets were dropped: a cage differs only in the gap, now a hint at its box.
+
+### 261226 A beam splitter cube is a square window with a diagonal (#592)
+D: `PlacedLens.cube` on a square window, one block of glass; users give the side the light leaves by, and "turned" or not for each pass.
+W: the mirror image of a cube in its diagonal is the cube, so the same glass is right both ways, checked in space to 1e-12 mm; losses,
+dispersion, locks and drawing come for nothing.
+X: an element class of its own (every list of "what is glass" would need it); a fold mirror between two half blocks (three elements to
+keep together, and no glass when straight).
+
+### 261226 Lenses of a cube's two arms in one another's way are warned about, not refused (#592 review)
+D: `c.arm_clashes`: a sentence for each two pieces of glass on different legs whose hulls meet; only with a cube on the bench.
+W: the gap rules work along the light, and a cube puts two stretches of it side by side; 2" lenses close to a 1" cube are an easy mistake.
+X: refusing the edit (the user may be half way through a move); the same for fold mirrors (no request, and other benches stay as they are).
+
+### 261226 A named detector's housing belongs to the detector, not to the bench (#593)
+D: the openings are looked up from `Detector.part_number` and tested by going back along each ray from the image; no elements are added.
+W: the user cannot move or lose them, they go with the IP, and a design without a named detector is traced exactly as before.
+N: the PMT5101/M's photocathode depth (8.64 mm) is derived from the maker's drawing: 64.7° in full from each edge of the photocathode past the window's front edge
+(8.8 mm wide, 5.64 mm deep). The drawing's 8.9 mm is the housing's foot (8.89 mm in the STEP file); the flat face at 7.14 mm there is the window's back. No refraction at the window, as in the
+maker's angle: 1.5 mm of glass would move the focus back by 0.5 to 0.6 mm and pass the photocathode's edge up to about NA 0.63.
+Edge clipped from NA 0.535, centre from NA 0.82; evenly lit photocathode loses 0.2 / 3.3 / 24 % at NA 0.59 / 0.7 / 0.9. PDA45: corner from NA 0.69, centre from NA 0.86.
+X: aperture elements in front of the IP; saving the openings in the project (a corrected number would not reach old files).
+
+### 261226 A medium set on an empty bench ends at the first lens or window
+D: with no lens or window on the bench, the medium is the source's: it stays in front of the first
+one put there and behind that is air (an iris of any size stands in it: whether it was sized before or after must not matter); the agent tools say so. Elsewhere an added element still takes its gap's medium on both sides.
+W: a dipping objective placed by z had water on its back too (magnification -23.5 for -11.1), with no warning. Rejected:
+keeping it on both sides with only a warning. `immersion_warnings` names saved designs that have it.
+
+### 261226 A lens swapped for a better one: every lens by a quick trace, only the leaders searched (#593)
+D: after the first-order sifting, real rays through each lens at its first-order gaps (numpy, all lenses at once); the best 60 are searched.
+W: a search from one start costs about a second a lens, so 878 lenses took 27 minutes. In the four known designs the lenses that had come first of all were among the first 26 of the quick trace.
+D: the order of a lens's starting gaps is by its light, with a start a hair over a rim not put last. W: AC254-060-A (8.3 µm, third of a relay) came out at 28 µm.
+D: refused where fields fill the stop and the lens is the stop or in front of it. W: a smaller lens got a narrower beam and won by it.
+D: with several free gaps the magnification is held within 0.02 %, the tolerance asked for (1 %) only where that cannot be had. W: else the list compares magnifications.
+X: tolerances in the ranking ("as built"): minutes for each lens; the result says that its figures are on paper.
+
+### 261226 With "Lock focus" on, the image plane gives way to a move
+D: `c.image_gives_way`: the edit is made with the IP out of the way, the IP then goes back or along, and the window refocuses.
+W: the IP follows the last lens, so as an obstacle it let a lens go only its gap to the IP - 1 mm with each mouse event (0.9 mm for a Nikon 16x).
+X: refocusing between small steps (one trace per mm); no obstacle for what does not focus (an iris would jump past a focus it cannot move).

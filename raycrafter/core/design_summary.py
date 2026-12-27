@@ -9,12 +9,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from raycrafter.core import analysis, availability, focusing
+from raycrafter.core.arm_clashes import clash_warnings
 from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
+from raycrafter.core.plot_geometry import outside_clear_warnings
+from raycrafter.core.polarisation import polarisation_warnings
 from raycrafter.core.scanner_parts import scanner_warnings
 from raycrafter.core.spots import airy_ring, drawn_rays_launched, single_airy_radius
 from raycrafter.core.state import OpticalState
@@ -88,7 +93,10 @@ class DesignSummary:
         For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
         a sentence saying so: those rays are not traced on, so they are missing from the spot,
         though the lens itself may pass them; and for each immersion objective whose front's
-        gap holds another medium than its design's, a sentence saying so (#318).
+        gap holds another medium than its design's, a sentence saying so (#318). And for each
+        lens with 1 % or more of a field's light outside the clear aperture its vendor states,
+        how much: it is traced on, but a mount may block it (#145). And for each element that
+        stands inside the housing of a named detector, how far (#593).
     evaluation_plane_z_mm : float or None
         z of the evaluation plane while it is separate from the image plane (``image_z_mm``),
         where the spot sizes and the chief ray are taken; None while it is the image plane.
@@ -185,7 +193,13 @@ def compute_design_summary(
         chief_ray_image_mm=[(float(x), float(y)) for x, y in chief_rays],
         warnings=black_box_warnings(evaluated)
         + immersion_warnings(state)
-        + scanner_warnings(state),
+        + scanner_warnings(state)
+        + clash_warnings(state)
+        + housing_warnings(state)
+        + polarisation_warnings(evaluated)
+        + outside_clear_warnings(
+            state, light_outside(state) if fast_trace.lit_outside_clear else []
+        ),
         evaluation_plane_z_mm=plain(evaluation_z(state)),
         airy_half_widths_um=[
             None if ring is None else (ring.x_mm * 1000.0, ring.y_mm * 1000.0)

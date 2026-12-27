@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
+from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.user_parts import UserPart
 from raycrafter.core.zmx_import import ZmxImportError
@@ -83,6 +84,7 @@ class UserPartTools:
         self.model.delete_user_part(name)
         return self.list_user_parts()
 
+    @says_where_medium_ends
     def insert_user_part(self, name: str, front_z_mm: float) -> dict:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 
@@ -92,6 +94,7 @@ class UserPartTools:
         """
         return self._place_part(self.model.user_part(name), front_z_mm)
 
+    @says_where_medium_ends
     def insert_from_file(self, file_path: str, front_z_mm: float) -> dict:
         """Add the lenses of a Zemax .zmx or Optiland .json file to the design, with its front as
         near ``front_z_mm`` as fits.

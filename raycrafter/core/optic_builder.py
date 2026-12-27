@@ -40,7 +40,7 @@ import warnings
 from dataclasses import replace
 
 import numpy as np
-from optiland.geometries import EvenAsphere, Plane, StandardGeometry
+from optiland.geometries import BaseGeometry, EvenAsphere, Plane, StandardGeometry
 from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
@@ -60,6 +60,7 @@ from raycrafter.core.black_box import (
 )
 from raycrafter.core.cylinder_optiland import give_cylinder_face
 from raycrafter.core.cylinders import is_quarter_turned
+from raycrafter.core.image_optiland import give_image_shape
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -75,6 +76,7 @@ from raycrafter.core.optic_apertures import (
     RIM_TOLERANCE_MM,
     ObstructionAperture,
     face_outline,
+    give_pupil_stop,
     iris_opening,
     lens_aperture,
     radial_aperture,
@@ -563,6 +565,9 @@ def _add_element_and_image_surfaces(
             else:
                 _meet_overlapping_surfaces(optic, surface_index)
             surface_index += 1
+        give_pupil_stop(
+            optic.surfaces.surfaces[surface_index - len(surfaces) : surface_index], element
+        )
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
     # Optiland's paraxial calculations do not use a black box's or an objective's own
@@ -642,8 +647,8 @@ def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: st
         if shape.aspheric_coefficients:
             settings["tol"] = ITERATED_TOLERANCE_MM
         optic.surfaces.add(index=index, **settings, **_material(medium))
-        if shape.aspheric_coefficients:
-            _quieten_asphere(optic, index)
+        if not shape.is_flat:
+            give_image_shape(optic, index, shape)
         return
     optic.surfaces.add(
         index=index,
@@ -653,6 +658,7 @@ def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: st
         tol=ITERATED_TOLERANCE_MM,
         **_material(medium),
     )
+    give_image_shape(optic, index, shape)
 
 
 def _material(name: str) -> dict[str, BaseMaterial]:
@@ -737,6 +743,23 @@ class _QuietEvenAsphere(EvenAsphere):
             return super().distance(rays, aperture=aperture)
 
 
+def is_quiet_asphere(geometry: BaseGeometry) -> bool:
+    """Whether a surface is an even asphere with the geometry above."""
+    return type(geometry) is _QuietEvenAsphere
+
+
+def optiland_asphere(geometry: EvenAsphere) -> EvenAsphere:
+    """The same asphere as Optiland's own type, which its compiled trace takes."""
+    return EvenAsphere(
+        geometry.cs,
+        geometry.radius,
+        geometry.k,
+        tol=geometry.tol,
+        max_iter=geometry.max_iter,
+        coefficients=geometry.coefficients,
+    )
+
+
 def _quieten_asphere(optic: Optic, surface_index: int) -> None:
     """Give one even-asphere surface of the system the geometry above."""
     surface = optic.surfaces.surfaces[surface_index]
@@ -794,12 +817,26 @@ class _ConicNearestVertexPlane(StandardGeometry):
         return np.where(behind & (nearest < distance), nearest, distance)
 
 
+def is_plain_conic(geometry: BaseGeometry) -> bool:
+    """Whether a surface is a sphere or conic with the geometry above (of a finite radius),
+    which ``compiled_trace`` traces in compiled code: that must follow any change to it."""
+    return type(geometry) is _ConicNearestVertexPlane and bool(np.isfinite(float(geometry.radius)))
+
+
 def _meet_overlapping_surfaces(optic: Optic, surface_index: int) -> None:
     """Give one sphere or conic surface of the system the geometry above."""
     surface = optic.surfaces.surfaces[surface_index]
     geometry = surface.geometry
     if type(geometry) is StandardGeometry:  # not an even asphere, which has its own solve
         surface.geometry = _ConicNearestVertexPlane(geometry.cs, geometry.radius, geometry.k)
+
+
+def use_raycrafter_geometry(optic: Optic, surface_index: int) -> None:
+    """Give one sphere, conic or even asphere the geometry that ``build_optic`` gives it."""
+    if type(optic.surfaces.surfaces[surface_index].geometry) is EvenAsphere:
+        _quieten_asphere(optic, surface_index)
+    else:
+        _meet_overlapping_surfaces(optic, surface_index)
 
 
 class _MirrorFace(Plane):

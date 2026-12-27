@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
@@ -209,7 +209,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   subclasses) keeping the misalignments of the lenses kept (#253). Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
   go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
   moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
-  fields traced (`moved_light`: a beam's offset/angle, an object point's position).
+  fields traced (`moved_light`: a beam's offset/angle/vergence, turned as one body with its source about the axis at the SP (`_turned_beam`, #257),
+  not tilt added to its two angles; an object point's position, its tilt left out).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; a cylinder is OL's
   toroid (`radius_x` inf) with `rz` (0 or 90 deg), a rectangular lens a turned `RectangularOpening` (#365; `rectangles_seen_through`: traced as if none cut, to find whether one does); `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris (round or rectangular, #23) is a flat surface,
@@ -223,6 +224,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
 - `c.optic_apertures`: the OL apertures `c.optic_builder` gives the surfaces: inclusive rims
   (`RIM_TOLERANCE_MM`), `lens_aperture`, `iris_opening`, `face_outline` (fold mirror),
   `ObstructionAperture`, `take_off_own_outlines` (before OL's ZMX writer, #543); `obstructions_seen_through(optic)` lets reference rays pass obstructions.
+  `PupilStop`: a stop inside a lens's first glass (`give_pupil_stop`); no lens of this version has one (`l.cousa`). Whoever asks an
+  aperture's `contains` about recorded rays gets the points from `tested_points`.
 - `c.ray_launch`: the entry points (`launch_fields`, `launch_rays`, `unaimable_fields`); rays are
   joined and traced in one call (`join_rays`, `trace_rays`, via `optic.surfaces.trace`).
 - `c.field_launch`: a fld's rays as it describes them, made in numpy (`launch_beam`,
@@ -239,13 +242,27 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   face (`Aim.stop_is_plane`, #406), the disc `c.off_axis_parabola.stop_radius_mm`; its outline trims the rest. A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
   is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
   the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
-  each redraw from the last solution. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
+  each redraw from the last solution: only `trace_fast(from_memory=True)`, the window's redraws. Every other caller
+  aims afresh (a new `AimMemory`; `analysis.trace_fast` with none makes one, so a script and the window opened afresh
+  agree), and so does the window once edits have settled (`g.exact_spots`, gui.md): never show a number aimed from a memory as final. `ChiefMemory` (`launch_rays(..., chiefs)`) keeps a field's
   chief rays across launches at other pupil points on the same optic: `c.pupil_fit`'s probes (#293).
   `AimMemory` also keeps, by fld (`light_key`), its `c.aim_maps` map and its chief ray with the
   optic it was solved on; a launch on that very optic takes the chief ray as found, and any aiming
   of the fld starts from its map (`_start_from_maps`), then solves to the same tolerance; a ray left
   off target is aimed again from the linear start (a map of a system since changed). At most
-  `MAX_KEPT_MAPS`; chief rays of other optics dropped.
+  `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
+  last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
+  Job 32), at most 12 steps while dragged. Near the edge of what can reach the stop, which rays are found can still depend on the start.
+- `c.compiled_trace`: rays traced in numba where only their ends are wanted: `CompiledTrace` (to the
+  stop, `Aim.to_stop`) and `trace_to_image` (`c.pupil_fit`'s probes and fitted pattern, the plain
+  grid of `c.spots`): no OPD, no records on the surfaces (it empties them). Runs of plain surfaces
+  (`_is_plain`: `Plane` / `_ConicNearestVertexPlane` square to the axis, round rim or none, refracting,
+  uniform media) in one loop; an even asphere through OL's compiled trace (`_asphere_alone`), only once `load_asphere_trace` found it on the disk; any other surface by its own `trace`, in turn. It repeats OL's arithmetic
+  and `_ConicNearestVertexPlane.distance` to the last bit (`test_compiled_trace`): **change either and
+  change `_distance_to_conic`**. A new kind of face or rim is traced the slow way until added there.
+  At start-up `g.app` runs `compile_plain_trace` (2 s after an install) and `load_asphere_trace`; if that finds nothing,
+  a process of its own compiles it (30-90 s) for the next start. Scripts, workers and the MCP server never load it: their aspheres take
+  their own `trace`, same bits.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
@@ -312,11 +329,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   tolerance (#402, tolerancing.md). The wavefront analyses and autofocus on the wavefront
   work (#400: `c.cylinder_wavefront`, analyses.md). With a cylinder, autofocus on the spot also
   takes a line focus (`focusing._narrows_to_a_line`).
-- `c.section_view` (#449): the side view from above. `x_section_view` (drawing only: shaped lenses
-  quarter-turned, image radii and detector sides swapped), `drawn_state(state, section)`,
-  `x_section_refusal` (mirrors, scanning, obstructions, cubes, tilted plates: all drawn in y-z only).
+- `c.section_view` (#449, #576): the side view from above. `x_section_view` (drawing only: every element
+  turned +90 deg about z, `x_section_element`; image radii and detector sides swapped),
+  `drawn_state(state, section)`, `drawn_element`, `drawn_paths` (for the folded view), `folded_refusal`
+  (a fold out of the section). A new element kind that is not round needs a line in `x_section_element`.
   The rays are a fan along x from `c.analysis.trace_fast(fan_along="x")`, drawn by their x
-  (`ray_polylines(paths, along)`); the fields are not turned. GUI side: `g.section_switch`.
+  (`ray_polylines(paths, along)`); the fields are not turned. That trace also launches 3 rays along y, which
+  the stop's values are read from. GUI side: `g.section_switch`. Tests: `test_section_view`,
+  `test_section_view_in_space` (against a folded OL system), gui `test_section_with_mirrors`.
 - `c.cylinder_focus` (#365, #404): both sections' first order, exact as every turn is 0/90. OL's
   paraxial trace is y-only and reads only `geometry.radius`, so `c.optic_builder` has
   `c.cylinder_optiland.give_cylinder_face` set each cylinder's to its y section (OL workaround):

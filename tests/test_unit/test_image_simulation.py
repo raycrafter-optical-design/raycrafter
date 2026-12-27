@@ -7,7 +7,7 @@ import pytest
 from scipy.ndimage import gaussian_filter
 
 from raycrafter.api import Bench
-from raycrafter.core.analysis import transmitted
+from raycrafter.core.analysis import trace_spot, transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
@@ -26,6 +26,7 @@ from raycrafter.core.image_simulation import (
     prepare_image_simulation,
     render_image,
     scene_lighting,
+    to_light,
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -599,3 +600,100 @@ def test_a_plate_tilted_in_converging_light_has_no_picture_and_one_in_parallel_l
     assert pictures["behind"].unavailable_reason == ONE_SIDED_REASON
     assert not pictures["in front"].unavailable_reason
     assert centroid_mm(pictures["in front"]) == pytest.approx((0.0, 0.0), abs=0.02)
+
+
+def test_the_picture_is_shown_on_as_many_pixels_as_the_image():
+    """#538: a picture with all its pixels beside an image of 200 made any lens look soft."""
+    picture = np.random.default_rng(1).random((900, 1800))
+    result = compute_image_simulation(
+        paraxial_camera()._state(), picture, 10.0, ONE_WAVELENGTH, pixels=PIXELS
+    )
+    shown = result.shown_source
+    assert shown.shape == (PIXELS // 2, PIXELS, 3)
+    assert to_light(shown).mean() == pytest.approx(to_light(result.source).mean(), rel=1e-3)
+    assert result.source.shape == (900, 1800, 3)  # still the picture as in its file
+
+
+def test_a_picture_with_fewer_pixels_than_the_image_is_shown_as_it_is():
+    picture = np.random.default_rng(1).random((20, 30))
+    result = compute_image_simulation(paraxial_camera()._state(), picture, 10.0, pixels=PIXELS)
+    assert result.shown_source is result.source
+
+
+@pytest.mark.parametrize(
+    "half_width_mm, pixel", [(20.0, "200"), (0.9, "9.0"), (1.2, "12"), (0.003, "0.03")]
+)
+def test_the_title_gives_the_pixels_size(half_width_mm, pixel):
+    result = ImageSimulationResult(
+        image=np.zeros((10, 200, 3)),
+        half_width_mm=half_width_mm,
+        half_height_mm=1.0,
+        wavelengths_nm=ONE_WAVELENGTH,
+    )
+    assert result.image_title() == (
+        f"Image: {2 * half_width_mm:.3g} x 2 mm, pixels of {pixel} µm at 587.6 nm"
+    )
+
+
+def test_spots_are_compared_with_the_pixel_by_the_status_bars_rms():
+    bench = paraxial_camera()  # an ideal lens on the axis: a spot of next to nothing
+    result = bench.image_simulation(width=10.0, pixels=PIXELS)
+    assert result.pixel_um == pytest.approx(2000.0 * result.half_width_mm / PIXELS)
+    assert result.rms_spot_radius_um == pytest.approx(1000.0 * bench.spots()[0].rms_radius)
+    assert result.spots_smaller_than_pixel is True
+
+    bench.set_image_z(240.0)  # 10 mm from focus
+    assert bench.image_simulation(width=10.0, pixels=PIXELS).spots_smaller_than_pixel is False
+    nothing = ImageSimulationResult()
+    assert nothing.pixel_um is None and nothing.spots_smaller_than_pixel is None
+
+
+def test_measuring_the_spot_does_not_change_the_rendered_image(monkeypatch):
+    bench = paraxial_camera()
+    with_it = bench.image_simulation(width=10.0, pixels=PIXELS)
+    shown = with_it.shown_source
+    dark = replace(trace_spot(bench._state()), x=np.empty(0), y=np.empty(0))
+    monkeypatch.setattr("raycrafter.core.image_simulation.trace_spot", lambda _state: replace(dark))
+    without = bench.image_simulation(width=10.0, pixels=PIXELS)
+    np.testing.assert_array_equal(with_it.image, without.image)
+    np.testing.assert_array_equal(with_it.source, without.source)
+    assert shown.shape[1] == PIXELS
+
+
+def test_sharp_on_the_axis_and_blurred_at_the_edge_is_not_called_the_pixels_blur():
+    """The note speaks of the whole picture: a selected axis field alone cannot answer for it."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    bench.set_field(0, diameter_mm=20.0)
+    bench.add_field(angle_deg=12.0)
+    bench.select_field(0)
+    bench.autofocus()
+    result = bench.image_simulation(pixels=PIXELS)
+    axis, edge = (1000.0 * spot.rms_radius for spot in bench.spots())
+    assert result.rms_spot_radius_um == pytest.approx(axis)
+    assert axis < result.pixel_um < edge
+    assert result.widest_rms_spot_um == pytest.approx(edge, rel=0.1)  # white light, not one colour
+    assert result.spots_smaller_than_pixel is False
+
+
+def test_colour_fringes_count_as_the_lenss_blur():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    bench.set_field(0, diameter_mm=5.0)
+    bench.autofocus()
+    one_colour = bench.image_simulation(width=1.0, wavelengths_nm=ONE_WAVELENGTH, pixels=PIXELS)
+    white = bench.image_simulation(width=1.0, wavelengths_nm=(610.0, 550.0, 465.0), pixels=PIXELS)
+    assert white.widest_rms_spot_um > 2.0 * one_colour.widest_rms_spot_um
+
+
+def test_the_spot_is_that_of_the_evaluation_plane_while_it_is_set():
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_lens("AC254-100-A")
+    bench.autofocus()
+    at_focus = bench.image_simulation(width=5.0, pixels=PIXELS)
+    bench.evaluation_plane = bench.image_z_mm - 10.0  # an f/10 cone, 10 mm from its focus
+    at_plane = bench.image_simulation(width=5.0, pixels=PIXELS)
+    assert at_plane.rms_spot_radius_um == pytest.approx(1000.0 * bench.spots()[0].rms_radius)
+    assert at_plane.rms_spot_radius_um > 300.0 > at_focus.rms_spot_radius_um
+    assert at_focus.spots_smaller_than_pixel and not at_plane.spots_smaller_than_pixel

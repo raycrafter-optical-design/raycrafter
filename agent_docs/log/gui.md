@@ -591,3 +591,28 @@ D: a button directly under the paraxial lens (both are ideal lenses), no longer 
 D: a number is drawn while typed but applied when finished, as everywhere else (one undo step, no trace per key). A refused value stays in its box with the reason and is tried again with the next change, so NA 1.0 then Water works in either order. A field limit is shown as one curve on its side, the light collected against the distance from the axis, with 0 mm on the section's axis and a scale of its own. Rejected: the section's scale (the plot was too small to read well); a column of cones at five heights, each with its share (unusual, and harder to read than a curve).
 D: an undo or an agent's edit keeps the objective selected and its drawer open (by `element_id`), only for the objective: other elements are deselected by a rebuild, as before.
 W: half of the limits were behind a dialog, and nothing showed what a value meant. Rejected: putting a refused value back at once (the user could not see what was refused, nor change NA before the medium); clipping the field at a front aperture's own edge (a small back aperture may stop the light much nearer the axis).
+
+### 261226 The x-z view of benches with mirrors and scanners (#576)
+D: the whole bench is turned a quarter turn about the axis on the drawing copy and drawn by the y-z code, for every kind of part; the rays are the design's own, drawn by their x. The folded view draws x-z where every fold stays in it, else it stays y-z (the pill greyed); a bench folded to the side opens there in x-z by itself.
+W: one rigid turn cannot show a part turning in a plane it does not turn in, and no part needs drawing code of its own. Rejected: projecting an out-of-plane fold flat (lengths and angles would be wrong).
+
+### 261226 Wave plates share the Window button; polarisation is a readout of its own (#592)
+D: one tool for the three plates, the kind chosen in the bar; the share in the footer beside "Glass/coatings", not in it, so that turning a plate moves one number and not the other.
+W: they are windows with an axis; three more buttons would lengthen the palette. The state behind each part is a table in the window the footer opens, as it is about the same central ray.
+X: one drop-down for both ways through the cube, to save room (it would change the page people know): the boxes say "straight" and are narrower instead.
+
+### 261226 Wave plates and polarisers have a button of their own (#592; supersedes "Wave plates share the Window button")
+D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
+W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
+
+### 261226 A slow redraw draws the rays first, the cut spots follow (evaluation#318 Job 32)
+D: (the operator, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
+them in a thread once the bench is still for 0.2 s. An edit shows at once on any design and machine.
+W: `g.redraw_budget` goes by measured time, so no list of slow designs. Rejected: never refitting while dragged: within the
+budget the refit is affordable, and the pattern of a cut beam can be far off its spot
+(582 cut spots of the catalogue: RMS off by 4 % in the median, 16 % at the 90th percentile, 3.8 times at worst).
+
+### 261226 The other way out of a cube is a stub with a share, not a second arm (#592, operator)
+D: 15 mm of dashed light with an arrow, fading with its share, and both shares in whole percent beside the cube; of the light at the diagonal, so they add up to 100 on each pass. A range of more than 10 points is given by its ends ("0 to 95%"), a smaller one as "about 25%".
+W: it says what the cube does where one looks for it, without the clutter of an arm that is not there. In the folded view the shares of the way back say "back"; the straight view has each pass at its own cube.
+X: percentages of the light sent in: on the way back they would not add up to anything one can check by eye. Words in the 3D views: neither viewer draws text.

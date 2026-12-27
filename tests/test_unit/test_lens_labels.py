@@ -43,7 +43,7 @@ def test_option_label_gives_supplier_diameter_and_focal_length():
         "TL, Ø50.8, f=200"
     )
     assert lens_label_text(edmund_lens, model.lens_focal_length_mm(edmund_index)) == (
-        "EO, Ø24, f=250"
+        "EO, Ø25, f=250"  # its outside diameter; 24 mm of it is clear (#145)
     )
 
 

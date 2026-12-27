@@ -34,7 +34,8 @@ Where a mirror is, from its z:
   object than the start.
 * With a finite object, the mirror splits the object distance.
 
-Elements never overlap, so a mirror is never inside a lens (refused if it were). Mirrors and
+Elements never overlap, so a mirror is never inside a lens (refused if it were), but for the
+diagonal of a beam splitter cube, which ``zmx_cube`` puts in its glass (#592). Mirrors and
 surfaces at one z (a set aperture, another mirror) keep the order of the bench's elements.
 
 A mirror in a medium (#201) needs nothing more: a coordinate break has no glass of its own but
@@ -93,6 +94,7 @@ from raycrafter.core.state import (
     is_fold_mirror,
 )
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_cube import is_diagonal
 from raycrafter.core.zmx_off_axis_mirror import (
     LABEL_AND_PART,
     WrittenStop,
@@ -261,7 +263,8 @@ def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
             written.append(block)
             continue
         next_order = surfaces[position + 1].order if position + 1 < len(surfaces) else None
-        if next_order == surface.order:  # the next face of the same lens
+        in_a_cube = is_diagonal(state, in_gap[0][0])  # the one mirror inside glass (#592)
+        if next_order == surface.order and not in_a_cube:  # the next face of the same lens
             raise ValueError(
                 f"A fold mirror is inside the glass behind surface {position}; mirrors "
                 "stand in front of a lens or behind it."

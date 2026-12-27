@@ -59,7 +59,15 @@ def values(block: list[str], operand: str) -> list[str] | None:
 
 @pytest.mark.parametrize("make_example", EXAMPLES.values(), ids=EXAMPLES.keys())
 def test_every_surface_with_an_aperture_has_a_fixed_semi_diameter(make_example, tmp_path):
-    blocks = surface_blocks(make_example(), tmp_path)
+    state = make_example()
+    # The glass of an Edmund lens is wider than its clear aperture (#145): (clear, outside) radii
+    two_sizes = [
+        (lens.semi_aperture, lens.outside_semi_diameter_mm)
+        for lens in state.lenses
+        if lens.has_outside_size
+        for _surface in lens.surfaces
+    ]
+    blocks = surface_blocks(state, tmp_path)
 
     with_aperture = [block for block in blocks if values(block, "CLAP")]
     assert with_aperture
@@ -70,10 +78,15 @@ def test_every_surface_with_an_aperture_has_a_fixed_semi_diameter(make_example, 
         decentre = values(block, "OBDC")
         if decentre:
             radius_mm += math.hypot(float(decentre[0]), float(decentre[1]))
-        for operand, is_fixed in (("DIAM", "1"), ("MEMA", "0")):
-            written = values(block, operand)
-            assert float(written[0]) == pytest.approx(radius_mm, rel=1e-12)
-            assert written[1:] == [is_fixed, "0", "0", "1", '""']
+        semi_diameter, mechanical = values(block, "DIAM"), values(block, "MEMA")
+        assert float(semi_diameter[0]) == pytest.approx(radius_mm, rel=1e-12)
+        assert semi_diameter[1:] == ["1", "0", "0", "1", '""']
+        if mechanical[1] == "1":  # the outside size of a lens, one of its faces each
+            assert (radius_mm, float(mechanical[0])) == pytest.approx(two_sizes.pop(0), rel=1e-12)
+        else:
+            assert float(mechanical[0]) == pytest.approx(radius_mm, rel=1e-12)
+        assert mechanical[2:] == ["0", "0", "1", '""']
+    assert not two_sizes  # every face of every such lens has it
     # The object and image surfaces are sized by Zemax.
     assert values(blocks[0], "DIAM") is None
     assert values(blocks[-1], "DIAM") is None

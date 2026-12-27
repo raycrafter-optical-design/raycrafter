@@ -1,0 +1,277 @@
+"""The lens searches of the search window (#593), each run in a worker process.
+
+``joined_searches`` gives the window (``raycrafter.gui.search_window``) what it can offer: one
+``WorkerSearch`` for each search that has an adapter (``core.search_adapter``). They share one
+``LensSearchJobs``, so that one process, which takes seconds to load the optics, can stand by for
+whichever is chosen. The agents' own jobs (``tube_lens_jobs``,
+``collection_search_jobs``) are separate. No Qt, no MCP library.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from raycrafter.control.background_jobs import BackgroundJobs
+from raycrafter.core import (
+    collection_adapter,
+    expander_adapter,
+    lens_swap_adapter,
+    scan_lens_adapter,
+    tube_lens_adapter,
+)
+from raycrafter.core.design_fingerprint import design_fingerprint
+from raycrafter.core.search_curve import finer
+from raycrafter.core.search_form import SearchForm
+from raycrafter.core.search_report import (
+    Curve,
+    CurvePoint,
+    Measure,
+    ReportedDesign,
+    SearchProgress,
+    SearchReport,
+    progress_from_plain,
+    report_from_plain,
+)
+from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
+
+LOADING = "loading the optics takes some seconds"
+SOONEST_GUESS = 0.05  # of the time that must have gone before the rest of it can be guessed
+CANCELLED = "it was cancelled"
+
+
+class LensSearchJobs(BackgroundJobs):
+    """Starts, follows and stops the window's searches. Thread-safe."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "raycrafter.control.lens_search_worker",
+            "lens search",
+            "lens searches",
+            "the search window",
+            "the search window",
+        )
+        self._stop_folder = tempfile.TemporaryDirectory(prefix="raycrafter_lens_search_")
+        self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
+
+    def start(self, key: str, values: Mapping[str, Any], bench: dict | None = None) -> str:
+        """Start the search of that form's key with its form's values, and return its job id.
+        ``bench`` is the design for a search that begins with it, as ``state_to_dict`` has it.
+
+        Raises
+        ------
+        ValueError
+            If ``background_jobs.MAX_RUNNING_JOBS`` are running already.
+        """
+        stop_file = Path(self._stop_folder.name) / uuid.uuid4().hex
+        asked: dict[str, Any] = {"search": key, "values": dict(values), "stop_file": str(stop_file)}
+        if bench is not None:
+            asked["bench"] = bench
+        job_id = self.start_job(asked, {})
+        self._stop_files[job_id] = stop_file
+        return job_id
+
+    def start_curve(self, bench: dict, largest: float) -> str:
+        """Start to work out a design's curve up to that angle, and return its job id. Raises
+        ValueError as ``start``."""
+        return self.start_job({"curve_of": bench, "largest": largest}, {})
+
+    def cancel(self, job_id: str) -> dict:
+        """As ``BackgroundJobs.cancel``; the process ends with its search, so another stands by."""
+        status = super().cancel(job_id)
+        if self._keeps_ready:
+            self.keep_ready()
+        return status
+
+    def finish_early(self, job_id: str) -> None:
+        """Have a running search end soon with the best designs so far: its ``result`` follows."""
+        self._stop_files[job_id].touch()
+
+
+class WorkerRun:
+    """A search under way (``search_report.RunningSearch``)."""
+
+    def __init__(self, search: WorkerSearch, job_id: str, values: Mapping[str, Any]) -> None:
+        self.search, self.jobs, self.job_id = search, search.jobs, job_id
+        self.values = dict(values)
+        # The last news of how far it is and of the best design, and what each was read as
+        self._told: dict | None = None
+        self._told_best: dict | None = None
+        self._progress = SearchProgress(0.0, (), 0, LOADING)
+        self._best: ReportedDesign | None = None
+        self._measure: Measure | None = None
+
+    def progress(self) -> SearchProgress:
+        """How far it is."""
+        news = self.jobs.news(self.job_id)
+        told, best = news.get("search"), news.get("best")
+        if told is not None and told is not self._told:
+            self._told, self._progress = told, progress_from_plain(told)
+        if best is not None and best is not self._told_best:  # a drawing takes longer to read
+            read = progress_from_plain(best)
+            self._told_best, self._best, self._measure = best, read.best, read.measure
+        return replace(
+            self._progress,
+            seconds_left=self._seconds_left(),
+            best=self._best,
+            measure=self._measure,
+        )
+
+    def _seconds_left(self) -> float | None:
+        fraction = self._progress.fraction
+        if fraction < SOONEST_GUESS:
+            return None
+        elapsed_s = self.jobs.status(self.job_id)["elapsed_s"]
+        return elapsed_s * (1.0 - fraction) / fraction
+
+    def finish_now(self) -> None:
+        """End it soon, with the best designs so far."""
+        self.jobs.finish_early(self.job_id)
+
+    def cancel(self) -> None:
+        """End it at once, with nothing, and its process with it."""
+        self.jobs.cancel(self.job_id)
+
+    def report(self) -> SearchReport | None:
+        """The result; None while it runs.
+
+        Raises
+        ------
+        RuntimeError
+            If the search failed, with the reason in words for the user.
+        """
+        status = self.jobs.status(self.job_id)
+        if status["state"] == "running":
+            return None
+        if status["state"] != "done":
+            raise RuntimeError(status.get("error") or CANCELLED)
+        result = self.jobs.result(self.job_id)
+        self.search.take_designs(result["benches"], self.values)
+        return report_from_plain(result["report"])
+
+
+class WorkerCurve:
+    """A design's finer curve under way (``search_report.RunningCurve``)."""
+
+    def __init__(self, jobs: LensSearchJobs, job_id: str, known: Curve) -> None:
+        self.jobs, self.job_id, self.known = jobs, job_id, known
+
+    def curve(self) -> Curve | None:
+        """The curve; None while it is worked out.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be worked out, with the reason.
+        """
+        status = self.jobs.status(self.job_id)
+        if status["state"] == "running":
+            return None
+        if status["state"] != "done":
+            raise RuntimeError(status.get("error") or CANCELLED)
+        told: Any = self.jobs.result(self.job_id)  # a list, as the worker sent it
+        points = [CurvePoint(**point) for point in told]
+        return finer(self.known, points)
+
+
+class WorkerSearch:
+    """One kind of search (``search_report.Search``)."""
+
+    def __init__(self, form: SearchForm, jobs: LensSearchJobs) -> None:
+        self.form, self.jobs = form, jobs
+        self.benches: dict[str, dict] = {}  # of the last report, by design: ``state_to_dict`` data
+
+    def start(self, values: Mapping[str, Any]) -> WorkerRun:
+        """Start to search with these values of the form.
+
+        Raises
+        ------
+        ValueError
+            If too many searches run already.
+        """
+        return WorkerRun(self, self.jobs.start(self.form.key, values), values)
+
+    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+        """Keep the designs of a search that has ended, in place of the last one's; ``values`` are
+        those it was started with."""
+        self.benches = benches
+
+    def curve(self, design: ReportedDesign) -> WorkerCurve:
+        """Start to work out what lies between the points of a design's curve.
+
+        Raises
+        ------
+        ValueError
+            If too many searches run already.
+        """
+        assert design.curve is not None
+        largest = design.curve.points[-1].at
+        job_id = self.jobs.start_curve(self.benches[design.key], largest)
+        return WorkerCurve(self.jobs, job_id, design.curve)
+
+    def design(self, key: str) -> OpticalState:
+        """The design of that key in the last report, as a bench to open."""
+        return state_from_dict(self.benches[key])
+
+
+class BetterLensSearch(WorkerSearch):
+    """The search for a better lens in the place of one lens of the design on the bench.
+
+    Parameters
+    ----------
+    now : callable
+        Gives the bench as it is by then.
+    element_index : int
+        The lens to start with; the form has them all.
+    jobs : LensSearchJobs
+
+    Raises
+    ------
+    ValueError
+        If that lens cannot be swapped, with the reason.
+    """
+
+    def __init__(
+        self, now: Callable[[], OpticalState], element_index: int, jobs: LensSearchJobs
+    ) -> None:
+        super().__init__(lens_swap_adapter.joined_form(now(), element_index), jobs)
+        self.now = now
+        self.design_asked = design_fingerprint(now())  # what the form was made for
+        self.swapped = element_index  # the lens that ``benches`` are about
+
+    def start(self, values: Mapping[str, Any]) -> WorkerRun:
+        """As ``WorkerSearch.start``; also ValueError if the bench is no longer the form's."""
+        bench = self.now()
+        if design_fingerprint(bench) != self.design_asked:
+            raise ValueError(lens_swap_adapter.CHANGED_BEFORE)
+        job_id = self.jobs.start(self.form.key, values, state_to_dict(bench))
+        return WorkerRun(self, job_id, values)
+
+    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+        """As ``WorkerSearch.take_designs``, and which lens they are about: another search may be
+        started and cancelled before one of them is opened."""
+        super().take_designs(benches, values)
+        self.swapped = values["lens"]
+
+    def design(self, key: str) -> OpticalState:
+        """The bench as it is now with the lens of that design, and its gaps.
+
+        Raises
+        ------
+        ValueError
+            If the bench has changed since the search, other than to one of its designs.
+        """
+        found = super().design(key)
+        designs = (state_from_dict(bench) for bench in self.benches.values())
+        known = {self.design_asked, *map(design_fingerprint, designs)}
+        return lens_swap_adapter.swapped_bench(self.now(), known, found, self.swapped)
+
+
+def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:
+    """Every search that can be used in the window, in the order of its first page."""
+    adapters = (tube_lens_adapter, scan_lens_adapter, expander_adapter, collection_adapter)
+    return [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]

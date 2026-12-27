@@ -37,6 +37,25 @@ def test_fields_that_differ_in_width_vergence_offset_and_wavelength_are_listed()
         assert word in text
 
 
+@pytest.mark.parametrize("offset", ["offset_mm", "offset_x_mm"])
+def test_the_offset_of_a_single_beam_is_listed(offset):
+    model = act508_model()
+    assert len(model.state.fields) == 1
+    assert left_out_of_zmx(model.state) == []
+    model.set_field_value(0, offset, 4.0)
+    (left_out,) = left_out_of_zmx(model.state)
+    assert "the beam's offset" in left_out
+
+
+def test_an_offset_not_in_use_is_not_listed():
+    """Beams that fill the stop are centred by it, whatever offset they had."""
+    model = act508_model()
+    model.set_field_value(0, "offset_mm", 4.0)
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+    assert left_out_of_zmx(model.state) == []
+
+
 def test_each_unstorable_feature_is_listed_only_when_used():
     model = act508_model()
     model.add_lens("AC254-050-A")

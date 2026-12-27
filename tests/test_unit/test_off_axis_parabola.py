@@ -22,6 +22,7 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import fold_mirrors, fold_path, folded_drawing, off_axis_parabola, scene
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.far_field import TOO_FAR_FROM_PARALLEL_REASON
 from raycrafter.core.field_launch import (
     pupil_points,
 )
@@ -483,9 +484,7 @@ def test_an_aberrated_off_axis_field_of_a_collimator_is_compared_with_a_plane_wa
 
     assert wave.is_collimated
     assert wave.against_plane_wave().rms_waves == pytest.approx(11.359, rel=0.005)
-    assert compute_psf(state).unavailable_reason.startswith(
-        "No diffraction image: the output is collimated"
-    )
+    assert compute_psf(state).unavailable_reason.startswith(TOO_FAR_FROM_PARALLEL_REASON)
     assert compute_wavefront_map(state).collimated
 
 

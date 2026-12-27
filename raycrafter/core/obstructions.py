@@ -300,7 +300,7 @@ MINIMUM_REACH_MM = 5.0  # the vanes are drawn at least this far from the axis
 def drawn_reach_mm(state: OpticalState, obstruction: PlacedObstruction) -> float:
     """How far from the axis (mm) the vanes are drawn: as far as the widest lens reaches, and
     past the body. A vane itself has no end: it runs to the mount."""
-    lenses = [lens.semi_aperture for lens in state.lenses]
+    lenses = [lens.outside_semi_diameter_mm for lens in state.lenses]
     body_reach = math.hypot(obstruction.centre_x_mm, obstruction.centre_y_mm) + max(
         obstruction.half_width_mm, obstruction.half_height_mm
     )

@@ -566,7 +566,7 @@ def _results(state: OpticalState, assembly_id: int) -> list[InstrumentResult]:
 
 def describe(state: OpticalState, assembly_id: int) -> str:
     """The instrument in one line for the report, e.g.
-    "4f relay: f1 = 100 mm, f2 = 200 mm, ⌀ = 25.4 mm (M = -2, length = 600 mm)"."""
+    "4f relay: f1 = 100 mm, f2 = 200 mm, Ø = 25.4 mm (M = -2, length = 600 mm)"."""
     instrument = state.instruments[assembly_id]
     kind = kind_of(instrument.kind)
     name = instrument_name(state, assembly_id)
@@ -594,14 +594,18 @@ def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
             old_elements, new_elements
         )
         if not unchanged:
-            name = instrument_name(before, assembly_id)
-            if kind_of(instrument.kind).single_part:  # a cage cube cannot be detached
-                return f"The {name} is one part: change it as a whole, or delete it"
-            return (
-                f"The {name} is an instrument: its elements change only through its inputs. "
-                "Change those, or Detach it to edit it freely"
-            )
+            return own_parts_reason(instrument, instrument_name(before, assembly_id))
     return None
+
+
+def own_parts_reason(instrument: Instrument, name: str) -> str:
+    """Why the elements of an instrument called ``name`` may not be changed one by one."""
+    if kind_of(instrument.kind).single_part:  # a cage cube cannot be detached
+        return f"The {name} is one part: change it as a whole, or delete it"
+    return (
+        f"The {name} is an instrument: its elements change only through its inputs. "
+        "Change those, or Detach it to edit it freely"
+    )
 
 
 def _same_instrument(

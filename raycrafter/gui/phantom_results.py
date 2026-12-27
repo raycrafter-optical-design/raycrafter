@@ -47,7 +47,7 @@ UNAVAILABLE = "Phantom light -"  # the status bar's line when it cannot be follo
 # The rows of the phantom page's table: (label, tooltip)
 ROWS = [
     ("Ballistic at objective", "Collected light never scattered"),
-    ("Collected → image plane", "Collected light reaching the image plane or detector"),
+    ("Collected → image plane", "Collected light arriving, less known glass losses"),
 ]
 
 
@@ -61,12 +61,11 @@ def last_place_name(depth: DepthCollection) -> str:
 
 def headline_text(result: ScatteredCollection, full: bool = True) -> str:
     """The status bar's line, right of the phantom's name (``PhantomReadout``), e.g. "Image
-    plane: 1.54 ± 0.02% of emitted"; a quick pass's line ends "(refining…)"."""
+    plane: 59.2% of collected light" (less the glass losses, where known); a quick pass's line ends "(refining…)"."""
     if result.unavailable_reason or not result.depths:
         return UNAVAILABLE
     depth = result.depths[0]
-    last = depth.places[-1]
-    share = share_text(last.fraction_of_oba)  # no error bar: too much detail for the footer
+    share = share_text(depth.last_share)  # no error bar: too much detail for the footer
     text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 
@@ -76,14 +75,13 @@ def table_values(result: ScatteredCollection) -> list[str]:
     if result.unavailable_reason or not result.depths:
         return ["-"] * len(ROWS)
     depth = result.depths[0]
-    last = depth.places[-1]
     values = [
         share_text(
             depth.escape.get("ballistic_of_oba", math.nan),
             depth.escape.get("ballistic_of_oba_standard_error", math.nan),
         )
     ]
-    values.append(share_text(last.fraction_of_oba, last.standard_error_of_oba))
+    values.append(share_text(depth.last_share, depth.last_share_error))
     return values
 
 
@@ -105,6 +103,18 @@ def details_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
         rows.append((f"Reach the {place.place}", share))
+    last = depth.places[-1]
+    if math.isfinite(last.with_losses.of_emitted):
+        share = share_text(last.with_losses.of_emitted, last.with_losses.standard_error_of_emitted)
+        rows.append((f"Reach the {last.place}, less glass and coating losses", share))
+    # The number in the status bar: of the light collected, not of that emitted as those above
+    label = "The same, of the light the objective collects (as in the status bar)"
+    if not math.isfinite(last.with_losses.of_oba):
+        label = (
+            f"Reach the {last.place}, of the light the objective collects (as in the status bar; "
+            "glass and coating losses unknown)"
+        )
+    rows.append((label, share_text(depth.last_share, depth.last_share_error)))
     ballistic = share_text(depth.escape.get("ballistic_of_oba", math.nan))
     rows.append(("Never scattered, of the light the objective collects", ballistic))
     return rows

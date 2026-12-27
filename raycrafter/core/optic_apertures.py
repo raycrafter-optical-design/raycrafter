@@ -19,6 +19,8 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
+from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 from raycrafter.core import mirror_outline, obstructions
 from raycrafter.core.state import (
@@ -28,6 +30,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.lenscatalog import cousa, whitebox
 
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 
@@ -57,6 +60,17 @@ class _InclusiveRadial(_InclusiveRim, RadialAperture):
     def __init__(self, r_max: float) -> None:
         super().__init__(r_max=r_max)
         self._widened = RadialAperture(r_max=r_max + RIM_TOLERANCE_MM)
+
+
+def plain_rim_radius_mm(aperture: BaseAperture | None) -> float | None:
+    """The radius a ray is tested against by an ordinary round rim (``_InclusiveRadial``);
+    infinite with no rim, None for an opening of any other shape, or one whose ``clip`` is
+    replaced for a while (``grid_trace.apertures_seen_through``)."""
+    if aperture is None:
+        return np.inf
+    if type(aperture) is _InclusiveRadial and "clip" not in vars(aperture):
+        return float(aperture._widened.r_max)
+    return None
 
 
 class _InclusiveRectangle(_InclusiveRim, RectangularAperture):
@@ -119,6 +133,11 @@ class _InclusivePolygon(BaseAperture):
         """True for each point inside the polygon, to ``RIM_TOLERANCE_MM``."""
         return self._outline.contains(x, y)
 
+    def reach_over_edge_mm(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """How far each point is outside the nearest edge's line (mm), below 0 inside."""
+        normals = self._outline.normals
+        return (self._outline.offsets - np.stack([x, y], axis=-1) @ normals.T).max(axis=-1)
+
     def scale(self, scale_factor: float) -> None:
         """Not used: RayCrafter rebuilds the system rather than scaling it."""
         raise NotImplementedError("A polygon outline is not scaled")
@@ -127,6 +146,89 @@ class _InclusivePolygon(BaseAperture):
 def radial_aperture(r_max_mm: float) -> RadialAperture:
     """An Optiland round opening of this radius, inclusive to ``RIM_TOLERANCE_MM``."""
     return _InclusiveRadial(r_max_mm)
+
+
+class PupilStop(_InclusiveRadial):
+    """The stop of a lens where no part can be: a disc across the axis, a little way inside its
+    first piece of glass, that light would cross if it went straight on (``cousa``, whose first
+    face is hollow towards the light).
+
+    It is the aperture of that first face. A ray is tested where its line in air, before the glass
+    bends it, crosses the plane of the disc (``tested_points``); if the lens is turned round, its line
+    after the glass. The face's own rim is wider than any light the disc passes, up to 14 degrees.
+
+    Parameters
+    ----------
+    surface : optiland Surface
+        The face, whose glass and shape bend the light that leaves by it.
+    radius_mm : float
+        Of the disc.
+    behind_mm : float
+        How far the disc is behind the vertex of the face, along the light (negative with the lens
+        turned round).
+    leaves : bool
+        True if light leaves the glass by this face (the lens is turned round).
+    """
+
+    def __init__(self, surface: Surface, radius_mm: float, behind_mm: float, leaves: bool) -> None:
+        super().__init__(radius_mm)
+        self.surface, self.behind_mm, self.leaves = surface, behind_mm, leaves
+
+    def clip(self, rays: RealRays) -> None:
+        """Stop the rays beyond the disc."""
+        rays.clip(~np.asarray(self.contains(*self.tested_points(rays)), dtype=bool))
+
+    def tested_points(self, rays: RealRays) -> tuple[np.ndarray, np.ndarray]:
+        """Where the rays, now on the face, cross the plane of the disc in air (x, y in mm)."""
+        x, y, z = (np.asarray(each, dtype=float) for each in (rays.x, rays.y, rays.z))
+        along = np.stack([np.asarray(each, dtype=float) for each in (rays.L, rays.M, rays.N)])
+        if self.leaves:
+            along = self._in_air_behind(rays, along)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            step = (self.behind_mm - z) / along[2]
+        return x + step * along[0], y + step * along[1]
+
+    def _in_air_behind(self, rays: RealRays, along: np.ndarray) -> np.ndarray:
+        """The directions once the face has bent the rays (Snell's law); NaN where none leave."""
+        ratio = np.asarray(self.surface.material_pre.n(rays.w), dtype=float) / np.asarray(
+            self.surface.material_post.n(rays.w), dtype=float
+        )
+        normal = np.stack(
+            [np.asarray(each, dtype=float) for each in self.surface.geometry.surface_normal(rays)]
+        )
+        cosine = np.sum(normal * along, axis=0)
+        normal, cosine = np.where(cosine < 0.0, -normal, normal), np.abs(cosine)
+        with np.errstate(invalid="ignore"):
+            cosine_after = np.sqrt(1.0 - ratio**2 * (1.0 - cosine**2))
+        return ratio * along + (cosine_after - ratio * cosine) * normal
+
+
+def tested_points(aperture: BaseAperture, rays: RealRays) -> tuple[np.ndarray, np.ndarray]:
+    """The points an aperture's ``contains`` is asked about for rays that have met its surface: where
+    they are on it (its own x and y, mm), or for a ``PupilStop`` where they cross the stop."""
+    if isinstance(aperture, PupilStop):
+        return aperture.tested_points(rays)
+    return np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
+
+
+def give_pupil_stop(faces: Sequence[Surface], lens: PlacedLens) -> None:
+    """Put the stop of a catalogue lens whose stop is where no part can be (``cousa``) on its
+    first face, of ``faces``, its surfaces in the order the light meets them; nothing for any other
+    lens."""
+    if not cousa.is_cousa(lens.part_number):
+        return
+    face, behind_mm = faces[0], cousa.INPUT_STOP_BEHIND_MM
+    if lens.flipped:
+        face, behind_mm = faces[-1], -behind_mm
+    face.aperture = PupilStop(face, cousa.INPUT_STOP_RADIUS_MM, behind_mm, lens.flipped)
+
+
+def input_stop_diameter_mm(lens: PlacedLens) -> float | None:
+    """The diameter of the stop on a lens's input side: a black box's, where its vendor's file has
+    one, or a catalogue design's that no surface of its is at (``give_pupil_stop``); else None."""
+    if cousa.is_cousa(lens.part_number):
+        return 2.0 * cousa.INPUT_STOP_RADIUS_MM
+    return whitebox.input_stop_diameter_mm(lens.black_box)
 
 
 def lens_aperture(lens: PlacedLens, semi_aperture_mm: float) -> BaseAperture:
@@ -153,6 +255,29 @@ def face_outline(mirror: PlacedMirror) -> BaseAperture:
     if free or centre_y != 0.0:  # a round face off centre too
         return _InclusiveEllipse(a=half_width, b=half_length, offset_y=centre_y)
     return radial_aperture(half_width)
+
+
+def reach_over_rim_mm(aperture: BaseAperture, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """How far each point is outside an opening (mm), below 0 inside it: a measure that is smooth
+    enough to follow back to the rim, though for an ellipse only close to the true distance.
+    -inf for an obstruction, which is not an opening."""
+    if isinstance(aperture, ObstructionAperture):
+        return np.full(np.shape(x), -np.inf)
+    if isinstance(aperture, RadialAperture) and aperture.r_min == 0:
+        return np.hypot(x, y) - aperture.r_max
+    if isinstance(aperture, EllipticalAperture):
+        half_width, half_height = aperture.a, aperture.b
+        across = np.hypot(
+            (x - aperture.offset_x) / half_width, (y - aperture.offset_y) / half_height
+        )
+        return (across - 1.0) * min(half_width, half_height)
+    if isinstance(aperture, RectangularAperture):
+        beside = np.maximum(aperture.x_min - x, x - aperture.x_max)
+        return np.maximum(beside, np.maximum(aperture.y_min - y, y - aperture.y_max))
+    if isinstance(aperture, _InclusivePolygon):
+        return aperture.reach_over_edge_mm(x, y)
+    outside = ~np.asarray(aperture.contains(x, y), dtype=bool)
+    return np.where(outside, np.inf, -np.inf)
 
 
 class ObstructionAperture(BaseAperture):

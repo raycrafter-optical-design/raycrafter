@@ -3,9 +3,12 @@
 A small pill that names the section shown, "y/z" or "x/z" (Rob 261222: it replaced the axis
 glyph); clicking it shows the other. x/z turns the bench to be seen from above: what is drawn
 then is ``core.section_view``'s, the elements cut by the x-z plane and a fan of rays along x.
-The pill is greyed, with the reason as its tooltip, for a design the x-z section is not drawn
-for (``section_view.x_section_refusal``), and the view goes back to y-z then. Where the pill
-sits (with the fold button, over the side view and the folded view) is ``gui.view_buttons``'s.
+
+The straight side view shows either section of any design. The folded one draws a section only if
+every fold stays in its plane (``section_view.folded_refusal``): while folded, the pill is greyed,
+with the reason as its tooltip, if the other section cannot be drawn; and if only the other one
+can, that one is shown, until the bench is drawn straight again. Where the pill sits (with the
+fold button, over the side view and the folded view) is ``gui.view_buttons``'s.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QPushButton
 
-from raycrafter.core.section_view import X_SECTION, Y_SECTION, x_section_refusal
+from raycrafter.core.section_view import X_SECTION, Y_SECTION, folded_refusal, other_section
 from raycrafter.core.state import OpticalState
 
 if TYPE_CHECKING:
@@ -41,6 +44,8 @@ class SectionSwitch(QObject):
         super().__init__(view)
         self.view = view
         self.section = Y_SECTION
+        # The section to go back to once straight, if folding changed it; else None
+        self.straight_section: str | None = None
         self.button = QPushButton(view.viewport())
         self.button.setObjectName("viewPill")
         self.button.setFixedWidth(PILL_WIDTH_PX)  # "y/z" and "x/z" alike: it never resizes
@@ -49,7 +54,8 @@ class SectionSwitch(QObject):
 
     def toggle(self) -> None:
         """Show the other section."""
-        self.set_section(X_SECTION if self.section == Y_SECTION else Y_SECTION)
+        self.straight_section = None  # the user's own choice stays
+        self.set_section(other_section(self.section))
 
     def set_section(self, section: str, quietly: bool = False) -> None:
         """Show ``section`` (Y_SECTION or X_SECTION); if that is a change, ``changed`` asks for
@@ -61,16 +67,40 @@ class SectionSwitch(QObject):
         if not quietly:
             self.changed.emit()
 
-    def refresh(self, state: OpticalState) -> None:
-        """Before each redraw: grey the pill out for a design whose x-z section is not drawn,
-        and go back to y-z (quietly, as the redraw follows)."""
-        refusal = x_section_refusal(state)
+    def refresh(self, state: OpticalState, folded: bool) -> bool:
+        """Before each redraw, and when the bench is drawn straight again: show a section that
+        can be drawn (quietly, as a redraw follows), and grey the pill if the other cannot be.
+
+        Parameters
+        ----------
+        state : OpticalState
+            The design.
+        folded : bool
+            Whether the folded side view is shown.
+
+        Returns
+        -------
+        bool
+            True if the section shown has changed.
+        """
+        before = self.section
+        refusal = ""
+        if folded:
+            other = other_section(self.section)
+            refusal = folded_refusal(state, other)
+            if not refusal and folded_refusal(state, self.section):
+                if self.straight_section is None:
+                    self.straight_section = self.section
+                self.set_section(other, quietly=True)
+                refusal = folded_refusal(state, before)
+        elif self.straight_section is not None:
+            self.set_section(self.straight_section, quietly=True)
+            self.straight_section = None
         self.button.setEnabled(not refusal)
+        self._label()
         if refusal:
-            self.set_section(Y_SECTION, quietly=True)
             self.button.setToolTip(refusal)
-        else:
-            self._label()
+        return self.section != before
 
     def _label(self) -> None:
         showing_x = self.section == X_SECTION

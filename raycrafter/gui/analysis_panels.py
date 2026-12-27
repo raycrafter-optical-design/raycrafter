@@ -46,12 +46,14 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
+from raycrafter.core.rim_diffraction import is_rim_note
 from raycrafter.core.spots import AiryRing
 from raycrafter.gui.style import (
     PLOT_MIN_SIZE_PX,
     add_legend,
     check_box,
     label_axes_inside,
+    notes_tooltip,
     plot_choices,
     style_plot,
 )
@@ -611,6 +613,8 @@ class MtfPanel(pg.PlotWidget):
         # The long reason as a title would make the plot wider than its panel, pushing the
         # legend's text out of view (#297); it is the tooltip.
         _show_availability(self, mtf.unavailable_reason, "No MTF (hover for why)")
+        if not mtf.unavailable_reason:  # a rim whose own diffraction is left out (#581)
+            self.setToolTip(notes_tooltip(note for note in mtf.notes if is_rim_note(note)))
         # A curve that stops short (NaN, a cylindrical lens's, #400) says so in the legend, not
         # over the curves; MtfResult.notes say where and why (report, scripts).
         for name, curve, values in (

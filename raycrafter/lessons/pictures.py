@@ -154,7 +154,7 @@ def diagram_ranges(
     z_range = (max(0.0, start_z), state.image_z + 0.06 * length_mm + 5.0)
 
     heights = [8.0]
-    heights += [lens.semi_aperture for lens in state.lenses]
+    heights += [lens.outside_semi_diameter_mm for lens in state.lenses]
     if state.detector is not None:
         heights.append(state.detector.half_height_mm)
     for paths in fast_trace.paths:

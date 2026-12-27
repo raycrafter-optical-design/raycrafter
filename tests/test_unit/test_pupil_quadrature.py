@@ -56,7 +56,7 @@ def _spherical_wave(x: np.ndarray, y: np.ndarray, amplitude: np.ndarray | None =
 def _dense_reference(state, light) -> float:
     """The RMS from far more points than the quadrature needs: its converged value."""
     original = wavefront.polar_nodes
-    wavefront.polar_nodes = lambda: polar_nodes(48, 160)
+    wavefront.polar_nodes = lambda *_default: polar_nodes(48, 160)
     try:
         (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES, quadrature=True)
     finally:

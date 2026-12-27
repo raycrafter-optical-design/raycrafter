@@ -26,7 +26,7 @@ from scipy.optimize import brentq
 from raycrafter.core import cylinder_wavefront, focusing, optic_builder, wavefront
 from raycrafter.core.cylinder_focus import section_summaries
 from raycrafter.core.encircled_energy import compute_encircled_energy
-from raycrafter.core.mtf import compute_mtf
+from raycrafter.core.mtf import MTF_FREQUENCIES, compute_mtf
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.replacement import lenses_alone
@@ -176,9 +176,10 @@ def test_a_line_focus_is_an_image_whose_tangential_mtf_is_its_y_sections():
         )
 
     # Across the line: the line's own transform, 2 J1(u) / u with u = 2 pi f 5 mm, is under
-    # 0.002 at the first step; beyond it the product's phase is not resolved.
-    assert result.sagittal[1] < 0.01
-    assert np.isnan(result.sagittal[2:]).all()
+    # 0.002 at the first usual step; beyond it the product's phase is not resolved.
+    step = result.frequency[-1] / (MTF_FREQUENCIES - 1)
+    assert np.interp(step, result.frequency, result.sagittal) < 0.01
+    assert np.isnan(result.sagittal[result.frequency > 1.001 * step]).all()
     assert result.notes == [result.notes[0]] and result.notes[0].startswith("Sagittal MTF")
 
 
@@ -259,7 +260,7 @@ def test_the_mtf_is_the_same_either_side_of_the_telecentric_point():
 @pytest.mark.parametrize("lens_z_mm", [48.0, 49.0, 49.4, 50.6])
 def test_the_tangential_mtf_holds_where_the_pupil_is_narrow(lens_z_mm):
     """Near the telecentric place the pupil seen from the image is 40 to 100 times narrower in
-    x than in y: the grid is made finer across it (``mtf.FEWEST_SAMPLES_ACROSS``). The
+    x than in y: the grid is made finer across it (``mtf_pupil.FEWEST_SAMPLES_ACROSS``). The
     tangential MTF, the y section's, is the same wherever the lens is."""
     frequencies = np.array([10.0, 25.0, 50.0, 75.0])
     reference = compute_mtf(pcx_on_its_line_focus(20.0))

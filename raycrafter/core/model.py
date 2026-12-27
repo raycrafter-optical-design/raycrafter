@@ -19,6 +19,8 @@ named in each docstring, as functions of an ``OpticalState``:
   edits of a design that has it.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
+- ``gap_search``: setting several gaps at once for a task and its targets.
+- ``lens_swap``: a better lens from the catalogue in the place of one.
 - ``focusing``: autofocus, and the image of the source plane.
 - ``evaluation_plane``: the plane the image-plane analyses are worked out at; the analyses
   that follow it are given ``evaluated_state`` (the design cut off there).
@@ -50,7 +52,7 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -65,6 +67,8 @@ from raycrafter.core import (
     assemblies,
     back_aperture,
     beam_profile,
+    beam_splitter_cube,
+    correction_collar,
     cylinders,
     detector,
     evaluation_plane,
@@ -74,12 +78,14 @@ from raycrafter.core import (
     focusing,
     fold_mirrors,
     gap_optimisation,
+    gap_search,
     gaps,
     image_surface,
     instruments,
     key_planes,
     labels,
     lens_coating,
+    lens_swap_bench,
     light_guide,
     media,
     moving,
@@ -90,12 +96,15 @@ from raycrafter.core import (
     placement,
     plate_tilt,
     plossl,
+    polarisation,
+    polarisation_plates,
     project_file,
     ray_export,
     replacement,
     return_pass,
     scanner_parts,
     scanners,
+    source_power,
     stop,
     tolerances,
     user_parts,
@@ -104,6 +113,7 @@ from raycrafter.core import (
 from raycrafter.core.aim_memory import (
     AimMemory,
 )
+from raycrafter.core.design_request import DesignRequest
 from raycrafter.core.history import UndoHistory
 from raycrafter.core.model_analyses import ModelAnalyses
 from raycrafter.core.model_files import ModelFiles
@@ -124,6 +134,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     Detector,
+    DetectorHousing,
     Instrument,
     LensAberrations,
     LensCoating,
@@ -211,6 +222,9 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         # What the window's Focus button and "Lock focus" go by; a choice of the session's, not
         # part of the design, so it is neither saved nor undone.
         self.focus_criterion: str = focusing.FOCUS_ON_SPOT
+        # The window's "Lock focus": it puts the image plane in focus after every edit, so the
+        # image plane is not in the way of what is moved (``image_gives_way``). Neither saved.
+        self.focus_is_locked: bool = False
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
         # The variants of the design kept with it (``named_designs``), as last saved.
@@ -344,6 +358,70 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             width_mm,
             height_mm,
         )
+
+    @staticmethod
+    def make_cube(z: float = INITIAL_LENS_Z, **settings: Any) -> PlacedLens:
+        """A beam splitter cube at ``z``, not yet on the bench (``beam_splitter_cube.make_cube``)."""
+        return beam_splitter_cube.make_cube(z=z, **settings)
+
+    @keeps_instruments
+    def set_cube(
+        self,
+        element_index: int,
+        size_mm: float | None = None,
+        material: str | None = None,
+        coating: str | None = None,
+        side_deg: float | None = None,
+        turns: bool | None = None,
+        turns_back: bool | None = None,
+        kind: str | None = None,
+        turned_share: float | None = None,
+        p_transmitted: float | None = None,
+        s_turned: float | None = None,
+    ) -> None:
+        """Change a beam splitter cube, which way the light goes in it or how it is shared; None
+        keeps a setting (``beam_splitter_cube.set_cube``)."""
+        shares = dict(turned_share=turned_share, p_transmitted=p_transmitted, s_turned=s_turned)
+        beam_splitter_cube.set_cube(
+            self.state,
+            element_index,
+            size_mm,
+            material,
+            coating,
+            side_deg,
+            turns,
+            turns_back,
+            kind=kind,
+            **shares,
+        )
+
+    @staticmethod
+    def make_polarisation_plate(z: float = INITIAL_LENS_Z, **settings: Any) -> PlacedLens:
+        """A wave plate or polariser at ``z``, not yet on the bench
+        (``polarisation_plates.make_plate``)."""
+        return polarisation_plates.make_plate(z=z, **settings)
+
+    @keeps_instruments
+    def set_polarisation_plate(self, element_index: int, settings: dict[str, Any]) -> None:
+        """Change a wave plate or polariser (``polarisation_plates.set_plate``)."""
+        polarisation_plates.set_plate(self.state, element_index, **settings)
+
+    @keeps_instruments
+    def set_collar(
+        self, element_index: int, cover_glass_mm: float | None = None, gap_mm: float | None = None
+    ) -> None:
+        """Turn an objective's correction collar to a mark, or to a gap
+        (``correction_collar.set_cover_glass``, ``set_gap``)."""
+        if gap_mm is not None:
+            correction_collar.set_gap(self.state, element_index, gap_mm)
+        elif cover_glass_mm is not None:
+            correction_collar.set_cover_glass(self.state, element_index, cover_glass_mm)
+
+    @keeps_instruments
+    def set_collar_for_bench(self, element_index: int) -> correction_collar.CollarSetting:
+        """Turn the collar to its best for the glass and water on the bench, and focus again
+        (``correction_collar.set_for_bench``)."""
+        return correction_collar.set_for_bench(self.state, element_index)
 
     @keeps_instruments
     def set_gap_medium(self, gap_index: int, medium: str) -> None:
@@ -627,6 +705,37 @@ class OpticalModel(ModelFiles, ModelAnalyses):
     ) -> float | None:
         """Set the gap that was found (see ``gap_optimisation.apply_optimisation``)."""
         return gap_optimisation.apply_optimisation(self.state, result, lock, flip)
+
+    def optimise_gaps(
+        self,
+        request: DesignRequest,
+        progress: gap_search.Progress | None = None,
+        stop: Callable[[], bool] | None = None,
+    ) -> gap_search.GapsOptimisation:
+        """Find the best lengths of several gaps, changing nothing (``gap_search.optimise_gaps``)."""
+        return gap_search.optimise_gaps(self.state, request, progress, stop)
+
+    @keeps_instruments
+    def apply_optimised_gaps(
+        self, request: DesignRequest, changes: Sequence[gap_search.GapChange], design: str
+    ) -> None:
+        """Set the gaps that were found (see ``gap_search.apply_optimised_gaps``)."""
+        gap_search.apply_optimised_gaps(self.state, request, changes, design)
+
+    @keeps_instruments
+    def apply_lens_swap(
+        self,
+        request: DesignRequest,
+        element_index: int,
+        lens: PlacedLens | None,
+        flipped: bool,
+        changes: Sequence[gap_search.GapChange],
+        design: str,
+    ) -> None:
+        """Put a lens that was found in the place of another (see ``lens_swap_bench.apply_lens_swap``)."""
+        lens_swap_bench.apply_lens_swap(
+            self.state, request, element_index, lens, flipped, changes, design
+        )
 
     # ---------------------------------------------------------------- the source plane
 
@@ -927,6 +1036,14 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
 
+    def set_source_polarisation(self, kind: str, angle_deg: float | None = None) -> None:
+        """Set the polarisation of the fields' light (see ``polarisation.set_source``)."""
+        polarisation.set_source(self.state, kind, angle_deg)
+
+    def set_source_power(self, power_mw: float | None) -> None:
+        """Set the power of each beam, or none (see ``source_power.set_source_power``)."""
+        source_power.set_source_power(self.state, power_mw)
+
     def set_profile_and_fill_factor(self, profile: str | None, fill_factor: float | None) -> None:
         """Set the beam profile and fill factor, both or neither
         (see ``beam_profile.set_profile_and_fill_factor``)."""
@@ -970,6 +1087,9 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         height_mm: float | None = None,
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
+        part_number: str | None = None,
+        housing: DetectorHousing | None = None,
+        label: str | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
         return detector.set_detector(
@@ -980,6 +1100,9 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             height_mm,
             acceptance_na,
             acceptance_half_angle_deg,
+            part_number,
+            housing,
+            label,
         )
 
     def remove_detector(self) -> None:

@@ -390,6 +390,9 @@ def transmission_chart(spectrum: TransmissionSpectrum, wavelength_nm: float) -> 
                 "black box alone", wavelengths, 100.0 * spectrum.black_box, palette.FAINT, DOTTED
             )
         )
+    if spectrum.polarisation is not None:  # what wave plates, polarisers and cubes leave (#592)
+        shares = 100.0 * spectrum.polarisation
+        series.append(Series("polarisation alone", wavelengths, shares, palette.FAINT, DASHED))
     return Chart(
         "wavelength (nm)",
         "transmission (%)",

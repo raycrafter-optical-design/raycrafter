@@ -102,6 +102,7 @@ from raycrafter.core.state import (
     raycrafter_version,
 )
 from raycrafter.core.zmx_configurations import read_configurations, with_configuration
+from raycrafter.core.zmx_cube import cubes_from_folds
 from raycrafter.core.zmx_curved_mirror import (
     cones_through_disc,
     give_power,
@@ -305,7 +306,19 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         shape = _image_shape(surfaces[-1], image_toroid, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
-        refuse_folds_in_glass(faces, grouping)
+        # A mirror in the middle of a cube of glass is no mirror of the bench but its diagonal (#592).
+        scanning_folds = {scanner.fold_index for scanner in scanning}
+        if galvo is not None:
+            scanning_folds.add(galvo.fold_index)
+        diagonals = cubes_from_folds(faces, grouping, scanning_folds, notes)
+        refuse_folds_in_glass(
+            [face for index, face in enumerate(faces) if index not in diagonals], grouping
+        )
+        if grouping.unmatched_count:
+            notes.append(
+                f"{grouping.unmatched_count} lens(es) are not in the catalogue and were named "
+                '"Imported lens N".'
+            )
 
         ray_extent = traced_ray_extent(optic, faces)
         reach = None if ray_extent is None else ray_extent.radius
@@ -472,6 +485,7 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
 
     reach_mm = None if ray_extent is None else ray_extent.fold_radius_mm
     mirrors = placed_mirrors(folds, faces, reach_mm, notes)
+    kept = [index for index in range(len(folds)) if index not in diagonals]
     elements: list[AnyElement] = [*grouping.lenses, *grouping.curved_mirrors]
     first_surfaces: list[float] = [numbers[0] for numbers in grouping.lens_surface_numbers]
     first_surfaces += grouping.curved_mirror_surface_numbers
@@ -485,7 +499,12 @@ def load_zmx(file_path: str, catalog: LensCatalog, configuration: int | None = N
         elements.append(obstruction)
         first_surfaces.append(place)
     state = OpticalState(
-        elements=in_path_order(elements, first_surfaces, folds, mirrors),
+        elements=in_path_order(
+            elements,
+            first_surfaces,
+            [folds[index] for index in kept],
+            [mirrors[index] for index in kept],
+        ),
         image_z=grouping.image_z,
         image_tangential_radius_mm=shape.tangential_radius_mm,
         image_sagittal_radius_mm=shape.sagittal_radius_mm,

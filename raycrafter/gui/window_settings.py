@@ -28,10 +28,10 @@ from raycrafter.gui.plate_tilt_settings import PlateTiltSettings
 from raycrafter.lenscatalog.catalog import UNCOATED
 
 # The page is the bar's widest with everything a window has, and has to fit a window of 1150 px:
-# so it has no caption, its shapes are signs (that of the diameter stands for "⌀ =" too), and its
+# so it has no caption, its shapes are signs (that of the diameter stands for "Ø =" too), and its
 # boxes are no wider than they need.
 SHAPE_BOX_WIDTH_PX = 52  # holds a sign and the drop-down's arrow
-SHAPE_SIGNS = {ROUND: "⌀", RECTANGLE: "▭"}
+SHAPE_SIGNS = {ROUND: "Ø", RECTANGLE: "▭"}
 SIZE_BOX_WIDTH_PX = 90  # holds "500.00 mm", with room for Linux's wider serif
 MATERIAL_BOX_WIDTH_PX = 140  # holds "Calcium fluoride", with the same room
 COATING_BOX_WIDTH_PX = 160  # holds "Thorlabs A: 350-700 nm"; the list shows all of them whole
@@ -90,8 +90,8 @@ class WindowSettings(QWidget):
         )
         layout.addWidget(group("t =", self.thickness_box))
 
-        self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The window's glass")
-        self.material_choice.material_box.setFixedWidth(MATERIAL_BOX_WIDTH_PX)
+        self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The window's glass", compact=True)
+        self.material_choice.set_box_width(MATERIAL_BOX_WIDTH_PX)
         self.material_choice.material_changed.connect(
             lambda material: self.settings_changed.emit({"material": material})
         )

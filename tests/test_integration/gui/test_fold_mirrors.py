@@ -13,7 +13,7 @@ from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG, SIZE_RANGE_MM
 from raycrafter.core.plot_geometry import axis_ranges
 from raycrafter.core.state import MirrorShape, PlacedLens, PlacedMirror
 from raycrafter.gui.docked_views import DockedView
-from raycrafter.gui.lens_shapes import MirrorShapeOnPlot, mirror_is_at
+from raycrafter.gui.lens_shapes import MirrorDragRegion, MirrorShapeOnPlot, mirror_is_at
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -345,6 +345,20 @@ def test_the_drag_region_is_a_band_and_the_face_and_not_the_height_of_the_view(a
     window.close()
 
 
+def test_a_mirror_seen_edge_on_is_taken_hold_of_wherever_it_stands(application):
+    """At some z Qt lost most of the area of a mirror at 0 degrees, and the one that sends the light
+    back in the guide's isolator could not be dragged (#592, review of the whole)."""
+    region = MirrorDragRegion(values=(0, 1))
+    for z_mm in np.linspace(50.0, 900.0, 60):
+        mirror = PlacedMirror(
+            z=float(z_mm), incidence_deg=0.0, shape=MirrorShape.ROUND, diameter_mm=25.4
+        )
+        region.set_grab_area(mirror, (0.51, 0.2747))
+        for y_mm in (-12.0, -6.0, 0.3, 6.0, 12.0):
+            assert region.shape().contains(QPointF(z_mm, y_mm)), (z_mm, y_mm)
+        assert not region.shape().contains(QPointF(z_mm, 15.0))
+
+
 def test_a_mirror_is_dragged_along_the_path_and_back_past_a_lens(application):
     window = window_with_a_placed_mirror(application, z_mm=200.0)
     side_view, model = window.side_view, window.model
@@ -594,7 +608,7 @@ def test_the_folded_view_draws_the_light_turned_up_in_the_side_view_colours(appl
     assert palette.FOLD_MIRROR in pens
     assert not view.note.isVisible()
 
-    mirror_of(window).turn_deg = 0.0  # away from the viewer: out of the plane
+    mirror_of(window).turn_deg = 30.0  # out of the planes of both sections (#576)
     window.recompute_and_redraw()
     assert view.note.isVisible()
     assert view.element_items == []
@@ -644,7 +658,7 @@ def test_a_mirror_being_placed_takes_incidence_zero_and_the_boxes_of_its_shape(a
         ]
 
     # From Elliptical and from Rectangular, 0 degrees makes it round, as a selected one
-    for shape, sizes in (("ellipse", ["minor ⌀ ="]), ("rectangle", ["width =", "length ="])):
+    for shape, sizes in (("ellipse", ["minor Ø ="]), ("rectangle", ["width =", "length ="])):
         settings.incidence_box.setValue(45.0)
         settings.shape_box.setCurrentIndex(settings.shape_box.findData(MirrorShape(shape)))
         settings.shape_box.activated.emit(settings.shape_box.currentIndex())
@@ -653,11 +667,11 @@ def test_a_mirror_being_placed_takes_incidence_zero_and_the_boxes_of_its_shape(a
         assert (ghost().incidence_deg, ghost().shape) == (0.0, MirrorShape.ROUND)
         assert settings.incidence_box.value() == 0.0
         assert settings.shape_box.currentData() == MirrorShape.ROUND
-        assert shown_sizes() == ["⌀ ="]
+        assert shown_sizes() == ["Ø ="]
         assert "place Flat mirror" in window.statusBar().currentMessage()
 
     settings.incidence_box.setValue(30.0)  # tilted again: still round
     assert (ghost().incidence_deg, ghost().shape) == (30.0, MirrorShape.ROUND)
-    assert shown_sizes() == ["⌀ ="]
+    assert shown_sizes() == ["Ø ="]
     assert "place Fold mirror" in window.statusBar().currentMessage()
     window.close()

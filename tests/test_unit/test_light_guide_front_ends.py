@@ -180,7 +180,9 @@ def test_the_image_simulation_tool_draws_only_the_reason(guide_model, monkeypatc
         "draw_image_simulation",
         lambda result: reasons.append(result.unavailable_reason) or draw(result),
     )
-    assert isinstance(DesignTools(guide_model).get_image_simulation(pixels=50), bytes)
+    result = DesignTools(guide_model).get_image_simulation(pixels=50)
+    assert result["png_base64"]
+    assert result["pixel_um"] is None and result["spots_smaller_than_pixel"] is None
     assert reasons == [LIGHT_GUIDE_REASON]
 
 

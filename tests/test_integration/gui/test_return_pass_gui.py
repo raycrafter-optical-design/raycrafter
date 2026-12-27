@@ -6,16 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPointF
-from PyQt6.QtWidgets import QDialog
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QPainter
+from PyQt6.QtWidgets import QDialog, QStyle, QStyleOptionComboBox
 
 from raycrafter.core.analysis import trace_ray_bundles
+from raycrafter.core.beam_splitter_cube import make_cube
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import PlacedLens
 from raycrafter.gui import return_pass_actions
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.return_pass_actions import SendBackDialog
+from raycrafter.gui.return_pass_actions import SendBackDialog, way_out_deg
 from tests.return_pass_benches import (
     check_exact,
     double_pass_bench,
@@ -365,3 +367,110 @@ def test_no_message_tells_the_user_to_release_the_return_pass():
         for path in package.rglob("*.py")
         if named.search(path.read_text(encoding="utf-8"))
     ] == []
+
+
+# ----------------------------------------------------------------------- the dialog and message
+
+
+def cube_dialog(application, side_deg: float, **ways) -> SendBackDialog:
+    """A polarising cube set to ``side_deg``, a quarter-wave plate, a lens and the mirror; the
+    dialog as it opens."""
+    tools = tools_for_empty_bench()
+    tools.add_beam_splitter_cube(side_deg=side_deg, **ways)
+    tools.add_polarisation_plate("quarter_wave_plate", axis_deg=45.0)
+    tools.add_lens("AC254-100-A")
+    tools.add_mirror(incidence_deg=0.0)
+    window = window_of(application, tools)
+    dialog = SendBackDialog(window, tools.model.state, [3])
+    dialog.show()
+    application.processEvents()
+    return dialog
+
+
+def test_a_long_entry_of_the_back_through_box_reads_from_its_start(application):
+    dialog = cube_dialog(application, 90.0)
+    box = dialog.first_box
+    assert box.currentText().startswith("3 parts, as far as Beam splitter cube")
+    assert box.text_alignment & Qt.AlignmentFlag.AlignLeft
+    assert box.list_shows_whole_entries  # a longer name still is cut at its end
+    option = QStyleOptionComboBox()
+    box.initStyleOption(option)
+    room = box.style().subControlRect(
+        QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, box
+    )
+    assert 1.06 * box.fontMetrics().horizontalAdvance(box.currentText()) <= room.width()
+
+
+def inked(sketch, x: float, y: float) -> bool:
+    """True if the sketch has something other than paper within a pixel of this point."""
+    image = sketch.grab().toImage()
+    ratio = image.devicePixelRatio()
+    paper = image.pixelColor(1, 1)
+    return any(
+        image.pixelColor(int((x + i) * ratio), int((y + j) * ratio)) != paper
+        for i in (-1, 0, 1)
+        for j in (-1, 0, 1)
+    )
+
+
+def places_in_sketch(sketch) -> list[float]:
+    """The x of each of the four parts, as ``paintEvent`` spaces them."""
+    left, right = 74.0, sketch.width() - 62.0
+    return [left + (right - left) * place / 3 for place in range(4)]
+
+
+@pytest.mark.parametrize("side_deg, up, down", [(90.0, True, False), (270.0, False, True)])
+def test_the_sketch_draws_the_way_out_of_the_cube_up_or_down(application, side_deg, up, down):
+    sketch = cube_dialog(application, side_deg).sketch
+    cube_x = places_in_sketch(sketch)[0]
+    assert inked(sketch, cube_x, 72 - 28) is up
+    assert inked(sketch, cube_x, 72 + 28) is down
+
+
+@pytest.mark.parametrize(
+    "side_deg, expected", [(90.0, 90.0), (270.0, 270.0), (0.0, 0.0), (180.0, 180.0)]
+)
+def test_the_way_out_is_the_cubes_side_if_the_light_coming_back_is_turned(side_deg, expected):
+    cube = make_cube(side_deg=side_deg, turns=False, turns_back=True).cube
+    assert way_out_deg(cube) == expected
+    # Turned going in and straight back, it goes on past the diagonal, out of the other side
+    cube = make_cube(side_deg=side_deg, turns=True, turns_back=False).cube
+    assert way_out_deg(cube) == (expected + 180.0) % 360.0
+
+
+@pytest.mark.parametrize("side_deg, words", [(0.0, "away from you"), (180.0, "towards you")])
+def test_a_way_out_of_the_page_is_said_in_words(application, monkeypatch, side_deg, words):
+    sketch = cube_dialog(application, side_deg).sketch
+    drawn = []
+    real = QPainter.drawText
+    monkeypatch.setattr(QPainter, "drawText", lambda *args: drawn.append(args[-1]) or real(*args))
+    sketch.grab()
+    assert words in drawn
+    assert not inked(sketch, places_in_sketch(sketch)[0], 72 - 28)
+
+
+def test_the_sketch_draws_a_wave_plate_flat(application):
+    sketch = cube_dialog(application, 90.0).sketch
+    plate_x, lens_x = places_in_sketch(sketch)[1:3]
+    near_top = 72 - 32  # where a lens has narrowed to its tip, and a plate has not
+    assert inked(sketch, plate_x - 4, near_top) and inked(sketch, plate_x + 4, near_top)
+    assert not inked(sketch, lens_x + 7, near_top)
+    assert inked(sketch, plate_x + 4, 72) and not inked(sketch, plate_x + 9, 72 - 26)
+
+
+def test_the_message_after_sending_fits_and_its_detail_is_in_the_tooltip(one_way):
+    one_way.resize(1280, 840)
+    one_way.return_pass.send(MIRROR, 1)
+    one_way.recompute_and_redraw()
+    one_way.update_slow_plots()
+    status_bar = one_way.statusBar()
+    message = status_bar.currentMessage()
+    assert message == "The light goes back through 2 parts"
+    assert (
+        status_bar.toolTip() == "Change a part on either side of the mirror, and the other follows"
+    )
+    # The readouts at the right stay: the message has what they leave
+    taken = one_way.glass_readout.sizeHint().width()
+    assert 1.06 * status_bar.fontMetrics().horizontalAdvance(message) < status_bar.width() - taken
+    status_bar.showMessage("something else")
+    assert status_bar.toolTip() == ""

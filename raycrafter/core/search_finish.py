@@ -1,0 +1,225 @@
+"""The last steps that the tube lens, scan lens and expander searches share (#593): for each design
+listed what to make adjustable (``adjustments``), and the best design with each number of lenses
+(``lens_counts``). It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from raycrafter.core.adjustments import (
+    BUILDS,
+    CHECKED_BUILDS,
+    WORTH_STREHL,
+    AdjustmentAdvice,
+    Progress,
+    Stop,
+    beside_as_built,
+)
+from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
+from raycrafter.core.searched_design import Stopped
+from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+
+ADJUSTMENTS_SHARE = 0.12  # of a search's time, taken from that of the builds
+NOT_ASKED_SENTENCE = "What to make adjustable was not worked out (adjustments=False)."
+NEEDS_BUILDS_SENTENCE = (
+    "What to make adjustable was not worked out: it needs the quality as built (as_built=True)."
+)
+
+Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
+
+
+def adjustments_share(as_built: bool, adjustments: bool, share: float = ADJUSTMENTS_SHARE) -> float:
+    """What share of a search's time the advice on adjustments takes: ``share``, if it is given."""
+    return share if as_built and adjustments else 0.0
+
+
+@dataclass(frozen=True)
+class StepShares:
+    """What share of its progress bar a search gives each step; they add up to 1.
+
+    Attributes
+    ----------
+    by_count : dict of int to float
+        The search itself, for each number of lenses, in order.
+    check : float
+        The best designs through RayCrafter's own analyses.
+    build : float
+        The quality as built; 0 if it is not asked for.
+    adjust : float
+        What to make adjustable; 0 if it is not asked for.
+    """
+
+    by_count: dict[int, float]
+    check: float
+    build: float
+    adjust: float
+
+    @property
+    def search(self) -> float:
+        """All numbers of lenses together."""
+        return sum(self.by_count.values())
+
+
+def step_shares(
+    request: Any,
+    built: float,
+    searched: float,
+    weights: Mapping[int, float],
+    adjust: float = ADJUSTMENTS_SHARE,
+) -> StepShares:
+    """The shares for a request (its numbers of lenses, ``as_built`` and ``adjustments``).
+
+    Parameters
+    ----------
+    request : TubeLensRequest or ExpanderRequest
+    built : float
+        What the builds and the advice on adjustments take of all.
+    searched : float
+        What the search takes of the rest; the checks take what is left.
+    weights : mapping of int to float
+        How long each number of lenses takes, one against another.
+    adjust : float
+        What the advice on adjustments takes of all; it is part of ``built``.
+    """
+    counts = range(request.fewest_lenses, request.most_lenses + 1)
+    adjust = adjustments_share(request.as_built, request.adjustments, adjust)
+    build = built - adjust if request.as_built else 0.0
+    rest = 1.0 - build - adjust
+    total = sum(weights[count] for count in counts)
+    by_count = {count: rest * searched * weights[count] / total for count in counts}
+    return StepShares(by_count, rest * (1.0 - searched), build, adjust)
+
+
+class BestSoFar:
+    """Tells whoever asked of each design that is better than all before it.
+
+    Parameters
+    ----------
+    on_better : callable or None
+        Called with the design.
+    """
+
+    def __init__(self, on_better: Callable[[FoundDesign], None] | None) -> None:
+        self.on_better = on_better
+        self.score: tuple[int, float] = (-1, 0.0)
+
+    def add(self, design: FoundDesign) -> None:
+        """A design has been measured, or judged as built."""
+        if self.on_better is not None and design.score > self.score:
+            self.score = design.score
+            self.on_better(design)
+
+
+def _adjustments_sentence(has_image: bool) -> str:
+    """What ``FoundDesign.adjustments`` compares, for ``covered``."""
+    focus = "the image plane" if has_image else "the one gap that makes the light parallel"
+    ranking = (
+        " In the ranking one gap may be set as well (as_built.adjusted_gap says which)."
+        if has_image
+        else ""
+    )
+    return (
+        f"What to make adjustable (adjustments): each design is compared on the same {BUILDS} "
+        f"simulated builds with only {focus} set, then with one more gap set or one lens centred, "
+        f"then two; an adjustment that adds less than {WORTH_STREHL:g} is left out. "
+        f"{CHECKED_BUILDS} of the builds were traced to check. What each adds is counted from the "
+        "Strehl ratio in the ranking." + ranking
+    )
+
+
+def advise_designs(
+    designs: Sequence[FoundDesign],
+    advise: Advise,
+    asked: tuple[bool, bool],
+    covered: list[str],
+    progress: Progress,
+    stop: Stop,
+    has_image: bool = True,
+) -> bool:
+    """Work out what to make adjustable in each of ``designs`` and say in ``covered`` what was
+    compared. True if it was stopped before the end; the designs left have no ``adjustments``.
+
+    Parameters
+    ----------
+    designs : sequence of FoundDesign
+        Those that are listed.
+    advise : callable
+        The advice for one of them, given how to report progress and when to stop.
+    asked : (bool, bool)
+        The request's ``as_built`` and ``adjustments``.
+    covered : list of str
+        Added to.
+    progress, stop : callable
+        The fraction is that of this step.
+    has_image : bool
+        False for a beam expander.
+    """
+    as_built, adjustments = asked
+    if not designs:
+        return False
+    if not adjustments:
+        covered.append(NOT_ASKED_SENTENCE)
+        return False
+    if not as_built:
+        covered.append(NEEDS_BUILDS_SENTENCE)
+        return False
+    for number, design in enumerate(designs):
+
+        def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
+            progress(
+                (number + fraction) / len(designs),
+                f"What to adjust, design {number + 1} of {len(designs)} ({name}): {text}",
+            )
+
+        try:
+            if stop():
+                raise Stopped
+            advice, built = advise(design, tell, stop), design.measures.as_built
+            if built is not None:
+                # Without an image the gap that is set is what the advice calls the focus
+                beside_focus = built.adjusted_gap if has_image else None
+                advice = beside_as_built(
+                    advice, built.median_strehl, built.low_strehl, beside_focus
+                )
+            design.adjustments = advice
+        except Stopped:
+            covered.append(
+                f"Stopped while what to make adjustable was worked out: {number} of "
+                f"{len(designs)} designs have it."
+            )
+            return True
+        except ValueError as reason:
+            design.notes.append(f"What to make adjustable is not known: {reason}")
+    covered.append(_adjustments_sentence(has_image))
+    return False
+
+
+def compare_lens_counts(
+    result: TubeLensResult,
+    judged: Sequence[FoundDesign],
+    beside: Sequence[tuple[FoundDesign | None, str]],
+    searched: Sequence[int],
+    impossible: dict[int, str] | None = None,
+    counts: Sequence[int] = LENS_COUNTS,
+) -> None:
+    """Fill in a result's best design with each number of lenses, and the advice.
+
+    Parameters
+    ----------
+    result : TubeLensResult
+        Changed.
+    judged, searched, impossible, counts
+        As ``lens_counts.quality_by_lens_count``.
+    beside : sequence of (FoundDesign or None, str)
+        The simple designs it is compared with, those there are.
+    """
+    if not judged:
+        return
+    known = [(design, what) for design, what in beside if design is not None]
+    result.by_lens_count = quality_by_lens_count(
+        judged, known, searched, impossible, result.designs, counts
+    )
+    result.lens_count_advice = lens_count_advice(result.by_lens_count)

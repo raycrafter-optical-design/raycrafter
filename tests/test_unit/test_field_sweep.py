@@ -6,6 +6,8 @@ spots, and real lenses pinned to the values of the camera lens lesson (#99).
 
 import json
 import math
+import re
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,7 +21,14 @@ from raycrafter.core.field_sweep import (
     compute_rms_vs_field,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_of_view_text, footprint_view_half_width_mm
+from raycrafter.core.plot_geometry import (
+    field_of_view_heading,
+    field_of_view_out_deg,
+    field_of_view_sizes_mm,
+    field_of_view_text,
+    field_of_view_title,
+    footprint_view_half_width_mm,
+)
 from raycrafter.core.state import BeamField, ObjectPoint, state_to_dict
 from tests.act508 import act508_bench, act508_model
 
@@ -247,11 +256,17 @@ def test_angles_where_light_is_cut_off_are_marked():
     assert result.vignetted.all()
 
 
-def test_a_collimated_output_has_no_airy_radius():
+@pytest.mark.parametrize("off_by_mm", [0.0, 0.05])
+def test_light_that_leaves_parallel_has_no_spot_to_judge(off_by_mm):
+    """Also where it is a little out of adjustment: its cone would give an Airy radius of many mm,
+    which was shown beside the width of the beam."""
     model = paraxial_camera(100.0)
-    model.insert_element(model.make_paraxial_lens(50.0, LENS_Z_MM + 150.0, 25.4))
+    model.insert_element(model.make_paraxial_lens(50.0, LENS_Z_MM + 150.0 + off_by_mm, 25.4))
     model.state.image_z = LENS_Z_MM + 250.0
-    assert np.isnan(compute_rms_vs_field(model.state).airy_radius).all()
+    result = compute_rms_vs_field(model.state)
+    assert "leaves parallel" in result.unavailable_reason
+    assert result.rms_radius.size == result.airy_radius.size == result.angles_deg.size == 0
+    assert DesignTools(model).get_rms_vs_field()["note"] == result.unavailable_reason
 
 
 def test_an_object_on_the_first_lens_cannot_be_swept():
@@ -312,3 +327,57 @@ def test_the_agent_tools_give_json_with_null_for_blocked_light():
     assert sweep["curves"][0]["rms_radius_um"] == [None, None, None]
     assert sweep["curves"][0]["vignetted_angles_deg"] == [0.0, 1.0, 2.0]
     json.dumps([footprint, sweep], allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "sizes, shown",
+    [
+        ((16.0, 2.17e-15), [16.0, 0.0]),  # rounding beside a real side
+        ((1.9e-16, 2.17e-15), [0.0, 0.0]),  # light on one point at every angle
+        ((16.0, 2e-7), [16.0, 2e-7]),  # small, but real
+        ((3e-5, 2e-5), [3e-5, 2e-5]),
+    ],
+)
+def test_a_field_of_view_that_is_zero_to_rounding_shows_as_zero(sizes, shown):
+    result = SimpleNamespace(field_of_view_x_mm=sizes[0], field_of_view_y_mm=sizes[1])
+    assert field_of_view_sizes_mm(result) == shown
+
+
+def test_the_texts_of_a_scan_that_stays_on_one_point_give_no_size():
+    result = SimpleNamespace(
+        field_of_view_x_mm=1.9e-16,
+        field_of_view_y_mm=2.17e-15,
+        unavailable_reason="",
+        max_angle_deg=5.0,
+    )
+    assert field_of_view_text(result) == "every angle of ±5 deg lands on one point"
+    assert field_of_view_heading(result, []) == ""
+    assert field_of_view_title(result, []) == field_of_view_text(result)
+
+
+def test_the_field_of_view_of_a_scan_relay_is_in_degrees():
+    """Every beam of a scan relay lands on the one back aperture: its size in mm was rounding
+    noise ("16 × 2.17e-15 mm" in the home page's picture)."""
+    model = OpticalModel()
+    model.new_design_from_example("Galvo pair, scan and tube lens")
+    distortion = model.compute_distortion("chief_ray", "f-tan")
+    out_x, out_y = field_of_view_out_deg([distortion])
+    # ±5 degrees at the scanners, through a relay that makes angles a third
+    assert out_x == pytest.approx(10.0 * abs(distortion.magnification), rel=0.03)
+    assert out_y == pytest.approx(out_x, rel=0.03)
+    heading = field_of_view_heading(model.compute_footprint(), [distortion])
+    assert heading.endswith("° out, ±5° in") and "mm" not in heading
+
+
+def test_the_angles_in_and_out_of_a_beam_expander_belong_together():
+    """An ideal expander that makes angles a third: "0.94 × 0.94° out" was given for "±2° in",
+    whose light leaves over 1.33 degrees; the grid's sides are at 2 / sqrt(2) degrees."""
+    model = paraxial_camera(50.0)
+    model.insert_element(model.make_paraxial_lens(150.0, LENS_Z_MM + 200.0, 50.0))
+    model.state.fields[0].angle_deg = 2.0
+    distortion = model.compute_distortion("chief_ray", "f-tan")
+    heading = field_of_view_heading(model.compute_footprint(), [distortion])
+    out_x, out_y, angle_in = map(
+        float, re.fullmatch(r"([\d.]+) × ([\d.]+)° out, ±([\d.]+)° in", heading).groups()
+    )
+    assert out_x == out_y == pytest.approx(2.0 * angle_in / 3.0, rel=0.01)

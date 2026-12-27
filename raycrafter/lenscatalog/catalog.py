@@ -221,6 +221,16 @@ class CatalogEntry:
         cylinder: along its axis, and across it in its power section), as its file's ``SQAP``
         gives them; None for a round lens. Worked out when the catalogue is built
         (``scripts/make_catalogs.py``).
+    outside_diameter_mm : float or None
+        The glass's outside diameter (mm), where it is larger than what lets light through
+        (``outside_sizes``, #145): what a placed lens is drawn, spaced and exported at
+        (``PlacedLens.outside_diameter_mm``). None where ``semi_aperture`` is the size for both.
+    stated_clear_mm : tuple of float or None
+        The clear aperture the vendor states, where it is less than what lets light through
+        (Thorlabs, whose lens files pass light through the whole glass, #145): the diameter
+        alone, or a rectangular lens's width and height (mm). Light outside it is not stopped
+        but warned about (``core.clear_aperture``). None where light stops at the stated
+        aperture (Edmund) or the vendor states none.
     off_axis : OffAxisData or None
         Set for an off-axis parabola (#481), a mirror: ``zmx_text`` is then empty, ``focal_length``
         is its reflected focal length, ``semi_aperture`` is its face's radius, and the
@@ -256,6 +266,8 @@ class CatalogEntry:
     notes: str = ""
     provenance: str = ""
     rectangle_mm: tuple[float, float] | None = None
+    outside_diameter_mm: float | None = None
+    stated_clear_mm: tuple[float, ...] | None = None
     off_axis: OffAxisData | None = None
     on_axis: OnAxisMirrorData | None = None
     discontinued: bool = False
@@ -282,12 +294,25 @@ class CatalogEntry:
 
     @property
     def outer_diameter_mm(self) -> float:
-        """The size the lens is listed and filtered by, in mm: its mechanical diameter, or
-        the clear diameter if that is unknown (or larger, as in a few lens files). For a
-        rectangular lens, its longer side (a lens file's mechanical size is a radius)."""
+        """The size the lens is listed and filtered by, in mm: its outside diameter
+        (``outside_diameter_mm``), else its file's mechanical one, or the clear diameter if that
+        is unknown (or larger, as in a few lens files). For a rectangular lens, its longer side
+        (a lens file's mechanical size is a radius)."""
         if self.rectangle_mm is not None:
             return max(self.rectangle_mm)
+        if self.outside_diameter_mm is not None:
+            return self.outside_diameter_mm
         return max(self.mechanical_diameter_mm or 0.0, self.clear_diameter_mm)
+
+    @property
+    def glass_diameter_mm(self) -> float:
+        """The outside diameter of the glass where it is known, else the lens's one size, in mm
+        (#145): what a search's smallest diameter is compared with (``selection.search_catalog``).
+        As ``outer_diameter_mm``, but a rectangular lens's is its height, as is its
+        ``clear_diameter_mm``."""
+        if self.rectangle_mm is not None:
+            return self.rectangle_mm[1]
+        return self.outer_diameter_mm
 
     @property
     def is_negative(self) -> bool:

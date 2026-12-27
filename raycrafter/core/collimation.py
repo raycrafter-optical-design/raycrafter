@@ -145,10 +145,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     direction = _directions(rays)[through]
     divergence_urad = rms_divergence_urad(direction, weights)
 
-    # Carry the straight rays back from the image plane to the back of the last lens.
-    back_mm = state.focusing_elements[-1].back_z - state.image_z
-    at_lens = np.column_stack([rays.x, rays.y])[through]
-    at_lens = at_lens + back_mm * direction[:, :2] / direction[:, 2:]
+    at_lens = _at_last_lens(state, rays, through)
     output_diameter_mm = _diameter_mm(at_lens, direction)
     sections = has_cylinders(state)
     output_widths_mm = _widths_mm(at_lens, direction)
@@ -196,6 +193,21 @@ def rms_divergence_urad(directions: np.ndarray, weights: np.ndarray | None = Non
     mean = np.average(unit, axis=0, weights=weights)
     sines = np.linalg.norm(np.cross(unit, mean / np.linalg.norm(mean)), axis=1)
     return float(np.sqrt(np.average(sines**2, weights=weights))) * 1e6
+
+
+def _at_last_lens(state: OpticalState, rays, through: np.ndarray) -> np.ndarray:
+    """Where the rays that get through (a mask) leave the last lens: x and y (mm), one row each.
+    They are straight behind it, so they are carried back from the image plane."""
+    direction = _directions(rays)[through]
+    back_mm = state.focusing_elements[-1].back_z - state.image_z
+    at_image = np.column_stack([rays.x, rays.y])[through]
+    return at_image + back_mm * direction[:, :2] / direction[:, 2:]
+
+
+def output_diameter_mm(state: OpticalState, rays, through: np.ndarray) -> float:
+    """The diameter (mm) of the light where it leaves the last lens, as ``compute_collimation``
+    gives it, from rays already traced; ``through`` marks those that get through."""
+    return _diameter_mm(_at_last_lens(state, rays, through), _directions(rays)[through])
 
 
 def _directions(rays) -> np.ndarray:

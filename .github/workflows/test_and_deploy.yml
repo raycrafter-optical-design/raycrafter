@@ -30,14 +30,18 @@ jobs:
   test:
     needs: [linting]
     if: github.ref_type != 'tag'
-    name: ${{ matrix.os }} py${{ matrix.python-version }}
+    name: ${{ matrix.os }} py${{ matrix.python-version }} part ${{ matrix.part }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false # each part says what fails in it
       matrix:
         # Early development: one Python version on Linux only. The wider matrix (all supported
         # Python versions, macOS and Windows) comes back before the first non-preview release.
         python-version: ["3.12"]
         os: [ubuntu-latest]
+        # The suite in parts, side by side (tests/ci_plugin.py): quicker, and one machine alone ran
+        # out of memory. Together they are every test.
+        part: ["1/4", "2/4", "3/4", "4/4"]
         # include:
         # - os: macos-latest
         #   python-version: "3.13"
@@ -48,6 +52,8 @@ jobs:
     # these system libraries, which the Ubuntu runner does not have.
     env:
       QT_QPA_PLATFORM: offscreen
+      RAYCRAFTER_TEST_PART: ${{ matrix.part }}
+    timeout-minutes: 90
 
     steps:
       - name: Install Qt system libraries

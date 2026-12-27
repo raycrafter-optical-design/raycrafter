@@ -383,7 +383,7 @@ def test_the_guard_compares_the_instrument_not_its_place():
 def test_the_report_line_names_the_kind_and_inputs():
     state = model_with_relay().state
     assert instruments.describe(state, 1) == (
-        "4f relay: f1 = 50 mm, f2 = 100 mm, ⌀ = 25.4 mm (M = -2, length = 300 mm)"
+        "4f relay: f1 = 50 mm, f2 = 100 mm, Ø = 25.4 mm (M = -2, length = 300 mm)"
     )
     state.assembly_names[1] = "Relay"
     assert instruments.describe(state, 1).startswith("Relay (4f relay): ")
@@ -400,7 +400,8 @@ UNGUARDED_METHODS = {
             "designs_as_shown", "evaluated_state", "evaluation_z", "free_front_z",
             "has_unsaved_changes", "highest_source_z", "in_plossl_pair", "is_nearly_afocal",
             "lens_focal_length_mm",
-            "optimise_gap", "part_from_file", "prepare_light_sheet", "reason_no_plossl", "source_gap",
+            "optimise_gap", "optimise_gaps", "part_from_file", "prepare_light_sheet",
+            "prepare_two_photon_scan", "prepare_two_photon_spot", "reason_no_plossl", "source_gap",
             "source_image_z",
             "stop_clipped_by", "trace_at_evaluation_plane", "trace_fast",
             "unavailable_analyses", "user_part", "user_parts", "user_parts_and_problems",
@@ -411,14 +412,15 @@ UNGUARDED_METHODS = {
     ),
     # It makes an element that is not yet on the bench.
     **dict.fromkeys(
-        ["make_aperture", "make_catalogue_part", "make_lens", "make_mirror", "make_objective",
-         "make_obstruction", "make_paraxial_lens", "make_window"],
+        ["make_aperture", "make_catalogue_part", "make_cube", "make_lens", "make_mirror", "make_objective",
+         "make_obstruction", "make_paraxial_lens", "make_polarisation_plate", "make_window"],
         "not on the bench",
     ),
     # It changes the fields, light, planes, detector, phantom or tolerances: no element.
     **dict.fromkeys(
         [
             "add_field", "remove_fields", "select_field", "set_all_fields", "set_field_value",
+            "set_source_polarisation", "set_source_power",
             "set_fields_value", "set_field_values",
             "set_field_wavelengths", "set_field_colour", "set_colour_rule", "set_rays_per_field",
             "set_finite_object", "set_beam_profile", "set_gaussian_fill_factor",
@@ -450,7 +452,7 @@ UNGUARDED_METHODS = {
             "reimport_original_zmx", "undo", "redo", "record_undo_step", "amend_undo_step",
             "clear_undo_history", "add_named_design", "update_named_design",
             "edit_named_design", "remove_named_design", "delete_named_design",
-            "choose_named_design", "keep_bench_in_design", "save_user_part",
+            "choose_named_design", "replace_bench", "keep_bench_in_design", "save_user_part",
             "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
         ],
         "whole design or none",

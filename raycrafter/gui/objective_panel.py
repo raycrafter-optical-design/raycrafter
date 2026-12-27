@@ -202,7 +202,7 @@ class ObjectivePanel(DrawerPage):
                 [("WD =", self.working_distance_box), ("in", self.medium_box)],
                 [("", QLabel()), ("n =", self.index_box)],
                 [("", _heading("Back aperture"))],
-                [("⌀ =", self.pupil_diameter_box), ("at", self.pupil_distance_box)],
+                [("Ø =", self.pupil_diameter_box), ("at", self.pupil_distance_box)],
                 [("", _heading("Field limit")), ("", self.kind_box)],
                 [("", self.limit_pages)],
             ],
@@ -319,7 +319,7 @@ class ObjectivePanel(DrawerPage):
         )
         front_page = QWidget()
         self.front_grid = grid_form(
-            front_page, [[("⌀ =", self.front_diameter_box), ("at", self.front_distance_box)]]
+            front_page, [[("Ø =", self.front_diameter_box), ("at", self.front_distance_box)]]
         )
         self.front_grid.setContentsMargins(0, 0, 0, 0)
 

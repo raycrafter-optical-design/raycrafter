@@ -182,6 +182,21 @@ class _Drawing:
         self.painter.drawPolygon(_points((0, 0), (-14, -6), (-10, 0), (-14, 6)))
         self.painter.restore()
 
+    def double_arrow(self, centre: _Point, reach: int, clockwise_deg: int = 0) -> None:
+        """The direction linearly polarised light swings in: upright, or turned clockwise."""
+        angle = math.radians(clockwise_deg)
+        across, up = math.sin(angle), math.cos(angle)
+        x, y = centre
+        shaft = 0.8 * reach  # ends inside the arrowheads
+        self.stroke(
+            (x - shaft * across, y + shaft * up),
+            (x + shaft * across, y - shaft * up),
+            width=4,
+            colour=palette.TOOL_RAY,
+        )
+        self.arrow(round(x + reach * across), round(y - reach * up), clockwise_deg - 90)
+        self.arrow(round(x - reach * across), round(y + reach * up), clockwise_deg + 90)
+
     def lens(self, centre: int, radius: int, half_width: int) -> None:
         """Draw two opposing arcs of hatched glass."""
         path = _biconvex_path(centre, 50 - radius, 50 + radius, half_width)
@@ -296,6 +311,57 @@ def window_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
+def _polarisation_plate(ink: _Drawing, left: int = 35) -> None:
+    """A thin upright plate seen a little from the side: unlike the window, it has a face."""
+    ink.shape([(left, 27), (left + 18, 12), (left + 18, 73), (left, 88)], palette.TOOL_GLASS)
+
+
+def _wave_plate(ink: _Drawing) -> None:
+    """The plate with its fast axis across it, and linear light coming in."""
+    _polarisation_plate(ink)
+    ink.stroke((39, 65), (49, 35), width=2.6)
+    ink.double_arrow((16, 50), 27)
+
+
+def quarter_wave_plate_icon(with_menu_mark: bool = False) -> QIcon:
+    """A plate that makes linear light circular."""
+
+    def draw(ink: _Drawing) -> None:
+        _wave_plate(ink)
+        turn = [
+            (72 + 13 * math.cos(math.radians(angle)), 50 + 13 * math.sin(math.radians(angle)))
+            for angle in range(-20, 251, 9)
+        ]
+        ink.stroke(*turn, width=4, colour=palette.TOOL_RAY)
+        ink.arrow(76, 37, -2)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
+def half_wave_plate_icon(with_menu_mark: bool = False) -> QIcon:
+    """A plate that turns linear light."""
+
+    def draw(ink: _Drawing) -> None:
+        _wave_plate(ink)
+        ink.double_arrow((72, 50), 21, 45)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
+def polariser_icon(with_menu_mark: bool = False) -> QIcon:
+    """A ruled plate that light of both directions meets and one leaves."""
+
+    def draw(ink: _Drawing) -> None:
+        _polarisation_plate(ink, left=41)
+        for y in (34, 49, 64, 79):
+            ink.stroke((45, y), (55, y - 8), width=2)
+        ink.double_arrow((20, 50), 19, 90)
+        ink.double_arrow((20, 50), 27)
+        ink.double_arrow((76, 50), 27)
+
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
 def objective_icon() -> QIcon:
     """A brass objective with a point at its front focus."""
 
@@ -390,7 +456,7 @@ def obstruction_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, menu=with_menu_mark)
 
 
-def fold_mirror_icon() -> QIcon:
+def fold_mirror_icon(with_menu_mark: bool = False) -> QIcon:
     """A back-hatched mirror turning a ray upwards."""
 
     def draw(ink: _Drawing) -> None:
@@ -401,7 +467,21 @@ def fold_mirror_icon() -> QIcon:
         ink.arrow(50, 15, -90)
         ink.arrow(39, 50)
 
-    return _tool_icon(draw)
+    return _tool_icon(draw, menu=with_menu_mark)
+
+
+def beam_splitter_cube_icon(with_menu_mark: bool = False) -> QIcon:
+    """A glass cube whose diagonal lets a ray straight on and turns another out of its side."""
+
+    def draw(ink: _Drawing) -> None:
+        ink.box(26, 26, 74, 74, palette.TOOL_GLASS)
+        ink.stroke((26, 74), (74, 26), width=3.2)
+        ink.stroke((10, 50), (90, 50), width=3.4, colour=palette.TOOL_RAY)
+        ink.stroke((50, 50), (50, 10), width=3.4, colour=palette.TOOL_RAY)
+        ink.arrow(90, 50)
+        ink.arrow(50, 11, -90)
+
+    return _tool_icon(draw, menu=with_menu_mark)
 
 
 def custom_mirror_icon(with_menu_mark: bool = False) -> QIcon:

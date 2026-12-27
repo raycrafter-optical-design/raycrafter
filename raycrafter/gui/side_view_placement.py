@@ -10,9 +10,11 @@ from PyQt6.QtCore import QPointF, Qt, QTimer
 from PyQt6.QtGui import QCursor
 
 from raycrafter.core import return_pass_edits
+from raycrafter.core.assemblies import turned_round
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
 )
+from raycrafter.core.instruments import own_parts_reason
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
@@ -35,6 +37,7 @@ class SideViewPlacement(_SideViewPart):
     """Placing new elements with a ghost that follows the pointer."""
 
     placement: Placement | None  # set by ``SideView.__init__``, as are the others
+    ghosts_turned: bool  # "F" was pressed: what is placed goes on the other way round
 
     def start_placement(
         self,
@@ -48,12 +51,18 @@ class SideViewPlacement(_SideViewPart):
         the part's name), which are placed together as one assembly: a live instrument if
         ``instrument``, the part's recipe, is given (#398). They are not in the
         model until the user clicks. Lenses on the bench cannot be dragged meanwhile, so a
-        click near one places the new lenses rather than moving it.
+        click near one places the new lenses rather than moving it. They come turned round if
+        the ghost before was, with the same tool (``turn_ghost``).
         """
         self.cancel_placement()  # in case a previous placement is still going on
         self.close_gap_editor()
+        if instrument is None:
+            new_lenses = self._as_ghosts_are_turned(new_lenses)
         placement = Placement(
-            elements=new_lenses, assembly_name=assembly_name, instrument=instrument
+            elements=new_lenses,
+            assembly_name=assembly_name,
+            instrument=instrument,
+            section=self.section,
         )
         for element in new_lenses:
             ghost = shape_for(self.getPlotItem(), element)
@@ -97,6 +106,7 @@ class SideViewPlacement(_SideViewPart):
             self.place_name_tag()
             return
 
+        placement.pointer = scene_position
         pointer_z = view_box.mapSceneToView(scene_position).x()
         assert self.guide is not None  # made with the plot
         state = self.model.state
@@ -118,6 +128,7 @@ class SideViewPlacement(_SideViewPart):
         placement.move_to(requested_front_z if preview.front_z is None else preview.front_z)
         self.guide.arrived(requested_front_z, preview.front_z)
 
+        placement.section = self.section  # it may be switched while placing
         placement.draw()
         placement.set_visible(True)
         placement.draw_met_again(preview.met_again)
@@ -198,10 +209,58 @@ class SideViewPlacement(_SideViewPart):
         """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""
         if self.placement is None:
             return
-        self.placement.elements = new_lenses
+        self.placement.elements = self._as_ghosts_are_turned(new_lenses)
         self.placement.draw()
         self.placement.draw_met_again([])  # until the pointer moves
         self.place_name_tag()
+
+    def _as_ghosts_are_turned(self, new_elements: list[AnyElement]) -> list[AnyElement]:
+        """New elements the way round the user has chosen for this tool: as they come, or turned
+        round, unless they have one way round only."""
+        if not self.ghosts_turned:
+            return new_elements
+        try:
+            return turned_round(new_elements)
+        except ValueError:
+            return new_elements
+
+    def ghost_can_turn(self) -> bool:
+        """True if turning what is being placed changes anything ("F")."""
+        placement = self.placement
+        if placement is None or placement.instrument is not None:
+            return False
+        try:
+            return turned_round(placement.elements) != placement.elements
+        except ValueError:
+            return False
+
+    def turn_ghost(self) -> None:
+        """Turn what is being placed round where it is, as Flip would once it is on the bench; what
+        is placed next with the same tool comes that way round too.
+
+        Raises
+        ------
+        ValueError
+            If it has one way round only, saying why. Nothing is changed then.
+        """
+        placement = self.placement
+        if placement is None:
+            return
+        if placement.instrument is not None:
+            raise ValueError(
+                own_parts_reason(placement.instrument, placement.assembly_name or "part")
+            )
+        turned = turned_round(placement.elements)
+        if turned == placement.elements:  # the same both ways round
+            return
+        self.ghosts_turned = not self.ghosts_turned
+        placement.elements = turned
+        placement.ghosts.reverse()  # each draws its own kind of element
+        placement.met_again.reverse()
+        assert self.guide is not None  # made with the plot
+        self.guide.start_placement(turned)  # its focal points have moved
+        if placement.is_visible() and placement.pointer is not None:
+            self.move_ghost(placement, placement.pointer)
 
     def cancel_placement(self) -> None:
         """Stop placing a lens without adding it (Escape or right click)."""

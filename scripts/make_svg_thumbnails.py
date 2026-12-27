@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
-from matplotlib.patches import PathPatch
+from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as DrawingPath
 
 from raycrafter import palette
@@ -41,7 +41,7 @@ SIZE_PX = 320
 LINE_SCALE = 0.48
 MINIMUM_LINE_WIDTH_PT = 0.55
 SPOT_ZOOM = 1.22
-MAPS = {"psf", "wavefront_map", "image_simulation", "grid_distortion", "footprint"}
+MAPS = {"psf", "two_photon", "wavefront_map", "image_simulation", "grid_distortion", "footprint"}
 CENTRED = {"spot_diagram", "colour_spot", "detector", "footprint_diagram", "back_aperture"}
 EXAMPLE_WAVELENGTHS_NM = [486.0, 587.0, 656.0]
 PSF_PIXEL_UM = 0.8  # PSF_PIXELS of these show about 3 Airy radii either side of the peak
@@ -108,6 +108,12 @@ def bench_figure() -> Figure:
     return figure
 
 
+def _diffraction_colours() -> LinearSegmentedColormap:
+    return LinearSegmentedColormap.from_list(
+        "diffraction", [palette.PSF_SHADOW, palette.PSF_RING, palette.TOOL_BRASS, palette.PAPER]
+    )
+
+
 def psf_figure() -> Figure:
     """An Airy pattern: a narrow beam on the axis through an achromat (diffraction limited),
     with a gentle contrast so that its rings show."""
@@ -117,13 +123,42 @@ def psf_figure() -> Figure:
     model.autofocus()
     result = compute_psf(model.state, pixel_um=PSF_PIXEL_UM)
     figure = draw_psf(replace(result, intensity=result.intensity**PSF_GAMMA))
-    figure.axes[0].images[0].set_cmap(
-        LinearSegmentedColormap.from_list(
-            "diffraction", [palette.PSF_SHADOW, palette.PSF_RING, palette.TOOL_BRASS, palette.PAPER]
-        )
-    )
+    figure.axes[0].images[0].set_cmap(_diffraction_colours())
     for line in list(figure.axes[0].lines):  # the dashed Airy circle is not part of a PSF
         line.remove()
+    return figure
+
+
+def two_photon_state() -> OpticalState:
+    """An achromat at 920 nm, with a beam on the axis and one a little off it."""
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-050-B", thorlabs.VENDOR_NAME)
+    model.set_field_value(0, "diameter_mm", 12.0)
+    model.add_field()
+    model.set_field_value(1, "angle_deg", 2.5)
+    model.set_field_wavelengths([920.0])
+    model.select_field(0)
+    model.autofocus()
+    return model.state
+
+
+def two_photon_figure() -> Figure:
+    """The spot of an ideal lens of high NA from the side: longer along the light."""
+    model = OpticalModel(empty=True)
+    model.insert_element(model.make_paraxial_lens(10.0))
+    model.set_field_value(0, "diameter_mm", 16.0)
+    model.set_field_wavelengths([920.0])
+    model.autofocus()
+    figure = draw_named_plot(model.state, "two_photon")
+    figure.axes[0].remove()  # the picture along the light
+    axes = figure.axes[0]
+    for outline in list(axes.collections):
+        outline.remove()
+    axes.images[0].set_cmap(_diffraction_colours())
+    axes.set_xlim(axes.get_ylim())  # square, the light still from above
+    axes.add_patch(
+        Rectangle((0, 0), 1, 1, transform=axes.transAxes, color=palette.PSF_SHADOW, zorder=-1)
+    )
     return figure
 
 
@@ -187,6 +222,8 @@ def zernike_triangle_figure() -> Figure:
 OWN_DESIGN: dict[str, Callable[[], Figure]] = {
     BENCH_KIND: bench_figure,
     "psf": psf_figure,
+    "two_photon": two_photon_figure,
+    "two_photon_scan": lambda: draw_named_plot(two_photon_state(), "two_photon_scan"),
     "colour_spot": colour_spot_figure,
     "vignetting": vignetting_figure,
     "zernike_triangle": zernike_triangle_figure,

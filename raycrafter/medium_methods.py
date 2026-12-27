@@ -123,7 +123,8 @@ class MediumMethods:
         The fields are then defined in that medium, as for an object under a dipping
         objective: an object point's NA is n sin(theta), which must be less than the
         medium's index n. The medium is given as for ``set_gap_medium``; "air" empties the
-        gap.
+        gap. On an empty bench it stays in front of the first element then put there, and
+        behind that is air.
 
         Raises
         ------

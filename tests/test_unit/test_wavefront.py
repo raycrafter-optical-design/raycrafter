@@ -179,13 +179,11 @@ def test_a_badly_aberrated_system_gives_no_false_strehl():
 
 
 @pytest.mark.parametrize("build", [examples.scan_relay, examples.galilean_beam_expander])
-def test_a_collimated_output_has_no_psf_but_a_strehl_ratio(build):
-    """Issue #114."""
+def test_a_collimated_output_has_a_strehl_ratio_and_a_psf_that_is_an_angle(build):
+    """Issues #114 and #596 (``test_far_field``)."""
     state = build()
 
-    assert compute_psf(state).unavailable_reason.startswith(
-        "No diffraction image: the output is collimated"
-    )
+    assert compute_psf(state).far_field is not None
     bench = Bench(empty=True)
     bench._tools.model.state = replace(state)
     sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)

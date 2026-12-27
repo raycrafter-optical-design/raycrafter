@@ -161,23 +161,28 @@ def test_with_many_waves_of_coma_it_is_the_diffraction_mtf():
 
 
 def test_too_aberrated_for_diffraction_the_geometric_mtf_is_given():
-    """MPD129-G01 at 1 degree: 16 waves RMS (Zemax 16.1), an RMS spot of 139 um (Zemax's own
-    rays 145 um); Zemax's FFT MTF is aliased there. The geometric MTF is given, and says so."""
-    state = oap_at(1.0)
+    """A plano-convex lens at f/1.7: its spherical aberration bends the wavefront by 0.7 waves
+    between rays, too much for each frequency on its own as well (``shifted_pupil``, #440). The
+    geometric MTF is given, and says so."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1951-A")
+    bench.set_field(0, diameter_mm=15.0, wavelength_nm=550.0)
+    bench.autofocus()
+    state = bench.state()
     result = mtf.compute_mtf(state)
     assert not result.unavailable_reason and result.geometric
     assert result.notes[0].startswith("Too aberrated for a diffraction MTF (550 nm)")
-    assert np.isfinite(result.tangential).all() and np.isfinite(result.sagittal).all()
-    # The spot is about 0.14 mm in RMS radius: the contrast is half gone by 2 cycles/mm.
-    assert 10.0 < result.frequency[-1] < 100.0
     for name in ("tangential", "sagittal"):
         curve = getattr(result, name)
         assert curve[0] == pytest.approx(1.0)
-        assert 0.2 < float(np.interp(2.0, result.frequency, curve)) < 0.6
-    assert result.tangential == pytest.approx(mtf.compute_mtf(state, geometric=True).tangential)
+        shown = np.isfinite(curve)
+        assert curve[shown][-1] < 0.5 * curve[0] and result.frequency[shown][-1] > 10.0
+    asked_for = mtf.compute_mtf(state, geometric=True)
+    np.testing.assert_array_equal(result.tangential, asked_for.tangential)
 
     colour = compute_polychromatic_mtf(state)  # one wavelength: the same
-    assert colour.geometric and colour.tangential == pytest.approx(result.tangential)
+    assert colour.geometric
+    np.testing.assert_allclose(colour.tangential, result.tangential)
 
 
 def test_scripts_and_agents_can_ask_for_it():

@@ -103,7 +103,7 @@ class ToleranceTools:
         its distance to the first lens. return_mirror_tilt_deg: the tilt of the mirror that
         sends the light back (send_light_back), about x and y. included_tolerances: any of decentre_mm, tilt_deg,
         gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
-        (its placing). monte_carlo_builds 1 to 20000.
+        (its placing). monte_carlo_builds 0 (none) to 20000.
         Returns get_tolerances.
         """
         self.model.set_tolerances(
@@ -191,7 +191,8 @@ class ToleranceTools:
         index to set_element_tolerances' values, e.g. {"2": {"decentre_mm": 0.02}}).
 
         The result: advice (the verdict: quality, nine_in_ten_strehl, holders with status
-        must / care / relaxed, shims with the gap change covering 90 and 95 % of builds,
+        must / care / relaxed, shims with the gap change covering 90 and 95 % of builds (helps
+        false: it need not be adjustable; at_limit_share: builds at the end of the range tried),
         focal-plane tilt and edge defocus, image shift, refocus_range_90_um: the focus travel
         from where the build puts the image plane), sensitivity (each
         error alone at ± its tolerance, costliest first: strehl_change with the compensators
@@ -199,7 +200,7 @@ class ToleranceTools:
         holder_spec (each error's limit for a drop of strehl_drop; null = none within 16x),
         monte_carlo (percentiles, yield, min, max of each quantity; every build's values
         with include_builds), nominal (the design, per field), compensator_gaps, field_grid,
-        tolerance_set (as used). Strehl ratios are the worst over 13 field points.
+        tolerance_set (as used). Strehl ratios are the worst over 13 field points (5 with one scanner).
         """
         state = self.changed_design(
             dict(

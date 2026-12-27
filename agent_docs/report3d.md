@@ -2,7 +2,7 @@
 
 ## Scope
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
-`c.folded_drawing`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
+`c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
 Tests: unit `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
@@ -39,6 +39,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (`phantom_layout` -> `PhantomLayout`: coverslip by `scattered_collection.has_coverslip`, its glass and
   thickness, the gap in front of `objective_front_element` (as the analyses) and its medium, and `between`:
   any other gaps and windows (`Layer`), walked as `_flat_layers` does; 2p_tissue_phantom #71). Drawn by `g.phantom_sketch`.
+- Beam splitter cubes (#592): `fold_path.folds` lists the mirrors and the cubes that turn the light (`Fold`; `folds_path`). OL has no
+  surface at a cube's diagonal, so `scene.rays_in_space` adds the point where each ray meets it (`_with_diagonal_row`).
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `is_mirror_shadow` (an obstruction where a tilted mirror of another leg is, e.g. a Newtonian's diagonal:
@@ -63,6 +65,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - A cage cube (#450) is drawn cut, from `c.cage_cube_drawing.section_cut` on its front section
   only (side view, report: engraved brass), and whole in 3D (`c.scene.cube_object`, kind
   `MOUNT`, report layer "Mounts"). The report's table gives it one row. See optomech.
+- `c.cube_ways` (#592): the first 15 mm of the light a beam splitter cube does not send along the design, and the share going each way.
+  `cube_ways(state)` (shares, `c.polarisation`; no trace; a cube that sends all one way is left out), `ways_drawing` (straight, or folded with `legs`), `aside_in_space` (3D).
+  **Rule**: a cube is its own mirror image in its diagonal, so on the leg behind it the other way out is always towards `turn_deg`, whether the design turns or not; a ray's stub is the mirror image of how it goes on. Light going back along the design's own (to the source) has
+  an arrow, no lines (`_is_along_the_path`); out of the page: a ring with a cross or dot. Drawn by `g.cube_ways_marks`, `r.cube_ways_figure`, `c.scene.cube_way_objects` (dashes cut from lines, paler colour: the viewers have neither dashes nor see-through lines; no words). Tests: unit `test_cube_ways`.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
@@ -86,7 +92,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `rim_points`); STEP writes the same solids (cad.md, #385). The axis bends at each mirror's axis point.
   A curved image (#191, #195) is a cap of its surface in 3D and a solid curve with a faint vertex line
   in the ray diagram (`image_profile`, `image_half_height_mm`). The detector follows the
-  surface in 3D (`scene.detector_object`), the ray diagram and the SV.
+  surface in 3D (`scene.detector_object`; a named one's housing: `housing_object`), the ray diagram and the SV.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
@@ -180,23 +186,28 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
   fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
+- `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
+  from 0, as the report's Parts table and the window.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents). With a light guide (#331): `draw_core_image` is its spot diagram; the
   others of `light_guide.NOT_FOR_LIGHT_GUIDE` draw their result's reason, as for any reason. A geometric MTF
   (`MtfResult.geometric`, #551) names its curves "(geometric)" (`draw_mtf`, `mtf_chart`, `draw_colour_mtf`) and its
   cards "Geometric MTF" / "Polychromatic geometric MTF"; the header's Strehl reading gives a bound (`strehl_text`).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
-  `glass_cards`: the tiles and the two cards with their tables, only with real glass;
+  `glass_cards`; with `r.polarisation_report` (`polarisation_card`, #592: a table per wavelength, only for a design with something polarised;
+  `polarisation_rows` are the window's too): the tiles and the two cards with their tables, only with real glass;
   the objective left out by default, with it behind a checkbox (`c.transmission.objective_to_leave_out`, #429; CSS only), also in
   the header, and in the comparison table and the window's footer (#527);
   card titled "Glass and coating transmission", its table one row per lens: coating
   (`coating_text`), reflected, absorbed, passes; the header's indicator and tile "Glass and coatings", #301).
+- `r.light_on_target_report` (#592): the tile "On the detector" and card "Light on the detector" (a row per beam), as `c.light_on_target.says_something`.
 - `r.collection_report` (#301): `collection_tile` (the header's "Light delivered" tile, beside the glass one, via
   `key_numbers(delivered=)`), `collection_card` (key `collection`, section "Pupils and detector": per wavelength
   delivered, rims/apertures/detector only, glass and coatings behind, where the rest is lost; notes), text helpers
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
-- `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
+- `r.wavefront_figures`: `draw_psf` (against the angle for a collimated output, #596: that card is no longer left out), `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
   "footprint" card is titled "Field of view".

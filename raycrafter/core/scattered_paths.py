@@ -31,7 +31,7 @@ going). From those:
 
 Geometric only, as ``scattered_collection``: no glass, coating or Fresnel loss at the design's
 surfaces, and a black box's rays outside the beam it was fitted to are traced as it gives them.
-A design with fold mirrors is not drawn (``unavailable_reason``). It has no Qt code.
+A design whose path folds is not drawn (``unavailable_reason``). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -289,7 +289,7 @@ def compute_scattered_paths(
     result = ScatteredPaths(fraction=fraction)
     reason = phantom_unavailable_reason(state, phantom)
     if not reason and is_folded(state):
-        reason = "Not drawn for a design with fold mirrors"
+        reason = "Not drawn for a design whose path folds (at a mirror or in a cube)"
     if reason:
         result.unavailable_reason = reason
         return result

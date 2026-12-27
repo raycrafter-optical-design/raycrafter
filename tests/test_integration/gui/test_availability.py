@@ -31,7 +31,8 @@ def test_tabs_are_greyed_with_the_reason_and_come_back(application, discard_unsa
 
     window.files.new_from_example("4f scan system")  # collimated
     window.update_slow_plots()
-    for panel in (window.through_focus_panel, window.psf_panel, window.mtf_panel):
+    assert enabled(window, window.psf_panel)  # its far field, as an angle (#596)
+    for panel in (window.through_focus_panel, window.mtf_panel):
         assert not enabled(window, panel)
         assert "collimated" in tooltip(window, panel).lower()
     assert enabled(window, distortion)  # the distortion of an afocal output still applies

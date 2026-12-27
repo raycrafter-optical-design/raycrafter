@@ -164,7 +164,7 @@ def face_as_plossl(left: PlacedLens, right: PlacedLens) -> None:
     The left lens is flipped if needed so its inner face (``_inner_face_is_first``) is at
     its back, and the right lens so that it is at its front. The right lens is then moved so
     that the closest points of the facing surfaces are PLOSSL_GAP_MM apart. The gap is
-    measured along z across the smaller clear aperture: at the vertices for two convex
+    measured along z across the smaller of the two glasses: at the vertices for two convex
     surfaces, nearer the rim if either is concave.
     """
     left.flipped = _inner_face_is_first(left)  # moves the inner face to the back

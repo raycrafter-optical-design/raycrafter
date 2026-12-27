@@ -648,6 +648,7 @@ def test_an_afocal_phantom_design_greys_the_image_tabs_as_the_report_leaves_them
         "focal_rays": window.focal_rays_panel,
         "mtf": window.mtf_panel,
         "psf": window.psf_panel,
+        "two_photon": window.two_photon_panel,
         "opd_fan": window.opd_fan_panel,
         "wavefront_map": window.wavefront_map_panel,
         "footprint": window.footprint_panel,

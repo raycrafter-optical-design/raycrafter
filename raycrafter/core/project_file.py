@@ -29,14 +29,16 @@ import os
 import stat
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from raycrafter.core import media, scanner_parts, scanners
 from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
+from raycrafter.core.detector_parts import CUSTOM, housing_from_plain
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import (
@@ -60,6 +62,9 @@ from raycrafter.core.project_fields import (
     field_to_dict,
     light_guide_to_dict,
     read_light_guide,
+    source_polarisation_from_file,
+    source_polarisation_to_file,
+    source_power_from_file,
 )
 from raycrafter.core.project_values import (
     ProjectFileError,
@@ -133,6 +138,8 @@ DESIGN_KEYS = [
     "fast_scanner",
     "instruments",
     "return_passes",
+    "source_polarisation",
+    "source_power_mw",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
@@ -141,6 +148,8 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "fast_scanner": None,  # the scanner the sweeps turn: automatic (#451)
     "instruments": [],  # live instruments (#377): none
     "return_passes": [],  # light sent back through the same lenses (#588): none
+    "source_polarisation": None,  # the light's polarisation (#592): unpolarised
+    "source_power_mw": None,  # the power of each beam (#592): not given
     "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
     "image_aspheric_coefficients": [],
 }
@@ -162,6 +171,11 @@ DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS, "acceptance_na", "acceptance_half
 # Detector keys added without a new format version (#341, as ``ADDED_DESIGN_KEYS``): key -> its
 # value in a file that lacks it. Never change a value here.
 ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
+# The key of a named detector (#593), written only for one: a RayCrafter before it opens every
+# other design, and refuses this one, whose housing it would leave out.
+DETECTOR_PART_KEY = "part_number"
+# Likewise written only where a custom detector has one: its housing and its name (#593)
+DETECTOR_HOUSING_KEY, DETECTOR_NAME_KEY = "housing", "name"
 ASSEMBLY_KEYS = ["id", "name"]
 SOURCE_KEYS = [
     "format",
@@ -319,6 +333,10 @@ def _design_to_dict(state: OpticalState) -> dict:
         # Written only when there is one, so that an older RayCrafter opens every other design (and
         # refuses this one, as it would let the two passes of a lens drift apart).
         **({"return_passes": return_passes_to_file(state)} if state.return_passes else {}),
+        # Likewise: an older RayCrafter would give shares of the light that are not this design's.
+        **source_polarisation_to_file(state.source_polarisation),
+        # Likewise written only when given, so that an older RayCrafter opens the others
+        **({} if state.source_power_mw is None else {"source_power_mw": state.source_power_mw}),
     }
 
 
@@ -331,6 +349,9 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
         **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
         "acceptance_na": detector.acceptance_na,
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
+        **({} if detector.part_number is None else {DETECTOR_PART_KEY: detector.part_number}),
+        **({} if detector.housing is None else {DETECTOR_HOUSING_KEY: asdict(detector.housing)}),
+        **({DETECTOR_NAME_KEY: detector.label} if detector.label else {}),
     }
 
 
@@ -604,6 +625,12 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
             if problem is not None:
                 raise ProjectFileError(f"{prefix}element {index} is a curved mirror. {problem}.")
     _join_fold_mirror_media(state, prefix, notes)
+    state.source_polarisation = source_polarisation_from_file(
+        data["source_polarisation"], f"{prefix}source_polarisation"
+    )
+    state.source_power_mw = source_power_from_file(
+        data["source_power_mw"], f"{prefix}source_power_mw"
+    )
     try:
         left_out = read_return_passes(state, data["return_passes"])
     except ValueError as error:
@@ -684,9 +711,15 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
-    data = {**ADDED_DETECTOR_KEYS, **data}
-    check_keys(data, DETECTOR_KEYS, where)
-    sizes = {key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    seldom = {DETECTOR_PART_KEY: CUSTOM, DETECTOR_HOUSING_KEY: None, DETECTOR_NAME_KEY: ""}
+    data = {**ADDED_DETECTOR_KEYS, **seldom, **data}
+    check_keys(data, [*DETECTOR_KEYS, *seldom], where)
+    label = read_text(data[DETECTOR_NAME_KEY], f"{where}: {DETECTOR_NAME_KEY}")
+    plain_housing = data[DETECTOR_HOUSING_KEY]
+    part_number = read_text(data[DETECTOR_PART_KEY], f"{where}: {DETECTOR_PART_KEY}")
+    sizes: dict[str, Any] = {
+        key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS
+    }
     na = data["acceptance_na"]
     acceptance_na = None if na is None else read_number(na, f"{where}: acceptance_na")
     angle = data["acceptance_half_angle_deg"]
@@ -695,13 +728,15 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
     )
     state = OpticalState()
     try:
-        return set_detector(
+        set_detector(
             state,
             shape=read_text(data["shape"], f"{where}: shape"),
             acceptance_na=acceptance_na,
             acceptance_half_angle_deg=half_angle,
             **sizes,
         )
+        housing = None if plain_housing is None else housing_from_plain(plain_housing)
+        return set_detector(state, part_number=part_number, housing=housing, label=label)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

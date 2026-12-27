@@ -34,6 +34,8 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import cage_cubes, instruments, obstructions, return_pass
+from raycrafter.core.beam_splitter_cube import share_text, ways_text
+from raycrafter.core.correction_collar import has_collar, setting_text
 from raycrafter.core.element_drawing import (
     black_box_side_text,
     focal_length_label,
@@ -43,7 +45,9 @@ from raycrafter.core.element_drawing import (
 )
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_apertures import input_stop_diameter_mm
 from raycrafter.core.plot_geometry import field_name, field_position_text
+from raycrafter.core.polarisation_plates import axis_text
 from raycrafter.core.state import (
     AnyElement,
     ObjectPoint,
@@ -57,7 +61,7 @@ from raycrafter.core.state import (
 from raycrafter.gui.field_controls import colour_swatch
 from raycrafter.gui.style import section_label, serif_family
 from raycrafter.gui.tool_icons import delete_icon
-from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import DISCONTINUED
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
@@ -106,14 +110,24 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
             turns,
             *([f"offset {element.offset_mm:.3g} mm"] if element.offset_mm != 0.0 else []),
         ]
-    details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if element.cube is not None:  # its size and glass are in its name
+        return [ways_text(element.cube), share_text(element.cube)]
+    if element.polarisation is not None:  # its size and wavelength are in its name
+        return [axis_text(element.polarisation)]
+    details = [
+        element.vendor,
+        element.mount_type,
+        f"Ø{2.0 * element.outside_semi_diameter_mm:g} mm",
+    ]
     if vendors.is_discontinued(element.part_number, element.vendor):
         details.insert(1, DISCONTINUED)
     if element.is_black_box:
         details.append("black box")
-        stop_mm = whitebox.input_stop_diameter_mm(element.black_box)
-        if stop_mm is not None:
-            details.append(f"input stop \u00d8{stop_mm:g} mm")
+    stop_mm = input_stop_diameter_mm(element)
+    if stop_mm is not None:
+        details.append(f"input stop \u00d8{stop_mm:g} mm")
+    if has_collar(element):
+        details.append(setting_text(element))
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]

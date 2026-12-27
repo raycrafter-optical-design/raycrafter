@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 
+from raycrafter.lenscatalog import outside_sizes, thorlabs_apertures
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -159,11 +160,34 @@ def mount_type_of(lens_record: dict) -> str | None:
 
 
 def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
-    """Make a CatalogEntry from one lens record of the Thorlabs catalogue."""
+    """Make a CatalogEntry from one lens record of the Thorlabs catalogue.
+
+    Light passes through the whole glass, as in Thorlabs' lens files (or, of a few molded
+    aspheres, the smaller aperture the file gives). The clear aperture Thorlabs states
+    (``thorlabs_apertures``) is where it guarantees quality, not where light stops (#145).
+    """
+    clear_diameter_mm = lens_record["max_clear_diameter_mm"]
+    rectangle_mm = _rectangle(lens_record)
+    outside_mm, size_note = None, ""
+    if rectangle_mm is None:
+        outside_mm, size_note = outside_sizes.outside_diameter(
+            part_number,
+            lens_record["description"],
+            lens_record["mechanical_diameter_mm"],
+            clear_diameter_mm,
+        )
+    if size_note == outside_sizes.NOT_STATED_NOTE:
+        size_note = ""  # the whole glass is clear, so its one size is the outside one
+    glass_mm = rectangle_mm or (outside_mm or clear_diameter_mm,)
+    stated_mm = thorlabs_apertures.stated_clear_size(part_number, lens_record["family"], glass_mm)
+    if stated_mm is not None:
+        lets_through_mm = rectangle_mm or (clear_diameter_mm,)
+        if all(stated >= size for stated, size in zip(stated_mm, lets_through_mm)):
+            stated_mm = None  # light already stops there
     return CatalogEntry(
         part_number=part_number,
         zmx_text=lens_record["zmx"],
-        semi_aperture=lens_record["max_clear_diameter_mm"] / 2.0,
+        semi_aperture=clear_diameter_mm / 2.0,
         focal_length=lens_record["efl_mm"],
         category=category_of(lens_record),
         family=lens_record["family"],
@@ -172,10 +196,12 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         mount_type=mount_type_of(lens_record),
         coating_range_nm=COATING_RANGES_NM.get(lens_record["coating"]),
         reflectance_bands=COATING_REFLECTANCE.get(lens_record["coating"], ()),
-        description=lens_record["description"],
+        description=outside_sizes.with_note(lens_record["description"], size_note),
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
         discontinued=lens_record.get("discontinued", False),  # absent means still sold
-        rectangle_mm=_rectangle(lens_record),
+        rectangle_mm=rectangle_mm,
+        outside_diameter_mm=outside_mm,
+        stated_clear_mm=stated_mm,
     )
 
 

@@ -108,6 +108,14 @@ WINDOW_MATERIALS = (
     ),
 )
 
+# The glasses of a beam splitter cube (#592), in the order offered: what catalogue cubes are mostly
+# made of.
+CUBE_MATERIALS = (
+    NamedMaterial("N-BK7", "N-BK7"),
+    NamedMaterial("N-SF1", "N-SF1"),
+    NamedMaterial("SILICA", "UV fused silica"),
+)
+
 
 # The media that may fill a gap, in the order offered. Air first: the default.
 IMMERSION_MEDIA = (
@@ -131,7 +139,9 @@ IMMERSION_MEDIA = (
     ),
     NamedMaterial(GLYCEROL, "Glycerol", "Glycerol (Gupta et al. 2022), fitted from 400 to 710 nm."),
 )
-_NAMED_MATERIALS = WINDOW_MATERIALS + IMMERSION_MEDIA
+# Media of the glass catalogues that are not in the short list, but are named there in capitals.
+OTHER_MEDIA = (NamedMaterial("SEAWATER", "Sea water"),)
+_NAMED_MATERIALS = WINDOW_MATERIALS + CUBE_MATERIALS + IMMERSION_MEDIA + OTHER_MEDIA
 
 
 def optiland_source(name: str) -> MaterialSource | None:
@@ -163,7 +173,7 @@ def material_in_text(name: str) -> str:
     """A material's label as it reads inside a sentence: "water", but the name of a glass
     ("N-BK7") and "Custom (nd 1.45, Vd 60)", whose capitals name its lines, stay as they are."""
     label = material_label(name)
-    is_own_label = any(name == medium.name for medium in IMMERSION_MEDIA)
+    is_own_label = any(name == medium.name for medium in IMMERSION_MEDIA + OTHER_MEDIA)
     if not is_own_label or model_glass_numbers(name) is not None:
         return label
     return label[0].lower() + label[1:]

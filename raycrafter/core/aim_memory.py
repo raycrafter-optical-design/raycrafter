@@ -1,7 +1,8 @@
 """What aiming the fields at a filled stop remembers from one launch to the next
 (``stop_aiming``, ``ray_launch``): the last solutions, the chief rays and the aiming maps
 (``aim_maps``). All of it is only a place to start from or a result to take as found on the
-very same system, so a memory never changes what is solved.
+very same system, so a memory does not change what is solved, only (rarely) which of two rays
+that cross the stop at one place is found.
 """
 
 from __future__ import annotations
@@ -37,11 +38,14 @@ class AimMemory:
 
     Between two redraws of a drag the rays hardly move, so starting from the last solution
     takes far fewer traces than starting afresh. What is remembered is only a first guess:
-    the result is solved to the same targets either way.
+    the result is solved to the same targets either way. Where a pupil folds over, though, two
+    rays cross the stop at one place, and which is found can depend on the start: once edits
+    have settled, the window aims again with an empty memory (``gui.exact_spots``).
     """
 
     def __init__(self) -> None:
         self.solutions: dict[tuple, Solution] = {}
+        self.launches = 0  # how many launches at a stop have used it
         # Each field's aiming map (``aim_maps``) from its last fresh aiming, by
         # ``light_key``: a start for aiming it again, at any pupil points.
         self.maps: dict[tuple, AimMap] = {}

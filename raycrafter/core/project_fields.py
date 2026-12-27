@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from raycrafter.core.light_guide import check_settings as check_light_guide
 from raycrafter.core.light_guide import fields_match_guide
+from raycrafter.core.polarisation import make_source
 from raycrafter.core.project_values import (
     ProjectFileError,
     check_keys,
@@ -19,6 +20,7 @@ from raycrafter.core.project_values import (
     read_optional_text,
     read_text,
 )
+from raycrafter.core.source_power import check_power
 from raycrafter.core.state import (
     AnyField,
     BeamField,
@@ -28,6 +30,8 @@ from raycrafter.core.state import (
     LightGuide,
     ObjectPoint,
     OpticalState,
+    PolarisationKind,
+    SourcePolarisation,
     VignettingFactors,
 )
 
@@ -250,3 +254,51 @@ def _object_point_from_dict(data: dict, where: str) -> ObjectPoint:
         wavelength_nm=wavelength_nm,
         colour=read_optional_text(data["colour"], f"{where} colour"),
     )
+
+
+# ------------------------------------------------------------------- the polarisation of the light
+
+
+def source_polarisation_to_file(source: SourcePolarisation) -> dict:
+    """The light's polarisation (#592) as a key of the design; nothing for unpolarised light, so
+    that an older RayCrafter opens the file."""
+    if source.kind == PolarisationKind.UNPOLARISED:
+        return {}
+    return {"source_polarisation": {"kind": str(source.kind), "angle_deg": source.angle_deg}}
+
+
+def source_polarisation_from_file(data: object, where: str) -> SourcePolarisation:
+    """The light's polarisation from ``source_polarisation_to_file``'s value; None is unpolarised.
+
+    Raises
+    ------
+    ProjectFileError
+        If it is not one RayCrafter knows.
+    """
+    if data is None:
+        return SourcePolarisation()
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    check_keys(data, ["kind", "angle_deg"], where)
+    kind = read_text(data["kind"], f"{where} kind")
+    angle_deg = read_number(data["angle_deg"], f"{where} angle_deg")
+    try:
+        return make_source(kind, angle_deg if kind == PolarisationKind.LINEAR else None)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def source_power_from_file(data: object, where: str) -> float | None:
+    """The power of each beam in mW (#592); None if the file gives none.
+
+    Raises
+    ------
+    ProjectFileError
+        If it is not a positive number.
+    """
+    if data is None:
+        return None
+    try:
+        return check_power(read_number(data, where))
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error

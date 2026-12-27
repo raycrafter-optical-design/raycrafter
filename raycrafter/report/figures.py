@@ -77,6 +77,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
+from raycrafter.core.two_photon import compute_two_photon_scan, compute_two_photon_spot
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
 from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
 from raycrafter.report import linking
@@ -791,6 +792,8 @@ PLOT_KINDS = (
     "rms_vs_field",
     "vignetting",
     "psf",
+    "two_photon",
+    "two_photon_scan",
     "wavefront_vs_field",
     "colour_spot",
     "colour_mtf",
@@ -840,6 +843,8 @@ EVALUATION_PLANE_PLOTS = (
     "rms_vs_field",
     "vignetting",
     "psf",
+    "two_photon",
+    "two_photon_scan",
     "wavefront_vs_field",
     "colour_spot",
     "colour_mtf",
@@ -957,6 +962,12 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotCh
         if kind == "psf":
             return wavefront_figures.draw_psf(compute_psf(state))
         return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
+    if kind in ("two_photon", "two_photon_scan"):
+        from raycrafter.report import two_photon_figures  # here: it imports this module
+
+        if kind == "two_photon":
+            return two_photon_figures.draw_two_photon_spot(compute_two_photon_spot(state))
+        return two_photon_figures.draw_two_photon_scan(compute_two_photon_scan(state))
     if kind in ("colour_spot", "colour_mtf", "focal_shift"):
         from raycrafter.report import polychromatic_figures  # here: it imports this module
 

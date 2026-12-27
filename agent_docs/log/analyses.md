@@ -754,7 +754,7 @@ N: with no stop filled, where the SP is now matters, as it does for the design's
 ### 261225 The pupil weights on the reference sphere: the sphere's own J (#580, evaluation #266)
 D: `PupilWave.psf_ray_weights`, `cosine_amplitude` and `quadrature_strehl_terms` take J from the cosines they lay the pupil out in: the wavelets' on the reference sphere, the rays' only where the rays' own cosines are used. No guard for cut pupils. Supersedes #236's choice of the rays' J for the PSF, made because it was nearer Zemax's Huygens Strehl ratio of a clipped fold relay. Reviewed (evaluation #266); the operator's standing approval for reviewed fixes.
 W: the light of a pupil cell crosses the sphere over R^2 J_s / N, so with the rays' J each cell's light went as J_rays / J_s. Against exact scalar MTFs built from Zemax's rays (no sphere, no weights): seidel_ideal_stop_then_singlet 3 deg 0.0084 -> 0.0004, fold_periscope 0.0031 -> 0.0004 (0 deg) and 0.0201 -> 0.0024 (2 deg, clipped), Galilean_telescope 0.0024 -> 0.0006. Against Goodman's pupil integral, 1.5 waves of W040 over 68 Fresnel zones: 0.04 -> 0.001. Zemax's Huygens PSF counts every ray the same: with even weights ours reproduces it on both clipped relays (Strehl ratio 0.158 / 0.157; the PSF through the peak within 0.0035), so the old agreement there was with that shortcut, and the exact Strehl ratio is 0.0961 (0.0886 -> 0.0952).
-N: a rim's own diffraction, where it cuts the light far from the pupil, is in no pupil method (up to 0.03 in T at fold_periscope 2 deg).
+N: a rim's own diffraction, where it cuts the light far from the pupil, is in no pupil method (up to 0.03 in T at fold_periscope 2 deg): a note says so (261226, #581).
 
 ### 261225 The encircled-energy limit is the perfect lens's own curve on every image (#577, #574)
 D: `encircled_energy._diffraction_limit` sums the same pupil with no aberrations, uniform over direction cosine, for flat and curved images, on and off the axis; a hole or a cylinder keeps the pupil as lit. Vignetting counts, as in the MTF's limit. `_from_psf` puts a cubic spline through its rings and the far square adds only what lies beyond the near one. Chosen by the worker; the operator has not been asked yet.
@@ -775,3 +775,101 @@ D: the sweep and tolerancing sum the PSF's peak over the points `with_cut_quadra
 W: 33 rays across, each whole, gave objective_olympus_xlumplfln20xw 0.3893 at 0.66 mm (converged 0.381, now 0.3814). Over 9 cut designs the largest error went from 0.0081 to 0.0004, the plot's time by a few %. Rejected: 129 rays (70 % slower, up to 0.003 off).
 W (vanes): a vane is measured by the spokes that fall on it. A multiple of 4 falls alike on four vanes and the errors add: newtonian_200mm_f5 with its vanes at 6 angles was at most 0.0039 off at 144, 0.0018 at 288, 0.0008 at 576, 0.0006 at 720; 289 gave 0.0009 and 433 0.0006 (0.0005 with 3 vanes). The grid: 0.026. It adds some 45 ms a field (the plot of that design 0.75 -> 1.2 s), 13 fields a build in tolerancing: there 144.
 N: tolerancing's Strehl ratios move by up to 0.011 (grid 0.002 to 0.011 off a 257 grid, points up to 0.0009), mostly down, a build taking up to 10 % longer. The single-field PSF and Strehl ratio (65 across) are up to 0.003 low on a cut pupil: not changed.
+
+### 261226 Far from focus the diffraction MTF is worked out frequency by frequency (#440)
+D: a wave the rays do not resolve gets `c.shifted_pupil`'s MTF where each frequency's product is resolved, at least as far as the geometric MTF would go; else the geometric MTF as before. The whole-curve check comes first, so no other design's MTF moves.
+W: 22 fields of the evaluation's designs, largest error of the drawn curve 0.0035 against a finely sampled overlap of the traced pupil (geometric: 0.005 to 0.049). Rejected: the cylinder check at the default 101 frequencies (up to 0.6 off between
+points: the MTF falls within a step or two); a grid of its own for each frequency (10^7 samples); evenly spaced frequencies (0.014 off near 0 on asphere_AL7560); the phase less its quadratic looked up as it is (0.0065 off where it bends 0.4 waves between
+rays: hence `SmoothPart`). Edge cells are continued from their neighbours, as scipy's interpolator takes 0.3 s to get ready.
+N: fields that bend more than 0.5 waves between rays stay geometric (100mm_TL_biconvex_obj_at_infinity, flipped aspheres). The pupil's grid classes are a module of their own since (`c.mtf_pupil`).
+Review: against the overlap of analytic pupils (no rays; round, ring, rectangle, cut, coma, spherical, both sides of focus, finite object) 0.0024 at most.
+Values run on across the switch (1e-4).
+Time on a Mac, five of the fields (medians of 9, two rounds), against the geometric MTF before: oap_built_90deg 2 and sct_8in_f10_flat_corrector 1 1.2 x; ideal_lens_behind_aberrated_singlet 1 and 2 and
+virtual_stop_US08964096-2 2 1.4 to 2.1 x (0.17-0.24 -> 0.3-0.49 s; on Windows the author had 1.1 x at most). It is on the slow path only.
+
+### 261226 The usual MTF's default curve gets points where straight lines leave it (#440)
+D: `c.mtf_points`. The 101 even points stay; where lines between them are over 0.004 off, points are added until they are within 0.001. Range still to the cutoff.
+W: just before the change to `c.shifted_pupil` the lines were up to 0.25 off (round) and 0.58 (a ring 70 % covered). Now 0.003 at most against analytic pupils (round, ring, rectangle, cut; finite and infinite objects). Rejected: `shifted_pupil.worked_out`'s
+51 frequencies with its cubic spline (a grid for each, or `FarFromFocus`: over 1.3 x the time); a cubic spline (0.008 off through half steps, so quarter steps for every curve: 1.7 x the time);
+a rule on the wavefront alone (it would move well-drawn curves). The OTF is divided by the limit first: the limit's corner at 0 is what a spline follows worst.
+Review: (1) a curve was judged by the usual points alone, which two colours a whole turn apart per step fool (0.97 off, no word): judged at parts of a step now where rays turn by more than 1/3 cycle.
+(2) A line focus kept lines up to 0.96 off (cylinder_pcx, cylinder_crossed_pair), its other axis up to 0.06: now `_until_faded`, 0.002 at most against an even disc's overlap; some 0.1 s more (2 x), only there. (3) A slit's curve was up to 0.1 off
+at its end (8 x 0.2 mm, in focus), 8 x 3 mm 0.0055: a point at the corner. (4) The agent tools' points were picked evenly by number: 0.09 (25) and 0.27 (11) off, now 0.02 and 0.08 at most on 20 designs.
+N: thin spider vanes bend the limit itself within the first step or two: up to 0.004 off there. The usual points' values do not move.
+
+### 261226 Polarisation is followed in the unfolded path's axes, along the central ray only (#592)
+D: Jones vectors in the path's x and y, which a mirror leaves as they are; the share multiplies the transmission's total. A design with nothing polarised skips it all.
+W: legs' axes are mirror images behind a mirror, and an ideal mirror's field is minus that same reflection, so there is no matrix for a fold to get wrong. 1500 random benches agree with 3 x 3 matrices in space to 1e-12.
+D (unknown phase): the leak of a polariser or polarising cube is out of step with the rest, and every share a coating's phase can move has its range beside it (footer, table, report, tools).
+W: in step gave one number (e.g. 17.9 % where 17.9 to 24.3 % is possible) that looked sure; out of step is the mean over the phase. The range alone would leave the total without a number. A mirror stays ideal: real ones are far
+nearer to that than to a random phase, but its range is shown too, as a dielectric one may be anywhere in it.
+W (cube): what is not let through is turned, so Tp and Rs fix all four shares and energy adds up; the defaults (95 %, 99.5 %) are typical, no vendor's. A new cube is half and half.
+X: s and p with an added phase of pi at each fold (the same light, but two conventions to keep apart); Stokes and Mueller (no simpler, and no phase to add later); a warning for every polarised beam at a fold (s, p and unpolarised light are sure).
+
+### 261226 Reflection at each ray's own angle where light is counted; a maker's coating as a range (#540)
+D: `c.face_reflection` + `c.ray_losses`: in the light delivered and the phantom's light each ray loses at each face what an unpolarised ray does at its angle (Fresnel; a single layer by its matrix; a held value), and is absorbed along its own path in the glass and the media. The central-ray transmission (footer "Glass/coatings", glass card) stays head-on. Agent's choices, open to change.
+W: measured: near the axis the angles change no printed digit, the paths 0.01 to 0.03 points; a 3 mm guide of NA 0.59 through two ACL2520U loses 1.8 points more bare (83.8 -> 82.0 %) and 1.6 coated. Absorption along the central ray was 1.4 points too much at 350 nm for that cone through N-BK7 of the same shape, 0.1 at 405 and 555 nm; up to 0.6 for N-SF11 at 405.
+D (broadband): only the head-on limit is published, so: assumed = limit + rise of a quarter-half-quarter design (band average) x 1.25, never negative; least and most = limit + 0.5 and 2 x the rise, capped at bare glass. The range is shown beside the share from 1 point.
+W: Thorlabs' -C6 -C7 -C11 -C13 files give 0 to 45 deg (polarisation not stated): rise 0.72 to 0.97 points at 45 deg, design alone 0.62 to 0.69, hence 1.25. Nothing is published beyond 45 deg: there the range is held by 52 designs of 3 to 8 layers optimised head-on (rise at 60 deg 3.8 to 6.7 points, assumed 4.8; at 65 deg 6.5 to 10.0, assumed 8.4). They are band averages: at one wavelength a coating can be above the range (12 to 14 % of -C7's and -C11's wavelengths at 45 deg, half of the UV -C3's). Rejected: least = limit x bare glass's ratio (0.6 at 60 deg, which no design comes near); one number; the published limit at every angle; a stack fitted per coating (the layers are not known).
+N: each face takes the light as unpolarised: s and p kept apart give up to 0.35 points more for a 40 deg cone through four bare faces (0.25 to 0.28 for the guide above). A glass whose table is k = 0 throughout (B270) has no absorption data: `glass_path.absorption_range_nm` is None.
+
+### 261226 A rim far from the pupil: a note, not the propagation (#581)
+D: `c.rim_diffraction` names each rim that cuts a field's light, or comes within 1 / sqrt(N) pupil radii of its edge, with a Fresnel number N under 1000, in the notes of the MTF, PSF and Strehl sweep, with the size of the error by N. No number changes. An agent decided this, on the recommendation of #581's study; the operator has not been asked and may change it.
+W: Zemax's POP confirmed the effect (fold_periscope 2 deg: MTF 0.031 off); carrying the wave to each rim would be some 500 lines, 0.25 to 4 s a field, and would move RaCr away from Zemax's Huygens MTF, which cuts the pupil sharply too. N from one field's rays (the growth of Y / y along the path, Lagrange's invariant), not a second, tilted field: nothing to aim, so finite objects, folds, light sent back and scanners need no code. It gives the study's N within 3 % but on the two periscopes (45 and 43 for 49 and 47): there N is counted from the sphere RaCr sums from, laid through the pupil near the axis, 39 mm from the image, while the 2 deg beam's own pupil, the study's, is at 41 mm (N 48).
+N: the MTF speaks on 14 of 157 designs (evaluation's and the examples; 37 of 597 fields), the sweep also on a few with a collimated output (lumplfln40xw, uplsapo10x, double_pass_relay_1300nm). #581's prototype has the error above 0.005 on 9 of the fields it measured, at 0.001 on others (the obstruction and the aperture at 390 and 909 zones). The sizes are the review's own sweep (210 cases at each of 17 N: rim at least half the beam, up to a wave of defocus and spherical aberration): the worst, "usually less". Its Strehl errors are 1.3 to 2 times the MTF's, so half the MTF's, taken first from two designs, was wrong. Rejected: "more than 0.03" under 30 zones (0.005 on send_light_back_tilted): the range seen in tests instead.
+
+### 261226 The PSF of light that leaves parallel is its far field, divergence kept in (#596)
+D: `c.far_field`: against a plane wave, as an angle; the light as it is, and beside it the Strehl ratio refocused (the brightest focus) where they differ by over 0.01. µrad, or mrad from 1 mrad half width; arc seconds only for the Airy angle. No MTF in cycles/mrad: compute, colour, geometric fallback, panel and report would each need it. Agent's choices within the issue, open to change.
+W: Zemax's Huygens PSF in Afocal Image Space is this: mrad, the divergence left in. keplerian_telescope_no_eye (0.27 waves RMS): Zemax 0.209, here 0.208 (0.54 refocused), its grid within 0.002; all 28 fields of 14 afocal designs within 0.01. Galilean_beam_expander 0.999 both, its grid within 0.006, or 0.0008 with the angles 0.7 % wider: that is Zemax's 128 points across the pupil (review): 0.6 to 0.7 % on every near-perfect beam it was run on so (an ideal lens's too), 0.08 % on 4f_scan_system, run with 512.
+N: evaluation's double_pass_relay_1300nm has no Zemax PSF at all (skipped in its request), and is not set to afocal: there Zemax's would be that of a plane 500 mm on, another quantity.
+N: the picture and the peak search use the spot behind the perfect lens (divergence x f), set in `c.far_field` only: `against_plane_wave` keeps `spot_rms_mm`, the beam's width on the IP, so the sweep searches a wide window coarsely. Setting it there made the 513-ray reference of `test_sweep_strehl` (afocal pair, 2 deg) find a peak of 0.0677 where the sweep, whose 33-ray grid picks between two near-equal ones, gives 0.0658: left as it is.
+N (review): refocused was first the smallest RMS wavefront error. That is the best a moved lens can give only for small aberrations: W040 = 3 waves 0.12 there, 0.26 a wave of defocus to either side; so the brightest focus is searched for (checked against the closed form). With a cylinder one focus for both sections leaves half of a one-way divergence in, so each has its own. Past 1 mrad RMS (the status bar's limit too) the PSF is one on the image plane again, mostly refused as far from focus; the refusal names the limit. Not smoothed: far field and image plane are different questions.
+
+### 261226 Two-photon spot: a vector sum, beside the same light's best (#595)
+D: sum of plane waves with vector fields, not the PSF's scalar sum. "Best" is the same light with no
+aberrations, not a filled pupil. The signal is given for a large and for a tiny object. The tab is greyed
+only with a light guide: else it says in a sentence why there is no spot.
+W: linear light makes the squared spot 9 % longer along the polarisation at NA 0.8 (20 % at 1.05), z
+under 0.5 %. Unpolarised light agrees with Zipfel 2003's fits to 3 % (constants from a secondary source: the
+paper could not be opened). A 100 fs pulse changes a perfect lens's spot by under 0.1 % and the Cousa
+scan engine's by 0.2 %, so the central wavelength is enough.
+
+### 261226 Two-photon spot: an ideal lens counts as an objective; the Cousa needs glass and water (#595, review)
+D: behind an ideal lens the rays take an objective's directions (sine condition). Not with glass behind
+it: its aberration would have to be worked out anew. A black-box objective in air gets a notice.
+W: a beam that fills NA 0.79 in water leaves an ideal lens at NA 0.68, and z came out 3.2 um for 2.3. The
+Cousa with 0.17 mm of glass and 0.4 mm of water is at its best (z 6.36 um at 920 nm, Gaussian; measured
+5.97 at 910 nm with its pupil filled, Yu et al. 2024); bare 10.4, glass alone in air 5.4.
+D: the points of the pupil grow with how far the sums go; a spot whose rays' RMS radius is over 3
+wavelengths / NA (about 1 % of the best peak) is refused.
+W: with too few points false light added 2 % to the Cousa's signal and 2 to 20 % to a Gaussian's, and the
+default achromat's at 10 degrees was 30 % off. Now 1 %.
+
+### 261226 Two-photon spot: upright, headed FWHM, with the stated NA evenly filled (#595, operator)
+D: the side view stands upright at the right, light from above; x/y at the top left, the text under it. The
+sizes are called FWHM everywhere. A third row gives the objective's stated NA evenly filled.
+W: people expect the axial picture vertical and quote FWHM. The Cousa's 6.36 um (5 mm Gaussian beam) looked
+wrong beside its maker's figure, which is for a filled pupil: evenly filled it is 0.68 and 5.94 um at 910 nm
+(measured 0.69 and 5.97), 0.69 and 6.00 at 920.
+R: each row's name on a line above its numbers: larger pictures without a notice, but with one the text
+took nearly all their room, and it read less well. The third name goes on two lines instead when narrow.
+
+### 261226 The Cousa's black box has its correction collar fixed (#595, operator)
+D: the panel says so, and warns when the glass or water on the bench differs and the spot is poor (under 0.8 of the best peak); a poor spot at the right glass has another cause, such as a steep angle.
+W: the real collar takes 0 to 1 mm of glass. The maker's file is one configuration: 0.17 mm BK7, 0.35 mm sea water. So other glass spoils the model's spot (z 7.2 um at 0.5 mm of glass) where the user would turn the collar.
+
+### 261226 Light on the detector is one number, kept apart from its polarisation (#592, operator)
+D: for a beam, rays x glass x polarisation = what lands; the trace is kept, and a turn of a wave plate only multiplies it by the new share.
+W: the operator turns the plate and watches the light on the detector: a trace at each step (20 ms) would be felt, and the shares do not depend on one another. The objective's own losses stay out, as in the footer's other numbers.
+X: the uncut power of a Gaussian beam as 100 %: the beam's edge is where the design starts, and every other share is of the light launched.
+
+### 261227 A scanned beam: what misses the first scan mirror is lost light (#592, review)
+D: `c.light_on_target` multiplies by `scanners.launched_power_share`; the rays start on the mirror, so they never miss it.
+W: a CRS 8 kHz in an 8 mm beam read 100 % on the detector where 61 % falls on the mirror.
+
+### 261227 A cut beam's measured spot may not be far wider than its drawn rays (evaluation#318 Job 32, review)
+D: `spots._wider_than_drawn` (RMS 1.4 times the drawn rays', 30 or more through): measured by the plain grid instead.
+W: where a pupil folds over, a few measuring rays aimed from the last redraw's solutions crossed the stop from the other side: 14.0 µm after an edit, 9.0 µm
+opened anew (reversed US02528212-1).
+Also where they land over twice as far out as the drawn ones (`REACHES_BEYOND_DRAWN`): reversed WO2017-138250_Example02P read
+211 µm opened anew, 183 µm after edits and by 48 rings: there the fresh aim was the wrong one.

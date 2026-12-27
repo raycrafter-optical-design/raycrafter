@@ -36,6 +36,8 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 
+from raycrafter.lenscatalog.cousa import OPENING_COMMENT
+
 # Zemax's even asphere, which lens files use, has the terms h^2 to h^16.
 MAX_ASPHERIC_COEFFICIENTS = 8
 SAG_SAMPLE_COUNT = 200  # heights at which two faces are compared, to see if they cross
@@ -309,7 +311,15 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         if number in toroids:
             lens_surface = replace(lens_surface, is_cylinder=True)
         lens_surfaces.append(lens_surface)
+    return own_surfaces(lens_surfaces, zmx_text, surface_apertures)
 
+
+def own_surfaces(
+    lens_surfaces: list[LensSurface], zmx_text: str, surface_apertures: bool
+) -> list[LensSurface]:
+    """The lens's own surfaces, from all those of its file between object and image: without the
+    dummy ones, and in a complete design with their apertures and stop (see
+    ``prescription_from_zmx_text``, also for the parameters)."""
     if surface_apertures:
         _read_design_surfaces(zmx_text, lens_surfaces)
 
@@ -416,7 +426,8 @@ def _read_design_surfaces(zmx_text: str, lens_surfaces: list[LensSurface]) -> No
     Optiland's reader keeps only the stop's size, so the file's text is read here.
 
     ``lens_surfaces`` are the file's surfaces between its object and image. Those behind both
-    the last glass and the stop are left without one: they are no part of the lens.
+    the last glass and the stop are left without one: they are no part of the lens, unless the file
+    says one is an opening of its housing (``cousa.OPENING_COMMENT``).
     """
     blocks = re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:]  # from SURF 1 on
     blocks = blocks[: len(lens_surfaces)]
@@ -431,7 +442,9 @@ def _read_design_surfaces(zmx_text: str, lens_surfaces: list[LensSurface]) -> No
         ),
         default=-1,
     )
-    for surface, block in zip(lens_surfaces[: max(stop, last_back_face) + 1], blocks):
+    openings = [number for number, block in enumerate(blocks) if OPENING_COMMENT in block]
+    last_part = max(stop, last_back_face, *openings)
+    for surface, block in zip(lens_surfaces[: last_part + 1], blocks):
         semi_diameter = re.search(r"(?m)^\s*DIAM\s+(\S+)", block)
         if semi_diameter:
             surface.semi_aperture_mm = float(semi_diameter.group(1))

@@ -140,7 +140,11 @@ def test_the_field_of_view_fits_its_plot_and_titles_itself_in_one_line():
 
     from raycrafter.core.distortion import compute_distortion
     from raycrafter.core.field_sweep import compute_footprint
-    from raycrafter.core.plot_geometry import field_of_view_title, footprint_view_ranges_mm
+    from raycrafter.core.plot_geometry import (
+        field_of_view_heading,
+        field_of_view_title,
+        footprint_view_ranges_mm,
+    )
     from raycrafter.core.state import BeamField
 
     model = OpticalModel()
@@ -153,9 +157,11 @@ def test_the_field_of_view_fits_its_plot_and_titles_itself_in_one_line():
 
     rules = [compute_distortion(model.state, mapping=rule) for rule in ("f-tan", "f-theta")]
     title = field_of_view_title(footprint, rules)
-    assert " mm, ±4° · distortion " in title and "<br>" not in title and len(title) < 60
+    assert title.startswith("Distortion ") and "<br>" not in title and len(title) < 45
     assert title.count("%") == 2 and "f-tan θ" in title and title.endswith("f-θ")
-    assert field_of_view_title(footprint, []) == title.split(" · ")[0]
+    assert field_of_view_title(footprint, []) == ""
+    # Its size stands beside the plot's name
+    assert field_of_view_heading(footprint, rules).endswith(" mm, ±4°")
 
 
 def test_a_scanners_tag_says_how_it_scans_not_fold():

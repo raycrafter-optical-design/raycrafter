@@ -14,6 +14,7 @@ from raycrafter.core import (
     analysis,
     availability,
     beam_crossing,
+    clear_aperture,
     collection,
     collimation,
     cylinder_focus,
@@ -26,10 +27,12 @@ from raycrafter.core import (
     focusing,
     footprint_diagram,
     light_guide_image,
+    light_on_target,
     light_sheet,
     mtf,
     overlays,
     phantom_settings,
+    polarisation,
     polychromatic,
     scattered_collection,
     scattered_rays_at,
@@ -37,6 +40,7 @@ from raycrafter.core import (
     star_field,
     star_test,
     transmission,
+    two_photon,
     vignetting,
     wavefront,
     wavefront_map,
@@ -65,6 +69,10 @@ class ModelAnalyses:
         """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
         return analysis.stop_clipped_by(self.state)
 
+    def compute_light_outside_clear(self) -> list[clear_aperture.LightOutside]:
+        """Light outside the lenses' stated clear apertures (``clear_aperture.light_outside``)."""
+        return clear_aperture.light_outside(self.state)
+
     def compute_scattered_collection(
         self, depths_um: Sequence[float] | None = None, **sampling: Any
     ) -> scattered_collection.ScatteredCollection:
@@ -73,7 +81,7 @@ class ModelAnalyses:
         emitter, ``phantom_settings.design_phantom``)."""
         phantom, emitter = phantom_settings.design_phantom(self.state)
         return scattered_collection.compute_scattered_collection(
-            self.state, phantom, emitter, depths_um, **sampling
+            self.state, phantom, emitter, depths_um, catalog=self.catalog, **sampling
         )
 
     def compute_scattered_rays_at(
@@ -95,8 +103,15 @@ class ModelAnalyses:
         ray_count: int | None = None,
         exact_lit_pupil: bool = True,
         fan_along: str = "y",
+        spots_within_s: float | None = None,
+        from_memory: bool = False,
     ) -> analysis.FastTrace:
-        """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
+        """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``).
+
+        ``from_memory`` starts aiming at a filled stop from the last trace, for the window's
+        redraws: quicker, but see ``AimMemory``. The default is as the design opened afresh."""
+        if not from_memory:
+            self.aim_memory = AimMemory()
         return analysis.trace_fast(
             self.state,
             detector_ray_count,
@@ -104,19 +119,28 @@ class ModelAnalyses:
             ray_count=ray_count,
             exact_lit_pupil=exact_lit_pupil,
             fan_along=fan_along,
+            spots_within_s=spots_within_s,
         )
 
     def trace_at_evaluation_plane(
-        self, spot_rings: int = analysis.SPOT_RINGS, exact_lit_pupil: bool = True
+        self,
+        spot_rings: int = analysis.SPOT_RINGS,
+        exact_lit_pupil: bool = True,
+        spots_within_s: float | None = None,
+        from_memory: bool = False,
     ) -> analysis.FastTrace:
         """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
-        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
+        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane.
+        ``from_memory``: as for ``trace_fast``."""
+        if not from_memory:
+            self.aim_memory = AimMemory()
         return analysis.trace_fast(
             self.evaluated_state(),
             0,
             self.aim_memory,
             spot_rings,
             exact_lit_pupil=exact_lit_pupil,
+            spots_within_s=spots_within_s,
         )
 
     def evaluated_state(self) -> OpticalState:
@@ -142,9 +166,9 @@ class ModelAnalyses:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""
         return analysis.compute_f_number(self.state)
 
-    def build_scene(self) -> scene.Scene:
+    def build_scene(self, show_cube_ways: bool = True) -> scene.Scene:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
-        return scene.build_scene(self.state)
+        return scene.build_scene(self.state, show_cube_ways)
 
     def compute_core_image(self) -> light_guide_image.CoreImage:
         """The image of the light guide's core at the evaluation plane
@@ -216,12 +240,24 @@ class ModelAnalyses:
             self.state, catalog=self.catalog, leave_out=leave_out
         )
 
+    def compute_polarisation(self) -> list[polarisation.PolarisationResult]:
+        """The light's polarisation behind each part, at each of the fields' wavelengths
+        (``polarisation.compute_all_wavelengths``); empty if nothing is polarised."""
+        if not polarisation.is_followed(self.state):
+            return []
+        return polarisation.compute_all_wavelengths(self.state)
+
     def compute_collection(
         self, replicates: int = collection.REPLICATES
     ) -> collection.CollectionResult:
         """Of the light the objective collects, the share delivered to the detector
         (``collection.compute_collection``)."""
         return collection.compute_collection(self.state, self.catalog, replicates)
+
+    def compute_light_on_target(self) -> light_on_target.LightOnTarget:
+        """How much of the selected beam's light lands on the detector, or on the image plane without
+        one (``light_on_target.compute_light_on_target``)."""
+        return light_on_target.compute_light_on_target(self.state, catalog=self.catalog)
 
     def compute_transmission_spectrum(
         self, leave_out: Collection[int] = ()
@@ -245,9 +281,29 @@ class ModelAnalyses:
         """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
         return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
 
-    def compute_psf(self) -> wavefront_results.PsfResult:
+    def compute_psf(self, focal_length_mm: float | None = None) -> wavefront_results.PsfResult:
         """The selected field's PSF (see ``wavefront_results.compute_psf``)."""
-        return wavefront_results.compute_psf(self.evaluated_state())
+        return wavefront_results.compute_psf(
+            self.evaluated_state(), focal_length_mm=focal_length_mm
+        )
+
+    def compute_two_photon_spot(self) -> two_photon.TwoPhotonSpot:
+        """The selected field's two-photon spot (``two_photon.compute_two_photon_spot``)."""
+        return two_photon.compute_two_photon_spot(self.evaluated_state())
+
+    def prepare_two_photon_spot(self) -> two_photon.TwoPhotonSpotPlan:
+        """Its light, traced: ``two_photon.finish_two_photon_spot`` does the rest."""
+        return two_photon.prepare_two_photon_spot(self.evaluated_state())
+
+    def compute_two_photon_scan(
+        self, max_angle_deg: float | None = None, points: int = two_photon.SCAN_POINTS
+    ) -> two_photon.TwoPhotonScan:
+        """The two-photon spot across the scan (``two_photon.compute_two_photon_scan``)."""
+        return two_photon.compute_two_photon_scan(self.evaluated_state(), max_angle_deg, points)
+
+    def prepare_two_photon_scan(self) -> two_photon.TwoPhotonScanPlan:
+        """Its light, traced: ``two_photon.finish_two_photon_scan`` does the rest."""
+        return two_photon.prepare_two_photon_scan(self.evaluated_state())
 
     def compute_light_sheet(self) -> light_sheet.LightSheetResult:
         """The selected field's light sheet across a line focus

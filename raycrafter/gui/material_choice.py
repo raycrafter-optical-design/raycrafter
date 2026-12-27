@@ -24,13 +24,16 @@ from raycrafter.core.prescription import (
     model_glass_name,
     model_glass_numbers,
 )
-from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
+from raycrafter.gui.bar_controls import CONTROL_GAP_PX, drop_down, group, number_box, page_row
 
 CUSTOM = "custom"  # the drop-down's data for "Custom"
 MATERIAL_BOX_WIDTH_PX = 170
+CUSTOM_BOX_WIDTH_PX = 84  # of a compact choice; the list still shows its entries whole
 INDEX_BOX_WIDTH_PX = 70
 ABBE_BOX_WIDTH_PX = 58
 LINE_BOX_WIDTH_PX = 74
+COMPACT_LINE_BOX_WIDTH_PX = 40  # says "d" or "e"; its tooltip has the rest
+COMPACT_LESS_PX = 8  # what each of them is narrower by in a compact choice
 INDEX_RANGE = (1.0001, 4.0)  # a model glass needs an index above 1
 ABBE_RANGE = (5.0, 120.0)
 DEFAULT_CUSTOM_INDEX = 1.5
@@ -47,6 +50,9 @@ class MaterialChoice(QWidget):
         The materials offered by name, in order.
     tooltip : str
         Said of the drop-down, before the chosen material's note.
+    compact : bool
+        For a page with little room (#592): a custom material's numbers closer together, and a
+        narrower drop-down beside them.
 
     Signals
     -------
@@ -56,16 +62,22 @@ class MaterialChoice(QWidget):
 
     material_changed = pyqtSignal(str)
 
-    def __init__(self, materials: tuple[NamedMaterial, ...], tooltip: str) -> None:
+    def __init__(
+        self, materials: tuple[NamedMaterial, ...], tooltip: str, compact: bool = False
+    ) -> None:
         super().__init__()
         self.tooltip = tooltip
+        self.compact = compact
+        self.box_width_px = MATERIAL_BOX_WIDTH_PX
         layout = page_row(self)
+        if compact:
+            layout.setSpacing(CONTROL_GAP_PX)
 
         self.material_box = drop_down(MATERIAL_BOX_WIDTH_PX)
         for material in materials:
             self.material_box.addItem(material.label, material.name)
         self.offered_count = len(materials)
-        self.material_box.addItem("Custom (n, V)", CUSTOM)
+        self.material_box.addItem("Custom" if compact else "Custom (n, V)", CUSTOM)
         self.material_box.activated.connect(lambda _row: self._chosen())
         layout.addWidget(self.material_box)
 
@@ -79,19 +91,24 @@ class MaterialChoice(QWidget):
         )
         self.line_box = drop_down(LINE_BOX_WIDTH_PX)
         for line, text in LINE_LABELS.items():
-            self.line_box.addItem(text, line)
+            self.line_box.addItem(text.removesuffix(" line") if compact else text, line)
         self.line_box.setToolTip(
             "The line the numbers are given at: d (587.6 nm, helium) as most glass catalogues "
             "give them, or e (546.1 nm, mercury) as microscope immersion oils are specified"
         )
         self.line_box.activated.connect(lambda _row: self._emit_custom())
         self.custom_widgets = [
-            group("n =", self.index_box),
-            group("V =", self.abbe_box),
+            group("n" if compact else "n =", self.index_box),
+            group("V" if compact else "V =", self.abbe_box),
             self.line_box,
         ]
         for widget in self.custom_widgets:
             layout.addWidget(widget)
+        if compact:
+            self.material_box.list_shows_whole_entries = True
+            for box in (self.index_box, self.abbe_box):
+                box.setFixedWidth(box.width() - COMPACT_LESS_PX)
+            self.line_box.setFixedWidth(COMPACT_LINE_BOX_WIDTH_PX)
         self._show_custom_boxes(False)
         self._show_note()
 
@@ -158,9 +175,22 @@ class MaterialChoice(QWidget):
         self.material_box.insertItem(row, material_label(name), name)
         return row
 
+    @property
+    def is_custom(self) -> bool:
+        """True while a custom material's numbers are shown."""
+        return self.material_box.currentData() == CUSTOM
+
+    def set_box_width(self, width_px: int) -> None:
+        """Set the drop-down's width; in a compact one it is narrower beside a custom material's
+        numbers, where it needs to say no more than "Custom"."""
+        self.box_width_px = width_px
+        self._show_custom_boxes(self.material_box.currentData() == CUSTOM)
+
     def _show_custom_boxes(self, shown: bool) -> None:
         for widget in self.custom_widgets:
             widget.setVisible(shown)
+        if self.compact:
+            self.material_box.setFixedWidth(CUSTOM_BOX_WIDTH_PX if shown else self.box_width_px)
 
     def _show_note(self) -> None:
         note = material_note(self.material())

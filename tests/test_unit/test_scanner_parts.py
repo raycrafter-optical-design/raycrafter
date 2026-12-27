@@ -136,7 +136,7 @@ def face_in_space(state: OpticalState, mirror: PlacedMirror) -> tuple[np.ndarray
     (across the tilt, along it, the normal): the mirror's path axes carried to space by the
     legs of the folded path (``fold_path``)."""
     legs = fold_path.legs(state)
-    number = [each.element_id for each in fold_path.mirrors_of(state)].index(mirror.element_id)
+    number = leg_before(state, mirror)
     centre = np.array(fold_path.to_space(legs, 0.0, 0.0, mirror.z, leg=number)).ravel()
     return centre, legs[number].frame @ fold_mirrors.face_axes(mirror)
 
@@ -600,7 +600,8 @@ def trace_beam(state: OpticalState, beam: BeamField, pupil_x, pupil_y):
 
 def leg_before(state: OpticalState, mirror: PlacedMirror) -> int:
     """The number of the leg of the path in front of this mirror."""
-    return [each.element_id for each in fold_path.mirrors_of(state)].index(mirror.element_id)
+    folds = [fold.element_index for fold in fold_path.folds(state)]
+    return folds.index(state.element_index(mirror.element_id))
 
 
 def turned_normal_and_pivot(state, mirror, angle_deg, centre, axes):

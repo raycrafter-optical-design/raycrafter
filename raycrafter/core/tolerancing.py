@@ -198,6 +198,9 @@ class BuildResult:
         the step asked: the build's numbers are then not at its best focus.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
+    gaps_at_limit : list of bool
+        For each, True if it was put at the end of the range it may be set in (``_set_gap``): the
+        change is then that limit, not the best length.
     focal_tilt_mrad : float
         The tilt of the plane fitted to the fields' best foci.
     focal_pv_um, focal_flatness_um : float
@@ -217,6 +220,7 @@ class BuildResult:
     vignetted: bool
     image_z_mm: float
     gap_changes_mm: list[float] = field(default_factory=list)
+    gaps_at_limit: list[bool] = field(default_factory=list)
     refocus_mm: float = 0.0
     refocus_converged: bool = True
     focal_tilt_mrad: float = float("nan")
@@ -280,10 +284,8 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
     if reason:
         raise ValueError(reason)
     state = evaluated_state(state)  # judged at the evaluation plane, if it is separate
-    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
-    field_index = int(np.argmax(angles))
+    field_index, max_angle_deg = _largest_field(state)
     largest = state.fields[field_index]
-    max_angle_deg = angles[field_index]
     if max_angle_deg == 0.0:
         points = [GRID_POINTS[AXIS_POINT]]
     elif len(scanners.scanning_mirrors(state)) == 1 and scanners.is_scanned(state, largest):
@@ -305,6 +307,21 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
             "No tolerance analysis: the output is collimated, so there is no image to keep sharp"
         )
     return grid
+
+
+def _largest_field(evaluated: OpticalState) -> tuple[int, float]:
+    """The index of the field furthest off the axis, and its angle (degrees), in a design cut
+    off at its evaluation plane (``evaluated_state``)."""
+    angles = [abs(chief_ray_angle_deg(evaluated, light)) for light in evaluated.fields]
+    field_index = int(np.argmax(angles))
+    return field_index, angles[field_index]
+
+
+def default_wavelength_nm(state: OpticalState) -> float:
+    """The wavelength builds are judged at unless the tolerance set names others: that of the
+    field furthest off the axis."""
+    evaluated = evaluated_state(state)
+    return evaluated.fields[_largest_field(evaluated)[0]].wavelength_nm
 
 
 def tolerancing_unavailable_reason(state: OpticalState) -> str:
@@ -378,17 +395,18 @@ def evaluate_build(
     if source_errors is not None and not source_errors.is_zero:
         grid = replace(grid, lights=[moved_light(light, source_errors) for light in grid.lights])
     gap_changes = [0.0] * len(compensator_gaps)
+    gaps_at_limit = [False] * len(compensator_gaps)
     if compensator_gaps:
         for _round in range(2 if len(compensator_gaps) > 1 else 1):
             for number, gap_index in enumerate(compensator_gaps):
-                change = _set_gap(state, grid, errors, gap_index)
+                change, gaps_at_limit[number] = _set_gap(state, grid, errors, gap_index)
                 errors[gap_index] = errors.get(gap_index, ElementErrors()).plus(
                     ElementErrors(gap_mm=change)
                 )
                 gap_changes[number] += change
     build = perturbed(state, errors)
     unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
-    waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
+    waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
     converged = False
     for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
@@ -401,14 +419,15 @@ def evaluate_build(
         if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
-        waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
+        waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
     result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result.gaps_at_limit = gaps_at_limit
     result.refocus_converged = converged
     result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
 
 
-def _judged_waves(
+def judged_waves(
     build: OpticalState,
     lights: list[AnyField],
     samples_across: int,
@@ -446,9 +465,10 @@ def _plane_moved(build: OpticalState, shift_mm: float) -> OpticalState:
 
 def _set_gap(
     state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors], gap_index: int
-) -> float:
+) -> tuple[float, bool]:
     """The change of one gap (mm) that makes the mean wavefront variance over the fields
-    smallest, the image plane at its best for each (see the module docstring)."""
+    smallest, the image plane at its best for each (see the module docstring), and whether that
+    is an end of the range the gap may be set in."""
     present = perturbed(state, errors)
     gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
     touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
@@ -490,7 +510,7 @@ def _set_gap(
             break
         merit(vertex)
         best = min(tried, key=lambda change: tried[change])
-    return best
+    return best, min(best - lowest, highest - best) < GAP_SEARCH_TOLERANCE_MM
 
 
 def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
@@ -548,7 +568,7 @@ def _measured(
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = _judged_waves(
+        finer = judged_waves(
             build,
             [grid.lights[n] for n in too_steep],
             FINE_PUPIL_SAMPLES,

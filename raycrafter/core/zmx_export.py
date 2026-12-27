@@ -46,10 +46,16 @@ An obstruction is a flat surface with Zemax's obscuration of its body's shape (`
 a second surface, turned by coordinate breaks about z where they are off Zemax's arm directions
 (``zmx_obstructions``, #374, #393, #418).
 
+A beam splitter cube that turns the light is written as its glass with a mirror in it
+(``zmx_cube``, #592); one that does not, as a square plate.
 A cage cube's openings are round apertures, the largest circle inside each, around its optic
 (``cage_cubes.with_round_openings``, #471).
 
 The front surface of a catalogue lens has its part number as the comment (``name_parts``).
+
+Where a lens lets light through is written as the aperture and the semi-diameter (``CLAP`` or
+``SQAP``, and ``DIAM``), and the outside size of its glass, where that is larger, as the mechanical
+semi-diameter (``MEMA``, ``write_outside_sizes``, #145).
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
@@ -100,8 +106,11 @@ from raycrafter.core.optic_builder import (
     object_distance_mm,
     unfilled_stop_element,
 )
+from raycrafter.core.plate_tilt import tilted_plates
+from raycrafter.core.prescription import surfaces_in_air
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export_fields import (
@@ -151,9 +160,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``), which also makes each curved mirror's surface a mirror. A design
     that cannot be written (a mirror turning the light in a direction other than +x, -x, +y
-    or -y, a black box, a datasheet objective, or a cylindrical
-    or rectangular lens turned other than by 0 or 90 degrees) raises
-    ``ValueError``, and no file is written.
+    or -y, a black box, a datasheet objective, or a cylindrical or rectangular lens turned other
+    than by 0 or 90 degrees) raises ``ValueError``, and no file is written.
 
     Parameters
     ----------
@@ -169,6 +177,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     # A cage cube is written as round apertures and its optic (#471).
     state = cage_cubes.with_round_openings(state)
     check_foldable(state)
+    # The diagonal of a beam splitter cube that turns the light is one more fold mirror (#592).
+    state = with_diagonals(state)
     boxes = [lens.name for lens in state.lenses if lens.is_black_box]
     if boxes:
         raise ValueError(
@@ -210,9 +220,10 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = write_obscurations(lines, straight)
     lines = fix_semi_diameters(lines)
-    lines = write_filled_part_of_stop(lines, straight)
     lines = write_lens_toroids(lines, toroids)
     lines = write_rectangles(lines, rectangles)
+    lines = write_filled_part_of_stop(lines, straight)  # after the rectangles' semi-diameters
+    lines = write_outside_sizes(lines, straight)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
@@ -381,9 +392,13 @@ def source_plane_stop_gap_mm(state: OpticalState, stop_on_mirror: bool = False) 
         return gap_mm
     # On the first surface, the stop is there already, unless that surface is an aperture in
     # front of the lens that carries it (a cage cube's entry face, #549): the beams would pivot
-    # at the lens.
+    # at the lens. Nor is it on a tilted plate, whose front face crosses the axis elsewhere
+    # (``zmx_plate_export``).
     first_surfaced = next(element for element in state.elements if element.surface_count)
-    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and first_surfaced is not unfilled_stop_element(state):
+    is_elsewhere = first_surfaced is not unfilled_stop_element(state) or any(
+        first_surfaced is plate for plate in tilted_plates(state)
+    )
+    if abs(gap_mm) <= MIN_SOURCE_GAP_MM and is_elsewhere:
         return 0.0
     if gap_mm < -MIN_SOURCE_GAP_MM and _stop_fits_behind_front_surfaces(state):
         return gap_mm
@@ -749,10 +764,38 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
     return corrected
 
 
+def write_outside_sizes(lines: list[str], state: OpticalState) -> list[str]:
+    """Give every glass face of a lens whose glass is larger than what lets light through
+    (``PlacedLens.has_outside_size``, #145) that size as its mechanical semi-diameter.
+
+    ``MEMA <radius> 1 0 0 1 ""``: the 1 marks it as fixed, or Zemax works out one of its own when it
+    opens the file. It stops no light (``CLAP`` does), and the importer reads it back
+    (``zmx_import_lenses.outside_diameter_mm``). ``lines`` has the surfaces of ``state`` in their
+    order, as for ``name_parts``.
+    """
+    outside_mm: dict[int, float] = {}  # by surface number
+    surface_number = 1
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.has_outside_size:
+            in_air = {number for number, _z in surfaces_in_air(element.surfaces_in_use())}
+            for number in range(element.surface_count):
+                if number not in in_air:
+                    outside_mm[surface_number + number] = element.outside_semi_diameter_mm
+        surface_number += element.surface_count
+    corrected: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in outside_mm:
+            fixed = f'  MEMA {outside_mm[number]!r} 1 0 0 1 ""'
+            block = [fixed if line.startswith("  MEMA ") else line for line in block]
+        corrected += block
+    return corrected
+
+
 def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str]:
-    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), give the
-    stop surface that part as its fixed semi-diameter (``DIAM``); its clear aperture
-    (``CLAP``) stays the stop's rim (#557).
+    """Where the fields fill only part of the stop (``stop_fill_fraction`` below 1), or the disc
+    inside a square or rectangular one (a cube, a window), give the stop surface that disc as its
+    fixed semi-diameter (``DIAM``); its clear aperture (``CLAP``, ``SQAP``) stays the stop's
+    rim (#557, #592).
 
     The file's aperture is "float by stop size", and Zemax fills the stop surface's
     semi-diameter, whatever its clear aperture (evaluation ``floating_stop_diam5_clap12p7``), so
@@ -761,14 +804,16 @@ def write_filled_part_of_stop(lines: list[str], state: OpticalState) -> list[str
     gets it in ``zmx_fold_export``.
     """
     stop = filled_stop(state)
-    if stop is None or stop.fill_fraction >= 1.0:
+    if stop is None:
         return lines
     diameter_line = f'  DIAM {stop.filled_radius_mm!r} 1 0 0 1 ""'
     corrected: list[str] = []
     for block in _surface_blocks(lines):
         if block[0].startswith("SURF ") and "  STOP" in block:
-            kept = [line for line in block if not line.startswith("  DIAM ")]
-            block = [*kept, diameter_line]
+            is_rectangle = any(line.startswith("  SQAP ") for line in block)
+            if stop.fill_fraction < 1.0 or is_rectangle:
+                kept = [line for line in block if not line.startswith("  DIAM ")]
+                block = [*kept, diameter_line]
         corrected += block
     return corrected
 

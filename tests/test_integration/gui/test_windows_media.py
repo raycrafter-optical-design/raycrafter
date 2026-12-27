@@ -3,6 +3,7 @@
 import pytest
 from PyQt6.QtCore import QPointF
 
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import GLYCEROL, ISO_OIL, WATER
 from raycrafter.core.windows import is_window
 from raycrafter.gui.main_window import MainWindow
@@ -260,3 +261,30 @@ def test_the_coatings_list_shows_every_name_whole(application):
     assert box.view().minimumWidth() >= box.view().sizeHintForColumn(0) > box.width()
     box.hidePopup()
     window.close()
+
+
+@pytest.mark.parametrize("way", ["tool", "paste"])
+def test_water_left_on_a_bench_emptied_stays_in_front_of_the_next_element(application, way):
+    window = new_window(application)
+    window.model.set_gap_medium(SOURCE_GAP_INDEX, WATER)
+    window.clipboard.copy_element(0)
+    window.model.delete_element(0)
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert state.elements == [] and state.source_medium == WATER
+
+    if way == "paste":
+        window.clipboard.paste_action.trigger()
+    else:
+        window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    click_at(window, 80.0)
+    assert [element.medium_after for element in window.model.state.elements] == ["air"]
+    assert window.model.state.source_medium == WATER
+
+    window.model.move_element(0, 100.0)  # as a drag does
+    window.recompute_and_redraw()
+    window.undo()
+    window.undo()
+    assert window.model.state.elements == [] and window.model.state.source_medium == WATER
+    window.redo()
+    assert window.model.state.elements[0].medium_after == "air"

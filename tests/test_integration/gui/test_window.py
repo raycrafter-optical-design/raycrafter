@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 import raycrafter
 from raycrafter import codex_connect
 from raycrafter.core.key_planes import all_focal_planes
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
@@ -267,6 +268,89 @@ def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(app
         assert window.model.state.elements[1].incidence_deg == 45.0
         window.undo()
         assert len(window.model.state.elements) == 1
+    finally:
+        agent_link.stop()
+        window.close()
+
+
+def test_gaps_an_agent_sets_together_are_one_undo_step(application, tmp_path):
+    from raycrafter.control.link import LinkClient
+    from raycrafter.core.design_fingerprint import design_fingerprint
+    from raycrafter.gui.agent_link import AgentLink
+
+    model = OpticalModel(empty=True)
+    for front_z in (100.0, 180.0, 330.0):
+        model.insert_element(model.make_paraxial_lens(50.0, front_z))
+    window = MainWindow(model)
+    window.show()
+    window.recompute_and_redraw()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    gaps = [
+        {"element": 0, "before_mm": 80.0, "after_mm": 90.0},
+        {"element": 1, "before_mm": 150.0, "after_mm": 120.0},
+    ]
+    try:
+        call_agent_tool_from_another_thread(
+            application,
+            LinkClient(endpoint_path),
+            "apply_optimised_gaps",
+            {"task": "collimate", "gaps": gaps, "design": design_fingerprint(model.state)},
+        )
+        widths_mm = [gap.width_mm for gap in window.model.air_gaps()]
+        assert widths_mm[:2] == pytest.approx([90.0, 120.0])
+        window.undo()
+        widths_mm = [gap.width_mm for gap in window.model.air_gaps()]
+        assert widths_mm[:2] == pytest.approx([80.0, 150.0])
+    finally:
+        agent_link.stop()
+        window.close()
+
+
+def test_a_lens_swapped_by_an_agent_is_one_undo_step(application, tmp_path):
+    """The lens, its way round and the gaps together (#593); the name of the lens stays."""
+    from raycrafter.control.link import LinkClient
+    from raycrafter.core.design_fingerprint import design_fingerprint
+    from raycrafter.gui.agent_link import AgentLink
+
+    model = OpticalModel(empty=True)
+    for part_number, z in (("AC254-050-A", 100.0), ("AC254-100-A", 200.0)):
+        model.insert_element(model.make_lens(part_number, z))
+    model.state.elements[1].label = "Second"
+    window = MainWindow(model)
+    window.show()
+    window.recompute_and_redraw()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    found = {
+        "part_number": "LA1509-A",
+        "supplier": "Thorlabs",
+        "flipped": True,
+        "is_present_lens": False,
+        "gaps": [{"element": 0, "before_mm": 80.0, "after_mm": 140.0}],
+    }
+    before_mm = window.model.air_gaps()[0].width_mm
+    try:
+        call_agent_tool_from_another_thread(
+            application,
+            LinkClient(endpoint_path),
+            "apply_lens_swap",
+            {
+                "element": 1,
+                "found_design": found,
+                "task": "expand",
+                "design": design_fingerprint(model.state),
+            },
+        )
+        lens = window.model.state.elements[1]
+        assert (lens.part_number, lens.flipped, lens.name) == ("LA1509-A", True, "Second")
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(140.0)
+        window.undo()
+        lens = window.model.state.elements[1]
+        assert (lens.part_number, lens.flipped, lens.name) == ("AC254-100-A", False, "Second")
+        assert window.model.air_gaps()[0].width_mm == pytest.approx(before_mm)
     finally:
         agent_link.stop()
         window.close()
@@ -649,6 +733,24 @@ def test_the_tool_palette_floats_from_the_context_bar_to_just_above_the_bottom(a
     window.resize(1000, 700)  # it follows the window
     application.processEvents()
     assert window.tool_palette.geometry().bottom() == window.height() - 1 - FOOTER_SLIVER_PX
+    window.close()
+
+
+def test_the_smallest_window_shows_every_tool(application):
+    """#592: with one button more, a short window would have put the last tools in an overflow menu."""
+    window = MainWindow(act508_model())
+    window.show()
+    window.resize(1150, 100)
+    application.processEvents()
+    palette = window.tool_palette
+    buttons = [
+        palette.widgetForAction(action)
+        for action in palette.tool_actions.values()
+        if action.isVisible() and palette.widgetForAction(action) is not None
+    ]
+    assert len(buttons) == 13 and all(button.isVisible() for button in buttons)
+    assert max(button.geometry().bottom() for button in buttons) < palette.height()
+    assert window.height() < 640  # and it still fits a small laptop's screen
     window.close()
 
 

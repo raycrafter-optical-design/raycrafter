@@ -2,7 +2,9 @@
 
 A design has at most one detector (``OpticalState.detector``). It lies in the image plane,
 centred on the axis, so it moves with that plane and has no position of its own. It is round
-or rectangular, and blocks nothing.
+or rectangular, and blocks nothing in front of it, unless it is a named one
+(``Detector.part_number``): then its shape and size are the maker's, and the openings of its
+housing clip the light on its way to the active area (``detector_parts``).
 
 It may take light only up to an acceptance NA (``Detector.acceptance_na``), as a fibre whose
 face is at the image does: a ray counts as on it if it lands on the active area and n sin(theta)
@@ -34,8 +36,9 @@ from typing import Any
 
 import numpy as np
 
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
-from raycrafter.core.state import Detector, DetectorShape, OpticalState
+from raycrafter.core.detector_parts import CUSTOM, check_housing, find_part
+from raycrafter.core.gaps import minimum_image_gap_mm
+from raycrafter.core.state import Detector, DetectorHousing, DetectorShape, OpticalState
 
 DETECTOR_RAYS = 1000  # per field, for the fraction of the light on the detector
 DRAG_DETECTOR_RAYS = 300  # while something is dragged: good to about a percentage point
@@ -62,6 +65,9 @@ def changed_detector(
     height_mm: float | None = None,
     acceptance_na: float | None = None,
     acceptance_half_angle_deg: float | None = None,
+    part_number: str | None = None,
+    housing: DetectorHousing | None = None,
+    label: str | None = None,
 ) -> Detector:
     """A copy of ``detector`` with the given settings; what is not given keeps its value.
 
@@ -82,13 +88,30 @@ def changed_detector(
     acceptance_half_angle_deg : float, optional
         The largest angle to the detector's normal it takes light at
         (``Detector.acceptance_half_angle_deg``), more than 0 and at most 90; 0 for none.
+    part_number : str, optional
+        A named detector (``detector_parts``), which sets the shape and size; "custom" frees
+        them again, starting from what they were.
+    housing : DetectorHousing, optional
+        Of a custom detector; a named one's is its own.
+    label : str, optional
+        What a custom detector is called; empty for its usual name.
 
     Raises
     ------
     ValueError
         If the shape is unknown, a size is not positive, sizes of both shapes are given
-        without saying which, the NA is negative or above MAX_ACCEPTANCE_NA, or the half-angle is negative or above 90.
+        without saying which, the NA is negative or above MAX_ACCEPTANCE_NA, the half-angle is
+        negative or above 90, there is no detector of that name, or a shape or size is given
+        for a named one.
     """
+    gives_size = any(value is not None for value in (shape, diameter_mm, width_mm, height_mm))
+    if part_number is not None:
+        detector = _named(detector, part_number)
+    if detector.part_number is not None and gives_size:
+        raise ValueError(
+            f"The shape and size of a {detector.part_number} are fixed; choose the part number "
+            f'"{CUSTOM}" to set them'
+        )
     has_sides = width_mm is not None or height_mm is not None
     if shape is None:
         if diameter_mm is not None and has_sides:
@@ -102,12 +125,22 @@ def changed_detector(
         raise ValueError(f"A detector's shape is one of {allowed}, not {shape!r}")
 
     sizes = {"diameter_mm": diameter_mm, "width_mm": width_mm, "height_mm": height_mm}
+    if detector.part_number is not None and (housing is not None or label):
+        raise ValueError(
+            f"A {detector.part_number} has its own housing and name; choose the part number "
+            f'"{CUSTOM}" to give others'
+        )
     changes: dict[str, Any] = {
         name: float(value) for name, value in sizes.items() if value is not None
     }
     for name, value in changes.items():
         check_size(value, name.removesuffix("_mm"))
 
+    if housing is not None:
+        check_housing(housing)
+        changes["housing"] = housing
+    if label is not None:
+        changes["label"] = label.strip()
     if shape is not None:
         changes["shape"] = DetectorShape(shape)
     if acceptance_na is not None:
@@ -132,6 +165,17 @@ def changed_detector(
     return replace(detector, **changes)
 
 
+def _named(detector: Detector, part_number: str) -> Detector:
+    """``detector`` as the packaged one of this name, or free of any with CUSTOM."""
+    if part_number.strip().lower() == CUSTOM:
+        return replace(detector, part_number=None)
+    part = find_part(part_number)
+    sizes: dict[str, Any] = part.sizes_mm
+    return replace(
+        detector, part_number=part.part_number, shape=part.shape, housing=None, label="", **sizes
+    )
+
+
 def set_detector(
     state: OpticalState,
     shape: str | None = None,
@@ -140,6 +184,9 @@ def set_detector(
     height_mm: float | None = None,
     acceptance_na: float | None = None,
     acceptance_half_angle_deg: float | None = None,
+    part_number: str | None = None,
+    housing: DetectorHousing | None = None,
+    label: str | None = None,
 ) -> Detector:
     """Put a detector on the image plane, or change the one there; return it.
 
@@ -154,6 +201,9 @@ def set_detector(
         height_mm,
         acceptance_na,
         acceptance_half_angle_deg,
+        part_number,
+        housing,
+        label,
     )
     return state.detector
 
@@ -194,7 +244,7 @@ def place_detector(
     state.detector = detector or state.detector or Detector()
     if image_fixed or (state.elements and state.image_gap_locked):
         return False
-    lowest_z = state.last_back_z() + MIN_IMAGE_GAP_MM if state.elements else 0.0
+    lowest_z = state.last_back_z() + minimum_image_gap_mm(state) if state.elements else 0.0
     state.image_z = max(min(z_mm, max_z_mm), lowest_z)
     return True
 
@@ -247,5 +297,6 @@ def accepted(
     index: float | np.ndarray,
 ) -> np.ndarray:
     """Boolean mask of the rays the detector takes: on its active area (``contains``) and
-    within its acceptance NA and half-angle (``within_acceptance``)."""
+    within its acceptance NA and half-angle (``within_acceptance``). Whether a named one's
+    housing lets them through is apart (``detector_parts.clears_housing``)."""
     return contains(detector, x_mm, y_mm) & within_acceptance(detector, direction_z, index)

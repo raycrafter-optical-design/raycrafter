@@ -102,11 +102,7 @@ def folded_polylines(state: OpticalState, guides: list[FocusGuide]) -> list[Poly
     if not fold_path.is_in_side_plane(state):
         return []
     legs_list = fold_path.legs(state)
-    mirrors = {
-        index: element
-        for index, element in enumerate(state.elements)
-        if isinstance(element, PlacedMirror)
-    }
+    mirrors = {fold.element_index: fold for fold in fold_path.folds(state)}
     polylines = []
     for guide in guides:
         first, last = guide.element_indices[0], guide.element_indices[-1]
@@ -166,7 +162,7 @@ def _across_mirrors(
     rim: tuple[float, float],
     far: tuple[float, float],
     leg: int,
-    mirrors: list[PlacedMirror],
+    mirrors: list[fold_path.Fold],
     step: int,
 ) -> list[tuple[float, float, int]]:
     """A ray from an element's rim (on ``leg``) out to ``far``, as (z, y, leg) points: split

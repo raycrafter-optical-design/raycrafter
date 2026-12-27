@@ -25,6 +25,7 @@ from raycrafter.core.return_pass import is_met_twice, layout, part_index
 from raycrafter.core.state import AnyElement, Instrument, PlacedLens
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_controls import GUIDE_RAYS, GUIDE_RAYS_LONG_NAMES
+from raycrafter.gui.gaps_window import MENU_ENTRY as GAPS_ENTRY
 from raycrafter.gui.user_part_dialog import UserPartDialog
 
 STATUS_MESSAGE_MS = 5000
@@ -60,10 +61,38 @@ class ElementCommands(_MainWindowPart):
         self.show_placement_hint(assembly_name or new_lenses[0].name)
 
     def show_placement_hint(self, name: str) -> None:
-        """Say in the status bar how to place what follows the pointer."""
+        """Say in the status bar how to place what follows the pointer, and which way round a
+        black box is."""
+        ghost = self.side_view.placement
+        first = ghost.elements[0] if ghost is not None and len(ghost.elements) == 1 else None
+        facing = black_box_side_text(first) if isinstance(first, PlacedLens) else None
+        turning = " F turns it round." if self.side_view.ghost_can_turn() else ""
         self.statusBar().showMessage(
-            f"Click on the axis to place {name}. Esc or right-click to cancel."
+            f"Click on the axis to place {name}{f' ({facing})' if facing else ''}.{turning} "
+            "Esc or right-click to cancel."
         )
+
+    def flip_ghost_or_hovered(self) -> None:
+        """F: turn round what is being placed, or else the element under the pointer. While a
+        replacement is being chosen in the browser that is the lens to be replaced, as the new
+        one goes in the same way round."""
+        ghost = self.side_view.placement
+        if ghost is None:
+            to_replace = self.tools.lens_to_replace
+            if to_replace is not None and self.side_view.hovered_index is None:
+                for index, element in enumerate(self.model.state.elements):
+                    if element is to_replace:
+                        self.flip_lens(index)
+                return
+            self.act_on_hovered_element(self.flip_lens)
+            return
+        try:
+            self.side_view.turn_ghost()
+        except ValueError as error:  # it has one way round only
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if ghost.instrument is None:
+            self.show_placement_hint(ghost.assembly_name or ghost.elements[0].name)
 
     def act_on_hovered_element(self, action: Callable[[int], None]) -> None:
         """Keyboard shortcuts: run ``action(index)`` for the lens under the pointer, if any."""
@@ -96,7 +125,22 @@ class ElementCommands(_MainWindowPart):
         """The detector's context menu."""
         menu = QMenu(self)
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
+        name_action = menu.addAction("Name\u2026")
+        detector = self.model.state.detector
+        name_action.setEnabled(detector is not None and detector.part_number is None)
+        name_action.triggered.connect(self.ask_detector_name)
         return menu
+
+    def ask_detector_name(self) -> None:
+        """Ask for the name of a custom detector (blank: its usual one), and set it."""
+        detector = self.model.state.detector
+        assert detector is not None
+        name, accepted = QInputDialog.getText(
+            self, "Name", "Name (blank: Custom detector):", text=detector.label
+        )
+        if accepted:
+            self.model.set_detector(label=name)
+            self.request_update()
 
     def move_element_to(self, element_index: int, front_z: float) -> None:
         """Put an element exactly somewhere (the menu's "Move to"), or say why it cannot go."""
@@ -315,6 +359,10 @@ class ElementCommands(_MainWindowPart):
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
+        else:
+            menu.addSeparator()
+        action = menu.addAction(GAPS_ENTRY)
+        action.triggered.connect(self.show_gaps_window)
         return menu
 
     def add_guide_rays_menu(self, menu: QMenu) -> None:

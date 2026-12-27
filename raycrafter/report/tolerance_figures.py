@@ -23,6 +23,7 @@ HALF_WIDTH_MARGINS = dict(left=0.12, right=0.97, top=0.95, bottom=0.16)
 FULL_WIDTH_IN = 13.0  # a plot across the page
 RANKED_ROWS = 12  # errors drawn in the ranked plot (the table has them all)
 DIFFRACTION_LIMITED_STREHL = 0.8
+LEAST_HISTOGRAM_WIDTH_MM = 0.5  # of the shim's changes
 COMPENSATED = palette.TANGENTIAL
 REFOCUS_ONLY = palette.SAGITTAL
 DESIGN = palette.AIRY
@@ -148,7 +149,16 @@ def draw_shim(result: ToleranceResult, gap_number: int) -> Figure:
     values = monte_carlo.gap_changes_mm[:, gap_number]
     finite = values[np.isfinite(values)]
     if finite.size:
-        axes.hist(finite, bins=_bins(finite), color=COMPENSATED, alpha=0.85)
+        # Builds that all end at the limit of the range would have bars too thin to be seen.
+        middle = 0.5 * (finite.min() + finite.max())
+        half_width = max(0.5 * np.ptp(finite), LEAST_HISTOGRAM_WIDTH_MM / 2.0)
+        axes.hist(
+            finite,
+            bins=_bins(finite),
+            range=(middle - half_width, middle + half_width),
+            color=COMPENSATED,
+            alpha=0.85,
+        )
     axes.axvline(0.0, color=DESIGN, ls=":", lw=1.2)
     return figure
 
@@ -202,7 +212,7 @@ def draw_design(
     # for their names (two rows, so that neighbours do not run into one another).
     start, end = state.source_z, state.image_z
     margin = 0.04 * (end - start)
-    tallest = max((element.semi_aperture for element in state.lenses), default=10.0)
+    tallest = max((element.outside_semi_diameter_mm for element in state.lenses), default=10.0)
     low, high = -1.75 * tallest, 1.3 * tallest
     figure = draw_ray_diagram(
         state, trace_fast(state), ranges=((start - margin, end + margin), (low, high))
@@ -221,7 +231,7 @@ def draw_design(
         middle = 0.5 * (element.z + element.back_z)
         axes.plot(
             [middle, middle],
-            [-element.semi_aperture, label_y],
+            [-element.outside_semi_diameter_mm, label_y],
             color=colour,
             linewidth=0.7,
             alpha=0.6,
@@ -237,12 +247,14 @@ def draw_design(
             ha="center",
             va="top",
             zorder=7,
-            bbox={"boxstyle": "round,pad=0.15", "facecolor": "white", "edgecolor": "none"},
+            # The page's own colour, so that only another lens's line behind the name is hidden
+            bbox={"boxstyle": "round,pad=0.15", "facecolor": palette.PAPER, "edgecolor": "none"},
         )
     for gap_index, adjustment_mm in shims:
         front, behind = state.elements[gap_index], state.elements[gap_index + 1]
         top = max(
-            getattr(front, "semi_aperture", 0.0), getattr(behind, "semi_aperture", 0.0)
+            getattr(front, "outside_semi_diameter_mm", 0.0),
+            getattr(behind, "outside_semi_diameter_mm", 0.0),
         ) + 0.05 * (high - low)
         axes.annotate(
             "",

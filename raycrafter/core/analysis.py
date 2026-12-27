@@ -20,6 +20,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -29,6 +30,7 @@ from optiland.rays import RealRays
 from optiland.surfaces import Surface
 
 from raycrafter.core import (
+    aiming,
     detector,
     grid_trace,
     obstructions,
@@ -44,7 +46,9 @@ from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_profile import (
     ray_weights,
 )
+from raycrafter.core.clear_aperture import lenses_lit_outside
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.detector_parts import clears_housing
 from raycrafter.core.field_launch import (
     draws_guide_beams,
     pupil_points,
@@ -73,6 +77,7 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
 from raycrafter.core.spots import (
     SpotResult,
+    pattern_is_cut,
     quickly_refit_spots,
     refit_sparse_spots,
     spot_from_rays,
@@ -179,6 +184,15 @@ class FastTrace:
     # While the fields fill the stop: per field, what the stop sets (None for a field that
     # cannot fill it, and is launched as described). Empty otherwise.
     stop_values: list[StopSetValues | None] = field(default_factory=list)
+    # The lenses (element indices) that some ray meets outside the clear aperture their vendor
+    # states: whether there is a warning to work out (``clear_aperture.light_outside``, #145).
+    lit_outside_clear: list[int] = field(default_factory=list)
+    # Whether the spots of cut beams were left as their pattern over the whole beam shows them,
+    # to save time (``trace_fast``'s ``spots_within_s``): they are to be measured afterwards.
+    spots_held_back: bool = False
+    # Whether the fields were aimed at the stop from what earlier traces left in the ``memory``:
+    # which rays are found can then, rarely, differ from the design opened afresh.
+    aimed_from_memory: bool = False
 
     @property
     def spot(self) -> SpotResult:
@@ -444,6 +458,7 @@ def trace_fast(
     ray_count: int | None = None,
     exact_lit_pupil: bool = True,
     fan_along: str = "y",
+    spots_within_s: float | None = None,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
@@ -458,18 +473,35 @@ def trace_fast(
     the spots of cut beams are then measured the quicker way of before #410 and #412
     (``quickly_refit_spots``), to within about 1 %, and no grid is traced.
 
+    ``spots_within_s`` is for the window (``gui.redraw_budget``): where the rays have taken longer
+    than this already (0: always), the spots of cut beams are not searched for their light at
+    all. They keep the pattern over the whole beam, and ``FastTrace.spots_held_back`` says so.
+
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
 
-    ``memory`` speeds up aiming the fields at the stop (see ``aim_memory.AimMemory``).
+    ``memory`` speeds up aiming the fields at the stop (see ``aim_memory.AimMemory``); without
+    one, or with an empty one, they are aimed afresh.
     ``spot_rings`` is the number of hexapolar rings of the drawn spot; the spot's numbers
     (RMS, centroid) come from other rays and do not depend on it.
     """
+    start = time.perf_counter()
+    dragging = not exact_lit_pupil
+    # With none given, an empty one: a script's numbers are then those of the window with the
+    # design opened afresh, which can differ where almost none of the beam gets through.
+    memory = AimMemory() if memory is None else memory
+    launches_before = memory.launches
+    if spots_within_s is not None and spots_within_s <= 0.0:
+        exact_lit_pupil = False  # no grid, whose spots would not be measured
     optic = build_optic(state)
     pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
     fan_ray_count = state.rays_per_field if ray_count is None else ray_count
     fan_x, fan_y = pupil_points(f"line_{fan_along}", fan_ray_count)
+    # What the stop sets and how wide an open aperture is are read from a fan along y. A fan
+    # drawn along x brings the ends and middle of one with it, so that no number depends on
+    # the section shown (#576).
+    ends_x, ends_y = (np.empty(0), np.empty(0)) if fan_along == "y" else pupil_points("line_y", 3)
     if state.detector is None:
         detector_ray_count = 0
     detector_x, detector_y = detector.pupil_points(detector_ray_count)
@@ -480,9 +512,12 @@ def trace_fast(
     grid_x, grid_y = np.empty(0), np.empty(0)
     if exact_lit_pupil and obstructions.has_obstructions(state):
         grid_x, grid_y = grid_trace.grid_pupil()
-    # Each field's rays are its spot's, then its fan's, its detector's (if any), its grid's.
-    pupil_x = np.concatenate([spot_x, fan_x, detector_x, grid_x])
-    pupil_y = np.concatenate([spot_y, fan_y, detector_y, grid_y])
+    # Each field's rays are its spot's, then its fan's, the ends of one along y (if the fan is
+    # not), its detector's (if any), its grid's.
+    pupil_x = np.concatenate([spot_x, fan_x, ends_x, detector_x, grid_x])
+    pupil_y = np.concatenate([spot_y, fan_y, ends_y, detector_y, grid_y])
+    fan_end = spot_x.size + fan_x.size
+    y_fan = slice(fan_end, fan_end + ends_x.size) if ends_x.size else slice(spot_x.size, fan_end)
     launched, unaimable = launch_fields_reporting(
         state,
         state.fields,
@@ -490,7 +525,8 @@ def trace_fast(
         pupil_x,
         pupil_y,
         memory,
-        drawn_in=slice(spot_x.size, spot_x.size + fan_x.size),
+        drawn_in=slice(spot_x.size, fan_end + ends_x.size),
+        effort=aiming.WHILE_DRAGGING if dragging else aiming.EXACT,
     )
     joined = join_rays(launched)
     # Each field's chief ray, the middle of its fan, which an obstruction does not stop (#374);
@@ -505,6 +541,7 @@ def trace_fast(
         state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
     )
     rays = trace_rays(optic, joined)
+    lit_outside_clear = lenses_lit_outside(state, optic)  # of this trace, not a later one
     keep_pattern = [False] * len(state.fields)
     only_obstructed = [False] * len(state.fields)  # no rim cuts the drawn rays (#546)
     if not exact_lit_pupil:  # read from this trace, before anything traces again
@@ -512,9 +549,8 @@ def trace_fast(
         keep_pattern = pupil_fit.cut_only_inside_oap_stop(state, optic, drawn)
     stop_values: list[StopSetValues | None] = []
     if filled_stop(state) is not None:
-        fan = slice(spot_x.size, spot_x.size + fan_x.size)
         stop_values = [
-            None if number in unaimable else _stop_set_values(state, beam, launched[number], fan)
+            None if number in unaimable else _stop_set_values(state, beam, launched[number], y_fan)
             for number, beam in enumerate(state.fields)
         ]
 
@@ -525,7 +561,8 @@ def trace_fast(
         spot_rays = slice(first_ray, first_ray + spot_x.size)
         fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
         if detector_ray_count:
-            detector_rays = slice(fan_rays.stop, fan_rays.stop + detector_x.size)
+            first_detector_ray = fan_rays.stop + ends_x.size
+            detector_rays = slice(first_detector_ray, first_detector_ray + detector_x.size)
             detector_weights = ray_weights(state, beam, detector_x, detector_y)
             detector_light.append(
                 _detector_light(state, rays, getting_through, detector_rays, detector_weights)
@@ -583,6 +620,13 @@ def trace_fast(
                 keep or obstructed for keep, obstructed in zip(keep_pattern, only_obstructed)
             ]
     # Last: it traces again, and the paths and diameters above are read from the trace above.
+    too_long = spots_within_s is not None and time.perf_counter() - start > spots_within_s
+    held_back = too_long and (
+        obstructions.has_obstructions(state)
+        or any(pattern_is_cut(spot.pattern_rays_through, spot_rings) for spot in spots)
+    )
+    if held_back:
+        keep_pattern, exact_lit_pupil = [True] * len(spots), False
     if exact_lit_pupil:
         spots = refit_sparse_spots(
             state, optic, state.fields, spots, spot_rings, grids, memory, only_obstructed
@@ -600,6 +644,9 @@ def trace_fast(
         open_diameters,
         detector_light if detector_ray_count else None,
         stop_values,
+        lit_outside_clear,
+        held_back,
+        aimed_from_memory=0 < launches_before < memory.launches,
     )
 
 
@@ -630,7 +677,17 @@ def _detector_light(
     """The light of the rays ``which`` picks out of a trace to the image plane, whose
     brightness is ``weights``."""
     assert state.detector is not None  # such rays are only launched when there is one
-    arrived = getting_through[which]
+    arrived = getting_through[which].copy()
+    if state.detector.part_number is not None:  # what its housing stops never lands
+        directions = np.array(
+            [np.asarray(getattr(rays, name), dtype=float)[which] for name in "LMN"]
+        )
+        arrived &= clears_housing(
+            state,
+            np.asarray(rays.x, dtype=float)[which],
+            np.asarray(rays.y, dtype=float)[which],
+            directions,
+        )
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
     direction_z = np.asarray(rays.N, dtype=float)[which][arrived]

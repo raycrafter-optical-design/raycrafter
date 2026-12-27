@@ -55,3 +55,12 @@ W: one file, so the numbers cannot be parted from the page; ~63 kB more on 180 k
 ### 261222 A cut pupil's accurate points in the design and every build (#530)
 D: `evaluate_build` integrates the RMS and the refocus of a field that a rim cuts over `c.cut_pupil_quadrature`'s points (#298), for the nominal design and every build alike. The Strehl ratio and the shim's gap search stay on the grid. Rob decided (2026-12-22), accepting about 13 ms per cut field per build.
 W: on the grid the RMS fell by 1 % as soon as a rim cut a sliver, so an error that starts a cut looked like an improvement. The edge of the light moves with the build's errors, so it is found anew in each build; once only, as the refocus moves just the plane (12 ms a cut field; 19 ms if found at each step). Rejected: only the nominal design (then every build that cuts seems 1 % better than it).
+
+### 261226 A tilted source turns as one body; an object's tilt stays left out, and is said to be (#257)
+D: `moved_light` turns a beam's direction, start and common point about the axis at the SP (`rotation_xy`, x then y, as a lens), then decentres it. An object's tilt is still not applied; the results' notes say so.
+W: adding the tilt to the field's x and y angles was out by about tilt x tan(x) x tan(y) (2.4 um on scan lens D at 0.08 deg), and Zemax's coordinate break turns one body. A tilted object needs a z for each point: every OP is on `OS.source_z`, which the launch, the aiming, the wavefront's reference and the pupil all read. Rejected: moving `source_z` for each point, traced alone (it also changes the size of its cone).
+
+### 261226 The builds of the Monte Carlo alone (#593)
+D: `run_tolerance_analysis(builds_only=True)`: the same builds (a test compares them) without sensitivity, holder spec
+and the builds with refocus alone. W: a search ranks some 15 designs by their builds and has no use for the rest. N: many analyses in one process need `gc.collect()` between trials
+(`c.searched_design.as_built`): Optiland's optics are freed by the cyclic collector only, and came to 3 GB.

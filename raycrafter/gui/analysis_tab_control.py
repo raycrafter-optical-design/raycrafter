@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.availability import AFOCAL_PHANTOM_REASON
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.field_colours import field_colours, wavelength_colours
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -32,6 +33,7 @@ from raycrafter.gui.analysis_modes import (
 from raycrafter.gui.analysis_panels import (
     AnalysisPane,
 )
+from raycrafter.gui.cube_ways_marks import remember_ways_shown
 from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
@@ -130,6 +132,11 @@ class AnalysisTabControl(_MainWindowPart):
             """A tab of two analyses is greyed out only if neither applies."""
             return why(first, "") if why(first, "") and why(second, "") else ""
 
+        # The two-photon panel says most of its reasons itself, in a sentence (#595).
+        two_photon = why("two_photon", "")
+        if self.model.state.light_guide is None and two_photon != AFOCAL_PHANTOM_REASON:
+            two_photon = ""
+
         # An afocal design imaging a tissue phantom has no image (#348): its spot, fans and
         # footprints would judge the ballistic rays, so they are greyed as the report leaves
         # them out (``availability.NOT_FOR_AFOCAL_PHANTOM``).
@@ -140,6 +147,7 @@ class AnalysisTabControl(_MainWindowPart):
             self.through_focus_panel: why("through_focus", ""),
             self.focal_rays_panel: why("focal_rays", ""),
             self.psf_panel: why("psf", ""),
+            self.two_photon_panel: two_photon,
             self.opd_fan_panel: why("opd_fan", ""),
             self.wavefront_map_panel: why("wavefront_map", ""),
             self.zernike_panel: why("zernike", ""),
@@ -226,6 +234,12 @@ class AnalysisTabControl(_MainWindowPart):
         remember_guides_shown(shown)
         self.update_focus_guides()
 
+    def show_cube_ways(self, shown: bool) -> None:
+        """Switch the light leaving cubes the other way on or off (#592), remembered for next time."""
+        remember_ways_shown(shown)
+        self.side_view.cube_ways.switched_on = shown
+        self.recompute_and_redraw()
+
     def update_focus_guides(self) -> None:
         """Draw the focus guides (#495) on the side view, and on the folded view while it is
         shown; none while they are switched off. On the slow path only: the fast path clears
@@ -237,7 +251,7 @@ class AnalysisTabControl(_MainWindowPart):
             straight_polylines(focus_guides(self.side_view.drawn_state))
         )
         if self.folded.is_shown():
-            state = self.model.state
+            state = self.side_view.drawn_state
             self.folded.view.focus_guides.show(folded_polylines(state, focus_guides(state)))
         else:
             self.folded.view.focus_guides.clear()

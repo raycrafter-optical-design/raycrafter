@@ -17,6 +17,7 @@ from raycrafter.core import obstructions, scanners, wavefront
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
+from raycrafter.core.far_field import FOCUSED_REASON, FarField, fill_far_field
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
@@ -24,6 +25,7 @@ from raycrafter.core.light_guide import light_guide_reason
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
 # there (``test_pupil_quadrature``) still takes effect here.
 from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
+from raycrafter.core.rim_diffraction import rim_notes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_bound import (
     bound_note,
@@ -44,7 +46,7 @@ from raycrafter.core.wavefront import (
     TOO_ABERRATED_PSF_REASON,
     VANES_PSF_NOTE,
     WAVEFRONT_POINTS,
-    no_image_reason,
+    leaves_parallel,
     trace_wavefronts,
     with_edge_rays,
 )
@@ -59,6 +61,10 @@ class PsfResult:
     give. On a curved image the offsets (and ``peak_um``) are along the axes of its tangent
     plane there, those nearest x and y (#570). With nothing to give it is empty and
     ``unavailable_reason`` says why.
+
+    Of light that leaves the design parallel it is the far field, as an angle (#596):
+    ``far_field`` then holds the angles, and the sizes in µm are given only for a perfect lens of
+    a focal length asked for (``compute_psf``).
     """
 
     field_index: int
@@ -82,6 +88,7 @@ class PsfResult:
     fraction_through: float = float("nan")  # of the light launched
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    far_field: FarField | None = None  # of light that leaves parallel; None if it has an image
 
 
 @dataclass
@@ -110,7 +117,12 @@ class WavefrontVsFieldResult:
     strehl_bound: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
 
-def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult:
+def compute_psf(
+    state: OpticalState,
+    pixel_um: float | None = None,
+    focal_length_mm: float | None = None,
+    with_picture: bool = True,
+) -> PsfResult:
     """The PSF, Strehl ratio and RMS wavefront error of the selected field.
 
     With ``pixel_um`` the picture is ``PSF_PIXELS`` pixels square of that size, the middle one
@@ -118,7 +130,21 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     pixel. ``strehl`` stays the peak of the PSF itself. A peak narrower than the pixels falls
     between them: 0.133 against 0.172 on 2 um pixels for the 1 mm field of evaluation's
     ``cut_cone_object_point`` (#198), where Zemax's Strehl ratio is the larger.
+
+    Light that leaves the design parallel gives its far field, as an angle
+    (``PsfResult.far_field``, #596). With ``focal_length_mm`` the sizes in µm are given too:
+    those in the focal plane of a perfect lens of that focal length behind the design.
+
+    Without ``with_picture`` only the numbers are worked out, for a search that reads no more
+    of many designs (#593): an image's ``x_um``, ``y_um``, ``intensity`` and notes stay empty.
+
+    Raises
+    ------
+    ValueError
+        If ``focal_length_mm`` is not positive, or is given for light that is not parallel.
     """
+    if focal_length_mm is not None and not 0.0 < focal_length_mm < math.inf:
+        raise ValueError("The focal length must be a positive number of mm")
     number = state.selected_field_index
     light = state.selected_field
     reason = light_guide_reason(state, "psf")
@@ -127,9 +153,13 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     (wave,) = trace_wavefronts(
         state, [light], PSF_PUPIL_SAMPLES, vane_shares=True, exact_light=True
     )
-    reason = no_image_reason(wave)
-    if reason:
-        return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
+    if wave.unavailable_reason:
+        return PsfResult(number, light.wavelength_nm, unavailable_reason=wave.unavailable_reason)
+    if leaves_parallel(wave):
+        result = PsfResult(number, light.wavelength_nm)
+        return fill_far_field(state, light, wave, result, focal_length_mm, pixel_um)
+    if focal_length_mm is not None:
+        raise ValueError(FOCUSED_REASON)
     if not wave.is_resolved:
         (wave,) = trace_wavefronts(
             state, [light], FINE_PUPIL_SAMPLES, vane_shares=True, exact_light=True
@@ -171,6 +201,8 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     )
     result.strehl, peak_mm = wave.strehl()
     result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
+    if not with_picture:
+        return result
     half_width_mm = max(
         PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
     )
@@ -185,6 +217,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
         result.strehl_on_grid = float(result.intensity.max())
     if obstructions.has_spider_vanes(state):
         result.notes.append(VANES_PSF_NOTE)
+    result.notes += rim_notes(state, [light], "psf")  # a rim's own diffraction (#581)
     return result
 
 
@@ -293,6 +326,11 @@ def compute_wavefront_vs_field(
         else:  # too aberrated: only a bound (#551)
             result.strehl_bound[place] = strehl_upper_bound(wave)
             result.strehl[place] = reported_strehl(result.strehl_bound[place])
+    # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
+    # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
+    summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
+    if summed.size:
+        result.notes += rim_notes(state, [swept[number] for number in summed], "strehl")
     if unfocused:
         result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
     note = bound_note(result.strehl_bound)

@@ -1,18 +1,20 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.lens_coating` `c.media` `c.immersion` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
-`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_media` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_image_asphere` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_own_housing` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
 
 ## Map
-- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
+- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size;
+  two sizes from the catalogue, #145: light uses `semi_aperture` / `rectangle_mm`, everything that draws, spaces or
+  makes the glass uses `outside_semi_diameter_mm` or `whole_glass()`, the same number where no other is known) and
   `PlacedAperture` (z, `diameter_mm` or `rectangle_mm`, neither = open: test `is_open`, never one size), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS
   (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`,
@@ -117,6 +119,29 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set; rectangular (#23, `width_mm` and
   `height_mm` instead of a diameter) with `rectangle_mm`. Never turned about the axis: `set_lens_rotation` refuses it
   (swap the sides). `c.cylinders.rectangle_of_sides`: the sides asked for, a missing one kept.
+- `c.beam_splitter_cube` (#592): a cube is a square window as thick as it is wide with `PlacedLens.cube`
+  (`BeamSplitterCube`: `turn_deg`, `turns`, `turns_back`), so whatever works on a window works on it. `make_cube`,
+  `set_cube`, `side_deg` (what users give: the side the turned light leaves by), `met_from_behind`, `diagonal_corners_mm`, `ways_text`.
+  Unfolded it is one block of glass either way, so OL gets no surface for the diagonal; `turns` folds the path at the
+  block's middle (`c.fold_path.folds`). `is_window` is true of a cube: ask `is_beam_splitter_cube` (`c.state`) first where they differ.
+  Glasses: `materials.CUBE_MATERIALS` (N-BK7, N-SF1, fused silica) or a model glass, its own list: windows have no N-SF1.
+  Refused: tilt (`plate_tilt.tilt_problem`), turning round (also in an asm), `set_window`, a side that is not a quarter turn.
+  How the diagonal shares the light: `kind` (`CubeKind`: SPLIT with `turned_share`, 0.5 by default; POLARISING with `p_transmitted` = Tp,
+  `s_turned` = Rs), or a maker's extinction ratios (`shares_from_extinction`). It loses nothing: Rp = 1 - Tp, Ts = 1 - Rs. What becomes of the light: `c.polarisation`, analyses.md.
+  Light that enters or leaves by another face, or misses the diagonal, is just what the block's two square faces stop (checked with a six-faced
+  box, `tests/cube_in_space.through_the_box`), so nothing more is clipped.
+- `c.polarisation_plates` (#592): wave plates and polarisers are round windows with `PlacedLens.polarisation` (`PolarisationPlate`:
+  `kind`, `axis_deg`, `design_wavelength_nm`, `extinction_ratio`), so whatever works on a window works on them; `is_window` is true: ask
+  `is_polarisation_plate` (`c.state`) first where they differ. `make_plate`, `set_plate`, `plate_settings`. Refused: tilt, `set_window`.
+  Turned round (alone or in an asm) the axis goes a -> 180 - a (`PolarisationPlate.turned_round`). On the way back the axis is the same number: `return_pass.mirrored` leaves it.
+  Its axis, what it is made for and a cube's shares are not in `optics_alone`: gaps found (#593) stay good when they change.
+  `OS.source_polarisation` (`SourcePolarisation`, `c.polarisation.set_source`): one for all flds.
+- `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls
+  of what the 3D view draws, parted by a plane or not (`linprog`). A warning, never a refusal: report, `DesignSummary.warnings`, and in the status bar in short
+  (`short_clash_text`) before the other readouts, as the line cuts off its end; in full in its tooltip.
+  Not looked at: mirrors, mounts, the light. About 3 ms, so not during a drag.
+- `c.correction_collar`: turns the one gap inside an objective with a correction collar. No lens of this version has one
+  (`l.cousa`, catalog.md), so none of it is reached: OM `set_collar`, `set_collar_for_bench`, GUI `collar_settings`.
 - `c.lens_coating` (#316): the coating the user gives a real-glass lens the catalogue does not know:
   `PlacedLens.coating` (`LensCoating` in `c.state_elements`: kind, design wavelength, reflectance; None =
   unknown, taken as bare). `make_coating` (names from scripts), `check_coating`, `set_lens_coating`
@@ -137,15 +162,28 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   across a live instrument's edge, so its inside keeps its built air, #398), `check_numerical_apertures`, `medium_index`. Kept as
   `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
   rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
+  A medium that fills the whole bench (`medium_filling_bench`: empty, or only apertures of any size, obstructions and mirrors on it) is the source's: `medium_behind_added`
+  leaves it in front of the first lens or window, air behind (`added_medium_note`: the tools' `notes`). Tests `test_medium_on_empty_bench`.
 - `c.immersion` (#318): a catalogue design's front (object-side) medium (`object_medium`, its
   `SURF 0`, as the ZMX import reads it). Placing it fills nothing; `immersion_warnings`
   (`get_summary`, `Bench.summary`, report, status line) names the gap on its front
   (`object_side_gap`: the SP gap or the one in front; after it if flipped) while it holds
-  another medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
+  another medium, or (`_medium_behind_too_warning`) the gap on its back while both hold the same medium; Water stands in for a design's model water (`WATER_TOLERANCE_N_D`). Found by
   part number in `l.vendors`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most; `Detector.acceptance_na`, a fibre's face, and `acceptance_half_angle_deg`, a recessed photocathode's angle to the axis, #27: `accepted` / `within_acceptance`, used by the detector fraction and `c.collection`, loss `OUTSIDE_DETECTOR_NA`): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
+- `c.detector_parts` (#593): detectors by name (`Detector.part_number`, None = custom): the packaged list
+  `detector_parts.json` (sizes, housing openings by depth, wavelengths, notes, a source for every number,
+  derived ones marked). `clears_housing(state, x, y, directions)`: goes back along each ray from where it lands and
+  tests it at both ends of every opening (those in front of the back of the last element that bends light are left out, and `housing_warnings` says so); used by `analysis._detector_light`, `collection` (loss `DETECTOR_HOUSING`),
+  `scattered_collection` and `phantom_footprint`, NOT by spots, MTF or other image analyses. `housing_warnings`
+  (summary, report, status bar), `housing_lines` / `housing_profile_mm` (SV, folded view, report, SVG, 3D).
+  How to add a detector: an entry in the JSON (numbers only, never a maker's file or drawing), its front and
+  openings measured along the light from the housing's front, each with a source; nothing else lists them.
+  A named one's shape and size are fixed (`changed_detector` refuses others until `part_number="custom"`).
+- `c.image_optiland.give_image_shape`: in OL's trace a ray meets a curved IMG at the crossing nearest its vertex plane
+  (`optiland_fix.md`); OL took a steep one (> 45 deg, IMG curved towards the lens) to the half sphere's rim.
 - `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
   `OS.image_tangential_radius_mm` (y-z) and `OS.image_sagittal_radius_mm` (x-z), inf = flat,
   + = centre towards +z; equal = round ("bowl", `is_round`), else a toroid as Zemax TOROIDAL. A round one
@@ -261,8 +299,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
+- `c.image_gives_way`: "Lock focus" (`OM.focus_is_locked`, set by MW) and moves: `for_edit` is what an edit runs in
+  (`keeps_instruments` does it), `gives_way` whether, `out_of_the_way` how. Tests `test_image_gives_way`.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
-  `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
+  `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `minimum_image_gap_mm` (0.05 mm in a medium: a depth in the sample, e.g. 0.35 mm of water behind a cover glass, which `c.replacement` keeps when that glass is changed), `gap_index_at` (picking a gap at a z),
   `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.instruments` (#377): live instruments. `OS.instruments` = assembly id -> `Instrument` (`c.state`:
@@ -288,11 +328,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   from a window of its own, the optomech drawer, #450), `single_part` (True: the user sees one
   part, listed, named and deleted whole, never detached: a cage cube; `single_part_indices`,
   `describe_part`)).
-- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, ⌀;
+- `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, Ø;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.
 - `c.newtonian` (#369): `KIND` "newtonian", prime focus. Unfolded: the diagonal's shadow
-  (`PlacedObstruction`, ⌀ = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
+  (`PlacedObstruction`, Ø = minor axis, vanes) at 0, the paraboloid primary (the stop) f - L behind,
   the 45 degree elliptical diagonal f - L behind that, the focus L behind it. The spider is always
   four vanes of the default width. `telescope_summary` supplies both the live preview and the plain-text `summary`. `retired_inputs` (stock/exact, vanes)
   are dropped on reading a file. Cone width
@@ -385,6 +425,102 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only. A gap that loses light has the finite `LOST_LIGHT_MERIT` (an
   infinite one made Brent's refinement warn "invalid value", #302).
+- Several gaps at once, lenses fixed (#593 step 1; window: `g.gaps_window`). `c.design_request`: the form (`DesignRequest`:
+  task, gaps, magnification, longest length, smallest gap) and `checked_request` (refusals; which gap can move is
+  `gap_optimisation.check_can_optimise`). `c.design_check`: the full check (`check_design` -> `DesignCheck`: quality,
+  `TargetResult`s, light, `glass_foci`); `blur_of_spots`, the one rule for "in focus" (autofocus's: RMS width, or
+  across a line focus, under `FOCUS_SHRINK` of that at the last lens), for it and for each quick trial, by the rays its
+  quality is measured by; and `best_of`, which alone decides what is better: the task, then the
+  nearest to the other targets (`as_near`: within `NEAR` tolerances or `NEAR_SHARE` of the miss), then the best light.
+  `c.gap_trials`: one quick trial (`GapTrials.evaluate`; rims seen through) -> `Trial`: residuals and, as smooth
+  numbers, how far each limit is kept or broken (`Trial.place(Aims)`). `c.gap_descent` `descend`: numbers only,
+  Gauss-Newton steps with the limits made linear, in groups (limits, task, targets). `c.first_order_gaps`: starting points
+  that do the task and have the magnification to first order. `c.gap_search`: `optimise_gaps(OS, request, progress,
+  stop)` -> `GapsOptimisation` (`changes`, `notes()`, `design`), `apply_optimised_gaps` (all or none). Its best ends are
+  checked in full, and more designs if none does there what its quick trial said (`checked_in_full`).
+- A lens swapped for a better one (#593 step 2). `c.lens_swap_request`: `LensSwapRequest` (only the lens is needed),
+  `complete_request` (task read off the bench where safe, gaps beside the lens and the last, magnification now, default
+  range of focal lengths), `swap_problem` (what is refused: assembly, return pass, cylinder, black box, objective, plate,
+  and a lens that decides what light is sent: the stop, or in front of it, with fields that fill the stop).
+  `c.lens_swap_first_order` `BenchFirstOrder`: each element as a 2 x 2 matrix measured with two rays, `solve` for
+  thousands of lenses at once (starting gaps, least miss of the magnification, share of the lens the light needs).
+  Cones of object points are aimed at the first lens, so their slopes change with the source gap (`turned_by`).
+  `c.lens_swap_sieve` `QuickTrace`: real rays through every lens at its first-order gaps, about 1000 lenses in 1 to 12 s; it checks
+  itself against RayCrafter's trace of the bench as it is and raises `QuickTraceUnavailable` (tilted plate, ideal lens, black
+  box, cylinder): all lenses are then searched, a few of every kind first.
+  `c.lens_swap` `find_better_lenses(OS, request, progress, stop, table)` -> `LensSwapResult` (`c.lens_swap_result`): present lens and turned
+  round by the full gap search, then `c.lens_shapes` sifted, the `LEADERS` of the quick trace searched with one descent each,
+  more for the best `SECOND_LOOK`, full search for the best; every candidate held to the light of the bench as it was (`_HeldTrials`), and with several gaps to the magnification asked for
+  (`_LensSwap.requests`: within 0.02 % first, the whole tolerance only for a lens that cannot; `IN_HAND_PERCENT` kept free for the full check, else the best are refused). `c.lens_swap_bench` `put_lens` is the one function that puts a
+  lens and its gaps on a bench: the listed figures are measured on what it makes, and `apply_lens_swap` uses it.
+  `c.lens_swap_sifting` `LensSifting` (inherited by the search): which lenses are searched, and why the others are not.
+  `c.lens_swap_limits`: the shared limits (`c.search_limits`, catalog.md; `LensSwapRequest` inherits `SearchLimits`) on any bench: the space is a stretch between
+  two neighbouring elements of any kind (`free_space_gaps`; "before" / "behind" the lens swapped, "gap N" behind the Nth lens, "between", an element id),
+  `space_problem` / `pulse_problem` refuse, `SpaceKept` is a limit in every trial (`GapTrials.short_of_space_mm`), in the solver's shortest gaps and in the quick trace.
+  GDD: on the axis with no medium the lens's glass alone decides (`adds_up_on_axis`); else the leaders are measured. The present lens is kept, last, `keeps_limits` False.
+  Datasheet objectives and ideal lenses count as 0 GDD: `gdd_not_counted` names them in `gdd_note`, notes, words and table.
+- `c.design_form` (#593): what the window's form starts with: `likeliest_task`, `gap_choices` (names, and why one
+  cannot move, from `check_can_optimise`), `design_now`, `starting_magnification` (the present one if the bench does
+  the task by the full check, else any). Tests `test_design_form`.
+- **The searches for lenses, as the window sees them** (#593; the window is `g.search_window`, gui.md). `c.search_report` is
+  the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
+  `cancel`, `report`; `design(key)` -> the `OS` to open; `curve(design)` -> `RunningCurve`) and hands back a `SearchReport`: one `Measure`, about ten
+  `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
+  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
+  right); `report_to_plain` for another process or a file. `ReportedDesign.curve` (`Curve`): the measure against the angle
+  or the wavelength, for the figure beside a design: what the search knows, with the builds at each place
+  (`AsBuilt.by_place`); `c.search_curve` works out the angles between with `compute_wavefront_vs_field`, in the worker,
+  once a design is looked at. So a search needs only an adapter from its own result.
+- `c.search_form`: what a form is made of (`SearchForm`, `Row`, `Box`; the words beside a value, what is wrong with it).
+  `c.search_objective`: the largest angle from an objective's maker, magnification and field of view (`MAKERS`: each one's
+  tube lens and where that is from; `largest_angle_deg`, `angle_rows`), and the back aperture from the NA. `Box.shown`,
+  `Row.shown`: a box or row that only some values need. Tests `test_search_objective`.
+  `c.search_forms`: the forms (`tube_lens_form` ... `onto_detector_form`) and the rows all share (makers, coatings, a
+  space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
+  follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with
+  the values in it (`Sketch`, `ray_through`); onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
+- A detector of the user's own (#593): `Detector.housing` (`DetectorHousing`, `HousingOpening` in `c.state_elements`) and
+  `label`, only where `part_number` is None; `c.detector_parts` `part_of` gives a `DetectorPart` for it as for a named one, so
+  all that counts, warns or draws a housing takes both (ask `detector.part_number is None` where a part number is meant).
+  `own_detector`, `own_plain`, `housing_from_plain`, `check_housing`; `state.detector_from_dict`. In a form: the `HOUSING` box
+  opens `g.housing_dialog` (section to scale and a box for each size); its key (`own`) is also the choice of the box before it;
+  it follows a maker's detector and keeps the sizes once "Custom detector" is chosen. `DetectorChoice.own` takes it to the
+  search. Renamed in the detector's menu on the bench. Tests `test_own_housing`.
+- **Ten rules for every search's form and result** (#593, asked for by the user; build each once, as a shared row or a
+  shared part of the result, and go through them before a search joins):
+  1. A microscopist's words that name the thing on the table ("back aperture diameter", not "width of the light").
+  2. Ask nothing the user may not know or care about: such a row has "any", and the search says what it chose and how
+     far one may move from it. Offer to work out what needs optics (an angle) from what people know.
+  3. Every number says how strictly it is held to: exactly, at most, at least, within so much.
+  4. A wavelength range, from and to; one wavelength only on purpose, and its consequence is said.
+  5. The drawing shows what is searched, from the same scene: every lens place, cube and housing.
+  6. A limit follows what it depends on until the user types one, and what is already used up is shown.
+  7. The design's own figure first, with where it is taken, then "tolerancing suggests ... in practice"
+     (`design_figures`, `practice_words` of `c.search_report`: the only words for it, in few words in a narrow place). Never the worst alone.
+     The light onto a detector and a swapped lens are not toleranced: their explanation says so. The bench opens at
+     the colour the figures are for (`strehl_adapter.Reporter._as_opened`), so that it shows the same ones.
+  8. A plain way back to the first page from everywhere.
+  9. Start values are the usual case, and a part that is not in the list can be given by hand.
+  10. Numbers that change live stay in their places.
+- **Joining a search to the window**: an adapter module with `joined_form()` (its `SearchForm`; `without_rows` takes out
+  what the search has no choice for) and `run(values, news, stop)` -> `SearchResult` (the report, and each design's OS by
+  its key). `c.search_adapter`: what adapters share (`part_of`, `air_lengths`, `tie_groups` from the search's own `rank`,
+  `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
+  `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
+  counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.expander_adapter`, `c.collection_adapter`,
+  `c.lens_swap_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
+  stage is never told. What a search does not work out is left out of the report, never filled in.
+- The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
+  menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench;
+  its rows for free space (`SPACE_PLACES`) and pulses go to the request as in the other forms (`request_limits`).
+  `c.lens_swap_adapter`: `joined_form(OS, index)`, `run(values, news, stop, OS)`, `swapped_bench` (the design on the bench as
+  it is by then: refused once its fingerprint is neither the searched one nor one of the designs found). `lens_search_worker.RUN_ON_BENCH`,
+  `lens_search_jobs.BetterLensSearch`. Its figure is the spot or the angle, never Strehl, and has no range, so rules 2, 4 and 7
+  do not all apply. `BestSoFar` has `flipped` and `changes` so that the best so far can be drawn. Tests `test_lens_swap_adapter`.
+- `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
+  (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
+  `design` is not the bench's. A new state field counts unless it is left out in one of these two.
 - `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
   Focus rays drags; `behind_last_element_z` the nearest) and `set_image_z` (OM, MCP: refuses a
   locked image gap or a z too near). `focus_z` (the IP only, as "Lock focus" uses): a real
@@ -570,7 +706,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   skip it), the gaps either side hold one medium (`c.media._joins_gaps`), turning an assembly
   round mirrors it in x (`c.assemblies._mirror`). One that blocks nothing (`blocks_nothing`) has
   no OL surface, so it cannot change a result.
-- The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- The detector is not an element: it lives on the IP, blocks nothing (a named one's housing cuts only the light counted on it) and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
   may be an open aperture (a plane with no light blocked): it then has no size
@@ -613,12 +749,27 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
 - A bare source plane is not presumed to belong on the first lens's F (#279): its gap label warns of
   "off F" only when near. A scanner in front of every lens does belong there (the scan lens's F):
   its gap warns at any distance (#501).
+- With "Lock focus" on, the IP is no obstacle to a move (`move_element`, `move_to`; with a return pass also the edits
+  that can lengthen it): the edit is made with the IP out of the way, then the IP goes back if still behind the last
+  element, else along with it, and MW refocuses. Otherwise a lens creeps on by its gap to the IP - 1 mm an event.
+  Exception: what does not focus (iris, fold mirror, window, cube, plate) stops before a real focus, or beams' crossing,
+  which it cannot move; not where the IP only follows the last element (one collimated beam). New edit that brings
+  the last element nearer to the IP: add it to `MOVES` or `RETURN_PASS_EDITS`.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
   `recompute_and_redraw`), so a drag = one step; `undo_merge_key` merges spun values.
 - `gap_optimisation` builds the OL system once per search and changes thicknesses; never call it
-  on the fast path.
+  on the fast path. `gap_search` does the same and takes seconds to a minute: a worker or a script only.
+- A new limit for all searches (`gap_search`, `lens_swap`): a field in `DesignRequest` (and of the same name in
+  `LensSwapRequest`, which passes it on), a `TargetResult` in `design_check`, its miss in `gap_trials` beside the
+  longest length; one that depends on the lens alone can also sift shapes in `LensSifting.sift`. A limit for the searches by
+  focal length and beam width too goes in `SearchLimits`.
+- `lens_swap`: whatever a swap is to do on the bench goes in `put_lens`, or the list no longer shows what
+  applying gives.
+- `gap_search`: a rule about one gap (limits, what moves, how light is measured) belongs in `gap_optimisation`,
+  which it calls; a new target needs a `TargetResult` in `check_design` and an entry in `Trial.place`'s targets,
+  a new limit an entry in `Trial.limits_mm` that is smooth on both sides of 0 (never inf where it is broken).
 
 ## Log
 In `log/bench.md`: read it only before changing or reversing a decision; add new entries there.

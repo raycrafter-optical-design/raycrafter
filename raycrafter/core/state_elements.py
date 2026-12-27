@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from raycrafter.core import mirror_outline
@@ -30,6 +30,44 @@ def plain_reference(element: ElementRef) -> ElementRef:
     """An element reference ready to send to another process: an id as it is, and an index
     (which may be a NumPy integer) as an ``int``."""
     return element if isinstance(element, str) else int(element)
+
+
+class PolarisationPlateKind(StrEnum):
+    """What a polarisation plate is (``raycrafter.core.polarisation_plates``, #592)."""
+
+    HALF_WAVE = "half_wave_plate"
+    QUARTER_WAVE = "quarter_wave_plate"
+    POLARISER = "linear_polariser"
+
+
+@dataclass(frozen=True)
+class PolarisationPlate:
+    """What makes a round window a wave plate or a polariser (#592): what it does to the
+    polarisation of the light (``raycrafter.core.polarisation``). It bends no ray.
+
+    Attributes
+    ----------
+    kind : PolarisationPlateKind
+        A half-wave plate, a quarter-wave plate or a linear polariser.
+    axis_deg : float
+        A wave plate's fast axis, or the direction a polariser passes, from +x towards +y, 0 up to
+        180. x and y are the same directions in space when light comes back through it, so it is
+        the same number on both passes (``raycrafter.core.return_pass``).
+    design_wavelength_nm : float
+        Where a wave plate is exactly a half or a quarter of a wave. Unused by a polariser.
+    extinction_ratio : float
+        Of a polariser: the light it passes along its axis over what it passes across it.
+        Unused by a wave plate.
+    """
+
+    kind: PolarisationPlateKind
+    axis_deg: float
+    design_wavelength_nm: float
+    extinction_ratio: float
+
+    def turned_round(self) -> PolarisationPlate:
+        """The plate turned round about the vertical (y): its axis is mirrored in x."""
+        return replace(self, axis_deg=(180.0 - self.axis_deg) % 180.0)
 
 
 @dataclass(frozen=True)
@@ -702,7 +740,35 @@ class DetectorShape(StrEnum):
     RECTANGLE = "rectangle"
 
 
-@dataclass
+@dataclass(frozen=True)
+class HousingOpening:
+    """A round hole about the axis: from one depth behind the housing's front to another."""
+
+    from_mm: float
+    to_mm: float
+    diameter_mm: float
+
+
+@dataclass(frozen=True)
+class DetectorHousing:
+    """The housing the user gave a detector of their own (see ``detector_parts``).
+
+    Attributes
+    ----------
+    active_depth_mm : float
+        How far behind the housing's front the active area is.
+    front_width_mm : float
+        How wide the front is drawn.
+    openings : tuple of HousingOpening
+        From the front to the active area; the light must pass through each.
+    """
+
+    active_depth_mm: float
+    front_width_mm: float
+    openings: tuple[HousingOpening, ...]
+
+
+@dataclass(frozen=True)
 class Detector:
     """A sensor's active area on the image plane, centred on the axis (see ``detector``).
 
@@ -724,6 +790,13 @@ class Detector:
         pointing back at the light) it takes light at, as a recessed photocathode does; a ray
         travelling away from the detector never counts. None (the default): any angle. It adds
         to ``acceptance_na``: a ray must pass both.
+    part_number : str or None
+        A named detector of the packaged list (``detector_parts``): its shape and size are the
+        part's, and the openings of its housing clip the light. None: a custom one.
+    housing : DetectorHousing or None
+        Of a custom one: its openings clip the light as a named one's do. None: it has none.
+    label : str
+        What the user calls a custom one; empty for its usual name.
     """
 
     shape: DetectorShape = DetectorShape.ROUND
@@ -732,6 +805,14 @@ class Detector:
     height_mm: float = 10.0
     acceptance_na: float | None = None
     acceptance_half_angle_deg: float | None = None
+    part_number: str | None = None
+    housing: DetectorHousing | None = None
+    label: str = ""
+
+    @property
+    def name(self) -> str:
+        """What it is called: its part number, the user's name for it, or that it is custom."""
+        return self.part_number or self.label or "Custom detector"
 
     @property
     def half_width_mm(self) -> float:
@@ -745,10 +826,11 @@ class Detector:
 
     @property
     def size_text(self) -> str:
-        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height), with
-        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle."""
+        """The size for display, e.g. "Ø10 mm" or "13.3 x 8 mm" (width by height), with
+        ", NA 0.22" and ", \u00b122\u00b0" after it where it has an acceptance NA and half-angle,
+        and in front a named detector's part number, or the name of one with a housing."""
         size = (
-            f"\u2300 {self.diameter_mm:g} mm"
+            f"Ø{self.diameter_mm:g} mm"
             if self.shape == DetectorShape.ROUND
             else f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
         )
@@ -756,4 +838,5 @@ class Detector:
             size += f", NA {self.acceptance_na:g}"
         if self.acceptance_half_angle_deg is not None:
             size += f", \u00b1{self.acceptance_half_angle_deg:g}\u00b0"
-        return size
+        has_name = self.part_number is not None or self.housing is not None or self.label
+        return f"{self.name}, {size}" if has_name else size

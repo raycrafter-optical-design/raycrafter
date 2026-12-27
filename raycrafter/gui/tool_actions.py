@@ -30,6 +30,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   and leaves the catalogue open for another choice. Escape or V returns to Move.
 - Add window: the same as a mirror, for a window of the diameter, thickness, material and
   coating in the context bar (``window_settings``).
+- Add beam splitter cube (the Mirror button's menu, #592): the same as a window (``cube_actions``).
+- Add half-wave plate, quarter-wave plate or linear polariser (the button under Window, #592): the
+  same (``polarisation_actions``).
 - Add objective: a datasheet objective (#355) of the values in its own drawer, which opens
   again for a selected one (``objective_actions``, #587). Its principal plane is where the click
   is; the body is drawn out in front of it to the object's working distance.
@@ -79,19 +82,23 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.windows import is_window
+from raycrafter.gui.collar_actions import CollarActions
+from raycrafter.gui.cube_actions import CubeActions
 from raycrafter.gui.custom_part_actions import CustomPartActions
 from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
 from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
+from raycrafter.gui.polarisation_actions import PolarisationActions
 from raycrafter.gui.scanner_actions import ScannerActions
-from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, POLARISATION_FAMILY, Tool
 from raycrafter.gui.window_settings import changed_window_settings, window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QMenu
 
+    from raycrafter.gui.context_bar import ContextBar
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
@@ -114,7 +121,7 @@ class ToolActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.palette = window.tool_palette
-        self.bar = window.context_bar
+        self.bar: ContextBar = window.context_bar
         # True while a placement is replaced by a new one: the side view then reports the
         # old one as cancelled, which must not end the tool.
         self.restarting_placement = False
@@ -141,6 +148,11 @@ class ToolActions:
         # The Custom button's part tools and their drawer (#368).
         self.custom_parts = CustomPartActions(self)
         self.scanner_tool = ScannerActions(self)  # the Scanner tool (#451)
+        self.cube_tool: CubeActions = CubeActions(self)  # the Beam splitter cube tool (#592)
+        self.polarisation_tool: PolarisationActions = PolarisationActions(
+            self
+        )  # wave plates (#592)
+        self.collar = CollarActions(self)  # an objective's correction collar
         self.objectives = ObjectiveActions(self)  # the Objective tool and its drawer (#587)
         self.lens_coating: LensCoatingActions = LensCoatingActions(
             self
@@ -191,6 +203,7 @@ class ToolActions:
         side_view = window.side_view
         just_placed = side_view.last_placed_elements
         side_view.last_placed_elements = []
+        side_view.ghosts_turned = False  # each tool starts with its parts as they come
         self.palette.set_tool(tool)
         if tool not in (Tool.MOVE, Tool.ADD_FIELD):
             # The folded view is for looking only; these tools work on the straight one (#156).
@@ -242,6 +255,10 @@ class ToolActions:
             self.start_obstruction_placement()
         elif tool == Tool.ADD_WINDOW:
             self.start_window_placement()
+        elif tool == Tool.ADD_BEAM_SPLITTER_CUBE:
+            self.cube_tool.start_placement()
+        elif tool in POLARISATION_FAMILY:
+            self.polarisation_tool.start_placement()
         elif tool == Tool.ADD_OBJECTIVE:
             self.objectives.start_placement()
         elif tool == Tool.ADD_MEDIUM:
@@ -341,6 +358,10 @@ class ToolActions:
         elif isinstance(element, PlacedObstruction):
             self.bar.show_page(Tool.ADD_OBSTRUCTION)  # the same controls edit the selected one
             self.bar.obstruction_settings.show_obstruction(element)
+        elif self.cube_tool.show_for(element) or self.polarisation_tool.show_for(element):
+            pass  # a beam splitter cube, wave plate or polariser, which are windows too
+        elif self.collar.show_for(element):
+            pass  # an objective with a correction collar
         elif is_window(element):
             assert isinstance(element, PlacedLens)  # as is_window found
             self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
@@ -789,7 +810,8 @@ class ToolActions:
             return
         self.window.model.set_detector(**settings)
         self.last_detector = self.window.model.state.detector or self.last_detector
-        self.show_detector_settings()  # a new shape shows other boxes
+        self.show_detector_settings()  # a new shape shows other boxes,
+        self.bar.fit_to_width()  # so make room now: the bar may be painted before Qt asks for it
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("detector", *settings))
 
@@ -865,7 +887,8 @@ class ToolActions:
         self.window.lens_browser.start_replacement(lens.part_number, focal_length_mm)
         self.lens_to_replace, self.replace_with = lens, replace_with
         self.window.statusBar().showMessage(
-            f"Choose a lens to replace {lens.part_number}, then press Replace. Esc cancels."
+            f"Choose a lens to replace {lens.part_number}, then press Replace. F turns it round, "
+            "Esc cancels."
         )
 
     def on_replacement_confirmed(self, entry: CatalogEntry) -> None:

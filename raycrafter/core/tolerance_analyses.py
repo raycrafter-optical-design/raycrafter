@@ -20,10 +20,12 @@ element with ``ToleranceResult.name_of``, which knows it.
   only x is searched (``is_round``).
 - **Monte Carlo**: builds with every error drawn at once, independently and uniformly within
   its tolerance, from a seeded random generator, so the same seed gives the same builds. With
-  shimmed gaps each build is also evaluated with refocus alone, for the same draws.
-- **Gap auto-pick**: with no gap chosen and ``auto_pick_gap`` on, each air gap is tried as a
-  shim against the two focal-length errors that cost most with refocus alone; the one that
-  keeps the worst of those builds best is used, if it gains at least ``AUTO_PICK_GAIN``.
+  shimmed gaps each build is also evaluated with refocus alone, for the same draws. Its gaps
+  are then not adjusted, so they have their own errors too, drawn apart (``GAP_DRAWS_STREAM``).
+- **Gap auto-pick**: with no gap chosen and ``auto_pick_gap`` on, each air gap that can be
+  adjusted (none inside an assembly) is tried as a shim against the two focal-length errors that
+  cost most with refocus alone; the one that keeps the worst of those builds best is used, if it
+  gains at least ``AUTO_PICK_GAIN``.
 
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
@@ -49,9 +51,15 @@ import numpy as np
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.instruments import single_part_indices
-from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
+from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
 from raycrafter.core.return_pass import layout, return_of
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens, is_fold_mirror
+from raycrafter.core.state import (
+    BeamField,
+    OpticalState,
+    PlacedLens,
+    is_beam_splitter_cube,
+    is_fold_mirror,
+)
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
     SOURCE_KIND,
@@ -73,6 +81,9 @@ from raycrafter.core.zmx_export_fields import is_round_about_axis
 # How much better the worst of the focal-length builds must get for a gap to be shimmed.
 AUTO_PICK_GAIN = 0.01
 FOCAL_TERMS_FOR_PICK = 2
+# The errors of the shimmed gaps in the builds with refocus alone come from a stream of random
+# numbers of their own, so that every other draw is the same with and without them.
+GAP_DRAWS_STREAM = 1
 # The holder spec searches each error up to this many times its tolerance.
 MOST_LIMIT_FACTOR = 16.0
 LIMIT_PRECISION = 1.03  # it stops once the limit is known to within 3 %
@@ -88,6 +99,18 @@ EVALUATION_PLANE_NOTE = (
 RETURN_PASS_NOTE = (
     "The light is sent back through the same lenses: each has one set of errors, met on both "
     "passes. A tilt of the mirror that sends it back turns the light by twice as much"
+)
+OBJECT_TILT_NOTE = (
+    "A tilt of the object is left out: it would bring points off the axis nearer to the lens or "
+    "further from it, by their height times the tilt, and so defocus them"
+)
+STOP_FILLED_DECENTRE_NOTE = (
+    "The fields fill the stop, which sets where each beam goes: a decentre of the source changes "
+    "nothing"
+)
+CUBE_NOTE = (
+    "Beam splitter cubes are taken as perfectly made and placed, as fold mirrors are: only the "
+    "gaps beside them have errors"
 )
 UNCONVERGED_NOTE = (
     "The refocus did not converge for {count} of the {total} builds judged (the plane is too "
@@ -221,8 +244,12 @@ class MonteCarloResult:
     # How many builds the run asked for: more than ``builds`` in the results handed out while
     # it is still going (``run_tolerance_analysis``'s ``on_partial``).
     planned_builds: int = 0
+    # Builds x compensator gaps: True where the gap ended at the end of its range.
+    gaps_at_limit: np.ndarray | None = None
     # How many builds (with refocus alone too) did not converge to their focus (#281).
     unconverged_builds: int = 0
+    # Builds x lights (``FieldGrid.lights``); 0 for a build that could not be judged.
+    strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
     @property
     def builds(self) -> int:
@@ -444,7 +471,7 @@ def evaluate_errors(
     state : OpticalState
         The design.
     errors : mapping of int to ElementErrors
-        The build's errors, by element index.
+        The build's errors, by element index; the source's under ``SOURCE_INDEX``.
     compensator_gaps : list of int, optional
         Gaps to shim (element indices); by default those of the tolerance set ([] for refocus
         alone).
@@ -456,7 +483,7 @@ def evaluate_errors(
         compensator is the gap behind the last element.
     """
     for index in errors:
-        if not 0 <= index < len(state.elements):
+        if index != SOURCE_INDEX and not 0 <= index < len(state.elements):
             raise ValueError(f"There is no element {index}")
     if compensator_gaps is None:
         gaps = compensator_gap_indices(state)
@@ -466,8 +493,12 @@ def evaluate_errors(
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
     build = evaluate_build(state, grid, errors, gaps)
+    notes = _source_notes(state, errors.get(SOURCE_INDEX, ElementErrors()))
     return {
-        "errors": {str(index): each.to_dict() for index, each in errors.items()},
+        "errors": {
+            SOURCE_KEY if index == SOURCE_INDEX else str(index): each.to_dict()
+            for index, each in errors.items()
+        },
         "compensator_gaps": gaps,
         "design": design.to_dict(grid),
         "build": build.to_dict(grid),
@@ -476,7 +507,16 @@ def evaluate_errors(
         "image_plane_shift_um": (build.image_z_mm - design.image_z_mm) * 1e3,
         "axis_image_shift_um": _distance_um(build, design),
         "field_scale_change_percent": _scale_change_percent(build, design),
-    }
+    } | ({"notes": notes} if notes else {})
+
+
+def _source_notes(state: OpticalState, given: ElementErrors) -> list[str]:
+    """What to say of errors ``given`` for the source that change nothing in this design."""
+    if state.has_finite_object:
+        tilted = given.tilt_x_deg != 0.0 or given.tilt_y_deg != 0.0
+        return [OBJECT_TILT_NOTE] if tilted else []
+    decentred = given.decentre_x_mm != 0.0 or given.decentre_y_mm != 0.0
+    return [STOP_FILLED_DECENTRE_NOTE] if state.fields_fill_stop and decentred else []
 
 
 def run_tolerance_analysis(
@@ -485,6 +525,7 @@ def run_tolerance_analysis(
     monte_carlo: bool = True,
     on_partial: Callable[[ToleranceResult], None] | None = None,
     partial_every: int = PARTIAL_EVERY_BUILDS,
+    builds_only: bool = False,
 ) -> ToleranceResult:
     """The whole tolerance analysis of a design, as its tolerance set asks (module docstring).
 
@@ -502,6 +543,11 @@ def run_tolerance_analysis(
         updated before the end. Not called with the final result, which is returned.
     partial_every : int
         How many builds between the results handed to ``on_partial``.
+    builds_only : bool
+        True for the Monte Carlo alone, the same builds in some 15 % of the time, for a search that
+        ranks many designs by them (``searched_design``, #593): no sensitivity, no holder spec
+        and no builds with refocus alone (``ToleranceResult.sensitivity`` and ``holder_limits``
+        are empty, ``MonteCarloResult.refocus_only_worst_strehl`` is None).
 
     Raises
     ------
@@ -517,46 +563,58 @@ def run_tolerance_analysis(
     nominal = evaluate_build(state, grid, {})
     terms = error_terms(state, chosen_gaps)
     builds = settings.monte_carlo_builds if monte_carlo else 0
+    # The errors looked at one at a time: all, or only those a gap to shim is picked by
+    alone = terms
+    if builds_only:
+        picks = settings.auto_pick_gap and not chosen_gaps
+        alone = [t for t in terms if picks and t.error == "focal_length_percent"]
     # Rough shares of the time: each error twice alone, twice again shimmed, the holder spec
     # about ten builds each, and the Monte Carlo.
     work = _Work(
         report,
-        2 * len(terms) * (2 if chosen_gaps or settings.auto_pick_gap else 1)
-        + 10 * len(terms)
+        2 * len(alone) * (2 if not builds_only and (chosen_gaps or settings.auto_pick_gap) else 1)
+        + (0 if builds_only else 10 * len(terms))
         + 2 * builds
         + 1,
     )
 
-    refocus_only = [_both_signs(state, grid, term, [], work) for term in terms]
+    refocus_only = [_both_signs(state, grid, term, [], work) for term in alone]
     gaps, picked = chosen_gaps, False
     scores: dict[int, float] = {}
     if not gaps and settings.auto_pick_gap:
         work.say("Choosing a gap to shim")
-        gaps, scores = _pick_gap(state, grid, terms, refocus_only, nominal)
+        gaps, scores = _pick_gap(state, grid, alone, refocus_only, nominal)
         picked = bool(gaps)
         if gaps:  # the shimmed gap has no error of its own
-            kept = [
-                n
-                for n, term in enumerate(terms)
-                if not (term.error == "gap_mm" and term.element_index in gaps)
-            ]
-            terms = [terms[n] for n in kept]
-            refocus_only = [refocus_only[n] for n in kept]
+
+            def is_shimmed(term: ErrorTerm) -> bool:
+                return term.error == "gap_mm" and term.element_index in gaps
+
+            pairs = zip(alone, refocus_only, strict=True)
+            refocus_only = [pair for term, pair in pairs if not is_shimmed(term)]
+            terms = [term for term in terms if not is_shimmed(term)]
     nominal_compensated = evaluate_build(state, grid, {}, gaps) if gaps else nominal
+    compensated = refocus_only
     if gaps:
-        compensated = [_both_signs(state, grid, term, gaps, work) for term in terms]
-    else:
-        compensated = refocus_only
-    sensitivity = [
-        _sensitivity_row(term, pair, pair_ro, nominal, nominal_compensated)
-        for term, pair, pair_ro in zip(terms, compensated, refocus_only, strict=True)
-    ]
-    limits = _holder_spec(state, grid, terms, sensitivity, gaps, nominal_compensated, work)
+        compensated = [
+            _both_signs(state, grid, term, gaps, work) for term in terms if not builds_only
+        ]
+    sensitivity, limits = [], []
+    if not builds_only:
+        sensitivity = [
+            _sensitivity_row(term, pair, pair_ro, nominal, nominal_compensated)
+            for term, pair, pair_ro in zip(terms, compensated, refocus_only, strict=True)
+        ]
+        limits = _holder_spec(state, grid, terms, sensitivity, gaps, nominal_compensated, work)
     notes = []
     if not is_round(state, grid):
         notes.append("The design is not round, so errors in x and y were searched separately")
     if state.return_passes:
         notes.append(RETURN_PASS_NOTE)
+    if any(map(is_beam_splitter_cube, state.elements)):
+        notes.append(CUBE_NOTE)
+    if state.has_finite_object and SOURCE_KIND in settings.included_tolerances:
+        notes.append(OBJECT_TILT_NOTE)
     evaluation_z_mm = evaluation_z(state)
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))
@@ -577,7 +635,7 @@ def run_tolerance_analysis(
         total = len(judged)
         if mc is not None:
             count += mc.unconverged_builds
-            total += mc.builds * (2 if gaps else 1)
+            total += mc.builds * (1 if mc.refocus_only_worst_strehl is None else 2)
         return ToleranceResult(
             element_names=[build_name(state, index) for index in range(len(state.elements))],
             grid=grid,
@@ -603,7 +661,21 @@ def run_tolerance_analysis(
 
     mc = (
         _monte_carlo(
-            state, grid, terms, gaps, nominal_compensated, builds, work, on_batch, partial_every
+            state,
+            grid,
+            terms,
+            gaps,
+            nominal_compensated,
+            builds,
+            work,
+            on_batch,
+            partial_every,
+            with_refocus_only=bool(gaps) and not builds_only,
+            gap_terms=[
+                term
+                for term in error_terms(state, [])
+                if term.error == "gap_mm" and term.element_index in gaps
+            ],
         )
         if builds
         else None
@@ -708,9 +780,9 @@ def _pick_gap(state, grid, terms, refocus_only, nominal) -> tuple[list[int], dic
     before = min(strehl for strehl, _term in focal)
     scores = {}
     places = layout(state)
-    for gap_index in range(len(state.elements) - 1):
-        if _inside_one_part(state, gap_index):
-            continue  # a gap inside a cage cube cannot be shimmed
+    for gap_index, gap in enumerate(air_gaps(state)[:-1]):
+        if gap.in_assembly:
+            continue  # a gap inside an assembly (or a cage cube) is fixed: it cannot be shimmed
         if places is not None and places.first_pass_gap(gap_index) != gap_index:
             continue  # a gap the light has passed before
         scores[gap_index] = min(
@@ -806,28 +878,46 @@ def _between(low: float, low_loss: float, high: float, high_loss: float, drop: f
 
 
 def _monte_carlo(
-    state, grid, terms, gaps, nominal, builds, work, on_batch=None, every=PARTIAL_EVERY_BUILDS
+    state,
+    grid,
+    terms,
+    gaps,
+    nominal,
+    builds,
+    work,
+    on_batch=None,
+    every=PARTIAL_EVERY_BUILDS,
+    with_refocus_only=False,
+    gap_terms=(),
 ) -> MonteCarloResult:
     """The simulated builds (module docstring); ``on_batch`` is given those so far every
-    ``every`` builds, before the last."""
+    ``every`` builds, before the last. ``with_refocus_only``: each also without the shims, those
+    gaps then having their own errors, ``gap_terms``."""
     generator = np.random.default_rng(state.tolerances.seed)
+    gap_generator = np.random.default_rng([state.tolerances.seed, GAP_DRAWS_STREAM])
     results: list[BuildResult | None] = []
     refocus_only: list[BuildResult | None] = []
     for number in range(builds):
         work.say(f"Monte Carlo: build {number + 1} of {builds}")
-        draws = generator.uniform(-1.0, 1.0, len(terms))
-        errors: dict[int, dict[str, float]] = {}
-        for term, draw in zip(terms, draws, strict=True):
-            errors.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
-        build_errors = {index: ElementErrors(**values) for index, values in errors.items()}
-        results.append(_evaluate(state, grid, build_errors, gaps))
-        if gaps:
-            refocus_only.append(_evaluate(state, grid, build_errors, []))
+        errors = _drawn_errors(generator, terms)
+        results.append(_evaluate(state, grid, errors, gaps))
+        if with_refocus_only:
+            for index, own in _drawn_errors(gap_generator, gap_terms).items():
+                errors[index] = errors.get(index, ElementErrors()).plus(own)
+            refocus_only.append(_evaluate(state, grid, errors, []))
         work.count(2)
         done = number + 1
         if on_batch is not None and done < builds and done % every == 0:
             on_batch(_monte_carlo_result(state, gaps, nominal, results, refocus_only, builds))
     return _monte_carlo_result(state, gaps, nominal, results, refocus_only, builds)
+
+
+def _drawn_errors(generator, terms) -> dict[int, ElementErrors]:
+    """One build's errors, by element: each term's drawn uniformly within its tolerance."""
+    errors: dict[int, dict[str, float]] = {}
+    for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
+        errors.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
+    return {index: ElementErrors(**values) for index, values in errors.items()}
 
 
 def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) -> MonteCarloResult:
@@ -843,7 +933,9 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
     return MonteCarloResult(
         seed=state.tolerances.seed,
         worst_strehl=np.array([_worst(r) for r in results]),
-        refocus_only_worst_strehl=np.array([_worst(r) for r in refocus_only]) if gaps else None,
+        refocus_only_worst_strehl=(
+            np.array([_worst(r) for r in refocus_only]) if refocus_only else None
+        ),
         focal_tilt_mrad=each(lambda r: r.focal_tilt_mrad),
         focal_pv_um=each(lambda r: r.focal_pv_um),
         focal_flatness_um=each(lambda r: r.focal_flatness_um),
@@ -853,10 +945,16 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
         refocus_um=each(lambda r: _travel_um(r, nominal)),
         image_shift_um=each(lambda r: (r.image_z_mm - nominal.image_z_mm) * 1e3),
         gap_changes_mm=gap_changes,
+        gaps_at_limit=np.array(
+            [[False] * len(gaps) if r is None else r.gaps_at_limit for r in results], dtype=bool
+        ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         planned_builds=planned,
         unconverged_builds=sum(
             1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged
+        ),
+        strehls=np.array(
+            [np.zeros_like(nominal.strehl) if r is None else r.strehl for r in results]
         ),
     )
 

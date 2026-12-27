@@ -27,7 +27,9 @@ from raycrafter.core.analysis import FastTrace, trace_fast
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
+    OPENING_LINE_WIDTH_PX,
     aperture_blade_mm,
     aperture_radius_mm,
     lens_outline,
@@ -220,7 +222,7 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
     heights = [MINIMUM_HALF_HEIGHT_MM]
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedLens):
-            heights.append(element.semi_aperture)
+            heights.append(element.outside_semi_diameter_mm)
         elif isinstance(element, PlacedMirror):
             heights.append(float(np.abs(mirror_outline_mm(element)[1]).max()))
         elif isinstance(element, PlacedObstruction):
@@ -234,6 +236,7 @@ def _half_height_mm(state: OpticalState, trace: FastTrace) -> float:
             heights.append(aperture_blade_mm(aperture_radius_mm(element, open_mm))[1])
     if state.detector is not None:
         heights.append(state.detector.half_height_mm)
+        heights += [float(np.abs(y).max()) for _, y in housing_lines(state)]
     return PLANE_ROOM * max(heights)
 
 
@@ -394,6 +397,8 @@ def _draw_element(
         drawing.path(layer, body_z, body_y, fill=colour, fill_alpha=GLASS_ALPHA)
     for line_z, line_y in shapes.lines:
         drawing.path(layer, line_z, line_y, stroke=colour, width_px=1.8)
+    for line_z, line_y in shapes.blades:  # an objective's back aperture, a stop of its own
+        drawing.path(layer, line_z, line_y, stroke=colour, width_px=OPENING_LINE_WIDTH_PX)
     for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
         drawing.path(
             layer, line_z, line_y, stroke=colour, width_px=1.0, stroke_alpha=0.45, dashed=True
@@ -459,6 +464,12 @@ def _draw_planes(drawing: _Drawing, state: OpticalState, half_height: float) -> 
         drawing.path(image, bar_z, bar_y, stroke=palette.IMAGE, width_px=5.0)
 
     if state.detector is not None:
+        if housing := housing_lines(state):
+            layer = drawing.layer("Detector housing")
+            for housing_z, housing_y in housing:
+                drawing.path(
+                    layer, housing_z, housing_y, stroke=palette.DETECTOR_HOUSING, width_px=1.5
+                )
         detector_z, detector_y = image_profile(state, state.detector.half_height_mm)
         drawing.path(
             drawing.layer("Detector"),

@@ -197,7 +197,7 @@ def test_plus_and_minus_add_and_remove_the_guides_wavelengths(application, monke
 
 
 def test_the_offset_label_is_not_drawn_over_the_guides_row(application):
-    """The offset row's own label was shown again on a guide, on top of "Core ⌀ (mm)"."""
+    """The offset row's own label was shown again on a guide, on top of "Core Ø (mm)"."""
     window, editor = editor_of_a_new_window(application)
     choose_light(window, GUIDE_LIGHT)
     settle(window, application)

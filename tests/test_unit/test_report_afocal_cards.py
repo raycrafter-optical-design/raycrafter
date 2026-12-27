@@ -15,7 +15,6 @@ NEEDS_AN_IMAGE = (
     "incident_angles",
     "through_focus",
     "mtf",
-    "psf",
     "focal_rays",
 )
 
@@ -53,6 +52,7 @@ def test_afocal_designs_have_no_card_that_needs_an_image(state):
         assert f'data-card="{key}"' not in page, key
     assert "unavailable" not in page.split("<script")[0]
     assert 'data-card="wavefront_vs_field"' in page  # meaningful against a plane wave
+    assert 'data-card="psf"' in page and "x angle" in page  # the far field (#596)
 
 
 @pytest.mark.parametrize("make", [examples.keplerian_telescope, examples.basic_microscope])

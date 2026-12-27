@@ -104,6 +104,8 @@ HEIGHT_OTHER = "#c9bda6"  # spot points between the coloured rings
 GHOST_RAY_ALPHA = 0.55  # rays run on behind the image plane, to the evaluation plane
 DETECTOR = "#2a6e70"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#123d3f"
+DETECTOR_HOUSING = "#9dbcbd"  # pale teal: a named detector's housing (#593), drawn faintly
+HOUSING_FILL = "#dfe9e6"  # paler still: its walls, in the drawing of its sizes
 MIRROR = "#5c5750"  # warm grey: flat mirrors in 3D, and the power off a mirror
 FOLD_MIRROR = "#4d6670"  # cool steel: a fold mirror on the bench
 FOLD_MIRROR_HOVER = "#27363d"
@@ -188,6 +190,13 @@ def relative_luminance(colour: str) -> float:
         # sRGB values are gamma encoded; undo that before weighting the channels.
         linear.append(channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4)
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def blended(colour: str, background: str, strength: float) -> str:
+    """A hex colour as it looks over a background at an opacity (0 to 1), for what cannot be drawn
+    translucent."""
+    pairs = [(int(colour[i : i + 2], 16), int(background[i : i + 2], 16)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(b + strength * (c - b)):02x}" for c, b in pairs)
 
 
 def hue_colour(hue: float) -> str:

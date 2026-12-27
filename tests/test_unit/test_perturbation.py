@@ -9,12 +9,14 @@ magnification, and a scanner off the axis moves every ray across.
 
 import copy
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from raycrafter import Bench
 from raycrafter.core.evaluation_plane import cut_off, evaluated_state, set_evaluation_plane
+from raycrafter.core.field_launch import local_z
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.perturbation import (
@@ -193,8 +195,82 @@ def test_a_tilted_source_moves_the_image_by_f_tan_tilt():
     turned = moved_light(state.fields[0], ElementErrors(tilt_x_deg=0.5, tilt_y_deg=-0.25))
     (wave,) = trace_wavefronts(state, [turned], 33)
     # A positive tilt about x sends the beam down (the right-hand rule), about y to +x.
-    expected = 100.0 * np.tan(np.radians([-0.25, -0.5]))
+    # Turned about x first, so the tilt about y lengthens the way to the image a little.
+    expected = 100.0 * np.tan(np.radians([-0.25, -0.5])) / [1.0, np.cos(np.radians(0.25))]
     np.testing.assert_allclose(wave.chief_point_mm, expected, atol=1e-6)
+
+
+def turned_by_hand(point, tilt_x_deg: float, tilt_y_deg: float) -> np.ndarray:
+    """A point (or direction) turned about x, then about y, by the right-hand rule."""
+    x, y, z = point
+    about_x, about_y = np.radians(tilt_x_deg), np.radians(tilt_y_deg)
+    y, z = y * np.cos(about_x) - z * np.sin(about_x), y * np.sin(about_x) + z * np.cos(about_x)
+    x, z = x * np.cos(about_y) + z * np.sin(about_y), z * np.cos(about_y) - x * np.sin(about_y)
+    return np.array([x, y, z])
+
+
+@pytest.mark.parametrize("vergence_dioptres", [0.0, -5.0])
+def test_a_tilted_source_turns_every_beam_as_one_body(vergence_dioptres):
+    """The rays launched are those of the untilted beam, turned in space about the point where the
+    axis crosses the source plane, then moved by the decentre (#257). Adding the tilt to the two
+    angles puts the direction of this beam out by 1e-3."""
+    bench = ideal_lens_bench()
+    bench.lock_source_gap(False)
+    bench.set_source_gap(30.0)
+    state = bench.state()
+    optic = build_optic(state)
+    beam = replace(
+        state.fields[0],
+        angle_x_deg=12.0,
+        angle_deg=-15.0,
+        offset_x_mm=3.0,
+        offset_mm=-2.0,
+        vergence_dioptres=vergence_dioptres,
+    )
+    tilts = (0.6, -0.9)
+    moved = moved_light(beam, ElementErrors(0.2, -0.1, *tilts))
+    middle_and_edge = np.array([0.0, 1.0]), np.zeros(2)
+    rays = launch_rays(state, moved, optic, *middle_and_edge)
+    way = np.array([rays.L, rays.M, rays.N])
+    source_local_z = local_z(state, optic, state.source_z)  # the source plane, in the rays' z
+    start = np.array([rays.x, rays.y, rays.z]) + np.array([[-0.2], [0.1], [-source_local_z]])
+
+    ray = np.array([np.tan(np.radians(12.0)), np.tan(np.radians(-15.0)), 1.0])
+    through = turned_by_hand([3.0, -2.0, 0.0], *tilts)
+    along = turned_by_hand(ray / np.linalg.norm(ray), *tilts)
+    np.testing.assert_allclose(way[:, 0], along, atol=1e-12)
+    np.testing.assert_allclose(np.cross(start[:, 0] - through, along), 0.0, atol=1e-9)
+    if vergence_dioptres:  # a ray from the edge comes from the turned common point too
+        common = turned_by_hand(np.array([3.0, -2.0, 0.0]) - 200.0 * ray, *tilts)
+        np.testing.assert_allclose(np.cross(start[:, 1] - common, way[:, 1]), 0.0, atol=1e-9)
+
+
+def test_a_tilt_along_a_beams_own_lean_adds_to_its_angle():
+    """So a beam on the axis, or off it in one direction, is where it always was."""
+    beam = ideal_lens_bench().state().fields[0]
+    in_y = moved_light(replace(beam, angle_deg=8.0), ElementErrors(tilt_x_deg=0.5))
+    in_x = moved_light(replace(beam, angle_x_deg=8.0), ElementErrors(tilt_y_deg=0.5))
+    np.testing.assert_allclose([in_y.angle_x_deg, in_y.angle_deg], [0.0, 7.5], atol=1e-13)
+    np.testing.assert_allclose([in_x.angle_x_deg, in_x.angle_deg], [8.5, 0.0], atol=1e-13)
+    assert in_y.offset_mm == in_y.offset_x_mm == in_x.offset_mm == in_x.offset_x_mm == 0.0
+    # Without a tilt the beam is not turned at all, not even in the last digit.
+    leaning = replace(beam, angle_deg=7.3, angle_x_deg=1.1)
+    decentred = moved_light(leaning, ElementErrors(decentre_x_mm=0.1))
+    assert decentred == replace(leaning, offset_x_mm=0.1)
+
+
+def test_a_beam_aimed_through_a_filled_stop_is_turned_as_one_body():
+    """Its place is the stop's to set; its direction is the turned one."""
+    bench = ideal_lens_bench()
+    bench.set_stop(0)
+    state = bench.state()
+    state.fields_fill_stop = True
+    beam = replace(state.fields[0], angle_x_deg=10.0, angle_deg=10.0)
+    turned = moved_light(beam, ElementErrors(tilt_x_deg=0.5, tilt_y_deg=0.5))
+    rays = launch_rays(state, turned, build_optic(state), np.zeros(1), np.zeros(1))
+    slope = np.tan(np.radians(10.0))
+    along = turned_by_hand([slope, slope, 1.0], 0.5, 0.5)
+    np.testing.assert_allclose([rays.L / rays.N, rays.M / rays.N], along[:2, None] / along[2])
 
 
 def test_a_decentred_object_moves_its_image_by_the_magnification():

@@ -25,8 +25,13 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedCubeSection,
     PlacedMirror,
+    PolarisationKind,
+    is_beam_splitter_cube,
+    is_polarisation_plate,
+    turns_light,
 )
 from raycrafter.core.tolerance_set import ToleranceSet
+from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_export_fields import loses_a_side
 from raycrafter.core.zmx_fold_export import ascii_comment
@@ -56,7 +61,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         One short phrase for each part left out, e.g. ``"the detector"``.
     """
     left_out: list[str] = []
-    left_out += _fields_left_out(state)
+    left_out += _fields_left_out(with_diagonals(state))  # a cube may fold the path, as a mirror
     left_out += _bench_settings_left_out(state)
     if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
         left_out.append("which lenses form an assembly (they come back as separate lenses)")
@@ -87,8 +92,31 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append(
             "the shape of scanner mirrors' plates (each is written as the rectangle that holds it)"
         )
+    cubes = [element for element in state.elements if is_beam_splitter_cube(element)]
+    if not all(map(turns_light, cubes)):  # (#592)
+        left_out.append(
+            "the diagonal of beam splitter cubes the light goes straight through (each is written "
+            "as its block of glass, and comes back as a square plate)"
+        )
+    if cubes:
+        left_out.append(
+            "how beam splitter cubes share the light, and their polarisation"
+            + (
+                " (a diagonal that turns the light is written as a mirror, which turns all of it)"
+                if any(map(turns_light, cubes))
+                else ""
+            )
+        )
+    if any(is_polarisation_plate(element) for element in state.elements):
+        left_out.append(
+            "what wave plates and polarisers do to the polarisation (each is written as its plate "
+            "of glass, and comes back as a window)"
+        )
+    if state.source_polarisation.kind != PolarisationKind.UNPOLARISED:
+        left_out.append("the polarisation of the light")
     if state.detector is not None:
-        left_out.append("the detector")
+        named = state.detector.part_number
+        left_out.append("the detector" + (f" ({named}) and its housing" if named else ""))
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
     if state.evaluation_plane_separate:
@@ -176,17 +204,22 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "which side of the axis each field is on (the design is the same on both sides, so "
             "only the size of each angle or height is written, once)"
         )
-    if len(fields) < 2 and not _uses_custom_colours(state):
-        return left_out  # one field is held whole, bar its offset and its roundness
-    selected = state.selected_field
     beams = [field for field in fields if isinstance(field, BeamField)]
+    # Beams that fill the stop get their offset from it, in the file as here (``core.stop``)
+    if not state.fields_fill_stop and any(_has_own_offset(state, beam) for beam in beams):
+        left_out.append(
+            "the fields' offsets"
+            if len(fields) > 1
+            else "the beam's offset (in the file it is centred on the axis at the source plane)"
+        )
+    if len(fields) < 2 and not _uses_custom_colours(state):
+        return left_out  # the rest of one field is held whole
+    selected = state.selected_field
     if isinstance(selected, BeamField):
         if any(abs(beam.diameter_mm - selected.diameter_mm) > _SAME for beam in beams):
             left_out.append("the widths of the fields other than the selected one")
         if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
             left_out.append("the vergences of the fields other than the selected one")
-    if any(_has_own_offset(state, beam) for beam in beams):
-        left_out.append("the fields' offsets")
     if _uses_custom_colours(state):
         left_out.append("the fields' colours")
     if len({field.wavelength_nm for field in fields}) > 1:

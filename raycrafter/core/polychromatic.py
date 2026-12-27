@@ -44,6 +44,7 @@ from raycrafter.core.ray_launch import (
     launch_fields,
     trace_rays,
 )
+from raycrafter.core.rim_diffraction import rim_notes
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.spots import SpotResult, refit_sparse_spots, single_airy_radius, spot_from_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -259,6 +260,8 @@ def compute_polychromatic_mtf(
     if together.unavailable_reason:
         return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)
     notes = _colour_notes(state, wavelengths) + together.notes
+    if not together.geometric:  # a rim's own diffraction (#581)
+        notes += rim_notes(state, lights, "mtf")
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced

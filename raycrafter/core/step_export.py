@@ -163,11 +163,16 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     leg_of = {}
     for element in state.elements:
         leg_of[id(element)] = mirrors_before
-        mirrors_before += isinstance(element, PlacedMirror)
+        mirrors_before += fold_path.folds_path(element)
 
     parts = []
     solid_count = 0
     for name, lens in zip(_unique_names(solid_lenses), solid_lenses):
+        if lens.cube is not None:
+            prisms = _cube_prisms(kernel, legs_list, leg_of[id(lens)], lens, name)
+            parts.append(kernel.Part(name, palette.LENS, prisms, opacity=GLASS_OPACITY))
+            solid_count += len(prisms)
+            continue
         solids = _lens_solids(kernel, name, lens)
         colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
         origin, rotation = _lens_placement(legs_list, leg_of[id(lens)], lens.z)
@@ -234,6 +239,33 @@ def _tilted_placement(
     handedness = np.sign(np.linalg.det(frame))
     rotation = turned @ np.diag([1.0, handedness, 1.0])
     return (float(origin[0]), float(origin[1]), float(origin[2])), rotation
+
+
+def _cube_prisms(
+    kernel: ModuleType, legs_list: list[fold_path.Leg], leg: int, cube: PlacedLens, name: str
+) -> list:
+    """A beam splitter cube (#592) as the two right-angle prisms it is made of, in space, named;
+    they meet at its diagonal. It is placed on the leg in front of it."""
+    assert cube.cube is not None
+    half_mm = 0.5 * cube.thickness
+    turn = np.radians(cube.cube.turn_deg)
+    towards = np.round([np.cos(turn), np.sin(turn), 0.0])  # one of the four sides, exactly
+    across = np.array([-towards[1], towards[0], 0.0])
+    frame = legs_list[leg].frame
+    middle = np.array(fold_path.to_space(legs_list, 0.0, 0.0, cube.z + half_mm, leg=leg))
+    side = middle - half_mm * (frame @ across)
+    # Corners as (towards the side the light is turned to, along the light) from the middle
+    entry = half_mm * np.array([(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)])
+    far = half_mm * np.array([(-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+    return [
+        (
+            f"{name} prism {number}",
+            kernel.polygon_plate(
+                side, frame @ towards, frame[:, 2], corners, frame @ across, 2.0 * half_mm
+            ),
+        )
+        for number, corners in enumerate((entry, far), start=1)
+    ]
 
 
 def _mirror_plate(
@@ -372,7 +404,9 @@ def _unique_names(elements: list[PlacedLens] | list[PlacedMirror]) -> list[str]:
 
 
 def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
-    """(name, solid) for each glass element, with the lens's front vertex at z = 0."""
+    """(name, solid) for each glass element, with the lens's front vertex at z = 0, at the lens's
+    outside size (#145)."""
+    lens = lens.whole_glass()
     elements = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
     solids = []
     for number, element in enumerate(elements, start=1):
@@ -449,5 +483,7 @@ def _left_out(state: OpticalState) -> list[str]:
     if cube_count := cage_cubes.cube_count(state):
         notes.append(f"Cage cubes' bodies were left out ({cube_count}); their optics are in.")
     if state.detector is not None:
-        notes.append("The detector was left out.")
+        named = state.detector.part_number
+        what = f"The detector ({named}) and its housing were" if named else "The detector was"
+        notes.append(f"{what} left out.")
     return notes

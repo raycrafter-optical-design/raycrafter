@@ -99,9 +99,9 @@ class PhantomTools:
         none if not given), wavelength_nm (at which the light is traced) and fresnel (false:
         reflect at the faces above the tissue only by total internal reflection). With a
         preset, wavelength_nm (400 to 1300 nm) scales the preset's scattering from 520 nm: the
-        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013; an estimate, its
-        spread is large), g and the index are held, absorption is not scaled; the phantom's name says so. A changed
-        preset is renamed "Custom phantom" unless ``name`` is given.
+        reduced scattering falls as (wavelength/520)^-1.611 (brain, Jacques 2013; an estimate,
+        its spread is large), g and the index are held, absorption is not scaled; the phantom's
+        name says so. A changed preset is renamed "Custom phantom" unless ``name`` is given.
 
         Returns the design (``tissue_phantom``, ``tissue_top`` and ``emitter``) and
         ``warnings``: a source gap's medium put back, or why the phantom's light cannot be
@@ -174,15 +174,20 @@ class PhantomTools:
         Each depth lists ``places`` in order along the axis: the objective front aperture
         (OFA), the objective back aperture (OBA: the light the objective collects), each
         element behind the objective ("<name> (element i)"), the image plane (inside its
-        clear opening) and the detector if there is one. Each has ``fraction_of_emitted``
-        (of all the light, 4 pi) and ``fraction_of_oba`` (of the light leaving the objective),
-        with standard errors. ``losses`` is where the light leaving the objective is lost (as
-        shares of it), ``escape`` the tissue's tally (shares of the light emitted: escaped by
-        the top, lost by the sides or bottom, absorbed, totally reflected above the tissue,
-        stopped by a window's rim; ``mean_scatter_count`` of the light escaping), and
-        ``outside_fit`` the light outside the fit of a black box in the objective. The shares
-        are geometric: no glass, coating or Fresnel loss at the design's surfaces. ``notes``
-        say what was assumed; ``note`` why there is no result, if there is none.
+        clear opening, past the housing of a named detector) and the detector if there is one.
+        Each has ``fraction_of_emitted`` (of all the light, 4 pi) and ``fraction_of_oba`` (of
+        the light leaving the objective), with standard errors: these are geometric, photons
+        counted. ``with_losses`` gives the same light less the glass and coating losses behind
+        the objective (each photon's reflection at each face at its own angle, absorption along
+        its own path; the objective's own are not counted): ``of_emitted``, ``of_oba`` and
+        ``range_of_oba``, the least and most by how a maker's coating does at an angle; null in
+        front of the OBA and where a loss is not known (``losses_note`` says why). ``losses``
+        is where the light leaving the objective is lost (as shares of it), ``escape`` the
+        tissue's tally (shares of the light emitted: escaped by the top, lost by the sides or
+        bottom, absorbed, totally reflected above the tissue, stopped by a window's rim;
+        ``mean_scatter_count`` of the light escaping), and ``outside_fit`` the light outside
+        the fit of a black box in the objective. ``notes`` say what was assumed; ``note`` why
+        there is no result, if there is none.
         """
         result = self.model.compute_scattered_collection(
             depths_um, photons=photons, replicates=replicates
@@ -205,12 +210,20 @@ class PhantomTools:
                             "fraction_of_oba": _share(place.fraction_of_oba),
                             "standard_error_of_emitted": _share(place.standard_error_of_emitted),
                             "standard_error_of_oba": _share(place.standard_error_of_oba),
+                            "with_losses": {
+                                "of_emitted": _share(place.with_losses.of_emitted),
+                                "of_oba": _share(place.with_losses.of_oba),
+                                "range_of_oba": [
+                                    _share(value) for value in place.with_losses.range_of_oba
+                                ],
+                            },
                         }
                         for place in each.places
                     ],
                     "losses": {place: _share(share) for place, share in each.losses.items()},
                     "escape": {key: _share(value) for key, value in each.escape.items()},
                     "outside_fit": _share(each.outside_fit),
+                    "losses_note": each.losses_reason,
                 }
                 for each in result.depths
             ],
