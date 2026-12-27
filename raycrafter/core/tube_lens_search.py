@@ -56,6 +56,7 @@ from raycrafter.core.oriented_lenses import (
     has_coating_for,
     lenses_for_search,
 )
+from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.search_finish import (
     BestSoFar,
     StepShares,
@@ -154,7 +155,7 @@ FOCAL_LENGTH_SHOWN = 1e-3  # a focal length further off than this, as a share, g
 SAME_DIAMETER_MM = 0.3  # lenses whose diameters differ by less fit the same mount
 
 
-def _wanted(request: TubeLensRequest) -> Callable[[CatalogEntry], str | None]:
+def _wanted(request: TubeLensRequest | RelayRequest) -> Callable[[CatalogEntry], str | None]:
     """What a request says of a catalogue part: None to take it, or why not."""
     needed = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm
     leave_out = set(request.leave_out)
@@ -190,7 +191,7 @@ def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
 
 
 def _lenses_for(
-    request: TubeLensRequest, table: LensShapeTable, within_limits: bool = True
+    request: TubeLensRequest | RelayRequest, table: LensShapeTable, within_limits: bool = True
 ) -> SearchLenses:
     """The lenses a request allows, as arrays at its wavelengths; ``within_limits`` False for
     those too that stretch a pulse too much."""
@@ -453,7 +454,7 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     return why_over_limits(design.space_and_pulse, request)
 
 
-def as_built_wavelengths(request: TubeLensRequest) -> list[float]:
+def as_built_wavelengths(request: TubeLensRequest | RelayRequest) -> list[float]:
     """The wavelengths a design is judged at as built: all of them, or of more than
     ``MOST_AS_BUILT_WAVELENGTHS`` the shortest, the middle one and the longest. (One wavelength
     alone would hide the colour: each build is refocused.)"""
@@ -482,7 +483,7 @@ def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
 
 def _add_as_built(
     design: FoundDesign,
-    request: TubeLensRequest,
+    request: TubeLensRequest | RelayRequest,
     progress: Progress,
     stop: Stop,
     best: AsBuilt | None = None,

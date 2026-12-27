@@ -1,0 +1,189 @@
+"""The ``Bench`` method that searches the catalogue for a scan lens and a tube lens together (#593).
+
+``Bench`` (``raycrafter.api``) inherits it. As ``find_tube_lens`` (``tube_lens_methods``), it
+runs here, in this process, neither uses nor changes the design on the bench, and
+``open_found_design`` puts one of the designs it found there.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from raycrafter.core.relay_request import RelayRequest
+from raycrafter.core.relay_result import RelayResult
+from raycrafter.core.relay_search import find_scan_relays
+from raycrafter.core.scan_lens_request import DEFAULT_SCANNER
+from raycrafter.core.tube_lens_request import SUPPLIERS, as_list
+from raycrafter.core.tube_lens_result import made_folder
+
+if TYPE_CHECKING:
+    from raycrafter.lenscatalog.catalog import LensCatalog
+
+
+class ScanRelayMethods:
+    """Finding a scan lens and a tube lens together, for ``Bench`` to inherit."""
+
+    if TYPE_CHECKING:  # provided by Bench
+        _catalog: LensCatalog
+
+    def find_scan_relay(
+        self,
+        back_aperture_mm: float | None = None,
+        objective_focal_mm: float | None = None,
+        objective_na: float | None = None,
+        objective_angle_deg: float | None = None,
+        scanner: str | None = DEFAULT_SCANNER,
+        field_deg: float | None = None,
+        beam_diameter_mm: float | None = None,
+        magnification: float | None = None,
+        wavelengths_nm: Sequence[float] = (920.0, 980.0, 1040.0),
+        colours_together: bool = False,
+        scan_focal_mm: float | tuple[float, float] | None = None,
+        tube_focal_mm: float | tuple[float, float] | None = None,
+        least_mirror_room_mm: float = 18.0,
+        most_mirror_distance_mm: float | None = None,
+        free_space_mm: float | None = None,
+        longest_mm: float | None = None,
+        wander_limit_percent: float = 3.0,
+        fewest_lenses: int = 4,
+        most_lenses: int = 6,
+        suppliers: Sequence[str] = SUPPLIERS,
+        preferred_supplier: str | None = None,
+        preference_margin_percent: float = 5.0,
+        smallest_diameter_mm: float | None = None,
+        largest_diameter_mm: float | None = None,
+        any_coating: bool = False,
+        leave_out: Sequence[str] = (),
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
+        designs: int = 5,
+        as_built: bool = True,
+        as_built_builds: int = 30,
+        adjustments: bool = True,
+        save_folder: str | Path | None = None,
+        progress: Callable[[float, str], None] | None = None,
+        stop: Callable[[], bool] | None = None,
+    ) -> RelayResult:
+        """Find a scan lens and a tube lens TOGETHER, of catalogue lenses, for a laser scanning
+        microscope: scan mirror, scan lens, tube lens, objective.
+
+        What one lens does wrong the other can undo, so only the light that arrives at the
+        objective is judged, and the result says what that gains over the best scan lens and the
+        best tube lens found apart (``find_scan_lens``, ``find_tube_lens``). It takes 15 to
+        25 minutes, and about half with ``as_built=False``. The bench is neither used nor changed.
+
+        Parameters
+        ----------
+        back_aperture_mm : float, optional
+            The diameter of the objective's back aperture. Give this, or ``objective_focal_mm`` and
+            ``objective_na``: it is then 2 x focal length x NA.
+        objective_angle_deg : float, optional
+            The largest angle to the axis at which the objective takes light: half its field
+            number over the focal length of its maker's tube lens. A scan beyond it is refused.
+        scanner : str or None
+            Of ``list_scanners()``, for its largest scan angle. None: give ``field_deg``.
+        field_deg : float, optional
+            The largest angle of the beam to the axis at the mirror: half the optical angle peak
+            to peak.
+        beam_diameter_mm : float, optional
+            At the scan mirror: 4 mm, or the back aperture over ``magnification`` if that is given.
+        magnification : float, optional
+            The beam at the back aperture over that at the mirror, 1 or more. It fixes the ratio of
+            the two focal lengths, not each. If left out, the beam fills the back aperture.
+        wavelengths_nm : sequence of float
+            They are judged in ONE focus: nothing is refocused between them.
+        colours_together : bool
+            True if they are used at the same time, so that lateral colour counts.
+        scan_focal_mm, tube_focal_mm : float or (float, float), optional
+            The ranges of the two focal lengths. By default a scan lens of 40 to 60 mm, less where
+            the tube lens would be longer than 250 mm.
+        least_mirror_room_mm, most_mirror_distance_mm : float
+            From the middle of the mirror to the nearest glass (check that the scanner has room),
+            and to the first lens (1.6 x the scan lens's focal length).
+        free_space_mm : float, optional
+            Kept free between the tube lens and the objective's back aperture, for a dichroic: 50 mm.
+        longest_mm : float, optional
+            From the mirror to the back aperture: a quarter more than two thin lenses need.
+        wander_limit_percent : float
+            How far the middle of the beam may move on the back aperture over the scan, in per cent
+            of its diameter.
+        fewest_lenses, most_lenses : int
+            Of the two together, 3 to 6: the scan lens has 2 or 3 and the tube lens 1 to 3.
+        suppliers, preferred_supplier, preference_margin_percent, smallest_diameter_mm,
+        largest_diameter_mm, any_coating, leave_out, largest_gdd_fs2, pulse_fs, longest_pulse_fs,
+        pulse_wavelength_nm, designs, as_built, as_built_builds, adjustments, save_folder,
+        progress, stop
+            As for ``find_scan_lens``. ``stop`` ends it soon with the best so far.
+
+        Returns
+        -------
+        RelayResult
+            ``gain``: what searching for both together gains, in a sentence. ``designs``: best
+            first, each with ``relay`` (magnification, wander, lateral colour, lengths) and
+            ``light_sentence()``; ``apart``, the best two found apart; ``bought_lens`` and
+            ``others_to_buy``, pairs to buy, each at its own magnification; ``covered``, what was
+            searched and what was not. To print: ``table()`` (scan lens / tube lens),
+            ``lens_count_table()``, ``adjustments_table()``. ``open_found_design`` puts one on the
+            bench: the source plane is the middle of the scan mirror, and an ideal lens stands at
+            the back aperture for the objective.
+
+        Raises
+        ------
+        ValueError
+            If the request makes no sense, ``save_folder`` cannot be made, or no lens of the
+            catalogue can be used for it.
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> result = bench.find_scan_relay(back_aperture_mm=20.0)  # doctest: +SKIP
+        >>> print(result.table())  # doctest: +SKIP
+        >>> _ = bench.open_found_design(result.designs[0])  # doctest: +SKIP
+        """
+        request = RelayRequest(
+            back_aperture_mm=back_aperture_mm,
+            objective_focal_mm=objective_focal_mm,
+            objective_na=objective_na,
+            objective_angle_deg=objective_angle_deg,
+            scanner=scanner,
+            field_deg=field_deg,
+            beam_diameter_mm=beam_diameter_mm,
+            magnification=magnification,
+            wavelengths_nm=as_list(wavelengths_nm),
+            colours_together=colours_together,
+            scan_focal_mm=None if scan_focal_mm is None else as_list(scan_focal_mm),
+            tube_focal_mm=None if tube_focal_mm is None else as_list(tube_focal_mm),
+            least_mirror_room_mm=least_mirror_room_mm,
+            most_mirror_distance_mm=most_mirror_distance_mm,
+            free_space_mm=free_space_mm,
+            longest_mm=longest_mm,
+            wander_limit_percent=wander_limit_percent,
+            fewest_lenses=fewest_lenses,
+            most_lenses=most_lenses,
+            suppliers=as_list(suppliers),
+            preferred_supplier=preferred_supplier,
+            preference_margin_percent=preference_margin_percent,
+            smallest_diameter_mm=smallest_diameter_mm,
+            largest_diameter_mm=largest_diameter_mm,
+            any_coating=any_coating,
+            leave_out=as_list(leave_out),
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
+            designs=designs,
+            as_built=as_built,
+            as_built_builds=as_built_builds,
+            adjustments=adjustments,
+        )
+        if save_folder is not None:
+            save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later
+        result = find_scan_relays(request, self._catalog, progress, stop)
+        if save_folder is not None:
+            result.save_projects(save_folder)
+        return result

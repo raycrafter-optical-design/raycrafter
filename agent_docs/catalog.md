@@ -191,6 +191,23 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     beside them of that `name`, or none), under `lens_count_advice`; `adjusted_gap` in the design's notes.
   - `c.search_finish` too: `step_shares` (`StepShares`: how each engine divides its progress bar), `BestSoFar` (`on_better`).
   - Tests: unit `test_adjustments` (known answers, against `Bench.what_if`) `test_lens_counts` `test_search_finish`.
+- Scan lens and tube lens together from catalogue lenses (#593): mirror, scan lens, tube lens, back aperture; parallel in, parallel out.
+  - `c.relay_task`: `RelayTask`, `Relays`. `complete` sets in closed form one gap in the scan lens (its focal length, free in a
+    range), one in the tube lens (`magnification` times that), the gap between (parallel light), and where the mirror is imaged
+    from where it stands. `trace_at`: real rays against parallel light at the back aperture, ONE curvature for all angles and
+    colours, and how far the beam wanders. `polish` moves what is free. Magnification >= 1.
+  - `c.relay_combinations`: wavefront errors ADD: `judged` traces each scan lens and each tube lens (from the objective's side, the
+    beam turned over by the image) once, `joined_groups` compares all pairs of two lists by a matrix product on `NUMBERS_KEPT`
+    numbers, `improved_by_swaps`, `with_one_more`.
+  - `c.relay_lists`: `searched_relays` (lists at each of `focal_grid`, `MIRROR_SHIFTS`, then polish, swaps, a third tube lens
+    grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
+  - `c.relay_measures`: `build_relay`: source plane = middle of the mirror; an IDEAL LENS (no errors, f / 10) at the back aperture, marked
+    as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
+    `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
+  - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
+    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`).
+  - `adjustments.relay_advice`; `lens_counts` takes the numbers of lenses to compare (`counts`).
+  - Tests: unit `test_relay_search` `test_scan_relay_jobs`, table `tests/small_relay_table.py`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.
   - `c.expander_task`: `ExpanderTask`: `solved` (the gaps in closed form: two lenses, parallel light; three, the exact ratio
     too), `allowed`, `sums` (third order + colour, foci counted), `trace` (one fan, RMS wavefront against a plane wave).

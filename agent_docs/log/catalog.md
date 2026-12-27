@@ -223,6 +223,38 @@ D: `search_lenses`' `min_diameter_mm` is the outside diameter (it was the clear 
 W: 25.4 missed Edmund's 1 inch lenses, and is the number people and agents ask for.
 D: no size is guessed: an Edmund part that states one size keeps it, and its description says so.
 
+### 261227 A scan lens and a tube lens searched for together (#593)
+D: every scan lens and every tube lens is traced once by itself, and the wavefront error of a relay taken as the SUM of the two,
+the tube lens met upside down (the image between turns the beam over). W: on 1500 relays at each place of the mirror
+(f = 50 mm, 5 x) the rank correlation with the relay traced whole was 0.91, 0.85, 0.79 and 0.55 with the mirror -0.15, 0,
+0.15 and 0.3 focal lengths from the front focal point, and the median ratio 1.00; not turned over it was 0.1 to 0.6. So some
+2,000 million relays are compared in a minute. Third-order sums of each group say less: no higher orders.
+D: triples are listed among fewer lenses, each standing for those within 6 times what is held to be the same (221 ways round of 585),
+within 3 times (374) at the longest focal length; the exchange of lenses, among all, comes after. W: the best relay came
+out the same with 585, 466, 305 and 221, in 145 to 320 s against 15; but the best scan lens of 50 mm by itself, a negative and
+two positive lenses, is found with 374 and missed with 305.
+D: exchanges go on from the best 5 of each ORDER OF POSITIVE AND NEGATIVE lenses as well as the best 40, and each focal length
+goes through them by itself. W: exchanging one lens hardly ever changes that order. From the best alone the search ended at
+a merit of 0.061 waves (Strehl ratio 0.86) and missed 0.049 (0.88), which was found only from the two single searches' designs.
+D: tube lenses of three are listed as scan lenses are, and also grown from two. W: grown only, the best two found apart
+had more lenses than they were compared with, and the search ended lower (0.067).
+D: "found apart" is the best of every pair of the five best scan lenses and five best tube lenses, each chosen with the limits
+of its own search; only the mirror and the objective are moved, and the beam may wander by 5 %. W: the gain must not be
+overstated. With one of each and the relay's own 3 % it was 0.71 as built, where the designs of `find_scan_lens` and
+`find_tube_lens` (f = 50 and 250 mm) put together make 0.75 (the first of each, 3.4 % wander) and 0.76 (the best of 25, 4.1 %).
+D: `MOUNTING_LOSS_WEIGHT` 1.2. W: over 28 relays the rank correlation with the error as built was 0.90 without it, 0.98 at 1.2
+and 0.59 at 2.5.
+D: as built, the image plane behind an ideal lens is refocused in place of the distance between scan lens and tube lens. W:
+the same change of the light's curvature: median 0.639 against 0.636 with that gap itself set in each build (40 builds), in two thirds of
+the time.
+N: what it gains (as built, 920 to 1040 nm, 6 lenses each): CRS +-13 deg, 4 mm to 20 mm: 0.86 together, 0.72 apart (0.75 to 0.76 with
+the designs of the two searches), 0.92 for LSM54-850 + TL200-2P2, which fill 74 % of that aperture. Galvo +-10 deg, 5 mm to 15 mm: 0.89
+together, 0.80 apart. Three designs and three bought pairs rebuilt with ordinary `Bench` calls agree to 0.01.
+D: pairs to buy are shown at their own magnification for the same beam at the mirror, and say how much of the back
+aperture they fill. W: no pair in the catalogue magnifies 5 x; a beam that is too narrow is easier to make sharp.
+D: the scanner is on the bench only in a second, named design. W: a relay is judged with the source plane at the mirror's middle.
+N: not tried: more than three lenses in either part; a third focus or a field lens at the image.
+
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
 costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and

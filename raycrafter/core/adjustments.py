@@ -43,7 +43,7 @@ from raycrafter.core.expander_measures import Spacing, strehl_of_build, with_gap
 from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.searched_design import Stopped, _plain
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.state import AnyField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
@@ -72,7 +72,7 @@ LIKELY_ERRORS = 2.0
 # of this many builds traced in full instead
 MODEL_OFF_STREHL = 0.03
 TRACED_IF_OFF = 20
-ORDINALS = ("first", "second", "third", "fourth")
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
 
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
@@ -339,10 +339,18 @@ def _gap_words(index: int) -> str:
     return f"the {ORDINALS[index]} gap (between lens {index + 1} and lens {index + 2})"
 
 
+def _real_count(state: OpticalState) -> int:
+    """How many elements are parts to mount. The ideal lens at the end of a relay is not: it
+    stands for the objective (``relay_measures``)."""
+    last = state.elements[-1]
+    ideal = isinstance(last, PlacedLens) and last.is_paraxial and len(state.elements) > 1
+    return len(state.elements) - int(ideal)
+
+
 def _choices(state: OpticalState, model: BuildModel, without_gap: int | None) -> list[_Choice]:
     """All that could be adjusted: each gap but the one that sets the focus, and each lens."""
     choices = []
-    for index in range(len(state.elements) - 1):
+    for index in range(_real_count(state) - 1):
         if index == without_gap:
             continue
         front, back = state.elements[index], state.elements[index + 1]
@@ -357,7 +365,7 @@ def _choices(state: OpticalState, model: BuildModel, without_gap: int | None) ->
                 GAP_SEARCH_SPAN_MM,
             )
         )
-    for index in range(len(state.elements)):
+    for index in range(_real_count(state)):
         columns = [
             model.coordinates.index((index, error)) for error in ("decentre_x_mm", "decentre_y_mm")
         ]
@@ -375,10 +383,10 @@ def _choices(state: OpticalState, model: BuildModel, without_gap: int | None) ->
 
 
 def _moves(state: OpticalState) -> list[Coordinate]:
-    gaps: list[Coordinate] = [(index, "gap_mm") for index in range(len(state.elements) - 1)]
+    gaps: list[Coordinate] = [(index, "gap_mm") for index in range(_real_count(state) - 1)]
     return gaps + [
         (index, error)
-        for index in range(len(state.elements))
+        for index in range(_real_count(state))
         for error in ("decentre_x_mm", "decentre_y_mm")
     ]
 
@@ -393,9 +401,11 @@ def _advice(
     builds: int,
     progress: Progress,
     stop: Stop,
+    focus_scale: float = 1.0,
 ) -> AdjustmentAdvice:
-    """What the two public functions share. ``traced``: a build's worst Strehl ratio from the
-    full analysis; ``scale_of``: a design's focal length or ratio."""
+    """What the public functions share. ``traced``: a build's worst Strehl ratio from the
+    full analysis; ``scale_of``: a design's focal length or ratio; ``focus_scale``: how far what
+    sets the focus moves for each mm of the model's."""
 
     def tell(fraction: float, text: str) -> None:
         if stop():
@@ -510,8 +520,8 @@ def _advice(
                 scale_change_percent=scale_change,
             )
         )
-    focus_travel_mm = float(np.percentile(np.abs(travel), 90.0))
-    focus_precision_mm = _focus_precision(model, left, offsets[:, 0])
+    focus_travel_mm = focus_scale * float(np.percentile(np.abs(travel), 90.0))
+    focus_precision_mm = _focus_precision(model, left, offsets[:, 0], focus_scale)
     adjusted = {choice.number for choice in chosen if choice.kind == GAP}
     advice = AdjustmentAdvice(
         advice="",
@@ -526,7 +536,7 @@ def _advice(
         tried=tried,
         fixed_gaps=[
             index + 1
-            for index in range(len(state.elements) - 1)
+            for index in range(_real_count(state) - 1)
             if index != focus_gap and index + 1 not in adjusted
         ],
         next_gain=max(next_gain, 0.0),
@@ -537,12 +547,14 @@ def _advice(
     return replace(advice, advice=advice_sentence(advice))
 
 
-def _focus_precision(model: BuildModel, left: np.ndarray, offsets: np.ndarray) -> float:
+def _focus_precision(
+    model: BuildModel, left: np.ndarray, offsets: np.ndarray, scale: float = 1.0
+) -> float:
     """The coarsest setting of the focus that costs little."""
     best, _ = model.worst_strehl(left)
     for precision_mm in PRECISIONS_MM:
         if _costs_little(
-            model.worst_strehl(left, precision_mm * offsets)[0], best, FOCUS_SLACK_STREHL
+            model.worst_strehl(left, precision_mm / scale * offsets)[0], best, FOCUS_SLACK_STREHL
         ):
             return precision_mm
     return PRECISIONS_MM[-1]
@@ -649,6 +661,53 @@ def imaging_advice(
             builds,
             report,
             stop or (lambda: False),
+        )
+
+    return _collected(work)
+
+
+def relay_advice(
+    state: OpticalState,
+    wavelengths_nm: Sequence[float],
+    spacing_gap: int,
+    spacing_per_focus: float,
+    builds: int = BUILDS,
+    progress: Progress | None = None,
+    stop: Stop | None = None,
+) -> AdjustmentAdvice:
+    """What to make adjustable in a scan lens and a tube lens in front of an ideal lens
+    (``relay_measures.build_relay``), beside the distance between the two, which makes the light
+    parallel. That distance is gap ``spacing_gap``; moving the image plane behind the ideal lens by
+    1 mm does the same as ``spacing_per_focus`` mm of it. The other arguments, and the exceptions,
+    are those of ``imaging_advice``."""
+    report = progress or (lambda fraction, text: None)
+
+    def work() -> AdjustmentAdvice:
+        report(0.0, "What each error does")
+        grid = field_grid(state, [float(each) for each in wavelengths_nm])
+        model = imaging_model(state, grid, error_terms(state, []), _moves(state))
+
+        def traced(errors: dict[int, ElementErrors]) -> float:
+            try:
+                return evaluate_build(state, grid, errors).worst_strehl
+            except ValueError:  # it cannot be built
+                return 0.0
+
+        def magnification(design: OpticalState) -> float:
+            return 1.0 / float(compute_design_summary(design).effective_focal_length_mm or math.nan)
+
+        return _advice(
+            state,
+            model,
+            f"the distance between scan lens and tube lens ({_gap_words(spacing_gap)}), for "
+            "parallel light",
+            spacing_gap,
+            traced,
+            magnification,
+            builds,
+            report,
+            stop or (lambda: False),
+            spacing_per_focus,
         )
 
     return _collected(work)

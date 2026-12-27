@@ -17,7 +17,7 @@ from raycrafter.core.adjustments import (
     Progress,
     Stop,
 )
-from raycrafter.core.lens_counts import lens_count_advice, quality_by_lens_count
+from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
@@ -189,6 +189,7 @@ def compare_lens_counts(
     beside: Sequence[tuple[FoundDesign | None, str]],
     searched: Sequence[int],
     impossible: dict[int, str] | None = None,
+    counts: Sequence[int] = LENS_COUNTS,
 ) -> None:
     """Fill in a result's best design with each number of lenses, and the advice.
 
@@ -196,7 +197,7 @@ def compare_lens_counts(
     ----------
     result : TubeLensResult
         Changed.
-    judged, searched, impossible
+    judged, searched, impossible, counts
         As ``lens_counts.quality_by_lens_count``.
     beside : sequence of (FoundDesign or None, str)
         The simple designs it is compared with, those there are.
@@ -205,6 +206,6 @@ def compare_lens_counts(
         return
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
-        judged, known, searched, impossible, listed=result.designs
+        judged, known, searched, impossible, result.designs, counts
     )
     result.lens_count_advice = lens_count_advice(result.by_lens_count)
