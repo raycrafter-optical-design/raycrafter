@@ -63,6 +63,8 @@ def test_the_quick_strehl_is_that_of_the_search_and_leaves_the_design_alone():
     worst = min(measure(state, light, catalog).strehl)
     assert distance.strehl_at(state, light, 100.0, catalog) == pytest.approx(worst, abs=0.01)
     assert state.image_z == image_z
+    away = replace(state, image_z=image_z + 1.0)  # the camera is focused anew at each distance
+    assert distance.strehl_at(away, light, 100.0, catalog) == pytest.approx(worst, abs=0.01)
     request = checked(
         TubeLensRequest(
             200.0, 10.0, 1.0, (550.0,), pupil_distance_mm=100.0, farthest_pupil_distance_mm=300.0
