@@ -12,8 +12,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
-from raycrafter.core import collection_adapter, tube_lens_adapter
-from raycrafter.core.search_forms import ONTO_DETECTOR, TUBE_LENS
+from raycrafter.core import (
+    collection_adapter,
+    expander_adapter,
+    scan_lens_adapter,
+    tube_lens_adapter,
+)
+from raycrafter.core.search_forms import EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
@@ -23,7 +28,12 @@ from raycrafter.core.search_report import (
 from raycrafter.core.state import state_to_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
-RUN = {TUBE_LENS: tube_lens_adapter.run, ONTO_DETECTOR: collection_adapter.run}
+RUN = {
+    TUBE_LENS: tube_lens_adapter.run,
+    SCAN_LENS: scan_lens_adapter.run,
+    EXPANDER: expander_adapter.run,
+    ONTO_DETECTOR: collection_adapter.run,
+}
 
 
 def _answer(request: dict, replies: TextIO) -> dict:

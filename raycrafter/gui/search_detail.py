@@ -31,6 +31,9 @@ from raycrafter.core.search_report import (
     Part,
     ReportedDesign,
     SearchReport,
+    design_figures,
+    length_words,
+    practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
 from raycrafter.gui.style import section_label, serif_family
@@ -39,20 +42,16 @@ PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
 NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
-
-
-def travel_text(length_mm: float) -> str:
-    """A length to set something by: "2 mm", "0.5 mm", or "80 µm" below a tenth."""
-    if length_mm < 0.095:
-        return f"{1000.0 * length_mm:.0f}\u00a0\u00b5m"
-    return f"{length_mm:.1f}\u00a0mm" if length_mm < 9.95 else f"{length_mm:.0f}\u00a0mm"
+ONLY_THE_FOCUS = (
+    "Only what sets the focus needs to be adjustable: fixed mounts will do for the rest."
+)
 
 
 def adjustment_words(adjustment: Adjustment) -> str:
     """One adjustment as rich text: what, how far and how finely."""
     return (
-        f"<b>{escape(adjustment.what)}</b>: \u00b1{travel_text(adjustment.travel_mm)}, "
-        f"set to within {travel_text(adjustment.precision_mm)}."
+        f"<b>{escape(adjustment.what)}</b>: \u00b1{length_words(adjustment.travel_mm)}, "
+        f"set to within {length_words(adjustment.precision_mm)}."
     )
 
 
@@ -188,10 +187,22 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
     """The figure, how good that is, and its range, as rich text."""
     measure = report.measure
     word = measure.word(design.value)
+    practice = practice_words(measure, design)
+    if practice:  # the design's own figures first, and what is known of the building under them
+        name = f"{escape(measure.name)} of the design"
+        under = f"{practice[0].upper()}{practice[1:]}"
+        figures = design_figures(measure, design)
+        word, size = f"{under}: {word}" if word else under, 17
+    else:
+        name, figures, size = escape(measure.name), design_figures(measure, design), 21
     text = (
-        f"<span style=\"font-family: '{serif_family()}'; font-size: 21px; font-weight: bold;\">"
-        f"{measure.text(design.value)}</span>&nbsp; {escape(measure.name)}"
-        + (f": <b>{escape(word)}</b>" if word else "")
+        f"<span style=\"font-family: '{serif_family()}'; font-size: {size}px; font-weight: bold;\">"
+        f"{escape(figures)}</span>&nbsp; {name}"
+        + (
+            (f"<br><b>{escape(word)}</b>" if practice else f": <b>{escape(word)}</b>")
+            if word
+            else ""
+        )
     )
     if design.low is not None and design.high is not None and report.range_words:
         limits = f"{measure.text(design.low)} to {measure.text(design.high)}"
@@ -205,12 +216,16 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
 def build_words(design: ReportedDesign, brief: bool) -> str:
     """What to make adjustable, as rich text; with ``brief``, only the most useful. Empty if that
     was not worked out."""
-    if design.adjustments:
-        first = "Make adjustable: " if brief else ""
-        chosen = design.adjustments[:1] if brief else design.adjustments
-        lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
-        return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
-    return NOTHING_TO_ADJUST if design.adjustments_known else ""
+    if not design.adjustments_known:
+        return ""
+    first = "Make adjustable: " if brief else ""
+    chosen = design.adjustments[:1] if brief else design.adjustments
+    lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
+    if not lines:
+        lines = [ONLY_THE_FOCUS if design.advice else NOTHING_TO_ADJUST]
+    if not brief:
+        lines += [escape(each) for each in design.advice]
+    return "".join(f'<p style="margin: 0px 0px 6px 0px;">{line}</p>' for line in lines)
 
 
 class CloseLook(QWidget):

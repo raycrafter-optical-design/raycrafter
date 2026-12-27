@@ -1,0 +1,642 @@
+"""What the adapters of the tube lens, scan lens and beam expander searches share (#593): these
+judge designs by the Strehl ratio that tolerancing suggests in practice
+(``tube_lens_result.FoundDesign``).
+
+``request_limits`` turns the form's rows of limits into the request's; ``Steps`` an engine's
+progress into the window's stages; ``Reporter`` a design and a whole result into the window's
+report: the scale, the facts, what to make adjustable, the best with each number of lenses, and
+why there is nothing. What only one search has to say it is given. See ``search_adapter`` for
+what an adapter is. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any
+
+from raycrafter.core.adjustments import CENTRING, AdjustmentAdvice
+from raycrafter.core.lens_counts import LensCountQuality
+from raycrafter.core.lens_search import Coverage
+from raycrafter.core.mount_presets import DEFAULT_MOUNT
+from raycrafter.core.search_adapter import (
+    News,
+    Teller,
+    air_lengths,
+    in_plain_units,
+    part_of,
+    tie_groups,
+)
+from raycrafter.core.search_finish import StepShares
+from raycrafter.core.search_form import SearchForm, Values
+from raycrafter.core.search_forms import FREE_SPACE, PULSE
+from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, SearchLimits
+from raycrafter.core.search_report import (
+    FOUND,
+    Adjustment,
+    Fact,
+    LensCount,
+    Measure,
+    ReportedDesign,
+    SearchReport,
+    SearchResult,
+    drawing_of,
+    length_words,
+)
+from raycrafter.core.searched_design import GOOD_STREHL
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+
+WORDS = ((0.9, "very sharp"), (0.8, "sharp"), (0.5, "soft"), (0.0, "blurred"))
+WORDS_WITHOUT_IMAGE = ((0.9, "nearly perfect"), (0.8, "good"), (0.5, "fair"), (0.0, "poor"))
+USUAL_LOWEST = 0.7  # of the scale, unless a design is below it
+MOST_ADVICE = 4  # what is said to help a request that nothing can meet
+ORDINALS = ("first", "second")  # gaps
+IN_THE_WAY = "IN THE WAY: "  # in the engines' sentences on the two limits
+
+# The stages, in order
+READ, FEW, THREES, CHECK, BUILD, ADJUST = "read", "few", "threes", "check", "build", "adjust"
+STAGE_NAMES = {
+    READ: "Read the lenses",
+    FEW: "Try every pair",
+    THREES: "Try groups of three",
+    CHECK: "Check the best in full",
+    BUILD: "Tolerancing the best designs",
+    ADJUST: "Find what to make adjustable",
+}
+# What the engines are doing with groups of three, and how the window says it
+DOING_THREES = (
+    ("moving", "setting the gaps of the best"),
+    ("exchanging", "changing one lens at a time in the best"),
+    ("tracing", "the best, with real rays"),
+    ("", "every group, quickly"),
+)
+Advice = tuple[str, str]  # the key of a row of the form, and what to do there
+
+
+# --------------------------------------------------------------- what the form asks for
+
+
+def request_limits(values: Values) -> dict[str, Any]:
+    """The two limits of the form, as the fields of a request (``SearchLimits``)."""
+    limits: dict[str, Any] = {}
+    if values[FREE_SPACE]:
+        limits["free_space_mm"] = values["free_mm"]
+        limits["free_space_at"] = values.get("free_where", BETWEEN)
+    if values[PULSE]:
+        limits["pulse_fs"] = values["pulse_fs"]
+        limits["longest_pulse_fs"] = values["stretched_fs"]
+    return limits
+
+
+def with_engine_check(
+    form: SearchForm, check: Callable[[Values], Any], first_row: str
+) -> SearchForm:
+    """The form, whose ``problem`` also says what the search itself would refuse.
+
+    Parameters
+    ----------
+    form : SearchForm
+    check : callable
+        Makes the values the search's request; raises ValueError with the reason if they make no
+        sense together.
+    first_row : str
+        The row to point at if it is none of the limits' doing.
+    """
+
+    def problem(values: Values) -> tuple[str, str]:
+        row, why = form.problem(values)
+        if row:
+            return row, why
+        try:
+            check(values)
+        except ValueError as refused:
+            for limit in (FREE_SPACE, PULSE):
+                try:
+                    if values[limit]:
+                        check({**values, limit: False})
+                        return limit, str(refused)
+                except ValueError:
+                    pass  # it is refused without this limit too
+            return first_row, str(refused)
+        return "", ""
+
+    return replace(form, problem=problem)
+
+
+# ------------------------------------------------------------------------ the progress
+
+
+class Steps:
+    """Turns an engine's progress, a share of its own bar and a sentence, into the window's.
+
+    Parameters
+    ----------
+    times : mapping of str to float
+        About how long each stage takes, one against another.
+    shares : StepShares
+        The engine's own bar.
+    news : callable
+        Where the progress goes.
+    names : mapping of str to str, optional
+        Stages that this search calls something else.
+    """
+
+    def __init__(
+        self,
+        times: Mapping[str, float],
+        shares: StepShares,
+        news: News,
+        names: Mapping[str, str] | None = None,
+    ) -> None:
+        self.shares = shares
+        absent = {
+            THREES: 3 not in shares.by_count,
+            BUILD: not shares.build,
+            ADJUST: not shares.adjust,
+        }
+        self.keys = [key for key in STAGE_NAMES if not absent.get(key, False)]
+        called = {**STAGE_NAMES, **(names or {})}
+        self.teller = Teller(
+            tuple(called[key] for key in self.keys), tuple(times[key] for key in self.keys), news
+        )
+
+    def __call__(self, fraction: float, text: str) -> None:
+        """What the engine calls."""
+        shares = self.shares
+        few = sum(share for count, share in shares.by_count.items() if count < 3)
+        checked = shares.search + shares.check
+        if text.startswith("Reading"):
+            self._tell(READ, 0.0)
+        elif text.startswith(("One lens", "Two lenses")):
+            self._tell(FEW, fraction / few if few else 1.0)
+        elif text.startswith("Three lenses"):
+            doing = next(words for start, words in DOING_THREES if start in text)
+            self._tell(THREES, (fraction - few) / shares.by_count[3], doing)
+        elif text.startswith("Checking"):
+            doing = text.removeprefix("Checking ").removesuffix(" with RayCrafter's analyses")
+            within = (fraction - shares.search) / shares.check
+            self._tell(CHECK, within, doing if " of " in doing else "")
+        elif text.startswith("As built"):
+            within = (fraction - checked) / shares.build
+            self._tell(BUILD, within, _which_design(text.removeprefix("As built, ")))
+        elif text.startswith("What to adjust"):
+            within = (fraction - checked - shares.build) / shares.adjust
+            self._tell(ADJUST, within, _which_design(text.removeprefix("What to adjust, ")))
+
+    def _tell(self, key: str, within: float, doing: str = "") -> None:
+        stage = self.keys.index(key)
+        self.teller.tell(stage, within, doing, can_finish=stage > self.keys.index(FEW))
+
+    def show_best(self, reporter: Reporter, design: FoundDesign) -> None:
+        """The engine has a new best design."""
+        built = design.measures.as_built is not None
+        self.teller.best = reporter.design(design, "best", FOUND, 1, built)
+        self.teller.measure = reporter.measure([self.teller.best], built)
+
+
+def _which_design(text: str) -> str:
+    """ "design 2 of 9 (LA1 + LB2)" of an engine's "design 2 of 9 (LA1 + LB2): tracing"."""
+    doing = text.rsplit("): ", 1)[0]
+    return doing + ")" * (doing.count("(") - doing.count(")"))
+
+
+# -------------------------------------------------------------------------- the report
+
+
+@dataclass(frozen=True)
+class Beside:
+    """A design to compare with: its key, its kind and what it is called."""
+
+    design: FoundDesign | None
+    key: str
+    kind: str
+    title: str
+
+
+@dataclass(frozen=True)
+class Reporter:
+    """Says of a search's designs what the window shows.
+
+    Attributes
+    ----------
+    request : SearchLimits
+        Every value filled in; also with ``wavelengths_nm`` and ``as_built_builds``.
+    facts : callable
+        What this search has to say of a design: the facts, the most important first.
+    judged_at : str
+        Where the worst Strehl ratio is taken, e.g. "at the worst place of the image".
+    has_image : bool
+        False if the light leaves parallel.
+    """
+
+    request: Any
+    facts: Callable[[FoundDesign], list[Fact]]
+    judged_at: str
+    has_image: bool = True
+
+    def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
+        """The Strehl ratio in practice; the design's own if none was toleranced."""
+        figures = [
+            figure
+            for design in designs
+            if design.kind == FOUND
+            for figure in (design.value, design.low, *(value for _where, value in design.places))
+            if figure is not None
+        ]
+        lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
+        design = "The design itself is without errors"
+        if self.has_image:
+            design += ", with the camera where the image as a whole is sharpest"
+        practice = (
+            f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
+        )
+        return Measure(
+            name="Strehl ratio",
+            explanation=f"1 is perfect. {design}{practice if built else ''}.",
+            lowest=max(0.0, min(lowest, USUAL_LOWEST)),
+            highest=1.0,
+            words=WORDS if self.has_image else WORDS_WITHOUT_IMAGE,
+            in_practice=built,
+        )
+
+    def design(
+        self, design: FoundDesign, key: str, kind: str, group: int, built: bool, title: str = ""
+    ) -> ReportedDesign:
+        """One design. ``built`` says which Strehl ratio the report compares by."""
+        assert design.state is not None
+        measures, as_built = design.measures, design.measures.as_built
+        gaps: list[float | None] = [*design.gaps_mm]
+        gaps.append(measures.room_behind_mm if self.has_image else None)
+        value = low = high = None
+        if not built:
+            value = min(measures.strehl)
+        elif as_built is not None:
+            value, low, high = as_built.median_strehl, as_built.low_strehl, as_built.high_strehl
+        wavelengths = self.request.wavelengths_nm
+        advice = design.adjustments
+        return ReportedDesign(
+            key=key,
+            kind=kind,
+            parts=tuple(
+                part_of(part.part_number, part.reversed, gap)
+                for part, gap in zip(design.parts, gaps, strict=True)
+            ),
+            value=value,
+            low=low,
+            high=high,
+            places=self.places(design),
+            drawing=drawing_of(
+                design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
+            ),
+            tie_group=group,
+            facts=self._every_fact(design),
+            adjustments=() if advice is None else _adjustments(advice),
+            adjustments_known=advice is not None,
+            advice=() if advice is None else _advice(advice, self.has_image),
+            lengths=air_lengths(design.state, self.has_image),
+            notes=self._notes(design),
+            title=title,
+        )
+
+    def _every_fact(self, design: FoundDesign) -> tuple[Fact, ...]:
+        """The search's own facts; behind the second what was limited, near the end the rest."""
+        facts = self.facts(design)
+        asked, others = _limit_facts(design, self.request)
+        facts[2:2] = asked
+        as_built = design.measures.as_built
+        if as_built is not None:
+            good = f"{100.0 * as_built.share_good:.0f} %"
+            words = f"Strehl ratio {GOOD_STREHL:g} or more"
+            name = "Builds that are sharp" if self.has_image else "Builds that are good"
+            facts.append(Fact(name, good, words))
+        return (*facts, *others)
+
+    def _notes(self, design: FoundDesign) -> tuple[str, ...]:
+        notes = [*design.notes, *design.measures.transmission_notes]
+        as_built = design.measures.as_built
+        if as_built is not None:
+            gap = as_built.adjusted_gap
+            if not self.has_image:
+                said = "the space between the lenses set anew"
+            else:
+                said = "the camera focused anew"
+                if gap is not None:
+                    said += f", and the {ORDINALS[gap - 1]} gap set for the best image,"
+            notes.append(f"The figure in practice is with {said} in each build.")
+        return tuple(in_plain_units(note) for note in dict.fromkeys(notes))
+
+    def report(
+        self,
+        asked: str,
+        result: TubeLensResult,
+        beside: Sequence[Beside],
+        threes: str,
+        left_out: Sequence[str] = (),
+    ) -> SearchResult:
+        """A result with designs as the window shows it.
+
+        Parameters
+        ----------
+        asked : str
+            What was asked for, in one line.
+        result : TubeLensResult
+        beside : sequence of Beside
+            What the designs are compared with; those that are None, or are in the list too, are
+            left out.
+        threes : str
+            How groups of three were tried, for ``coverage_words``.
+        left_out : sequence of str
+            What only this search has to say was left out.
+        """
+        built = any(design.measures.as_built is not None for design in result.designs)
+        groups = tie_groups([design.rank for design in result.designs])
+        benches: dict[str, OpticalState] = {}
+        found, others = [], []
+        for number, (design, group) in enumerate(zip(result.designs, groups, strict=True), 1):
+            found.append(self.design(design, f"found {number}", FOUND, group, built))
+            assert design.state is not None
+            benches[found[-1].key] = design.state
+        names = {design.name for design in result.designs}
+        for each in beside:
+            if each.design is not None and each.design.name not in names:
+                others.append(self.design(each.design, each.key, each.kind, 0, built, each.title))
+                assert each.design.state is not None
+                benches[each.key] = each.design.state
+                names.add(each.design.name)
+        has_ties = len(set(groups)) < len(groups)
+        report = SearchReport(
+            asked=asked,
+            measure=self.measure(found, built),
+            designs=tuple(found),
+            beside=tuple(others),
+            lens_counts=_lens_counts(result.by_lens_count, found, others),
+            summary=self._lens_count_words(result.lens_count_advice, built),
+            range_words="Eight builds in ten",
+            order_words=self._order_words(built, has_ties),
+            searched=self.searched(result, built, threes),
+            left_out=(*_catalogue_left_out(result), *map(in_plain_units, left_out)),
+            stopped=result.stopped,
+        )
+        return SearchResult(report, benches)
+
+    def places(self, design: FoundDesign) -> tuple[tuple[str, float], ...]:
+        """The Strehl ratio of the design itself: in the middle of the image and at its edge, or
+        at the shortest and the longest wavelength; between these too where it is worst there."""
+        measures = design.measures
+        names: tuple[str, ...] = ("middle", "half way", "edge")
+        values = measures.strehl
+        if not self.has_image:
+            expander = design.expander  # type: ignore[attr-defined]
+            names = tuple(f"at {each:g} nm" for each in expander.wavelengths_nm)
+            values = expander.strehl
+        named = list(zip(names, values, strict=False))
+        if len(named) == 1:
+            return (("middle" if self.has_image else "", named[0][1]),)
+        lowest = min(named[1:-1], key=lambda each: each[1], default=None)
+        ends = (named[0], named[-1])
+        if lowest is not None and lowest[1] < min(ends[0][1], ends[1][1]) - 0.005:
+            return (ends[0], lowest, ends[1])
+        return ends
+
+    def _order_words(self, built: bool, has_ties: bool) -> str:
+        """What the list is ordered by, in one line."""
+        by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
+        said = f"In order of {by}, {self.judged_at}."
+        if has_ties:
+            said += " Equally good: too close to tell apart, so choose by size or lens count."
+        return said
+
+    def _lens_count_words(self, advice: str, built: bool) -> str:
+        """The engine's advice on the number of lenses, saying once which figure it is."""
+        if not advice:
+            return ""
+        which = "What tolerancing suggests in practice" if built else "Strehl ratios of the designs"
+        for words in (" as built", " on paper"):
+            advice = advice.replace(words, "")
+        return f"{which}, {self.judged_at}. {advice}"
+
+    def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
+        """What was looked at, in short sentences."""
+        lines = [coverage_words(each, threes) for each in result.coverage]
+        lines.append("The best were checked with RayCrafter's own analyses.")
+        if built:
+            mount = DEFAULT_MOUNT
+            lines.append(
+                f"Tolerancing: up to {self.request.as_built_builds} builds of each, every lens "
+                f"up to {mount.decentre_mm:g} mm off centre, {mount.tilt_deg:.2g}\u00b0 tilted "
+                f"and {mount.gap_mm:g} mm out of place, as in Thorlabs' lens tubes, and with the "
+                "makers' own tolerances."
+            )
+        return tuple(lines)
+
+    def nothing(
+        self,
+        asked: str,
+        why: str,
+        advice: Sequence[Advice],
+        result: TubeLensResult | None,
+        threes: str = "",
+        engine_words: Sequence[str] = (),
+    ) -> SearchResult:
+        """The report when there is no design: why, and which values would help.
+
+        Parameters
+        ----------
+        asked : str
+        why : str
+            The reason, unless the user ended the search or a limit is it.
+        advice : sequence of (str, str)
+            The most useful first.
+        result : TubeLensResult or None
+            None if there was no lens to try.
+        threes : str
+            As for ``report``.
+        engine_words : sequence of str
+            The engine's own sentences, that say so if a limit is in the way.
+        """
+        report = SearchReport(asked, self.measure([], False), ())
+        if result is not None:
+            searched = tuple(coverage_words(each, threes) for each in result.coverage)
+            report = replace(report, searched=searched, stopped=result.stopped)
+            if result.stopped:
+                why = "You ended the search before it had found a design."
+                return SearchResult(replace(report, why_nothing=why), {})
+        limits = [
+            sentence.split(IN_THE_WAY, 1)[1] for sentence in engine_words if IN_THE_WAY in sentence
+        ]
+        if limits:
+            why = " ".join(_first_sentence(each) for each in limits)
+            advice = _limit_advice(self.request)
+        report = replace(report, why_nothing=why, try_instead=tuple(advice[:MOST_ADVICE]))
+        return SearchResult(report, {})
+
+
+def _first_sentence(text: str) -> str:
+    """The first sentence of an engine's, as one begins."""
+    first = in_plain_units(text.split(". ")[0]).rstrip(".")
+    return f"{first[0].upper()}{first[1:]}."
+
+
+def _limit_advice(request: SearchLimits) -> list[Advice]:
+    advice = []
+    if request.free_space_mm is not None:
+        advice.append((FREE_SPACE, "Keep a shorter space free, or one in another place."))
+        advice.append(("longest", "Allow a longer design."))
+    if request.gdd_limit_fs2 is not None:
+        advice.append((PULSE, "Allow the pulses to be stretched more."))
+        advice.append(("lenses", "Take fewer lenses: less glass."))
+    return advice
+
+
+# ----------------------------------------------------------------------- facts
+
+
+def light_lost(design: FoundDesign) -> Fact:
+    """What glass and coatings take."""
+    passed = design.measures.transmission
+    known = [share for share in passed if share is not None]
+    lost = "not known" if len(known) < len(passed) else f"{100.0 * (1.0 - min(known)):.0f} %"
+    return Fact("Light lost", lost, "in glass and coatings, at the worst colour")
+
+
+def field_places(design: FoundDesign) -> str:
+    """Where in the image the lists of ``DesignMeasures`` are."""
+    return "middle, half way, edge" if len(design.measures.strehl) > 1 else "middle"
+
+
+def paper_strehl(design: FoundDesign, where: str) -> Fact:
+    """The Strehl ratio without errors."""
+    figures = " / ".join(f"{each:.2f}" for each in design.measures.strehl)
+    return Fact("Strehl ratio of the design", figures, where)
+
+
+def spot_facts(design: FoundDesign, has_colours: bool) -> list[Fact]:
+    """The spots in the image; ``has_colours`` if several are used at the same time."""
+    measures, places = design.measures, field_places(design)
+    spots = " / ".join(f"{each:.1f}" for each in measures.rms_spot_um)
+    facts = [
+        Fact("Spot radius", f"{spots} \u00b5m", f"{places}; RMS, worst colour"),
+        Fact("Airy radius", f"{measures.airy_radius_um:.1f} \u00b5m", "smallest possible"),
+    ]
+    if has_colours and len(measures.strehl) > 1:
+        apart = f"{measures.lateral_colour_um:.1f} \u00b5m"
+        facts.append(Fact("Colours apart at the edge", apart, "in the image"))
+    return facts
+
+
+def _limit_facts(design: FoundDesign, request: SearchLimits) -> tuple[list[Fact], list[Fact]]:
+    """The free space and the pulse: those that were limited, and what is good to know anyway."""
+    measured = design.space_and_pulse
+    if measured is None:
+        return [], []
+    asked, others = [], []
+    if request.free_space_mm is not None:
+        between = max(measured.free_between_mm, default=0.0)
+        free_mm, where = {
+            BEFORE: (measured.free_before_mm, "before the first lens"),
+            BEHIND: (measured.free_behind_mm, "behind the last lens"),
+        }.get(request.free_space_at, (between, "between two lenses"))
+        asked.append(Fact("Free space", f"{free_mm:.0f} mm", f"{where}, from glass to glass"))
+    known = measured.gdd_fs2 is not None
+    glass = f"{measured.gdd_fs2:,.0f} fs\u00b2" if known else "not known"
+    if measured.pulse_fs is not None and measured.pulse_behind_fs is not None:
+        behind = f"{measured.pulse_behind_fs:.0f} fs"
+        nm = measured.gdd_wavelength_nm
+        from_words = f"from {measured.pulse_fs:g} fs, by a GDD of {glass} at {nm:g} nm"
+        asked.append(Fact("Pulses behind", behind, from_words))
+    else:
+        glass += f" at {measured.gdd_wavelength_nm:g} nm" if known else ""
+        others.append(Fact("Stretches pulses by", glass, "GDD of the glass"))
+    return asked, others
+
+
+def _adjustments(advice: AdjustmentAdvice) -> tuple[Adjustment, ...]:
+    """What is worth making adjustable beside the focus."""
+    return tuple(
+        Adjustment(
+            what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
+            travel_mm=each.travel_mm,
+            precision_mm=each.precision_mm,
+            gain=(
+                f"Tolerancing then suggests {each.strehl_with:.2f} in practice instead of "
+                f"{each.strehl_before:.2f}"
+                + ("." if each.is_sure else ", though that is not sure.")
+            ),
+        )
+        for each in advice.needed
+    )
+
+
+def _both_ways(kind: str) -> str:
+    return ", sideways and up and down" if kind == CENTRING else ""
+
+
+def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
+    """The focus, which is always set, and what can be fixed."""
+    if has_image:
+        said = ["The focus is always set, by moving the camera or image plane"]
+    else:
+        said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
+    said[0] += (
+        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
+        f"{length_words(advice.focus_precision_mm)}."
+    )
+    if advice.fixed_gaps:
+        named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)
+        some = len(advice.fixed_gaps) > 1
+        said.append(
+            f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
+            f"{'plain spacers' if some else 'a plain spacer'}."
+        )
+    if advice.builds == advice.checked_builds:
+        said.append(f"This is known only roughly, from {advice.builds} builds.")
+    return tuple(said)
+
+
+# ------------------------------------------------------------- the numbers of lenses
+
+
+def _lens_counts(
+    rows: Sequence[LensCountQuality], found: list[ReportedDesign], beside: list[ReportedDesign]
+) -> tuple[LensCount, ...]:
+    """The best design with each number of lenses that was searched, or that is known anyway."""
+    counts = []
+    for row in rows:
+        design = None
+        if row.position:
+            design = found[row.position - 1]
+        elif row.name:
+            design = next((each for each in beside if each.name == row.name), None)
+        if design is not None or row.searched:
+            words = row.note or ("" if design is not None else "not in the list")
+            counts.append(LensCount(row.lenses, design.key if design else "", words))
+    return tuple(counts)
+
+
+# -------------------------------------------------------------- what was searched
+
+
+def coverage_words(coverage: Coverage, threes: str) -> str:
+    """How many of one number of lenses were tried. ``threes`` says how groups of three were."""
+    if coverage.lens_count == 1:
+        return f"All {coverage.lenses:,} lenses alone, each way round counted."
+    what = "pairs" if coverage.lens_count == 2 else "groups of three"
+    if not coverage.finished:
+        return f"Not all {what} of these lenses: the search was ended."
+    if coverage.lens_count == 2:
+        return f"All {coverage.combinations:,} pairs of these lenses."
+    return f"{threes}, {coverage.traced:,} of them with real rays. A good one may have been missed."
+
+
+def _catalogue_left_out(result: TubeLensResult) -> list[str]:
+    start = "Catalogue parts left out: "
+    lines = [
+        f"Parts of the catalogue: {line.removeprefix(start)}"
+        for line in result.covered
+        if line.startswith(start)
+    ]
+    lines += [f"{note.rstrip('.')}." for note in result.comparison_notes]
+    lines.append("Designs that are nearly the same as a better one.")
+    return [in_plain_units(line) for line in lines]

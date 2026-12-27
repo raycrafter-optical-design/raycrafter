@@ -427,7 +427,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (the slow path) while visible.
 - `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
-  not modal, goes on searching while closed, and emits `design_opened(OS)`. `search_actions` `SearchActions`
+  not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
   (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
