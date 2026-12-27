@@ -256,8 +256,9 @@ def _measure(unit: str, qualities: list[float]) -> Measure:
         name="Spot radius" if is_spot else "Spread of the light",
         explanation=(
             ("RMS radius of the spots" if is_spot else "RMS angle of the light from parallel")
-            + ", over all beams and colours of your design; smaller is better. It is the design's "
-            "own figure: in practice it is larger"
+            + ", over all beams and colours of your design; smaller is better. "
+            + ("" if is_spot else "1 \u00b5rad is 1 \u00b5m in a metre. ")
+            + "It is the design's own figure: in practice it is larger"
         ),
         lowest=0.0,
         highest=_round_up(1.05 * worst),
@@ -319,9 +320,14 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
         beside=tuple(beside),
         summary=_summary(result),
         order_words=(
-            f"Equally good: no more than {SAME_RANK_PERCENT:g} % apart. Choose by price or size."
-            if len(set(groups)) < len(groups)
-            else ""
+            f"In order of the {'spots' if _has_image(result.request) else 'spreads'} of the designs, "
+            "the smallest first; in practice they are larger."
+            + (
+                f" Equally good: no more than {SAME_RANK_PERCENT:g} % apart, so choose by price or "
+                "size."
+                if len(set(groups)) < len(groups)
+                else ""
+            )
         ),
         searched=_searched(result),
         left_out=tuple(

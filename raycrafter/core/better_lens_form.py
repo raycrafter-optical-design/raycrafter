@@ -45,7 +45,7 @@ SPACE_PLACES = {
     BEHIND: "behind this lens",
     BETWEEN: "between any two lenses",
 }
-UNADJUSTED = "not adjusted now, so its magnification may change a little"
+UNADJUSTED = "not adjusted: its magnification may change"
 ROUND_MM = 10.0  # the length to start with is the present one, up to the next of these
 
 
@@ -106,12 +106,12 @@ def better_lens_form(
                 "tolerancing says once the lens is on the bench.",
             ),
             (
-                "It can take much longer than five minutes",
+                "It can take much longer than a few minutes",
                 f"Your design has {slow_part}, which is slow to trace. End it early with the best "
                 "so far whenever you like.",
             )
             if slow_part
-            else time_words("1 to 5 minutes"),
+            else time_words("about 1 minute"),
         ]
 
     def hints(values: Values) -> dict[str, str]:

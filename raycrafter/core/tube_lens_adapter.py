@@ -143,7 +143,7 @@ def _facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to camera"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to camera"),
         *_distance_facts(design, request),
-        light_lost(design),
+        light_lost(design, request.wavelengths_nm),
         *spot_facts(design, len(request.wavelengths_nm) > 1),
     ]
 

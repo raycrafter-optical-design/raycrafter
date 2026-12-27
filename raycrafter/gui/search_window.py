@@ -53,6 +53,7 @@ CHOOSE_TITLE = "What would you like to build?"
 OPENED = "Opened on the bench. Undo there takes it back."
 ALL_SEARCHES = "All searches"
 ONE_AT_A_TIME = "This search is still going on: cancel it to look for another lens."
+FINISHING = "Finishing with the best designs so far"
 
 
 class StepTrail(QWidget):
@@ -199,7 +200,7 @@ class ComparePage(QWidget):
         left.addWidget(self.order_words)
         body = QHBoxLayout()
         body.setSpacing(16)
-        body.addLayout(left, 11)
+        body.addLayout(left, 12)
         body.addWidget(self.pane, 9)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -277,6 +278,8 @@ class SearchWindow(QDialog):
         self.search: Search | None = None
         self.running: RunningSearch | None = None
         self.running_search: Search | None = None  # whose it is; the user may look at another
+        self.running_asked = ""  # what it was asked for: the form may have been changed since
+        self.is_finishing = False  # it was told to end with the best so far
         self.reports: dict[str, SearchReport] = {}  # the last of each search, by its form's key
         self.ended_unseen = ""  # the form's key of a search that ended while another page showed
         self.failure = ""  # why it failed, if it did
@@ -287,7 +290,7 @@ class SearchWindow(QDialog):
         self.curves = CurveAsker(self)
         self._build_widgets(drawings)
         self.curves.ready.connect(lambda _key: self._show_curve())
-        self.compare_page.designs.design_chosen.connect(lambda _key: self._show_curve())
+        self.compare_page.designs.design_chosen.connect(lambda _key: self._design_chosen())
         self.setMinimumSize(SMALLEST_SIZE)
         self.resize(USUAL_SIZE)
         self.show_page(self.choose_page)
@@ -433,8 +436,8 @@ class SearchWindow(QDialog):
             asked = self.search.form.sentence
         elif step == COMPARE and self.report is not None:
             asked = self.report.asked  # the values may have been changed since
-        elif self.values_page is not None and self.search is not None and step == SEARCH:
-            asked = self.search.form.asked(self.values_page.values())
+        elif step == SEARCH:
+            asked = self.running_asked
         self.asked.setText(asked)
         self.asked.setToolTip(asked)
         self.all_button.setVisible(step != CHOOSE)
@@ -458,6 +461,8 @@ class SearchWindow(QDialog):
             if values and self.values_page is not None
             else True
         )
+        if values:
+            self._say_what_is_wrong()
         open_steps = {CHOOSE}
         if self.search is not None:
             open_steps.add(VALUES)
@@ -544,6 +549,12 @@ class SearchWindow(QDialog):
     def _ready_changed(self, is_ready: bool) -> None:
         if self.page is self.values_page:
             self.main_button.setEnabled(self._can_search(is_ready))
+            self._say_what_is_wrong()
+
+    def _say_what_is_wrong(self) -> None:
+        """Beside the button that then does nothing."""
+        page = self.values_page
+        self.message.setText(page.problem_words if page is not None else "")
 
     def _can_search(self, is_ready: bool) -> bool:
         """One search at a time: with another under way, its bar says so."""
@@ -554,6 +565,7 @@ class SearchWindow(QDialog):
         if self.running is not None:
             self.search = self.running_search
             self.show_page(self.running_page)
+            self.message.setText(FINISHING if self.is_finishing else "")
             self.poll()
         elif self.ended_unseen:
             self.search = self.searches[self.ended_unseen]
@@ -594,7 +606,8 @@ class SearchWindow(QDialog):
         except ValueError as problem:
             self.message.setText(f"The search cannot start: {problem}")
             return
-        self.running_search = self.search
+        self.running_search, self.is_finishing = self.search, False
+        self.running_asked = self.search.form.asked(values)
         self.ended_unseen = self.failure = ""
         self.show_page(self.running_page)
         self.poll()
@@ -617,7 +630,7 @@ class SearchWindow(QDialog):
             return
         progress = self.running.progress()
         self.running_page.show_progress(progress)
-        self.main_button.setEnabled(progress.can_finish)
+        self.main_button.setEnabled(progress.can_finish and not self.is_finishing)
 
     def _search_over(self, report: SearchReport | None, failure: str = "") -> None:
         """The search under way has its report, or has failed. Show that, unless the user is
@@ -638,8 +651,8 @@ class SearchWindow(QDialog):
         """End the search soon, with the best designs so far."""
         if self.running is not None:
             self.running.finish_now()
-            self.main_button.setEnabled(False)
-            self.message.setText("Finishing with the best designs so far")
+            self.is_finishing = True
+            self.message.setText(FINISHING)
             self.poll()
 
     def cancel(self) -> None:
@@ -676,6 +689,10 @@ class SearchWindow(QDialog):
             self.close_page.show_design(self.report, design)
             self._show_curve()
             self.show_page(self.close_page)
+
+    def _design_chosen(self) -> None:
+        self.message.setText("")  # it was about the design before
+        self._show_curve()
 
     def _show_curve(self) -> None:
         """Show the curve of the chosen design as well as it is known, and have the rest of it
