@@ -41,6 +41,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.search_report import (
+    LIGHT_IN_A_MOUNT,
     Measure,
     ReportedDesign,
     SearchReport,
@@ -174,6 +175,7 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
         length_mm=number("Length", " mm"),
         telecentric_deg=number("Telecentric to within", "\u00b0"),
         colour_count=colour_count,
+        light_percent=design.value if measure.name == LIGHT_IN_A_MOUNT else None,
     )
 
 

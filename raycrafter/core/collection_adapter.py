@@ -67,6 +67,7 @@ from raycrafter.core.search_forms import (
 )
 from raycrafter.core.search_report import (
     FOUND,
+    LIGHT_IN_A_MOUNT,
     SIMPLE,
     Fact,
     Measure,
@@ -406,7 +407,7 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
 def _measure(lowest: float, ceiling_percent: float | None) -> Measure:
     """The share of the light that lands, in per cent."""
     return Measure(
-        name="Light on the detector, in a mount",
+        name=LIGHT_IN_A_MOUNT,
         explanation=(
             "Share of the guide's light, less what glass and coatings lose; light outside a lens's "
             "stated clear aperture is not counted, as a mount may block it. Every lens is taken as "

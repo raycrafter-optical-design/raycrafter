@@ -168,7 +168,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `r.comparison_metrics` (`design_metrics` -> numbers from the core per design, `summary_table_html`: a row each, the
   difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl, light
   delivered (`LIGHT_DELIVERED`, ideal lenses too, #301) and transmission (`TRANSMISSION`, central ray), none for focal
-  lengths and f-number). A search passes what its list and card show with each design (`SearchFigures`,
+  lengths and f-number). With the light a search ranks by (`LIGHT_IN_A_MOUNT`: within the stated clear apertures) that row has the "best", not
+  `LIGHT_COLLECTED` (the bench's, whole glass; `WHOLE_GLASS_NOTE` says why). A search passes what its list and card show with each design (`SearchFigures`,
   `g.search_list.compared_figures`): the rows Strehl ratio in practice (range under it), Length, Telecentric to within.
   A detector design (`is_detector_design`: a light guide or tissue, and a detector) has Light collected first and no
   spot radius. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,

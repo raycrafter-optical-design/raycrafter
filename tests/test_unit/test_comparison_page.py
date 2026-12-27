@@ -90,6 +90,19 @@ def test_a_design_made_to_collect_light_has_it_first_and_no_spot_radius():
     assert not comparison_metrics.is_detector_design(singlet().state)
 
 
+def test_the_light_that_a_search_ranks_by_is_the_one_with_a_best():
+    """The bench counts the whole glass, the list what is sure in a mount: two orders."""
+    metrics = [{comparison_metrics.LIGHT_COLLECTED: share} for share in (76.0, 78.5)]
+    alone = comparison_metrics.summary_table_html(["a", "b"], metrics)
+    assert alone.count("best-mark") == 1 and "in a mount" not in alone
+    for each, light in zip(metrics, (75.6, 74.4), strict=True):
+        comparison_metrics.add_search_figures(each, SearchFigures(light_percent=light))
+    html = comparison_metrics.summary_table_html(["a", "b"], metrics)
+    ranked = html.split("<th>Light on the detector, in a mount")[1].split("</tr>")[0]
+    assert '<b>76 %</b><span class="best-mark"' in ranked and html.count("best-mark") == 1
+    assert "counts light through the whole of each lens" in html
+
+
 def test_one_line_says_that_the_figure_in_practice_covers_every_colour():
     model = singlet()
     model.set_field_wavelengths([550.0])

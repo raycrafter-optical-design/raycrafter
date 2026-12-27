@@ -222,6 +222,11 @@ class Curve:
     has_places: bool = True
 
 
+# The measure of the search for lenses onto a detector: light outside a lens's stated clear aperture
+# does not count. The bench counts what gets through the whole glass (``core.collection``).
+LIGHT_IN_A_MOUNT = "Light on the detector, in a mount"
+
+
 @dataclass(frozen=True)
 class ReportedDesign:
     """One design, as the window shows it.

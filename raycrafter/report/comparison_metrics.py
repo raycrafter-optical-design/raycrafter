@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import html
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from raycrafter.core import availability
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.search_report import LIGHT_IN_A_MOUNT
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
@@ -40,6 +41,11 @@ LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design
 PRACTICE = "Strehl ratio in practice"
 LENGTH = "Length"
 TELECENTRIC = "Telecentric to within"
+WHOLE_GLASS_NOTE = (
+    f"{LIGHT_COLLECTED} is the bench's figure and counts light through the whole of each lens. The "
+    "search ranks by the light in a mount, which may block what lies outside a lens's stated clear "
+    "aperture, so the order of the two can differ."
+)
 # Not rows: the range of eight builds in ten, behind the figure in practice
 PRACTICE_LOW, PRACTICE_HIGH = "Strehl in practice, low", "Strehl in practice, high"
 # Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
@@ -59,6 +65,8 @@ class SearchFigures:
     length_mm, telecentric_deg : float or None
     colour_count : int
         How many wavelengths the search judged.
+    light_percent : float or None
+        Of lenses onto a detector, the light that the search ranks by (``LIGHT_IN_A_MOUNT``).
     """
 
     practice: float | None = None
@@ -67,6 +75,7 @@ class SearchFigures:
     length_mm: float | None = None
     telecentric_deg: float | None = None
     colour_count: int = 0
+    light_percent: float | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +102,7 @@ class MetricRow:
 
 
 ROWS = (
+    MetricRow(LIGHT_IN_A_MOUNT, "%", HIGHER, 0, as_shown=True),
     MetricRow(LIGHT_COLLECTED, "%", HIGHER, 1),
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
@@ -116,6 +126,7 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
         (PRACTICE, found.practice),
         (LENGTH, found.length_mm),
         (TELECENTRIC, found.telecentric_deg),
+        (LIGHT_IN_A_MOUNT, found.light_percent),
     )
     metrics.update({name: value for name, value in pairs if value is not None})
     if found.practice is not None and found.low is not None and found.high is not None:
@@ -214,10 +225,14 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
         about_zero = {
             index for index, value in enumerate(values) if row.name == STREHL and value == 0.0
         }
+        # One best for the light: the one that the search ranks by (the other counts all the glass)
+        ranked_by_search = any(LIGHT_IN_A_MOUNT in each for each in metrics)
+        better = None if row.name == LIGHT_COLLECTED and ranked_by_search else row.better
         if row.as_shown:
             values = [None if value is None else round(value, row.decimals) for value in values]
         best = best_columns(
-            row, [None if index in about_zero else value for index, value in enumerate(values)]
+            replace(row, better=better),
+            [None if index in about_zero else value for index, value in enumerate(values)],
         )
         cells = []
         for index, value in enumerate(values):
@@ -248,7 +263,7 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
                 delta += " <small>objective not counted</small>"
             cls = ' class="best"' if index in best else ""
             cells.append(f"<td{cls}><b>{html.escape(number)}</b>{mark}{delta}</td>")
-        direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(row.better or "", "")
+        direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(better or "", "")
         hint = f" <small>{direction}</small>" if direction else ""
         rows.append(f"<tr><th>{html.escape(row.name)}{hint}</th>{''.join(cells)}</tr>")
     said = (
@@ -257,6 +272,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
     if any("RMS spot radius (worst field)" in each for each in metrics):
         said += "; the spot is for the selected field"
     notes = f'<p class="summary-note">{said}.</p>'
+    if any(LIGHT_IN_A_MOUNT in each for each in metrics):
+        notes += f'<p class="summary-note">{WHOLE_GLASS_NOTE}</p>'
     if note:
         notes += f'<p class="summary-note">{html.escape(note)}</p>'
     return (
