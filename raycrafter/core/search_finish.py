@@ -16,6 +16,7 @@ from raycrafter.core.adjustments import (
     AdjustmentAdvice,
     Progress,
     Stop,
+    beside_as_built,
 )
 from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
 from raycrafter.core.searched_design import Stopped
@@ -30,9 +31,9 @@ NEEDS_BUILDS_SENTENCE = (
 Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
 
 
-def adjustments_share(as_built: bool, adjustments: bool) -> float:
-    """What share of a search's time the advice on adjustments takes."""
-    return ADJUSTMENTS_SHARE if as_built and adjustments else 0.0
+def adjustments_share(as_built: bool, adjustments: bool, share: float = ADJUSTMENTS_SHARE) -> float:
+    """What share of a search's time the advice on adjustments takes: ``share``, if it is given."""
+    return share if as_built and adjustments else 0.0
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,11 @@ class StepShares:
 
 
 def step_shares(
-    request: Any, built: float, searched: float, weights: Mapping[int, float]
+    request: Any,
+    built: float,
+    searched: float,
+    weights: Mapping[int, float],
+    adjust: float = ADJUSTMENTS_SHARE,
 ) -> StepShares:
     """The shares for a request (its numbers of lenses, ``as_built`` and ``adjustments``).
 
@@ -76,9 +81,11 @@ def step_shares(
         What the search takes of the rest; the checks take what is left.
     weights : mapping of int to float
         How long each number of lenses takes, one against another.
+    adjust : float
+        What the advice on adjustments takes of all; it is part of ``built``.
     """
     counts = range(request.fewest_lenses, request.most_lenses + 1)
-    adjust = adjustments_share(request.as_built, request.adjustments)
+    adjust = adjustments_share(request.as_built, request.adjustments, adjust)
     build = built - adjust if request.as_built else 0.0
     rest = 1.0 - build - adjust
     total = sum(weights[count] for count in counts)
@@ -110,8 +117,7 @@ def _adjustments_sentence(has_image: bool) -> str:
     """What ``FoundDesign.adjustments`` compares, for ``covered``."""
     focus = "the image plane" if has_image else "the one gap that makes the light parallel"
     ranking = (
-        " The ranking assumes a little more: there one gap may be set as well "
-        "(as_built.adjusted_gap says which)."
+        " In the ranking one gap may be set as well (as_built.adjusted_gap says which)."
         if has_image
         else ""
     )
@@ -119,7 +125,8 @@ def _adjustments_sentence(has_image: bool) -> str:
         f"What to make adjustable (adjustments): each design is compared on the same {BUILDS} "
         f"simulated builds with only {focus} set, then with one more gap set or one lens centred, "
         f"then two; an adjustment that adds less than {WORTH_STREHL:g} is left out. "
-        f"{CHECKED_BUILDS} of the builds were traced in full to check." + ranking
+        f"{CHECKED_BUILDS} of the builds were traced to check. What each adds is counted from the "
+        "Strehl ratio in the ranking." + ranking
     )
 
 
@@ -170,7 +177,14 @@ def advise_designs(
         try:
             if stop():
                 raise Stopped
-            design.adjustments = advise(design, tell, stop)
+            advice, built = advise(design, tell, stop), design.measures.as_built
+            if built is not None:
+                # Without an image the gap that is set is what the advice calls the focus
+                beside_focus = built.adjusted_gap if has_image else None
+                advice = beside_as_built(
+                    advice, built.median_strehl, built.low_strehl, beside_focus
+                )
+            design.adjustments = advice
         except Stopped:
             covered.append(
                 f"Stopped while what to make adjustable was worked out: {number} of "

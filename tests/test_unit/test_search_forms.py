@@ -6,11 +6,12 @@ import numpy as np
 import pytest
 
 from raycrafter.core import search_forms as forms
+from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import scene_of, sketch_of
-from raycrafter.core.collection_scene import CageCube
+from raycrafter.core.collection_scene import ANY_CUBE, CageCube
 from raycrafter.core.dispersion import broadened_pulse_fs
 from raycrafter.core.folded_drawing import FoldedDrawing
-from raycrafter.core.search_form import wavelengths_of
+from raycrafter.core.search_form import AT_LEAST, AT_MOST, HELD, NUMBER, WITHIN, wavelengths_of
 from raycrafter.core.search_report import (
     FOUND,
     Adjustment,
@@ -42,7 +43,17 @@ ALL_FORMS = [
     forms.scan_and_tube_form(),
     forms.expander_form(),
     forms.onto_detector_form(lambda _values: 0.5, sketch_of),
-    forms.better_lens_form(((0, "LA1131-A"), (1, "AC508-150-A")), 1, "focus", DRAWING),
+    better_lens_form(
+        ((0, "LA1131-A"), (1, "AC508-150-A")),
+        1,
+        {"relay": "make an image", "focus": "bring the light to a focus"},
+        "relay",
+        {"relay": -2.0},
+        300.0,
+        "555 nm",
+        DRAWING,
+        "",
+    ),
 ]
 
 
@@ -60,7 +71,8 @@ def test_every_form_can_be_searched_with_as_it_starts(form):
 @pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
 def test_every_form_has_the_limits_that_all_share(form):
     keys = {row.key for row in form.every_row}
-    assert {"makers", "coating", forms.FREE_SPACE, forms.PULSE} <= keys
+    assert {"makers", forms.FREE_SPACE, forms.PULSE} <= keys
+    assert ("coating" in keys) == (form.key != forms.BETTER_LENS)  # its engine has no such choice
 
 
 def test_a_pulse_limit_is_the_dispersion_that_stretches_a_pulse_to_it():
@@ -136,7 +148,7 @@ def test_a_measure_has_a_word_for_each_stretch_whichever_way_is_better():
 
 
 @pytest.mark.parametrize("cubes", [0, 1, 2])
-@pytest.mark.parametrize("lenses", [2, 3])
+@pytest.mark.parametrize("lenses", [2, 3, 4])
 def test_the_drawing_onto_a_detector_has_what_is_searched_in_its_order(cubes, lenses):
     values = {**ALL_FORMS[4].starting_values(), "cubes": cubes, "most_lenses": lenses}
     drawn = sketch_of(values)
@@ -162,3 +174,50 @@ def test_the_drawings_name_the_objective_rear_focal_plane():
 def test_the_tube_lens_form_says_that_it_serves_a_scanning_microscope_and_what_is_not_checked():
     words = dict(ALL_FORMS[0].outlook(ALL_FORMS[0].starting_values()))
     assert "Not checked" in words["It serves a scanning microscope too"]
+
+
+def test_the_objective_is_given_by_its_back_aperture():
+    for form in (ALL_FORMS[0], ALL_FORMS[2]):
+        assert "Back aperture diameter" in [row.name for row in form.rows]
+    assert "back aperture 20 mm" in ALL_FORMS[0].asked(ALL_FORMS[0].starting_values())
+
+
+@pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
+def test_every_number_says_how_strictly_it_is_held_to(form):
+    for row in form.every_row:
+        numbers = [box for box in row.boxes if box.kind == NUMBER]
+        if not numbers or row.key == forms.COLOURS:  # a range says it itself: from, to
+            assert not row.held, row.key
+            continue
+        by_a_box = {box.text for box in numbers} & {WITHIN, AT_MOST, AT_LEAST}
+        by_a_box |= {name for box in row.boxes for _value, name in box.choices} & set(HELD)
+        assert row.held in HELD or by_a_box, row.key
+        assert not (row.held and by_a_box), row.key  # one word, not two
+        assert not any(word in row.name for word in HELD), row.key
+
+
+@pytest.mark.parametrize(
+    ("lenses", "cubes", "cube", "time"),
+    [
+        (2, 1, "DFM1/M", "about 1 minute"),
+        (2, 0, "DFM1/M", "about 15 minutes"),  # hardly a pair is ruled out
+        (4, 1, "DFM1/M", "about 5 minutes"),
+        (4, 2, "DFM1/M", "about 10 minutes"),
+        (3, 1, ANY_CUBE, "about 25 minutes"),
+        (3, 2, ANY_CUBE, "about 2 hours"),
+    ],
+)
+def test_the_time_onto_a_detector_grows_with_the_lenses_and_the_choice_of_cubes(
+    lenses, cubes, cube, time
+):
+    form = ALL_FORMS[4]
+    values = {**form.starting_values(), "most_lenses": lenses, "cubes": cubes, "cube": cube}
+    assert f"It takes {time}" in dict(form.outlook(values))
+    assert form.problem(values) == ("", "")
+
+
+def test_four_lenses_are_not_offered_with_every_pair_of_cubes():
+    form = ALL_FORMS[4]
+    values = {**form.starting_values(), "most_lenses": 4, "cubes": 2, "cube": ANY_CUBE}
+    row, why = form.problem(values)
+    assert row == "lenses" and "takes hours" in why

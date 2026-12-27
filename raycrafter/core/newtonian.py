@@ -396,7 +396,7 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
         InstrumentResult("minor_axis_mm", "diagonal", minor_mm, "mm"),
         InstrumentResult("obstruction_percent", "obstruction", 100.0 * minor_mm / diameter_mm, "%"),
         InstrumentResult("offset_across_mm", "offset", offset_across_mm(inputs), "mm"),
-        InstrumentResult("illuminated_field_mm", "field ⌀", field_mm, "mm"),
+        InstrumentResult("illuminated_field_mm", "field Ø", field_mm, "mm"),
         InstrumentResult(
             "illuminated_field_arcmin",
             "field angle",

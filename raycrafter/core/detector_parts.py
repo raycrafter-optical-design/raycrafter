@@ -1,9 +1,11 @@
 """Detectors chosen by name (#593): a maker's active area, and the housing in front of it.
 
 A named detector (``Detector.part_number``) is one of the packaged list, ``detector_parts.json``,
-which gives the source of every number and says which are derived and not stated. Its shape and size are the
-part's. The openings of its housing belong to the detector: they are not elements of the bench,
-so they cannot be moved or lost, and go where the image plane goes.
+which gives the source of every number and says which are derived and not stated. Its shape and
+size are the part's. A custom one may have a housing of the user's own (``Detector.housing``),
+which counts in all of this as a named one's does (``part_of``). The openings belong to the
+detector: they are not elements of the bench, so they cannot be moved or lost, and go where the
+image plane goes.
 
 **The openings clip the light.** An opening is a round hole about the axis, from one depth to
 another, depths being measured along the light from the housing's front. The active area lies on
@@ -32,7 +34,7 @@ from __future__ import annotations
 import functools
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, astuple, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +44,9 @@ from raycrafter.core.image_surface import image_sag_mm, image_shape
 from raycrafter.core.state import (
     AnyElement,
     Detector,
+    DetectorHousing,
     DetectorShape,
+    HousingOpening,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -57,17 +61,8 @@ RIM_TOLERANCE_MM = 1e-9
 
 
 @dataclass(frozen=True)
-class HousingOpening:
-    """A round hole about the axis: from one depth behind the housing's front to another."""
-
-    from_mm: float
-    to_mm: float
-    diameter_mm: float
-
-
-@dataclass(frozen=True)
 class DetectorPart:
-    """A maker's detector, as the packaged list has it.
+    """A maker's detector, as the packaged list has it, or the user's own with its housing.
 
     Attributes
     ----------
@@ -91,8 +86,8 @@ class DetectorPart:
         How wide the front is drawn; it plays no part in what light gets through.
     openings : tuple of HousingOpening
         From the front to the active area.
-    wavelength_range_nm : tuple of float
-        The shortest and longest wavelength the maker gives.
+    wavelength_range_nm : tuple of float or None
+        The shortest and longest wavelength the maker gives; None for the user's own.
     notes : tuple of str
         What is not known, in sentences for the user.
     sources : dict of str to str
@@ -111,7 +106,7 @@ class DetectorPart:
     acceptance_angle_deg: float | None
     front_width_mm: float
     openings: tuple[HousingOpening, ...]
-    wavelength_range_nm: tuple[float, float]
+    wavelength_range_nm: tuple[float, float] | None
     notes: tuple[str, ...]
     sources: dict[str, str]
 
@@ -174,10 +169,100 @@ def find_part(part_number: str) -> DetectorPart:
 
 
 def part_of(detector: Detector | None) -> DetectorPart | None:
-    """The packaged part a detector is; None for a custom one, or no detector."""
-    if detector is None or detector.part_number is None:
+    """What is known of a detector with a housing: the packaged part it is, or the user's own; None
+    for one without a housing, or no detector."""
+    if detector is None:
         return None
-    return find_part(detector.part_number)
+    if detector.part_number is not None:
+        return find_part(detector.part_number)
+    if detector.housing is None:
+        return None
+    is_round = detector.shape == DetectorShape.ROUND
+    return DetectorPart(
+        maker="",
+        part_number=detector.name,
+        description="custom detector",
+        shape=detector.shape,
+        diameter_mm=detector.diameter_mm if is_round else None,
+        width_mm=None if is_round else detector.width_mm,
+        height_mm=None if is_round else detector.height_mm,
+        active_depth_mm=detector.housing.active_depth_mm,
+        active_depth_is_known=True,
+        acceptance_angle_deg=None,
+        front_width_mm=detector.housing.front_width_mm,
+        openings=detector.housing.openings,
+        wavelength_range_nm=None,
+        notes=(),
+        sources={},
+    )
+
+
+def own_detector(detector: Detector) -> Detector:
+    """A detector with a housing as the user's own, its sizes free to change: the same shape, sizes
+    and housing without the part number."""
+    part = part_of(detector)
+    if part is None or detector.part_number is None:
+        return detector
+    housing = DetectorHousing(part.active_depth_mm, part.front_width_mm, part.openings)
+    return replace(detector, part_number=None, housing=housing)
+
+
+def own_plain(detector: Detector) -> dict:
+    """``own_detector`` as plain data; ``state.detector_from_dict`` reads it."""
+    return {**asdict(own_detector(detector)), "shape": str(detector.shape)}
+
+
+def check_housing(housing: DetectorHousing) -> None:
+    """Refuse a housing that cannot be.
+
+    Raises
+    ------
+    ValueError
+        With the reason, in words for the user.
+    """
+    sizes = [housing.active_depth_mm, housing.front_width_mm]
+    sizes += [size for each in housing.openings for size in astuple(each)]
+    if not all(math.isfinite(size) for size in sizes):
+        raise ValueError("Every size of a detector's housing must be a number")
+    if housing.active_depth_mm < 0.0 or housing.front_width_mm <= 0.0:
+        raise ValueError("A detector's housing needs a width, and an active area behind its front")
+    behind_mm = 0.0
+    for number, opening in enumerate(housing.openings, start=1):
+        if not 0.0 < opening.diameter_mm <= housing.front_width_mm:
+            raise ValueError(f"Opening {number} must be wider than 0 and no wider than the front")
+        if not behind_mm <= opening.from_mm <= opening.to_mm:
+            raise ValueError(
+                f"Opening {number} must begin at or behind {behind_mm:g} mm, and end behind that"
+            )
+        if opening.to_mm > housing.active_depth_mm:
+            raise ValueError(f"Opening {number} reaches behind the active area")
+        behind_mm = opening.to_mm
+
+
+def housing_from_plain(plain: object) -> DetectorHousing:
+    """A housing from plain data, as ``dataclasses.asdict`` makes it, checked.
+
+    Raises
+    ------
+    ValueError
+        If something is missing or is no number, or the housing cannot be.
+    """
+    try:
+        assert isinstance(plain, dict)
+        openings = tuple(
+            HousingOpening(*(float(each[name]) for name in ("from_mm", "to_mm", "diameter_mm")))
+            for each in plain["openings"]
+        )
+        housing = DetectorHousing(
+            float(plain["active_depth_mm"]), float(plain["front_width_mm"]), openings
+        )
+    except (AssertionError, KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            "A detector's housing needs active_depth_mm, front_width_mm and openings, each with "
+            "from_mm, to_mm and diameter_mm"
+        ) from error
+    check_housing(housing)
+    return housing
 
 
 def short_depth_note(detector: Detector | None) -> str:
@@ -208,7 +293,7 @@ def clears_housing(
     directions: np.ndarray,
 ) -> np.ndarray:
     """Boolean mask of the rays that get through the openings of the detector's housing: all
-    of them with no detector or a custom one.
+    of them with no detector or one without a housing.
 
     Parameters
     ----------
@@ -322,7 +407,7 @@ def housing_profile_mm(part: DetectorPart) -> tuple[np.ndarray, np.ndarray]:
 
 def housing_lines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray]]:
     """The detector's housing as the side view draws it: (z, y) of a line above the axis and
-    one below; none for a custom detector or no detector."""
+    one below; none for a detector without a housing or no detector."""
     return housing_lines_at(state.detector, state.image_z)
 
 

@@ -27,9 +27,10 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
-from raycrafter.core.detector_parts import find_part
+from raycrafter.core.detector_parts import DetectorPart, check_housing, part_of
 from raycrafter.core.glass_path import AIR
 from raycrafter.core.light_guide import check_settings
+from raycrafter.core.state import Detector, detector_from_dict
 from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part, part_numbers
 
@@ -133,11 +134,19 @@ class DetectorChoice:
         ``ROUND`` or ``SQUARE``, where no part is named.
     size_mm : float
         The diameter or the width, where no part is named.
+    own : Detector or None
+        The user's own detector with its housing, in place of all these.
     """
 
     part_number: str | None = None
     shape: str = ROUND
     size_mm: float = 5.0
+    own: Detector | None = None
+
+    @property
+    def part(self) -> DetectorPart | None:
+        """What is known of the detector and its housing; None for a size alone."""
+        return part_of(self.own or Detector(part_number=self.part_number))
 
 
 @dataclass(frozen=True)
@@ -236,8 +245,11 @@ def check_scene(scene: CollectionScene) -> None:
         if isinstance(part, LensSlot):
             _check_slot(part)
     detector = scene.detector
-    if detector.part_number is not None:
-        find_part(detector.part_number)  # ValueError for a name that is not known
+    if detector.own is not None or detector.part_number is not None:
+        if detector.part is None:  # ValueError for a name that is not known
+            raise ValueError("A detector of your own needs its housing")
+        if detector.own is not None and detector.own.housing is not None:
+            check_housing(detector.own.housing)
     elif detector.shape not in (ROUND, SQUARE) or not detector.size_mm > 0.0:
         raise ValueError("A detector needs a part number, or a shape (round, square) and a size")
     known = sorted({entry.vendor for entry in load_catalog().values()})
@@ -411,10 +423,10 @@ def lens_diameter_range_mm(scene: CollectionScene, slot: LensSlot) -> tuple[floa
 def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
     """The detector as ``collection_trace.PathData.detector`` has it, and how far its active
     area lies behind the front of its housing (0 for one with no housing)."""
-    if detector.part_number is None:
+    part = detector.part
+    if part is None:
         half_mm = 0.5 * detector.size_mm
         return np.array([half_mm, half_mm, float(detector.shape == SQUARE), 0.0]), 0.0
-    part = find_part(detector.part_number)
     if part.diameter_mm is not None:
         sizes = [0.5 * part.diameter_mm, 0.5 * part.diameter_mm, 0.0, 0.0]
     else:
@@ -536,6 +548,9 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
         parts.append(made(kinds[kind], each, f"A {kind}"))
     if "source" not in plain or "detector" not in plain:
         raise ValueError("A scene needs a source and a detector")
+    detector = plain["detector"]
+    if isinstance(detector, dict) and isinstance(detector.get("own"), dict):
+        detector = {**detector, "own": detector_from_dict(detector["own"])}
     rest = {
         name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
@@ -544,7 +559,7 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
         {
             "source": made(GuideSource, plain["source"], "The source"),
             "parts": tuple(parts),
-            "detector": made(DetectorChoice, plain["detector"], "The detector"),
+            "detector": made(DetectorChoice, detector, "The detector"),
             **rest,
         },
         "A scene",

@@ -137,6 +137,7 @@ def launch_fields_reporting(
     if memory is None:
         launched = aim.launch(pupil_x, pupil_y, chiefs)
     else:
+        memory.launches += 1
         key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
         last = memory.recall(key, pupil_x, pupil_y)
         from_last = None if last is None else aim.launch_again(last, effort)

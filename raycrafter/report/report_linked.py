@@ -164,7 +164,8 @@ def tip_text(values: dict[str, str]) -> str:
 
 def parts_table_html(state: OpticalState) -> str:
     """The table of every element in order, a row for each, linked to its drawing in the plots
-    (``data-element``). The focal lengths are at the first field's wavelength."""
+    (``data-element``) and numbered from 0, as in the window and in every message. The focal
+    lengths are at the first field's wavelength."""
     wavelength_nm = state.fields[0].wavelength_nm
     rows = []
     for index, element in enumerate(state.elements):
@@ -180,7 +181,7 @@ def parts_table_html(state: OpticalState) -> str:
         )
         rows.append(
             f'<tr class="part-row" tabindex="0" data-element="{index}" '
-            f'data-tip="{html.escape(tip_text(values), quote=True)}"><td class="num">{index + 1}</td>{cells}</tr>'
+            f'data-tip="{html.escape(tip_text(values), quote=True)}"><td class="num">{index}</td>{cells}</tr>'
         )
     head = "".join(
         f"<th>{label}</th>"

@@ -142,7 +142,7 @@ OBJECTIVE_REACH = 0.25
 # Where a bought scan lens's mirror is tried, from its maker's place, in its focal lengths
 MIRROR_TRIALS = (-0.1, 0.0, 0.1)
 # Shares of the whole time: the lists, RayCrafter's check; the builds and the advice have the rest
-SEARCH_SHARE, CHECK_SHARE = 0.4, 0.15
+SEARCH_SHARE, CHECK_SHARE, ADVICE_SHARE = 0.78, 0.09, 0.06
 
 
 @dataclass
@@ -811,7 +811,7 @@ def find_scan_relays(
         )
     counts = lens_counts_of(request)
     covered = _what_was_searched(request, lenses)
-    adjust_share = adjustments_share(request.as_built, request.adjustments)
+    adjust_share = adjustments_share(request.as_built, request.adjustments, ADVICE_SHARE)
     build_share = 1.0 - SEARCH_SHARE - CHECK_SHARE - adjust_share if request.as_built else 0.0
     scale = 1.0 / (SEARCH_SHARE + CHECK_SHARE + adjust_share + build_share)
 

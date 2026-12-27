@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import lru_cache
 
@@ -29,13 +31,14 @@ from raycrafter.core.collection_scene import (
     REFLECTED,
     CageCube,
     CollectionScene,
+    DetectorChoice,
     check_scene,
     cube_choices,
     recipe_a,
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
-from raycrafter.core.detector_parts import find_part, housing_profile_mm
+from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
     Stop,
@@ -46,6 +49,8 @@ from raycrafter.core.search_adapter import (
     tie_groups,
 )
 from raycrafter.core.search_form import (
+    FROM_NM,
+    TO_NM,
     SearchForm,
     Values,
     wavelengths_of,
@@ -55,6 +60,7 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_forms import (
     COLOURS,
     FREE_SPACE,
+    OWN_DETECTOR,
     PULSE,
     USUAL_CUBE,
     onto_detector_form,
@@ -70,7 +76,7 @@ from raycrafter.core.search_report import (
     drawing_of,
 )
 from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, detector_from_dict
 from raycrafter.optomech import load_part
 
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
@@ -78,6 +84,7 @@ FIRST_TRY_KEY = "first try"
 USUAL_CAGE = "30 mm cage"
 ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
 MOST_THREADS = 4
+HARDLY_MORE_PERCENT = 1.0  # than the best: what a pair that was ruled out could still bring
 MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
 STAGES = (
@@ -94,9 +101,12 @@ SHARES = {
     3: (0.02, 0.10, 0.75, 0.10, 0.03),
     4: (0.01, 0.0, 0.89, 0.08, 0.02),
 }
+# With no cube between two lenses nearly every pair could be the best, so none is ruled out early
+SHARES_OF_TWO_WITHOUT_CUBES = (0.03, 0.10, 0.80, 0.05, 0.02)
 # How the engine's notes on a lens read here
 GLASS_NOTE = re.compile(r"^(.+): no absorption data for .+; taken as clear$")
 BENCH_NOTE = "The bench warns: "
+ELEMENT = re.compile(r"\belement (\d+)\b")  # as the bench counts, which has the cubes among them
 
 
 def joined_form() -> SearchForm:
@@ -136,12 +146,24 @@ def joined_form() -> SearchForm:
     )
 
 
+def detector_of(values: Values) -> DetectorChoice:
+    """The detector that is chosen: a maker's, or the user's own."""
+    if values["detector"] != OWN_DETECTOR:
+        return DetectorChoice(values["detector"])
+    return DetectorChoice(own=detector_from_dict(values[OWN_DETECTOR]))
+
+
+def _part(scene: CollectionScene) -> DetectorPart:
+    part = scene.detector.part
+    assert part is not None  # every detector of the form has a housing
+    return part
+
+
 def scene_of(values: Values) -> CollectionScene:
     """What the form asks for."""
-    return recipe_a(
+    scene = recipe_a(
         guide_diameter_mm=values["source_mm"],
         numerical_aperture=values["aperture"],
-        detector=values["detector"],
         cubes=values["cubes"],
         lenses=values["most_lenses"],
         cube=values["cube"],
@@ -150,12 +172,19 @@ def scene_of(values: Values) -> CollectionScene:
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
     )
+    return replace(scene, detector=detector_of(values))
+
+
+def _sizes_of(values: Values) -> CollectionScene:
+    """``scene_of``, for what depends on its sizes alone: at one wavelength, so that it is there
+    too while the range that is being typed is the wrong way round."""
+    return scene_of({**values, TO_NM: values[FROM_NM]})
 
 
 def cubes_mm(values: Values) -> list[float]:
     """How much of the length the cubes take, for each choice of them, the least first; empty
     without cubes."""
-    scene = scene_of(values)
+    scene = _sizes_of(values)
     if not values["cubes"]:
         return []
     return sorted(
@@ -178,9 +207,9 @@ def usual_length_mm(values: Values) -> float:
 
 def least_length_mm(values: Values) -> float:
     """What the cubes, the detector's housing and the air that is kept take, without a lens."""
-    scene = scene_of(values)
+    scene = _sizes_of(values)
     taken = cubes_mm(values)
-    detector = find_part(values["detector"])
+    detector = _part(scene)
     air_mm = scene.clearance_mm * (len(scene.parts) + 1)
     return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
 
@@ -188,7 +217,7 @@ def least_length_mm(values: Values) -> float:
 def sketch_of(values: Values) -> Sketch:
     """The drawing beside the form, from the scene that the search is given: every place for a lens,
     every cube and the detector's housing, in the order the light meets them."""
-    scene = scene_of(values)
+    scene = _sizes_of(values)
     way: list[SketchCube | None] = []
     for part in scene.parts:
         if isinstance(part, CageCube):
@@ -198,9 +227,7 @@ def sketch_of(values: Values) -> Sketch:
             way.append(SketchCube(0.0, half_mm, name + turns))
         else:
             way.append(None)
-    detector = scene.detector.part_number
-    assert detector is not None
-    housed = find_part(detector)
+    housed = _part(scene)
     width_mm = housed.diameter_mm if housed.diameter_mm is not None else housed.width_mm
     assert width_mm is not None
     cubes = [part for part in scene.parts if isinstance(part, CageCube)]
@@ -212,7 +239,7 @@ def sketch_of(values: Values) -> Sketch:
         0.5 * CAGE_LENS_MM[cage],
         width_mm,
         housing_profile_mm(housed),
-        ("light guide", detector),
+        ("light guide", housed.part_number),
     )
 
 
@@ -223,15 +250,28 @@ def _drawn_cube(cube: CageCube) -> str:
 
 def ceiling(values: Values) -> float | None:
     """The most of the light (0 to 1) that any lenses could bring to the detector."""
-    return _ceiling(values["source_mm"], values["aperture"], values["detector"])
+    return _ceiling(
+        values["source_mm"],
+        values["aperture"],
+        json.dumps({key: values[key] for key in ("detector", OWN_DETECTOR)}),
+    )
 
 
 @lru_cache(maxsize=64)  # it is asked for at each letter that is typed
 def _ceiling(source_mm: float, aperture: float, detector: str) -> float:
-    return ceiling_of(recipe_a(source_mm, aperture, detector, cubes=0))
+    """``ceiling``, with the values of the detector as JSON, which the cache can tell apart."""
+    scene = recipe_a(source_mm, aperture, cubes=0)
+    return ceiling_of(replace(scene, detector=detector_of(json.loads(detector))))
 
 
 # ------------------------------------------------------------------- the progress
+
+
+def _shares(scene: CollectionScene) -> tuple[float, ...]:
+    """About what share of the time each stage takes with one choice of cubes."""
+    if len(scene.slots) == 2 and not any(isinstance(part, CageCube) for part in scene.parts):
+        return SHARES_OF_TWO_WITHOUT_CUBES
+    return SHARES[len(scene.slots)]
 
 
 class _Progress:
@@ -240,7 +280,8 @@ class _Progress:
     def __init__(self, scene: CollectionScene, news: News) -> None:
         self.scene = scene
         self.scenes = len(cube_choices(scene))
-        shares = list(SHARES[len(scene.slots)])
+        self.shares = _shares(scene)  # with one choice of cubes
+        shares = list(self.shares)
         for stage in (READ, BOUNDS, SEARCH):  # done anew for each choice of cubes
             shares[stage] *= self.scenes
         self.teller = Teller(STAGES, tuple(shares), news)
@@ -260,7 +301,7 @@ class _Progress:
             stage, part = SEARCH, (within - 0.25) / 0.75
             doing = " ".join(words for words in (tried, where) if words)
         # The first stages come round again for each choice of cubes; the bar only goes on
-        shares = SHARES[len(self.scene.slots)]
+        shares = self.shares
         gone = number * sum(shares[: SEARCH + 1]) + sum(shares[:stage])
         gone += min(max(part, 0.0), 1.0) * shares[stage]
         self.teller.tell_gone(stage, gone, doing, can_finish=self.teller.best is not None)
@@ -330,7 +371,12 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
     first = result.first_try
     if first is not None:
         assert first.state is not None
-        beside = (_reported(first, FIRST_TRY_KEY, SIMPLE, 0, result, "A sensible first try"),)
+        tried = _reported(first, FIRST_TRY_KEY, SIMPLE, 0, result, "A sensible first try")
+        longest_mm = result.scene.longest_mm
+        if longest_mm is not None and first.length_mm > longest_mm + 0.5:
+            longer = f"It is longer than the {longest_mm:g} mm you allow."
+            tried = replace(tried, notes=(longer, *tried.notes))
+        beside = (tried,)
         benches[FIRST_TRY_KEY] = first.state
     has_ties = len(set(groups)) < len(groups)
     figures = [100.0 * design.score_range[0] for design in result.designs]
@@ -358,7 +404,8 @@ def _measure(lowest: float, ceiling_percent: float | None) -> Measure:
         name="Light on the detector, in a mount",
         explanation=(
             "Share of the guide's light, less what glass and coatings lose; light outside a lens's "
-            "stated clear aperture is not counted, as a mount may block it"
+            "stated clear aperture is not counted, as a mount may block it. Every lens is taken as "
+            "perfectly centred"
         ),
         lowest=max(0.0, min(50.0, 10.0 * math.floor(lowest / 10.0))),
         highest=100.0,
@@ -397,7 +444,7 @@ def _reported(
         tie_group=group,
         facts=_facts(design, result),
         adjustments_known=False,
-        notes=tuple(_note(each) for each in design.notes),
+        notes=tuple(_note(each, _lens_numbers(design)) for each in design.notes),
         title=title,
     )
 
@@ -405,7 +452,11 @@ def _reported(
 def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, ...]:
     whole = design.checked if math.isfinite(design.checked) else design.whole_glass_score
     facts = [
-        Fact("Through the whole glass", f"{100.0 * whole:.1f} %", "as the bench shows it"),
+        Fact(
+            "As the bench shows it",
+            f"{100.0 * whole:.1f} %",
+            "with mounts that block no light: Light delivered on the bench says this one",
+        ),
         Fact(
             "Of what is possible",
             f"{100.0 * design.score / result.ceiling:.0f} %",
@@ -428,16 +479,32 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
             facts.append(Fact(f"Lens {number} to lens {number + 1}", f"{behind + before:.1f} mm"))
     facts.append(
         Fact(
-            "With smaller lenses",
+            "With all parts a little smaller",
             f"{100.0 * design.room_for_error:.0f} %",
-            "lenses 10 % and the detector 20 % smaller",
+            "lenses 10 % and the detector 20 %: the more is left, the more it forgives",
         )
     )
     return tuple(facts)
 
 
-def _note(text: str) -> str:
-    """One of the engine's notes on a design, in the window's words."""
+def _lens_numbers(design: FoundDesign) -> dict[int, int]:
+    """Which lens, counted from 1, each lens on the bench is, by its place among the elements."""
+    assert design.state is not None
+    lenses = [
+        place
+        for place, each in enumerate(design.state.elements)
+        if getattr(each, "part_number", None) in design.lenses
+    ]
+    return {place: number for number, place in enumerate(lenses, start=1)}
+
+
+def _note(text: str, lens_numbers: Mapping[int, int]) -> str:
+    """One of the engine's notes on a design, in the window's words. ``lens_numbers``: see
+    ``_lens_numbers``."""
+    text = ELEMENT.sub(
+        lambda found: f"lens {lens_numbers.get(int(found[1]), found[1])}",
+        text,
+    )
     glass = GLASS_NOTE.match(text)
     if glass is not None:
         return f"How much the glass of {glass[1]} absorbs is not known: it is taken as clear."
@@ -464,10 +531,11 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
         lines.append(f"Best of each order: {'; '.join(orders)}.")
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
     best = 100.0 * max((design.ranking for design in result.designs), default=0.0)
-    if result.complete and left <= best:
+    if result.complete and left <= best + HARDLY_MORE_PERCENT:
+        compared = "less than the best here" if left <= best else "hardly more than the best here"
         lines.append(
             f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps; each of the "
-            f"others can bring at most {left:.0f} %, less than the best here."
+            f"others can bring at most {left:.0f} %, {compared}."
         )
     else:
         lines.append(result.statement)

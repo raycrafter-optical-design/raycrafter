@@ -1,7 +1,7 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
@@ -9,7 +9,7 @@
 `c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
-Tests: unit `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+Tests: unit `test_fresh_aiming` `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_clear_aperture` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_obstruction_analyses` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation` `test_image_shadows`
 `test_availability` `test_mtf` `test_mtf_frequencies` `test_mtf_points` `test_geometric_mtf` `test_strehl_bound` `test_far_field` `test_rim_diffraction` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel` `test_seidel_chief_ray` `test_seidel_ideal_lens` `test_scan_analyses`
@@ -78,6 +78,8 @@ choose, as Zemax's plot, else -1 to 1) and
   rays through and no obstruction keeps its pattern (`spots.refit_sparse_spots`; RMS within
   1.4 % on every cut field of the evaluation designs); `spots.has_kept_patterns` says one was.
   The report (own process), `Bench`, MCP: default, exact. `g.exact_spots` measures them exactly later.
+- `c.trace_agreement`: `rays_agree`, `spots_agree`: whether two `FastTrace`s of one design show the same (what the
+  fresh aim after an edit is compared with, `g.exact_spots`).
 - `c.pupil_grid_map`: interpolation through `c.grid_trace`'s grid (`SPOKES` x `GRID_RINGS`):
   `values_at` (along diameters, then round by `angle_basis`), `values_on_spokes`, `values_along_spokes`;
   `chebyshev_nodes` / `chebyshev_basis` (`ALONG_NODES`) carry values along a line.
@@ -343,7 +345,7 @@ choose, as Zemax's plot, else -1 to 1) and
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
   field of view, #108): field of view = chief ray's extent, #45 #78);
   `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
-  Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
+  Airy radius, #46; unavailable where every wavelength leaves parallel, as `wavefront.leaves_parallel` has it); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
   fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
   extents to 4 decimals); `default_max_angle_deg`. GUI: `g.sweep_panels`.
 - `c.footprint_diagram` (#238, Zemax's Footprint Diagram): `compute_footprint_diagram(state,
@@ -465,7 +467,7 @@ choose, as Zemax's plot, else -1 to 1) and
   (`c.ray_losses` over the rays that land x black boxes; without the objective's, `objective_to_leave_out`; NaN = unknown, left out with a note) x
   `polarisation`. Each loss in one of them only. The first two (`Landing`) are kept by `all_but_polarisation(state)`; `follow_polarisation` gives the number
   after a turn of a plate with no trace (None if anything else changed); `collection.with_polarisation` does it for light delivered. Of a Gaussian beam: the light within its
-  width. `OS.source_power_mw` (`c.source_power`, optional, moves nothing) adds `power_mw`. Not for object points (`unavailable_reason`): `c.collection`.
+  width; of a scanned one all of it, `scanners.launched_power_share` being what falls on the first scan mirror (the rays start on it), the rest in `lost`. `OS.source_power_mw` (`c.source_power`, optional, moves nothing) adds `power_mw`. Not for object points (`unavailable_reason`): `c.collection`.
   Where the rays miss (a tilted return mirror) it is 0, while the polarisation share, of the light along the path, is not.
   Tests: unit `test_light_on_target` (Malus, Fresnel, areas, Gaussian by hand).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),

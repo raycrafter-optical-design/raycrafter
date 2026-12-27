@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core import aiming, pupil_fit
+from raycrafter.core import aiming, analysis, pupil_fit
+from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.analysis import SPOT_RINGS, spot_pupil
 from raycrafter.core.field_launch import (
     transmitted,
@@ -98,3 +99,33 @@ def test_the_drag_effort_is_the_one_the_drag_route_uses():
     assert not aiming.WHILE_DRAGGING.retry_from_linear_start
     assert aiming.EXACT.max_steps == aiming.MAX_STEPS
     assert aiming.EXACT.retry_from_linear_start
+
+
+def test_a_spot_after_edits_is_that_of_the_design_opened_anew():
+    """A few of the measuring rays, aimed from the last redraw's solutions, were those that cross
+    the stop from the other side of a folded pupil: the RMS radius read 14.0 um, not 9.0 um."""
+    bench = Bench(empty=True)
+    bench.add_lens("US02528212-1", front_z_mm=60.0)
+    bench.flip_lens(0)
+    bench.set_field(0, diameter_mm=9.0, wavelength_nm=550.0)
+    bench.add_field(angle_deg=2.0)
+    bench.autofocus()
+    to_focus_mm = bench.image_z_mm - bench.elements[0].back_z_mm
+    to_stop_mm = min(0.15 * to_focus_mm, 3.0)
+    stop_mm = 9.0 * (1.0 - to_stop_mm / to_focus_mm)
+    bench.add_aperture(bench.elements[0].back_z_mm + to_stop_mm, diameter_mm=stop_mm)
+    bench.set_stop(1)
+    bench.set_fields_fill_stop(True)
+    bench.autofocus()
+    model = bench._tools.model
+    model.trace_fast()
+    for edit in (
+        lambda: bench.set_aperture(1, diameter_mm=1.2 * stop_mm),
+        lambda: bench.set_field(1, angle_deg=3.0),
+        lambda: bench.set_aperture(1, diameter_mm=0.6 * stop_mm),
+    ):
+        edit()
+        edited = model.trace_fast(from_memory=True).spots[1]
+    anew = analysis.trace_fast(model.state, 0, AimMemory()).spots[1]
+    assert edited.pattern_rays_through == anew.pattern_rays_through > 40
+    assert edited.rms_radius == pytest.approx(anew.rms_radius, rel=0.01)

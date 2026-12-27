@@ -249,7 +249,7 @@ def surface_traces(monkeypatch) -> Counter:
 def redraw(model: OpticalModel, dragging: bool) -> FastTrace:
     """What the window traces for an edit."""
     with quick_light_cuts():
-        return model.trace_fast(exact_lit_pupil=not dragging)
+        return model.trace_fast(exact_lit_pupil=not dragging, from_memory=True)
 
 
 @pytest.mark.parametrize(("dragging", "at_most"), [(False, 4), (True, 1)])

@@ -38,15 +38,20 @@ from raycrafter.gui.design_drawing import DesignPicture, paint_design
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
 
-CARD_COLUMNS = 3
+MOST_COLUMNS = 3  # of cards; four stand two and two
 LARGEST_CARD = QSize(440, 340)
+NONE_YET = "None yet: the first shows here once it has been checked."
+SWAP_WORDS = (
+    "For a better lens in the place of one on your bench, right-click that lens and choose "
+    "<b>Find a better lens\u2026</b>"
+)
 NO_DESIGN, NOTHING_YET = "No design does all of this", "Nothing found yet"
 PROGRESS_STEPS = 1000
-ARROW_STEPS: dict[int, int] = {  # from card to card
-    Qt.Key.Key_Right: 1,
-    Qt.Key.Key_Left: -1,
-    Qt.Key.Key_Down: CARD_COLUMNS,
-    Qt.Key.Key_Up: -CARD_COLUMNS,
+ARROWS: dict[int, tuple[int, int]] = {  # from card to card: along a row, and down
+    Qt.Key.Key_Right: (1, 0),
+    Qt.Key.Key_Left: (-1, 0),
+    Qt.Key.Key_Down: (0, 1),
+    Qt.Key.Key_Up: (0, -1),
 }
 DRAWINGS_PATH = Path(__file__).parent / "assets/search_drawings.json.gz"
 
@@ -87,7 +92,7 @@ class ChoiceCard(QAbstractButton):
         """Enter chooses, as the space bar does."""
         if event is not None and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.click()
-        elif event is not None and event.key() in ARROW_STEPS:
+        elif event is not None and event.key() in ARROWS:
             event.ignore()  # for the page: a button would go to the next one, not the one below
         else:
             super().keyPressEvent(event)
@@ -144,26 +149,34 @@ class ChoosePage(QWidget):
     ) -> None:
         super().__init__()
         self.cards: list[ChoiceCard] = []
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
+        self.columns = 2 if len(forms) == 4 else min(max(len(forms), 1), MOST_COLUMNS)
+        self.swap_words = words_label("sliderLabel")
+        self.swap_words.setText(SWAP_WORDS)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        grid = QGridLayout()
+        layout.addLayout(grid, 1)
+        layout.addWidget(self.swap_words)
         grid.setSpacing(14)
         for number, form in enumerate(forms):
             drawing, pointed_out = drawings.get(form.key, (None, None))
             card = ChoiceCard(form, drawing, pointed_out)
             card.clicked.connect(lambda _checked, key=form.key: self.chosen.emit(key))
-            grid.addWidget(card, number // CARD_COLUMNS, 1 + number % CARD_COLUMNS)
+            grid.addWidget(card, number // self.columns, 1 + number % self.columns)
             self.cards.append(card)
-        columns = min(len(forms), CARD_COLUMNS)
-        for column in range(columns + 2):  # the outer two are empty: they keep a few cards together
-            grid.setColumnStretch(column, 100 if 0 < column <= columns else 1)
+        for column in range(self.columns + 2):  # the outer two are empty: they keep a few together
+            grid.setColumnStretch(column, 100 if 0 < column <= self.columns else 1)
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
         """The arrow keys go from card to card."""
-        step = ARROW_STEPS.get(event.key()) if event is not None else None
+        arrow = ARROWS.get(event.key()) if event is not None else None
         now = next((n for n, card in enumerate(self.cards) if card.hasFocus()), None)
-        if step is None or now is None:
+        if arrow is None or now is None:
             super().keyPressEvent(event)
-        elif 0 <= now + step < len(self.cards):
+            return
+        step = arrow[0] + self.columns * arrow[1]
+        if 0 <= now + step < len(self.cards):
             self.cards[now + step].setFocus(Qt.FocusReason.TabFocusReason)
 
 
@@ -212,12 +225,15 @@ class StageList(QWidget):
         painter.end()
 
 
-def time_left_text(seconds: float | None) -> str:
-    """The time left in words that do not jump about."""
+def time_left_text(progress: SearchProgress) -> str:
+    """The time left in words that do not jump about. An early estimate may be far too short, so
+    "nearly done" is for the last stage only."""
+    seconds = progress.seconds_left
     if seconds is None:
         return "Working out how long it takes"
+    is_last_stage = progress.stage >= len(progress.stages) - 1
     if seconds < 10:
-        return "Nearly done"
+        return "Nearly done" if is_last_stage else "Less than a minute left"
     if seconds < 50:
         return f"About {10 * round(seconds / 10)} seconds left"
     minutes = max(1, round(seconds / 60))
@@ -280,12 +296,12 @@ class RunningPage(QWidget):
         """Show how far it is."""
         self.stages.show_stage(progress.stages, progress.stage)
         self.bar.setValue(round(PROGRESS_STEPS * progress.fraction))
-        self.time_left.setText(time_left_text(progress.seconds_left))
+        self.time_left.setText(time_left_text(progress))
         stage = progress.stages[progress.stage] if progress.stages else ""
         self.doing.setText(": ".join(escape(word) for word in (stage, progress.doing) if word))
         best = progress.best
         if best is None:
-            self.best_name.setText("None yet.")
+            self.best_name.setText(NONE_YET)
             self.picture.show_design(None)
             return
         text = f"<b>{escape(best.name)}</b>"

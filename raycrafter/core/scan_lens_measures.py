@@ -14,7 +14,7 @@ from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.searched_design import (
-    PLANE_STEP_DEPTHS_OF_FOCUS,
+    FARTHEST_REFOCUS_DEPTHS_OF_FOCUS,
     DesignMeasures,
     _each_field,
     _plain,
@@ -23,6 +23,7 @@ from raycrafter.core.searched_design import (
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
+from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -74,28 +75,19 @@ class ScanMeasures:
 
 def refocus_evenly(state: OpticalState, light: Light) -> float:
     """Put the image plane where the WORST point of the field, over angles and wavelengths, is
-    best, and return its z: the one flat plane that makes the field even. Each point's squared
-    wavefront error is a parabola in z, found from three planes with RayCrafter's wavefronts."""
+    best, and return its z: the one flat plane that makes the field even. How each point's squared
+    wavefront error changes with the plane is known from its rays (``focus_parabola``)."""
     f_number = compute_design_summary(state).f_number or 10.0
     wavelength_mm = light.wavelengths_nm[light.reference] * 1e-6
-    step_mm = PLANE_STEP_DEPTHS_OF_FOCUS * wavelength_mm * f_number**2
-    offsets = np.array([-step_mm, 0.0, step_mm])
-    trials = np.linspace(-3.0 * step_mm, 3.0 * step_mm, 601)
+    reach_mm = FARTHEST_REFOCUS_DEPTHS_OF_FOCUS * wavelength_mm * f_number**2
+    trials = np.linspace(-reach_mm, reach_mm, 601)
     for _ in range(MOST_REFOCUS_STEPS):
-        middle = state.image_z
-        squared = []
-        for offset in offsets:
-            focusing.set_image_z(state, middle + offset)
-            squared.append(
-                [compute_psf(each).rms_wavefront_waves ** 2 for each in _each_field(state)]
-            )
-        curves = np.polyfit(offsets, np.array(squared), 2)  # [3, points]
-        worst = np.max(
-            curves[0] * trials[:, None] ** 2 + curves[1] * trials[:, None] + curves[2], 1
-        )
+        waves = judged_waves(state, list(state.fields), SEARCH_PUPIL_SAMPLES)
+        error, slope, curve = np.array([wave.focus_parabola() for wave in waves]).T
+        worst = np.max(error + 2.0 * slope * trials[:, None] + curve * trials[:, None] ** 2, axis=1)
         moved = float(trials[int(np.nanargmin(worst))]) if np.isfinite(worst).any() else 0.0
-        focusing.set_image_z(state, middle + moved)
-        if abs(moved) < 1.5 * step_mm:
+        focusing.set_image_z(state, state.image_z + moved)
+        if abs(moved) < 0.5 * reach_mm:
             break
     return state.image_z
 
@@ -103,7 +95,7 @@ def refocus_evenly(state: OpticalState, light: Light) -> float:
 def field_at_a_glance(state: OpticalState) -> tuple[float, float, float]:
     """The lowest Strehl ratio of a design's fields, the least share of a field's light that
     gets through, and the largest angle to the axis of a chief ray at the image."""
-    strehls = [compute_psf(each).strehl for each in _each_field(state)]
+    strehls = [compute_psf(each, with_picture=False).strehl for each in _each_field(state)]
     summary = compute_design_summary(state)
     through = np.array(summary.rays_transmitted) / np.array(summary.rays_launched)
     last = _selected(state, len(state.fields) - 1)

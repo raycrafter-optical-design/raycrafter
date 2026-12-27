@@ -21,7 +21,7 @@ from tests.test_unit.test_collection import relay
 
 def test_an_na_of_zero_is_none_and_one_out_of_range_is_refused():
     detector = changed_detector(Detector(), acceptance_na=0.22)
-    assert detector.acceptance_na == 0.22 and detector.size_text == "⌀ 10 mm, NA 0.22"
+    assert detector.acceptance_na == 0.22 and detector.size_text == "Ø10 mm, NA 0.22"
     assert changed_detector(detector, diameter_mm=5.0).acceptance_na == 0.22  # kept
     assert changed_detector(detector, acceptance_na=0.0).acceptance_na is None
     for bad in (-0.1, 2.5):
@@ -81,7 +81,7 @@ def test_a_script_and_an_agent_set_it():
 
 def test_a_half_angle_takes_a_ray_at_21_degrees_and_not_one_at_23():
     detector = changed_detector(Detector(), acceptance_half_angle_deg=22.0)
-    assert detector.size_text == "⌀ 10 mm, ±22°"
+    assert detector.size_text == "Ø10 mm, ±22°"
     angles = np.radians([0.0, 21.0, 23.0, 90.0, 120.0])  # to the normal (+z)
     on_axis = np.zeros(angles.size)
     taken = accepted(detector, on_axis, on_axis, np.cos(angles), 1.0)

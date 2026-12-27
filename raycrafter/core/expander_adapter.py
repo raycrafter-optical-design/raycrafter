@@ -18,7 +18,7 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import find_beam_expanders, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import expander_form
+from raycrafter.core.search_forms import OUT_WITHIN, expander_form
 from raycrafter.core.search_report import SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -56,6 +56,7 @@ def request_of(values: Values) -> ExpanderRequest:
         beam_in_mm=values["in_mm"],
         wavelengths_nm=wavelengths_of(values),
         beam_out_mm=values["out_mm"],
+        ratio_tolerance_percent=values[OUT_WITHIN],
         longest_mm=values["longest"],
         focus=FOCUS_ALLOWED if values["focus"] else NO_FOCUS,
         most_lenses=values["most_lenses"],
@@ -95,21 +96,15 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
 def _facts(design: FoundDesign) -> list[Fact]:
     assert isinstance(design, ExpanderDesign) and design.expander is not None
     measures, expander = design.measures, design.expander
-    by_colour = ", ".join(f"{each:g}" for each in expander.wavelengths_nm)
     focus = expander.inner_focus
     facts = [
         Fact(
             "Beam behind",
             f"{expander.beam_out_mm:.2f} mm",
-            f"{expander.ratio:.3g} times as wide as in front",
+            f"{expander.ratio:.3g} times as wide as before",
         ),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to last"),
-        light_lost(design),
-        Fact(
-            "Strehl ratio of the design",
-            " / ".join(f"{each:.2f}" for each in expander.strehl),
-            f"at {by_colour} nm",
-        ),
+        light_lost(design, expander.wavelengths_nm),
         Fact(
             "Focus between lenses",
             "none"
@@ -118,23 +113,23 @@ def _facts(design: FoundDesign) -> list[Fact]:
             "" if focus is None else "a strong pulse can spark in the air there",
         ),
         Fact(
-            "Space right to within",
+            "Space may be off by",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"of the {('first', 'second')[expander.adjusted_gap - 1]} gap; that error alone costs "
-            "a fifth of the Strehl ratio",
+            f"the {('first', 'second')[expander.adjusted_gap - 1]} gap alone, until the Strehl ratio "
+            "is a fifth lower",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:
         apart = max(expander.spacing_change_mm) - min(expander.spacing_change_mm)
-        words = "how far apart the best spaces of the colours are"
-        facts.append(Fact("Colours differ by", f"{apart:.2f} mm", words))
+        words = "between the space that is best for one colour and for another"
+        facts.append(Fact("Colours move the space by", f"{apart:.2f} mm", words))
     off_mm = min(expander.decentre_error_mm)
     most = off_mm >= LARGEST_DECENTRE_MM
     facts.append(
         Fact(
-            "Lenses centred to within",
+            "Lens may be off centre by",
             f"{'more than ' if most else ''}{off_mm:.2g} mm",
-            "one lens so far off costs a fifth of the Strehl ratio",
+            "one lens alone, until the Strehl ratio is a fifth lower",
         )
     )
     return facts

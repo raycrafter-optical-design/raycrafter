@@ -166,6 +166,58 @@ class Length:
 
 
 @dataclass(frozen=True)
+class CurvePoint:
+    """The measure at one angle or wavelength; None for what is not known there.
+
+    Attributes
+    ----------
+    at : float
+        The angle or wavelength.
+    design : float or None
+        The design itself, at its worst colour.
+    practice, low, high : float or None
+        What tolerancing suggests there, and the range of eight builds in ten.
+    place_mm : float or None
+        Where in the image that is, from its middle.
+    """
+
+    at: float
+    design: float | None = None
+    practice: float | None = None
+    low: float | None = None
+    high: float | None = None
+    place_mm: float | None = None
+
+
+@dataclass(frozen=True)
+class Curve:
+    """How the measure changes across what a design must do, for the figure beside it.
+
+    Attributes
+    ----------
+    across : str
+        What changes: "Angle" or "Wavelength".
+    unit : str
+        Put straight behind the number: "\u00b0" or " nm".
+    points : tuple of CurvePoint
+        In order. The first, the middle and the last angle are those whose rays are drawn.
+    good : float
+        The measure is good from here up.
+    good_words : str
+        Said at that line.
+    can_be_finer : bool
+        True if there is more between the points: ``Search.curve`` works it out.
+    """
+
+    across: str
+    unit: str
+    points: tuple[CurvePoint, ...]
+    good: float
+    good_words: str
+    can_be_finer: bool = False
+
+
+@dataclass(frozen=True)
 class ReportedDesign:
     """One design, as the window shows it.
 
@@ -203,6 +255,8 @@ class ReportedDesign:
         What to know before building it.
     title : str
         For a design beside the list, what it is: "Best single lens". Empty for one found.
+    curve : Curve or None
+        None if the search has no such figure.
     """
 
     key: str
@@ -221,6 +275,7 @@ class ReportedDesign:
     notes: tuple[str, ...] = ()
     title: str = ""
     places: tuple[tuple[str, float], ...] = ()
+    curve: Curve | None = None
 
     @property
     def lens_count(self) -> int:
@@ -388,6 +443,14 @@ class RunningSearch(Protocol):
         ...
 
 
+class RunningCurve(Protocol):
+    """A design's finer curve, being worked out."""
+
+    def curve(self) -> Curve | None:
+        """The curve; None while it is worked out. Raises RuntimeError if it cannot be."""
+        ...
+
+
 class Search(Protocol):
     """One kind of search, for the window."""
 
@@ -401,6 +464,10 @@ class Search(Protocol):
         ValueError
             If it cannot start with these values, with the reason in words for the user.
         """
+        ...
+
+    def curve(self, design: ReportedDesign) -> RunningCurve:
+        """Start to work out what lies between the points of a design's curve."""
         ...
 
     def design(self, key: str) -> OpticalState:
@@ -419,12 +486,15 @@ def design_figures(measure: Measure, design: ReportedDesign, brief: bool = False
     return " \u00b7 ".join(f"{measure.text(value)} {where}".strip() for where, value in places)
 
 
-def practice_words(measure: Measure, design: ReportedDesign) -> str:
-    """What the tolerancing suggests, in the words used everywhere; empty for another measure."""
+def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False) -> str:
+    """What the tolerancing suggests, in the words used everywhere; empty for another measure. With
+    ``brief``, for a narrow place where the whole sentence stands beside it."""
     if not measure.in_practice:
         return ""
     if design.value is None:
         return "not toleranced"
+    if brief:
+        return f"in practice {measure.text(design.value)}"
     return f"tolerancing suggests {measure.text(design.value)} in practice"
 
 

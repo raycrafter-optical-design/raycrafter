@@ -273,7 +273,7 @@ class LensFilterControls(QWidget):
 
         focal_length_label = QLabel(ITALIC_F)
         focal_length_label.setObjectName("italicF")
-        diameter_label_widget = QLabel("⌀")
+        diameter_label_widget = QLabel("Ø")
         diameter_label_widget.setObjectName("diameterSign")
 
         rows = QVBoxLayout(self)

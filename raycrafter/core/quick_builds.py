@@ -1,0 +1,226 @@
+"""The builds of the tolerance analysis for a search that compares many designs, in seconds (#593).
+
+``tolerancing.evaluate_build`` takes seconds for a build with a field and five wavelengths: it
+looks for each image's peak in a picture summed over a grid of rays, and moves the plane step by
+step. A dozen designs of one search took 25 minutes. ``simulated_builds`` makes the SAME builds (the
+same tolerances and random numbers, each one traced), but
+
+- each light is traced at the few points of a quadrature (``build_model.FEW_RAYS``), which give the
+  wavefront error of a smooth pupil as well as many rays do, or at ``MANY_RAYS`` if a rim cuts any;
+- what moving the image plane adds to each wavefront is known from the rays
+  (``build_model.imaging_model``), so all of them are traced once, where a few lights say that the
+  plane belongs: over a millimetre that rule is a few thousandths of a wave off;
+- the peak is found by a few Newton steps. A wavefront with an error over ``SCATTERED_WAVES`` (a
+  Strehl ratio under about 0.3) is traced again with ``MANY_RAYS``, and its peak looked for around
+  the middle first: few rays gave such images anything from 0 to 0.7.
+
+Of twenty very different designs each build came out within 0.02 of the full analysis (most within
+0.005) and the median within 0.004, ten to fifty times faster. Below 0.02 the two differ more: the full
+analysis calls an image that it cannot resolve 0.
+
+Where the analysis would set a gap at assembly, one is chosen by the same rule
+(``tolerance_analyses._pick_gap``), and how far it goes in each build comes from what each error by
+itself does to the wavefronts (``BuildModel.best_settings``). It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from raycrafter.core.build_model import (
+    FEW_RAYS,
+    MANY_RAYS,
+    SCATTERED_WAVES,
+    BuildModel,
+    imaging_model,
+)
+from raycrafter.core.gaps import air_gaps, touching_gap_mm
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_analyses import (
+    AUTO_PICK_GAIN,
+    FOCAL_TERMS_FOR_PICK,
+    ErrorTerm,
+    error_terms,
+)
+from raycrafter.core.tolerancing import (
+    GAP_SEARCH_SPAN_MM,
+    MIN_COMPENSATOR_GAP_MM,
+    NO_STREHL,
+    FieldGrid,
+    field_grid,
+)
+
+Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
+
+
+@dataclass
+class Builds:
+    """The builds of one design, so far.
+
+    Attributes
+    ----------
+    grid : FieldGrid
+        The fields and wavelengths each is judged at.
+    strehl : ndarray
+        The Strehl ratio by build and by light of the grid, once the focus is set.
+    design_strehl : float
+        The lowest of the design without errors.
+    adjusted_gap : int or None
+        The gap (its element's index) that is set in every build; None if only the focus is.
+    """
+
+    grid: FieldGrid
+    strehl: np.ndarray
+    design_strehl: float
+    adjusted_gap: int | None
+
+
+def simulated_builds(
+    state: OpticalState,
+    wavelengths_nm: list[float],
+    builds: int,
+    batch: int,
+    tell: Callable[[float, str], None],
+) -> Iterator[Builds]:
+    """The builds so far, after every ``batch`` of them and at the end (module docstring).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design, with its tolerances.
+    wavelengths_nm : list of float
+        Where each build is judged.
+    builds : int
+        How many.
+    batch : int
+        How many between two results.
+    tell : callable
+        Told the fraction done and what is being done before each build. It may raise.
+
+    Raises
+    ------
+    ValueError
+        If the design cannot be toleranced.
+    """
+    tell(0.0, "The design as built")
+    grid = field_grid(state, wavelengths_nm)
+    terms = error_terms(state, [])
+    adjusted = _picked_gap(state, grid, terms)
+    if adjusted is not None:  # it has no error of its own
+        shimmed = (adjusted, "gap_mm")
+        terms = [term for term in terms if (term.element_index, term.error) != shimmed]
+    coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
+    generator = np.random.default_rng(state.tolerances.seed)
+    errors = generator.uniform(-1.0, 1.0, (builds, len(terms)))
+    errors = errors * np.array([term.tolerance for term in terms])
+    nothing = np.zeros((1, len(terms)))
+    if adjusted is not None:
+        try:
+            model = imaging_model(state, grid, terms, [shimmed])
+            coordinates = model.coordinates
+            errors, nothing = (
+                _with_gap_set(state, model, adjusted, np.column_stack([rows, np.zeros(len(rows))]))
+                for rows in (errors, nothing)
+            )
+        except ValueError:  # an error keeps a field's light out: only the focus is set
+            adjusted = None
+    design_strehl = float(strehl_of_build(state, grid, errors_of(coordinates, nothing[0])).min())
+    strehl: list[np.ndarray] = []
+    for number, row in enumerate(errors):
+        tell(number / builds, f"build {number + 1} of {builds}")
+        strehl.append(strehl_of_build(state, grid, errors_of(coordinates, row)))
+        if len(strehl) % batch == 0 or len(strehl) == builds:
+            yield Builds(grid, np.array(strehl), design_strehl, adjusted)
+
+
+def errors_of(coordinates: Coordinates, row: np.ndarray) -> dict[int, ElementErrors]:
+    """One build's errors by element, as ``perturbation`` takes them."""
+    by_element: dict[int, dict[str, float]] = {}
+    for (element, error), value in zip(coordinates, row, strict=True):
+        by_element.setdefault(element, {})[error] = float(value)
+    return {element: ElementErrors(**values) for element, values in by_element.items()}
+
+
+def strehl_of_build(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]
+) -> np.ndarray:
+    """The Strehl ratio of every light of ``grid`` in one build, traced with few rays, the image
+    plane where its worst light is best; ``NO_STREHL`` for all if it cannot be built or a field's
+    light does not get through."""
+    source = errors.get(SOURCE_INDEX)
+    if source is not None:
+        grid = replace(grid, lights=[moved_light(light, source) for light in grid.lights])
+    nothing = np.zeros((1, 0))
+    try:
+        build = perturbed(state, errors)
+        first_nm = grid.lights[0].wavelength_nm
+        few = [
+            light
+            for number, light in enumerate(grid.lights)
+            if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
+        ]
+        rough = imaging_model(build, replace(grid, lights=few), [], [])
+        travel_mm = float(rough.best_focus(nothing)[0][0])
+        if math.isfinite(travel_mm):
+            build = replace(build, image_z=build.image_z + travel_mm)
+        rays_of = MANY_RAYS if rough.is_cut else FEW_RAYS
+        model = imaging_model(build, grid, [], [], rays_of)
+        strehl = model.strehl_of_lights(nothing)[0]
+        travel_mm, waves = (each[0] for each in model.best_focus(nothing))
+        poor = np.flatnonzero(waves > SCATTERED_WAVES)
+        if len(poor):
+            build = replace(build, image_z=build.image_z + float(travel_mm))
+            lights = replace(grid, lights=[grid.lights[number] for number in poor])
+            strehl[poor] = imaging_model(build, lights, [], [], MANY_RAYS).strehl_as_it_is
+    except ValueError:
+        return np.full(len(grid.lights), NO_STREHL)
+    return strehl
+
+
+def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:
+    """The gap that best takes up the costliest errors of focal length, if one is worth it."""
+    focal = [term for term in terms if term.error == "focal_length_percent"]
+    gaps = [index for index, gap in enumerate(air_gaps(state)[:-1]) if not gap.in_assembly]
+    if not focal or not gaps or not state.tolerances.auto_pick_gap:
+        return None
+    try:
+        model = imaging_model(state, grid, focal, [(gap, "gap_mm") for gap in gaps])
+    except ValueError:
+        return None
+
+    def lowest(rows: np.ndarray) -> list[float]:
+        builds = [errors_of(model.coordinates, row) for row in rows]
+        return [float(strehl_of_build(state, grid, errors).min()) for errors in builds]
+
+    alone = np.zeros((2 * len(focal), len(model.coordinates)))
+    for number, term in enumerate(focal):
+        alone[2 * number : 2 * number + 2, number] = term.tolerance, -term.tolerance
+    before = np.array(lowest(alone)).reshape(-1, 2).min(axis=1)
+    costliest = np.argsort(before, kind="stable")[:FOCAL_TERMS_FOR_PICK]
+    rows = np.concatenate([alone[2 * number : 2 * number + 2] for number in costliest])
+    scores = [min(lowest(_with_gap_set(state, model, gap, rows))) for gap in gaps]
+    nominal = lowest(0.0 * alone[:1])[0]
+    best = int(np.argmax(scores))
+    return (
+        gaps[best] if scores[best] - min(float(before.min()), nominal) >= AUTO_PICK_GAIN else None
+    )
+
+
+def _with_gap_set(
+    state: OpticalState, model: BuildModel, gap: int, errors: np.ndarray
+) -> np.ndarray:
+    """The errors with one gap set for the best image of each build, as far as it may go."""
+    front, back = state.elements[gap], state.elements[gap + 1]
+    room_mm = back.z - front.back_z - touching_gap_mm(front, back) - MIN_COMPENSATOR_GAP_MM
+    column = model.coordinates.index((gap, "gap_mm"))
+    errors = errors.copy()
+    errors[:, column] = 0.0
+    lowest = np.array([-min(GAP_SEARCH_SPAN_MM, max(room_mm, 0.0))])
+    highest = np.array([GAP_SEARCH_SPAN_MM])
+    errors[:, column] = model.best_settings(errors, [column], lowest, highest)[:, 0]
+    return errors

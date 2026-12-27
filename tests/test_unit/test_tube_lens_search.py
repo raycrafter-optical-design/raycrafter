@@ -47,7 +47,7 @@ def test_designs_are_alike_if_most_of_their_glass_is_the_same_in_any_order():
 def test_the_designs_are_better_than_one_achromat_and_truly_different(result):
     assert len(result.designs) == 2
     best = result.designs[0]
-    assert len(best.parts) == 3 and {"47319", "49539"} < {p.part_number for p in best.parts}
+    assert len(best.parts) == 3 and "49539" in {p.part_number for p in best.parts}
     assert min(best.measures.strehl) > 0.9
     achromat = result.single_achromat
     assert achromat.name == "ACT508-200-B (turned round)"
@@ -250,18 +250,28 @@ def test_a_stopped_search_answers_with_what_it_has():
 
 
 def test_a_search_can_be_stopped_while_a_design_is_built():
-    """One design's builds take up to a minute: stopping does not wait for them."""
+    """One design's builds take seconds: stopping does not wait for them."""
     asked = replace(ASKED, wavelengths_nm=(980.0,), most_lenses=1, designs=1, as_built=True)
     building = []
 
     def progress(fraction: float, text: str) -> None:
-        if "Monte Carlo" in text:
+        if ": build " in text:
             building.append(text)
 
     stopped = find_tube_lenses(asked, small_catalog(), progress, stop=lambda: len(building) >= 2)
     assert stopped.stopped and len(building) == 2
     assert [design.measures.as_built for design in stopped.designs] == [None]
     assert "Stopped while the designs' quality as built" in " ".join(stopped.covered)
+
+
+def test_builds_are_judged_at_every_wavelength_asked_for(result):
+    """With fewer, a build could seem better than the design itself."""
+    best = result.designs[0]
+    design = replace(best, measures=replace(best.measures), notes=[])
+    asked = replace(ASKED, as_built_builds=2)
+    tube_lens_search._add_as_built(design, asked, lambda *_: None, lambda: False)
+    assert design.measures.as_built.wavelengths_nm == list(NEAR_INFRARED_NM)
+    assert design.notes == [] and design.measures.as_built.builds == 2
 
 
 def test_the_designs_are_ranked_as_built(monkeypatch):

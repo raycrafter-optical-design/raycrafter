@@ -73,7 +73,7 @@ class DetectorSettings(QWidget):
         self.size_tooltips: dict[str, str] = {}
         self.size_groups: list[tuple[QWidget, DetectorShape]] = []
         for key, text, shape, tooltip in (
-            ("diameter_mm", "\u2300 =", DetectorShape.ROUND, "Diameter of the active area"),
+            ("diameter_mm", "Ø =", DetectorShape.ROUND, "Diameter of the active area"),
             ("width_mm", "x =", DetectorShape.RECTANGLE, "Width of the active area, along x"),
             (
                 "height_mm",
@@ -126,6 +126,7 @@ class DetectorSettings(QWidget):
         """
         self.remove_button.setVisible(on_bench)
         self.part_box.setCurrentIndex(self.part_box.findData(detector.part_number or CUSTOM))
+        self.part_box.setItemText(0, detector.label or CUSTOM_LABEL)
         is_custom = detector.part_number is None  # a maker's has its own shape and size
         self.part_box.setToolTip(PART_TOOLTIP + short_depth_note(detector))
         fixed = f"Fixed for the {detector.part_number}; choose {CUSTOM_LABEL} to set it"

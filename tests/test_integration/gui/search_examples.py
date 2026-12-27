@@ -11,14 +11,22 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
+
 from raycrafter.core import search_forms as forms
+from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import sketch_of
+from raycrafter.core.search_curve import ANGLES, finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
     PRESENT,
+    Curve,
+    CurvePoint,
+    ReportedDesign,
     SearchProgress,
     SearchReport,
     report_from_plain,
@@ -88,6 +96,30 @@ class ExampleRun:
         return self.search.report if self.fraction >= 1.0 else None
 
 
+class ExampleCurve:
+    """A finer curve that is ready when first asked for: straight lines between what is known."""
+
+    def __init__(self, design: ReportedDesign, problem: str) -> None:
+        self.design, self.problem = design, problem
+
+    def curve(self) -> Curve | None:
+        """The curve."""
+        known = self.design.curve
+        if self.problem or known is None:
+            raise RuntimeError(self.problem)
+        angles = np.linspace(known.points[0].at, known.points[-1].at, ANGLES)
+        strehls = np.interp(
+            angles, [each.at for each in known.points], [each.design for each in known.points]
+        )
+        return finer(
+            known,
+            [
+                CurvePoint(float(at), float(strehl), place_mm=200.0 * math.tan(math.radians(at)))
+                for at, strehl in zip(angles, strehls, strict=True)
+            ],
+        )
+
+
 class ExampleSearch:
     """One search: its form and its report."""
 
@@ -96,12 +128,19 @@ class ExampleSearch:
         self.report = report
         self.values: dict = {}  # those it was last started with
         self.run: ExampleRun | None = None
+        self.curves_asked: list[str] = []
+        self.curve_problem = ""  # why no curve can be worked out, to try that
 
     def start(self, values) -> ExampleRun:
         """Start, with nothing done yet."""
         self.values = dict(values)
         self.run = ExampleRun(self)
         return self.run
+
+    def curve(self, design: ReportedDesign) -> ExampleCurve:
+        """Start on the design's finer curve: a made-up one."""
+        self.curves_asked.append(design.key)
+        return ExampleCurve(design, self.curve_problem)
 
     def design(self, key: str) -> str:
         """In place of the design, its key."""
@@ -124,7 +163,18 @@ def example_searches() -> list[ExampleSearch]:
             example_report(forms.ONTO_DETECTOR),
         ),
         ExampleSearch(
-            forms.better_lens_form(lenses, 0, "expand the beam 3 times", present.drawing), better
+            better_lens_form(
+                lenses,
+                0,
+                {"expand": "change the width of the beam"},
+                "expand",
+                {"expand": 3.0},
+                207.0,
+                "486, 555, 656 nm",
+                present.drawing,
+                "",
+            ),
+            better,
         ),
     ]
 

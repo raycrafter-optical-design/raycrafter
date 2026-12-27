@@ -19,8 +19,10 @@ if TYPE_CHECKING:
     from raycrafter.gui.search_window import SearchWindow
 
 MENU_ENTRY = "Find lenses\u2026"
+BETTER_LENS_ENTRY = "Find a better lens\u2026"
 MESSAGE_MS = 20000
 ENDED = "The search for lenses has ended: Edit > Find lenses\u2026 shows it"
+NOT_OPENED = "Not opened: the bench of your lesson was kept."
 OPENED = "Design opened: Undo brings the old one back"
 
 
@@ -40,6 +42,23 @@ class SearchActions:
 
     def show(self) -> None:
         """Edit > Find lenses: open the window, or bring it to the front as it was left."""
+        self._bring_to_front()
+
+    def show_better_lens(self, element_index: int) -> None:
+        """Find a better lens, in a lens's menu: the window, on the form for that lens."""
+        from raycrafter.control.lens_search_jobs import BetterLensSearch  # as in _make_window
+
+        self.window.finish_pending_redraw()  # an earlier change belongs to the design
+        self._bring_to_front()
+        assert self.search_window is not None and self.jobs is not None
+        try:
+            search = BetterLensSearch(lambda: self.window.model.state, element_index, self.jobs)
+        except ValueError as problem:
+            self.window.statusBar().showMessage(str(problem), MESSAGE_MS)
+            return
+        self.search_window.offer(search)
+
+    def _bring_to_front(self) -> None:
         if self.search_window is None:
             self._make_window()
         assert self.search_window is not None and self.jobs is not None
@@ -74,6 +93,8 @@ class SearchActions:
         """Put a design that was found on the bench, as one undo step, and show it."""
         window = self.window
         if not window.lessons.leave_lesson("opening the design"):
+            if self.search_window is not None:
+                self.search_window.message.setText(NOT_OPENED)
             return
         window.finish_pending_redraw()  # an earlier change is a step of its own
         window.model.replace_bench(state)

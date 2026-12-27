@@ -81,6 +81,9 @@ class TubeLensRequest(SearchLimits):
     pupil_distance_mm : float or None
         From the pupil to the first lens. None: ``PUPIL_DISTANCE_SHARE`` (0.75) of the focal
         length.
+    farthest_pupil_distance_mm : float or None
+        None: the first lens stands at ``pupil_distance_mm``. Otherwise the search chooses from
+        there to here (``tube_lens_distance``); the result's request has the distance it chose.
     longest_mm : float or None
         The greatest length from the first glass to the image. None: ``LONGEST_SHARE`` (1.5)
         of the focal length.
@@ -126,6 +129,7 @@ class TubeLensRequest(SearchLimits):
     colours_together: bool = True
     focal_tolerance_percent: float = 1.0
     pupil_distance_mm: float | None = None
+    farthest_pupil_distance_mm: float | None = None
     longest_mm: float | None = None
     least_room_behind_mm: float | None = None
     fewest_lenses: int = 1
@@ -280,6 +284,11 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
         ),
     )
     assert filled.pupil_distance_mm is not None
+    farthest = filled.farthest_pupil_distance_mm
+    if farthest is not None and not filled.pupil_distance_mm <= farthest < math.inf:
+        raise ValueError(
+            "The farthest that the first lens may stand from the pupil is less than the nearest"
+        )
     if filled.free_before_mm(0.0) > filled.pupil_distance_mm:
         raise ValueError(
             f"{filled.free_space_mm:g} mm cannot stay free before the first lens, which stands "

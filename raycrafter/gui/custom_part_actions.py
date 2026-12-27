@@ -51,7 +51,7 @@ def part_label(part: UserPart) -> str:
     if part_kind(part) == MIRROR:
         mirror = part.elements[0]
         assert isinstance(mirror, PlacedMirror)
-        details = f"⌀ {mirror.diameter_mm:g} mm"
+        details = f"Ø {mirror.diameter_mm:g} mm"
     return f"{part.name}  ({details})"
 
 

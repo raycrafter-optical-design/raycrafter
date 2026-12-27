@@ -71,6 +71,10 @@ POLAR_GRID = "polar grid"
 # Rays across the box of the light (``_plain_grid_spot``) where the shadow rays cannot measure a
 # spot, and how much wider than the box the grid is laid (a share of its size on each side).
 PLAIN_GRID_SAMPLES, PLAIN_GRID_MARGIN = 65, 0.02
+# How much larger the measured RMS radius may be than that of the drawn rays, if so many get through
+WIDER_THAN_DRAWN, DRAWN_TO_COMPARE = 1.4, 30
+REACHES_BEYOND_DRAWN = 2.0  # the same, of how far apart their outermost rays land
+POINT_MM = 1e-6  # a spot smaller than this is a point, but for rounding
 # The same while something is dragged: a quarter of the rays, laid over the light's box itself, whose
 # sides a rectangle's light fills (with the margin its edges fall within cells: up to 4 % small).
 DRAGGED_GRID_SAMPLES, DRAGGED_GRID_MARGIN = 33, 0.0
@@ -610,9 +614,12 @@ def refit_sparse_spots(
         measured = None
         if shadow is not None:
             measured = shadow_quadrature.measured_spot(state, light, spot, shadow)
+            if measured is not None and _wider_than_drawn(measured):
+                measured = None
         if measured is None and shadow is not None:
             # The shadow rays' weights are not those of light (``measured_spot``; wide vanes,
-            # #423 review): measured by a plain grid over the light instead.
+            # #423 review), or some are not of the light drawn: measured by a plain grid over
+            # the light instead.
             measured = _plain_grid_spot(state, optic, light, spot, found)
         if measured is None and is_cut and not fitted and not clipped:
             spot = _fitted_spot(state, optic, light, spot, rings, memory, found=found)
@@ -708,6 +715,29 @@ def quickly_refit_spots(
                 spot = _plain_grid_spot(state, optic, light, spot, found, *grid) or spot
         refitted.append(spot)
     return refitted
+
+
+def _wider_than_drawn(measured: SpotResult) -> bool:
+    """Whether the measuring rays spread far wider than the drawn ones, so that some of them are not
+    of the same light. Where a pupil folds over, two rays cross the stop at one place, and aiming
+    from the last redraw's solutions can find the other one for a few of them: the RMS radius of a
+    reversed eyepiece's field was 14.0 um after an edit and 9.0 um opened anew. A thin ring of
+    such rays shows better in how far out they land than in the RMS radius: 211 um, not 183 um,
+    for a reversed objective whose measuring rays reached 0.88 mm out and its drawn ones 0.31 mm."""
+    if measured.x.size < DRAWN_TO_COMPARE:
+        return False
+    drawn_mm = float(np.sqrt(np.var(measured.x) + np.var(measured.y)))
+    if measured.rms_radius > WIDER_THAN_DRAWN * max(drawn_mm, POINT_MM):
+        return True
+    lit = ~measured.drawn & (measured.weight != 0.0)
+    return any(
+        np.ptp(positions[lit]) > REACHES_BEYOND_DRAWN * max(float(np.ptp(drawn)), POINT_MM)
+        for positions, drawn in (
+            (measured.position_x, measured.x),
+            (measured.position_y, measured.y),
+        )
+        if lit.any()
+    )
 
 
 def _plain_grid_spot(

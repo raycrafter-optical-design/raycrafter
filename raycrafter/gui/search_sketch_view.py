@@ -30,11 +30,13 @@ from raycrafter.gui.design_drawing import RAY_COLOURS, paint_design
 from raycrafter.gui.lens_shapes import METAL_ENGRAVING_PITCH_PX, engraving_brush, glass_hatch
 from raycrafter.gui.style import colour_with_alpha
 
-MOST_STRETCH = 2.6  # of the height over the length
+MOST_STRETCH = 4.0  # of the height over the length
 SIDE_MARGIN_PX = 48
 TOP_PX, BOTTOM_PX = 46, 46  # room for the names above and the lengths below
 LENS_WIDTH_PX = 13.0
 LENS_STEP_PX = 15.0  # from one lens of a group to the next
+SPACE_BEYOND_PX = 6  # how far the band of a free space reaches beyond the light
+SPACE_NAME_PX = 26  # its name over it: above the names of the planes and lenses
 CUBE_WALL_SHARE = 0.17  # of a cube's half width
 PLANE_COLOURS = {
     LIGHT_SOURCE: palette.SOURCE,
@@ -117,12 +119,15 @@ class SketchView(QWidget):
         return QPointF(self._left + self._across * z, self._middle - self._up * y)
 
     def _words(self, painter: QPainter, x: float, y: float, text: str, colour: str) -> None:
-        """Words centred on x, kept inside the drawing, their middle at y."""
+        """Words centred on x, kept inside the drawing, the middle of their last line at y."""
         metrics = painter.fontMetrics()
-        width = metrics.horizontalAdvance(text) + 8
+        lines = text.split("\n")
+        width = max(metrics.horizontalAdvance(line) for line in lines) + 8
         left = min(max(x - 0.5 * width, 2.0), self.width() - width - 2.0)
+        height = metrics.height() * len(lines)
+        box = QRectF(left, y + 0.5 * metrics.height() - height, width, height)
+        painter.fillRect(box, colour_with_alpha(palette.PAPER, 215))  # over a band or the light
         painter.setPen(QColor(colour))
-        box = QRectF(left, y - 0.5 * metrics.height(), width, metrics.height())
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _lens(self, painter: QPainter, lens: SketchLens) -> None:
@@ -167,7 +172,24 @@ class SketchView(QWidget):
         )
         painter.drawLine(top, foot)
         y = top.y() if self._names_y is None else min(top.y(), self._names_y)
-        self._words(painter, self._at(plane.z, 0.0).x(), y - 14, plane.name, colour)
+        x = self._at(plane.z, 0.0).x()
+        self._words(painter, x, y - 14, self._name_beside_lenses(painter, x, plane.name), colour)
+
+    def _name_beside_lenses(self, painter: QPainter, x: float, name: str) -> str:
+        """A plane's name, on two lines where on one it would run into a lens beside it."""
+        assert self.sketch is not None
+        width = painter.fontMetrics().horizontalAdvance(name) + 8
+        left = min(max(x - 0.5 * width, 2.0), self.width() - width - 2.0)  # as ``_words`` has it
+        in_the_way = any(
+            abs(self._at(lens.z, 0.0).x() - (left + 0.5 * width))
+            < 0.5 * width + 0.5 * LENS_STEP_PX * (lens.count - 1) + 0.5 * LENS_WIDTH_PX
+            for lens in self.sketch.lenses
+        )
+        words = name.split(" ")
+        if not in_the_way or len(words) < 2:
+            return name
+        half = (len(words) + 1) // 2
+        return " ".join(words[:half]) + "\n" + " ".join(words[half:])
 
     def _cube(self, painter: QPainter, cube: SketchCube) -> None:
         """A cage cube cut through: brass walls with an opening for the light, and its dichroic."""
@@ -196,18 +218,17 @@ class SketchView(QWidget):
 
     def _space(self, painter: QPainter, span: SketchSpan, half_height: float) -> None:
         """A space kept free: a hatched band between dashed edges."""
-        top, foot = (
-            self._at(span.start, 1.12 * half_height),
-            self._at(span.end, -1.12 * half_height),
-        )
-        band = QRectF(top, foot)
+        top, foot = self._at(span.start, half_height), self._at(span.end, -half_height)
+        band = QRectF(top, foot).adjusted(0, -SPACE_BEYOND_PX, 0, SPACE_BEYOND_PX)
         painter.fillRect(band, colour_with_alpha(palette.TOOL_CHOSEN, 80))
         brush = QBrush(colour_with_alpha(palette.ACCENT, 70), Qt.BrushStyle.BDiagPattern)
         painter.fillRect(band, brush)
         painter.setPen(QPen(QColor(palette.ACCENT), 1.2, Qt.PenStyle.DashLine))
         painter.drawLine(band.topLeft(), band.bottomLeft())
         painter.drawLine(band.topRight(), band.bottomRight())
-        self._words(painter, band.center().x(), band.top() - 10, span.text, palette.ACCENT_DARK)
+        self._words(
+            painter, band.center().x(), band.top() - SPACE_NAME_PX, span.text, palette.ACCENT_DARK
+        )
 
     def _length(self, painter: QPainter, span: SketchSpan) -> None:
         start, end = self._at(span.start, 0.0).x(), self._at(span.end, 0.0).x()

@@ -18,7 +18,9 @@ wave plate is turned, only the polarisation is worked out again, with no ray tra
 right at every step.
 
 **What it is of.** The light of the selected field as it is launched. A Gaussian beam is launched
-within its width, so that what the width cuts off is not in it. The laser's power
+within its width, so that what the width cuts off is not in it. A scanned beam is launched only where
+it falls on the first scan mirror, so what misses that mirror is taken off here
+(``scanners.launched_power_share``) and is in ``lost``. The laser's power
 (``OpticalState.source_power_mw``), if it is given, is the power of that light.
 
 Object points and a light guide have ``collection`` for this: they send light into more than the
@@ -34,6 +36,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_profile import has_gaussian_profile, ray_weights
@@ -70,6 +73,7 @@ from raycrafter.core.transmission import (
 )
 from raycrafter.lenscatalog.catalog import LensCatalog
 
+FAINT_EDGE = "the beam's faint edge, not traced"  # of a scanned Gaussian beam, about 1 %
 RAYS = 2000  # over the beam: a share is good to about a quarter of a percent
 KEPT_LANDINGS = 16
 DETECTOR, IMAGE_PLANE = "the detector", "the image plane"
@@ -259,12 +263,20 @@ def _traced_landing(state: OpticalState, field_index: int, catalog: LensCatalog 
         lost_at[going & ~passes] = place
         going = going & passes
 
+    # Of the light sent in, what the rays stand for: a scanned beam's do not have what misses the
+    # first scan mirror.
+    launched = scanners.launched_power_share(state, light)
+    launched = 1.0 if launched is None else launched
     sent = float(weights.sum())
     landed = float(weights[going].sum())
-    lost = [
-        (place, float(weights[lost_at == place].sum()) / sent)
+    lost = {
+        place: launched * float(weights[lost_at == place].sum()) / sent
         for place in dict.fromkeys(lost_at[lost_at != ""].tolist())
-    ]
+    }
+    if launched < 1.0:
+        on_mirror = scanners.face_power_share(state, light) is not None
+        place = scanners.scanning_mirrors(state)[0].name if on_mirror else FAINT_EDGE
+        lost[place] = lost.get(place, 0.0) + 1.0 - launched
     if reason:
         glass, limits = math.nan, (math.nan, math.nan)
     elif landed > 0.0:
@@ -274,10 +286,12 @@ def _traced_landing(state: OpticalState, field_index: int, catalog: LensCatalog 
         glass = math.nan
         limits = (glass, glass)
     return Landing(
-        arrives=landed / sent,
+        arrives=launched * landed / sent,
         glass=glass,
         glass_limits=limits,
-        lost=tuple(sorted((each for each in lost if each[1] > 0.0), key=lambda each: -each[1])),
+        lost=tuple(
+            sorted((each for each in lost.items() if each[1] > 0.0), key=lambda each: -each[1])
+        ),
         glass_reason=reason,
     )
 
@@ -362,7 +376,8 @@ def _notes(
     left_out = [state.elements[each].name for each in sorted(objective_to_leave_out(state))]
     if names := ", ".join(dict.fromkeys(left_out + objectives_not_known(state))):
         notes.append(f"The microscope objective's own losses are not counted ({names})")
-    if has_gaussian_profile(state, state.fields[index]):
+    light = state.fields[index]
+    if has_gaussian_profile(state, light) and scanners.launch_window(state, light) is None:
         notes.append("Of a Gaussian beam, the light within its width")
     return notes
 

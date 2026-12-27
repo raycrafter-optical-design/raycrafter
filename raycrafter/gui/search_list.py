@@ -50,16 +50,20 @@ from raycrafter.gui.style import colour_with_alpha, serif_family
 HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
 MARGIN_PX = 10
-VALUE_PX = 64  # the figure itself, right of its scale
-TWO_FIGURES_PX = 196  # the design's own, over what tolerancing suggests
+LEAST_TEXT_PX = 110  # for the part numbers
+SHORT_TEXT_PX = 90  # with less than this, the figures are said in fewer words
+SHORTEST_SCALE_PX, LEAST_DRAWING_PX = 44, 60
+BETWEEN_COLUMNS_PX = 38  # the gaps between the four columns of a row
+VALUE_PX = 64  # the least room for the figures, right of their scale
 RING_PX = 3.4
 RING_KEY, DOT_KEY = "design", "in practice"
 KEY_ROLE = Qt.ItemDataRole.UserRole
-DRAWING_SHARE = 0.30
+DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.30, 0.24  # narrow, or with two figures beside it
 NARROW_PX = 560
 SHORTEST_DRAWING_PX = 90
 DOT = " \u00b7 "
 CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are close behind it
+CLOSE_IF_SURE = 0.1  # of the best figure, where the figures have no range
 CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
 NOT_JUDGED = "Not judged: the search was ended first"
 
@@ -101,6 +105,14 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     return " + ".join(first), DOT.join(word for word in second if word)
 
 
+def fitted(words: str, width_px: float, metrics: QFontMetrics) -> str:
+    """The words, without the last of those between dots where these have no room: a length that is
+    cut short would read as another one."""
+    while DOT in words and metrics.horizontalAdvance(words) > width_px:
+        words = words.rpartition(DOT)[0]
+    return metrics.elidedText(words, Qt.TextElideMode.ElideRight, int(width_px))
+
+
 def heading_of(design: ReportedDesign, report: SearchReport) -> str:
     """What a design stands under: the best ones, those close behind them, and the others."""
     if not design.tie_group:
@@ -112,6 +124,9 @@ def heading_of(design: ReportedDesign, report: SearchReport) -> str:
         return "The best" if count == 1 else f"The best {count}: equally good"
     best, measure = report.designs[0].value, report.measure
     behind = math.inf if best is None else abs(design.value - best)
+    if design.low is None:  # every figure is sure: those next to the best by their own size
+        is_close = best is not None and behind <= CLOSE_IF_SURE * abs(best)
+        return CLOSE_BEHIND if is_close else FURTHER_BEHIND
     is_close = behind <= CLOSE_SHARE * (measure.highest - measure.lowest)
     return CLOSE_BEHIND if design.tie_group == 2 and is_close else FURTHER_BEHIND
 
@@ -173,19 +188,31 @@ def paint_scale(
 
 class _Columns:
     """Where the columns of a row are. The drawings have at most ``DRAWING_SHARE`` of its width, and
-    no more than the widest of them needs."""
+    no more than the widest of them needs (``widest_px``); the figures have ``value_px``, which is
+    what the longest of them needs."""
 
-    def __init__(self, row: QRectF, widest_px: float = math.inf, two_figures: bool = False) -> None:
+    def __init__(
+        self,
+        row: QRectF,
+        widest_px: float = math.inf,
+        value_px: float = VALUE_PX,
+        two_figures: bool = False,
+    ) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
-        drawing = min((0.25 if is_narrow else DRAWING_SHARE) * inside.width(), widest_px)
-        scale = (0.16 if is_narrow else 0.20) * inside.width()
+        share = DRAWING_SHARE_NARROW if is_narrow or two_figures else DRAWING_SHARE
+        drawing = min(share * inside.width(), widest_px)
+        scale = (0.12 if two_figures else 0.16 if is_narrow else 0.20) * inside.width()
+        value = value_px
+        # In a wide font the scale and then the drawing give way to the part numbers
+        missing = LEAST_TEXT_PX - (inside.width() - drawing - scale - value - BETWEEN_COLUMNS_PX)
+        for_scale = min(max(missing, 0.0), max(scale - SHORTEST_SCALE_PX, 0.0))
+        scale -= for_scale
+        for_drawing = max(missing, 0.0) - for_scale
+        drawing = max(drawing - for_drawing, min(drawing, LEAST_DRAWING_PX))
         self.drawing = QRectF(inside.left(), row.top() + 4, drawing, row.height() - 8)
-        value = VALUE_PX
-        if two_figures:
-            value, scale = TWO_FIGURES_PX, min(scale, 0.14 * inside.width())
         self.value = QRectF(inside.right() - value, row.top(), value, row.height())
-        self.scale = QRectF(self.value.left() - scale - 4, row.top(), scale, row.height())
+        self.scale = QRectF(self.value.left() - scale - 10, row.top(), scale, row.height())
         left = self.drawing.right() + 14
         self.text = QRectF(left, row.top(), self.scale.left() - 14 - left, row.height())
 
@@ -259,9 +286,7 @@ class _Rows(QStyledItemDelegate):
         painter.drawText(above, left, name)
         painter.setFont(small)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
-        words = painter.fontMetrics().elidedText(
-            second, Qt.TextElideMode.ElideRight, int(columns.text.width())
-        )
+        words = fitted(second, columns.text.width(), painter.fontMetrics())
         painter.drawText(below, left, words)
         paint_scale(
             painter,
@@ -271,7 +296,7 @@ class _Rows(QStyledItemDelegate):
             bool(design.tie_group),
         )
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        practice = practice_words(report.measure, design)
+        practice = practice_words(report.measure, design, self.designs.is_brief)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         if practice:
             under = QRectF(columns.value.left(), below.top(), columns.value.width(), 17)
@@ -311,6 +336,8 @@ class DesignList(QListWidget):
         self.row_height = SHORTEST_ROW_PX
         self.pixels_per_mm = 1.0
         self.widest_px = math.inf  # of the drawings, at that scale
+        self.value_px = float(VALUE_PX)  # of the longest figures
+        self.is_brief = False  # what tolerancing suggests is said in few words
         self.setItemDelegate(_Rows(self))
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -320,8 +347,24 @@ class DesignList(QListWidget):
 
     def columns(self, row: QRectF) -> _Columns:
         """Where the columns of this row are."""
-        two_figures = self.report is not None and any(d.places for d in self.report.everything)
-        return _Columns(row, self.widest_px, two_figures)
+        return _Columns(row, self.widest_px, self.value_px, self._has_two_figures)
+
+    @property
+    def _has_two_figures(self) -> bool:
+        """True if the designs' own figures stand over what tolerancing suggests."""
+        return self.report is not None and any(each.places for each in self.report.everything)
+
+    def _longest_figures_px(self) -> float:
+        """The room that the longest of the figures needs, in the fonts they are painted in."""
+        assert self.report is not None
+        measure = self.report.measure
+        bold, small = QFontMetrics(bold_font(self.font())), QFontMetrics(small_font(self.font()))
+        widths = [float(VALUE_PX)]
+        for design in self.report.everything:
+            widths.append(bold.horizontalAdvance(design_figures(measure, design, brief=True)))
+            words = practice_words(measure, design, self.is_brief)
+            widths.append(small.horizontalAdvance(words))
+        return max(widths) + 2.0
 
     def show_report(self, report: SearchReport) -> None:
         """List this report's designs, and select the first."""
@@ -391,14 +434,24 @@ class DesignList(QListWidget):
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2
         extents = [drawing_extent(design.drawing) for design in designs]
-        width = _Columns(QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)).drawing.width()
+        two = self._has_two_figures
+        for self.is_brief in (False, True):  # in few words only where there is little room
+            self.value_px = self._longest_figures_px()
+            row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
+            if _Columns(row, math.inf, self.value_px, two).text.width() >= SHORT_TEXT_PX:
+                break
+        width = _Columns(
+            QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX), math.inf, self.value_px, two
+        ).drawing.width()
         widest = max(right - left for left, right, _bottom, _top in extents)
         tallest = max(top - bottom for _left, _right, bottom, top in extents)
         wanted = max(room // len(designs), SHORTEST_ROW_PX)
         if tallest > 0.5 * widest:
             wanted = max(wanted, int(width * tallest / widest) + 8)
         self.row_height = min(wanted, TALLEST_ROW_PX)
-        columns = _Columns(QRectF(0, 0, viewport.width(), self.row_height))
+        columns = _Columns(
+            QRectF(0, 0, viewport.width(), self.row_height), math.inf, self.value_px, two
+        )
         self.pixels_per_mm = common_scale(
             extents, columns.drawing.width(), columns.drawing.height()
         )
@@ -537,7 +590,7 @@ class _Tile(QAbstractButton):
         value = design_figures(self.measure, self.design, brief=True)
         if self.measure.in_practice:
             painter.drawText(top.translated(0, 21), left, value)
-            word = f"in practice {self.measure.text(self.design.value)}"
+            word = practice_words(self.measure, self.design, brief=True)
         else:
             painter.drawText(top, right, value)
             word = self.measure.word(self.design.value)

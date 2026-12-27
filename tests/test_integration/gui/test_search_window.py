@@ -3,17 +3,22 @@
 import dataclasses
 
 import pytest
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent, QRectF, Qt
 from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton
 
-from raycrafter.core import collection_adapter
+from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
-from raycrafter.gui.search_list import two_lines
-from raycrafter.gui.search_pages import time_left_text
+from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
+from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
+from raycrafter.gui.design_drawing import RAY_COLOURS
+from raycrafter.gui.search_curve import FAILED
+from raycrafter.gui.search_list import DOT, bold_font, fitted, small_font, two_lines
+from raycrafter.gui.search_pages import ChoosePage, time_left_text
+from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
-from raycrafter.gui.search_window import SMALLEST_SIZE
+from raycrafter.gui.search_window import FINISHING, OPENED, SMALLEST_SIZE
 
 from .search_examples import NOTHING, example_report, example_window
 
@@ -264,10 +269,16 @@ def test_nothing_is_said_of_adjustments_that_were_not_worked_out(opened):
 
 
 def test_the_time_left_is_said_in_round_numbers():
-    assert time_left_text(None) == "Working out how long it takes"
-    assert time_left_text(33.0) == "About 30 seconds left"
-    assert time_left_text(62.0) == "About 1 minute left"
-    assert time_left_text(431.0) == "About 7 minutes left"
+    def words(seconds, stage=0):
+        progress = SearchProgress(0.5, ("first", "last"), stage, seconds_left=seconds)
+        return time_left_text(progress)
+
+    assert words(None) == "Working out how long it takes"
+    assert words(33.0) == "About 30 seconds left"
+    assert words(62.0) == "About 1 minute left"
+    assert words(431.0) == "About 7 minutes left"
+    assert words(5.0, stage=1) == "Nearly done"
+    assert words(5.0, stage=0) == "Less than a minute left"  # an early estimate, often too short
 
 
 def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_everywhere(opened):
@@ -345,3 +356,221 @@ def test_a_limit_follows_the_cubes_until_one_is_typed(application):
     page.set_values({"cubes": 1})
     assert page.values()["longest"] == 260.0
     page.deleteLater()
+
+
+def wait_for(is_so, most_ms: int = 5000) -> None:
+    for _ in range(most_ms // 50):
+        if is_so():
+            return
+        QTest.qWait(50)
+    raise AssertionError("it did not happen")
+
+
+def table_of(view) -> list[list[str]]:
+    """The words in the table under a curve, row by row."""
+    table = view.table
+    rows = []
+    for row in range(table.rowCount()):
+        items = [table.itemAtPosition(row, column) for column in range(table.columnCount())]
+        rows.append([item.widget().text() for item in items if item is not None])
+    return [row for row in rows if row]
+
+
+def test_the_strehl_ratio_at_each_angle_is_in_view_and_gets_finer(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    view = window.compare_page.pane.curve
+    assert view.isVisible() and len(table_of(view)) == 1 + 3 and view.state.text()
+    wait_for(lambda: len(table_of(view)) == 1 + 5)
+    head, *rows = table_of(view)
+    assert head == ["Angle", "In the image", "Design", "In practice"]
+    assert not view.state.text()
+    best = searches[forms.TUBE_LENS].report.designs[0]
+    assert rows[0][2] == f"{best.places[0][1]:.2f}" and rows[-1][2] == f"{best.places[-1][1]:.2f}"
+    for row, colour in zip((rows[0], rows[2], rows[4]), RAY_COLOURS, strict=True):
+        assert colour in row[0]  # of the rays in the drawing
+    assert "color" not in rows[1][0] and rows[1][3] == "\u2013"
+    assert "Strehl ratio of the design" not in [fact.name for fact in best.facts]
+
+    window.look_closer()
+    assert table_of(window.close_page.curve) == [head, *rows]
+    asked = searches[forms.TUBE_LENS].curves_asked
+    window.go_back()
+    QTest.qWait(250)
+    assert asked == [best.key]  # it is kept
+
+
+def test_a_curve_that_cannot_be_finer_says_so_and_keeps_what_is_known(opened):
+    window, searches = opened
+    searches[forms.TUBE_LENS].curve_problem = "no light"
+    search_to_the_end(window, forms.TUBE_LENS)
+    view = window.compare_page.pane.curve
+    wait_for(lambda: view.state.text() == FAILED)
+    assert view.state.text() == FAILED and len(table_of(view)) == 1 + 3
+
+
+def test_a_search_with_no_curve_shows_none(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.ONTO_DETECTOR)
+    assert not window.compare_page.pane.curve.isVisible()
+
+
+def test_finish_now_is_pressed_once_and_goes_on_saying_so(opened, monkeypatch):
+    window, searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    run = searches[forms.TUBE_LENS].run
+    run.fraction = 0.6
+    window.poll()
+    monkeypatch.setattr(run, "finish_now", lambda: None)  # a real search takes a while to end
+    window.main_button.click()
+    for _look in range(2):
+        window.poll()
+        assert not window.main_button.isEnabled() and window.message.text() == FINISHING
+        window.go_to_step(1)
+        window.show_running()
+    run.fraction = 1.0
+    window.poll()
+    window.go_to_step(1)
+    window.start()
+    run = searches[forms.TUBE_LENS].run
+    run.fraction = 0.6
+    window.poll()
+    assert window.main_button.isEnabled() and not window.message.text()
+
+
+def test_the_running_page_says_what_is_searched_not_what_was_typed_since(opened):
+    window, _searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.start()
+    asked = window.asked.text()
+    window.go_to_step(1)
+    window.values_page.set_values({"focal_mm": 150.0})
+    window.show_running()
+    assert window.asked.text() == asked and "150" not in asked
+
+
+def test_opened_on_the_bench_is_not_said_of_the_next_design(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    window.open_design()
+    assert window.message.text() == OPENED
+    window.compare_page.designs.choose(window.report.designs[1].key)
+    assert not window.message.text()
+
+
+@pytest.mark.parametrize("wide_text", [False, True])
+@pytest.mark.parametrize("key", [forms.TUBE_LENS, forms.ONTO_DETECTOR, forms.BETTER_LENS])
+def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
+    window, _searches = opened
+    if wide_text:
+        font = QFont(window.font())
+        font.setStretch(120)
+        window.setFont(font)
+    search_to_the_end(window, key)
+    designs, measure = window.compare_page.designs, window.report.measure
+    bold, small = QFontMetrics(bold_font(designs.font())), QFontMetrics(small_font(designs.font()))
+    for width in (SMALLEST_SIZE.width(), 1280, 1440):
+        window.resize(width, 772)
+        application.processEvents()
+        columns = designs.columns(QRectF(0, 0, designs.viewport().width(), designs.row_height))
+        for design in window.report.everything:
+            figures = design_figures(measure, design, brief=True)
+            assert bold.horizontalAdvance(figures) <= columns.value.width()
+            practice = practice_words(measure, design, designs.is_brief)
+            assert small.horizontalAdvance(practice) <= columns.value.width()
+        assert columns.text.width() > 70.0
+
+
+def test_the_table_of_angles_is_whole_at_the_smallest_size(opened, application):
+    window, _searches = opened
+    window.resize(SMALLEST_SIZE)
+    search_to_the_end(window, forms.TUBE_LENS)
+    application.processEvents()
+    pane = window.compare_page.pane
+    room = pane.scroller.viewport().width()
+    assert room >= pane.curve.minimumSizeHint().width()
+    assert window.size() == SMALLEST_SIZE
+
+
+def test_the_second_line_loses_whole_words_and_never_part_of_a_number(application):
+    metrics = QFontMetrics(application.font())
+    words = DOT.join(("3 lenses", "207 mm", "Thorlabs"))
+    room = metrics.horizontalAdvance(DOT.join(("3 lenses", "20")))
+    assert fitted(words, room, metrics) == "3 lenses"
+    assert fitted(words, 1000.0, metrics) == words
+
+
+@pytest.mark.parametrize("wide_text", [False, True])
+def test_the_words_beside_the_boxes_are_whole_or_in_the_tooltip(opened, application, wide_text):
+    window, searches = opened
+    if wide_text:
+        font = QFont(window.font())
+        font.setStretch(120)
+        window.setFont(font)
+    window.resize(SMALLEST_SIZE)
+    for key in searches:
+        window.choose(key)
+        window.values_page.show_more(True)
+        application.processEvents()
+        for row in window.values_page.rows.values():
+            hint = row.hint
+            if not hint.isVisible():
+                continue
+            needed = hint.heightForWidth(hint.width())
+            assert needed <= row.height(), hint.text()
+            assert hint.text() == row.words or hint.toolTip() == row.words
+
+
+def test_what_is_wrong_is_said_whole_beside_the_button_that_does_nothing(opened):
+    window, _searches = opened
+    window.choose(forms.TUBE_LENS)
+    window.values_page.set_values({"from_nm": 1000.0, "to_nm": 900.0})
+    _row, why = window.search.form.problem(window.values_page.values())
+    assert why in window.message.text() and window.message.text().startswith("Wavelengths")
+    window.values_page.set_values({"to_nm": 1000.0})
+    assert not window.message.text()
+
+
+def test_a_range_that_is_the_wrong_way_round_is_only_refused(application):
+    values = {"from_nm": 800.0, "to_nm": 700.0}
+    page = ValuesPage(collection_adapter.joined_form())
+    page.set_values(values)  # the longest design and the drawing need the cubes alone
+    assert not page.is_ready and "longer" in page.problem_words
+    page.deleteLater()
+
+
+def test_the_first_page_has_four_searches_two_by_two(application):
+    forms_shown = [search.form for search in example_window()[0].searches.values()][:4]
+    page = ChoosePage(forms_shown, {})
+    assert page.columns == 2
+    page.deleteLater()
+
+
+@pytest.mark.parametrize("where", [BEFORE, BETWEEN, BEHIND])
+def test_a_free_space_is_drawn_as_long_as_it_is_and_clear_of_the_lenses(application, where):
+    form = forms.tube_lens_form()
+    values = {**form.starting_values(), "free_space": True, "free_where": where, "free_mm": 50.0}
+    sketch = form.sketch(values)
+    space = next(span for span in sketch.spans if span.is_space)
+    assert space.end - space.start == 50.0
+    if where == BEFORE:  # clear of the objective and of a group of lenses: midway
+        lens_z = min(lens.z for lens in sketch.lenses)
+        assert space.start > 0.0 and lens_z - space.end == pytest.approx(space.start)
+
+
+@pytest.mark.parametrize("width_px, on_two_lines", [(460, True), (1400, False)])
+def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, on_two_lines):
+    form = tube_lens_adapter.joined_form()
+    view = SketchView()
+    view.resize(width_px, 380)
+    view.show_sketch(form.sketch(form.starting_values()))
+    drawn = []
+    words = view._words
+    view._words = lambda painter, x, y, text, colour: (
+        drawn.append(text),
+        words(painter, x, y, text, colour),
+    )
+    view.grab()
+    name = "objective rear\nfocal plane" if on_two_lines else "objective rear focal plane"
+    assert name in drawn

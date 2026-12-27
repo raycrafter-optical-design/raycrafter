@@ -31,7 +31,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Columns: beams λ, width, angle, vergence; object points λ, height x, height y, NA. Every
   kind of light has one layout (#454): Light row (with + - λ), the table (a guide's
   wavelengths, styled the same), then a left column (form; values that share a row are in
-  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core ⌀ (mm)" and NA; number boxes only,
+  `PAIRED_ROWS`: "Offset (mm)" x and y, a guide's "Core Ø (mm)" and NA; number boxes only,
   the context bar has the sliders; then the settings panel: profile + fill, colour, rays,
   stop box, round box) beside the end view
   (`sketch_panel`). A guide's `fibre_sketch` (`fibre_drawing`) sits in the column under its
@@ -94,7 +94,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `aperture_settings` (#23): the context bar's page for a selected aperture (`ApertureSettings`): Round / Rectangular, then in
   one slot the diameter (`ApertureSlider`) or "size = w × h". Round -> the square as wide, back -> the circle inside.
 - `obstruction_settings` (#374): the context bar's page for an obstruction (`ObstructionSettings`:
-  shape drop-down, one slot (`size_slot`, a stack) holding "⌀ =" or "size = w × h", "x, y ="
+  shape drop-down, one slot (`size_slot`, a stack) holding "Ø =" or "size = w × h", "x, y ="
   (centre), "vanes = n × width at angle"). Labels are terse so the page fits the 1150 px bar
   (`test_window` narrow context bar). `ToolActions.__init__` fills the mirror page once, so it is
   never shown with every size box (it pushed the design bar off when chosen after a wide page). Tool `Tool.ADD_OBSTRUCTION` ("B", beside Aperture),
@@ -221,7 +221,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   ipykernel in a second process, where rc is `Bench.connect(that link)` (`startup_lines`);
   imported only on first use. Keys typed there are kept from the window's shortcuts; Cmd/Ctrl
   ones are the window's, except undo/redo.
-- `window_settings`: the context bar's page for a window (`WindowSettings`: shape (signs "⌀", "▭") and
+- `window_settings`: the context bar's page for a window (`WindowSettings`: shape (signs "Ø", "▭") and
   size (one slot, #23), thickness, material, coating; `window_settings_of`, `changed_window_settings`: a diameter and a
   width and height replace each other). As wide as the bar allows at 1150 px, so terse. Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
@@ -381,6 +381,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Spots that a slow redraw held back are measured the same way after `HELD_BACK_MS` (0.2 s), and the slow
   plots wait for them (`PLOTS_AFTER_SPOTS_MS` at most). One pass at a time: the next waits for a stale one to end. Should
   the pass fail, `MW.measure_spots_in_redraw` measures them in the redraw: held-back spots never stay.
+  After a redraw aimed at a filled stop from the one before (`FastTrace.aimed_from_memory`), the pass comes after
+  `SETTLED_MS` (0.3 s; `HELD_BACK_MS` if spots are held back) and traces all the redraw shows (`DrawnDesign`: the rays drawn too) with an empty
+  `AimMemory` (`FreshTraces`). `MW.show_fresh_traces` gives that memory to the OM and redraws only if something shown
+  differs (`c.trace_agreement`). `changed` also stops a running pass at its next aiming step (`aiming.given_up_when`).
 - `redraw_budget`: `RedrawBudget` (`MW.redraw_budget`): after a redraw whose traces took over
   `BUDGET_MS` (100), the next holds cut spots back (`trace_fast(spots_within_s=)`), dragged or not (never with a light guide, which has no exact pass); what
   the exact pass took decides when they are measured in the redraw again. GUI tests turn it off
@@ -432,13 +436,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
-  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `search_values` (`ValuesPage`: any
-  `SearchForm`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
-  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`).
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`: any
+  `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
+  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
+  with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
-  `test_search_window`.
+  `test_search_window` `test_housing_dialog`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -550,7 +555,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   distortion, #345: the faint chief-ray grid alone, its bending shows the distortion (no undistorted grid, Rob
   261213); no controls, axes fitted to the grid (`c.plot_geometry.footprint_view_ranges_mm`), one
   title line with the largest distortion by both rules (`c.plot_geometry.field_of_view_title`), its size as
-  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel), so the
+  `headingValue` (`field_of_view_heading`: in degrees for light that leaves parallel, with the angles in of that grid's sides, not of its corners), so the
   plot gets the room on a laptop (Rob 261213); its distortion's "Spot centroid" is the Distortion
   tab's), `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `alignment_card_panel` (#448): `AlignmentCardPanel`, the "Card" tab beside Footprints (Field
@@ -560,7 +565,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   rings 5 to 25 mm across numbered by diameter (`ring_labels`), the print drawn once (fixed
   card); the picture transparent past the rounded corners (`on_card`); no text on the card but
   its print (Rob 261221: no foot line, no plane or z; with no light the heading says "no light",
-  the plot's tooltip why); the beam's D4-sigma in the heading as "beam ⌀ 12.0 mm", to 0.1, "<1 µm" below 1 µm
+  the plot's tooltip why); the beam's D4-sigma in the heading as "beam Ø 12.0 mm", to 0.1, "<1 µm" below 1 µm
   (`diameter_text`, `length_text`, Rob 261221). Offered for every design (Rob 261220)
   but one with a tissue phantom, whose light it would not show: hidden (`MW.show_present_tabs`, Rob 261221).
   Live: in `MW._recompute_and_redraw`'s `live_panels` while in front, with `DRAG_TOTAL_RAYS` while
@@ -577,7 +582,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   policy Ignored: a child asking ~480 px (e.g. a `PlotWidget`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
-  beside another, with a dotted leader back to its gap (`place_labels`, #303). Tab / Shift+Tab in
+  beside another, with a dotted leader back to its gap (`place_labels`, #303). They keep clear of
+  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). Tab / Shift+Tab in
   the box accept it and open the next / previous typeable gap's box along the axis, none past the
   ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
 - `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same

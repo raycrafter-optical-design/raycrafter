@@ -1,31 +1,34 @@
 """The worker process of the search window's searches (#593): ``python -m`` runs it.
 
 Used by ``raycrafter.control.lens_search_jobs``. It is fed one line of JSON (which search, the
-values of its form, and the name of the stop file) and answers with progress lines, each with the
-search's ``SearchProgress`` as news, and then with the report and every design as a bench. Once the
-stop file exists, the search ends with the best designs so far.
+values of its form, the bench if the search begins with it, and the name of the stop file) and
+answers with progress lines, each with the search's ``SearchProgress`` as news, and then with the
+report and every design as a bench. Once the stop file exists, the search ends with the best designs
+so far. A line with a bench under ``curve_of`` is answered with the points of its curve instead.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TextIO
 
 from raycrafter.core import (
     collection_adapter,
     expander_adapter,
+    lens_swap_adapter,
     scan_lens_adapter,
     tube_lens_adapter,
 )
-from raycrafter.core.search_forms import EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
+from raycrafter.core.search_curve import strehl_by_angle
+from raycrafter.core.search_forms import BETTER_LENS, EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
     progress_to_plain,
     report_to_plain,
 )
-from raycrafter.core.state import state_to_dict
+from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
 RUN = {
@@ -34,10 +37,13 @@ RUN = {
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
+RUN_ON_BENCH = {BETTER_LENS: lens_swap_adapter.run}  # these begin with the design on the bench
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
     """Run one search, sending its progress, and reply with its result."""
+    if "curve_of" in request:
+        return _answer_curve(request)
     sent: list[ReportedDesign | None] = [None]  # the best design that was sent last
 
     def news(progress: SearchProgress) -> None:
@@ -49,11 +55,24 @@ def _answer(request: dict, replies: TextIO) -> dict:
         replies.flush()
 
     try:
-        result = RUN[request["search"]](request["values"], news, Path(request["stop_file"]).exists)
+        key, values, stop = request["search"], request["values"], Path(request["stop_file"]).exists
+        if key in RUN_ON_BENCH:
+            result = RUN_ON_BENCH[key](values, news, stop, state_from_dict(request["bench"]))
+        else:
+            result = RUN[key](values, news, stop)
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
     benches = {key: state_to_dict(state) for key, state in result.benches.items()}
     return {"result": {"report": report_to_plain(result.report), "benches": benches}}
+
+
+def _answer_curve(request: dict) -> dict:
+    """The Strehl ratio of a design at more angles (``core.search_curve``)."""
+    try:
+        points = strehl_by_angle(state_from_dict(request["curve_of"]), request["largest"])
+    except ValueError as error:
+        return {"refused": str(error)}
+    return {"result": [asdict(point) for point in points]}
 
 
 def serve(requests: TextIO, replies: TextIO) -> None:

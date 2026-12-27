@@ -32,8 +32,10 @@ from raycrafter.core.state_elements import (  # noqa: F401 (re-exported)
     DEFAULT_VANE_COUNT,
     DEFAULT_VANE_WIDTH_MM,
     Detector,
+    DetectorHousing,
     DetectorShape,
     ElementRef,
+    HousingOpening,
     LensCoating,
     MirrorScan,
     MirrorShape,
@@ -1096,6 +1098,15 @@ def _element_from_dict(data: dict) -> AnyElement:
     )
 
 
+def detector_from_dict(data: dict) -> Detector:
+    """A detector from ``asdict`` output, whose housing is a nested dict."""
+    housing = data.get("housing")
+    if housing is not None:
+        openings = tuple(HousingOpening(**opening) for opening in housing["openings"])
+        housing = DetectorHousing(**{**housing, "openings": openings})
+    return Detector(**{**data, "shape": DetectorShape(data["shape"]), "housing": housing})
+
+
 def _beam_from_dict(data: dict) -> BeamField:
     """A ``BeamField`` from ``asdict`` output, whose vignetting factors are a nested dict."""
     return BeamField(
@@ -1155,10 +1166,7 @@ def state_from_dict(data: dict) -> OpticalState:
             }
         )
     detector_data = data.get("detector")
-    detector = None
-    if detector_data is not None:
-        shape = DetectorShape(detector_data["shape"])
-        detector = Detector(**{**detector_data, "shape": shape})
+    detector = None if detector_data is None else detector_from_dict(detector_data)
     phantom_data = data.get("tissue_phantom")
     phantom = None
     if phantom_data is not None:

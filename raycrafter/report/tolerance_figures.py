@@ -247,7 +247,8 @@ def draw_design(
             ha="center",
             va="top",
             zorder=7,
-            bbox={"boxstyle": "round,pad=0.15", "facecolor": "white", "edgecolor": "none"},
+            # The page's own colour, so that only another lens's line behind the name is hidden
+            bbox={"boxstyle": "round,pad=0.15", "facecolor": palette.PAPER, "edgecolor": "none"},
         )
     for gap_index, adjustment_mm in shims:
         front, behind = state.elements[gap_index], state.elements[gap_index + 1]

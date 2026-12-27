@@ -67,7 +67,7 @@ class ApertureSettings(QWidget):
         self.slider.box.setFixedHeight(BOX_HEIGHT_PX)
         self.slider.box.setAlignment(RIGHT_ALIGNED)
         self.slider.diameter_changed.connect(self.diameter_changed.emit)
-        diameter_label = QLabel("\u2300 =")  # the diameter sign
+        diameter_label = QLabel("Ø =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
         round_row.addWidget(group(diameter_label, self.slider))
         round_row.addStretch(1)

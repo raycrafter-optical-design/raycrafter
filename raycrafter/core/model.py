@@ -134,6 +134,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     Detector,
+    DetectorHousing,
     Instrument,
     LensAberrations,
     LensCoating,
@@ -1087,6 +1088,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         acceptance_na: float | None = None,
         acceptance_half_angle_deg: float | None = None,
         part_number: str | None = None,
+        housing: DetectorHousing | None = None,
+        label: str | None = None,
     ) -> Detector:
         """Add or change the image plane's detector (see ``detector.set_detector``)."""
         return detector.set_detector(
@@ -1098,6 +1101,8 @@ class OpticalModel(ModelFiles, ModelAnalyses):
             acceptance_na,
             acceptance_half_angle_deg,
             part_number,
+            housing,
+            label,
         )
 
     def remove_detector(self) -> None:

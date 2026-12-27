@@ -164,7 +164,7 @@ def test_an_ideal_lens_gives_its_focal_length_and_diameter():
 
     (row,) = listed(model).not_to_order
 
-    assert row.focal_length_mm == 100.0 and row.size == "\u230050.8 mm"
+    assert row.focal_length_mm == 100.0 and row.size == "Ø50.8 mm"
 
 
 def test_the_window_of_a_laser_diode_comes_with_the_diode():
@@ -217,7 +217,7 @@ def example_list() -> PartsList:
     order = OrderRow(
         2, "Maker, Inc.", '=cmd|"x"', "x", "-1 lens\twith\na break", (0, 1), "http://a"
     )
-    other = OtherRow(1, "@name", (2,), 100.0, "\u230025 mm", "N-BK7", "+1 reason")
+    other = OtherRow(1, "@name", (2,), 100.0, "Ø25 mm", "N-BK7", "+1 reason")
     return PartsList((order,), (other,))
 
 
@@ -312,8 +312,8 @@ def test_cubes_that_share_the_light_otherwise_are_told_apart():
 @pytest.mark.parametrize(
     ("part", "insert", "name", "size"),
     [
-        ("C4W", "mirror", "Fold mirror", "\u230025.4 mm"),
-        ("C4W", "dichroic_passes", "Dichroic", "\u230025.4 mm, 1 mm thick"),
+        ("C4W", "mirror", "Fold mirror", "Ø25.4 mm"),
+        ("C4W", "dichroic_passes", "Dichroic", "Ø25.4 mm, 1 mm thick"),
         ("DFM1/M", "dichroic_reflects", "Dichroic", "25 x 36 mm"),
         ("DFM1/M", "dichroic_passes", "Dichroic", "25 x 36 mm, 1 mm thick"),
     ],

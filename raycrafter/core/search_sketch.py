@@ -131,7 +131,9 @@ def add_space(sketch: Sketch, where: str, length: float, image_z: float) -> None
     lens_zs = [lens.z for lens in sketch.lenses]
     first, last = min(lens_zs), max(lens_zs)
     if where == BEFORE:
-        start = first - length - 0.1 * abs(first - sketch.z_range[0])
+        begins = sketch.z_range[0]
+        spare = first - begins - length
+        start = begins + 0.5 * spare if spare > 0.0 else first - 1.1 * length
     elif where == BETWEEN and last > first:
         start = 0.5 * (first + last - length)
     else:  # one group of lenses is drawn as one: what is between them shows beside it
@@ -159,9 +161,10 @@ def focusing_lens(
     start_name: str,
     image_name: str,
     start_is: str = PUPIL,
+    to_lens_words: str = "",
 ) -> Sketch:
     """A tube lens or a scan lens: parallel light at three angles from one place, brought to a
-    flat image."""
+    flat image. ``to_lens_words`` is written at the first distance in place of its number."""
     image_z = to_lens_mm + focal_length_mm
     slope = math.tan(math.radians(angle_deg))
     half_height = 1.15 * (0.5 * beam_mm + slope * to_lens_mm)
@@ -174,7 +177,7 @@ def focusing_lens(
             SketchPlane(image_z, image_half, IMAGE, image_name),
         ],
         spans=[
-            SketchSpan(0.0, to_lens_mm, f"{to_lens_mm:g} mm"),
+            SketchSpan(0.0, to_lens_mm, to_lens_words or f"{to_lens_mm:g} mm"),
             SketchSpan(to_lens_mm, image_z, f"f = {focal_length_mm:g} mm"),
         ],
     )

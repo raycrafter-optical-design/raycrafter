@@ -383,7 +383,7 @@ def test_the_guard_compares_the_instrument_not_its_place():
 def test_the_report_line_names_the_kind_and_inputs():
     state = model_with_relay().state
     assert instruments.describe(state, 1) == (
-        "4f relay: f1 = 50 mm, f2 = 100 mm, ⌀ = 25.4 mm (M = -2, length = 300 mm)"
+        "4f relay: f1 = 50 mm, f2 = 100 mm, Ø = 25.4 mm (M = -2, length = 300 mm)"
     )
     state.assembly_names[1] = "Relay"
     assert instruments.describe(state, 1).startswith("Relay (4f relay): ")
