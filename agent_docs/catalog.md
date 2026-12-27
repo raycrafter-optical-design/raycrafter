@@ -169,6 +169,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   drop with `why_over_limits`, and say `limit_sentences` and, with no design, `nothing_found_sentences(...,
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
+  Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
 - What to make adjustable, and quality against number of lenses (#593), for all three searches (`c.search_finish`:
   `advise_designs` after the ranking, `compare_lens_counts`; a new recipe calls both):
   - WHAT THE RANKING ASSUMES IS ADJUSTED. Tube and scan lens (`searched_design.as_built`): in every build the image plane

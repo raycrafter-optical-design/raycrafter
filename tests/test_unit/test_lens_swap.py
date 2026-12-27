@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import lens_swap, tolerances
+from raycrafter.core import lens_swap, lens_swap_sifting, tolerances
 from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.design_check import check_design
 from raycrafter.core.design_fingerprint import design_fingerprint
@@ -19,14 +19,7 @@ from raycrafter.core.gap_search import optimise_gaps
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import NO_LONGER_SOLD, LensShapeTable
-from raycrafter.core.lens_swap import (
-    BEHIND_THE_LEADERS,
-    TOO_SMALL,
-    WRONG_MAGNIFICATION,
-    _Candidate,
-    _LensSwap,
-    find_better_lenses,
-)
+from raycrafter.core.lens_swap import _LensSwap, find_better_lenses
 from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, apply_lens_swap, put_lens
 from raycrafter.core.lens_swap_first_order import (
     BenchFirstOrder,
@@ -40,6 +33,12 @@ from raycrafter.core.lens_swap_request import (
     swap_problem,
 )
 from raycrafter.core.lens_swap_sieve import QuickTraceUnavailable
+from raycrafter.core.lens_swap_sifting import (
+    BEHIND_THE_LEADERS,
+    TOO_SMALL,
+    WRONG_MAGNIFICATION,
+    Candidate,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens, make_paraxial_lens
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
@@ -215,7 +214,7 @@ def test_the_best_design_at_the_edge_of_the_held_magnification_is_kept():
     state = relay()
     request = complete_request(state, LensSwapRequest(1, RELAY, (0, 1), 2.0))
     search = _LensSwap(state, request, None, None, small_table())
-    candidate = _Candidate(load_catalog().find("35996"), flipped=True)
+    candidate = Candidate(load_catalog().find("35996"), flipped=True)
     search.search_fully(candidate)
     assert candidate.check.quality < 16.5
     assert candidate.check.magnification == pytest.approx(2.0, rel=2.1e-4)
@@ -242,8 +241,8 @@ def test_a_few_lenses_of_every_kind_are_tried_first_without_a_quick_trace(monkey
     def unavailable(*_arguments):
         raise QuickTraceUnavailable
 
-    monkeypatch.setattr(lens_swap, "QuickTrace", unavailable)
-    monkeypatch.setattr(lens_swap, "FIRST_OF_EACH_KIND", 1)
+    monkeypatch.setattr(lens_swap_sifting, "QuickTrace", unavailable)
+    monkeypatch.setattr(lens_swap_sifting, "FIRST_OF_EACH_KIND", 1)
     state = expander()
     request = complete_request(state, ASKED)
     kinds = [
@@ -338,8 +337,8 @@ def test_a_lens_whose_first_search_misses_the_target_is_searched_again_at_once(m
 
 
 def test_only_the_leaders_of_the_quick_trace_are_searched(monkeypatch):
-    monkeypatch.setattr(lens_swap, "LEADERS", 2)
-    monkeypatch.setattr(lens_swap, "LEADERS_FOR_EACH_LISTED", 0)
+    monkeypatch.setattr(lens_swap_sifting, "LEADERS", 2)
+    monkeypatch.setattr(lens_swap_sifting, "LEADERS_FOR_EACH_LISTED", 0)
     result = find_better_lenses(expander(), ASKED, table=small_table())
     assert result.candidates == 2 and result.left_out[BEHIND_THE_LEADERS] >= 1
     assert result.designs[0].name == "ACA254-150-A, turned round"
@@ -392,7 +391,9 @@ def test_a_design_in_words_says_what_it_gains_and_costs():
     new = make_lens(load_catalog().find(best.part_number))
     request = result.request.design_request()
     apply_lens_swap(applied, request, 1, new, best.flipped, best.changes, result.design)
-    assert best.gdd_fs2 == pytest.approx(compute_dispersion(applied).gdd_fs2)
+    middle = COLOURS_NM.index(result.gdd_wavelength_nm)  # as in the other searches
+    assert middle == 1
+    assert best.gdd_fs2 == pytest.approx(compute_dispersion(applied, middle).gdd_fs2)
     assert "no longer sold" in result.in_words(replace(best, discontinued=True))
     assert len(result.table().splitlines()) == len(result.designs) + 1
 

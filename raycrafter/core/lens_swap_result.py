@@ -11,7 +11,14 @@ from dataclasses import dataclass
 from raycrafter.core.design_check import DesignCheck
 from raycrafter.core.gap_search import GapChange
 from raycrafter.core.lens_shapes import OTHER_KIND
+from raycrafter.core.lens_swap_limits import NOT_COUNTED, PARALLEL_LIGHT_SENTENCE
 from raycrafter.core.lens_swap_request import LensSwapRequest
+from raycrafter.core.search_limits import (
+    SpaceAndPulse,
+    limit_sentences,
+    limits_not_kept,
+    nothing_found_sentences,
+)
 
 SAME_RANK_PERCENT = 2.0  # designs whose light differs by no more share a rank in the list
 SHOWN_OFF_PERCENT = 0.1  # a magnification further off than this gets a note
@@ -19,6 +26,9 @@ NEAR_END = 0.1  # the best lens this near an end of the range of focal lengths: 
 ON_PAPER = (
     "All figures are for lenses made and mounted perfectly; real ones do worse, and may come in "
     "another order: run the tolerance analysis on the design you choose"
+)
+NOTHING_WITHIN_THE_LIMITS = (
+    "No lens was found that keeps the limits asked for and loses no light that gets through now"
 )
 NARROW_RANGE = 1.5  # high over low, below which it is not
 
@@ -79,7 +89,13 @@ class LensAlternative:
         False if only the short searches were done: it was stopped, or the full search had gained
         next to nothing for the lenses in front of it.
     notes : tuple of str
-        What to know about this design, e.g. a magnification that is not the one asked for.
+        What to know about this design, e.g. a magnification that is not the one asked for, or
+        each limit that the present lens does not keep.
+    space_and_pulse : SpaceAndPulse
+        What the whole design leaves free (before its first element, between each two and behind
+        the last) and does to a short pulse, as in the other searches.
+    keeps_limits : bool
+        False only for the present lens as it stands, which is listed in any case, last then.
     """
 
     rank: int
@@ -101,7 +117,9 @@ class LensAlternative:
     check: DesignCheck
     gdd_fs2: float
     searched_fully: bool
-    notes: tuple[str, ...] = ()
+    notes: tuple[str, ...]
+    space_and_pulse: SpaceAndPulse
+    keeps_limits: bool = True
 
     @property
     def name(self) -> str:
@@ -145,7 +163,14 @@ class LensSwapResult:
     gdd_fs2 : float
         The bench's as it is, as ``LensAlternative.gdd_fs2``, and
     gdd_wavelength_nm : float
-        where it is taken: the selected field's wavelength.
+        where it is taken: ``pulse_wavelength_nm`` of the request, the middle one of the design's
+        wavelengths unless another was asked for. It is taken along the field nearest the axis.
+    gdd_not_counted : str
+        Names the objectives and ideal lenses, but for the lens swapped, whose own is not in it; or "".
+    present_is_ideal : bool
+        True if the lens to be swapped is an ideal one, whose GDD is not known either.
+    limits_in_the_way : tuple of str
+        With no design within the limits: which of them no lens can keep, and what would help.
     """
 
     request: LensSwapRequest
@@ -165,6 +190,9 @@ class LensSwapResult:
     element_id: str
     gdd_fs2: float
     gdd_wavelength_nm: float
+    gdd_not_counted: str
+    present_is_ideal: bool
+    limits_in_the_way: tuple[str, ...] = ()
 
     @property
     def wider_focal_lengths_mm(self) -> tuple[float, float] | None:
@@ -206,10 +234,28 @@ class LensSwapResult:
         notes.append(ON_PAPER)
         if not present.searched_fully:
             notes.append("It was stopped before the present lens had its gaps set again")
+        elif not present.keeps_limits:
+            if not self.better and not self.stopped:
+                notes += nothing_found_sentences(
+                    NOTHING_WITHIN_THE_LIMITS, list(self.limits_in_the_way), request
+                )
+            notes.append(
+                "The present lens is listed last, to compare with. " + " ".join(present.notes[-1:])
+            )
         elif not self.better:
             notes.append("No better lens was found than the present one with its gaps set again")
         elif best.is_present_lens:
             notes.append("The present lens is the best, turned round")
+        notes += limit_sentences(request)
+        if self.gdd_not_counted:
+            alone = "" if request.gdd_limit_fs2 is None else ": the limit is for the rest alone"
+            notes.append(self.gdd_not_counted + alone)
+        if self.present_is_ideal:
+            notes.append(
+                "The present lens is ideal: how much a real one stretches pulses is not known"
+            )
+        if request.free_space_mm is not None and not request.free_space_gaps:
+            notes.append(PARALLEL_LIGHT_SENTENCE)
         first, more = sum(each.rank == 1 for each in self.designs), self.as_good_not_listed
         if first > 1 or more:
             share = "design has" if first == 1 else "designs share"
@@ -223,7 +269,11 @@ class LensSwapResult:
             f"Target not met by the best: {target.describe()}" for target in best.check.missed
         ]
         if request.magnification is not None:
-            off = [each.check.magnification for each in self.designs if each.notes]
+            off = [
+                each.check.magnification
+                for each in self.designs
+                if magnification_notes(request, each.check)
+            ]
             held = (
                 f"The magnification is held at {request.magnification:g}x where the gaps allow it"
             )
@@ -291,9 +341,25 @@ class LensSwapResult:
             said.append(light)
         if math.isfinite(design.gdd_fs2):
             pulse = f"stretches pulses by {design.gdd_fs2:,.0f} fs²"
-            if design is not present and math.isfinite(present.gdd_fs2):
+            if self.present_is_ideal:
+                pulse += " (present lens: ideal, so not known)" if design is not present else ""
+            elif design is not present and math.isfinite(present.gdd_fs2):
                 pulse += f" (present lens {present.gdd_fs2:,.0f})"
-            said.append(pulse + f" at {self.gdd_wavelength_nm:g} nm")
+            pulse += f" at {self.gdd_wavelength_nm:g} nm"
+            if NOT_COUNTED in design.space_and_pulse.gdd_note:
+                pulse += f" ({design.space_and_pulse.gdd_note})"
+            said.append(pulse)
+        space = design.space_and_pulse
+        if space.pulse_fs is not None and space.pulse_behind_fs is not None:
+            said.append(
+                f"a pulse of {space.pulse_fs:g} fs leaves {space.pulse_behind_fs:.0f} fs long"
+            )
+        if self.request.free_space_mm is not None and self.request.free_space_gaps:
+            free_mm = self.request.free_at_place_mm(space)
+            said.append(f"{max(free_mm, 0.0):.1f} mm free {self.request.free_space_words}")
+        if not design.keeps_limits:
+            broken = limits_not_kept(space, self.request)
+            said.append(f"does not keep the limits asked for ({', and '.join(broken)})")
         if design.discontinued:
             said.append("no longer sold")
         return "; ".join(said)
@@ -309,6 +375,7 @@ class LensSwapResult:
             lens = f"{design.name} ({design.supplier})" if design.supplier else design.name
             marks = ", present lens" if design.is_present_lens else ""
             marks += ", no longer sold" if design.discontinued else ""
+            marks += "" if design.keeps_limits else ", over the limits"
             lines.append(
                 f"{design.rank:<6}{check.quality:>9.4g}"
                 + (
@@ -321,6 +388,8 @@ class LensSwapResult:
                 + (f"{gdd:>9.0f}" if math.isfinite(gdd) else f"{'?':>9}")
                 + f"  {lens}{marks}"
             )
+        if self.gdd_not_counted:
+            lines.append(f"GDD: {self.gdd_not_counted}")
         return "\n".join(lines)
 
     def _what_was_searched(self) -> str:

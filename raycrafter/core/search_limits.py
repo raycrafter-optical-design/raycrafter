@@ -2,8 +2,9 @@
 how much a short laser pulse may be stretched.
 
 ``SearchLimits`` holds what is asked. The request of each search inherits it (``TubeLensRequest``,
-``ScanLensRequest``, ``ExpanderRequest``), so both limits are asked for in the same words
-everywhere.
+``ScanLensRequest``, ``ExpanderRequest``, ``LensSwapRequest``), so both limits are asked for in the
+same words everywhere. Swapping a lens of a finished design has rules of its own for where the space
+may be, as that design can have anything on its bench (``lens_swap_limits``).
 
 **A space kept free** is for a dichroic, a cube or a mount: before the first lens, behind the
 last, or between two lenses. It is measured as a mount would need it: along the axis, between the
@@ -33,7 +34,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 
-from raycrafter.core import fast_trace
+from raycrafter.core import fast_trace, plate_tilt
 from raycrafter.core.dispersion import (
     broadened_pulse_fs,
     compute_dispersion,
@@ -41,9 +42,10 @@ from raycrafter.core.dispersion import (
 )
 from raycrafter.core.gaps import SURFACE_SAMPLE_COUNT, air_gaps, facing_surface
 from raycrafter.core.glass_path import AIR
+from raycrafter.core.lens_shapes import LensShape
 from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses
 from raycrafter.core.prescription import face_sag
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState
 
 if TYPE_CHECKING:
     from raycrafter.core.expander_task import ExpanderTask
@@ -126,6 +128,23 @@ class SearchLimits:
             return already_mm
         return max(already_mm, self.free_space_mm)
 
+    @property
+    def free_space_words(self) -> str:
+        """Where the space is to be, in words."""
+        return place_words(self.free_space_at)
+
+    def free_at_place_mm(self, measured: SpaceAndPulse) -> float:
+        """The free length that a finished design has where it is asked for."""
+        between = measured.free_between_mm
+        if self.free_space_at == BEFORE:
+            return measured.free_before_mm
+        if self.free_space_at == BEHIND:
+            return measured.free_behind_mm
+        if self.free_space_at == BETWEEN:
+            return max(between, default=0.0)
+        number = _gap_number(self.free_space_at) - 1
+        return between[number] if number < len(between) else 0.0
+
 
 AnyLimits = TypeVar("AnyLimits", bound=SearchLimits)
 
@@ -162,8 +181,13 @@ def checked_place(place: Any) -> str:
     return asked
 
 
-def checked_limits(request: AnyLimits, wavelengths_nm: tuple[float, ...]) -> AnyLimits:
-    """The request with its limits filled in. ``wavelengths_nm`` are its own, in order.
+def checked_limits(
+    request: AnyLimits,
+    wavelengths_nm: tuple[float, ...],
+    check_place: Callable[[Any], str] = checked_place,
+) -> AnyLimits:
+    """The request with its limits filled in. ``wavelengths_nm`` are its own, in order;
+    ``check_place`` gives the place of the free space as the request is to have it.
 
     Raises
     ------
@@ -194,7 +218,7 @@ def checked_limits(request: AnyLimits, wavelengths_nm: tuple[float, ...]) -> Any
         raise ValueError(f"The wavelength of the pulse is in nm: {wavelength:g} nm is too short")
     return replace(
         request,
-        free_space_at=checked_place(request.free_space_at),
+        free_space_at=check_place(request.free_space_at),
         pulse_wavelength_nm=float(wavelength),
     )
 
@@ -253,15 +277,17 @@ def _gvd(glass: str, wavelength_nm: float) -> float:
 def gdd_of_lenses(lenses: OrientedLenses, wavelength_nm: float) -> np.ndarray:
     """The GDD (fs^2) of each oriented lens along the axis; NaN where a glass has no dispersion
     formula."""
-    of_shape = [
-        sum(
-            _gvd(surface.material_after, wavelength_nm) * surface.thickness_after
-            for surface in shape.surfaces[:-1]
-            if surface.material_after != AIR
-        )
-        for shape in lenses.shapes
-    ]
+    of_shape = [gdd_of_shape(shape, wavelength_nm) for shape in lenses.shapes]
     return np.array(of_shape, dtype=float)[lenses.shape_index]
+
+
+def gdd_of_shape(shape: LensShape, wavelength_nm: float) -> float:
+    """The same of one lens shape."""
+    return sum(
+        _gvd(surface.material_after, wavelength_nm) * surface.thickness_after
+        for surface in shape.surfaces[:-1]
+        if surface.material_after != AIR
+    )
 
 
 @dataclass
@@ -420,7 +446,8 @@ class SpaceAndPulse:
     free_before_mm : float
         From where the light is defined (the pupil, the scan mirror) to the nearest glass.
     free_between_mm : list of float
-        In each gap between lenses, rims included.
+        In each gap between lenses, rims included. (Where other things stand on the bench too, in
+        each gap between any two elements.)
     free_behind_mm : float
         From the glass of the last lens to the image plane.
     gdd_fs2 : float or None
@@ -459,7 +486,7 @@ class SpaceAndPulse:
         return "unknown" if self.gdd_fs2 is None else f"{self.gdd_fs2:.0f}"
 
 
-def _reach_mm(element: AnyElement, at_back: bool) -> float:
+def reach_mm(element: AnyElement, at_back: bool) -> float:
     """How far an element's glass reaches beyond the vertex of its front or back face (mm)."""
     face = facing_surface(element, at_back)
     if face is None:
@@ -467,32 +494,37 @@ def _reach_mm(element: AnyElement, at_back: bool) -> float:
     surface, clear_radius_mm, glass_radius_mm = face
     heights = np.linspace(0.0, glass_radius_mm, SURFACE_SAMPLE_COUNT)
     sag_mm = face_sag(surface, heights, clear_radius_mm)
-    return float(sag_mm.max() if at_back else -sag_mm.min())
+    reach = float(sag_mm.max() if at_back else -sag_mm.min())
+    return reach + plate_tilt.rim_reach_mm(element)  # 0 but for a tilted plate
 
 
 def free_lengths(state: OpticalState) -> tuple[float, list[float], float]:
     """The empty lengths of a design (mm), measured on the lenses as they stand on the bench,
     rims included: before the first lens, between each two (0 where one lens stands in the other's
-    hollow), and behind the last."""
-    lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
+    hollow), and behind the last. Whatever else stands on the bench (an aperture, a mirror)
+    ends a free length as a lens does."""
+    elements = state.elements
     between = [
-        max(gap.width_mm - _reach_mm(front, at_back=True) - _reach_mm(back, at_back=False), 0.0)
-        for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
+        max(gap.width_mm - reach_mm(front, at_back=True) - reach_mm(back, at_back=False), 0.0)
+        for gap, front, back in zip(air_gaps(state), elements, elements[1:], strict=False)
     ]
     return (
-        float(lenses[0].z - state.source_z - _reach_mm(lenses[0], at_back=False)),
+        float(elements[0].z - state.source_z - reach_mm(elements[0], at_back=False)),
         between,
-        float(state.image_z - lenses[-1].back_z - _reach_mm(lenses[-1], at_back=True)),
+        float(state.image_z - elements[-1].back_z - reach_mm(elements[-1], at_back=True)),
     )
 
 
-def space_and_pulse(state: OpticalState, request: SearchLimits) -> SpaceAndPulse:
+def space_and_pulse(
+    state: OpticalState, request: SearchLimits, field_index: int = 0
+) -> SpaceAndPulse:
     """What a design leaves empty and how it stretches a pulse, by RayCrafter's own dispersion
-    analysis (``dispersion.compute_dispersion``) of the ray along the axis."""
+    analysis (``dispersion.compute_dispersion``) of the ray along the axis: the central ray of
+    the field at ``field_index``, which is to be the one on the axis."""
     assert request.pulse_wavelength_nm is not None
     before_mm, between_mm, behind_mm = free_lengths(state)
     wavelength_nm = request.pulse_wavelength_nm
-    on_axis = replace(state.fields[0], wavelength_nm=wavelength_nm)
+    on_axis = replace(state.fields[field_index], wavelength_nm=wavelength_nm)
     result = compute_dispersion(replace(state, fields=[on_axis], selected_field_index=0))
     known = math.isfinite(result.gdd_fs2)
     note = result.unavailable_reason or " ".join(
@@ -516,19 +548,10 @@ def limits_not_kept(measured: SpaceAndPulse, request: SearchLimits) -> list[str]
     """Each limit that a finished design does not keep, in words."""
     over = []
     if request.free_space_mm is not None:
-        place = request.free_space_at
-        between = measured.free_between_mm
-        if place == BEFORE:
-            free_mm = measured.free_before_mm
-        elif place == BEHIND:
-            free_mm = measured.free_behind_mm
-        elif place == BETWEEN:
-            free_mm = max(between, default=0.0)
-        else:
-            number = _gap_number(place) - 1
-            free_mm = between[number] if number < len(between) else 0.0
-        if free_mm < request.free_space_mm - ROUNDING_MM:
-            over.append(f"less than {request.free_space_mm:g} mm is free {place_words(place)}")
+        if request.free_at_place_mm(measured) < request.free_space_mm - ROUNDING_MM:
+            over.append(
+                f"less than {request.free_space_mm:g} mm is free {request.free_space_words}"
+            )
     largest = request.gdd_limit_fs2
     if largest is not None:
         if measured.gdd_fs2 is None:
@@ -558,7 +581,7 @@ def limit_sentences(request: SearchLimits) -> list[str]:
     said = []
     if request.free_space_mm is not None:
         said.append(
-            f"{request.free_space_mm:g} mm stay free {place_words(request.free_space_at)}, counted "
+            f"{request.free_space_mm:g} mm stay free {request.free_space_words}, counted "
             "along the axis between the nearest glass, rims included. A holder that reaches beyond "
             "its lens takes some of it."
         )
@@ -596,7 +619,7 @@ def _sample_combinations(
 
 
 @dataclass
-class _Reached:
+class Reached:
     """The best that combinations reach of each limit while they keep the other (or, as
     ``any_...``, while they need not)."""
 
@@ -653,7 +676,7 @@ def limits_in_the_way(
     if limits is None:
         return []
     free_task = replace(task, limits=None)
-    reached = _Reached()
+    reached = Reached()
     work_out: Callable[[Any, np.ndarray, np.ndarray], tuple] = complete or _complete_lens
     first_gaps_mm: Sequence[float] = (0.0,)  # ``complete`` sets its own
     if complete is None:
@@ -675,7 +698,7 @@ def limits_in_the_way(
             )
     if not reached.allowed:
         return []  # nothing would do even without them: what else is asked is the reason
-    return _what_would_help(reached, limits, request)
+    return what_would_help(reached, limits, request)
 
 
 def _free_at_place(
@@ -703,11 +726,11 @@ def _free_at_place(
     return free[:, limits.place] if limits.place < free.shape[1] else np.full(count, -math.inf)
 
 
-def _what_would_help(reached: _Reached, limits: TaskLimits, request: SearchLimits) -> list[str]:
+def what_would_help(reached: Reached, limits: TaskLimits, request: SearchLimits) -> list[str]:
     """``limits_in_the_way`` in sentences."""
     said = []
     space, pulse = request.free_space_mm is not None, limits.gdd_fs2 is not None
-    where = place_words(request.free_space_at)
+    where = request.free_space_words
     if space and reached.any_longest_mm < limits.free_mm - ROUNDING_MM:
         said.append(
             f"THE FREE SPACE IS IN THE WAY: the longest that these lenses leave {where}, with all "

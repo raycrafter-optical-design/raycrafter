@@ -53,6 +53,12 @@ def swap_request_for(
     known_coatings_only: bool = False,
     allow_discontinued: bool = False,
     designs: int = DESIGNS_LISTED,
+    free_space_mm: float | None = None,
+    free_space_at: int | str = "between",
+    largest_gdd_fs2: float | None = None,
+    pulse_fs: float | None = None,
+    longest_pulse_fs: float | None = None,
+    pulse_wavelength_nm: float | None = None,
 ) -> LensSwapRequest:
     """A request with the lens, and the element in front of each gap, given as an index or an id."""
     if focal_lengths_mm is not None and len(focal_lengths_mm) != 2:
@@ -76,6 +82,12 @@ def swap_request_for(
         known_coatings_only=known_coatings_only,
         allow_discontinued=allow_discontinued,
         designs=designs,
+        free_space_mm=free_space_mm,
+        free_space_at=str(free_space_at),
+        largest_gdd_fs2=largest_gdd_fs2,
+        pulse_fs=pulse_fs,
+        longest_pulse_fs=longest_pulse_fs,
+        pulse_wavelength_nm=pulse_wavelength_nm,
     )
 
 
@@ -100,14 +112,14 @@ def _known(value: Any) -> Any:
 def _alternative_to_plain(result: LensSwapResult, alternative: LensAlternative) -> dict:
     """One lens of the list as plain data; ``apply_lens_swap`` takes it as it is."""
     plain = asdict(alternative)
-    del plain["changes"]
+    del plain["changes"], plain["space_and_pulse"]
     return {
         "name": alternative.name,
         **plain,
         "same_shape": list(alternative.same_shape),
         "notes": list(alternative.notes),
         "transmission": _known(alternative.transmission),
-        "gdd_fs2": _known(alternative.gdd_fs2),
+        **alternative.space_and_pulse.to_plain(),  # with its gdd_fs2
         "in_words": result.in_words(alternative),
         "in_place_of": result.element_id,
         "gaps": [

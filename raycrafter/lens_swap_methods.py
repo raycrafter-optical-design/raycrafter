@@ -48,6 +48,12 @@ class LensSwapMethods:
         magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT,
         smallest_gap_mm: float = SMALLEST_GAP_MM,
         preference_margin_percent: float = PREFERENCE_MARGIN_PERCENT,
+        free_space_mm: float | None = None,
+        free_space_at: int | str = "between",
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
     ) -> LensSwapResult:
@@ -91,6 +97,24 @@ class LensSwapMethods:
             True to try parts that are no longer sold too; they are marked.
         designs : int
             How many lenses to list.
+        free_space_mm : float, optional
+            A length that stays empty, for a dichroic, a cube or a mount, counted along the axis
+            between the nearest glass, rims included. The search looks for the best lens with it.
+        free_space_at : str
+            Where: "before" or "behind" the lens that is swapped, "between" (any two lenses), in one
+            gap ("gap 1" is behind the first lens of the design, "gap 2" behind the second), or an
+            element's id for the gap behind it. A gap that is not one of ``gaps`` keeps its
+            length: too short a one is refused.
+        largest_gdd_fs2 : float, optional
+            The most group delay dispersion that the glass of the whole design may add, in fs^2:
+            how much a short pulse is stretched. Each design's is listed, limit or not. Refused
+            where it is not known, as for some black boxes and light guides. A datasheet objective's
+            own, or an ideal lens's, is not known and not counted: the result says so, and the limit
+            is for the rest alone.
+        pulse_fs, longest_pulse_fs : float, optional
+            The same limit as pulse lengths (FWHM, Gaussian): in front, and the longest behind.
+        pulse_wavelength_nm : float, optional
+            Where the dispersion counts. Default: the middle one of the design's wavelengths.
         progress : callable, optional
             Called with the fraction done (0 to 1) and what is being done.
         stop : callable, optional
@@ -135,6 +159,12 @@ class LensSwapMethods:
             known_coatings_only=known_coatings_only,
             allow_discontinued=allow_discontinued,
             designs=designs,
+            free_space_mm=free_space_mm,
+            free_space_at=free_space_at,
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
         )
         return find_better_lenses(state, request, progress, stop)
 
