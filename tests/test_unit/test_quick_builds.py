@@ -1,0 +1,59 @@
+"""The builds of a search (``quick_builds``) against those of the tolerance analysis (#593)."""
+
+import numpy as np
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core.quick_builds import simulated_builds
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerances import with_tolerances
+
+BUILDS = 6
+WAVELENGTHS_NM = [920.0, 1040.0]
+FAST_PAIR = [("LF1822-B", False), ("LB1471-B", False)]
+
+
+def bench_of(parts, gaps_mm, beam_mm, angle_deg=0.0) -> Bench:
+    """Lenses on the axis, focused."""
+    bench = Bench(empty=True)
+    for number, (part_number, turned) in enumerate(parts):
+        bench.add_lens(part_number, 100.0 + 60.0 * number)
+        if turned:
+            bench.flip_lens(number)
+    for number, gap_mm in enumerate(gaps_mm):
+        bench.set_gap(number, gap_mm)
+    light = {"wavelength_nm": 980.0, "vergence_dioptres": 0.0, "angle_deg": angle_deg}
+    bench.set_field(0, diameter_mm=beam_mm, **light)
+    bench.autofocus()
+    return bench
+
+
+def quick_and_full(state):
+    """The same builds by the search's way and by the tolerance analysis."""
+    settings = {"monte_carlo_builds": BUILDS, "wavelengths_nm": WAVELENGTHS_NM}
+    state = with_tolerances(state, settings)
+    *_, quick = simulated_builds(state, WAVELENGTHS_NM, BUILDS, 4, lambda fraction, text: None)
+    return quick, run_tolerance_analysis(state, builds_only=True)
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 0.5])
+def test_every_build_comes_out_as_in_the_tolerance_analysis(angle_deg):
+    bench = bench_of(FAST_PAIR, [2.8], 10.0, angle_deg=angle_deg)
+    quick, full = quick_and_full(bench.state())
+    assert quick.strehl.shape == (BUILDS, len(quick.grid.lights))
+    assert ([] if quick.adjusted_gap is None else [quick.adjusted_gap]) == full.compensator_gaps
+    # The gap that is set in each goes a few hundredths of a millimetre further or less far
+    assert quick.strehl == pytest.approx(full.monte_carlo.strehls, abs=0.025)
+    difference = quick.strehl.min(axis=1) - full.monte_carlo.worst_strehl
+    assert np.mean(difference) == pytest.approx(0.0, abs=0.01)
+    assert quick.design_strehl == pytest.approx(full.nominal_compensated.worst_strehl, abs=0.005)
+
+
+def test_they_come_in_batches_and_the_last_one_has_them_all():
+    state = bench_of([("AC254-200-B", False)], [], 10.0).state()
+    told = []
+    batches = simulated_builds(state, [980.0], 5, 2, lambda fraction, text: told.append(text))
+    results = list(batches)
+    assert [len(each.strehl) for each in results] == [2, 4, 5]
+    assert np.array_equal(results[0].strehl, results[-1].strehl[:2])
+    assert told[-1] == "build 5 of 5"

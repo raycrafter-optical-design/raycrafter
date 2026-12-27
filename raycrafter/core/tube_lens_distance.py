@@ -22,14 +22,15 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import focusing
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.quick_builds import strehl_of_build
 from raycrafter.core.search_limits import BEFORE
+from raycrafter.core.searched_design import reported_fields
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
-from raycrafter.core.wavefront_results import WavefrontVsFieldResult, compute_wavefront_vs_field
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 # From the back of the objective to the first glass: the threads, and the first lens's own mount
@@ -38,8 +39,6 @@ DISTANCES_TRIED = 4
 BETTER_BY = 0.01  # a farther place must be better by this share of the merit
 ABOUT_AS_GOOD = 0.05  # of the worst Strehl ratio on paper
 HALVINGS = 3  # the end of the range is found to an eighth of what the search may choose from
-ANGLES = 3  # from the axis to the largest: those the search measures at (``REPORTED_FIELDS``)
-PLANE_STEP_DEPTHS_OF_FOCUS = 1.0
 
 Stop = Callable[[], bool]
 
@@ -171,29 +170,15 @@ def strehl_at(
     summary = compute_design_summary(moved)
     if summary.rays_transmitted != summary.rays_launched:
         return None
-    wavelength_mm = light.wavelengths_nm[light.reference] * 1e-6
-    step_mm = PLANE_STEP_DEPTHS_OF_FOCUS * wavelength_mm * (summary.f_number or 10.0) ** 2
-    planes = moved.image_z + step_mm * np.array([-1.0, 0.0, 1.0])
-    errors = [_mean_square(_swept(moved, light, float(plane))) for plane in planes]
-    curve = np.polyfit(planes - planes[1], errors, 2) if np.all(np.isfinite(errors)) else [0.0]
-    best = planes[1]
-    if curve[0] > 0.0:
-        best += float(np.clip(-curve[1] / (2.0 * curve[0]), -3.0 * step_mm, 3.0 * step_mm))
-    swept = _swept(moved, light, float(best))
-    if swept is None:
+    try:  # a build without errors
+        worst = float(strehl_of_build(moved, _measured_grid(moved, light), {}).min())
+    except ValueError:
         return None
-    strehl = np.where(np.isfinite(swept.strehl), swept.strehl, swept.strehl_bound)
-    worst = float(np.min(strehl))
     return worst if math.isfinite(worst) else None
 
 
-def _swept(state: OpticalState, light: Light, image_z: float) -> WavefrontVsFieldResult | None:
-    """The wavefronts over the field with the image plane at ``image_z``; None if there are none."""
-    focusing.set_image_z(state, image_z)
-    angles = ANGLES if light.field_deg > 0.0 else 1
-    swept = compute_wavefront_vs_field(state, light.field_deg, angles)
-    return None if swept.unavailable_reason else swept
-
-
-def _mean_square(swept: WavefrontVsFieldResult | None) -> float:
-    return math.nan if swept is None else float(np.mean(np.square(swept.rms_waves)))
+def _measured_grid(state: OpticalState, light: Light) -> FieldGrid:
+    """The angles and wavelengths that a found design is measured at: those of its beams."""
+    angles = [(0.0, share) for share in reported_fields(light)]
+    wavelengths = [float(each) for each in light.wavelengths_nm]
+    return FieldGrid(list(state.fields), angles, wavelengths, light.field_deg, 0)

@@ -27,9 +27,9 @@ from raycrafter.core.fast_trace import Light
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.quick_builds import Builds, simulated_builds
 from raycrafter.core.state import OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import ToleranceResult, run_tolerance_analysis
-from raycrafter.core.tolerances import with_tolerances
+from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -40,9 +40,8 @@ GOOD_STREHL = 0.8  # a build at or above this counts as good
 TRIALS_BETWEEN_COLLECTIONS = 8  # of the tolerance analysis, between two ``gc.collect()``
 FEWEST_BUILDS = 20  # before a design may be given up as clearly behind (``as_built``)
 LIKELY_ERRORS = 1.96  # standard errors either side that hold the true value 19 times in 20
-# The image plane is put where the mean square wavefront error over the fields is least, from
-# three planes this many depths of focus (wavelength x f-number squared) apart.
-PLANE_STEP_DEPTHS_OF_FOCUS = 2.0
+# How far ``refocus`` may move the image plane: depths of focus (wavelength x f-number squared)
+FARTHEST_REFOCUS_DEPTHS_OF_FOCUS = 6.0
 
 
 @dataclass(frozen=True)
@@ -299,33 +298,22 @@ def _selected(state: OpticalState, field_index: int) -> OpticalState:
     return replace(state, selected_field_index=field_index)
 
 
-def _mean_square_wavefront(state: OpticalState) -> float:
-    """The mean over the fields of the squared RMS wavefront error, in waves squared."""
-    values = [compute_psf(each).rms_wavefront_waves for each in _each_field(state)]
-    return float(np.mean(np.square(values)))
-
-
 def refocus(state: OpticalState, light: Light) -> float:
     """Put the image plane where the mean square wavefront error over all fields and
-    wavelengths is least (a parabola through three planes), and return its z. This is the one
-    flat image plane the search ranks by, found with RayCrafter's own wavefronts."""
+    wavelengths is least, and return its z. This is the one flat image plane the search ranks by,
+    found with RayCrafter's own wavefronts: how each changes with the plane is known from its
+    rays (``PupilWave.focus_parabola``), so they are traced once. The plane moves no further than
+    ``FARTHEST_REFOCUS_DEPTHS_OF_FOCUS``."""
     summary = compute_design_summary(state)
     f_number = summary.f_number or 10.0
     wavelength_mm = light.wavelengths_nm[light.reference] * 1e-6
-    step_mm = PLANE_STEP_DEPTHS_OF_FOCUS * wavelength_mm * f_number**2
-    middle = state.image_z
-    offsets = np.array([-step_mm, 0.0, step_mm])
-    errors = []
-    for offset in offsets:
-        focusing.set_image_z(state, middle + offset)
-        errors.append(_mean_square_wavefront(state))
-    curve = np.polyfit(offsets, errors, 2)
-    if np.all(np.isfinite(curve)) and curve[0] > 0.0:
-        best = middle + float(np.clip(-curve[1] / (2.0 * curve[0]), -3.0 * step_mm, 3.0 * step_mm))
-    else:  # no minimum near here: the plane with the least error of the three
-        best = middle + float(offsets[int(np.nanargmin(errors))])
-    focusing.set_image_z(state, best)
-    return best
+    reach_mm = FARTHEST_REFOCUS_DEPTHS_OF_FOCUS * wavelength_mm * f_number**2
+    waves = judged_waves(state, list(state.fields), SEARCH_PUPIL_SAMPLES)
+    _, slope, curve = np.mean([wave.focus_parabola() for wave in waves], axis=0)
+    if math.isfinite(slope) and curve > 0.0:
+        move_mm = float(np.clip(-slope / curve, -reach_mm, reach_mm))
+        focusing.set_image_z(state, state.image_z + move_mm)
+    return state.image_z
 
 
 def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Callable) -> list[float]:
@@ -342,7 +330,7 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
     field_count = len(reported_fields(light))
     # The focal length is that of the selected beam's wavelength: the middle one
     summary = compute_design_summary(_selected(state, light.reference))
-    psfs = [compute_psf(each) for each in _each_field(state)]
+    psfs = [compute_psf(each, with_picture=False) for each in _each_field(state)]
     # Where the Strehl ratio is too low to work out, the most it can be says as much
     strehls = [
         psf.strehl
@@ -405,14 +393,6 @@ class Stopped(Exception):
     """``as_built`` was told to stop, and has no result."""
 
 
-class _GivenUp(Exception):
-    """The tolerance analysis has enough builds of a design that is clearly behind."""
-
-    def __init__(self, result: ToleranceResult) -> None:
-        super().__init__()
-        self.result = result
-
-
 def median_error(values: np.ndarray) -> float:
     """The standard error of the median of independent values, whatever their distribution: from
     the two values between which the true median lies 19 times in 20 (order statistics)."""
@@ -423,34 +403,31 @@ def median_error(values: np.ndarray) -> float:
     return float(high - low) / (2.0 * LIKELY_ERRORS)
 
 
-def _as_built_of(result: ToleranceResult, wavelengths_nm: Sequence[float]) -> AsBuilt:
-    """What a tolerance analysis's builds so far say of a design."""
-    monte_carlo = result.monte_carlo
-    assert monte_carlo is not None
-    strehls = monte_carlo.worst_strehl  # 0 for a build no light gets through, never NaN
+def _as_built_of(builds: Builds, wavelengths_nm: list[float]) -> AsBuilt:
+    """What the builds so far say of a design."""
+    worst = builds.strehl.min(axis=1)
+    low, median, high = np.percentile(worst, (10, 50, 90))
     return AsBuilt(
-        median_strehl=float(np.percentile(strehls, 50)),
-        median_error=median_error(strehls),
-        low_strehl=float(np.percentile(strehls, 10)),
-        high_strehl=float(np.percentile(strehls, 90)),
-        share_good=float(np.mean(strehls >= GOOD_STREHL)),
-        design_strehl=float(result.nominal_compensated.worst_strehl),
-        builds=int(monte_carlo.builds),
-        wavelengths_nm=[float(w) for w in wavelengths_nm],
-        shimmed_gap=bool(result.compensator_gaps),
-        adjusted_gap=result.compensator_gaps[0] + 1 if result.compensator_gaps else None,
-        by_place=_by_place(result),
+        median_strehl=float(median),
+        median_error=median_error(worst),
+        low_strehl=float(low),
+        high_strehl=float(high),
+        share_good=float(np.mean(worst >= GOOD_STREHL)),
+        design_strehl=builds.design_strehl,
+        builds=len(worst),
+        wavelengths_nm=wavelengths_nm,
+        shimmed_gap=builds.adjusted_gap is not None,
+        adjusted_gap=None if builds.adjusted_gap is None else builds.adjusted_gap + 1,
+        by_place=_by_place(builds),
     )
 
 
-def _by_place(result: ToleranceResult) -> list[AsBuiltAt]:
+def _by_place(builds: Builds) -> list[AsBuiltAt]:
     """The builds at each distance from the middle of the image, the worst way and wavelength."""
-    monte_carlo, grid = result.monte_carlo, result.grid
-    assert monte_carlo is not None
-    share = np.round([math.hypot(*point) for point in grid.points], 6)
-    shares = np.tile(share, len(grid.wavelengths_nm))
+    share = np.round([math.hypot(*point) for point in builds.grid.points], 6)
+    shares = np.tile(share, len(builds.grid.wavelengths_nm))
     return [
-        AsBuiltAt.of(each, monte_carlo.strehls[:, shares == each].min(axis=1))
+        AsBuiltAt.of(each, builds.strehl[:, shares == each].min(axis=1))
         for each in np.unique(share)
     ]
 
@@ -463,9 +440,9 @@ def as_built(
     stop: Callable[[], bool] | None = None,
     is_behind: Callable[[AsBuilt], bool] | None = None,
 ) -> AsBuilt:
-    """The quality of a design as built: the tolerance analysis's Monte Carlo with the design's
-    default tolerances and mount, judged at ``wavelengths_nm``. Only the builds are worked out
-    (``run_tolerance_analysis(builds_only=True)``), which changes none of these numbers.
+    """The quality of a design as built: the builds of the tolerance analysis's Monte Carlo, with
+    the design's default tolerances and mount, judged at ``wavelengths_nm``. They are traced with
+    few rays (``quick_builds``), in a hundredth of the analysis's time.
 
     Parameters
     ----------
@@ -478,7 +455,7 @@ def as_built(
     progress : callable, optional
         Called with the fraction done (0 to 1) and what is being done.
     stop : callable, optional
-        Asked before every few builds; once it returns True, ``Stopped`` is raised.
+        Asked before every build; once it returns True, ``Stopped`` is raised.
     is_behind : callable, optional
         Asked of the numbers so far after every ``FEWEST_BUILDS`` builds; True ends it there, to
         save the time of a design that is clearly behind another.
@@ -490,41 +467,26 @@ def as_built(
     Stopped
         See ``stop``.
     """
-    settings = {
-        "monte_carlo_builds": int(builds),
-        "wavelengths_nm": [float(w) for w in wavelengths_nm],
-    }
-    steps = [0]
+    wavelengths = [float(each) for each in wavelengths_nm]
 
-    def tidy_and_tell(fraction: float, text: str) -> None:
+    def tell(fraction: float, text: str) -> None:
         if stop is not None and stop():
             raise Stopped
-        steps[0] += 1
-        if steps[0] % TRIALS_BETWEEN_COLLECTIONS == 0:
-            gc.collect()
         if progress is not None:
             progress(fraction, text)
 
-    def give_up_if_behind(so_far: ToleranceResult) -> None:
-        if is_behind is not None and is_behind(_as_built_of(so_far, wavelengths_nm)):
-            raise _GivenUp(so_far)
-
-    # Every trial builds an Optiland optic, whose parts refer to each other. Python frees such
+    # Every build makes an Optiland optic, whose parts refer to each other. Python frees such
     # objects only now and then, and with their rays the analyses of one search, one after
-    # another, came to 3 GB. So they are collected every few trials. What exists already (the
-    # catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
+    # another, came to 3 GB. So they are collected at the end of each batch. What exists already
+    # (the catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
     gc.freeze()
     try:
-        result = run_tolerance_analysis(
-            with_tolerances(state, settings),
-            tidy_and_tell,
-            on_partial=give_up_if_behind,
-            partial_every=FEWEST_BUILDS,
-            builds_only=True,
-        )
-    except _GivenUp as given_up:
-        result = given_up.result
+        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell):
+            gc.collect()
+            found = _as_built_of(so_far, wavelengths)
+            if is_behind is not None and is_behind(found):
+                break
     finally:
         gc.unfreeze()
         gc.collect()
-    return _as_built_of(result, wavelengths_nm)
+    return found

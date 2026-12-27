@@ -39,16 +39,17 @@ import numpy as np
 from raycrafter.core.build_model import BuildModel, Coordinate, expander_model, imaging_model
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
-from raycrafter.core.expander_measures import Spacing, strehl_of_build, with_gap_longer
+from raycrafter.core.expander_measures import Spacing, with_gap_longer
+from raycrafter.core.expander_measures import strehl_of_build as strehl_of_expander
 from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.quick_builds import errors_of, strehl_of_build
 from raycrafter.core.searched_design import Stopped, _plain
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
-    evaluate_build,
     field_grid,
 )
 
@@ -323,14 +324,6 @@ def _error_of_gain(before: np.ndarray, after: np.ndarray) -> float:
     return float(np.std(gains))
 
 
-def _errors_of(model: BuildModel, row: np.ndarray) -> dict[int, ElementErrors]:
-    """One build's errors, as the tolerance analysis takes them."""
-    by_element: dict[int, dict[str, float]] = {}
-    for (element, error), value in zip(model.coordinates, row, strict=True):
-        by_element.setdefault(element, {})[error] = float(value)
-    return {element: ElementErrors(**values) for element, values in by_element.items()}
-
-
 def _lens(state: OpticalState, index: int) -> str:
     return f"lens {index + 1} ({state.elements[index].name})"
 
@@ -459,7 +452,7 @@ def _advice(
                     0.6 + 0.4 * (number + build / count) / len(jobs),
                     f"Tracing build {build + 1} of {count} in full",
                 )
-                values.append(traced(_errors_of(model, rows[build])))
+                values.append(traced(errors_of(model.coordinates, rows[build])))
             strehls.append(np.array(values))
         return strehls
 
@@ -631,10 +624,7 @@ def imaging_advice(
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            try:
-                return evaluate_build(state, grid, errors).worst_strehl
-            except ValueError:  # it cannot be built
-                return 0.0
+            return float(strehl_of_build(state, grid, errors).min())
 
         def focal_length(design: OpticalState) -> float:
             return float(compute_design_summary(design).effective_focal_length_mm or math.nan)
@@ -674,7 +664,7 @@ def expander_advice(
         model = expander_model(state, list(lights), terms, _moves(state), spacing.gap, one_spacing)
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            return min(strehl_of_build(state, errors, lights, spacing, one_spacing)[0])
+            return min(strehl_of_expander(state, errors, lights, spacing, one_spacing)[0])
 
         def ratio(design: OpticalState) -> float:
             seen = compute_collimation(design)
