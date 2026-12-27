@@ -3,6 +3,7 @@
 import sys
 
 from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter.gui.main_window import MainWindow
@@ -35,6 +36,25 @@ class FakeClick:
 
     def scenePos(self):
         return self.scene_position
+
+
+def wait_until_laid_out(window: MainWindow, at_most: int = 50) -> None:
+    """Wait until the bench's plot stays where it is over two rounds of events.
+
+    Just after a window opens, the column of the plot's numbers can change its width once more
+    (seen on Windows: 35 to 23 px), which moves the bench. A test of the real mouse that takes
+    one place before that and one after it would miss by as much.
+    """
+    view_box = window.side_view.getPlotItem().vb
+    left_px, unchanged = None, 0
+    for _ in range(at_most):
+        QTest.qWait(10)
+        now_px = view_box.sceneBoundingRect().left()
+        unchanged = unchanged + 1 if now_px == left_px else 0
+        if unchanged == 2:
+            return
+        left_px = now_px
+    raise AssertionError(f"the plot still moves after {at_most} rounds of events")
 
 
 def scene_point_on_axis(side_view, z_mm: float) -> QPointF:
