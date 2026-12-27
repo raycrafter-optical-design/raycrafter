@@ -4,7 +4,7 @@
 `c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
-`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design`
+`c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design` `c.diesel2p_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
 `c.cylinder_focus` `c.cylinder_optiland` `c.section_view`.
 Tests (#365, #403): unit `test_cylinders` (a plano-convex cylinder's power section against the
@@ -54,6 +54,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   best focus. Mirrors and the primary's hole (#456: where the light back from the secondary
   crosses the primary's vertex plane) sized by meridional fans to the field's edge
   (`footprint_mm`). ~0.1-0.2 s.
+- `c.diesel2p_design`: the Diesel2p mesoscope's lenses (`c.diesel2p`) from the paper's tables (`PrintedSurface` rows,
+  never changed; source, licence and checks in its docstring), the gaps between the groups, a function per group
+  that gives its lenses from z = 0, and paraxial matrices at 910 nm. Tests `test_diesel2p_design`.
 - `c.hubble_design` (#422): the Hubble (`c.hubble`). Constants are Allen et al. 1990, Tables E-1/E-2
   (`PRIMARY_RADIUS_MM`, `AS_BUILT_PRIMARY_CONIC`, `DESIGN_PRIMARY_CONIC`, ...) and Lallo 2012,
   Table 1 (secondary 281 mm, 33 %); the source is in its docstring. `design_hubble(mirror)`

@@ -2,9 +2,9 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
-Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
+Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_correction_collar` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_own_housing` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
@@ -405,6 +405,10 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   asphere, secondary = on-axis cone, field fully lit to its edge, S_I cancelled, flat plate's S_I and
   the classic coma against Welford's sums for two spheres, the two flat secondaries' focus and
   primary).
+- `c.diesel2p`: `KIND` "diesel2p", one scan path of the Diesel2p mesoscope from the X galvo to the sample
+  (lenses: `c.diesel2p_design`, optics.md). One input `field_mm`, the scan each way at the sample;
+  `galvo_angle_deg` turns it into both galvos' angle (a fitted cubic, held to the trace by `test_diesel2p`).
+  The galvos are catalogue parts with their own labels ("X galvo"). No stop: a scanner's mirror cannot be one.
 - `c.hubble` (#422): `KIND` "hubble", the 2.4 m f/24 Ritchey-Chretien. One input `mirror`
   (`c.hubble_design.MIRRORS`: `original` as flown, `corrected`; default original). `build` =
   `design(inputs).elements()` (`c.hubble_design`, cached): the secondary's baffle (round, 33 % of D,

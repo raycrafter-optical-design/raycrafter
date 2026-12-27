@@ -132,6 +132,32 @@ def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
     window.close()
 
 
+def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, monkeypatch):
+    shown = []
+
+    def accepted(dialog):
+        shown.append(dialog.licence_label.text())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PublishedInstrumentDialog, "exec", accepted)
+    window = MainWindow(OpticalModel(empty=True))
+    menu = instruments_menu(window)
+    entries = [action.text() for action in menu.actions()]
+    assert entries[-2:] == ["Parabolic scan engine…", "Diesel2p…"]
+    menu.actions()[-1].trigger()
+    window.recompute_and_redraw()
+
+    assert "CC BY 4.0" in shown[0] and "creativecommons.org/licenses/by/4.0" in shown[0]
+    model = window.model
+    assert len(model.state.elements) == 22
+    settings = window.context_bar.instrument_settings
+    settings.boxes["field_mm"].setValue(1.0)
+    settings.rebuild_button.click()
+    assert next(iter(model.state.instruments.values())).inputs == {"field_mm": 1.0}
+    assert model.state.image_z - model.state.elements[-1].back_z == pytest.approx(0.5)
+    window.close()
+
+
 def test_placing_a_relay_and_selecting_it_shows_its_inputs(application, accept_dialogs):
     window = window_with_relay(application)
     bar, model = window.context_bar, window.model

@@ -62,6 +62,7 @@ import numpy as np
 from raycrafter.core import (
     assemblies,
     cage_cubes,
+    diesel2p,
     gaps,
     hubble,
     lens_coating,
@@ -101,6 +102,7 @@ KINDS: dict[str, InstrumentKind] = {
         hubble.KIND,
         cage_cubes.KIND,
         parabolic_scan_engine.KIND,
+        diesel2p.KIND,
     )
 }
 
