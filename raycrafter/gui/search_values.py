@@ -68,12 +68,15 @@ class _BoxWidget:
 
     def __init__(self, box: Box, changed: Callable[[], None]) -> None:
         self.box = box
+        self.is_typed = False  # by the user: it then follows no other value (``Box.follows``)
+        self.is_ours = True  # while the program changes it
         self.widget: QWidget
         self.value: Callable[[], Any]
         self.set_value: Callable[[Any], object]
         if box.kind == NUMBER:
             number = number_box(NUMBER_WIDTH_PX, box.limits, box.decimals, box.unit)
             number.setKeyboardTracking(True)  # the drawing follows the typing
+            number.valueChanged.connect(self._typed)  # before the form asks what follows what
             number.valueChanged.connect(changed)
             self.widget, self.value, self.set_value = number, number.value, number.setValue
         elif box.kind == CHOICE:
@@ -94,6 +97,22 @@ class _BoxWidget:
             self.widget, self.value, self.set_value = line, line.text, line.setText
         self.widget.setToolTip(box.tip)
         self.set_value(box.start)
+        self.is_ours = False
+
+    def _typed(self) -> None:
+        self.is_typed = self.is_typed or not self.is_ours
+
+    def follow(self, values: dict[str, Any]) -> bool:
+        """Take the value the others give, unless the user typed one. True if it changed."""
+        if self.box.follows is None or self.is_typed:
+            return False
+        value = self.box.follows(values)
+        if value == self.value():
+            return False
+        self.is_ours = True
+        self.set_value(value)
+        self.is_ours = False
+        return True
 
     def _make_choice(self, changed: Callable[[], None]) -> None:
         combo = drop_down(100)
@@ -316,6 +335,10 @@ class ValuesPage(QWidget):
         if not hasattr(self, "sketch"):  # the first boxes are still being filled in
             return
         values = self.values()
+        for row in self.rows.values():
+            for box in row.boxes:
+                if box.follow(values):  # which brings everything up to date itself
+                    return
         hints = self.form.hints(values)
         wrong, why = self.form.problem(values)
         for key, row in self.rows.items():

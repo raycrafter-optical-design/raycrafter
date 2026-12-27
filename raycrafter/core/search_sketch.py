@@ -279,7 +279,7 @@ def onto_detector(
             cubes.append(replace(part, z=z + part.half_width))
             z += 2.0 * part.half_width
     end_z = lens_zs[-1] + focal_length
-    # The first lens makes the light parallel, the last brings it together, one between is drawn weak
+    # The first lens makes the light parallel, the last a focus; one between is weak
     weak = [(each, math.inf) for each in lens_zs[1:-1]]
     bending = [(lens_zs[0], focal_length), *weak, (lens_zs[-1], focal_length)]
     lines = []

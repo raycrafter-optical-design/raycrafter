@@ -54,6 +54,9 @@ class Box:
         Of a tick box; for any other box, the words in front of it.
     tip : str
         A few words that name the box.
+    follows : callable or None
+        For a limit that depends on other values: what it is, from the values of the form, as long
+        as the user has not typed one. ``start`` is what it gives for the starting values.
     """
 
     key: str
@@ -65,6 +68,7 @@ class Box:
     choices: tuple[tuple[Any, str], ...] = ()
     text: str = ""
     tip: str = ""
+    follows: Callable[[Values], float] | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +158,21 @@ class SearchForm:
             for box in row.boxes:
                 values[box.key] = box.start
         return values
+
+
+def with_follower(form: SearchForm, box_key: str, follows: Callable[[Values], float]) -> SearchForm:
+    """The form with one number that follows the others until it is typed (``Box.follows``)."""
+
+    def changed(row: Row) -> Row:
+        boxes = tuple(
+            replace(box, follows=follows, start=follows(form.starting_values()))
+            if box.key == box_key
+            else box
+            for box in row.boxes
+        )
+        return replace(row, boxes=boxes)
+
+    return replace(form, rows=tuple(map(changed, form.rows)), more=tuple(map(changed, form.more)))
 
 
 def without_rows(form: SearchForm, *keys: str) -> SearchForm:

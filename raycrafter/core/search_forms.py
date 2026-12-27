@@ -54,6 +54,7 @@ FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
 COLOURS = "colours"  # the row of the wavelengths
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
+USUAL_CUBE = "DFM1/M"
 
 Ceiling = Callable[[Values], float | None]
 
@@ -690,7 +691,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                     Box(
                         "cube",
                         CHOICE,
-                        "C4W",
+                        USUAL_CUBE,
                         choices=(
                             (ANY_CUBE, "whichever is best"),
                             *((name, name) for name in part_numbers()),

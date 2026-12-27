@@ -8,9 +8,11 @@ from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton
 
+from raycrafter.core import collection_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.gui.search_list import two_lines
 from raycrafter.gui.search_pages import time_left_text
+from raycrafter.gui.search_values import ValuesPage
 from raycrafter.gui.search_window import SMALLEST_SIZE
 
 from .search_examples import NOTHING, example_report, example_window
@@ -331,3 +333,15 @@ def test_a_search_that_fails_while_another_page_shows_says_so_there(opened):
     assert "cannot be read" in window.running_bar.words.text()
     window.running_bar.button.click()
     assert window.page is window.values_page and "cannot be read" in window.message.text()
+
+
+def test_a_limit_follows_the_cubes_until_one_is_typed(application):
+    page = ValuesPage(collection_adapter.joined_form())
+    start = page.values()["longest"]
+    page.set_values({"cubes": 2})
+    follows = page.values()["longest"]
+    assert follows > start
+    page.rows["longest"].boxes[0].widget.setValue(260.0)
+    page.set_values({"cubes": 1})
+    assert page.values()["longest"] == 260.0
+    page.deleteLater()

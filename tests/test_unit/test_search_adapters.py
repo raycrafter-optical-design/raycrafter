@@ -319,3 +319,16 @@ def test_a_search_can_be_finished_early_or_cancelled(jobs):
     assert not worker.is_running
     with pytest.raises(RuntimeError, match="cancelled"):
         second.report()
+
+
+def test_the_longest_design_follows_the_cubes_and_must_hold_them():
+    form = collection_adapter.joined_form()
+    start = form.starting_values()
+    assert start["cube"] == "DFM1/M" and start["longest"] == 200.0
+    box = next(box for row in form.more for box in row.boxes if box.key == "longest")
+    two_large = {**start, "cubes": 2, "cube": "DFM2"}
+    taken = sum(collection_adapter.cubes_mm(two_large))
+    assert box.follows(two_large) == pytest.approx(taken + 150.0, abs=5.0)
+    assert f"the cubes take {taken:.0f} mm" in form.hints(two_large)["longest"]
+    assert form.problem({**two_large, "longest": taken})[0] == "longest"
+    assert form.problem({**two_large, "longest": box.follows(two_large)}) == ("", "")
