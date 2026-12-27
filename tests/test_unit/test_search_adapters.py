@@ -22,6 +22,8 @@ from raycrafter.core.collection_scene import LensSlot
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.expander_search import find_beam_expanders
+from raycrafter.core.fast_trace import Light
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_forms import (
     EXPANDER,
@@ -31,8 +33,17 @@ from raycrafter.core.search_forms import (
     SCAN_LENS,
     TUBE_LENS,
 )
-from raycrafter.core.search_report import BOUGHT, SIMPLE, report_from_plain, report_to_plain
+from raycrafter.core.search_report import (
+    BOUGHT,
+    SIMPLE,
+    design_figures,
+    practice_words,
+    report_from_plain,
+    report_to_plain,
+)
+from raycrafter.core.searched_design import PlacedPart, build_design, measure
 from raycrafter.core.tube_lens_search import find_tube_lenses
+from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_expander_table import small_expander_catalog
 from tests.small_lens_table import small_catalog
 from tests.small_scan_lens_table import small_scan_catalog
@@ -109,8 +120,18 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert told[-1].best is not None and told[-1].best.low is not None  # judged as built
     assert not told[0].can_finish and told[-1].can_finish
 
-    assert report.measure.name == "Strehl ratio when built"
-    best = report.designs[0]
+    best, measure = report.designs[0], report.measure
+    assert measure.name == "Strehl ratio" and measure.in_practice
+    assert [where for where, _value in best.places] in (
+        ["middle", "edge"],
+        ["middle", "half way", "edge"],
+    )
+    figures = " \u00b7 ".join(f"{value:.2f} {where}" for where, value in best.places)
+    assert design_figures(measure, best) == figures
+    assert practice_words(measure, best) == f"tolerancing suggests {best.value:.2f} in practice"
+    assert report.order_words.startswith("In order of what tolerancing suggests in practice")
+    assert "Tolerancing the best designs" in told[-1].stages
+    assert "built" not in report.summary and "worst place" in report.summary
     assert best.tie_group == 1 and best.low <= best.value <= best.high
     assert best.adjustments_known and best.advice and report.summary
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
@@ -122,6 +143,23 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     shown = compute_design_summary(result.benches[best.key]).effective_focal_length_mm
     facts = {fact.name: fact.value for fact in best.facts}
     assert facts["Focal length"] == f"{shown:.1f} mm"
+
+
+@pytest.mark.parametrize(
+    "angle_deg, edge", [(1.0, (0.65, 0.78)), (2.0, (0.0, 0.15)), (3.0, (0.0, 0.04))]
+)
+def test_one_achromat_is_sharp_in_the_middle_and_blurred_at_the_edge(angle_deg, edge):
+    """The operator's AC508-200-A looked like a fault with one figure for both: focused on the
+    axis it is nearly perfect there, and the edge of the image is far out of focus."""
+    light = Light(semi_diameter_mm=10.0, field_deg=angle_deg, wavelengths_nm=(555.0,))
+    catalog = load_catalog()
+    part = PlacedPart("Thorlabs", "AC508-200-A")
+    model = OpticalModel(catalog, empty=True)
+    model.state = build_design(catalog, [part], [], 150.0, light, 190.0)
+    model.autofocus(move_source=False)
+    strehl = measure(model.state, light, catalog).strehl
+    assert strehl[0] == pytest.approx(0.996, abs=0.003)
+    assert edge[0] <= strehl[-1] <= edge[1]
 
 
 def test_a_tube_lens_nothing_can_make_says_why_and_what_would_help(few_tube_lenses):

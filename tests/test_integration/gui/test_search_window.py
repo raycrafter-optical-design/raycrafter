@@ -266,3 +266,22 @@ def test_the_time_left_is_said_in_round_numbers():
     assert time_left_text(33.0) == "About 30 seconds left"
     assert time_left_text(62.0) == "About 1 minute left"
     assert time_left_text(431.0) == "About 7 minutes left"
+
+
+def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_everywhere(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    report = window.report
+    best = report.designs[0]
+    practice = f"olerancing suggests {best.value:.2f} in practice"
+    places = [f"{value:.2f} {where}" for where, value in best.places]
+    assert [where for where, _value in best.places] == ["middle", "edge"]
+    row = window.compare_page.designs.item(1)
+    texts = [row.data(Qt.ItemDataRole.AccessibleTextRole)]
+    texts.append(window.compare_page.pane.verdict.text())
+    texts.append(window.compare_page.strip.tiles[best.key].accessibleName())
+    window.look_closer()
+    texts.append(window.close_page.verdict.text())
+    for text in texts:
+        assert text.index(places[0]) < text.index(places[1]) < text.index(practice)
+    assert "In order of what tolerancing suggests" in window.compare_page.order_words.text()

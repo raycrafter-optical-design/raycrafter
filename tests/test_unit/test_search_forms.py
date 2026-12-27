@@ -99,6 +99,7 @@ def test_a_report_comes_back_from_plain_data_as_it_was():
         (Fact("Length", "20 mm"),),
         (Adjustment("The camera", 1.0, 0.1),),
         lengths=(Length(0.0, 1.0, "1.0 mm"),),
+        places=(("middle", 0.97), ("edge", 0.85)),
     )
     measure = Measure("Sharpness", "", 0.0, 1.0, words=((0.8, "sharp"),))
     report = SearchReport("asked", measure, (design,), lens_counts=(LensCount(1, "a"),))
@@ -107,6 +108,7 @@ def test_a_report_comes_back_from_plain_data_as_it_was():
     again = back.designs[0]
     assert again.parts == design.parts and again.facts == design.facts
     assert again.adjustments == design.adjustments and again.lengths == design.lengths
+    assert again.places == design.places
     np.testing.assert_array_equal(again.drawing.rays[0][0][1], LINE[1])
 
 

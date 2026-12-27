@@ -75,9 +75,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_expander(request_of(values))
-    reporter = Reporter(
-        request, _facts, "of the light behind, at the worst colour", has_image=False
-    )
+    reporter = Reporter(request, _facts, "at the worst colour", has_image=False)
     steps = Steps(TIMES, shares_of(request), news)
     asked = expander_form().asked(values)
     try:
@@ -108,7 +106,7 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to last"),
         light_lost(design),
         Fact(
-            "Strehl ratio on paper",
+            "Strehl ratio of the design",
             " / ".join(f"{each:.2f}" for each in expander.strehl),
             f"at {by_colour} nm",
         ),
@@ -122,8 +120,8 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Space right to within",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"of the {('first', 'second')[expander.adjusted_gap - 1]} gap; that error alone costs a "
-            "fifth of the Strehl ratio",
+            f"of the {('first', 'second')[expander.adjusted_gap - 1]} gap; that error alone costs "
+            "a fifth of the Strehl ratio",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:

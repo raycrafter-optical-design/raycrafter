@@ -31,7 +31,9 @@ from raycrafter.core.search_report import (
     Part,
     ReportedDesign,
     SearchReport,
+    design_figures,
     length_words,
+    practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
 from raycrafter.gui.style import section_label, serif_family
@@ -185,10 +187,22 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
     """The figure, how good that is, and its range, as rich text."""
     measure = report.measure
     word = measure.word(design.value)
+    practice = practice_words(measure, design)
+    if practice:  # the design's own figures first, and what is known of the building under them
+        name = f"{escape(measure.name)} of the design"
+        under = f"{practice[0].upper()}{practice[1:]}"
+        figures = design_figures(measure, design)
+        word, size = f"{under}: {word}" if word else under, 17
+    else:
+        name, figures, size = escape(measure.name), design_figures(measure, design), 21
     text = (
-        f"<span style=\"font-family: '{serif_family()}'; font-size: 21px; font-weight: bold;\">"
-        f"{measure.text(design.value)}</span>&nbsp; {escape(measure.name)}"
-        + (f": <b>{escape(word)}</b>" if word else "")
+        f"<span style=\"font-family: '{serif_family()}'; font-size: {size}px; font-weight: bold;\">"
+        f"{escape(figures)}</span>&nbsp; {name}"
+        + (
+            (f"<br><b>{escape(word)}</b>" if practice else f": <b>{escape(word)}</b>")
+            if word
+            else ""
+        )
     )
     if design.low is not None and design.high is not None and report.range_words:
         limits = f"{measure.text(design.low)} to {measure.text(design.high)}"

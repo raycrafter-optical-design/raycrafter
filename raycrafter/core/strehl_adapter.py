@@ -1,5 +1,6 @@
 """What the adapters of the tube lens, scan lens and beam expander searches share (#593): these
-judge designs by the Strehl ratio when built (``tube_lens_result.FoundDesign``).
+judge designs by the Strehl ratio that tolerancing suggests in practice
+(``tube_lens_result.FoundDesign``).
 
 ``request_limits`` turns the form's rows of limits into the request's; ``Steps`` an engine's
 progress into the window's stages; ``Reporter`` a design and a whole result into the window's
@@ -61,7 +62,7 @@ STAGE_NAMES = {
     FEW: "Try every pair",
     THREES: "Try groups of three",
     CHECK: "Check the best in full",
-    BUILD: "Build the best on paper, many times",
+    BUILD: "Tolerancing the best designs",
     ADJUST: "Find what to make adjustable",
 }
 # What the engines are doing with groups of three, and how the window says it
@@ -225,7 +226,7 @@ class Reporter:
     facts : callable
         What this search has to say of a design: the facts, the most important first.
     judged_at : str
-        Where the worst Strehl ratio is taken, for the measure's explanation.
+        Where the worst Strehl ratio is taken, e.g. "at the worst place of the image".
     has_image : bool
         False if the light leaves parallel.
     """
@@ -236,26 +237,28 @@ class Reporter:
     has_image: bool = True
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
-        """The Strehl ratio when built; on paper if no design was built."""
+        """The Strehl ratio in practice; the design's own if none was toleranced."""
         figures = [
             figure
             for design in designs
             if design.kind == FOUND
-            for figure in (design.value, design.low)
+            for figure in (design.value, design.low, *(value for _where, value in design.places))
             if figure is not None
         ]
         lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
-        where = f"{self.judged_at}; 1 is perfect"
+        design = "The design itself is without errors"
+        if self.has_image:
+            design += ", with the camera where the image as a whole is sharpest"
+        practice = (
+            f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
+        )
         return Measure(
-            name="Strehl ratio when built" if built else "Strehl ratio on paper",
-            explanation=(
-                f"The middle one of many builds with the usual errors, {where}"
-                if built
-                else f"With no errors in the building, {where}"
-            ),
+            name="Strehl ratio",
+            explanation=f"1 is perfect. {design}{practice if built else ''}.",
             lowest=max(0.0, min(lowest, USUAL_LOWEST)),
             highest=1.0,
             words=WORDS if self.has_image else WORDS_WITHOUT_IMAGE,
+            in_practice=built,
         )
 
     def design(
@@ -283,6 +286,7 @@ class Reporter:
             value=value,
             low=low,
             high=high,
+            places=self.places(design),
             drawing=drawing_of(
                 design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
             ),
@@ -320,7 +324,7 @@ class Reporter:
                 said = "the camera focused anew"
                 if gap is not None:
                     said += f", and the {ORDINALS[gap - 1]} gap set for the best image,"
-            notes.append(f"The figure when built is with {said} in each build.")
+            notes.append(f"The figure in practice is with {said} in each build.")
         return tuple(in_plain_units(note) for note in dict.fromkeys(notes))
 
     def report(
@@ -368,18 +372,50 @@ class Reporter:
             designs=tuple(found),
             beside=tuple(others),
             lens_counts=_lens_counts(result.by_lens_count, found, others),
-            summary=result.lens_count_advice.replace("as built", "when built"),
+            summary=self._lens_count_words(result.lens_count_advice, built),
             range_words="Eight builds in ten",
-            order_words=(
-                "Equally good designs are too close to tell apart: choose by size or lens count."
-                if has_ties
-                else ""
-            ),
+            order_words=self._order_words(built, has_ties),
             searched=self.searched(result, built, threes),
             left_out=(*_catalogue_left_out(result), *map(in_plain_units, left_out)),
             stopped=result.stopped,
         )
         return SearchResult(report, benches)
+
+    def places(self, design: FoundDesign) -> tuple[tuple[str, float], ...]:
+        """The Strehl ratio of the design itself: in the middle of the image and at its edge, or
+        at the shortest and the longest wavelength; between these too where it is worst there."""
+        measures = design.measures
+        names: tuple[str, ...] = ("middle", "half way", "edge")
+        values = measures.strehl
+        if not self.has_image:
+            expander = design.expander  # type: ignore[attr-defined]
+            names = tuple(f"at {each:g} nm" for each in expander.wavelengths_nm)
+            values = expander.strehl
+        named = list(zip(names, values, strict=False))
+        if len(named) == 1:
+            return (("middle" if self.has_image else "", named[0][1]),)
+        lowest = min(named[1:-1], key=lambda each: each[1], default=None)
+        ends = (named[0], named[-1])
+        if lowest is not None and lowest[1] < min(ends[0][1], ends[1][1]) - 0.005:
+            return (ends[0], lowest, ends[1])
+        return ends
+
+    def _order_words(self, built: bool, has_ties: bool) -> str:
+        """What the list is ordered by, in one line."""
+        by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
+        said = f"In order of {by}, {self.judged_at}."
+        if has_ties:
+            said += " Equally good: too close to tell apart, so choose by size or lens count."
+        return said
+
+    def _lens_count_words(self, advice: str, built: bool) -> str:
+        """The engine's advice on the number of lenses, saying once which figure it is."""
+        if not advice:
+            return ""
+        which = "What tolerancing suggests in practice" if built else "Strehl ratios of the designs"
+        for words in (" as built", " on paper"):
+            advice = advice.replace(words, "")
+        return f"{which}, {self.judged_at}. {advice}"
 
     def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
         """What was looked at, in short sentences."""
@@ -388,8 +424,8 @@ class Reporter:
         if built:
             mount = DEFAULT_MOUNT
             lines.append(
-                f"Each was then built on paper up to {self.request.as_built_builds} times, every "
-                f"lens up to {mount.decentre_mm:g} mm off centre, {mount.tilt_deg:.2g}\u00b0 tilted "
+                f"Tolerancing: up to {self.request.as_built_builds} builds of each, every lens "
+                f"up to {mount.decentre_mm:g} mm off centre, {mount.tilt_deg:.2g}\u00b0 tilted "
                 f"and {mount.gap_mm:g} mm out of place, as in Thorlabs' lens tubes, and with the "
                 "makers' own tolerances."
             )
@@ -473,7 +509,7 @@ def field_places(design: FoundDesign) -> str:
 def paper_strehl(design: FoundDesign, where: str) -> Fact:
     """The Strehl ratio without errors."""
     figures = " / ".join(f"{each:.2f}" for each in design.measures.strehl)
-    return Fact("Strehl ratio on paper", figures, where)
+    return Fact("Strehl ratio of the design", figures, where)
 
 
 def spot_facts(design: FoundDesign, has_colours: bool) -> list[Fact]:
@@ -524,7 +560,8 @@ def _adjustments(advice: AdjustmentAdvice) -> tuple[Adjustment, ...]:
             travel_mm=each.travel_mm,
             precision_mm=each.precision_mm,
             gain=(
-                f"Strehl ratio when built {each.strehl_before:.2f} \u2192 {each.strehl_with:.2f}"
+                f"Tolerancing then suggests {each.strehl_with:.2f} in practice instead of "
+                f"{each.strehl_before:.2f}"
                 + ("." if each.is_sure else ", though that is not sure.")
             ),
         )
@@ -543,7 +580,8 @@ def _advice(advice: AdjustmentAdvice, has_image: bool) -> tuple[str, ...]:
     else:
         said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
     said[0] += (
-        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within {length_words(advice.focus_precision_mm)}."
+        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
+        f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
         named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)

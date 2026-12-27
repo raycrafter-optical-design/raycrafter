@@ -352,9 +352,9 @@ def tube_lens_form() -> SearchForm:
         ),
         outlook=lambda values: [
             (
-                "Every design is judged as built",
-                "Lenses are never quite centred or spaced as drawn. The search builds each good "
-                "design many times on paper, with the usual errors, and ranks by the result.",
+                "It says what to expect in practice too",
+                "Lenses are never quite centred or spaced as drawn. Tolerancing works out each "
+                "good design many times with the usual errors, and the list is in that order.",
             ),
             _time_words(_minutes(values["most_lenses"])),
         ],

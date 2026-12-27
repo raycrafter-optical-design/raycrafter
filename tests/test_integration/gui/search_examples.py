@@ -33,7 +33,7 @@ STAGES = (
     "Try pairs",
     "Try groups of three",
     "Check the best in full",
-    "Build the best on paper",
+    "Tolerancing the best designs",
 )
 GUIDE_CEILING = 0.945  # the real one for a 5 mm guide of NA 0.59 and the PDA45
 
@@ -108,7 +108,7 @@ class ExampleSearch:
 
 
 def example_searches() -> list[ExampleSearch]:
-    """Every search the window can offer; those with no example of their own have the tube lens's."""
+    """Every search the window can offer; the tube lens's report where there is no example."""
     tube = example_report(forms.TUBE_LENS)
     better = example_report(forms.BETTER_LENS)
     present = next(design for design in better.beside if design.kind == PRESENT)
