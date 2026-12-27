@@ -7,8 +7,9 @@ import time
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter.core.spots import LIT_PUPIL, PATTERN
-from raycrafter.gui import exact_spots
+from raycrafter.gui import exact_spots, redraw_budget
 from raycrafter.gui.main_window import MainWindow
+from tests.test_unit.test_compiled_trace import SLOW_OBJECTIVE
 from tests.test_unit.test_light_cut_policy import lightly_cut_bench
 
 
@@ -63,3 +64,55 @@ def test_a_change_drops_the_exact_pass(application, monkeypatch, discard_unsaved
     assert window.exact_spots.timer.isActive()
     window.close()
     assert not window.exact_spots.timer.isActive()  # no pass after the window has gone
+
+
+def load_slow_objective(window: MainWindow) -> None:
+    window.model.new_design()
+    window.model.add_lens(SLOW_OBJECTIVE, "Other")
+
+
+def test_the_spots_of_a_slow_design_follow_the_rays(
+    application, monkeypatch, discard_unsaved_changes
+):
+    monkeypatch.setattr(redraw_budget, "BUDGET_MS", 0.0)  # every redraw takes too long
+    monkeypatch.setattr(exact_spots, "HELD_BACK_MS", 10)
+    window = MainWindow()
+    load_slow_objective(window)
+    window.recompute_and_redraw()
+    assert window.drawn_traces is not None
+    assert window.drawn_traces[1].spots_held_back
+    assert measured_by(window) == PATTERN  # the edit shows at once ...
+    assert wait_for(lambda: measured_by(window) != PATTERN)  # ... and the spots after it
+    in_full = window.model.trace_fast()
+    assert not window.drawn_traces[1].spots_held_back
+    assert window.drawn_traces[1].spots[0].rms_radius == in_full.spots[0].rms_radius
+    window.close()
+
+
+def test_a_design_within_the_budget_does_not_wait(
+    application, monkeypatch, discard_unsaved_changes
+):
+    monkeypatch.setattr(redraw_budget, "BUDGET_MS", 1e9)
+    window = MainWindow()
+    load_slow_objective(window)
+    window.recompute_and_redraw()
+    assert window.drawn_traces is not None
+    assert not window.drawn_traces[1].spots_held_back
+    assert measured_by(window) != PATTERN
+    window.close()
+
+
+def test_the_budget_goes_by_the_last_redraw_in_full(monkeypatch):
+    monkeypatch.setattr(redraw_budget, "BUDGET_MS", 100.0)
+    budget = redraw_budget.RedrawBudget()
+    assert budget.before_spots_s(dragging=False) > 0.0
+    budget.took(dragging=False, traces_ms=1e6, held_back=False)
+    assert budget.before_spots_s(dragging=False) == 0.0
+    budget.took(dragging=False, traces_ms=1.0, held_back=True)  # says nothing of the spots
+    assert budget.before_spots_s(dragging=False) == 0.0
+    budget.took(dragging=False, traces_ms=1.0, held_back=False)  # the exact spots after it
+    assert budget.before_spots_s(dragging=False) > 0.0
+    budget.took(dragging=True, traces_ms=1e6, held_back=False)
+    assert budget.before_spots_s(dragging=True) == 0.0
+    budget.took(dragging=False, traces_ms=1.0, held_back=False)  # released: the next finds out
+    assert budget.before_spots_s(dragging=True) > 0.0

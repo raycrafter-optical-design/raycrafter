@@ -86,6 +86,7 @@ def main() -> None:
     # seconds and much longer on a cold disk cache, so it gets its own message.
     progress.message("Loading the optics library (Optiland)...")
     import raycrafter.core.model  # noqa: F401  (the slow import, so that it gets its message)
+    from raycrafter.core.compiled_trace import compile_now
 
     progress.message("Loading the rest of the interface...")
     from raycrafter.gui.main_window import MainWindow
@@ -97,6 +98,7 @@ def main() -> None:
     # only when the compiled code is not already cached on disk, so only then is the user told.
     progress.message("Setting up the optical system...")
     with announce_numba_compilation(progress.message):
+        compile_now()
         window = MainWindow()  # a fresh start opens the packaged default design, as saved
     window.show()
     progress.finish(window)
