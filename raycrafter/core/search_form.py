@@ -56,7 +56,13 @@ class Box:
         A few words that name the box.
     follows : callable or None
         For a limit that depends on other values: what it is, from the values of the form, as long
-        as the user has not typed one. ``start`` is what it gives for the starting values.
+        as the user has not typed one; None leaves it as it is. ``start`` is what it gives for the
+        starting values.
+    shown : callable or None
+        For a box that only some values of the others need: whether it is shown, from the values.
+        None: always.
+    empty : str
+        For a number that need not be given: what stands in the box for its least value, 0.
     """
 
     key: str
@@ -68,7 +74,23 @@ class Box:
     choices: tuple[tuple[Any, str], ...] = ()
     text: str = ""
     tip: str = ""
-    follows: Callable[[Values], float] | None = None
+    follows: Callable[[Values], float | None] | None = None
+    shown: Callable[[Values], bool] | None = None
+    empty: str = ""
+
+
+def number(
+    key: str,
+    start: float,
+    unit: str,
+    limits: tuple[float, float],
+    decimals: int = 0,
+    text: str = "",
+    tip: str = "",
+    empty: str = "",
+) -> Box:
+    """A number box."""
+    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty)
 
 
 # How strictly a search holds to a number
@@ -94,6 +116,8 @@ class Row:
     held : str
         For a row with a number to type, how strictly the search holds to it, one of ``HELD``; it
         is shown before the hint. Empty where a box says it: "within" 1 %, "at most" 120 fs.
+    shown : callable or None
+        As ``Box.shown``, for the whole row.
     """
 
     key: str
@@ -102,6 +126,7 @@ class Row:
     hint: str = ""
     switch: bool | None = None
     held: str = ""
+    shown: Callable[[Values], bool] | None = None
 
 
 def _no_hints(_values: Values) -> dict[str, str]:

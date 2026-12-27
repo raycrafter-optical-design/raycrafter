@@ -31,6 +31,7 @@ from raycrafter.core.fast_trace import Light
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_curve import ANGLES, finer, strehl_by_angle
+from raycrafter.core.search_form import AT_LEAST, EXACTLY
 from raycrafter.core.search_forms import (
     EXPANDER,
     FREE_SPACE,
@@ -39,6 +40,7 @@ from raycrafter.core.search_forms import (
     SCAN_LENS,
     TUBE_LENS,
 )
+from raycrafter.core.search_objective import AS_ANGLE
 from raycrafter.core.search_report import (
     BOUGHT,
     SIMPLE,
@@ -55,6 +57,7 @@ from tests.small_lens_table import small_catalog
 from tests.small_scan_lens_table import small_scan_catalog
 
 TUBE = {"focal_mm": 200.0, "beam_mm": 20.0, "angle_deg": 3.0, "to_lens_mm": 150.0}
+TUBE |= {"to_lens_how": EXACTLY, "angle_how": AS_ANGLE}
 
 
 def tube_values(**changes) -> dict:
@@ -119,8 +122,13 @@ def test_the_forms_have_only_the_rows_their_search_takes():
 
 def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     told = []
-    result = tube_lens_adapter.run(tube_values(), told.append, never)
+    values = tube_values(to_lens_how=AT_LEAST, to_lens_mm=100.0)  # the search chooses from there
+    result = tube_lens_adapter.run(values, told.append, never)
     report = result.report
+    stands = next(
+        each for each in report.designs[0].facts if each.name == "Objective to first lens"
+    )
+    assert 100.0 <= float(stands.value.split()[0]) <= 300.0 and stands.detail
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))  # none was missed
     assert told[-1].best is not None and told[-1].best.low is not None  # judged as built

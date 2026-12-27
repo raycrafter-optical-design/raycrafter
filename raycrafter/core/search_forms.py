@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from raycrafter.core.folded_drawing import FoldedDrawing
@@ -25,7 +26,6 @@ from raycrafter.core.search_form import (
     FROM_NM,
     JOINED,
     LONGEST_WAVELENGTH_NM,
-    NUMBER,
     SHORTEST_WAVELENGTH_NM,
     TICK,
     TO_NM,
@@ -35,9 +35,23 @@ from raycrafter.core.search_form import (
     Row,
     SearchForm,
     Values,
+    number,
     wavelengths_of,
 )
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, greatest_gdd_fs2
+from raycrafter.core.search_objective import (
+    ANGLE,
+    FIELD,
+    angle_rows,
+    asked_words,
+    back_aperture_boxes,
+    back_aperture_words,
+    is_from_objective,
+    largest_angle_deg,
+    magnification_words,
+    objective_words,
+    tube_lens_mm,
+)
 from raycrafter.core.search_sketch import (
     MIRROR,
     REAR_FOCAL_PLANE,
@@ -66,19 +80,6 @@ Ceiling = Callable[[Values], float | None]
 
 
 # ------------------------------------------------------------------- shared rows
-
-
-def number(
-    key: str,
-    start: float,
-    unit: str,
-    limits: tuple[float, float],
-    decimals: int = 0,
-    text: str = "",
-    tip: str = "",
-) -> Box:
-    """A number box."""
-    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip)
 
 
 def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> Row:
@@ -328,6 +329,11 @@ SCANNING_TOO = (
 # allowance is for one lens, and for lenses that are as close as they go
 FOCAL_WITHIN, OUT_WITHIN = "focal_within", "out_within"
 EXACT_WITH_A_GAP = "exact where a gap can set it"
+# How the distance to the first lens is given. "Any" lets the search choose it
+TO_LENS_HOW, ANY_DISTANCE = "to_lens_how", "any distance"
+FROM_THE_BACK = "from the back of the objective"
+DRAWN_AT_SHARE = 0.4  # of the focal length: where the drawing has the first lens if any will do
+LARGEST_ANGLE_DEG, LARGEST_SCAN_DEG = 30.0, 40.0
 BACK_APERTURE = "Back aperture diameter"  # of the objective
 
 
@@ -335,25 +341,45 @@ def tube_lens_form() -> SearchForm:
     """A tube lens behind an infinity-corrected objective."""
 
     def sketch(values: Values) -> Sketch:
+        how, to_lens_mm = values[TO_LENS_HOW], values["to_lens_mm"]
+        if how == ANY_DISTANCE:
+            to_lens_mm = DRAWN_AT_SHARE * values["focal_mm"]
         drawn = focusing_lens(
             values["beam_mm"],
-            values["angle_deg"],
-            values["to_lens_mm"],
+            largest_angle_deg(values),
+            to_lens_mm,
             values["focal_mm"],
             values["most_lenses"],
             REAR_FOCAL_PLANE,
             "camera",
+            to_lens_words={ANY_DISTANCE: how, AT_LEAST: f"{how} {to_lens_mm:g} mm"}.get(how, ""),
         )
         if values[FREE_SPACE]:
-            image_z = values["to_lens_mm"] + values["focal_mm"]
+            image_z = to_lens_mm + values["focal_mm"]
             add_space(drawn, values["free_where"], values["free_mm"], image_z)
         return drawn
 
     def hints(values: Values) -> dict[str, str]:
-        image_mm = _image_mm(values["focal_mm"], values["angle_deg"])
-        return {**shared_hints(values), "angle": f"makes an image {image_mm:.1f} mm across"}
+        angle_deg = largest_angle_deg(values)
+        image_mm = _image_mm(values["focal_mm"], angle_deg)
+        shows = f"{angle_deg:.2f}\u00b0 either way, " if is_from_objective(values) else ""
+        chosen = "the search tries several and says which is best"
+        return {
+            **shared_hints(values),
+            "angle": f"{shows}an image {image_mm:.1f} mm across",
+            "objective": objective_words(values),
+            "beam": back_aperture_words(values),
+            "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
+            "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
+        }
 
     def problem(values: Values) -> tuple[str, str]:
+        if largest_angle_deg(values) > LARGEST_ANGLE_DEG:
+            row = FIELD if is_from_objective(values) else ANGLE
+            return (
+                row,
+                f"More than {LARGEST_ANGLE_DEG:g}\u00b0 either way: too much for this search",
+            )
         if values["longest"] < 0.5 * values["focal_mm"]:
             return "longest", "Too short for this focal length"
         if values["room_mm"] >= values["longest"]:
@@ -365,31 +391,47 @@ def tube_lens_form() -> SearchForm:
         "Tube lens",
         "Makes the image behind an objective, on the camera.",
         rows=(
+            *angle_rows(
+                Row(
+                    ANGLE,
+                    "Largest angle",
+                    (number("angle_deg", 3.0, "\u00b0", (0.0, LARGEST_ANGLE_DEG), 1),),
+                    held=UP_TO,
+                )
+            ),
             Row(
                 "focal",
                 "Focal length",
-                (number("focal_mm", 200.0, " mm", (10.0, 1000.0)), within_box(FOCAL_WITHIN, 1.0)),
+                (
+                    replace(
+                        number("focal_mm", 200.0, " mm", (10.0, 1000.0), 1), follows=tube_lens_mm
+                    ),
+                    within_box(FOCAL_WITHIN, 1.0),
+                ),
                 EXACT_WITH_A_GAP,
             ),
             Row(
                 "beam",
                 BACK_APERTURE,
-                (number("beam_mm", 20.0, " mm", (0.5, 100.0), 1),),
-                "of the objective",
+                back_aperture_boxes("beam_mm", 20.0, (0.5, 100.0)),
                 held=EXACTLY,
-            ),
-            Row(
-                "angle",
-                "Largest angle",
-                (number("angle_deg", 3.0, "\u00b0", (0.0, 30.0), 1),),
-                held=UP_TO,
             ),
             Row(
                 "to_lens",
                 "Objective to first lens",
-                (number("to_lens_mm", 150.0, " mm", (0.0, 1000.0)),),
-                "from the back of the objective",
-                held=EXACTLY,
+                (
+                    Box(
+                        TO_LENS_HOW,
+                        CHOICE,
+                        ANY_DISTANCE,
+                        choices=tuple((how, how) for how in (ANY_DISTANCE, AT_LEAST, EXACTLY)),
+                        tip="Whether the distance matters to you",
+                    ),
+                    replace(
+                        number("to_lens_mm", 150.0, " mm", (0.0, 1000.0), tip=FROM_THE_BACK),
+                        shown=lambda values: values[TO_LENS_HOW] != ANY_DISTANCE,
+                    ),
+                ),
             ),
             colours_row(VISIBLE_NM, TOGETHER),
             lenses_row(3, 3),
@@ -411,7 +453,7 @@ def tube_lens_form() -> SearchForm:
         sketch=sketch,
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, back aperture {values['beam_mm']:g} mm, "
-            f"up to {values['angle_deg']:g}\u00b0, {in_words(values)}"
+            f"{asked_words(values)}, {in_words(values)}"
         ),
         outlook=lambda values: [
             (
@@ -529,11 +571,18 @@ def scan_lens_form() -> SearchForm:
 def scan_and_tube_form() -> SearchForm:
     """A scan lens and a tube lens chosen as one system."""
 
+    def at_mirror_deg(values: Values) -> float:
+        if not is_from_objective(values):
+            return values["angle_deg"]
+        wider = values["back_mm"] / values["beam_mm"]  # the angle grows as the light narrows
+        slope = wider * math.tan(math.radians(largest_angle_deg(values)))
+        return math.degrees(math.atan(slope))
+
     def sketch(values: Values) -> Sketch:
         ratio = values["back_mm"] / values["beam_mm"]
         scan_f_mm = values["longest"] / (2.0 * (1.0 + ratio)) * 0.92
         drawn = scan_and_tube(
-            values["beam_mm"], values["angle_deg"], scan_f_mm, ratio * scan_f_mm, 2
+            values["beam_mm"], at_mirror_deg(values), scan_f_mm, ratio * scan_f_mm, 2
         )
         if values[FREE_SPACE]:
             add_space(drawn, values["free_where"], values["free_mm"], drawn.planes[1].z)
@@ -541,11 +590,23 @@ def scan_and_tube_form() -> SearchForm:
 
     def hints(values: Values) -> dict[str, str]:
         ratio = values["back_mm"] / values["beam_mm"]
+        at_objective_deg = values["angle_deg"] / ratio
+        if is_from_objective(values):
+            at_objective_deg = largest_angle_deg(values)
+        shows = f"\u00b1{at_mirror_deg(values):.1f}\u00b0 at the mirror, "
         return {
             **shared_hints(values),
             "back": f"the laser is made {ratio:.1f} times wider, to fill it",
-            "angle": f"becomes \u00b1{values['angle_deg'] / ratio:.1f}\u00b0 at the objective",
+            "angle": (shows if is_from_objective(values) else "")
+            + f"\u00b1{at_objective_deg:.2f}\u00b0 at the objective",
+            "objective": objective_words(values),
         }
+
+    def problem(values: Values) -> tuple[str, str]:
+        if at_mirror_deg(values) > LARGEST_SCAN_DEG:
+            row = FIELD if is_from_objective(values) else ANGLE
+            return row, f"More than {LARGEST_SCAN_DEG:g}\u00b0 either way at the mirror"
+        return shared_problem(values)
 
     return SearchForm(
         SCAN_AND_TUBE,
@@ -559,16 +620,18 @@ def scan_and_tube_form() -> SearchForm:
                 "on the scanning mirror",
                 held=EXACTLY,
             ),
-            Row(
-                "angle",
-                "Scan angle, either way",
-                (number("angle_deg", 10.0, "\u00b0", (0.5, 40.0), 1),),
-                held=UP_TO,
+            *angle_rows(
+                Row(
+                    ANGLE,
+                    "Scan angle, either way",
+                    (number("angle_deg", 10.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1),),
+                    held=UP_TO,
+                )
             ),
             Row(
                 "back",
                 BACK_APERTURE,
-                (number("back_mm", 14.0, " mm", (1.0, 60.0), 1),),
+                back_aperture_boxes("back_mm", 14.0, (1.0, 60.0)),
                 held=EXACTLY,
             ),
             colours_row(LASER_NM, TOGETHER),
@@ -595,7 +658,7 @@ def scan_and_tube_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"laser {values['beam_mm']:g} mm wide at \u00b1{values['angle_deg']:g}\u00b0 onto "
+            f"laser {values['beam_mm']:g} mm wide at \u00b1{at_mirror_deg(values):.3g}\u00b0 onto "
             f"{values['back_mm']:g} mm, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -609,7 +672,7 @@ def scan_and_tube_form() -> SearchForm:
         ],
         folded=shared_words,
         hints=hints,
-        problem=shared_problem,
+        problem=problem,
     )
 
 

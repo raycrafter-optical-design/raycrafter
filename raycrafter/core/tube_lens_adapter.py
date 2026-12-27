@@ -8,8 +8,17 @@ It has no Qt code.
 from __future__ import annotations
 
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
-from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import COLOURS, FOCAL_WITHIN, tube_lens_form
+from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
+from raycrafter.core.search_forms import (
+    ANY_DISTANCE,
+    COLOURS,
+    FOCAL_WITHIN,
+    FREE_SPACE,
+    TO_LENS_HOW,
+    tube_lens_form,
+)
+from raycrafter.core.search_limits import BEFORE
+from raycrafter.core.search_objective import largest_angle_deg
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -27,6 +36,7 @@ from raycrafter.core.strehl_adapter import (
     spot_facts,
     with_engine_check,
 )
+from raycrafter.core.tube_lens_distance import LEAST_FOR_MOUNTS_MM
 from raycrafter.core.tube_lens_request import TubeLensRequest, checked
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
@@ -44,14 +54,16 @@ def joined_form() -> SearchForm:
 
 def request_of(values: Values) -> TubeLensRequest:
     """What the form asks for."""
+    nearest_mm, farthest_mm = _distances(values)
     return TubeLensRequest(
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
-        field_deg=values["angle_deg"],
+        field_deg=largest_angle_deg(values),
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
-        pupil_distance_mm=values["to_lens_mm"],
+        pupil_distance_mm=nearest_mm,
+        farthest_pupil_distance_mm=farthest_mm,
         longest_mm=values["longest"],
         least_room_behind_mm=values["room_mm"],
         most_lenses=values["most_lenses"],
@@ -60,6 +72,18 @@ def request_of(values: Values) -> TubeLensRequest:
         any_coating=values["any_coating"],
         **request_limits(values),
     )
+
+
+def _distances(values: Values) -> tuple[float, float | None]:
+    """The nearest and the farthest that the first lens may stand; None for the farthest where the
+    form gives the distance itself."""
+    how = values[TO_LENS_HOW]
+    if how == EXACTLY:
+        return values["to_lens_mm"], None
+    nearest_mm = LEAST_FOR_MOUNTS_MM if how == ANY_DISTANCE else values["to_lens_mm"]
+    if values[FREE_SPACE] and values["free_where"] == BEFORE:
+        nearest_mm = max(nearest_mm, values["free_mm"])
+    return nearest_mm, nearest_mm + values["focal_mm"]
 
 
 def run(values: Values, news: News, stop: Stop) -> SearchResult:
@@ -76,7 +100,12 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     asked = tube_lens_form().asked(values)
     try:
         result = find_tube_lenses(
-            request, None, steps, stop, lambda design: steps.show_best(reporter, design)
+            # Not with every value filled in: the widest lens follows from the distance
+            request_of(values),
+            None,
+            steps,
+            stop,
+            lambda design: steps.show_best(reporter, design),
         )
     except ValueError as reason:  # it makes sense, but there is no lens to try
         why, advice = _why_nothing(request, None)
@@ -108,9 +137,25 @@ def _facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
         Fact("Focal length", f"{measures.focal_length_mm:.1f} mm", "at the middle colour"),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to camera"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to camera"),
+        *_distance_facts(design, request),
         light_lost(design),
         *spot_facts(design, len(request.wavelengths_nm) > 1),
     ]
+
+
+def _distance_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
+    """Where the first lens stands, and where else it might; nothing if the user said where."""
+    if request.farthest_pupil_distance_mm is None:
+        return []
+    words = ""
+    if design.good_pupil_range_mm is not None:
+        nearest, farthest = design.good_pupil_range_mm
+        words = (
+            f"about as good from {nearest:.0f} to {farthest:.0f} mm, focused again"
+            if farthest - nearest > 1.0
+            else "clearly less good farther away"
+        )
+    return [Fact("Objective to first lens", f"{design.pupil_distance_mm:.0f} mm", words)]
 
 
 def _why_nothing(
@@ -135,7 +180,7 @@ def _why_nothing(
     for_width = [narrower]
     if request.field_deg > 0.0:
         for_width.insert(0, smaller)
-        if request.pupil_distance_mm:
+        if (request.pupil_distance_mm or 0.0) > LEAST_FOR_MOUNTS_MM:
             for_width.insert(0, nearer)
     if result is None:
         suits = "lets" if request.any_coating else "has a coating that lets"

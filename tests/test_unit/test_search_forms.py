@@ -178,6 +178,7 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
             assert not row.held, row.key
             continue
         by_a_box = {box.text for box in numbers} & {WITHIN, AT_MOST, AT_LEAST}
+        by_a_box |= {name for box in row.boxes for _value, name in box.choices} & set(HELD)
         assert row.held in HELD or by_a_box, row.key
         assert not (row.held and by_a_box), row.key  # one word, not two
         assert not any(word in row.name for word in HELD), row.key

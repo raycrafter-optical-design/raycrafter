@@ -159,9 +159,10 @@ def focusing_lens(
     start_name: str,
     image_name: str,
     start_is: str = PUPIL,
+    to_lens_words: str = "",
 ) -> Sketch:
     """A tube lens or a scan lens: parallel light at three angles from one place, brought to a
-    flat image."""
+    flat image. ``to_lens_words`` is written at the first distance in place of its number."""
     image_z = to_lens_mm + focal_length_mm
     slope = math.tan(math.radians(angle_deg))
     half_height = 1.15 * (0.5 * beam_mm + slope * to_lens_mm)
@@ -174,7 +175,7 @@ def focusing_lens(
             SketchPlane(image_z, image_half, IMAGE, image_name),
         ],
         spans=[
-            SketchSpan(0.0, to_lens_mm, f"{to_lens_mm:g} mm"),
+            SketchSpan(0.0, to_lens_mm, to_lens_words or f"{to_lens_mm:g} mm"),
             SketchSpan(to_lens_mm, image_z, f"f = {focal_length_mm:g} mm"),
         ],
     )

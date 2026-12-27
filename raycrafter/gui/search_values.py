@@ -70,11 +70,13 @@ class _BoxWidget:
         self.box = box
         self.is_typed = False  # by the user: it then follows no other value (``Box.follows``)
         self.is_ours = True  # while the program changes it
+        self.words: QLabel | None = None  # those in front of it
         self.widget: QWidget
         self.value: Callable[[], Any]
         self.set_value: Callable[[Any], object]
         if box.kind == NUMBER:
             number = number_box(NUMBER_WIDTH_PX, box.limits, box.decimals, box.unit)
+            number.setSpecialValueText(box.empty)
             number.setKeyboardTracking(True)  # the drawing follows the typing
             number.valueChanged.connect(self._typed)  # before the form asks what follows what
             number.valueChanged.connect(changed)
@@ -107,12 +109,20 @@ class _BoxWidget:
         if self.box.follows is None or self.is_typed:
             return False
         value = self.box.follows(values)
-        if value == self.value():
+        if value is None or value == self.value():
             return False
         self.is_ours = True
         self.set_value(value)
         self.is_ours = False
         return True
+
+    def show_if_needed(self, values: dict[str, Any]) -> None:
+        """Show the box, or hide it where the values of the others make it mean nothing."""
+        if self.box.shown is not None:
+            is_shown = self.box.shown(values)
+            self.widget.setVisible(is_shown)
+            if self.words is not None:
+                self.words.setVisible(is_shown)
 
     def _make_choice(self, changed: Callable[[], None]) -> None:
         combo = drop_down(100)
@@ -180,7 +190,8 @@ class _RowWidget(QWidget):
         layout.setSpacing(8)
         for box in self.boxes:
             if box.box.text and box.box.kind != TICK:
-                layout.addWidget(QLabel(box.box.text))
+                box.words = QLabel(box.box.text)
+                layout.addWidget(box.words)
             layout.addWidget(box.widget)
             if box.box.kind == TEXT and box.box.unit:
                 layout.addWidget(QLabel(box.box.unit))
@@ -190,6 +201,12 @@ class _RowWidget(QWidget):
     def _switched(self, is_on: bool) -> None:
         for box in self.boxes:
             box.widget.setEnabled(is_on)
+
+    def show_row(self, is_unfolded: bool, values: dict[str, Any]) -> None:
+        """Show the row, unless it is folded away or means nothing with these values."""
+        is_shown = is_unfolded and (self.row.shown is None or self.row.shown(values))
+        self.setVisible(is_shown)
+        self.name.setVisible(is_shown)
 
     def values(self) -> dict[str, Any]:
         """The values of the row's boxes, and of its switch."""
@@ -305,9 +322,9 @@ class ValuesPage(QWidget):
         self.more_button.setChecked(is_open)
         self.more_button.setIcon(fold_icon(is_open))
         self.more_words.setVisible(not is_open)
+        values = self.values()
         for row in self.form.more:
-            self.rows[row.key].setVisible(is_open)
-            self.rows[row.key].name.setVisible(is_open)
+            self.rows[row.key].show_row(is_open, values)
         # As wide as the boxes need, which in a wide font is more than the share it would get
         self.grid.activate()
         needed = self.grid.minimumSize().width() + SCROLL_BAR_PX
@@ -339,6 +356,9 @@ class ValuesPage(QWidget):
             for box in row.boxes:
                 if box.follow(values):  # which brings everything up to date itself
                     return
+            for box in row.boxes:
+                box.show_if_needed(values)
+            row.show_row(self.more_button.isChecked() or row.row not in self.form.more, values)
         hints = self.form.hints(values)
         wrong, why = self.form.problem(values)
         for key, row in self.rows.items():
