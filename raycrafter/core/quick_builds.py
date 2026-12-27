@@ -10,7 +10,9 @@ same tolerances and random numbers, each one traced), but
 - what moving the image plane adds to each wavefront is known from the rays
   (``build_model.imaging_model``), so all of them are traced once, where a few lights say that the
   plane belongs: over a millimetre that rule is a few thousandths of a wave off;
-- the peak is found by a few Newton steps.
+- the peak is found by a few Newton steps. A wavefront with an error over ``SCATTERED_WAVES`` (a
+  Strehl ratio under about 0.3) is traced again with ``MANY_RAYS``, and its peak looked for around
+  the middle first: few rays gave such images anything from 0 to 0.7.
 
 Pairs of achromats came out within 0.01 of the full analysis in each build, and within
 0.002 in the median, fifty times faster.
@@ -28,7 +30,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.build_model import BuildModel, imaging_model
+from raycrafter.core.build_model import MANY_RAYS, SCATTERED_WAVES, BuildModel, imaging_model
 from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.state import OpticalState
@@ -156,13 +158,20 @@ def strehl_of_build(
             if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
         ]
         rough = imaging_model(build, replace(grid, lights=few), [], [])
-        travel_mm = float(rough.worst_strehl(nothing)[1][0])
+        travel_mm = float(rough.best_focus(nothing)[0][0])
         if math.isfinite(travel_mm):
             build = replace(build, image_z=build.image_z + travel_mm)
         model = imaging_model(build, grid, [], [])
+        strehl = model.strehl_of_lights(nothing)[0]
+        travel_mm, waves = (each[0] for each in model.best_focus(nothing))
+        poor = np.flatnonzero(waves > SCATTERED_WAVES)
+        if len(poor):
+            build = replace(build, image_z=build.image_z + float(travel_mm))
+            lights = replace(grid, lights=[grid.lights[number] for number in poor])
+            strehl[poor] = imaging_model(build, lights, [], [], MANY_RAYS).strehl_as_it_is
     except ValueError:
         return np.full(len(grid.lights), NO_STREHL)
-    return model.strehl_of_lights(nothing)[0]
+    return strehl
 
 
 def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:

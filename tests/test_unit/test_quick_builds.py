@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.build_model import MANY_RAYS, _peak
+from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.quick_builds import simulated_builds
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
@@ -13,7 +15,7 @@ WAVELENGTHS_NM = [920.0, 1040.0]
 FAST_PAIR = [("LF1822-B", False), ("LB1471-B", False)]
 
 
-def bench_of(parts, gaps_mm, beam_mm, angle_deg=0.0) -> Bench:
+def bench_of(parts, gaps_mm, beam_mm, angle_deg=0.0, wavelength_nm=980.0) -> Bench:
     """Lenses on the axis, focused."""
     bench = Bench(empty=True)
     for number, (part_number, turned) in enumerate(parts):
@@ -22,17 +24,17 @@ def bench_of(parts, gaps_mm, beam_mm, angle_deg=0.0) -> Bench:
             bench.flip_lens(number)
     for number, gap_mm in enumerate(gaps_mm):
         bench.set_gap(number, gap_mm)
-    light = {"wavelength_nm": 980.0, "vergence_dioptres": 0.0, "angle_deg": angle_deg}
+    light = {"wavelength_nm": wavelength_nm, "vergence_dioptres": 0.0, "angle_deg": angle_deg}
     bench.set_field(0, diameter_mm=beam_mm, **light)
     bench.autofocus()
     return bench
 
 
-def quick_and_full(state):
+def quick_and_full(state, wavelengths_nm=WAVELENGTHS_NM):
     """The same builds by the search's way and by the tolerance analysis."""
-    settings = {"monte_carlo_builds": BUILDS, "wavelengths_nm": WAVELENGTHS_NM}
+    settings = {"monte_carlo_builds": BUILDS, "wavelengths_nm": wavelengths_nm}
     state = with_tolerances(state, settings)
-    *_, quick = simulated_builds(state, WAVELENGTHS_NM, BUILDS, 4, lambda fraction, text: None)
+    *_, quick = simulated_builds(state, wavelengths_nm, BUILDS, 4, lambda fraction, text: None)
     return quick, run_tolerance_analysis(state, builds_only=True)
 
 
@@ -57,3 +59,25 @@ def test_they_come_in_batches_and_the_last_one_has_them_all():
     assert [len(each.strehl) for each in results] == [2, 4, 5]
     assert np.array_equal(results[0].strehl, results[-1].strehl[:2])
     assert told[-1] == "build 5 of 5"
+
+
+def test_a_poor_image_comes_out_as_in_the_tolerance_analysis_too():
+    # Its brightest place is off the middle, and few rays gave one of its wavelengths 0.7 for 0.05
+    state = bench_of([("AC254-050-AB", False)], [], 22.0, wavelength_nm=550.0).state()
+    quick, full = quick_and_full(state, [450.0, 500.0, 550.0, 600.0])
+    assert full.monte_carlo.worst_strehl.max() < 0.06
+    assert quick.strehl == pytest.approx(full.monte_carlo.strehls, abs=0.03)
+    difference = quick.strehl.min(axis=1) - full.monte_carlo.worst_strehl
+    assert difference == pytest.approx(0.0, abs=0.01)
+
+
+def test_the_brightest_place_of_a_ring_is_found():
+    # Two waves of defocus across the pupil: dark in the middle, and a bright ring round it
+    x, y, share = polar_nodes(*MANY_RAYS)
+    defocus = 1.0 * (x**2 + y**2) - 0.5
+    tilts = 2.0 * np.stack([x, y])[None]
+    assert abs(np.sum(share * np.exp(2j * np.pi * defocus))) ** 2 < 1e-6
+    around = 0.5 * np.linspace(0.0, 1.0, 201)
+    ring = [abs(np.sum(share * np.exp(2j * np.pi * (defocus + r * 2.0 * x)))) ** 2 for r in around]
+    assert max(ring) > 0.04
+    assert _peak(defocus[None], tilts, share[None]) == pytest.approx(max(ring), abs=2e-3)
