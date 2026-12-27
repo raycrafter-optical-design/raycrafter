@@ -118,7 +118,10 @@ class WavefrontVsFieldResult:
 
 
 def compute_psf(
-    state: OpticalState, pixel_um: float | None = None, focal_length_mm: float | None = None
+    state: OpticalState,
+    pixel_um: float | None = None,
+    focal_length_mm: float | None = None,
+    with_picture: bool = True,
 ) -> PsfResult:
     """The PSF, Strehl ratio and RMS wavefront error of the selected field.
 
@@ -131,6 +134,9 @@ def compute_psf(
     Light that leaves the design parallel gives its far field, as an angle
     (``PsfResult.far_field``, #596). With ``focal_length_mm`` the sizes in µm are given too:
     those in the focal plane of a perfect lens of that focal length behind the design.
+
+    Without ``with_picture`` only the numbers are worked out, for a search that reads no more
+    of many designs (#593): an image's ``x_um``, ``y_um``, ``intensity`` and notes stay empty.
 
     Raises
     ------
@@ -195,6 +201,8 @@ def compute_psf(
     )
     result.strehl, peak_mm = wave.strehl()
     result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
+    if not with_picture:
+        return result
     half_width_mm = max(
         PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
     )

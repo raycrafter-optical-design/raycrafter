@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, AdjustmentAdvice
+from raycrafter.core.adjustments import CENTRING, GAP, AdjustmentAdvice
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
@@ -28,6 +28,7 @@ from raycrafter.core.search_adapter import (
     part_of,
     tie_groups,
 )
+from raycrafter.core.search_curve import image_places_mm
 from raycrafter.core.search_finish import StepShares
 from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import FREE_SPACE, PULSE
@@ -35,6 +36,8 @@ from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, SearchLimits
 from raycrafter.core.search_report import (
     FOUND,
     Adjustment,
+    Curve,
+    CurvePoint,
     Fact,
     LensCount,
     Measure,
@@ -44,7 +47,7 @@ from raycrafter.core.search_report import (
     drawing_of,
     length_words,
 )
-from raycrafter.core.searched_design import GOOD_STREHL
+from raycrafter.core.searched_design import GOOD_STREHL, REPORTED_FIELDS, AsBuilt
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
@@ -168,7 +171,7 @@ class Steps:
         few = sum(share for count, share in shares.by_count.items() if count < 3)
         checked = shares.search + shares.check
         if text.startswith("Reading"):
-            self._tell(READ, 0.0)
+            self._tell(READ, 0.0, text.partition(": ")[2])
         elif text.startswith(("One lens", "Two lenses")):
             self._tell(FEW, fraction / few if few else 1.0)
         elif text.startswith("Three lenses"):
@@ -287,12 +290,13 @@ class Reporter:
             low=low,
             high=high,
             places=self.places(design),
+            curve=self.curve(design),
             drawing=drawing_of(
                 design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice),
+            adjustments=() if advice is None else _adjustments(advice, as_built, self.has_image),
             adjustments_known=advice is not None,
             advice=() if advice is None else _advice(advice, self.has_image),
             lengths=air_lengths(design.state, self.has_image),
@@ -400,6 +404,38 @@ class Reporter:
             return (ends[0], lowest, ends[1])
         return ends
 
+    def curve(self, design: FoundDesign) -> Curve | None:
+        """The Strehl ratio against the angle, or against the wavelength of light that leaves
+        parallel; None if there is only one."""
+        as_built = design.measures.as_built
+        built = [] if as_built is None else as_built.by_place
+        if self.has_image:
+            across, unit, words = "Angle", "\u00b0", "sharp above this"
+            largest = self.request.field_deg
+            shares = REPORTED_FIELDS[: len(design.measures.strehl)]
+            known = [(each, each * largest) for each in shares]
+            strehls = design.measures.strehl
+        else:
+            across, unit, words = "Wavelength", " nm", "good above this"
+            expander = design.expander  # type: ignore[attr-defined]
+            known = [(each, each) for each in expander.wavelengths_nm]
+            strehls = expander.strehl
+        if len(known) < 2:
+            return None
+        places: list[float | None] = [None] * len(known)
+        if self.has_image and design.state is not None:
+            places = image_places_mm(design.state, [at for _key, at in known])
+        points = []
+        for (key, at), strehl, place in zip(known, strehls, places, strict=True):
+            there = next((each for each in built if math.isclose(each.at, key)), None)
+            practice, low, high = (
+                (None, None, None)
+                if there is None
+                else (there.median_strehl, there.low_strehl, there.high_strehl)
+            )
+            points.append(CurvePoint(at, strehl, practice, low, high, place))
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
+
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
         by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
@@ -467,13 +503,13 @@ class Reporter:
             sentence.split(IN_THE_WAY, 1)[1] for sentence in engine_words if IN_THE_WAY in sentence
         ]
         if limits:
-            why = " ".join(_first_sentence(each) for each in limits)
+            why = " ".join(first_sentence(each) for each in limits)
             advice = _limit_advice(self.request)
         report = replace(report, why_nothing=why, try_instead=tuple(advice[:MOST_ADVICE]))
         return SearchResult(report, {})
 
 
-def _first_sentence(text: str) -> str:
+def first_sentence(text: str) -> str:
     """The first sentence of an engine's, as one begins."""
     first = in_plain_units(text.split(". ")[0]).rstrip(".")
     return f"{first[0].upper()}{first[1:]}."
@@ -504,12 +540,6 @@ def light_lost(design: FoundDesign) -> Fact:
 def field_places(design: FoundDesign) -> str:
     """Where in the image the lists of ``DesignMeasures`` are."""
     return "middle, half way, edge" if len(design.measures.strehl) > 1 else "middle"
-
-
-def paper_strehl(design: FoundDesign, where: str) -> Fact:
-    """The Strehl ratio without errors."""
-    figures = " / ".join(f"{each:.2f}" for each in design.measures.strehl)
-    return Fact("Strehl ratio of the design", figures, where)
 
 
 def spot_facts(design: FoundDesign, has_colours: bool) -> list[Fact]:
@@ -552,21 +582,40 @@ def _limit_facts(design: FoundDesign, request: SearchLimits) -> tuple[list[Fact]
     return asked, others
 
 
-def _adjustments(advice: AdjustmentAdvice) -> tuple[Adjustment, ...]:
-    """What is worth making adjustable beside the focus."""
-    return tuple(
-        Adjustment(
-            what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
-            travel_mm=each.travel_mm,
-            precision_mm=each.precision_mm,
-            gain=(
-                f"Tolerancing then suggests {each.strehl_with:.2f} in practice instead of "
-                f"{each.strehl_before:.2f}"
-                + ("." if each.is_sure else ", though that is not sure.")
-            ),
+def _adjustments(
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool
+) -> tuple[Adjustment, ...]:
+    """What is worth making adjustable beside the focus, and what each wins.
+
+    The figure of the list and these differ where the builds of the list had a gap set too
+    (``AsBuilt.adjusted_gap``): it is said which."""
+    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    has_it = [each.kind == GAP and each.number == set_gap for each in advice.needed]
+    made = []
+    for number, each in enumerate(advice.needed):
+        before = "With only the focus set" if has_image else "With only the light set parallel"
+        if number:
+            before = "With the one before"
+        gain = (
+            f"{before}, tolerancing suggests {each.strehl_before:.2f} in practice; "
+            f"with this too, {each.strehl_with:.2f}"
         )
-        for each in advice.needed
-    )
+        gain += "." if each.is_sure else ", though that is not sure."
+        if as_built is not None:
+            figure = f"The {as_built.median_strehl:.2f} above"
+            if has_it[number]:
+                gain += f" {figure} has it set already."
+            elif number == 0 and set_gap is not None and not any(has_it):
+                gain += f" {figure} has the {ORDINALS[set_gap - 1]} gap set instead."
+        made.append(
+            Adjustment(
+                what=each.what[0].upper() + each.what[1:] + _both_ways(each.kind),
+                travel_mm=each.travel_mm,
+                precision_mm=each.precision_mm,
+                gain=gain,
+            )
+        )
+    return tuple(made)
 
 
 def _both_ways(kind: str) -> str:

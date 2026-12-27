@@ -15,7 +15,7 @@ centring that is hardly better (``GAP_PREFERENCE``): a sliding tube is simpler t
 **The same builds for every choice.** All are compared on the same ``BUILDS`` random builds, with the
 design's default tolerances (``tolerance_analyses.error_terms``), so a difference is that of the
 adjustment and not of luck. They are worked out with ``build_model``; the first ``CHECKED_BUILDS``, set
-as the model says, are then traced in full by the tolerance analysis itself, before and after,
+as the model says, are then traced (``quick_builds``), before and after,
 and how far the two differ is part of ``Adjustment.gain_error``.
 
 **Travel and fineness** are the least travel and the coarsest setting that each cost no more than
@@ -39,16 +39,17 @@ import numpy as np
 from raycrafter.core.build_model import BuildModel, Coordinate, expander_model, imaging_model
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
-from raycrafter.core.expander_measures import Spacing, strehl_of_build, with_gap_longer
+from raycrafter.core.expander_measures import Spacing, with_gap_longer
+from raycrafter.core.expander_measures import strehl_of_build as strehl_of_expander
 from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.quick_builds import errors_of, strehl_of_build
 from raycrafter.core.searched_design import Stopped, _plain
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
-    evaluate_build,
     field_grid,
 )
 
@@ -323,14 +324,6 @@ def _error_of_gain(before: np.ndarray, after: np.ndarray) -> float:
     return float(np.std(gains))
 
 
-def _errors_of(model: BuildModel, row: np.ndarray) -> dict[int, ElementErrors]:
-    """One build's errors, as the tolerance analysis takes them."""
-    by_element: dict[int, dict[str, float]] = {}
-    for (element, error), value in zip(model.coordinates, row, strict=True):
-        by_element.setdefault(element, {})[error] = float(value)
-    return {element: ElementErrors(**values) for element, values in by_element.items()}
-
-
 def _lens(state: OpticalState, index: int) -> str:
     return f"lens {index + 1} ({state.elements[index].name})"
 
@@ -469,7 +462,7 @@ def _advice(
                     0.6 + 0.4 * (number + build / count) / len(jobs),
                     f"Tracing build {build + 1} of {count} in full",
                 )
-                values.append(traced(_errors_of(model, rows[build])))
+                values.append(traced(errors_of(model.coordinates, rows[build])))
             strehls.append(np.array(values))
         return strehls
 
@@ -598,6 +591,51 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
     return " ".join(said)
 
 
+def beside_as_built(
+    advice: AdjustmentAdvice, median_strehl: float, adjusted_gap: int | None
+) -> AdjustmentAdvice:
+    """The advice with its Strehl ratios counted from the one a design is listed with, so that one
+    thing has one number: the advice has builds of its own, whose median is a little different.
+    What each adjustment adds stays as it was found.
+
+    Parameters
+    ----------
+    advice : AdjustmentAdvice
+        As worked out.
+    median_strehl : float
+        The design's (``AsBuilt.median_strehl``).
+    adjusted_gap : int or None
+        The gap that is set in it beside the focus (``AsBuilt.adjusted_gap``). If that is not the
+        first adjustment of the advice, the two are different things and nothing is changed.
+    """
+    if adjusted_gap is None:
+        shift = median_strehl - advice.strehl_focus_only
+    elif advice.needed and (advice.needed[0].kind, advice.needed[0].number) == (GAP, adjusted_gap):
+        shift = median_strehl - advice.needed[0].strehl_with
+    else:
+        return advice
+
+    def moved(strehl: float) -> float:
+        return min(max(strehl + shift, 0.0), 1.0)
+
+    advice = replace(
+        advice,
+        strehl_focus_only=moved(advice.strehl_focus_only),
+        low_strehl_focus_only=moved(advice.low_strehl_focus_only),
+        needed=[
+            replace(
+                each,
+                strehl_before=moved(each.strehl_before),
+                strehl_with=moved(each.strehl_with),
+                low_strehl_with=moved(each.low_strehl_with),
+            )
+            for each in advice.needed
+        ],
+        tried=[replace(each, strehl_with=moved(each.strehl_with)) for each in advice.tried],
+    )
+    return replace(advice, advice=advice_sentence(advice))
+
+
 def _collected(work: Callable[[], AdjustmentAdvice]) -> AdjustmentAdvice:
     """Do some work that builds many optics, and free them (see ``searched_design.as_built``)."""
     gc.freeze()
@@ -643,10 +681,7 @@ def imaging_advice(
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            try:
-                return evaluate_build(state, grid, errors).worst_strehl
-            except ValueError:  # it cannot be built
-                return 0.0
+            return float(strehl_of_build(state, grid, errors).min())
 
         def focal_length(design: OpticalState) -> float:
             return float(compute_design_summary(design).effective_focal_length_mm or math.nan)
@@ -688,10 +723,7 @@ def relay_advice(
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            try:
-                return evaluate_build(state, grid, errors).worst_strehl
-            except ValueError:  # it cannot be built
-                return 0.0
+            return float(strehl_of_build(state, grid, errors).min())
 
         def magnification(design: OpticalState) -> float:
             return 1.0 / float(compute_design_summary(design).effective_focal_length_mm or math.nan)
@@ -733,7 +765,7 @@ def expander_advice(
         model = expander_model(state, list(lights), terms, _moves(state), spacing.gap, one_spacing)
 
         def traced(errors: dict[int, ElementErrors]) -> float:
-            return strehl_of_build(state, errors, lights, spacing, one_spacing)[0]
+            return min(strehl_of_expander(state, errors, lights, spacing, one_spacing)[0])
 
         def ratio(design: OpticalState) -> float:
             seen = compute_collimation(design)

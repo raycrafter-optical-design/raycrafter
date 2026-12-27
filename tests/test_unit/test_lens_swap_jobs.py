@@ -119,7 +119,7 @@ def test_the_best_so_far_is_data_from_the_start(server):
     started = call(server, "start_lens_swap_search", asked)
     assert started["best_so_far"] is None
     call(server, "cancel_lens_swap_search", {"job_id": started["job_id"]})
-    nothing = BestSoFar("A", "A", "", False, True, math.nan, "µm", math.inf, 10.0)
+    nothing = BestSoFar("A", "A", "", False, True, math.nan, "µm", math.inf, 10.0, False, ())
     plain = best_so_far_to_plain(nothing)
     assert (plain["quality"], plain["magnification"], plain["length_mm"]) == (None, None, 10.0)
 

@@ -252,6 +252,8 @@ def test_agent_tools_report_the_detector():
         "acceptance_na": None,  # light at any angle
         "acceptance_half_angle_deg": None,
         "part_number": None,  # a custom one, with no housing
+        "name": "Custom detector",
+        "housing": None,
         "housing_front_mm": None,
         "housing_front_is_known": None,
     }

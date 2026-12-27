@@ -248,6 +248,8 @@ class MonteCarloResult:
     gaps_at_limit: np.ndarray | None = None
     # How many builds (with refocus alone too) did not converge to their focus (#281).
     unconverged_builds: int = 0
+    # Builds x lights (``FieldGrid.lights``); 0 for a build that could not be judged.
+    strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
     @property
     def builds(self) -> int:
@@ -950,6 +952,9 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
         planned_builds=planned,
         unconverged_builds=sum(
             1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged
+        ),
+        strehls=np.array(
+            [np.zeros_like(nominal.strehl) if r is None else r.strehl for r in results]
         ),
     )
 

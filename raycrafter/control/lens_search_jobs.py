@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,11 +20,16 @@ from raycrafter.control.background_jobs import BackgroundJobs
 from raycrafter.core import (
     collection_adapter,
     expander_adapter,
+    lens_swap_adapter,
     scan_lens_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.design_fingerprint import design_fingerprint
+from raycrafter.core.search_curve import finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
+    Curve,
+    CurvePoint,
     Measure,
     ReportedDesign,
     SearchProgress,
@@ -32,7 +37,7 @@ from raycrafter.core.search_report import (
     progress_from_plain,
     report_from_plain,
 )
-from raycrafter.core.state import OpticalState, state_from_dict
+from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 
 LOADING = "loading the optics takes some seconds"
 SOONEST_GUESS = 0.05  # of the time that must have gone before the rest of it can be guessed
@@ -53,8 +58,9 @@ class LensSearchJobs(BackgroundJobs):
         self._stop_folder = tempfile.TemporaryDirectory(prefix="raycrafter_lens_search_")
         self._stop_files: dict[str, Path] = {}  # by job; a search ends once its file exists
 
-    def start(self, key: str, values: Mapping[str, Any]) -> str:
+    def start(self, key: str, values: Mapping[str, Any], bench: dict | None = None) -> str:
         """Start the search of that form's key with its form's values, and return its job id.
+        ``bench`` is the design for a search that begins with it, as ``state_to_dict`` has it.
 
         Raises
         ------
@@ -62,10 +68,17 @@ class LensSearchJobs(BackgroundJobs):
             If ``background_jobs.MAX_RUNNING_JOBS`` are running already.
         """
         stop_file = Path(self._stop_folder.name) / uuid.uuid4().hex
-        asked = {"search": key, "values": dict(values), "stop_file": str(stop_file)}
+        asked: dict[str, Any] = {"search": key, "values": dict(values), "stop_file": str(stop_file)}
+        if bench is not None:
+            asked["bench"] = bench
         job_id = self.start_job(asked, {})
         self._stop_files[job_id] = stop_file
         return job_id
+
+    def start_curve(self, bench: dict, largest: float) -> str:
+        """Start to work out a design's curve up to that angle, and return its job id. Raises
+        ValueError as ``start``."""
+        return self.start_job({"curve_of": bench, "largest": largest}, {})
 
     def cancel(self, job_id: str) -> dict:
         """As ``BackgroundJobs.cancel``; the process ends with its search, so another stands by."""
@@ -140,6 +153,30 @@ class WorkerRun:
         return report_from_plain(result["report"])
 
 
+class WorkerCurve:
+    """A design's finer curve under way (``search_report.RunningCurve``)."""
+
+    def __init__(self, jobs: LensSearchJobs, job_id: str, known: Curve) -> None:
+        self.jobs, self.job_id, self.known = jobs, job_id, known
+
+    def curve(self) -> Curve | None:
+        """The curve; None while it is worked out.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be worked out, with the reason.
+        """
+        status = self.jobs.status(self.job_id)
+        if status["state"] == "running":
+            return None
+        if status["state"] != "done":
+            raise RuntimeError(status.get("error") or CANCELLED)
+        told: Any = self.jobs.result(self.job_id)  # a list, as the worker sent it
+        points = [CurvePoint(**point) for point in told]
+        return finer(self.known, points)
+
+
 class WorkerSearch:
     """One kind of search (``search_report.Search``)."""
 
@@ -157,9 +194,70 @@ class WorkerSearch:
         """
         return WorkerRun(self, self.jobs.start(self.form.key, values))
 
+    def curve(self, design: ReportedDesign) -> WorkerCurve:
+        """Start to work out what lies between the points of a design's curve.
+
+        Raises
+        ------
+        ValueError
+            If too many searches run already.
+        """
+        assert design.curve is not None
+        largest = design.curve.points[-1].at
+        job_id = self.jobs.start_curve(self.benches[design.key], largest)
+        return WorkerCurve(self.jobs, job_id, design.curve)
+
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
         return state_from_dict(self.benches[key])
+
+
+class BetterLensSearch(WorkerSearch):
+    """The search for a better lens in the place of one lens of the design on the bench.
+
+    Parameters
+    ----------
+    now : callable
+        Gives the bench as it is by then.
+    element_index : int
+        The lens to start with; the form has them all.
+    jobs : LensSearchJobs
+
+    Raises
+    ------
+    ValueError
+        If that lens cannot be swapped, with the reason.
+    """
+
+    def __init__(
+        self, now: Callable[[], OpticalState], element_index: int, jobs: LensSearchJobs
+    ) -> None:
+        super().__init__(lens_swap_adapter.joined_form(now(), element_index), jobs)
+        self.now = now
+        self.design_asked = design_fingerprint(now())  # what the form was made for
+        self.swapped = element_index  # the lens of the last search
+
+    def start(self, values: Mapping[str, Any]) -> WorkerRun:
+        """As ``WorkerSearch.start``; also ValueError if the bench is no longer the form's."""
+        bench = self.now()
+        if design_fingerprint(bench) != self.design_asked:
+            raise ValueError(lens_swap_adapter.CHANGED_BEFORE)
+        job_id = self.jobs.start(self.form.key, values, state_to_dict(bench))
+        self.swapped = values["lens"]
+        return WorkerRun(self, job_id)
+
+    def design(self, key: str) -> OpticalState:
+        """The bench as it is now with the lens of that design, and its gaps.
+
+        Raises
+        ------
+        ValueError
+            If the bench has changed since the search, other than to one of its designs.
+        """
+        found = super().design(key)
+        designs = (state_from_dict(bench) for bench in self.benches.values())
+        known = {self.design_asked, *map(design_fingerprint, designs)}
+        return lens_swap_adapter.swapped_bench(self.now(), known, found, self.swapped)
 
 
 def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:

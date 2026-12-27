@@ -13,7 +13,7 @@ its square. A ``BuildModel`` then gives, for any errors:
   focus always set again;
 - ``worst_strehl``: the lowest Strehl ratio over them once the focus is set, as
   ``tolerancing.evaluate_build`` finds it: the plane whose worst field is best, and the
-  peak of each image.
+  peak of each image; ``strehl_of_lights``: that of each.
 
 What it leaves out is how two errors change each other's effect. ``adjustments``, which uses it,
 therefore traces some of the builds in full and says how far off the model was. It has no Qt code.
@@ -34,7 +34,8 @@ from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.core.wavefront import trace_pupil_points
 
 RINGS, SPOKES = 6, 12  # the rays of each light: enough for aberrations of up to the tenth order
-FOCUS_TRIALS = 41  # planes tried between the fields' own best foci
+# Planes tried between the fields' own best foci, and then again between the best's neighbours
+FOCUS_TRIALS = 41
 # Of each build, the lights with the largest error: one of them is the worst. In a poor image the
 # Strehl ratio goes less closely with the error, so more are looked at.
 LIGHTS_LOOKED_AT, LIGHTS_IF_POOR = 4, 20
@@ -158,6 +159,27 @@ class BuildModel:
         """The lowest Strehl ratio over the lights in each build once the focus is set, and how
         far that was moved (mm; of the middle light if each has its own). ``focus_error_mm``: how
         far from its best the focus is left in each build."""
+        waves, error, shift, travel = self._focused(errors, focus_error_mm)
+        poor = float(np.median(error.max(axis=1))) > POOR_WAVES**2
+        looked_at = np.argsort(error, axis=1)[:, -(LIGHTS_IF_POOR if poor else LIGHTS_LOOKED_AT) :]
+        rows = np.arange(len(errors))[:, None]
+        chosen = waves[rows, looked_at]
+        chosen = chosen + shift[rows, looked_at][:, :, None] * self.focus[looked_at]
+        strehl = _peak(chosen, self.tilts[looked_at], self.share[looked_at])
+        return strehl.min(axis=1), travel
+
+    def strehl_of_lights(self, errors: np.ndarray) -> np.ndarray:
+        """The Strehl ratio of every light in each build (by build and light), the focus set."""
+        waves, _error, shift, _travel = self._focused(errors)
+        waves = waves + shift[:, :, None] * self.focus
+        tilts = np.broadcast_to(self.tilts, (len(errors), *self.tilts.shape))
+        return _peak(waves, tilts, self.share)
+
+    def _focused(
+        self, errors: np.ndarray, focus_error_mm: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """The builds' wavefronts before the focus is set, their mean square errors once it is, how
+        far it moves for each light, and ``worst_strehl``'s travel."""
         lights, rays = self.share.shape
         flat = self.parts.reshape(len(self.parts), -1)
         waves = (self._weights(errors) @ flat).reshape(len(errors), lights, rays)
@@ -171,27 +193,25 @@ class BuildModel:
             if self.evenly:
                 own = -crossed / of_focus
                 low, high = own.min(axis=1), own.max(axis=1)
-                tried = low[:, None] + (high - low)[:, None] * np.linspace(0.0, 1.0, FOCUS_TRIALS)
-                error = (
-                    square[:, :, None]
-                    + 2.0 * crossed[:, :, None] * tried[:, None, :]
-                    + of_focus[None, :, None] * tried[:, None, :] ** 2
-                )
-                best = np.argmin(error.max(axis=1), axis=1)
-                travel = tried[np.arange(len(errors)), best]
+                for _look in range(2):
+                    across = np.linspace(0.0, 1.0, FOCUS_TRIALS)
+                    tried = low[:, None] + (high - low)[:, None] * across
+                    error = (
+                        square[:, :, None]
+                        + 2.0 * crossed[:, :, None] * tried[:, None, :]
+                        + of_focus[None, :, None] * tried[:, None, :] ** 2
+                    )
+                    best = np.argmin(error.max(axis=1), axis=1)
+                    travel = tried[np.arange(len(errors)), best]
+                    step = (high - low) / (FOCUS_TRIALS - 1)
+                    low, high = travel - step, travel + step
             else:
                 travel = -crossed.sum(axis=1) / of_focus.sum()
             shift = np.repeat(travel[:, None], lights, axis=1)
         if focus_error_mm is not None:
             shift = shift + focus_error_mm[:, None]
         error = square + 2.0 * crossed * shift + of_focus * shift**2
-        poor = float(np.median(error.max(axis=1))) > POOR_WAVES**2
-        looked_at = np.argsort(error, axis=1)[:, -(LIGHTS_IF_POOR if poor else LIGHTS_LOOKED_AT) :]
-        rows = np.arange(len(errors))[:, None]
-        chosen = waves[rows, looked_at]
-        chosen = chosen + shift[rows, looked_at][:, :, None] * self.focus[looked_at]
-        strehl = _peak(chosen, self.tilts[looked_at], self.share[looked_at])
-        return strehl.min(axis=1), travel
+        return waves, error, shift, travel
 
 
 def _peak(waves: np.ndarray, tilts: np.ndarray, share: np.ndarray) -> np.ndarray:

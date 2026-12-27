@@ -126,6 +126,7 @@ class DetectorSettings(QWidget):
         """
         self.remove_button.setVisible(on_bench)
         self.part_box.setCurrentIndex(self.part_box.findData(detector.part_number or CUSTOM))
+        self.part_box.setItemText(0, detector.label or CUSTOM_LABEL)
         is_custom = detector.part_number is None  # a maker's has its own shape and size
         self.part_box.setToolTip(PART_TOOLTIP + short_depth_note(detector))
         fixed = f"Fixed for the {detector.part_number}; choose {CUSTOM_LABEL} to set it"

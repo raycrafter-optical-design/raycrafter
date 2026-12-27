@@ -12,6 +12,7 @@ from raycrafter.core.adjustments import CENTRING, GAP, expander_advice, imaging_
 from raycrafter.core.build_model import expander_model, imaging_model
 from raycrafter.core.expander_measures import adjusted_gap, set_spacing, strehl_of_build
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY
+from raycrafter.core.quick_builds import errors_of
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.tolerances import with_tolerances
@@ -171,9 +172,9 @@ def test_an_expanders_model_gives_what_its_own_builds_give(one_spacing):
     modelled, _ = model.worst_strehl(errors)
     for row, strehl in zip(errors, modelled, strict=True):
         traced, _ = strehl_of_build(
-            state, adjustments._errors_of(model, row), lights, spacing, one_spacing
+            state, errors_of(model.coordinates, row), lights, spacing, one_spacing
         )
-        assert strehl == pytest.approx(traced, abs=0.02)
+        assert strehl == pytest.approx(min(traced), abs=0.02)
     advice = expander_advice(state, lights, spacing, one_spacing, builds=50)
     assert "for parallel light" in advice.advice
     assert advice.fixed_gaps == []  # its one gap sets the light parallel

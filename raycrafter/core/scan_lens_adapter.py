@@ -14,7 +14,7 @@ from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import scan_lens_form
+from raycrafter.core.search_forms import FOCAL_WITHIN, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -27,9 +27,7 @@ from raycrafter.core.strehl_adapter import (
     Beside,
     Reporter,
     Steps,
-    field_places,
     light_lost,
-    paper_strehl,
     request_limits,
     spot_facts,
     with_engine_check,
@@ -38,8 +36,8 @@ from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
-# About what share of the time each stage takes
-TIMES = {READ: 0.01, FEW: 0.01, THREES: 0.10, CHECK: 0.11, BUILD: 0.64, ADJUST: 0.13}
+# In seconds, measured in December 2026
+TIMES = {READ: 6.0, FEW: 16.0, THREES: 228.0, CHECK: 51.0, BUILD: 72.0, ADJUST: 53.0}
 THREES_WORDS = (
     "Every group of three of those that truly differ, by quick formulas at a few spacings"
 )
@@ -80,6 +78,7 @@ def request_of(values: Values) -> ScanLensRequest:
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
         field_deg=values["angle_deg"],
+        focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
         longest_mm=values["longest"],
@@ -142,7 +141,6 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to image"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to image"),
-        paper_strehl(design, f"{field_places(design)} of the scan; worst colour"),
         Fact(
             "Square to the image within",
             f"{scan.telecentric_deg:.1f}\u00b0",

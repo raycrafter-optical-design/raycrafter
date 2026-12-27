@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -135,13 +135,21 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     and `.penalty` are the hooks for a recipe with more targets (scan lens: telecentricity, mirror distance).
   - `c.searched_design`: a found combination as an OS (`build_design`, `build_bought_lens`), `refocus` (one flat
     plane, RaCr's wavefronts), `measure` -> `DesignMeasures` (RaCr's own analyses), `as_built` -> `AsBuilt` (the
-    tolerance analysis, default set, `builds_only=True`; `median_error`; `stop` raises `Stopped`; `is_behind` ends it
-    after `FEWEST_BUILDS`).
+    tolerance analysis's own builds, default set, from `c.quick_builds`; `median_error`; `stop` raises `Stopped`;
+    `is_behind` ends it after `FEWEST_BUILDS`). `compute_psf(with_picture=False)` for the numbers alone.
+  - `c.quick_builds` `simulated_builds`, `strehl_of_build`: the draws of the tolerance analysis, each build traced with few
+    rays (`build_model`'s quadrature) where a few lights put the plane: 0.1 s a build with 13 fields and 5 wavelengths, where
+    `tolerancing.evaluate_build` takes 5 s; medians within 0.002. A gap is picked as `_pick_gap` does. Do not go back to
+    `run_tolerance_analysis` in a search: two lenses took 42 minutes. Test `test_quick_builds` compares the two.
   - `c.tube_lens_request`: `TubeLensRequest`, `checked` (defaults as shares of the focal length, refusals).
   - `c.tube_lens_result`: `FoundDesign` (parts, gaps, `measures`, `score`, `save_project`), `TubeLensResult`
     (`designs`, `single_achromat`, `bought_lens`, `covered` sentences, `coverage`, `to_plain`, `save_projects`), and
     the sentences (`coverage_sentence`, `left_out_sentence`, `nothing_found`, `tie_sentence`,
     `tolerance_sentence`). `give_ranks`: designs too close to call (`are_tied`) share a rank.
+  - `c.tube_lens_distance`: where the first lens stands if the search may choose (`TubeLensRequest.farthest_pupil_distance_mm`;
+    the window only, not yet in scripts or MCP). `best_distance` tries 4 distances with one and two lenses and the search is
+    done at the best; `good_range_mm` (`FoundDesign.good_pupil_range_mm`) halves towards each end with the worst Strehl
+    ratio in the best plane, 0.05 less being "about as good". Tests `test_tube_lens_distance`.
   - `c.tube_lens_search`: `find_tube_lenses(request, catalog, progress, stop)` -> `TubeLensResult`. `are_alike`
     (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
     `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
@@ -182,7 +190,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.adjustments` `imaging_advice` / `expander_advice` -> `AdjustmentAdvice` (`needed`, `tried`, `fixed_gaps`, `focus_*`,
     `advice` in words): the focus alone, then the best gap (+-2 mm) or centring (x and y, +-1 mm), then a second; one that
     gains < `WORTH_STREHL` is left out; a gap goes before a centring within `GAP_PREFERENCE`. Travel and fineness: the least
-    and the coarsest that cost <= `SLACK_STREHL`. The first `CHECKED_BUILDS` builds are traced in full; the difference is
+    and the coarsest that cost <= `SLACK_STREHL`. The first `CHECKED_BUILDS` builds are traced (`quick_builds`); the difference is
     in `gain_error`. Off by more than `MODEL_OFF_STREHL` (very poor designs): `TRACED_IF_OFF` builds are traced instead.
   - `c.lens_counts` `quality_by_lens_count` -> `LensCountQuality` rows, `lens_count_advice`: from designs already judged,
     listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty.
@@ -362,8 +370,8 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
 
 ## Rules and pitfalls
 - Searching for a design (#593): every number shown comes from RaCr's analyses of the built OS (`searched_design`),
-  never from `fast_trace`. The one exception is `c.build_model` (built from RaCr's wavefronts, checked by builds traced in
-  full) for what to adjust. Rank by quality as built, not on paper. A new recipe is a `SearchTask` subclass and its
+  never from `fast_trace`. The one exception is `c.build_model` (built from RaCr's wavefronts, checked by traced
+  builds) for what to adjust. Rank by quality as built, not on paper. A new recipe is a `SearchTask` subclass and its
   own request and result modules; do not add recipe rules to `lens_search` or `fast_trace`.
 - `lens_search` holds `ROWS_AT_A_TIME` combinations at once: raise it and the search passes 1 GB.
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`), and

@@ -437,7 +437,9 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
     state.beam_profile = BeamProfile.UNIFORM
     state.source_z = SOURCE_Z_MM
     detector = scene.detector
-    if detector.part_number is not None:
+    if detector.own is not None:
+        state.detector = detector.own
+    elif detector.part_number is not None:
         set_detector(state, part_number=detector.part_number)
     elif detector.shape == SQUARE:
         set_detector(

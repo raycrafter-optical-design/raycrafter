@@ -21,6 +21,7 @@ NUMBER = "number"  # a number box
 CHOICE = "choice"  # a drop-down
 JOINED = "joined"  # joined buttons, for two to four short choices
 TICK = "tick"  # a tick box with its own text
+HOUSING = "housing"  # a button for the drawing and sizes of the detector chosen in front of it
 TEXT = "text"  # a line of text
 
 Values = Mapping[str, Any]
@@ -40,9 +41,11 @@ class Box:
     key : str
         Its value's name in the values of the form.
     kind : str
-        ``NUMBER``, ``CHOICE``, ``JOINED``, ``TICK`` or ``TEXT``.
+        ``NUMBER``, ``CHOICE``, ``JOINED``, ``TICK``, ``TEXT`` or ``HOUSING``.
     start : Any
-        The starting value: a number, the value of a choice, True or False, or a text.
+        The starting value: a number, the value of a choice, True or False, or a text; of a
+        ``HOUSING`` box a detector as plain data (``detector_parts.own_plain``). Its key is also
+        the choice, in the box in front of it, that stands for a detector of the user's own.
     unit : str
         After the number, with its space; for a text box, a label behind it.
     limits : (float, float)
@@ -56,7 +59,13 @@ class Box:
         A few words that name the box.
     follows : callable or None
         For a limit that depends on other values: what it is, from the values of the form, as long
-        as the user has not typed one. ``start`` is what it gives for the starting values.
+        as the user has not typed one; None leaves it as it is. ``start`` is what it gives for the
+        starting values.
+    shown : callable or None
+        For a box that only some values of the others need: whether it is shown, from the values.
+        None: always.
+    empty : str
+        For a number that need not be given: what stands in the box for its least value, 0.
     """
 
     key: str
@@ -68,7 +77,29 @@ class Box:
     choices: tuple[tuple[Any, str], ...] = ()
     text: str = ""
     tip: str = ""
-    follows: Callable[[Values], float] | None = None
+    follows: Callable[[Values], Any] | None = None
+    shown: Callable[[Values], bool] | None = None
+    empty: str = ""
+
+
+def number(
+    key: str,
+    start: float,
+    unit: str,
+    limits: tuple[float, float],
+    decimals: int = 0,
+    text: str = "",
+    tip: str = "",
+    empty: str = "",
+) -> Box:
+    """A number box."""
+    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty)
+
+
+# How strictly a search holds to a number
+EXACTLY, AT_MOST, AT_LEAST, UP_TO = "exactly", "at most", "at least", "all up to this"
+WITHIN = "within"  # in front of a box with the allowance
+HELD = (EXACTLY, AT_MOST, AT_LEAST, UP_TO)
 
 
 @dataclass(frozen=True)
@@ -85,6 +116,11 @@ class Row:
     switch : bool or None
         True or False for a row that is switched on by a tick box in front of its name (its
         value is under the row's own key), and starts so; None for a row that always counts.
+    held : str
+        For a row with a number to type, how strictly the search holds to it, one of ``HELD``; it
+        is shown before the hint. Empty where a box says it: "within" 1 %, "at most" 120 fs.
+    shown : callable or None
+        As ``Box.shown``, for the whole row.
     """
 
     key: str
@@ -92,6 +128,8 @@ class Row:
     boxes: tuple[Box, ...]
     hint: str = ""
     switch: bool | None = None
+    held: str = ""
+    shown: Callable[[Values], bool] | None = None
 
 
 def _no_hints(_values: Values) -> dict[str, str]:

@@ -36,8 +36,10 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
+from raycrafter.gui.search_curve import CurveView
 from raycrafter.gui.style import section_label, serif_family
 
+CURVE_PX = 300  # the figure beside the drawing
 PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
@@ -133,6 +135,7 @@ class DesignPane(QFrame):
         self.title.setWordWrap(True)
         self.picture = DesignPicture(96)
         self.verdict = words_label()
+        self.curve = CurveView(upright=False)
         self.facts = FactGrid(FACT_COLUMNS)
         self.build = words_label()
         self.closer_button = QPushButton("Look closer")
@@ -143,12 +146,14 @@ class DesignPane(QFrame):
 
         # What does not fit a small screen, or a wide font, is scrolled to; the buttons stay.
         inside = QWidget()
+        inside.setMinimumHeight(1)  # else that of its words at their narrowest, which is far more
         column = QVBoxLayout(inside)
         column.setContentsMargins(0, 0, 4, 0)
         column.setSpacing(9)
         column.addWidget(self.title)
         column.addWidget(self.picture, 1)
         column.addWidget(self.verdict)
+        column.addWidget(self.curve)
         column.addWidget(rule())
         column.addWidget(self.facts)
         self.build_rule = rule()
@@ -256,6 +261,12 @@ class CloseLook(QWidget):
         head.addWidget(self.after_button)
 
         self.picture = DesignPicture(110)
+        self.curve = CurveView(upright=True)
+        self.curve.setFixedWidth(CURVE_PX)
+        self.shown = QHBoxLayout()
+        self.shown.setSpacing(24)
+        self.shown.addWidget(self.picture, 1)
+        self.shown.addWidget(self.curve)
         self.parts = QGridLayout()
         self.parts.setHorizontalSpacing(16)
         self.parts.setVerticalSpacing(5)
@@ -272,8 +283,10 @@ class CloseLook(QWidget):
         ):
             column = QVBoxLayout()
             column.setSpacing(8)
-            column.addWidget(section_label(heading, 15))
+            title = section_label(heading, 15)
+            column.addWidget(title)
             if inside is None:
+                self.build_heading = title
                 column.addWidget(self.build)
                 column.addWidget(self.notes)
             elif isinstance(inside, QWidget):
@@ -297,7 +310,7 @@ class CloseLook(QWidget):
         inside_paper.setSpacing(10)
         inside_paper.addLayout(head)
         inside_paper.addWidget(self.verdict)
-        inside_paper.addWidget(self.picture, 1)
+        inside_paper.addLayout(self.shown, 1)
         inside_paper.addWidget(rule())
         inside_paper.addWidget(self.scroller)
         layout = QVBoxLayout(self)
@@ -321,6 +334,7 @@ class CloseLook(QWidget):
         self.build.setVisible(bool(self.build.text()))
         self.notes.setText("<br><br>".join(escape(note) for note in design.notes))
         self.notes.setVisible(bool(design.notes))
+        self.build_heading.setVisible(bool(self.build.text() or design.notes))
         self._share_height()
         everything = report.everything
         place = everything.index(design)

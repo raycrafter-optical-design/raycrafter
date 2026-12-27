@@ -406,7 +406,7 @@ def evaluate_build(
                 gap_changes[number] += change
     build = perturbed(state, errors)
     unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
-    waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
+    waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
     converged = False
     for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
@@ -419,7 +419,7 @@ def evaluate_build(
         if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
-        waves = _judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
+        waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
     result = _measured(evaluated_state(build), grid, waves, gap_changes)
     result.gaps_at_limit = gaps_at_limit
     result.refocus_converged = converged
@@ -427,7 +427,7 @@ def evaluate_build(
     return result
 
 
-def _judged_waves(
+def judged_waves(
     build: OpticalState,
     lights: list[AnyField],
     samples_across: int,
@@ -568,7 +568,7 @@ def _measured(
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = _judged_waves(
+        finer = judged_waves(
             build,
             [grid.lights[n] for n in too_steep],
             FINE_PUPIL_SAMPLES,

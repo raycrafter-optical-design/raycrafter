@@ -125,7 +125,22 @@ class ElementCommands(_MainWindowPart):
         """The detector's context menu."""
         menu = QMenu(self)
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
+        name_action = menu.addAction("Name\u2026")
+        detector = self.model.state.detector
+        name_action.setEnabled(detector is not None and detector.part_number is None)
+        name_action.triggered.connect(self.ask_detector_name)
         return menu
+
+    def ask_detector_name(self) -> None:
+        """Ask for the name of a custom detector (blank: its usual one), and set it."""
+        detector = self.model.state.detector
+        assert detector is not None
+        name, accepted = QInputDialog.getText(
+            self, "Name", "Name (blank: Custom detector):", text=detector.label
+        )
+        if accepted:
+            self.model.set_detector(label=name)
+            self.request_update()
 
     def move_element_to(self, element_index: int, front_z: float) -> None:
         """Put an element exactly somewhere (the menu's "Move to"), or say why it cannot go."""

@@ -60,6 +60,7 @@ NARROW_PX = 560
 SHORTEST_DRAWING_PX = 90
 DOT = " \u00b7 "
 CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are close behind it
+CLOSE_IF_SURE = 0.1  # of the best figure, where the figures have no range
 CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
 NOT_JUDGED = "Not judged: the search was ended first"
 
@@ -112,6 +113,9 @@ def heading_of(design: ReportedDesign, report: SearchReport) -> str:
         return "The best" if count == 1 else f"The best {count}: equally good"
     best, measure = report.designs[0].value, report.measure
     behind = math.inf if best is None else abs(design.value - best)
+    if design.low is None:  # every figure is sure: those next to the best by their own size
+        is_close = best is not None and behind <= CLOSE_IF_SURE * abs(best)
+        return CLOSE_BEHIND if is_close else FURTHER_BEHIND
     is_close = behind <= CLOSE_SHARE * (measure.highest - measure.lowest)
     return CLOSE_BEHIND if design.tie_group == 2 and is_close else FURTHER_BEHIND
 

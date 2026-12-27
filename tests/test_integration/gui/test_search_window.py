@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import QAbstractButton
 
 from raycrafter.core import collection_adapter
 from raycrafter.core import search_forms as forms
+from raycrafter.gui.design_drawing import RAY_COLOURS
+from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import two_lines
 from raycrafter.gui.search_pages import time_left_text
 from raycrafter.gui.search_values import ValuesPage
@@ -345,3 +347,60 @@ def test_a_limit_follows_the_cubes_until_one_is_typed(application):
     page.set_values({"cubes": 1})
     assert page.values()["longest"] == 260.0
     page.deleteLater()
+
+
+def wait_for(is_so, most_ms: int = 5000) -> None:
+    for _ in range(most_ms // 50):
+        if is_so():
+            return
+        QTest.qWait(50)
+    raise AssertionError("it did not happen")
+
+
+def table_of(view) -> list[list[str]]:
+    """The words in the table under a curve, row by row."""
+    table = view.table
+    rows = []
+    for row in range(table.rowCount()):
+        items = [table.itemAtPosition(row, column) for column in range(table.columnCount())]
+        rows.append([item.widget().text() for item in items if item is not None])
+    return [row for row in rows if row]
+
+
+def test_the_strehl_ratio_at_each_angle_is_in_view_and_gets_finer(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    view = window.compare_page.pane.curve
+    assert view.isVisible() and len(table_of(view)) == 1 + 3 and view.state.text()
+    wait_for(lambda: len(table_of(view)) == 1 + 5)
+    head, *rows = table_of(view)
+    assert head == ["Angle", "In the image", "Design", "In practice"]
+    assert not view.state.text()
+    best = searches[forms.TUBE_LENS].report.designs[0]
+    assert rows[0][2] == f"{best.places[0][1]:.2f}" and rows[-1][2] == f"{best.places[-1][1]:.2f}"
+    for row, colour in zip((rows[0], rows[2], rows[4]), RAY_COLOURS, strict=True):
+        assert colour in row[0]  # of the rays in the drawing
+    assert "color" not in rows[1][0] and rows[1][3] == "\u2013"
+    assert "Strehl ratio of the design" not in [fact.name for fact in best.facts]
+
+    window.look_closer()
+    assert table_of(window.close_page.curve) == [head, *rows]
+    asked = searches[forms.TUBE_LENS].curves_asked
+    window.go_back()
+    QTest.qWait(250)
+    assert asked == [best.key]  # it is kept
+
+
+def test_a_curve_that_cannot_be_finer_says_so_and_keeps_what_is_known(opened):
+    window, searches = opened
+    searches[forms.TUBE_LENS].curve_problem = "no light"
+    search_to_the_end(window, forms.TUBE_LENS)
+    view = window.compare_page.pane.curve
+    wait_for(lambda: view.state.text() == FAILED)
+    assert view.state.text() == FAILED and len(table_of(view)) == 1 + 3
+
+
+def test_a_search_with_no_curve_shows_none(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.ONTO_DETECTOR)
+    assert not window.compare_page.pane.curve.isVisible()

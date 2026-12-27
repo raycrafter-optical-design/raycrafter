@@ -29,7 +29,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +38,7 @@ from raycrafter.core.back_aperture import back_aperture_problem
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
-from raycrafter.core.detector_parts import CUSTOM
+from raycrafter.core.detector_parts import CUSTOM, housing_from_plain
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.image_surface import (
@@ -174,6 +174,8 @@ ADDED_DETECTOR_KEYS: dict[str, object] = {"acceptance_half_angle_deg": None}
 # The key of a named detector (#593), written only for one: a RayCrafter before it opens every
 # other design, and refuses this one, whose housing it would leave out.
 DETECTOR_PART_KEY = "part_number"
+# Likewise written only where a custom detector has one: its housing and its name (#593)
+DETECTOR_HOUSING_KEY, DETECTOR_NAME_KEY = "housing", "name"
 ASSEMBLY_KEYS = ["id", "name"]
 SOURCE_KEYS = [
     "format",
@@ -348,6 +350,8 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
         "acceptance_na": detector.acceptance_na,
         "acceptance_half_angle_deg": detector.acceptance_half_angle_deg,
         **({} if detector.part_number is None else {DETECTOR_PART_KEY: detector.part_number}),
+        **({} if detector.housing is None else {DETECTOR_HOUSING_KEY: asdict(detector.housing)}),
+        **({DETECTOR_NAME_KEY: detector.label} if detector.label else {}),
     }
 
 
@@ -707,8 +711,11 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return None
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
-    data = {**ADDED_DETECTOR_KEYS, DETECTOR_PART_KEY: CUSTOM, **data}
-    check_keys(data, [*DETECTOR_KEYS, DETECTOR_PART_KEY], where)
+    seldom = {DETECTOR_PART_KEY: CUSTOM, DETECTOR_HOUSING_KEY: None, DETECTOR_NAME_KEY: ""}
+    data = {**ADDED_DETECTOR_KEYS, **seldom, **data}
+    check_keys(data, [*DETECTOR_KEYS, *seldom], where)
+    label = read_text(data[DETECTOR_NAME_KEY], f"{where}: {DETECTOR_NAME_KEY}")
+    plain_housing = data[DETECTOR_HOUSING_KEY]
     part_number = read_text(data[DETECTOR_PART_KEY], f"{where}: {DETECTOR_PART_KEY}")
     sizes: dict[str, Any] = {
         key: read_number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS
@@ -728,7 +735,8 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
             acceptance_half_angle_deg=half_angle,
             **sizes,
         )
-        return set_detector(state, part_number=part_number)
+        housing = None if plain_housing is None else housing_from_plain(plain_housing)
+        return set_detector(state, part_number=part_number, housing=housing, label=label)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

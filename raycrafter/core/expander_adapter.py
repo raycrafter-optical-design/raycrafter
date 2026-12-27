@@ -18,7 +18,7 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import find_beam_expanders, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import expander_form
+from raycrafter.core.search_forms import OUT_WITHIN, expander_form
 from raycrafter.core.search_report import SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -56,6 +56,7 @@ def request_of(values: Values) -> ExpanderRequest:
         beam_in_mm=values["in_mm"],
         wavelengths_nm=wavelengths_of(values),
         beam_out_mm=values["out_mm"],
+        ratio_tolerance_percent=values[OUT_WITHIN],
         longest_mm=values["longest"],
         focus=FOCUS_ALLOWED if values["focus"] else NO_FOCUS,
         most_lenses=values["most_lenses"],
@@ -95,7 +96,6 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
 def _facts(design: FoundDesign) -> list[Fact]:
     assert isinstance(design, ExpanderDesign) and design.expander is not None
     measures, expander = design.measures, design.expander
-    by_colour = ", ".join(f"{each:g}" for each in expander.wavelengths_nm)
     focus = expander.inner_focus
     facts = [
         Fact(
@@ -105,11 +105,6 @@ def _facts(design: FoundDesign) -> list[Fact]:
         ),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to last"),
         light_lost(design),
-        Fact(
-            "Strehl ratio of the design",
-            " / ".join(f"{each:.2f}" for each in expander.strehl),
-            f"at {by_colour} nm",
-        ),
         Fact(
             "Focus between lenses",
             "none"

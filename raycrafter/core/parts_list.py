@@ -620,7 +620,7 @@ def _add_detector(orders: list[OrderRow], others: list[OtherRow], state: Optical
     if detector is None:
         return
     part = detector_parts.part_of(detector)
-    if part is None:
+    if part is None or detector.part_number is None:
         others.append(
             OtherRow(
                 quantity=1,
