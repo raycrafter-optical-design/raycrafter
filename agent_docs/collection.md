@@ -79,7 +79,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     placing, those with fewer lenses first. A *change* = every catalogue lens looked up in one slot of a design (`_look_up`: 16 choices of the two gaps beside it x 11 detector
     distances, 128 rays, real losses), the best 32 refined roughly, 12 in full. `_grow_into` adds a lens to the `WIDTH` best designs with one fewer that differ in two
     lenses or more, also with the first lens nearer the guide (`NEARER`: another basin, 2 points); `_settle` changes one lens of the best designs until none is left; a placing `HOPELESS`
-    behind another of as many lenses after a round is left. Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
+    behind another of as many lenses once first settled (width 1) is left. Three lenses with a cube between each two also begin from the table sift (`_sift_into`: 5 points). Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
     other path), so `Candidate.choice` says cubes AND placing; `SearchOutcome.placings` = the best of each. Stop between pieces of work, a second or less.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored

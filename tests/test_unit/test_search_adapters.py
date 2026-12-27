@@ -279,7 +279,7 @@ def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
     assert told[-1].best is not None and len(told[-1].best.parts) == 4
     assert all(len(design.parts) == 4 for design in result.report.designs)
     orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
-    assert "2 lenses, C4W, 2 lenses" in orders and "3 lenses, C4W, 1 lens" in orders
+    assert "2 lenses, DFM1/M, 2 lenses" in orders and "3 lenses, DFM1/M, 1 lens" in orders
 
 
 def ended(run, within_s: float = 240.0):
