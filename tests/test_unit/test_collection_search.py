@@ -142,7 +142,7 @@ def test_the_ceiling_is_size_times_na_through_the_housing():
 @pytest.mark.parametrize(
     ("scene", "reason"),
     [
-        (replace(recipe_a(), parts=(LensSlot(),)), "two or three lens slots"),
+        (replace(recipe_a(), parts=(LensSlot(),)), "two, three or four lens slots"),
         (
             replace(recipe_a(), parts=(CageCube("C4W"), LensSlot(), LensSlot())),
             "first and the last",

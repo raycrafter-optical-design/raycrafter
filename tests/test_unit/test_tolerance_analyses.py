@@ -12,6 +12,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import tolerance_analyses
+from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, errors_from_plain
 from raycrafter.core.state import ObjectPoint
@@ -24,7 +25,7 @@ from raycrafter.core.tolerance_analyses import (
     run_tolerance_analysis,
 )
 from raycrafter.core.tolerances import set_tolerances
-from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.core.tolerancing import GRID_POINTS, LINE_POINTS, evaluate_build, field_grid
 from raycrafter.report.tolerance_figures import draw_ranked
 from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
 
@@ -242,6 +243,54 @@ def test_a_gap_that_takes_up_focal_length_errors_is_picked():
     chosen = run_tolerance_analysis(state, monte_carlo=False)
     assert chosen.compensator_gaps == [0] and not chosen.gap_was_picked
     assert all(len(row.gap_changes_mm) == 1 for row in chosen.sensitivity)
+
+
+def test_a_gap_inside_an_assembly_is_not_picked():
+    """It is fixed, so no shim can set it; a gap beside the assembly is still tried."""
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["focal_length_percent"])
+    make_assembly(state, 0, 1)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    assert result.gap_pick_scores == {} and result.compensator_gaps == []
+    assert "no gap was tried" in _method_html(result)
+
+
+def test_refocused_alone_the_shimmed_gap_has_its_own_error():
+    """A gap that is not adjusted is as it was built. The builds with it set are the same
+    whatever its tolerance."""
+    runs = []
+    for gap_mm in (0.0, 1.0):
+        state = doublet_pair_state()
+        set_tolerances(
+            state,
+            included_tolerances=["gap_mm", "decentre_mm"],
+            gap_mm=gap_mm,
+            compensator_gaps=[0],
+            monte_carlo_builds=3,
+        )
+        runs.append(run_tolerance_analysis(state).monte_carlo)
+    exact, loose = runs
+    np.testing.assert_array_equal(exact.worst_strehl, loose.worst_strehl)
+    changes = np.abs(exact.refocus_only_worst_strehl - loose.refocus_only_worst_strehl)
+    assert np.all(changes > 1e-6)
+
+
+def test_zero_builds_in_the_set_leave_out_the_monte_carlo():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=0)
+    result = run_tolerance_analysis(state)
+    assert result.monte_carlo is None and "no builds were simulated" in build_tolerance_report(
+        result
+    )
+
+
+@pytest.mark.parametrize("points, words", [(13, "four diagonals"), (5, "one scanner"), (1, "axis")])
+def test_the_report_gives_the_number_of_field_points_traced(mounting_result, points, words):
+    _state, result = mounting_result
+    chosen = {13: GRID_POINTS, 5: LINE_POINTS, 1: GRID_POINTS[:1]}[points]
+    text = _method_html(replace(result, grid=replace(result.grid, points=list(chosen))))
+    fields = text.split("<b>Fields</b>: ")[1].split("</li>")[0]
+    assert words in fields and (f"{points} points" in fields) == (points > 1)
 
 
 def test_the_result_is_plain_numbers(mounting_result):

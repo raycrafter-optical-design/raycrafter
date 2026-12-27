@@ -65,6 +65,7 @@ APART_MM = (0.0, 10.0)  # beyond the least, for each gap at the cubes
 DETECTOR_DISTANCES, DETECTOR_REACH_MM = 20, 30.0
 NEEDED_SHARE = 0.5  # a bundle that has lost more than this on the way is not looked up
 USABLE_GLASS = 0.9  # a middle lens must pass this head-on
+SIFTED_AT_ONCE = 15  # middle lenses, for each thread: a second or less, so that a stop is quick
 BATCH = 40
 QUIET_TRIPLES = 800
 MOST_TRIALS = 700
@@ -276,17 +277,20 @@ def _tables_task(prepared: Prepared, plan: _Plan, lenses: np.ndarray) -> None:
     plan.tables[lenses] = tables
 
 
-def _sift_task(prepared: Prepared, plan: _Plan, number: int) -> tuple[np.ndarray, np.ndarray]:
-    """Sift the first lens ``number`` (its place in ``plan.first``) against all the others:
-    ``_sift``'s (best, where) for it."""
+def _sift_task(
+    prepared: Prepared, plan: _Plan, number: int, between: slice = slice(None)
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sift the first lens ``number`` (its place in ``plan.first``) against the middle lenses
+    ``between`` (places in ``plan.middle``) and every last one: ``_sift``'s (best, where) for it."""
     mine = np.flatnonzero(np.array(plan.state_number) == number)
-    best = np.zeros((1, len(plan.middle), len(plan.last)), dtype=np.float32)
+    middle = plan.middle[between]
+    best = np.zeros((1, len(middle), len(plan.last)), dtype=np.float32)
     where = np.zeros((*best.shape, 4), dtype=np.int32)
     _sift(
         prepared.lenses, prepared.path, prepared.rays, SOFT_EDGE_MM,
         np.array(plan.state_lens, dtype=np.int64)[mine], np.zeros(len(mine), dtype=np.int64),
         np.array(plan.to_first_mm)[mine], np.array(plan.first_to_spacer_mm)[mine],
-        plan.middle, plan.spacer_to_middle_mm, plan.middle_to_spacer_mm, plan.tables,
+        middle, plan.spacer_to_middle_mm[between], plan.middle_to_spacer_mm[between], plan.tables,
         plan.largest_radius_mm, plan.to_detector_mm, NEEDED_SHARE, best, where,
     )  # fmt: skip
     where[..., 0] = mine[where[..., 0]] if len(mine) else 0
@@ -334,20 +338,32 @@ def search_triples(
     light = collection_bounds.first_slot_light(prepared, first)
     plan = _Plan(prepared, first, last, light)
     report(BOUNDS_SHARE, "Looking up every middle lens")
-    workers.run(_tables_task, [(plan, piece) for piece in workers.split(np.arange(len(last)))])
+    tables = workers.split(np.arange(len(last)), 6)
+    for start in range(0, len(tables), workers.count):
+        if must_stop():
+            outcome.stopped = True
+            return
+        workers.run(
+            _tables_task, [(plan, piece) for piece in tables[start : start + workers.count]]
+        )
     best = np.zeros((len(first), len(plan.middle), len(last)), dtype=np.float32)
     where = np.zeros((*best.shape, 4), dtype=np.int32)
-    for start in range(0, len(first), workers.count):
+    pieces = [
+        (plan, number, slice(start, start + SIFTED_AT_ONCE))
+        for number in range(len(first))
+        for start in range(0, len(plan.middle), SIFTED_AT_ONCE)
+    ]
+    for start in range(0, len(pieces), workers.count):
         if must_stop():
             outcome.stopped = True
             break
-        numbers = range(start, min(start + workers.count, len(first)))
-        found = workers.run(_sift_task, [(plan, each) for each in numbers])
-        for each, (found_best, found_where) in zip(numbers, found):
-            best[each], where[each] = found_best, found_where
-        outcome.looked_up += len(numbers) * len(plan.middle) * len(last)
+        now = pieces[start : start + workers.count]
+        for (_plan, number, between), found in zip(now, workers.run(_sift_task, now)):
+            best[number, between], where[number, between] = found
+            outcome.looked_up += len(plan.middle[between]) * len(last)
         report(
-            BOUNDS_SHARE + (SIFT_SHARE - BOUNDS_SHARE) * (start + workers.count) / len(first),
+            BOUNDS_SHARE
+            + (SIFT_SHARE - BOUNDS_SHARE) * min((start + workers.count) / len(pieces), 1.0),
             "Looking up every middle lens",
         )
     head_on = prepared.head_on
@@ -378,12 +394,16 @@ def search_triples(
             [plan.gaps_of(where[a, b, c, 0], b, c, where[a, b, c]) for a, b, c in places]
         )
         gaps = _as_scene_gaps(prepared, gaps)
-        batches = list(zip(workers.split(chosen), workers.split(gaps)))
+        batches = list(zip(workers.split(chosen, 4), workers.split(gaps, 4)))
+        done_with = []
+        for batch in range(0, len(batches), workers.count):
+            if batch and must_stop():
+                outcome.stopped = True
+                break
+            done_with += workers.run(_refine_task, batches[batch : batch + workers.count])
         before = outcome.tenth_ranking
         tried = []
-        for (lenses, _gaps), (score, tuned, trials) in zip(
-            batches, workers.run(_refine_task, batches)
-        ):
+        for (lenses, _gaps), (score, tuned, trials) in zip(batches, done_with):
             outcome.trials += trials
             for rows, value, gap in zip(lenses, score, tuned):
                 ranking = float(value - prepared.penalty[rows].sum())
@@ -392,8 +412,10 @@ def search_triples(
                         choice, tuple(rows.tolist()), tuple(gap.tolist()), float(value), ranking
                     )
                 )
-        outcome.tried += len(chosen)
+        outcome.tried += len(tried)
         outcome.add(tried)
+        if outcome.stopped:
+            break
         if outcome.tenth_ranking > before + 0.0005:
             last_change = start
         best = outcome.leaders[0].score if outcome.leaders else 0.0

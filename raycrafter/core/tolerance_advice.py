@@ -16,6 +16,12 @@ of the usual ones. Both percentiles are given that one value.
 allowed loss) against its tolerance: **must** if the limit is below the tolerance, **care**
 if it is within ``CARE_FACTOR`` times it, **relaxed** otherwise or if no limit was found.
 
+**Shims.** A gap is worth making adjustable (``ShimAdvice.helps``) if setting it wins at least
+``AUTO_PICK_GAIN`` of Strehl ratio in the median or the 9-in-10 build, or as large a share of
+diffraction-limited builds, over the same builds with refocus alone. Where many builds put it at
+the end of the range it may be set in, its range is that limit, not what they need
+(``ShimAdvice.runs_to_limit``).
+
 It has no Qt code.
 """
 
@@ -26,7 +32,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from raycrafter.core.tolerance_analyses import TWIN_OF, HolderLimit, ToleranceResult
+from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, TWIN_OF, HolderLimit, ToleranceResult
 
 DIFFRACTION_LIMITED_STREHL = 0.8  # Marechal's criterion
 CARE_FACTOR = 2.0  # a limit within this many times the tolerance needs care
@@ -37,6 +43,8 @@ QUALITY_WORDS = (
     (0.6, "fair"),
     (0.0, "poor"),
 )
+# With more builds than this at the end of a gap's range, the 95 % range is that limit.
+MOST_AT_LIMIT = 0.05
 MUST, CARE, RELAXED = "must", "care", "relaxed"
 
 
@@ -64,7 +72,18 @@ class ShimAdvice:
     range_90_mm: tuple[float, float]  # the 5th and 95th percentiles of the change
     largest_90_mm: float  # the change that covers 90 % of builds, either way
     largest_95_mm: float
-    yield_gain: float  # share of diffraction-limited builds, with the shim less without it
+    # With every shim less with refocus alone: the share of diffraction-limited builds, and the
+    # Strehl ratio of the median build and of the one that 9 in 10 are at least as good as.
+    yield_gain: float
+    median_gain: float
+    nine_in_ten_gain: float
+    helps: bool  # False: it wins nothing, so it need not be adjustable
+    at_limit_share: float  # builds that put it at the end of the range it may be set in
+
+    @property
+    def runs_to_limit(self) -> bool:
+        """True if so many builds ended at the limit that ``largest_95_mm`` is that limit."""
+        return self.at_limit_share > MOST_AT_LIMIT
 
 
 @dataclass
@@ -179,14 +198,20 @@ def _status(limit: HolderLimit) -> str:
 def _shims(result: ToleranceResult) -> list[ShimAdvice]:
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None
-    gain = 0.0
+    gain = median_gain = nine_in_ten_gain = 0.0
+    helps = True  # not known without the builds with refocus alone
     if monte_carlo.refocus_only_worst_strehl is not None:
         gain = monte_carlo.share_at_least(DIFFRACTION_LIMITED_STREHL) - monte_carlo.share_at_least(
             DIFFRACTION_LIMITED_STREHL, refocus_only=True
         )
+        with_shims = monte_carlo.percentiles(monte_carlo.worst_strehl)
+        without = monte_carlo.percentiles(monte_carlo.refocus_only_worst_strehl)
+        nine_in_ten_gain, median_gain = with_shims[0] - without[0], with_shims[1] - without[1]
+        helps = max(gain, median_gain, nine_in_ten_gain) >= AUTO_PICK_GAIN
     shims = []
     for number, gap_index in enumerate(result.compensator_gaps):
         changes = monte_carlo.gap_changes_mm[:, number]
+        at_limit = monte_carlo.gaps_at_limit
         shims.append(
             ShimAdvice(
                 gap_index=gap_index,
@@ -196,6 +221,10 @@ def _shims(result: ToleranceResult) -> list[ShimAdvice]:
                 largest_90_mm=_percentile(np.abs(changes), 90),
                 largest_95_mm=_percentile(np.abs(changes), 95),
                 yield_gain=gain,
+                median_gain=median_gain,
+                nine_in_ten_gain=nine_in_ten_gain,
+                helps=helps,
+                at_limit_share=0.0 if at_limit is None else float(np.mean(at_limit[:, number])),
             )
         )
     return shims

@@ -6,7 +6,11 @@ quicker on designs of many surfaces). Once nothing has changed for ``STILL_MS``,
 a copy of the design again in a thread, refitting every cut spot, and hands the window the
 exact spots if the design is still the same; any change before then drops the result. A
 design with no spot kept that way starts nothing. The spots that a slow redraw held back
-(``gui.redraw_budget``) are measured the same way, after ``HELD_BACK_MS``.
+(``gui.redraw_budget``) are measured the same way, after ``HELD_BACK_MS``. Those can be far off
+until then, so the window is told if they could not be measured (``failed``).
+
+One pass runs at a time: Python runs one thread's code at a time, so passes left over from quick
+edits of a slow design would slow each other and the window. The next waits for the last to end.
 """
 
 from __future__ import annotations
@@ -47,19 +51,26 @@ class ExactSpots:
         The design as the spots are traced (``OpticalModel.evaluated_state``).
     show : callable
         Given the design traced and its ``FastTrace`` with every spot exact.
+    failed : callable
+        Called if spots that a redraw held back could not be measured.
     """
 
     def __init__(
         self,
         evaluated_state: Callable[[], OpticalState],
         show: Callable[[OpticalState, FastTrace], None],
+        failed: Callable[[], None] = lambda: None,
     ) -> None:
         self.evaluated_state = evaluated_state
         self.show = show
+        self.failed = failed
         self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
         self.took_ms = 0.0  # the last pass handed to ``show``
         self.generation = 0  # bumped by every change; older results are dropped
         self._wait_ms = STILL_MS
+        self._held_back = False  # the spots waiting are those of a slow redraw
+        self._is_running = False  # a pass, perhaps of an earlier design
+        self._is_due = False  # the next, as soon as that one has ended
         self.timer = QTimer()
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._start)
@@ -69,6 +80,7 @@ class ExactSpots:
     def changed(self) -> None:
         """The design has changed (or is being redrawn): drop any pass waiting or running."""
         self.generation += 1
+        self._is_due = False
         self.timer.stop()
 
     def settled(self, spots_trace: FastTrace) -> None:
@@ -76,13 +88,18 @@ class ExactSpots:
         measure its spots exactly, if it kept the pattern of a cut one or held them back."""
         self.changed()
         if spots_trace.spots_held_back or has_kept_patterns(spots_trace.spots):
-            self._wait_ms = HELD_BACK_MS if spots_trace.spots_held_back else STILL_MS
+            self._held_back = spots_trace.spots_held_back
+            self._wait_ms = HELD_BACK_MS if self._held_back else STILL_MS
             self.timer.start(self._wait_ms)
 
     def _start(self) -> None:
         if self.is_paused():  # something is held, though it has not moved yet
             self.timer.start(self._wait_ms)
             return
+        if self._is_running:
+            self._is_due = True
+            return
+        self._is_running = True
         generation = self.generation
         state = copy.deepcopy(self.evaluated_state())
 
@@ -105,9 +122,19 @@ class ExactSpots:
     def _on_finished(
         self, generation: int, state: OpticalState, result: object, took_ms: float
     ) -> None:
-        if generation != self.generation or not isinstance(result, FastTrace):
+        self._is_running = False
+        if self._is_due:
+            self._is_due = False
+            self._start()
             return
-        if state != self.evaluated_state():
+        if generation != self.generation:
+            return
+        if not isinstance(result, FastTrace):
+            if self._held_back:
+                self.failed()
+            return
+        if state != self.evaluated_state():  # changed with no redraw, e.g. a name: once more
+            self.timer.start(self._wait_ms)
             return
         self.took_ms = took_ms
         self.show(state, result)

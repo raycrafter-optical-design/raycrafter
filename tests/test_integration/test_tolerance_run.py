@@ -6,6 +6,7 @@ builds.
 
 import json
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -14,8 +15,10 @@ from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_advice import MUST, advise, result_and_advice
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_element_tolerances, set_tolerances
+from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
+from raycrafter.report.tolerance_figures import draw_shim
 from raycrafter.report.tolerance_process import ToleranceProcess
-from raycrafter.report.tolerance_report import build_tolerance_report
+from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
 from raycrafter.report.tolerance_summary import LIVE_START, stopped_page
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
@@ -97,7 +100,9 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert '<p class="finding-context">The perfect design: ' in page
     # Decentre is not in this run, so no holder figure; the gap is shimmed.
     assert "diffraction-limited: 0.8. Assumes the detector refocused after assembly and " in page
-    assert 'class="tier must"' in page and "Shim the gap" in page
+    assert 'class="tier must"' in page
+    # This pair is as good with refocus alone, so its gap need not be adjustable.
+    assert "Shim the gap" not in page and "need not be adjustable" in page
     assert page.count("<svg") >= 3  # the design drawn too, the focal plane and the shim
     assert page.count('<div class="chart"><script') == 1  # the yield curve
     assert page.count('<li class="rank"') >= 3  # the ranked errors, as bars
@@ -110,6 +115,82 @@ def test_the_report_says_what_to_do(shimmed_run):
     # The source's placing is not in this run's included kinds, so it has no row.
     visible = re.sub(r'<script type="application/json" id="tolerance-data">.*?</script>', "", page)
     assert "Input beam" not in visible  # the page's data does name it (#296)
+
+
+def with_shim(result, gain: float, at_limit: bool):
+    """The run with its builds ``gain`` better than with refocus alone, and its gap at the end of
+    its range in all of them, or in none."""
+    monte_carlo = result.monte_carlo
+    return replace(
+        result,
+        monte_carlo=replace(
+            monte_carlo,
+            refocus_only_worst_strehl=monte_carlo.worst_strehl - gain,
+            gaps_at_limit=np.full((BUILDS, 1), at_limit),
+        ),
+    )
+
+
+def verdict_columns(page: str) -> dict[str, str]:
+    """The text under Must do, Take care and Relaxed."""
+    return dict(re.findall(r'<div class="tier (\w+)"><div class="th">[^<]*</div>(.*?)</div>', page))
+
+
+def test_a_gap_that_wins_nothing_need_not_be_adjustable(shimmed_run):
+    state, result = shimmed_run
+    for at_limit in (False, True):
+        shown = with_shim(result, 0.002, at_limit)
+        (shim,) = advise(shown).shims
+        assert not shim.helps and shim.runs_to_limit == at_limit
+        page = build_tolerance_report(shown, "Pair", state)
+        columns = verdict_columns(page)
+        assert "Shim the gap" not in columns["must"]
+        assert "need not be adjustable: setting it wins nothing" in columns["relaxed"]
+        assert ("it ran to the end of the range" in columns["relaxed"]) == at_limit
+        assert "The only adjustment needed after assembly" in page
+        assert "shimmed (which wins nothing)" in page
+
+
+def test_a_range_that_ended_at_its_limit_is_not_given_as_what_builds_need(shimmed_run):
+    state, result = shimmed_run
+    columns = verdict_columns(build_tolerance_report(with_shim(result, 0.1, True), "Pair", state))
+    assert "How far it must move is not known: in 100% of builds" in columns["must"]
+    assert "95 % of builds need less" not in columns["must"]
+    columns = verdict_columns(build_tolerance_report(with_shim(result, 0.1, False), "Pair", state))
+    assert "95 % of builds need less than ±" in columns["must"]
+
+
+def test_builds_that_all_end_at_one_gap_are_seen_in_the_histogram(shimmed_run):
+    _state, result = shimmed_run
+    same = 2.0 + np.linspace(-1e-14, 1e-14, BUILDS)[:, None]
+    shown = replace(result, monte_carlo=replace(result.monte_carlo, gap_changes_mm=same))
+    bars = [bar for bar in draw_shim(shown, 0).axes[0].patches if bar.get_height() > 0]
+    assert sum(bar.get_height() for bar in bars) == BUILDS
+    assert min(bar.get_width() for bar in bars) > 0.01
+
+
+def test_the_range_of_nine_builds_in_ten_holds_nine_in_ten(shimmed_run):
+    _state, result = shimmed_run
+    page = build_tolerance_report(result)
+    values = result.monte_carlo.refocus_um
+    low, high = np.percentile(values, [5, 95])
+    row = re.search(r"Focus travel from the last lens.*?</tr>", page).group()
+    assert f"<td>{low:+.0f} to {high:+.0f}</td>" in row
+    assert "9 builds in 10 (5th to 95th percentile)" in page
+    assert np.mean((values >= low) & (values <= high)) >= 0.86  # of 30 builds, 4 at most outside
+
+
+def test_the_report_says_how_gaps_were_tried_and_what_is_left_out(shimmed_run):
+    assert "position of the source" not in " ".join(TOLERANCE_EXPLANATIONS["tol_method"][1])
+    _state, result = shimmed_run
+    tried = replace(
+        result,
+        compensator_gaps=[],
+        gap_pick_scores={0: 0.9},
+        monte_carlo=None,
+        tolerance_set=result.tolerance_set | {"auto_pick_gap": True},
+    )
+    assert "against the two focal-length errors that cost most" in _method_html(tried)
 
 
 def test_the_source_has_a_row_of_its_own_in_the_report():

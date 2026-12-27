@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from PyQt6.QtWidgets import QApplication
+from pytest import approx
 
 from raycrafter.core.spots import LIT_PUPIL, PATTERN
 from raycrafter.gui import exact_spots, redraw_budget
@@ -116,3 +117,78 @@ def test_the_budget_goes_by_the_last_redraw_in_full(monkeypatch):
     assert budget.before_spots_s(dragging=True) == 0.0
     budget.took(dragging=False, traces_ms=1.0, held_back=False)  # released: the next finds out
     assert budget.before_spots_s(dragging=True) > 0.0
+
+
+def a_window_whose_spots_wait(monkeypatch) -> MainWindow:
+    """A window with a cut beam, every redraw of which takes too long."""
+    monkeypatch.setattr(redraw_budget, "BUDGET_MS", 0.0)
+    monkeypatch.setattr(exact_spots, "HELD_BACK_MS", 10)
+    window = MainWindow()
+    load(window)
+    assert window.drawn_traces is not None
+    assert window.drawn_traces[1].spots_held_back
+    return window
+
+
+def test_one_exact_pass_runs_at_a_time(application, monkeypatch, discard_unsaved_changes):
+    """Edits of a slow design one after another do not leave a thread each behind."""
+    trace, running, most, ended = exact_spots.trace_fast, [], [0], []
+
+    def slow_trace(*arguments):
+        running.append(1)
+        most[0] = max(most[0], len(running))
+        time.sleep(0.15)
+        result = trace(*arguments)
+        running.pop()
+        ended.append(arguments[0].elements[0].z)
+        return result
+
+    monkeypatch.setattr(exact_spots, "trace_fast", slow_trace)
+    window = a_window_whose_spots_wait(monkeypatch)
+    for _ in range(4):
+        window.model.state.elements[0].z += 0.01
+        window.recompute_and_redraw()
+        assert wait_for(lambda: not window.exact_spots.timer.isActive())  # it has asked to start
+    assert wait_for(lambda: measured_by(window) != PATTERN)
+    assert most[0] == 1
+    assert ended[-1] == window.model.state.elements[0].z  # the spots are the last design's
+    in_full = window.model.trace_fast()
+    assert window.drawn_traces is not None
+    assert window.drawn_traces[1].spots[0].rms_radius == in_full.spots[0].rms_radius
+    window.close()
+
+
+def test_spots_that_wait_survive_a_change_without_a_redraw(
+    application, monkeypatch, discard_unsaved_changes
+):
+    """A new name given while they are measured: the design is no longer the one traced."""
+    trace = exact_spots.trace_fast
+    renamed = []
+
+    def rename_meanwhile(*arguments):
+        if not renamed:
+            renamed.append(1)
+            window.model.state.elements[0].label = "renamed"
+        return trace(*arguments)
+
+    monkeypatch.setattr(exact_spots, "trace_fast", rename_meanwhile)
+    window = a_window_whose_spots_wait(monkeypatch)
+    assert wait_for(lambda: measured_by(window) != PATTERN)
+    assert renamed
+    window.close()
+
+
+def test_spots_that_could_not_be_measured_in_the_thread_are_measured_in_the_redraw(
+    application, monkeypatch, discard_unsaved_changes
+):
+    def fails(*_arguments):
+        raise ValueError("no trace")
+
+    monkeypatch.setattr(exact_spots, "trace_fast", fails)
+    window = a_window_whose_spots_wait(monkeypatch)
+    assert wait_for(lambda: not window.drawn_traces[1].spots_held_back)
+    exact = window.model.trace_fast().spots[0]
+    shown = window.drawn_traces[1].spots[0]
+    assert shown.rms_radius == approx(exact.rms_radius, rel=0.02)  # as any redraw's (#412)
+    assert window.redraw_budget.waits
+    window.close()

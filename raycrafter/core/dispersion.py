@@ -15,8 +15,10 @@ derivative: a design containing one is given no GDD.
 
 The glass of the lenses on the bench counts, and a medium filling a gap along the path
 through it (``DispersionResult.media``, #188): water adds about 25 fs^2/mm at 800 nm.
-Paraxial lenses contain no glass, and air, coatings, third-order dispersion and the
-difference in delay across the pupil are left out.
+Ideal (paraxial) lenses contain no glass, and air, coatings, third-order dispersion and the
+difference in delay across the pupil are left out. A datasheet objective (#355) has glass that
+is not known: its own GDD is not counted, which ``objectives_not_counted`` says. (One built from
+published lenses or a black box counts like any other part.)
 
 A black box has no glass list, but its surrogate holds the optical path P of the central ray
 against wavelength, and the same formula holds for any phase path: GDD = wavelength^3 /
@@ -47,7 +49,7 @@ from raycrafter.core.glass_path import (
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedMirror
-from raycrafter.core.transmission import spectrum_wavelengths
+from raycrafter.core.transmission import objectives_not_known, spectrum_wavelengths
 
 SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
 DERIVATIVE_STEP_UM = 1e-3  # for the second derivative of the refractive index
@@ -98,6 +100,8 @@ class DispersionResult:
     media: list[GlassDispersion] = field(default_factory=list)  # the filled gaps (#188)
     # Each black box's share: from its surrogate's optical path, not from glass (#289)
     black_boxes: list[LensDispersion] = field(default_factory=list)
+    # The datasheet objectives' names: their own GDD is not known and not in ``gdd_fs2``
+    objectives_not_counted: list[str] = field(default_factory=list)
 
     def pulse_duration_fs(self, input_duration_fs: float) -> float:
         """The duration of an unchirped Gaussian pulse after the lenses (see
@@ -114,6 +118,7 @@ class DispersionSpectrum:
     gdd_fs2: np.ndarray
     unavailable_reason: str = ""
     notes: list[str] = field(default_factory=list)  # e.g. the range a black box limits it to
+    objectives_not_counted: list[str] = field(default_factory=list)  # as DispersionResult's
 
 
 def group_velocity_dispersion(material: str, wavelength_nm) -> np.ndarray:
@@ -212,6 +217,11 @@ def _black_box_gdd(boxes: list[BlackBoxCrossing], wavelength_nm) -> tuple[list[f
     return values, ""
 
 
+def objective_not_counted_note(names: list[str]) -> str:
+    """The sentence that says the datasheet objectives ``names`` are not in the GDD."""
+    return f"The objective's own pulse stretching is not known and not counted ({', '.join(names)})"
+
+
 def compute_dispersion(state: OpticalState, field_index: int | None = None) -> DispersionResult:
     """The GDD of the lenses for one field (default: the selected one).
 
@@ -255,6 +265,9 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         notes.append(
             f"Paraxial lenses contain no glass, so add nothing: {', '.join(path.paraxial_lenses)}"
         )
+    objectives = objectives_not_known(state)
+    if objectives:
+        notes.append(objective_not_counted_note(objectives))
     notes += substitution_notes([piece.glass for piece in path.pieces])
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         notes.append(f"{mirrors_word(state)} are taken to add no dispersion")
@@ -267,6 +280,7 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         list(dict.fromkeys(notes)),
         media=media,
         black_boxes=boxes,
+        objectives_not_counted=objectives,
     )
 
 
@@ -327,4 +341,7 @@ def compute_dispersion_spectrum(
     for box in path.black_boxes:
         total += box.surrogate.group_delay_dispersion_fs2(box.ray, wavelengths_nm * 1e-3)
     notes = [_black_box_range_note(path.black_boxes)] if path.black_boxes else []
-    return DispersionSpectrum(wavelengths_nm, total, notes=notes)
+    objectives = objectives_not_known(state)
+    if objectives:
+        notes.append(objective_not_counted_note(objectives))
+    return DispersionSpectrum(wavelengths_nm, total, notes=notes, objectives_not_counted=objectives)

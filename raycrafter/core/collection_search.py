@@ -9,8 +9,10 @@ every pair whose bound is below the tenth is dropped untried. When none is left 
 *complete*: no untried pair can reach the ten. Stopped earlier (``stop``, ``time_limit_s``), it
 says how much it tried and the highest bound left.
 
-**Three lenses** are far too many for that (10^9 triples). ``collection_triples`` sifts them with
-look-up tables and the search refines the best of what it sifted: never complete.
+**Three and four lenses** are far too many for that (10^9 triples). ``collection_triples`` sifts
+three with look-up tables, in the placing the scene gives, and refines the best of what it sifted.
+``collection_growth`` then builds designs up from those with fewer lenses, one lens added or
+changed at a time, in every placing of the lenses among the cubes that the scene allows. Never complete.
 
 **The score is a part of its own.** What this module needs of a task is a ``Prepared`` scene, an
 upper bound for each pair and a function that scores a batch of designs. Another task (the
@@ -59,6 +61,7 @@ MORE_STARTS = 8
 MORE_REFINED = 4
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
+TRIPLES_SHARE = 0.4  # of the rest: three lenses in the placing given, before others are grown
 Progress = Callable[[float, str], None]
 
 
@@ -87,6 +90,23 @@ class Candidate:
     ranking: float
 
 
+@dataclass(frozen=True)
+class PlacingFound:
+    """The best design found in one placing of the lenses among the cubes.
+
+    Attributes
+    ----------
+    scene : CollectionScene
+        The placing. It may have fewer lenses than were asked for: larger designs are grown from it.
+    score, ranking : float
+        As ``Candidate``'s, before the last tuning.
+    """
+
+    scene: CollectionScene
+    score: float
+    ranking: float
+
+
 @dataclass
 class SearchOutcome:
     """What a search tried and found, before its leaders are refined and checked
@@ -98,23 +118,27 @@ class SearchOutcome:
     ceiling : float
         ``collection_scene.ceiling``.
     prepared : list of Prepared
-        One for each choice of cubes that was searched.
+        One for each choice of cubes that was searched, and with more than two lenses for each
+        placing of them among the cubes: its ``scene`` says where each lens and cube stands.
     leaders : list of Candidate
         The best found, best first.
     combinations : int
-        How many pairs or triples of lenses (each way round) the scene allows, over all choices
-        of cubes.
+        How many groups of lenses (each way round) the scene allows, over all choices of cubes
+        and placings.
     tried : int
-        How many of them had their gaps searched.
+        How many of them had their gaps searched; with more than two lenses those of fewer
+        lenses on the way are counted too, and a design met twice counts twice.
     looked_up : int
-        Three lenses: how many were sifted with the look-up tables.
+        More than two lenses: how many were looked at, at a few gaps each.
     trials : int
         Designs traced.
     complete : bool
         Two lenses: True if no untried pair's bound reaches the tenth best.
     highest_bound_left : float
-        The highest bound among the pairs not tried (0 if there is none); NaN for three lenses,
+        The highest bound among the pairs not tried (0 if there is none); NaN for more lenses,
         which have no bound of their own.
+    placings : list of PlacingFound
+        More than two lenses: the best of each placing, those with fewer lenses too.
     stopped : bool
         True if it was stopped, or its time ran out.
     seconds : float
@@ -132,6 +156,7 @@ class SearchOutcome:
     highest_bound_left: float = 0.0
     stopped: bool = False
     seconds: float = 0.0
+    placings: list[PlacingFound] = field(default_factory=list)
 
     @property
     def tenth_ranking(self) -> float:
@@ -147,6 +172,17 @@ class SearchOutcome:
         self.leaders = sorted([*self.leaders, *some_light], key=lambda each: -each.ranking)[
             :LEADERS_KEPT
         ]
+
+    def add_once(self, found: Sequence[Candidate]) -> None:
+        """``add`` for designs that may have been met before: each is kept once, with the better
+        of its gaps."""
+        known = {(each.choice, each.chosen): each for each in self.leaders}
+        for each in found:
+            before = known.get((each.choice, each.chosen))
+            if before is None or each.ranking > before.ranking:
+                known[each.choice, each.chosen] = each
+        self.leaders = []
+        self.add(list(known.values()))
 
 
 def search_collection(
@@ -191,8 +227,9 @@ def search_collection(
 
     choices = cube_choices(scene)
     outcome = SearchOutcome(scene, ceiling(scene), highest_bound_left=0.0)
-    outcome.complete = len(scene.slots) == 2  # until it is stopped; three lenses never are
+    outcome.complete = len(scene.slots) == 2  # until it is stopped; more lenses never are
     best: list[Candidate | None] = [None]  # that ``on_better`` was last told of
+    furthest = [0.0]  # the progress told last: a guess that turns out too high waits
     for number, choice in enumerate(choices):
 
         def report(fraction: float, text: str, number: int = number) -> None:
@@ -202,28 +239,55 @@ def search_collection(
             if on_better is not None and leader is not None and leader is not best[0]:
                 best[0] = leader
                 on_better(outcome.prepared[leader.choice], leader)
-            progress((number + fraction) / len(choices), text + where)
+            furthest[0] = max(furthest[0], (number + fraction) / len(choices))
+            progress(furthest[0], text + where)
 
         report(0.0, "Reading the lenses")
         prepared = prepare(choice)
+        place = len(outcome.prepared)
         outcome.prepared.append(prepared)
         with Workers(prepared, threads) as workers:
             if prepared.slot_count == 2:
-                _search_pairs(outcome, number, workers, report, must_stop)
+                _search_pairs(outcome, place, workers, report, must_stop)
             else:
-                # imported here, as that module uses this one's workers
-                from raycrafter.core import collection_triples
+                # imported here, as these modules use this one's workers
+                from raycrafter.core import collection_growth, collection_triples
 
-                few = outer_lenses or (
-                    collection_triples.FIRST_LENSES,
-                    collection_triples.LAST_LENSES,
-                )
-                collection_triples.search_triples(outcome, number, workers, report, must_stop, few)
+                if prepared.slot_count == 3:
+                    few = outer_lenses or (
+                        collection_triples.FIRST_LENSES,
+                        collection_triples.LAST_LENSES,
+                    )
+                    collection_triples.search_triples(
+                        outcome,
+                        place,
+                        workers,
+                        _part_of_bar(report, 0.0, TRIPLES_SHARE),
+                        must_stop,
+                        few,
+                    )
+                grown_from = TRIPLES_SHARE if prepared.slot_count == 3 else 0.0
+                if not outcome.stopped:
+                    collection_growth.search_growing(
+                        outcome, place, workers, _part_of_bar(report, grown_from, 1.0), must_stop
+                    )
         if outcome.stopped:
             outcome.complete = False
             break
     outcome.seconds = time.perf_counter() - started
     return outcome
+
+
+def _part_of_bar(report: Progress, start: float, end: float) -> Progress:
+    """``report`` for a step of the search that takes this part of the bar behind the bounds."""
+
+    def told(fraction: float, text: str) -> None:
+        if fraction >= BOUNDS_SHARE:
+            share = (fraction - BOUNDS_SHARE) / (1.0 - BOUNDS_SHARE)
+            fraction = BOUNDS_SHARE + (1.0 - BOUNDS_SHARE) * (start + (end - start) * share)
+        report(fraction, text)
+
+    return told
 
 
 class Workers:
@@ -260,7 +324,7 @@ def slot_bounds(workers: Workers, report: Progress, must_stop: Callable[[], bool
         looks = [(piece, bool(is_last)) for piece in workers.split(rows)]
         look = np.concatenate(workers.run(collection_bounds.first_look, looks))
         bounds = np.zeros(len(rows))
-        places = workers.split(np.arange(len(rows)), 8)
+        places = workers.split(np.arange(len(rows)), 32)  # small, so that a stop is quick
         for start in range(0, len(places), workers.count):
             if must_stop():
                 return None

@@ -256,7 +256,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
-        self.exact_spots = ExactSpots(self.model.evaluated_state, self.show_exact_spots)
+        self.exact_spots = ExactSpots(
+            self.model.evaluated_state, self.show_exact_spots, self.measure_spots_in_redraw
+        )
         self.exact_spots.is_paused = self.is_dragging
         # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
         self.redraw_budget = RedrawBudget()
@@ -746,6 +748,16 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
                 dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
             )
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
+
+    def measure_spots_in_redraw(self) -> None:
+        """Redraw with every spot measured in the redraw itself, as the pass in a thread that
+        held-back ones wait for has failed (``exact_spots``). Should it fail here too, the status
+        bar says so, as of any redraw."""
+        self.redraw_budget.waits = False
+        try:
+            self.recompute_and_redraw()
+        finally:
+            self.redraw_budget.waits = True
 
     def detector_ray_count(self) -> int:
         """How many rays per field to count the detector's light with: none unless its tab

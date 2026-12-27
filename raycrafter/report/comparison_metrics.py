@@ -112,7 +112,7 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     transmission = at_image.compute_transmission(objective)
     if not transmission.unavailable_reason and math.isfinite(float(transmission.total)):
         values[TRANSMISSION] = 100.0 * float(transmission.total)
-        if objective:
+        if objective or transmission.objectives_not_counted:
             values[OBJECTIVE_LEFT_OUT] = 1.0
     return values
 

@@ -6,6 +6,9 @@ from raycrafter.control.link import ENDPOINT_FILE_VARIABLE
 from raycrafter.core import OpticalModel
 from tests.act508 import act508_model
 
+# On CI: the suite in parts, and a log of the memory
+pytest_plugins = ["tests.ci_plugin"]
+
 
 @pytest.fixture(scope="session", autouse=True)
 def hide_open_windows(tmp_path_factory):

@@ -29,15 +29,16 @@ class CollectionSearchMethods:
         stop: Callable[[], bool] | None = None,
     ) -> CollectionSearchResult:
         """Find the catalogue lenses that put most of a light guide's light on a detector. Two
-        lenses take a minute or two; three take a few minutes, and only a part of the combinations
-        can be tried. The bench is neither used nor changed.
+        lenses take a minute or two, three about five and four about ten, and only a part of the
+        combinations of more than two can be tried. The bench is neither used nor changed.
 
         Parameters
         ----------
         scene : CollectionScene or dict
             What is asked for (``raycrafter.core.collection_scene``): the guide, lens slots and
             cubes in order, the detector, clearance, wavelengths, suppliers, lenses to keep.
-            ``collection_scene.recipe_a`` makes the usual ones. A dict is read as
+            ``collection_scene.recipe_a`` makes the usual ones, whose three or four lenses are tried
+            in every order among the cubes (``any_placing``). A dict is read as
             ``scene_from_plain`` reads it.
         threads : int, optional
             How many threads trace at once; by default up to four, leaving one core free.
@@ -54,10 +55,11 @@ class CollectionSearchMethods:
         -------
         CollectionSearchResult
             ``ceiling`` is the most any lenses could deliver; ``designs`` the ten best, each with
-            its parts, gaps, the share delivered in a mount (``score``: only light inside the
-            lenses' stated clear apertures counts, and the order goes by it), its coating range, the
-            share through the whole glass (``whole_glass_score``: what the opened design shows), its
-            room for error and ``collection``'s own check of the latter; ``first_try`` what a person
+            its parts, their order (``parts_in_order``), gaps, the share delivered in a mount
+            (``score``: only light inside the lenses' stated clear apertures counts, and the order
+            of the designs goes by it), its coating range, the share through the whole glass
+            (``whole_glass_score``: what the opened design shows), its room for error and
+            ``collection``'s own check of the latter; ``first_try`` what a person
             would try; ``statement`` what was searched and what was not. ``open_found_design`` puts
             one on the bench.
 

@@ -26,8 +26,8 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         scene: dict, threads: int = 2, time_limit_s: float | None = None
     ) -> dict:
         """Find the catalogue lenses that put most of a light guide's light on a detector. Runs in
-        the background: two lenses take two or three minutes, three some minutes more, and only a
-        part of their combinations can be tried. Returns a job_id at once; it does not use or
+        the background: two lenses take two or three minutes, three about five and four
+        about ten, and only a part of their combinations can be tried. Returns a job_id at once; it does not use or
         change the design on the bench.
 
         scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
@@ -39,7 +39,9 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         {"kind": "cage_cube", "part": "C4W" or another cage cube or "any" (the search picks),
         "way": "reflected" or "straight"} (optional holds: "mirror", "dichroic_reflects" or
         "nothing"; gap_after_mm to a cube that follows at once). The first and the last part are
-        lens slots; two or three slots. Optional: clearance_mm (2: the least air between glass
+        lens slots; two, three or four slots. Optional: any_placing (false: the lenses stand where
+        parts says; true: three or four are also tried in every other order among the cubes, which
+        often finds much more light), clearance_mm (2: the least air between glass
         and the guide, a cube, the detector's housing or another lens), wavelengths_nm ([555]),
         longest_mm (guide to detector), suppliers (["Thorlabs"], ["Edmund Optics"]; default all),
         preferred_supplier with preference_margin_points (5): another supplier's lens only if the
@@ -65,7 +67,8 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         any lenses could deliver (size x NA through the detector's housing). designs: about
         ten, best first, each with rank (designs with the same rank are a tie: present them as
         equal, and let room_for_error, length or lenses to buy decide), parts (vendor,
-        part_number, reversed: turned round from the catalogue's orientation), cubes, gaps_mm
+        part_number, reversed: turned round from the catalogue's orientation), cubes,
+        parts_in_order (where each lens and cube stands), gaps_mm
         (gaps_explained), length_mm, delivered_in_mount (the share of all the guide's light on
         the detector, with glass and coating losses at each ray's own angle, counting only light
         inside every lens's stated clear aperture, as a mount may block the rest: give this one
@@ -74,7 +77,8 @@ def collection_search_job_tools(jobs: CollectionSearchJobs) -> list[Callable]:
         edge: what get_light_delivered gives on the opened design), checked_by_collection (the
         full calculation through the whole glass), room_for_error (room_for_error_explained), notes and project_file:
         load_project(project_file) puts it on the bench as an ordinary design. first_try: what
-        a person would try first, for comparison. notes: what was assumed or left out.
+        a person would try first, for comparison. best_of_each_order (three or four lenses): the best
+        share found for each order of the lenses and cubes. notes: what was assumed or left out.
         save_note: how long the project files last. An error says so if the job is still
         running, failed or was cancelled."""
         return jobs.result(job_id)

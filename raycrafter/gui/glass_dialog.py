@@ -167,6 +167,16 @@ class GlassDialog(QDialog):
             ]
             rows += _rows_not_counted(transmission, dispersion)
             total_transmission = percent_text(transmission.total)
+        # A datasheet objective: neither its transmission nor its GDD is known.
+        unknown = transmission.objectives_not_counted + dispersion.objectives_not_counted
+        rows += [
+            (
+                name,
+                "-" if total_transmission == "-" else NOT_COUNTED,
+                "-" if dispersion.unavailable_reason else NOT_COUNTED,
+            )
+            for name in dict.fromkeys(unknown)
+        ]
         self.heading.setText(heading)
         if transmission.polarisation is not None:
             left = share_words(
@@ -200,7 +210,10 @@ class GlassDialog(QDialog):
             self.output_label.setText("-")
             return
         duration_fs = result.pulse_duration_fs(self.pulse_box.value())
-        self.output_label.setText(f"{duration_fs:,.0f} fs   (GDD {gdd_text(result.gdd_fs2)})")
+        said = f"GDD {gdd_text(result.gdd_fs2)}"
+        if result.objectives_not_counted:
+            said += "; the objective comes on top"
+        self.output_label.setText(f"{duration_fs:,.0f} fs   ({said})")
 
 
 def _rows_not_counted(
