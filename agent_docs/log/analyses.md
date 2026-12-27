@@ -710,8 +710,8 @@ N: from the review: a window in front of the image had been taken as the last le
 N: beams under 5 zones: MTF up to 0.1 off -> 0.001 (sphere, not the rays' cosines). A cone's edge has no true place: lens or far pupil differ by twice the defocus over the distance, a step of 0.05 in Strehl at half a wave where an element's move swaps them; moving the IP never does.
 
 ### 261223 The f-number and pictures through a rectangle (#23)
-D: a beam a rectangle cuts has the f-number of the circle of equal area, as one a fold mirror cuts (`_probe_transmitted_beam`); with a cylinder on the bench each section keeps its own width. Image simulation traces past the rectangle and cuts each ray after the turn round the axis (`c.image_shadows`). Rob agreed.
-W: one fan along y gave 6 mm for a 12 x 6 mm window and 12 mm for it turned; now 9.50 for both (exact 9.575: 36 spokes of 201 rays read about 1 % low, 2.3 % for 3 x 3 mm in a wide beam). A defocused point came out round.
+D: a beam a rectangle cuts has the f-number of the circle of equal area, as one a fold mirror cuts (`c.transmitted_beam`); with a cylinder on the bench each section keeps its own width. Image simulation traces past the rectangle and cuts each ray after the turn round the axis (`c.image_shadows`). Rob agreed.
+W: one fan along y gave 6 mm for a 12 x 6 mm window and 12 mm for it turned; now 9.57 for both (exact 9.575). A defocused point came out round.
 N: `c.image_simulation` went 1016 -> 1036 lines: finding whether a rectangle cuts the light belongs with the same question for mirrors. Then 1066 with #582 (where the scene's beams pivot, and their weight, belong with `scene_lighting`).
 
 ### 261224 A rim that cuts only a sliver of the pupil: a polar rule, not the plain grid (#568)
@@ -873,3 +873,8 @@ W: where a pupil folds over, a few measuring rays aimed from the last redraw's s
 opened anew (reversed US02528212-1).
 Also where they land over twice as far out as the drawn ones (`REACHES_BEYOND_DRAWN`): reversed WO2017-138250_Example02P read
 211 µm opened anew, 183 µm after edits and by 48 rings: there the fresh aim was the wrong one.
+
+### 261227 The edge of a cut beam is looked for between two rays, on 72 lines (f-number)
+D: `c.transmitted_beam` (moved out of `c.analysis`, then 1055 lines): on every line at once, batches of rays between the last one through and the first one stopped, to 1e-5 of the beam's radius. 72 lines of 101 rays for edges that are not round, instead of 36 of 201. Made by a worker; the operator has not been asked.
+W: the last ray through is up to a step short of the edge: f/6.911 for 14 x 12 mm (exact 6.837; now 6.838), f/50.00 for 1.001 mm on f = 50 (49.95). With exact edges 36 lines leave the diameter of a square 0.13 % off and of 4:1 0.14 %; 72 leave 0.03 and 0.07 %, for the same rays.
+N: a cut round beam's f-number takes 1 to 1.5 ms more (a summary +10 %), a rectangle's 2.5 (+7 %); a tilted mirror's bench is quicker, as the trace without its mirrors was not used.
