@@ -29,6 +29,7 @@ BAR_PX = 9  # the width of the bar for eight builds in ten
 DOT_PX = 3.2
 BAR_ALPHA = 70
 SWATCH = "\u25cf"
+ANGLE_UNIT = "\u00b0"
 NOT_KNOWN = "\u2013"
 ASK_MS = 100
 WORKING = "Working out the angles between\u2026"
@@ -137,7 +138,7 @@ class CurveFigure(QWidget):
             x = place(at, 0.0).x()
             left = {flags.AlignLeft: x - 4, flags.AlignHCenter: x - 40}.get(side, x - 76)
             words = QRectF(left, box.bottom() + 3, 80, 14)
-            painter.drawText(words, side, f"{at:.4g}{curve.unit}")
+            painter.drawText(words, side, _at(at, curve))
         foot = QRectF(box.left(), box.bottom() + 17, box.width(), 15)
         painter.drawText(foot, flags.AlignHCenter, curve.across)
         painter.setPen(QColor(palette.IMAGE))
@@ -194,7 +195,7 @@ class CurveView(QWidget):
                 widget.hide()
                 widget.deleteLater()
         rows = curve_rows(curve)
-        has_place = curve.unit == "\u00b0"
+        has_place = curve.unit == ANGLE_UNIT
         has_practice = any(point.practice is not None for point, _colour in rows)
         heads = [curve.across, *(["In the image"] if has_place else []), "Design"]
         heads += ["In practice"] if has_practice else []
@@ -202,7 +203,7 @@ class CurveView(QWidget):
             self._cell(0, column, words, is_head=True)
         for row, (point, colour) in enumerate(rows, start=1):
             swatch = f'<span style="color: {colour};">{SWATCH}</span> ' if colour else ""
-            cells = [f"{swatch}{point.at:.4g}{curve.unit}"]
+            cells = [f"{swatch}{_at(point.at, curve)}"]
             if has_place:
                 cells.append(NOT_KNOWN if point.place_mm is None else f"{point.place_mm:.1f} mm")
             cells.append(_figure(point.design))
@@ -216,6 +217,11 @@ class CurveView(QWidget):
         label.setObjectName("hintLabel" if is_head else "sliderLabel")
         label.setMinimumHeight(label.sizeHint().height())
         self.table.addWidget(label, row, column, Qt.AlignmentFlag.AlignRight)
+
+
+def _at(value: float, curve: Curve) -> str:
+    """An angle with one decimal place, or a wavelength."""
+    return f"{value:.1f}{curve.unit}" if curve.unit == ANGLE_UNIT else f"{value:g}{curve.unit}"
 
 
 def _figure(value: float | None) -> str:

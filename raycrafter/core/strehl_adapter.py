@@ -28,6 +28,7 @@ from raycrafter.core.search_adapter import (
     part_of,
     tie_groups,
 )
+from raycrafter.core.search_curve import image_places_mm
 from raycrafter.core.search_finish import StepShares
 from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import FREE_SPACE, PULSE
@@ -421,15 +422,18 @@ class Reporter:
             strehls = expander.strehl
         if len(known) < 2:
             return None
+        places: list[float | None] = [None] * len(known)
+        if self.has_image and design.state is not None:
+            places = image_places_mm(design.state, [at for _key, at in known])
         points = []
-        for (key, at), strehl in zip(known, strehls, strict=True):
+        for (key, at), strehl, place in zip(known, strehls, places, strict=True):
             there = next((each for each in built if math.isclose(each.at, key)), None)
             practice = (
                 (None, None, None)
                 if there is None
                 else (there.median_strehl, there.low_strehl, there.high_strehl)
             )
-            points.append(CurvePoint(at, strehl, *practice))
+            points.append(CurvePoint(at, strehl, *practice, place_mm=place))
         return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
