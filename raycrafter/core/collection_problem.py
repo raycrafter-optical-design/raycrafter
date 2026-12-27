@@ -76,6 +76,7 @@ START_MAGNIFICATIONS = (
     (-0.8, 0.0), (-1.2, 0.0), (-1.6, 0.0), (0.8, 0.0), (1.6, 0.0), (-1.2, 6.0),
     (-1.6, 6.0), (1.2, 6.0), (-1.2, 15.0), (-1.6, 15.0), (1.2, 15.0),
 )  # fmt: skip
+RANDOM_ROWS = 997  # sets of random starts that the pairs choose from (``pair_starts``)
 CUBE_ROLL = "90"
 
 
@@ -633,9 +634,12 @@ def pair_starts(
         )
         starts.append(start)
     random = np.random.default_rng(seed)
+    # Each pair has random numbers of its own, which do not depend on the pairs that are with it: the
+    # result may not depend on how many threads share the work
+    own_row = (31 * chosen[:, 0] + chosen[:, 1]) % RANDOM_ROWS
     for _ in range(random_starts):
-        # the same for every design, so that a design's do not depend on which others are with it
-        reach = random.random(least.shape[1]) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
+        share = random.random((RANDOM_ROWS, least.shape[1]))[own_row]
+        reach = share ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])

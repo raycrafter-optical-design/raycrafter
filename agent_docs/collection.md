@@ -75,7 +75,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     With no cube between them (only then) hardly a pair has a low bound (425,000 of 787,000 to search): after `SEARCHED_ALL` pairs one gets a
     `first_look` (its starts, 64 rays) and is passed over below `LEAST_LOOK` of the tenth best (`looked_up`): 15 minutes became about 5. No bound: the
     statement, the window and the JSON (`complete_explained`) say that one of these may still belong to the ten. The same result for any number of threads
-    (`BATCH` pairs at a time in all; a pair's random starts do not depend on the pairs beside it). A pair that brings `ALL_THROUGH` of
+    (`BATCH` pairs at a time in all; a pair's random starts are its own, whatever pairs are with it). A pair that brings `ALL_THROUGH` of
     what its glass lets through is not tried again (a small guide has thousands).
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
