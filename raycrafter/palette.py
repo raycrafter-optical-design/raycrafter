@@ -105,6 +105,7 @@ GHOST_RAY_ALPHA = 0.55  # rays run on behind the image plane, to the evaluation 
 DETECTOR = "#2a6e70"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#123d3f"
 DETECTOR_HOUSING = "#9dbcbd"  # pale teal: a named detector's housing (#593), drawn faintly
+HOUSING_FILL = "#dfe9e6"  # paler still: its walls, in the drawing of its sizes
 MIRROR = "#5c5750"  # warm grey: flat mirrors in 3D, and the power off a mirror
 FOLD_MIRROR = "#4d6670"  # cool steel: a fold mirror on the bench
 FOLD_MIRROR_HOVER = "#27363d"

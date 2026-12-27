@@ -6,7 +6,7 @@
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings`.
 Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_correction_collar` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_correction_collar` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_own_housing` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings`.
@@ -479,6 +479,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_gaps` `test_gap_locks` `tes
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
   follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with
   the values in it (`Sketch`, `ray_through`); onto a detector it is made from the search's scene (`collection_adapter.sketch_of`). Tests `test_search_forms`.
+- A detector of the user's own (#593): `Detector.housing` (`DetectorHousing`, `HousingOpening` in `c.state_elements`) and
+  `label`, only where `part_number` is None; `c.detector_parts` `part_of` gives a `DetectorPart` for it as for a named one, so
+  all that counts, warns or draws a housing takes both (ask `detector.part_number is None` where a part number is meant).
+  `own_detector`, `own_plain`, `housing_from_plain`, `check_housing`; `state.detector_from_dict`. In a form: the `HOUSING` box
+  opens `g.housing_dialog` (section to scale and a box for each size); its key (`own`) is also the choice of the box before it;
+  it follows a maker's detector and keeps the sizes once "Custom detector" is chosen. `DetectorChoice.own` takes it to the
+  search. Renamed in the detector's menu on the bench. Tests `test_own_housing`.
 - **Ten rules for every search's form and result** (#593, asked for by the user; build each once, as a shared row or a
   shared part of the result, and go through them before a search joins):
   1. A microscopist's words that name the thing on the table ("back aperture diameter", not "width of the light").

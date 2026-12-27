@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -28,13 +29,14 @@ from raycrafter.core.collection_scene import (
     REFLECTED,
     CageCube,
     CollectionScene,
+    DetectorChoice,
     check_scene,
     cube_choices,
     recipe_a,
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
-from raycrafter.core.detector_parts import find_part, housing_profile_mm
+from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
     Stop,
@@ -54,6 +56,7 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_forms import (
     COLOURS,
     FREE_SPACE,
+    OWN_DETECTOR,
     PULSE,
     USUAL_CUBE,
     onto_detector_form,
@@ -69,7 +72,7 @@ from raycrafter.core.search_report import (
     drawing_of,
 )
 from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, detector_from_dict
 from raycrafter.optomech import load_part
 
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
@@ -129,12 +132,24 @@ def joined_form() -> SearchForm:
     )
 
 
+def detector_of(values: Values) -> DetectorChoice:
+    """The detector that is chosen: a maker's, or the user's own."""
+    if values["detector"] != OWN_DETECTOR:
+        return DetectorChoice(values["detector"])
+    return DetectorChoice(own=detector_from_dict(values[OWN_DETECTOR]))
+
+
+def _part(scene: CollectionScene) -> DetectorPart:
+    part = scene.detector.part
+    assert part is not None  # every detector of the form has a housing
+    return part
+
+
 def scene_of(values: Values) -> CollectionScene:
     """What the form asks for."""
-    return recipe_a(
+    scene = recipe_a(
         guide_diameter_mm=values["source_mm"],
         numerical_aperture=values["aperture"],
-        detector=values["detector"],
         cubes=values["cubes"],
         lenses=values["most_lenses"],
         cube=values["cube"],
@@ -143,6 +158,7 @@ def scene_of(values: Values) -> CollectionScene:
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
     )
+    return replace(scene, detector=detector_of(values))
 
 
 def cubes_mm(values: Values) -> list[float]:
@@ -173,7 +189,7 @@ def least_length_mm(values: Values) -> float:
     """What the cubes, the detector's housing and the air that is kept take, without a lens."""
     scene = scene_of(values)
     taken = cubes_mm(values)
-    detector = find_part(values["detector"])
+    detector = _part(scene)
     air_mm = scene.clearance_mm * (len(scene.parts) + 1)
     return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
 
@@ -191,9 +207,7 @@ def sketch_of(values: Values) -> Sketch:
             way.append(SketchCube(0.0, half_mm, name + turns))
         else:
             way.append(None)
-    detector = scene.detector.part_number
-    assert detector is not None
-    housed = find_part(detector)
+    housed = _part(scene)
     width_mm = housed.diameter_mm if housed.diameter_mm is not None else housed.width_mm
     assert width_mm is not None
     cubes = [part for part in scene.parts if isinstance(part, CageCube)]
@@ -205,7 +219,7 @@ def sketch_of(values: Values) -> Sketch:
         0.5 * CAGE_LENS_MM[cage],
         width_mm,
         housing_profile_mm(housed),
-        ("light guide", detector),
+        ("light guide", housed.part_number),
     )
 
 
@@ -216,12 +230,18 @@ def _drawn_cube(cube: CageCube) -> str:
 
 def ceiling(values: Values) -> float | None:
     """The most of the light (0 to 1) that any lenses could bring to the detector."""
-    return _ceiling(values["source_mm"], values["aperture"], values["detector"])
+    return _ceiling(
+        values["source_mm"],
+        values["aperture"],
+        json.dumps({key: values[key] for key in ("detector", OWN_DETECTOR)}),
+    )
 
 
 @lru_cache(maxsize=64)  # it is asked for at each letter that is typed
 def _ceiling(source_mm: float, aperture: float, detector: str) -> float:
-    return ceiling_of(recipe_a(source_mm, aperture, detector, cubes=0))
+    """``ceiling``, with the values of the detector as JSON, which the cache can tell apart."""
+    scene = recipe_a(source_mm, aperture, cubes=0)
+    return ceiling_of(replace(scene, detector=detector_of(json.loads(detector))))
 
 
 # ------------------------------------------------------------------- the progress

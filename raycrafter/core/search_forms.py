@@ -16,12 +16,15 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
+from raycrafter.core.detector import changed_detector
+from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
     CHOICE,
     EXACTLY,
     FROM_NM,
+    HOUSING,
     JOINED,
     LONGEST_WAVELENGTH_NM,
     SHORTEST_WAVELENGTH_NM,
@@ -59,6 +62,7 @@ from raycrafter.core.search_sketch import (
     focusing_lens,
     scan_and_tube,
 )
+from raycrafter.core.state import Detector
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 from raycrafter.optomech import part_numbers
 
@@ -68,6 +72,7 @@ EXPANDER, ONTO_DETECTOR, BETTER_LENS = "beam expander", "onto detector", "better
 
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
+USUAL_DETECTOR, OWN_DETECTOR = "PDA45", "own"
 FREE_SPACE, PULSE = "free_space", "pulse"  # the rows of the two shared limits
 COLOURS = "colours"  # the row of the wavelengths
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
@@ -292,13 +297,16 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
 
 
-# With three lenses. Measured on a busy PC in December 2026: 41 and 29 minutes
-TUBE_MINUTES, SCAN_MINUTES = "20 to 45 minutes", "20 to 30 minutes"
+# With two and three lenses. Measured on a PC that other work kept busy, in December 2026: a tube
+# lens of two 42 minutes; with three wavelengths instead of five, a tube lens of three 41, a scan
+# lens of three 29. Most of it is tolerancing.
+TUBE_MINUTES = ("15 to 45 minutes", "20 to 60 minutes")
+SCAN_MINUTES = ("10 to 40 minutes", "20 to 50 minutes")
 
 
-def _minutes(most_lenses: int, longest: str) -> str:
+def _minutes(most_lenses: int, several: tuple[str, str]) -> str:
     """About how long a tube or scan lens search takes."""
-    return {1: "less than a minute", 2: "about 5 minutes"}.get(most_lenses, longest)
+    return "1 to 5 minutes" if most_lenses == 1 else several[min(most_lenses, 3) - 2]
 
 
 def _minutes_onto_detector(values: Values) -> str:
@@ -760,6 +768,20 @@ def expander_form() -> SearchForm:
     )
 
 
+def _sizes_chosen(values: Values) -> dict | None:
+    """A maker's detector that is chosen, for its drawing; None for the user's own, which stays."""
+    chosen = values["detector"]
+    if chosen == OWN_DETECTOR:
+        return None
+    return own_plain(changed_detector(Detector(), part_number=chosen))
+
+
+def detector_name(values: Values) -> str:
+    """What the chosen detector is called."""
+    is_own = values["detector"] == OWN_DETECTOR
+    return "your own detector" if is_own else values["detector"]
+
+
 def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
     """Light from a guide, or from the back of an objective, onto a small detector.
 
@@ -846,12 +868,23 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                     Box(
                         "detector",
                         CHOICE,
-                        "PDA45",
-                        choices=(("PMT5101/M", "PMT5101/M"), ("PDA45", "PDA45")),
+                        USUAL_DETECTOR,
+                        choices=(
+                            *((name, name) for name in detector_parts()),
+                            (OWN_DETECTOR, "Custom detector"),
+                        ),
                         tip="The detector",
                     ),
+                    Box(
+                        OWN_DETECTOR,
+                        HOUSING,
+                        own_plain(changed_detector(Detector(), part_number=USUAL_DETECTOR)),
+                        text="Its housing\u2026",
+                        tip="Its sizes and housing: see or change them",
+                        follows=_sizes_chosen,
+                    ),
                 ),
-                "its housing is kept clear",
+                "kept clear of the lenses",
             ),
             Row(
                 "lenses",
@@ -877,7 +910,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         sketch=sketch,
         asked=lambda values: (
             f"{values['source_mm']:g} mm guide of NA {values['aperture']:g} onto "
-            f"{values['detector']}, {values['cubes']} cube"
+            f"{detector_name(values)}, {values['cubes']} cube"
             f"{'' if values['cubes'] == 1 else 's'}, {in_words(values)}"
         ),
         outlook=outlook,

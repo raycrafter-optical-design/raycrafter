@@ -21,6 +21,7 @@ NUMBER = "number"  # a number box
 CHOICE = "choice"  # a drop-down
 JOINED = "joined"  # joined buttons, for two to four short choices
 TICK = "tick"  # a tick box with its own text
+HOUSING = "housing"  # a button for the drawing and sizes of the detector chosen in front of it
 TEXT = "text"  # a line of text
 
 Values = Mapping[str, Any]
@@ -40,9 +41,11 @@ class Box:
     key : str
         Its value's name in the values of the form.
     kind : str
-        ``NUMBER``, ``CHOICE``, ``JOINED``, ``TICK`` or ``TEXT``.
+        ``NUMBER``, ``CHOICE``, ``JOINED``, ``TICK``, ``TEXT`` or ``HOUSING``.
     start : Any
-        The starting value: a number, the value of a choice, True or False, or a text.
+        The starting value: a number, the value of a choice, True or False, or a text; of a
+        ``HOUSING`` box a detector as plain data (``detector_parts.own_plain``). Its key is also
+        the choice, in the box in front of it, that stands for a detector of the user's own.
     unit : str
         After the number, with its space; for a text box, a label behind it.
     limits : (float, float)
@@ -74,7 +77,7 @@ class Box:
     choices: tuple[tuple[Any, str], ...] = ()
     text: str = ""
     tip: str = ""
-    follows: Callable[[Values], float | None] | None = None
+    follows: Callable[[Values], Any] | None = None
     shown: Callable[[Values], bool] | None = None
     empty: str = ""
 
