@@ -194,6 +194,10 @@ class GapTrials:
         self.least_light = np.array([least_light_allowed(float(value)) for value in start.light])
         self.rim_limits_mm = np.maximum(start.over_rims_mm, -MARGIN_MM)
 
+    def short_of_space_mm(self, trial: OpticalState) -> np.ndarray:
+        """By how much each space that is to stay free is too short; none is asked for here."""
+        return np.empty(0)
+
     def evaluate(self, gaps_mm: np.ndarray) -> Trial | None:
         """Set the gaps, trace and measure; None if they cannot have these lengths."""
         trial = copy.deepcopy(self.state)
@@ -269,6 +273,8 @@ class GapTrials:
         if request.goal == FOCUS:
             image_gap_short_mm = trial.last_back_z() + gaps.MIN_IMAGE_GAP_MM - trial.image_z
         limits_mm.append(np.array([image_gap_short_mm + MARGIN_MM]))
+        short_of_space_mm = self.short_of_space_mm(trial)
+        limits_mm.append(short_of_space_mm + MARGIN_MM)
         return Trial(
             gaps_mm=np.array(gaps_mm, dtype=float),
             quality=quality,
@@ -285,6 +291,7 @@ class GapTrials:
                 bool((light >= self.least_light).all())
                 and image_gap_short_mm <= gaps.GAP_TOLERANCE_MM
                 and not (depths_mm > 0.0).any()
+                and not (short_of_space_mm > gaps.GAP_TOLERANCE_MM).any()
                 and math.isfinite(quality)
             ),
             deviations=np.concatenate(deviations) / math.sqrt(field_count),

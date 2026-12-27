@@ -17,7 +17,11 @@ gaps cannot make up for another focal length. So, unless the user gives a range:
 - without a magnification, those within a tenth of it (``FOCAL_RATIOS_FIXED``): a lens of half the
   focal length would always win, with a spot half as large, and be another design.
 
-What was left out is said in the result. It has no Qt code.
+What was left out is said in the result.
+
+A space to be kept free and a greatest pulse stretching are asked for as in the other searches
+(``SearchLimits``, which the request inherits); ``lens_swap_limits`` says where the space may be on a
+bench with anything on it, and what is refused. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -45,7 +49,15 @@ from raycrafter.core.design_request import (
     task_problem,
 )
 from raycrafter.core.gap_optimisation import COLLIMATE
+from raycrafter.core.lens_swap_limits import (
+    checked_swap_place,
+    free_space_gaps,
+    pulse_problem,
+    space_problem,
+    swap_place_words,
+)
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE, focal_length_mm
+from raycrafter.core.search_limits import BETWEEN, SearchLimits, SpaceAndPulse, checked_limits
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 
@@ -56,8 +68,10 @@ PREFERENCE_MARGIN_PERCENT = 5.0  # by which another supplier's lens must be bett
 
 
 @dataclass(frozen=True)
-class LensSwapRequest:
-    """Which lens to swap, and for what.
+class LensSwapRequest(SearchLimits):
+    """Which lens to swap, and for what. The limits on free space and pulse stretching are
+    ``SearchLimits``'s, for the whole design; the place of the space is as
+    ``lens_swap_limits.checked_swap_place`` has it.
 
     Attributes
     ----------
@@ -92,6 +106,9 @@ class LensSwapRequest:
         listed in any case.
     designs : int
         How many to list.
+    free_space_gaps : tuple of int or None
+        Filled in, not asked for: the gaps, by the element in front, of which one is to have the free
+        space (``lens_swap_limits.free_space_gaps``).
     """
 
     element_index: int
@@ -110,6 +127,24 @@ class LensSwapRequest:
     known_coatings_only: bool = False
     allow_discontinued: bool = False
     designs: int = DESIGNS_LISTED
+    free_space_gaps: tuple[int, ...] | None = None
+
+    @property
+    def has_limits(self) -> bool:
+        """True if a free space or a greatest pulse stretching is asked for."""
+        return self.free_space_mm is not None or self.gdd_limit_fs2 is not None
+
+    @property
+    def free_space_words(self) -> str:
+        """Where the space is to be, in words."""
+        return swap_place_words(self.free_space_at)
+
+    def free_at_place_mm(self, measured: SpaceAndPulse) -> float:
+        """The free length that a design has where it is asked for: the longest of the gaps there."""
+        if not self.free_space_gaps:
+            return math.inf  # any length: only parallel light is there
+        free = [measured.free_before_mm, *measured.free_between_mm, measured.free_behind_mm]
+        return max(free[gap + 1] for gap in self.free_space_gaps)
 
     def design_request(self) -> DesignRequest:
         """The task, targets and gaps, once they are filled in (``complete_request``). A limit
@@ -209,6 +244,7 @@ def complete_request(state: OpticalState, request: LensSwapRequest) -> LensSwapR
     if problem is not None:
         raise ValueError(problem)
     _check_limits(request)
+    request = _with_shared_limits(state, request)
     task = request.task
     if task is None:
         task = likely_task(state)
@@ -230,6 +266,11 @@ def complete_request(state: OpticalState, request: LensSwapRequest) -> LensSwapR
     )
     checked = checked_request(state, request.design_request(), image_gap_alone=True)
     request = replace(request, gap_indices=checked.gap_indices)
+    if request.free_space_mm is not None:
+        request = replace(request, free_space_gaps=free_space_gaps(state, request))
+    problem = space_problem(state, request) or pulse_problem(state, request)
+    if problem is not None:
+        raise ValueError(problem)
     if request.focal_lengths_mm is None:
         lens = state.elements[request.element_index]
         assert isinstance(lens, PlacedLens)
@@ -242,6 +283,18 @@ def complete_request(state: OpticalState, request: LensSwapRequest) -> LensSwapR
             return request
         request = replace(request, focal_lengths_mm=(low * now_mm, high * now_mm))
     return request
+
+
+def _with_shared_limits(state: OpticalState, request: LensSwapRequest) -> LensSwapRequest:
+    """The request with its ``SearchLimits`` checked and filled in."""
+
+    def check_place(place: str) -> str:
+        if request.free_space_mm is None and place == BETWEEN:
+            return place  # what it is unless told otherwise, on a bench of one lens too
+        return checked_swap_place(state, place)
+
+    wavelengths_nm = tuple(sorted({light.wavelength_nm for light in state.fields}))
+    return checked_limits(replace(request, free_space_gaps=None), wavelengths_nm, check_place)
 
 
 def _check_limits(request: LensSwapRequest) -> None:

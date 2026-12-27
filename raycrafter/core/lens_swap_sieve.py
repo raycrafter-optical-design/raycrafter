@@ -37,6 +37,7 @@ from raycrafter.core.lens_swap_first_order import (
     FirstOrderFit,
     index_of,
 )
+from raycrafter.core.lens_swap_limits import SpaceKept
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import OpticalState, PlacedLens
@@ -105,6 +106,8 @@ class QuickTrace:
         The same bench to first order.
     allowed_glass_foci : frozenset of int
         The elements that may have a focus inside their glass, as they have one now.
+    space : SpaceKept, optional
+        A space that is to stay free. A design that is clearly short of it breaks a limit.
 
     Raises
     ------
@@ -112,8 +115,13 @@ class QuickTrace:
         If this trace does not lead the bench's rays to where RayCrafter's own does.
     """
 
-    def __init__(self, bench: BenchFirstOrder, allowed_glass_foci: frozenset[int]) -> None:
-        self.bench, self.allowed_glass_foci = bench, allowed_glass_foci
+    def __init__(
+        self,
+        bench: BenchFirstOrder,
+        allowed_glass_foci: frozenset[int],
+        space: SpaceKept | None = None,
+    ) -> None:
+        self.bench, self.allowed_glass_foci, self.space = bench, allowed_glass_foci, space
         state = self.state = bench.state
         if filled_stop(state) is not None:
             raise QuickTraceUnavailable("The stop sets the light, so it changes with the lenses")
@@ -270,6 +278,7 @@ class QuickTrace:
         arrays: SurfaceArrays,
         fits: Sequence[FirstOrderFit],
         stop_if_asked: Callable[[], None] = lambda: None,
+        reaches_mm: np.ndarray | None = None,
     ) -> list[QuickFit]:
         """How each of many lenses does with the best of its gaps.
 
@@ -281,6 +290,9 @@ class QuickTrace:
             What first-order optics says of each lens: the gaps to try are its ``solutions``.
         stop_if_asked : callable, optional
             Called now and then; it may raise to end the work.
+        reaches_mm : numpy.ndarray, optional
+            (lenses, 2): how far each reaches in front of it and behind it
+            (``lens_swap_limits.lens_reach_mm``); needed with a space to keep free.
         """
         faces = self._faces_of_lenses(arrays)
         rows = [each.solutions[:MOST_GAPS] for each in fits]
@@ -291,7 +303,10 @@ class QuickTrace:
             stop_if_asked()
             some = slice(first, first + AT_ONCE)
             qualities[some], moves_mm[some] = self._judge_some(
-                faces.of(lens_of[some]), arrays.position_mm[lens_of[some], -1], gaps_mm[some]
+                faces.of(lens_of[some]),
+                arrays.position_mm[lens_of[some], -1],
+                gaps_mm[some],
+                None if reaches_mm is None else reaches_mm[lens_of[some]],
             )
         if lens_of.size:
             misses = np.concatenate([each.misses[:MOST_GAPS] for each in fits])
@@ -330,7 +345,11 @@ class QuickTrace:
         )
 
     def _judge_some(
-        self, faces: _Faces, lens_thickness_mm: np.ndarray, gaps_mm: np.ndarray
+        self,
+        faces: _Faces,
+        lens_thickness_mm: np.ndarray,
+        gaps_mm: np.ndarray,
+        reaches_mm: np.ndarray | None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """The quality of some designs (``QuickFit.quality``), and how far the image plane would
         have to move for it."""
@@ -360,6 +379,9 @@ class QuickTrace:
             if longest is not None:
                 length_mm = self.bench.total_length_mm(lengths_mm, lens_thickness_mm)
                 broken = broken | (length_mm > longest * (1.0 + TOO_LONG))
+            if self.space is not None and reaches_mm is not None:
+                free_mm = self.space.longest_mm(lengths_mm, *reaches_mm.T)
+                broken = broken | (free_mm < self.space.nearly_mm)
         quality = np.where(broken, BREAKS_A_LIMIT * quality, quality)
         is_known = np.isfinite(quality) & np.isfinite(move_mm)
         return np.where(is_known, quality, math.inf), np.where(is_known, move_mm, 0.0)

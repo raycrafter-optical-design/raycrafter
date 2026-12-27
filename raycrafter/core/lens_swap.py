@@ -32,13 +32,16 @@ The search
    checked in full before it is ranked.
 6. The designs listed are made once more from the bench as it was, by the very function that applies
    them (``put_lens``), and what is listed is measured on that.
+
+A space to keep free and a greatest pulse stretching (``lens_swap_limits``) hold from step 3 on:
+lenses that cannot keep them are sifted out, the space is a limit of every search, and a design that
+breaks either is not kept. The present lens alone is listed all the same, last, and marked.
 """
 
 from __future__ import annotations
 
 import copy
 import math
-from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
@@ -54,14 +57,9 @@ from raycrafter.core.design_check import (
 )
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest
-from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.first_order_gaps import first_order_gaps
 from raycrafter.core.gap_descent import Place
-from raycrafter.core.gap_optimisation import (
-    FOCUS,
-    current_gap_mm,
-    least_light_allowed,
-)
+from raycrafter.core.gap_optimisation import FOCUS, current_gap_mm, least_light_allowed
 from raycrafter.core.gap_search import (
     SAMPLE_SEED,
     GapChange,
@@ -71,25 +69,19 @@ from raycrafter.core.gap_search import (
     checked_in_full,
     gap_ranges_mm,
     search_everywhere,
+    set_design_gaps,
     unlike,
 )
 from raycrafter.core.gap_trials import MARGIN_MM, Aims, GapTrials, Trial
-from raycrafter.core.lens_shape_arrays import surface_arrays
-from raycrafter.core.lens_shapes import (
-    USUAL_KINDS,
-    LensChoice,
-    LensShape,
-    LensShapeTable,
-    lens_shape_table,
-)
+from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, put_lens
-from raycrafter.core.lens_swap_first_order import (
-    MOST_STARTS,
-    BenchFirstOrder,
-    FirstOrderFit,
-    FirstOrderUnavailable,
-    index_of,
-    matrices_of_shapes,
+from raycrafter.core.lens_swap_first_order import MOST_STARTS
+from raycrafter.core.lens_swap_limits import (
+    SpaceKept,
+    can_change,
+    lens_reach_mm,
+    measured,
+    stretches_mm,
 )
 from raycrafter.core.lens_swap_request import LensSwapRequest, complete_request
 from raycrafter.core.lens_swap_result import (
@@ -101,23 +93,14 @@ from raycrafter.core.lens_swap_result import (
     name_of,
     quality_text,
 )
-from raycrafter.core.lens_swap_sieve import (
-    BREAKS_A_LIMIT,
-    OFF_MAGNIFICATION,
-    QuickTrace,
-    QuickTraceUnavailable,
-)
+from raycrafter.core.lens_swap_sieve import BREAKS_A_LIMIT, OFF_MAGNIFICATION
+from raycrafter.core.lens_swap_sifting import TOO_LITTLE_SPACE, Candidate, LensSifting, Sifted
 from raycrafter.core.placement import make_lens
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scanners import has_scanners
+from raycrafter.core.search_limits import ROUNDING_MM, compared_notes, limits_not_kept
 from raycrafter.core.state import OpticalState, PlacedLens
-from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 
-MAGNIFICATION_MARGIN = 0.05  # good designs were up to 3.3 % off to first order (measured, #593)
-LARGEST_SHARE = 1.1  # of its radius that a lens's light may need to first order
-LEADERS = 60  # lenses that go on from the quick trace, each way round counted, or
-LEADERS_FOR_EACH_LISTED = 5  # so many for each that is to be listed, if that is more
-FIRST_OF_EACH_KIND = 4  # lenses tried before the others, where there is no quick trace
 SECOND_LOOK = 24  # lenses searched from more starting points, where several gaps are free
 MORE_DESCENTS = 2
 SOON_BACK_MM = 0.3  # how far over a limit a good starting point may be
@@ -131,11 +114,8 @@ HELD_PERCENT = 0.02  # how near the magnification is held to the one asked for
 IN_HAND_PERCENT = 0.001
 
 # Why a lens was left out, beside the reasons of ``lens_shapes``
-WRONG_MAGNIFICATION = "cannot give the magnification, to first order"
-NO_FOCUS = "cannot do the task with any gaps, to first order"
-TOO_SMALL = "too small for the light, to first order"
-BEHIND_THE_LEADERS = "behind the best by a quick trace of each"
 LOSES_LIGHT = "loses light, or focuses it inside glass, with the gaps that were tried"
+OVER_THE_LIMITS = "loses light or breaks a limit, with the gaps that were tried"
 
 
 # -------------------------------------------------------------------------- the search
@@ -163,7 +143,11 @@ class _HeldTrial(Trial):
 
 
 class _HeldTrials(GapTrials):
-    """Trials of one lens on the bench, held to the light that gets through with the present one."""
+    """Trials of one lens on the bench, held to the light that gets through with the present one and,
+    if asked, to a free space."""
+
+    space: SpaceKept | None = None
+    reach_mm = (0.0, 0.0)  # of the lens, in front and behind
 
     def hold_to(self, light: np.ndarray, rims_mm: np.ndarray) -> None:
         """The least light each field may have, and how far each may reach over each rim."""
@@ -172,51 +156,17 @@ class _HeldTrials(GapTrials):
     def require_light(self, start: Trial) -> None:
         """Not that of the lens's own start."""
 
+    def short_of_space_mm(self, trial: OpticalState) -> np.ndarray:
+        if self.space is None:
+            return super().short_of_space_mm(trial)
+        free_mm = self.space.longest_mm(stretches_mm(trial), *self.reach_mm)
+        return np.array([self.space.free_mm - float(free_mm)])
+
     def evaluate(self, gaps_mm: np.ndarray) -> Trial | None:
         trial = super().evaluate(gaps_mm)
         in_hand = IN_HAND_PERCENT / self.request.magnification_tolerance_percent
         free = 1.0 - min(in_hand, 0.5)
         return None if trial is None else _HeldTrial(**vars(trial), free=free)
-
-
-@dataclass
-class _Candidate:
-    """A lens, one way round, and the best design found with it so far."""
-
-    part: CatalogEntry | None  # None for the present lens
-    flipped: bool
-    shape: int = -1  # its number in the table; -1 if it is not in it
-    transmission: float = math.nan
-    coating_unknown: bool = False
-    absorption_unknown: bool = False
-    fit: FirstOrderFit | None = None
-    closeness: float = 0.0  # how unlike the present lens's its focal length is
-    quick: float = math.inf  # its light by the quick trace
-    starts: list[np.ndarray] | None = None  # those left to search from
-    gaps_mm: np.ndarray | None = None  # the best found,
-    check: DesignCheck | None = None  # and its full check
-    searched: bool = False
-    searched_fully: bool = False
-    fits: bool = True
-    gdd_fs2: float = math.nan  # of the whole design
-
-    @property
-    def is_present(self) -> bool:
-        return self.part is None
-
-    @property
-    def promise(self) -> float:
-        """The candidates are searched in the order of this, the smallest first."""
-        return (self.fit.promise if self.fit is not None else 0.0) + 5.0 * self.closeness
-
-
-@dataclass
-class _Sifted:
-    """The lenses to try, and what became of the others."""
-
-    candidates: list[_Candidate]
-    left_out: dict[str, int]
-    coatings_unknown: int = 0
 
 
 def find_better_lenses(
@@ -253,7 +203,7 @@ def find_better_lenses(
     return _LensSwap(state, request, progress, stop, table, on_best).run()
 
 
-class _LensSwap:
+class _LensSwap(LensSifting):
     """One search."""
 
     def __init__(
@@ -292,6 +242,10 @@ class _LensSwap:
                 "ask for any kind"
             )
         self.before = check_design(self.state, self.asked)
+        self.space = None
+        if request.free_space_mm is not None and request.free_space_gaps:
+            self.space = SpaceKept.on(self.state, request)
+        self.all_candidates: list[Candidate] = []  # those before the sifting
         self.now_mm = self._gaps_now(self.state)
 
         trials = GapTrials(self.state, self.asked, self.before.glass_foci)
@@ -342,15 +296,16 @@ class _LensSwap:
 
     def run(self) -> LensSwapResult:
         """Search, and list the best."""
-        present = _Candidate(None, self.lens.flipped)
+        present = Candidate(None, self.lens.flipped)
         present.gaps_mm, present.check = self.now_mm, self.before
+        present.over_limits = bool(self._limits_broken(self.state))
         self.describe_present(present)
         own = [present]
         if self._can_be_turned():
-            turned = _Candidate(None, not self.lens.flipped)
+            turned = Candidate(None, not self.lens.flipped)
             self.describe_present(turned)
             own.append(turned)
-        sifted = _Sifted([], {})
+        sifted = Sifted([], {})
         stopped = False
         try:
             for number, candidate in enumerate(own):
@@ -358,6 +313,9 @@ class _LensSwap:
                     0.02 + 0.03 * number, "The present lens with its gaps set again", own
                 )
                 self.search_fully(candidate)
+            if self.space is not None and not self._has_space(present):
+                # It is listed for comparison: with the best gaps it can have without the space.
+                self.search_fully(present, with_space=False)
             self._progress(0.08, "Choosing lenses", own)
             sifted = self.sift()
             self.search_all(own, sifted.candidates)
@@ -373,12 +331,12 @@ class _LensSwap:
             return True
         return not self.table.shapes[self.present_shape].is_symmetric
 
-    def _progress(self, fraction: float, text: str, found: Iterable[_Candidate]) -> None:
+    def _progress(self, fraction: float, text: str, found: Iterable[Candidate]) -> None:
         """Report, with the best so far, and see whether to stop."""
         if self.stop is not None and self.stop():
             raise SearchStopped
         best = self.best(found, 1)
-        if best:
+        if best and not best[0].over_limits:
             so_far = self._so_far(best[0])
             name = "the present lens" if so_far.is_present_lens else so_far.name
             assert best[0].check is not None
@@ -388,7 +346,7 @@ class _LensSwap:
                 self.on_best(so_far)
         self.report(fraction, text)
 
-    def _so_far(self, candidate: _Candidate) -> BestSoFar:
+    def _so_far(self, candidate: Candidate) -> BestSoFar:
         """What is said of the best while the search runs."""
         assert candidate.check is not None
         part = self._present_part() if candidate.part is None else candidate.part
@@ -407,7 +365,7 @@ class _LensSwap:
             length_mm=check.length_mm,
         )
 
-    def search_all(self, own: list[_Candidate], candidates: list[_Candidate]) -> None:
+    def search_all(self, own: list[Candidate], candidates: list[Candidate]) -> None:
         """Steps 4 and 5 of the module docstring."""
         several = len(self.asked.gap_indices) > 1
         listed = self.request.designs + SPARE
@@ -451,235 +409,29 @@ class _LensSwap:
             gained |= len(candidate.check.missed) < len(earlier.missed)
             without_gain = 0 if gained else without_gain + 1
 
-    def best(self, candidates: Iterable[_Candidate], count: int) -> list[_Candidate]:
+    def best(self, candidates: Iterable[Candidate], count: int) -> list[Candidate]:
         """The best few of the candidates that have a design, best first."""
-        left = [each for each in candidates if each.check is not None]
-        chosen: list[_Candidate] = []
-        while left and len(chosen) < count:
-            chosen.append(left.pop(best_of([self._order(each) for each in left])))
+        designs = [each for each in candidates if each.check is not None]
+        chosen: list[Candidate] = []
+        for over_limits in (False, True):  # the present lens may break a limit: it is last then
+            left = [each for each in designs if each.over_limits == over_limits]
+            while left and len(chosen) < count:
+                chosen.append(left.pop(best_of([self._order(each) for each in left])))
         return chosen
 
-    def _order(self, candidate: _Candidate) -> tuple[float, float, float]:
+    def _order(self, candidate: Candidate) -> tuple[float, float, float]:
         """``DesignCheck.order``, a supplier that is not the preferred one set back a little."""
         assert candidate.check is not None
         task, others, quality = candidate.check.order
         return task, others, quality * self._set_back(candidate)
 
-    # ------------------------------------------------------------------ which lenses
-
-    def describe_present(self, candidate: _Candidate) -> None:
-        """What the table knows of the present lens."""
-        candidate.shape = self.present_shape
-        if self.present_shape < 0:
-            return
-        shape = self.table.shapes[self.present_shape]
-        part = self._present_part()
-        if part is None or not shape.is_traceable:
-            return
-        # (Its own part, whatever wavelengths it is coated for: the bench has it.)
-        alone = LensShapeTable(LensCatalog([part]))
-        choice = alone.choose(self._wavelengths(), kinds=(part.category,), allow_discontinued=True)
-        if len(choice.parts):
-            candidate.transmission = float(choice.transmission[0].min())
-            candidate.coating_unknown = bool(choice.coating_unknown[0])
-            candidate.absorption_unknown = bool(choice.absorption_unknown[0])
-
-    def _present_part(self) -> CatalogEntry | None:
-        if self.present_shape < 0:
-            return None
-        return next(
-            part
-            for part in self.table.shapes[self.present_shape].parts
-            if part.part_number == self.lens.part_number
-        )
-
-    def _wavelengths(self) -> list[float]:
-        return sorted({light.wavelength_nm for light in self.state.fields})
-
-    def choose(self, table: LensShapeTable) -> LensChoice:
-        """The shapes of a table that suit what was asked for."""
-        request = self.request
-        kinds: tuple[str, ...] = USUAL_KINDS
-        if request.same_kind:
-            part = self._present_part()
-            assert part is not None  # as was checked at the start
-            kinds = (part.category,)
-        now_mm = focal_length_mm(self.lens, self.state.selected_field.wavelength_nm)
-        ranges = None
-        if request.focal_lengths_mm is not None:
-            low, high = request.focal_lengths_mm
-            ranges = [(low, high) if now_mm > 0.0 else (-high, -low)]
-        return table.choose(
-            self._wavelengths(),
-            kinds=kinds,
-            vendors=request.suppliers,
-            focal_length_ranges_mm=ranges,
-            diameter_range_mm=None
-            if request.largest_diameter_mm is None
-            else (0.0, request.largest_diameter_mm),
-            allow_unknown_coating=not request.known_coatings_only,
-            allow_discontinued=request.allow_discontinued,
-        )
-
-    def sift(self) -> _Sifted:
-        """Step 3: the lenses to try, each way round, the most promising first."""
-        choice = self.choose(self.table)
-        left_out = {reason: len(numbers) for reason, numbers in choice.left_out.items()}
-        kept = [place for place, number in enumerate(choice.shapes) if number != self.present_shape]
-        if not kept:
-            return _Sifted([], left_out)
-        wavelength_nm = self.state.selected_field.wavelength_nm
-        now_mm = abs(focal_length_mm(self.lens, wavelength_nm))
-        candidates = []
-        for place in kept:
-            number = int(choice.shapes[place])
-            shape = self.table.shapes[number]
-            chosen = self._part_of(shape, choice, place)
-            part = chosen.parts[0]
-            closeness = abs(math.log(max(abs(part.focal_length), 1e-3) / now_mm))
-            for flipped in (False,) if shape.is_symmetric else (False, True):
-                candidates.append(
-                    _Candidate(
-                        part,
-                        flipped,
-                        number,
-                        transmission=float(chosen.transmission[0].min()),
-                        coating_unknown=bool(chosen.coating_unknown[0]),
-                        absorption_unknown=bool(chosen.absorption_unknown[0]),
-                        closeness=closeness,
-                    )
-                )
-        candidates, is_judged = self._sift_to_first_order(candidates, left_out)
-        shapes = {each.shape for each in candidates if each.coating_unknown}
-        if is_judged:
-            return _Sifted(sorted(candidates, key=self._quick_order), left_out, len(shapes))
-        # Without a quick trace that ranks them, a few of every kind come first, so that a search
-        # that is stopped soon has something good, and then the present lens's own kind.
-        present = self._present_part()
-        kind = None if present is None else present.category
-        seen: Counter[str] = Counter()
-        turns = {}
-        for candidate in sorted(candidates, key=lambda each: each.promise):
-            assert candidate.part is not None
-            category = candidate.part.category
-            seen[category] += 1
-            is_first = seen[category] <= FIRST_OF_EACH_KIND
-            turns[id(candidate)] = (not is_first, category != kind, candidate.promise)
-        candidates.sort(key=lambda each: turns[id(each)])
-        return _Sifted(candidates, left_out, len(shapes))
-
-    def _quick_order(self, candidate: _Candidate) -> float:
-        """Its light by the quick trace, a supplier that is not the preferred one set back."""
-        return candidate.quick * self._set_back(candidate)
-
-    def _set_back(self, candidate: _Candidate) -> float:
-        """How many times worse a lens counts, as it is not the preferred supplier's."""
-        preferred = self.request.preferred_supplier
-        if preferred is None or candidate.part is None or candidate.part.vendor == preferred:
-            return 1.0
-        return 1.0 + self.request.preference_margin_percent / 100.0
-
-    def _part_of(self, shape: LensShape, choice: LensChoice, place: int) -> LensChoice:
-        """The part to take of a shape, as a choice of one: the preferred supplier's where it has one
-        that suits."""
-        preferred = self.request.preferred_supplier
-        own = [each for each in shape.parts if each.vendor == preferred]
-        if own and choice.parts[place].vendor != preferred:
-            chosen = self.choose(LensShapeTable(LensCatalog(own)))
-            if chosen.parts:
-                return chosen
-        return LensChoice(
-            shapes=choice.shapes[place : place + 1],
-            parts=choice.parts[place : place + 1],
-            transmission=choice.transmission[place : place + 1],
-            coating_unknown=choice.coating_unknown[place : place + 1],
-            absorption_unknown=choice.absorption_unknown[place : place + 1],
-            left_out={},
-        )
-
-    def _sift_to_first_order(
-        self, candidates: list[_Candidate], left_out: dict[str, int]
-    ) -> tuple[list[_Candidate], bool]:
-        """The candidates that first-order optics lets pass, with their starting points, and of these
-        the leaders by the quick trace; and whether there was one."""
-        try:
-            bench = BenchFirstOrder(self.state, self.asked, self.index)
-        except FirstOrderUnavailable:
-            return candidates, False  # each finds its own starting points
-        shapes = [self.table.shapes[each.shape] for each in candidates]
-        arrays = surface_arrays(
-            shapes, [bench.wavelength_nm], [each.flipped for each in candidates]
-        )
-        in_front = self._medium_in_front()
-        matrices = matrices_of_shapes(
-            arrays,
-            0,
-            index_of(in_front, bench.wavelength_nm),
-            index_of(self.lens.medium_after, bench.wavelength_nm),
-        )
-        self._stop_if_asked()
-        semi_diameters_mm = np.array([0.5 * shape.clear_diameter_mm for shape in shapes])
-        fits = bench.solve(matrices, arrays.position_mm[:, -1], semi_diameters_mm)
-        kept = []
-        reason_of: dict[int, str] = {}
-        for candidate, fit in zip(candidates, fits, strict=True):
-            candidate.fit = fit
-            reason = ""
-            if not fit.starts:
-                reason = NO_FOCUS
-            elif fit.magnification_miss > MAGNIFICATION_MARGIN:
-                reason = WRONG_MAGNIFICATION
-            elif fit.share_of_lens > LARGEST_SHARE and not self.is_cut:
-                reason = TOO_SMALL
-            if reason:
-                reason_of[candidate.shape] = reason
-            else:
-                kept.append(candidate)
-        is_judged = self._judge_quickly(bench, kept)
-        if is_judged:
-            count = max(LEADERS, LEADERS_FOR_EACH_LISTED * self.request.designs)
-            kept.sort(key=self._quick_order)
-            reason_of.update({each.shape: BEHIND_THE_LEADERS for each in kept[count:]})
-            del kept[count:]
-        for number in {each.shape for each in kept}:  # it passed the other way round
-            reason_of.pop(number, None)
-        for reason in reason_of.values():
-            left_out[reason] = left_out.get(reason, 0) + 1
-        return kept, is_judged
-
-    def _judge_quickly(self, bench: BenchFirstOrder, candidates: list[_Candidate]) -> bool:
-        """Give each candidate its light by the quick trace, and the gaps to search from; False if
-        this bench cannot be traced so."""
-        try:
-            quick = QuickTrace(bench, self.before.glass_foci)
-        except QuickTraceUnavailable:
-            return False
-        arrays = surface_arrays(
-            [self.table.shapes[each.shape] for each in candidates],
-            quick.wavelengths_nm,
-            [each.flipped for each in candidates],
-        )
-        fits = [each.fit for each in candidates if each.fit is not None]
-        for candidate, found in zip(
-            candidates, quick.judge(arrays, fits, self._stop_if_asked), strict=True
-        ):
-            candidate.quick = found.quality
-            candidate.starts = list(found.starts) or None
-        return True
-
-    def _stop_if_asked(self) -> None:
-        if self.stop is not None and self.stop():
-            raise SearchStopped
-
-    def _medium_in_front(self) -> str:
-        if self.index == 0:
-            return self.state.source_medium
-        return self.state.elements[self.index - 1].medium_after
-
     # ------------------------------------------------------------------ one lens
 
-    def searcher(self, candidate: _Candidate, request: DesignRequest) -> GapSearch | None:
-        """The search for one lens's gaps; None if it does not fit on the bench."""
+    def searcher(
+        self, candidate: Candidate, request: DesignRequest, with_space: bool = True
+    ) -> GapSearch | None:
+        """The search for one lens's gaps; None if it does not fit on the bench, or has no room for
+        the space that is to stay free (unless that is not to count)."""
         bench = copy.deepcopy(self.state)
         lens = None if candidate.part is None else make_lens(candidate.part)
         try:
@@ -690,6 +442,24 @@ class _LensSwap:
         trials = _HeldTrials(bench, request, self.before.glass_foci)
         trials.hold_to(self.least_light, self._rim_limits(trials))
         shortest, longest = gap_ranges_mm(bench, request)
+        if self.space is not None and with_space:
+            placed = bench.elements[self.index]
+            assert isinstance(placed, PlacedLens)
+            trials.space, trials.reach_mm = self.space, lens_reach_mm(placed)
+            if not any(can_change(bench, self.request, gap) for gap in self.space.gaps):
+                if trials.short_of_space_mm(bench)[0] > ROUNDING_MM:
+                    candidate.has_room = False
+                    return None
+            gap = self.space.gaps[0]
+            if len(self.space.gaps) == 1 and gap in request.gap_indices:
+                # (From the source plane the request's gap is to the first lens, and the space ends
+                # at the first element of any kind: at least as long a gap is needed.)
+                needed_mm = self.space.free_mm + self.space.reaches_mm(gap, *trials.reach_mm)
+                number = request.gap_indices.index(gap)
+                shortest[number] = max(shortest[number], needed_mm + MARGIN_MM)
+                if longest[number] < shortest[number]:
+                    candidate.has_room = False
+                    return None
         return GapSearch(trials, shortest, longest, self.stop)
 
     def _rim_limits(self, trials: GapTrials) -> np.ndarray:
@@ -708,7 +478,7 @@ class _LensSwap:
         ]
         return np.array(rows).reshape(len(rows), self.rims_mm.shape[1])
 
-    def search_briefly(self, candidate: _Candidate, descents: int) -> None:
+    def search_briefly(self, candidate: Candidate, descents: int) -> None:
         """Search downhill from the best of a lens's starting points that are left."""
         for request in self.requests:
             search = self.searcher(candidate, request)
@@ -731,7 +501,7 @@ class _LensSwap:
         assert candidate.starts is not None
         del candidate.starts[:descents]
 
-    def _starts(self, candidate: _Candidate, search: GapSearch) -> list[np.ndarray]:
+    def _starts(self, candidate: Candidate, search: GapSearch) -> list[np.ndarray]:
         """Where to search from, the best first: the gaps as the lens comes, and those that first-order
         optics gives."""
         now_mm = self._gaps_now(search.trials.state)
@@ -770,10 +540,10 @@ class _LensSwap:
                 starts.append(trial.gaps_mm)
         return starts
 
-    def search_fully(self, candidate: _Candidate) -> None:
+    def search_fully(self, candidate: Candidate, with_space: bool = True) -> None:
         """The full search for one lens's gaps."""
         for request in self.requests:
-            search = self.searcher(candidate, request)
+            search = self.searcher(candidate, request, with_space)
             if search is None:
                 return
             try:
@@ -802,7 +572,7 @@ class _LensSwap:
         """True if a design does all that a request asks."""
         return check is not None and not self._measured_against(check, request).missed
 
-    def _take(self, candidate: _Candidate, search: GapSearch) -> None:
+    def _take(self, candidate: Candidate, search: GapSearch) -> None:
         """Check the ends of a search in full, and keep the best design if it is better: one that
         holds the magnification, if there is any."""
         now_mm = self._gaps_now(search.trials.state)
@@ -819,15 +589,50 @@ class _LensSwap:
         ]
         if candidate.gaps_mm is not None and candidate.check is not None:
             checked.insert(0, (candidate.gaps_mm, candidate.check))
+        if self.request.has_limits:
+            checked = self._within_limits(candidate, search, checked)
         if checked:
             held = [each for each in checked if self._meets(each[1], self.requests[0])]
             checked = held or checked
             chosen = checked[best_of([check.order for _gaps, check in checked])]
             candidate.gaps_mm, candidate.check = chosen
 
+    def _limits_broken(self, state: OpticalState) -> list[str]:
+        """Each limit asked for that a design does not keep, in words."""
+        if not self.request.has_limits:
+            return []
+        return limits_not_kept(measured(state, self.request), self.request)
+
+    def _has_space(self, candidate: Candidate) -> bool:
+        """True if the best design with a lens leaves the space free."""
+        applied = self._applied(candidate)
+        assert self.request.free_space_mm is not None
+        without_pulse = replace(self.request, largest_gdd_fs2=None, longest_pulse_fs=None)
+        return not limits_not_kept(measured(applied, self.request), without_pulse)
+
+    def _within_limits(
+        self,
+        candidate: Candidate,
+        search: GapSearch,
+        checked: list[tuple[np.ndarray, DesignCheck]],
+    ) -> list[tuple[np.ndarray, DesignCheck]]:
+        """Those of a lens's designs that keep the limits; of the present lens as it stands, which is
+        listed in any case, those that break the fewest."""
+        broken = []
+        for gaps_mm, _check in checked:
+            applied = copy.deepcopy(search.trials.state)
+            set_design_gaps(applied, search.trials.request, gaps_mm)
+            broken.append(len(self._limits_broken(applied)))
+        fewest = min(broken, default=0) if self._is_as_it_stands(candidate) else 0
+        candidate.over_limits = fewest > 0
+        return [each for each, count in zip(checked, broken, strict=True) if count == fewest]
+
+    def _is_as_it_stands(self, candidate: Candidate) -> bool:
+        return candidate.is_present and candidate.flipped == self.lens.flipped
+
     # ------------------------------------------------------------------ the list
 
-    def result(self, own: list[_Candidate], sifted: _Sifted, stopped: bool) -> LensSwapResult:
+    def result(self, own: list[Candidate], sifted: Sifted, stopped: bool) -> LensSwapResult:
         """List the present lens and the best others, measured as they will be once applied."""
         chosen = self.best(sifted.candidates, self.request.designs)
         # The present lens is always listed, and turned round too if that alone makes it better: what
@@ -840,6 +645,8 @@ class _LensSwap:
             if check is None and candidate is own[0]:  # it is always listed
                 candidate.gaps_mm, check = self.now_mm, self.before
                 candidate.check = check
+                candidate.space_and_pulse = measured(self.state, self.request)
+                candidate.over_limits = bool(self._limits_broken(self.state))
             if check is None:
                 listed.remove(candidate)
             else:
@@ -856,13 +663,19 @@ class _LensSwap:
         left_out = dict(sifted.left_out)
         for reason, why in (
             (DOES_NOT_FIT, lambda each: not each.fits),
-            (LOSES_LIGHT, lambda each: each.searched and each.check is None),
+            (TOO_LITTLE_SPACE, lambda each: not each.has_room),
+            (
+                OVER_THE_LIMITS if self.request.has_limits else LOSES_LIGHT,
+                lambda each: each.searched and each.check is None,
+            ),
         ):
             failed = {each.shape for each in sifted.candidates if why(each)}
             failed -= {each.shape for each in sifted.candidates if not why(each)}
             if failed:
-                left_out[reason] = len(failed)
+                left_out[reason] = left_out.get(reason, 0) + len(failed)
         tried = {each.shape for each in searched if each.check is not None}
+        now = measured(self.state, self.request)
+        assert self.request.pulse_wavelength_nm is not None
         return LensSwapResult(
             request=self.request,
             design=self.design,
@@ -879,31 +692,46 @@ class _LensSwap:
             scanner_not_imaged=self.asked.goal != FOCUS and has_scanners(self.state),
             as_good_not_listed=len(as_good),
             element_id=self.lens.element_id,
-            gdd_fs2=gdd_fs2(self.state),
-            gdd_wavelength_nm=self.state.selected_field.wavelength_nm,
+            gdd_fs2=math.nan if now.gdd_fs2 is None else now.gdd_fs2,
+            gdd_wavelength_nm=self.request.pulse_wavelength_nm,
+            limits_in_the_way=()
+            if stopped or not all(each.over_limits for each in listed)
+            else tuple(self.limits_in_the_way()),
         )
 
-    def _as_applied(self, candidate: _Candidate) -> DesignCheck | None:
+    def _applied(self, candidate: Candidate) -> OpticalState:
+        """The bench with a candidate's lens and gaps, as ``apply_lens_swap`` makes it.
+
+        Raises ValueError if it cannot be made."""
+        assert candidate.gaps_mm is not None
+        applied = copy.deepcopy(self.state)
+        if self._is_as_it_stands(candidate) and np.array_equal(candidate.gaps_mm, self.now_mm):
+            return applied  # nothing changes
+        lens = None if candidate.part is None else make_lens(candidate.part)
+        put_lens(applied, self.asked, self.index, lens, candidate.flipped, candidate.gaps_mm)
+        return applied
+
+    def _as_applied(self, candidate: Candidate) -> DesignCheck | None:
         """The full check of a design made from the bench as ``apply_lens_swap`` makes it; None if it
         cannot be made, or breaks a limit after all."""
         assert candidate.gaps_mm is not None
-        applied = copy.deepcopy(self.state)
-        lens = None if candidate.part is None else make_lens(candidate.part)
-        if candidate.is_present and candidate.flipped == self.lens.flipped:
-            if np.array_equal(candidate.gaps_mm, self.now_mm):
-                candidate.gdd_fs2 = gdd_fs2(self.state)
-                return self.before  # nothing changes
         try:
-            put_lens(applied, self.asked, self.index, lens, candidate.flipped, candidate.gaps_mm)
+            applied = self._applied(candidate)
         except ValueError:
             return None
+        candidate.space_and_pulse = measured(applied, self.request)
+        if self.request.has_limits:
+            candidate.over_limits = bool(limits_not_kept(candidate.space_and_pulse, self.request))
+            if candidate.over_limits and not self._is_as_it_stands(candidate):
+                return None
+        if self._is_as_it_stands(candidate) and np.array_equal(candidate.gaps_mm, self.now_mm):
+            return self.before  # nothing changes
         check = check_design(applied, self.asked)
-        candidate.gdd_fs2 = gdd_fs2(applied)
         return check if check.keeps_limits_of(self.before) else None
 
-    def _with_ranks(self, listed: list[_Candidate]) -> list[LensAlternative]:
+    def _with_ranks(self, listed: list[Candidate]) -> list[LensAlternative]:
         """The list, best first; designs as good as the first of a rank share it."""
-        groups: list[list[_Candidate]] = []
+        groups: list[list[Candidate]] = []
         for candidate in listed:
             if groups and self._as_good(groups[-1][0], candidate):
                 groups[-1].append(candidate)
@@ -915,13 +743,17 @@ class _LensSwap:
             designs += [self._alternative(rank, each) for each in group]
         return designs
 
-    def _as_good(self, best: _Candidate, other: _Candidate) -> bool:
+    def _as_good(self, best: Candidate, other: Candidate) -> bool:
+        if best.over_limits != other.over_limits:
+            return False
         first, second = self._order(best), self._order(other)
         share = 1.0 + SAME_RANK_PERCENT / 100.0
         return first[:2] == second[:2] and second[2] <= first[2] * share
 
-    def _alternative(self, rank: int, candidate: _Candidate) -> LensAlternative:
+    def _alternative(self, rank: int, candidate: Candidate) -> LensAlternative:
         assert candidate.gaps_mm is not None and candidate.check is not None
+        pulse = candidate.space_and_pulse
+        assert pulse is not None  # as it was measured with the check
         part = self._present_part() if candidate.part is None else candidate.part
         is_present = candidate.is_present
         lens = self.lens
@@ -971,13 +803,10 @@ class _LensSwap:
                 )
             ),
             check=candidate.check,
-            gdd_fs2=candidate.gdd_fs2,
+            gdd_fs2=math.nan if pulse.gdd_fs2 is None else pulse.gdd_fs2,
             searched_fully=candidate.searched_fully,
-            notes=magnification_notes(self.request, candidate.check),
+            notes=magnification_notes(self.request, candidate.check)
+            + tuple(compared_notes(pulse, self.request)),
+            space_and_pulse=pulse,
+            keeps_limits=not candidate.over_limits,
         )
-
-
-def gdd_fs2(state: OpticalState) -> float:
-    """How much a design stretches a short pulse: the group delay dispersion (fs^2) of its glass along
-    the selected field's central ray; NaN if it is not known."""
-    return float(compute_dispersion(state).gdd_fs2)
