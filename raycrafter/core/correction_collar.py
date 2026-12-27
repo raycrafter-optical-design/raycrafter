@@ -1,29 +1,26 @@
 """A microscope objective's correction collar: the one gap inside it that can be turned.
 
 A thick cover glass, or water, between an objective and its focus adds spherical aberration. The
-collar takes it away by changing one gap between the objective's lenses. The Cousa from its published
-lenses (``lenscatalog.cousa``) has one. A vendor's black box has none: it is a fit to the objective
-with its collar at one setting (``whitebox.collar_setting_mm``).
+collar takes it away by changing one gap between the objective's lenses. **No lens of this version
+has one** (``lenscatalog.cousa``), so nothing here is reached. A vendor's black box has none: it is
+a fit to the objective with its collar at one setting (``whitebox.collar_setting_mm``).
 
 **The setting is the gap**, which the lens's own surfaces hold, so it is saved, undone and exported
-with them. The collar is engraved with thicknesses of cover glass, 0 to 1 mm. They stand for the gap
-that is best with that glass and 0.35 mm of water behind it at 920 nm (``set_cover_glass``). With
-another depth of water, or at another wavelength, another gap is best: ``set_gap`` sets it, and
-``set_for_bench`` finds it for the light on the bench.
+with them. The collar is engraved with thicknesses of cover glass. They stand for the gap that is
+best with that glass and some water behind it (``set_cover_glass``). With another depth of water, or
+at another wavelength, another gap is best: ``set_gap`` sets it, and ``set_for_bench`` finds it for
+the light on the bench.
 
-**What moves.** The paper says only that the gap changes, and that its two halves meet there. The
-back half is screwed into the microscope, so here it stays, and the front half moves towards the
-sample as the gap grows (at most 0.6 mm). The objective grows by as much, and the sample stays where
-it is: the working distance shrinks, unless the gap to the sample is locked, when all that is
+**What moves.** The back half is screwed into the microscope, so here it stays, and the front half
+moves towards the sample as the gap grows. The objective grows by as much, and the sample stays
+where it is: the working distance shrinks, unless the gap to the sample is locked, when all that is
 behind the objective moves with it.
 
 **The best gap** (``best_setting``) is the one with the least RMS wavefront error over the fields of
-the selected wavelength together, each gap at its own best focus, one for all the fields, as in the paper. The
-light is the bench's own, so the scan and tube lenses count. ``set_for_bench`` then focuses again as
-one does at the microscope, by the distance from the objective to the sample, so the depth in the water
-stays. With the paper's glass and water it gives the paper's gaps to 0.011 mm, which is 0.025 mm of
-cover glass and changes the RMS wavefront error by less than 0.01 waves. A collar already within
-0.002 waves of the best stays as it is.
+the selected wavelength together, each gap at its own best focus, one for all the fields. The light
+is the bench's own, so the scan and tube lenses count. ``set_for_bench`` then focuses again as one
+does at the microscope, by the distance from the objective to the sample, so the depth in the water
+stays. A collar already within 0.002 waves of the best stays as it is.
 
 It has no Qt code.
 """
@@ -44,7 +41,7 @@ from raycrafter.lenscatalog import cousa
 
 GAP_TOLERANCE_MM = 1e-9  # a gap at its limit may be a rounding error beyond it
 SEARCH_SAMPLES = 17  # rays across the pupil while a gap is looked for
-SEARCH_TOLERANCE_MM = 2e-4  # how closely the best gap is found: 0.0005 mm of cover glass
+SEARCH_TOLERANCE_MM = 2e-4  # how closely the best gap is found
 # A setting this near the best (waves RMS) is kept: no spot shows the difference.
 WORTH_TURNING_WAVES = 0.002
 REFOCUS_LOOKS = 3  # each looks for the focus from the last one
@@ -115,7 +112,7 @@ class CollarSetting:
 
 
 def has_collar(element: AnyElement) -> bool:
-    """True for a lens with a correction collar: the Cousa from its published lenses."""
+    """True for a lens with a correction collar: none in this version (``cousa``)."""
     return (
         isinstance(element, PlacedLens)
         and cousa.is_cousa(element.part_number)
@@ -130,13 +127,13 @@ def collar_gap_mm(lens: PlacedLens) -> float:
 
 
 def cover_glass_mm(lens: PlacedLens) -> float:
-    """The thickness of cover glass (mm) at the mark of a lens's collar, to 0.01 mm: below 0 or above 1
-    if it is turned past its engraved thicknesses."""
+    """The thickness of cover glass (mm) at the mark of a lens's collar, to 0.01 mm: outside
+    ``COVER_GLASS_RANGE_MM`` if it is turned past its engraved thicknesses."""
     return round(cousa.cover_glass_for_gap_mm(collar_gap_mm(lens)), 2) + 0.0
 
 
 def setting_text(lens: PlacedLens) -> str:
-    """A collar's setting in words, e.g. "collar at 0.17 mm of cover glass (gap 5.622 mm)"."""
+    """A collar's setting in words: the mark it is at, and the gap."""
     glass_mm, gap_mm = cover_glass_mm(lens), collar_gap_mm(lens)
     low, high = cousa.COVER_GLASS_RANGE_MM
     if glass_mm < low:
@@ -157,7 +154,7 @@ def _check_has_collar(element: AnyElement) -> None:
 
 
 def set_cover_glass(state: OpticalState, element_index: int, glass_mm: float) -> None:
-    """Turn an objective's collar to its mark for this thickness of cover glass (mm, 0 to 1).
+    """Turn an objective's collar to its mark for this thickness of cover glass (mm).
 
     Raises
     ------
@@ -187,7 +184,7 @@ def _give_gap(lens: PlacedLens, gap_mm: float) -> None:
 
 
 def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
-    """Turn an objective's collar to this gap (mm, 5.4 to 6.0), as the module docstring describes.
+    """Turn an objective's collar to this gap (mm), as the module docstring describes.
 
     Raises
     ------
