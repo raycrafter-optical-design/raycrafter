@@ -49,6 +49,12 @@ def lens_swap_job_tools(
         known_coatings_only: bool = False,
         allow_discontinued: bool = False,
         designs: int = DESIGNS_LISTED,
+        free_space_mm: float | None = None,
+        free_space_at: int | str = "between",
+        largest_gdd_fs2: float | None = None,
+        pulse_fs: float | None = None,
+        longest_pulse_fs: float | None = None,
+        pulse_wavelength_nm: float | None = None,
     ) -> dict:
         """Find the catalogue lenses that do best in the place of one lens (element: index or id) of
         the design, either way round, the gaps set again for each. Runs in the background, about
@@ -71,6 +77,18 @@ def lens_swap_job_tools(
         reach (a shorter lens would always win, with another design). largest_diameter_mm: of the
         glass. known_coatings_only: leave out parts whose coating range is not known (else marked).
         allow_discontinued: also try parts no longer sold, marked discontinued. designs: how many.
+
+        Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
+        cube or a mount (glass to glass, rims included), at free_space_at: "before" or "behind" the
+        lens that is swapped, "between" any two lenses, "gap 1" (behind the design's first lens),
+        "gap 2", ..., or an element id (the gap behind it). Too short a gap that is not to change
+        is refused. Pulse stretching, of the whole design:
+        largest_gdd_fs2, the most dispersion the glass may add, or pulse_fs with
+        longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). A
+        datasheet objective's or an ideal lens's own pulse stretching is not known and not counted,
+        though a real objective often adds more than all the other lenses: tell the user. Ask
+        for these rather than sort the lenses yourself: the search finds the best WITH them. The
+        present lens is listed all the same, last if it does not keep them (keeps_limits false).
 
         No lens is listed that loses light that gets through now. A lens in an assembly, a
         cylinder, a black box, an objective, a design whose light comes back through its lenses and,
@@ -104,6 +122,12 @@ def lens_swap_job_tools(
             known_coatings_only=known_coatings_only,
             allow_discontinued=allow_discontinued,
             designs=designs,
+            free_space_mm=free_space_mm,
+            free_space_at=free_space_at,
+            largest_gdd_fs2=largest_gdd_fs2,
+            pulse_fs=pulse_fs,
+            longest_pulse_fs=longest_pulse_fs,
+            pulse_wavelength_nm=pulse_wavelength_nm,
         )
         request = complete_request(state, request)  # what cannot be done is refused at once
         job_id = jobs.start(state_data, request)
@@ -131,8 +155,11 @@ def lens_swap_job_tools(
         supplier, kind, coating, turned_round, focal_length_mm, diameter_mm, transmission (the least
         over the wavelengths, of its glass and coatings; coating_unknown and absorption_unknown
         mark a guess), gdd_fs2 (how much the whole design stretches a short pulse, at the result's
-        gdd_wavelength_nm; null if not known), discontinued, same_shape (parts that trace alike), gaps (before_mm and
-        after_mm) and check (quality: the RMS spot or angle over all fields, magnification,
+        gdd_wavelength_nm; null if not known, gdd_note says why, or names an
+        objective or ideal lens whose own is not counted: pass this on), pulse_behind_fs (if pulse_fs was
+        given), free_before_mm, free_between_mm (between each two elements) and free_behind_mm (the
+        empty lengths, rims included), keeps_limits, discontinued, same_shape (parts that trace
+        alike), gaps (before_mm and after_mm) and check (quality: the RMS spot or angle over all fields, magnification,
         length_mm, targets, rays). The present lens is always among them (is_present_lens), with
         its gaps set again, so that what the gaps gain is not put down to a new lens; it is also
         tried turned round. better_than_present: how many have a better rank.

@@ -28,7 +28,11 @@ from raycrafter.core.light_on_target import (
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polarisation import is_followed
-from raycrafter.core.transmission import objective_to_leave_out
+from raycrafter.core.transmission import (
+    objective_losses_note,
+    objective_to_leave_out,
+    objectives_not_known,
+)
 from raycrafter.gui.light_delivered_dialog import LightDeliveredDialog
 from raycrafter.gui.status_readouts import StatusReadouts, footer_width, paint_readouts
 from raycrafter.report.collection_report import delivered_text
@@ -153,7 +157,9 @@ class CollectionReadout(QPushButton):
 
     def _show_delivered(self, result: CollectionResult) -> None:
         """Show the light delivered from object points or a light guide."""
-        self.setToolTip(TOOLTIP)
+        unknown = objectives_not_known(self._model_source().state)
+        said = [f"{objective_losses_note(unknown)}."] if unknown else []
+        self.setToolTip("\n".join([TOOLTIP, *said]))
         self.dialog.show_collection(result)
         if result.unavailable_reason:
             self.setText("Light delivered -")

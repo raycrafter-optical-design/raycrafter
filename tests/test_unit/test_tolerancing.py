@@ -400,3 +400,24 @@ def test_the_edge_of_the_light_is_found_once_for_each_build_and_never_if_uncut(m
     assert not found
     evaluate_build(*_beam_through_iris(25.0), {})
     assert len(found) == 1
+
+
+def test_a_gap_that_runs_to_the_end_of_its_range_is_marked(original):
+    """The tube lens ACT508-400-A + 100 mm + AC508-300-A: a longer gap goes on improving the mean
+    over the fields beyond the 2 mm allowed."""
+    bench = Bench(empty=True)
+    bench.add_lens("ACT508-400-A", front_z_mm=100.0)
+    bench.add_lens("AC508-300-A", front_z_mm=300.0)
+    bench.set_gap(0, 100.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(bench.elements[0].front_z_mm - 100.0)
+    bench.lock_source_gap(True)
+    bench.set_field(0, diameter_mm=18.0, wavelength_nm=555.0)
+    bench.add_field(angle_deg=2.5)
+    bench.autofocus()
+    state = bench.state()
+    build = evaluate_build(state, field_grid(state), {}, [0])
+    assert build.gap_changes_mm == [pytest.approx(2.0)] and build.gaps_at_limit == [True]
+    # The original scan lens has its best gap within the range.
+    build = evaluate_build(*original, {}, [0])
+    assert abs(build.gap_changes_mm[0]) < 2.0 and build.gaps_at_limit == [False]

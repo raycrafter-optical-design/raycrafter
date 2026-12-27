@@ -155,7 +155,7 @@ class ToleranceSet:
         The kinds of tolerance (``INCLUDED_NAMES``: ``TOLERANCE_NAMES`` and ``SOURCE_KIND``) the
         analysis draws errors from.
     monte_carlo_builds : int
-        How many builds the Monte Carlo simulates.
+        How many builds the Monte Carlo simulates; 0 for none (the build is then only estimated).
     seed : int
         Of its random numbers: the same seed gives the same builds.
     wavelengths_nm : list of float
@@ -368,8 +368,8 @@ def _whole(value: object, where: str) -> int:
 
 def _count(value: object, where: str) -> int:
     number = _whole(value, where)
-    if not 1 <= number <= MAX_MONTE_CARLO_BUILDS:
-        raise ValueError(f"{where} must be from 1 to {MAX_MONTE_CARLO_BUILDS}")
+    if not 0 <= number <= MAX_MONTE_CARLO_BUILDS:
+        raise ValueError(f"{where} must be from 0 to {MAX_MONTE_CARLO_BUILDS}")
     return number
 
 

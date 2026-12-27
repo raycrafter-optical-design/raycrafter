@@ -87,7 +87,12 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.polarisation import NO_LIGHT, compute_polarisation, is_followed
 from raycrafter.core.ray_losses import DesignLosses, RayLosses, design_losses
 from raycrafter.core.state import ObjectPoint, OpticalState, state_to_dict
-from raycrafter.core.transmission import TransmissionResult, compute_transmission
+from raycrafter.core.transmission import (
+    TransmissionResult,
+    compute_transmission,
+    objective_losses_note,
+    objectives_not_known,
+)
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 OBJECT_POINTS = 64  # points on the object disc, per replicate
@@ -1000,6 +1005,8 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
         f"sampled evenly by area, {emitting}",
         share_of,
     ]
+    if unknown := objectives_not_known(state):
+        notes.append(objective_losses_note(unknown))
     reasons = [each.transmission_reason for each in result.wavelengths if each.transmission_reason]
     if reasons:
         notes.append(

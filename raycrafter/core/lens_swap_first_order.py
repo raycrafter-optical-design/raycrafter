@@ -373,7 +373,11 @@ class BenchFirstOrder:
         return free_mm
 
     def solve(
-        self, matrices: np.ndarray, thicknesses_mm: np.ndarray, semi_diameters_mm: np.ndarray
+        self,
+        matrices: np.ndarray,
+        thicknesses_mm: np.ndarray,
+        semi_diameters_mm: np.ndarray,
+        shortest_mm: np.ndarray | None = None,
     ) -> list[FirstOrderFit]:
         """How each of many lenses suits the bench.
 
@@ -383,13 +387,20 @@ class BenchFirstOrder:
             (lenses, 2, 2), as ``matrices_of_shapes`` gives them; a lens turned round is another.
         thicknesses_mm, semi_diameters_mm : numpy.ndarray
             Of each lens, from vertex to vertex, and half its clear diameter.
+        shortest_mm : numpy.ndarray, optional
+            (lenses, the request's gaps): the shortest each gap may be with each lens, where a space
+            is to stay free in it.
         """
         generator = np.random.default_rng(SEED)
         fits: list[FirstOrderFit] = []
         for first in range(0, len(matrices), AT_ONCE):
             some = slice(first, first + AT_ONCE)
             fits += self._solve_some(
-                matrices[some], thicknesses_mm[some], semi_diameters_mm[some], generator
+                matrices[some],
+                thicknesses_mm[some],
+                semi_diameters_mm[some],
+                generator,
+                None if shortest_mm is None else shortest_mm[some],
             )
         return fits
 
@@ -399,6 +410,7 @@ class BenchFirstOrder:
         thicknesses_mm: np.ndarray,
         semi_diameters_mm: np.ndarray,
         generator: np.random.Generator,
+        shortest_mm: np.ndarray | None,
     ) -> list[FirstOrderFit]:
         count, free_count = len(matrices), len(self.free)
         lens = np.moveaxis(matrices, 0, -1)[..., None]  # (2, 2, lenses, 1)
@@ -406,6 +418,8 @@ class BenchFirstOrder:
         low = np.full(free_count, SHORTEST_GAP_MM)
         if gaps.SOURCE_GAP_INDEX in self.free:
             low[self.free.index(gaps.SOURCE_GAP_INDEX)] = shortest_source_gap_mm(self.state)
+        if shortest_mm is not None:
+            low = np.maximum(low, shortest_mm)[:, None, :]  # by lens, guess and gap
         whole = self.state.image_z - self.state.source_z if self.image_stays else MAX_GAP_MM
         high = np.maximum(np.full(free_count, whole), low + 1.0)
         now = np.array([current_gap_mm(self.state, gap) for gap in self.free])
@@ -417,8 +431,10 @@ class BenchFirstOrder:
             from_mm * (high / from_mm) ** places,
             low + places * (high - low),
         )
-        guesses[0] = np.clip(now, low, high)
         guesses = np.broadcast_to(guesses, (count, GUESSES, free_count)).copy()
+        guesses[:, 0] = (
+            np.clip(now, low, high)[..., 0, :] if low.ndim > 1 else np.clip(now, low, high)
+        )
         both = self.request.magnification is not None and free_count >= 2
         found = guesses
         if both:

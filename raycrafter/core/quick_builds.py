@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.build_model import BuildModel, imaging_model
-from raycrafter.core.gaps import touching_gap_mm
+from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_analyses import (
@@ -168,7 +168,7 @@ def strehl_of_build(
 def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:
     """The gap that best takes up the costliest errors of focal length, if one is worth it."""
     focal = [term for term in terms if term.error == "focal_length_percent"]
-    gaps = range(len(state.elements) - 1)
+    gaps = [index for index, gap in enumerate(air_gaps(state)[:-1]) if not gap.in_assembly]
     if not focal or not gaps or not state.tolerances.auto_pick_gap:
         return None
     try:
@@ -189,7 +189,9 @@ def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]
     scores = [min(lowest(_with_gap_set(state, model, gap, rows))) for gap in gaps]
     nominal = lowest(0.0 * alone[:1])[0]
     best = int(np.argmax(scores))
-    return best if scores[best] - min(float(before.min()), nominal) >= AUTO_PICK_GAIN else None
+    return (
+        gaps[best] if scores[best] - min(float(before.min()), nominal) >= AUTO_PICK_GAIN else None
+    )
 
 
 def _with_gap_set(

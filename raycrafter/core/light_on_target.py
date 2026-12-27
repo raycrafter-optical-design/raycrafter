@@ -63,7 +63,11 @@ from raycrafter.core.ray_launch import launch_fields
 from raycrafter.core.ray_losses import RayLosses, design_losses
 from raycrafter.core.source_power import power_text
 from raycrafter.core.state import OpticalState, PlacedLens, state_to_dict
-from raycrafter.core.transmission import compute_transmission, objective_to_leave_out
+from raycrafter.core.transmission import (
+    compute_transmission,
+    objective_to_leave_out,
+    objectives_not_known,
+)
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 RAYS = 2000  # over the beam: a share is good to about a quarter of a percent
@@ -355,8 +359,8 @@ def _notes(
     notes = [] if polarised is None else list(polarised.warnings)
     if landed.glass_reason:
         notes.append(f"Without the losses in glass and coatings: {landed.glass_reason}")
-    if objective := objective_to_leave_out(state):
-        names = ", ".join(dict.fromkeys(state.elements[each].name for each in sorted(objective)))
+    left_out = [state.elements[each].name for each in sorted(objective_to_leave_out(state))]
+    if names := ", ".join(dict.fromkeys(left_out + objectives_not_known(state))):
         notes.append(f"The microscope objective's own losses are not counted ({names})")
     if has_gaussian_profile(state, state.fields[index]):
         notes.append("Of a Gaussian beam, the light within its width")
