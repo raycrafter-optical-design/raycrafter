@@ -18,7 +18,8 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -35,6 +36,7 @@ from raycrafter.core.scan_lens_combinations import (
     with_gaps_to_move,
 )
 from raycrafter.core.scan_lens_task import ScanTask
+from raycrafter.core.tube_lens_result import FoundDesign
 
 GROWN_FROM, GROWN_OF_EACH_PATTERN = 40, 8  # designs with one lens fewer that a lens is added to
 TRACED_PER_PLACE = 12  # of the lenses added in one place of one design, those that are traced
@@ -52,7 +54,25 @@ SWAP_POLISH_ROUNDS = 6
 FRONTS_AT_ONCE = 2_000
 MIRROR_NEARER = 0.5  # where the mirror starts: see ``ScanTask``
 SEED = 593
+# Designs of each number of lenses that are judged as built: the best on paper is often not the best
+# to build, and the advice compares the best of each (75 mm at 920 nm: the third on paper of three
+# lenses is .94 as built, the first .90)
+BUILT_OF_EACH_COUNT = 4
 EXCHANGING = "exchanging one lens at a time"
+
+
+def with_enough_of_each(
+    chosen: Sequence[FoundDesign], designs: Sequence[FoundDesign]
+) -> list[FoundDesign]:
+    """The chosen designs and the first ``BUILT_OF_EACH_COUNT`` of each number of lenses, in the
+    order of ``designs``."""
+    wanted = {id(design) for design in chosen}
+    seen: Counter = Counter()
+    for design in designs:
+        seen[len(design.parts)] += 1
+        if seen[len(design.parts)] <= BUILT_OF_EACH_COUNT:
+            wanted.add(id(design))
+    return [design for design in designs if id(design) in wanted]
 
 
 def _to_move(task: ScanTask) -> ScanTask:

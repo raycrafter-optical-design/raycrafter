@@ -2,6 +2,7 @@
 beginnings, among a few lenses."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -33,6 +34,12 @@ def quick(monkeypatch):
     monkeypatch.setattr(growth, "GROWN_FROM", 8)
     monkeypatch.setattr(growth, "GROWN_OF_EACH_PATTERN", 1)
     monkeypatch.setattr(growth, "SWAP_SWEEPS", 1)
+
+
+def test_the_best_few_of_each_number_of_lenses_are_built():
+    designs = [SimpleNamespace(parts=[None] * count) for count in (5, 5, 5, 5, 5, 4, 3, 2)]
+    built = growth.with_enough_of_each(designs[:1], designs)
+    assert [len(design.parts) for design in built] == [5, 5, 5, 5, 4, 3, 2]
 
 
 def test_equal_pairs_are_one_achromat_twice_each_way_round(task):

@@ -12,10 +12,8 @@ rank). What is a scan lens's own: the mirror stands where each design wants it a
 to be even (``scan_lens_task``), other lists of combinations (``scan_lens_combinations``), and
 what is said of each design (``scan_lens_measures``).
 
-**Four and five lenses** are grown from the best with fewer (``scan_lens_growth``). They pay over a wide
-range of colours: for f = 75 mm, 5.5 mm, 11 degrees each way and 800 to 1040 nm in one focus the median
-Strehl ratio as built is 0.82 with three and 0.89 with four; over 920 to 1040 nm at f = 50 mm it is 0.85 with
-three and 0.86 with four or five (#593).
+**Four and five lenses** are grown from the best with fewer (``scan_lens_growth``), and pay over a wide
+range of colours.
 
 It has no Qt code.
 """
@@ -45,7 +43,11 @@ from raycrafter.core.scan_lens_combinations import (
     representatives,
     twins_of,
 )
-from raycrafter.core.scan_lens_growth import larger_designs
+from raycrafter.core.scan_lens_growth import (
+    BUILT_OF_EACH_COUNT,
+    larger_designs,
+    with_enough_of_each,
+)
 from raycrafter.core.scan_lens_measures import (
     field_at_a_glance,
     refocus_evenly,
@@ -708,7 +710,10 @@ def _shortlist(
     chosen = _truly_different(candidates, math.ceil(MEASURED_PER_DESIGN * request.designs))
     for count in range(request.fewest_lenses, request.most_lenses + 1):
         of_count = [each for each in candidates if len(each.parts) == count]
-        best_of_count = _truly_different(of_count, BEST_OF_EACH_COUNT)
+        fewest = (
+            BUILT_OF_EACH_COUNT + 1 if request.most_lenses > GROWN_ABOVE else BEST_OF_EACH_COUNT
+        )
+        best_of_count = _truly_different(of_count, fewest)
         chosen += [each for each in best_of_count if each not in chosen]
     preferred = request.preferred_supplier
     if preferred is not None:  # the preferred supplier's own best must be among them
@@ -914,6 +919,8 @@ def find_scan_lenses(
     stopped = stopped or (request.as_built and stop())
     if request.as_built and designs and not stopped:
         to_build = _designs_to_build(designs, request, _promise_measured)
+        if request.most_lenses > GROWN_ABOVE:
+            to_build = with_enough_of_each(to_build, designs)
         compared: list[FoundDesign] = [
             design for design in (achromat, pair, bought, *others_to_buy) if design is not None
         ]

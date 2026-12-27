@@ -142,6 +142,9 @@ class CountRule:
         A design as a row: from the design, its place in the list, whether its number of lenses was
         searched, how many were compared, and a note. A row has ``lenses``, ``searched``, ``name``,
         ``note``, ``as_built``, ``figure``, ``figure_error`` and ``figure_on_paper``.
+    none : callable
+        The row of a number of lenses with no design: from the number, whether it was searched, and
+        a note.
     score : callable
         Of a design: (class, figure); of designs of the same class the higher figure is better.
     length_mm, lens_count : callable
@@ -159,6 +162,7 @@ class CountRule:
     """
 
     row: Callable[..., Any] = _of_design
+    none: Callable[..., Any] = LensCountQuality
     score: Callable[[Any], tuple[float, float]] = lambda design: design.score
     length_mm: Callable[[Any], float] = lambda design: design.measures.length_mm
     lens_count: Callable[[Any], int] = lambda design: len(design.parts)
@@ -214,7 +218,7 @@ def quality_by_lens_count(
     rows = []
     for count in counts:
         if impossible and count in impossible:
-            rows.append(LensCountQuality(count, False, note=impossible[count]))
+            rows.append(rule.none(count, False, note=impossible[count]))
             continue
         was_searched = count in searched
         found = [each for each in designs if rule.lens_count(each) == count]
@@ -224,7 +228,7 @@ def quality_by_lens_count(
             note = "not searched"
             if was_searched:
                 note = ENDED if ended else NONE_JUDGED
-            rows.append(LensCountQuality(count, was_searched, note=note))
+            rows.append(rule.none(count, was_searched, note=note))
             continue
         highest = max(rule.score(each) for each in known)
         # Of designs as good as the best for any use, one that is listed, then the shortest

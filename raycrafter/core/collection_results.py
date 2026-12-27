@@ -297,6 +297,7 @@ def _points(share: float) -> str:
 # By points of light. A coating's unknown loss at an angle is about as large for each number of lenses
 LIGHT_RULE = CountRule(
     row=_light_row,
+    none=LensCountLight,
     score=lambda design: (0.0, design.ranking),
     length_mm=lambda design: design.length_mm,
     lens_count=lambda design: len(design.lenses),
@@ -413,7 +414,7 @@ def finish(
     rows = quality_by_lens_count(
         judged, [], counts, listed=designs, counts=counts, ended=outcome.stopped, rule=LIGHT_RULE
     )
-    known = sum(row.delivered is not None for row in rows)
+    known = sum(row.figure is not None for row in rows)
     return CollectionSearchResult(
         scene=outcome.scene,
         ceiling=outcome.ceiling,

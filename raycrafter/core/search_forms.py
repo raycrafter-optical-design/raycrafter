@@ -355,9 +355,9 @@ def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
 # 218 s (187 s with no cube), four 239 s with no cube. Five on another PC: 910 s with one cube, 1551 s
-# with two
+# with two, four with two cubes 815 s
 DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0, 5: 15.0}
-WITH_TWO_CUBES_MINUTES = {4: 10.0, 5: 25.0}
+WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
