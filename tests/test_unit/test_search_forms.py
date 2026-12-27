@@ -204,7 +204,7 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
     [
         (2, 1, "DFM1/M", "about 1 minute"),
         (2, 0, "DFM1/M", "about 5 minutes"),  # hardly a pair is ruled out
-        (4, 1, "DFM1/M", "about 5 minutes"),
+        (4, 1, "DFM1/M", "about 9 minutes"),
         (4, 2, "DFM1/M", "about 15 minutes"),
         (5, 1, "DFM1/M", "about 15 minutes"),
         (5, 2, "DFM1/M", "about 25 minutes"),

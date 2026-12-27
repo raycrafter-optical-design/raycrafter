@@ -319,7 +319,8 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
 
 def test_a_light_search_from_values_to_report(few_collecting_lenses):
     told = []
-    values = {**collection_adapter.joined_form().starting_values(), "edmund": False}
+    start = collection_adapter.joined_form().starting_values()
+    values = {**start, "edmund": False, "most_lenses": 3}
     result = collection_adapter.run(values, told.append, never)
     report = result.report
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)

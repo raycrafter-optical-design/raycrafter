@@ -339,14 +339,17 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
 # With two and three lenses. Measured with the starting values on a Mac of 8 cores in December 2026,
 # since the simulated builds are worked out quickly: a tube lens of one 44 s, of two 69 s, of three
 # 214 and 234 s; a scan lens of two 86 s, of three 190 s; a beam expander of two 57 s, of three 75 s
-TUBE_MINUTES = {1: "about 1 minute", 2: "1 to 2 minutes", 3: "about 4 minutes"}
+# A PC of 6 cores needs about 2.4 times as long: a tube lens of three 507 s, a scan lens of two 203 s, of
+# three 509 s, of five 600 s, an expander of three 182 s. A scan lens of four or five was not timed on
+# the Mac: the lower figures of those are worked out from that
+TUBE_MINUTES = {1: "1 to 2 minutes", 2: "1 to 3 minutes", 3: "4 to 8 minutes"}
 SCAN_MINUTES = {
-    2: "1 to 2 minutes",
-    3: "3 to 4 minutes",
-    4: "about 5 minutes",
-    5: "about 6 minutes",
+    2: "1 to 3 minutes",
+    3: "3 to 8 minutes",
+    4: "4 to 9 minutes",
+    5: "5 to 10 minutes",
 }
-EXPANDER_MINUTES = {2: "about 1 minute", 3: "1 to 2 minutes"}
+EXPANDER_MINUTES = {2: "1 to 2 minutes", 3: "1 to 3 minutes"}
 
 
 def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
@@ -355,9 +358,9 @@ def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
-# 218 s (187 s with no cube), four 239 s with no cube. Five on another PC: 910 s with one cube, 1551 s
-# with two, four with two cubes 815 s
-DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0, 5: 15.0}
+# 218 s (187 s with no cube), four 239 s with no cube. On a PC of 6 cores: four 520 s with one cube and
+# 815 s with two, five 910 s and 1551 s
+DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 9.0, 5: 15.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
@@ -782,9 +785,9 @@ def detector_lens_words(values: Values) -> str:
     """The line under the number of lenses onto a detector."""
     return lens_number_words(
         values,
-        3,
-        "A fourth is often worth it, a fifth with two cubes.",
-        "A third lens is often worth it.",
+        4,  # with one cube or two it brought 6 to 10 points of light in four scenes
+        "A fifth helps most with two cubes.",
+        "A fourth lens is often worth it.",
         _minutes_onto_detector,
     )
 
@@ -919,7 +922,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
                 ),
                 "kept clear of the lenses",
             ),
-            lenses_row(MOST_LENS_SLOTS, 3, fewest=2),
+            lenses_row(MOST_LENS_SLOTS, 4, fewest=2),
         ),
         more=(
             makers_row(),

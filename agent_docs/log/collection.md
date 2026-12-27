@@ -88,3 +88,5 @@ D: what a further lens must add is 3 points of light (`WORTH_A_LENS`), and more 
 (`SEARCH_ERROR`): two such errors, at 1.96, are 2.8 points. W: a lens is an extra part to buy, hold and clean; the same scene searched
 in two ways ends up to a point apart. N: with four lenses one scene ended 2 points apart (90 and 92), so near 3 points the advice can be wrong.
 D: the designs with fewer lenses come from the pools that growth makes anyway, so they cost seconds.
+D: the form starts with four lenses, not three. W: the fourth brought 6 to 10 points in each of the four scenes measured (one cube and two), the fifth 5, 5, 0
+and 0; the search takes 9 minutes with one cube, not 4, and shows the best with two and three too.
