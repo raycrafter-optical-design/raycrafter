@@ -354,9 +354,10 @@ def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
-# 218 s (187 s with no cube), four 239 s with no cube
-DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0, 5: 12.0}
-FOUR_AND_TWO_CUBES_MINUTES = 10.0
+# 218 s (187 s with no cube), four 239 s with no cube. Five on another PC: 910 s with one cube, 1551 s
+# with two
+DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 5.0, 5: 15.0}
+WITH_TWO_CUBES_MINUTES = {4: 10.0, 5: 25.0}
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
@@ -370,14 +371,16 @@ def _minutes_onto_detector(values: Values) -> str:
     """About how long a search for the lenses onto a detector takes."""
     lenses, cubes = values["most_lenses"], values["cubes"]
     minutes = DETECTOR_MINUTES[lenses]
-    if lenses == 4 and cubes == 2:
-        minutes = FOUR_AND_TWO_CUBES_MINUTES
+    if cubes == 2:
+        minutes = WITH_TWO_CUBES_MINUTES.get(lenses, minutes)
     if lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
         minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
         minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
     if values["cube"] == ANY_CUBE:
         minutes *= KINDS_OF_CUBE[cubes]
+    if minutes == SMALL_GUIDE_MINUTES:  # between two whole numbers
+        return "2 to 3 minutes"
     if minutes < 15.0:
         return f"about {minutes:.0f} minute{'' if minutes == 1.0 else 's'}"
     if minutes < 75.0:
@@ -779,7 +782,7 @@ def detector_lens_words(values: Values) -> str:
     return lens_number_words(
         values,
         3,
-        "4 or 5 help most with two cubes.",
+        "A fourth is often worth it, a fifth with two cubes.",
         "A third lens is often worth it.",
         _minutes_onto_detector,
     )

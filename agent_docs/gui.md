@@ -445,9 +445,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   click does not select it; at most `MOST_COMPARED`, as more columns collide on the page), and
   "Compare" opens the ticked designs (`SearchWindow.compare_designs`: the states of "Open on the
   bench", named by `compared_names`) with a `ComparisonOpener`. Ticks go when a search starts.
-  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`: any
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`; a row with `words_below` is two rows high, its line under the boxes: any
   `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
-  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
+  heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when

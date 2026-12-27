@@ -33,6 +33,7 @@ from raycrafter.core.search_forms import (
     colours_row,
     colours_words,
     in_words,
+    lens_number_words,
     maker_words,
     makers_row,
     pulse_row,
@@ -113,6 +114,13 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             ANGLE: (shows if is_from_objective(values) else "") + at_objective,
             OBJECTIVE: objective_words(values),
             FIELD: "at the sample: the width of the scan",
+            "lenses": lens_number_words(
+                values,
+                6,
+                "At most 3 in each.",
+                "Fewer are less sharp.",
+                lambda _values: RELAY_MINUTES,
+            ),
         }
 
     def problem(values: Values) -> tuple[str, str]:
@@ -171,7 +179,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                         tip="The greatest number of lenses, scan lens and tube lens together",
                     ),
                 ),
-                "at most 3 in each",
+                words_below=True,
             ),
         ),
         more=(

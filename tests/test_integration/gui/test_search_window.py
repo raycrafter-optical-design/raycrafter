@@ -532,6 +532,23 @@ def test_the_words_beside_the_boxes_are_whole_or_in_the_tooltip(opened, applicat
             assert hint.text() == row.words or hint.toolTip() == row.words
 
 
+def test_the_line_about_the_number_of_lenses_stands_under_it_and_follows_it(opened, application):
+    window, searches = opened
+    for key in searches:
+        window.choose(key)
+        application.processEvents()
+        row = window.values_page.rows.get("lenses")
+        if row is None:  # the search for a better lens keeps their number
+            continue
+        rows = window.search.form.rows
+        (box,) = next(each for each in rows if each.key == "lenses").boxes
+        before = row.hint.text()
+        assert row.hint.y() > row.height() / 3
+        other = next(count for count, _name in box.choices if count != box.start)
+        window.values_page.set_values({"most_lenses": other})
+        assert row.hint.text() != before
+
+
 def test_what_is_wrong_is_said_whole_beside_the_button_that_does_nothing(opened):
     window, _searches = opened
     window.choose(forms.TUBE_LENS)

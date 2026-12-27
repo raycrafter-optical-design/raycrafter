@@ -206,6 +206,8 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
         (2, 0, "DFM1/M", "about 5 minutes"),  # hardly a pair is ruled out
         (4, 1, "DFM1/M", "about 5 minutes"),
         (4, 2, "DFM1/M", "about 10 minutes"),
+        (5, 1, "DFM1/M", "about 15 minutes"),
+        (5, 2, "DFM1/M", "about 25 minutes"),
         (3, 1, ANY_CUBE, "about 25 minutes"),
         (3, 2, ANY_CUBE, "about 2 hours"),
     ],
@@ -217,6 +219,12 @@ def test_the_time_onto_a_detector_grows_with_the_lenses_and_the_choice_of_cubes(
     values = {**form.starting_values(), "most_lenses": lenses, "cubes": cubes, "cube": cube}
     assert f"It takes {time}" in dict(form.outlook(values))
     assert form.problem(values) == ("", "")
+
+
+def test_two_lenses_behind_a_small_guide_take_longer():
+    form = ALL_FORMS[4]
+    values = {**form.starting_values(), "most_lenses": 2, "source_mm": 2.0, "aperture": 0.3}
+    assert "It takes 2 to 3 minutes" in dict(form.outlook(values))
 
 
 def test_four_lenses_are_not_offered_with_every_pair_of_cubes():
