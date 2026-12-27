@@ -22,7 +22,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -305,6 +305,23 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         most_passed=most_passed,
         detector_depth_mm=depth_mm,
         left_out=tuple(left_out),
+    )
+
+
+def placed(prepared: Prepared, scene: CollectionScene) -> Prepared:
+    """The same lenses made ready for a scene that has the slots of ``prepared``'s, or some of
+    them, in another order among its cubes (``collection_scene.placings``, ``with_one_less``)."""
+    slot_of = {slot: number for number, slot in enumerate(prepared.scene.slots)}
+    numbers = [slot_of[slot] for slot in scene.slots]
+    spacers = [_spacer_planes(cubes) for cubes in scene.spacers]
+    detector = prepared.path.detector
+    return replace(
+        prepared,
+        scene=scene,
+        path=_path_data(spacers, detector),
+        back_path=_path_data([_turned_round(spacers[-1])], detector),
+        slot_rows=tuple(prepared.slot_rows[number] for number in numbers),
+        left_out=tuple(prepared.left_out[number] for number in numbers),
     )
 
 
