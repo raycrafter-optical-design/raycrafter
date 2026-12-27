@@ -44,7 +44,8 @@ gives. That matters only to light in which s and p keep step: linear light at an
 them, circular or elliptical light. So the measure is how much they do (``_s_p_coherence``), which is
 0 for unpolarised light, s light and p light.
 
-- A mirror and a split are taken to add no phase, as ideal ones, with a warning.
+- A mirror and a split are taken to add no phase, as ideal ones, with a warning if a share of the
+  light further on depends on it (else a note).
 - Behind a polariser or a polarising cube there is a little of the other polarisation, its leak, with
   a phase that is as little known. The two are taken as
   **not in step** (``_out_of_step``). Whatever a later part passes of light with an unknown phase
@@ -60,6 +61,8 @@ right-handed axes that is J = (1, -i) / sqrt(2). It has no Qt code.
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field, replace
 
@@ -92,6 +95,8 @@ SHAPE_TOLERANCE = 0.02
 NO_LIGHT = 1e-12  # a share of the light below this is none, and has no polarisation
 IN_STEP = 1e-9  # s and p keep step at all, so that a coating's unknown phase is tried
 PHASES_TRIED = 4096
+SHARE_NAME = "Left by polarisation"  # what every window and report calls the share
+KEPT_RESULTS = 64  # of ``compute_polarisation``: several wavelengths, with and without an objective
 RANGE_SHOWN = 0.005  # a share that a coating's phase can move by more is shown with its range
 RANGE_WARNED = 0.02  # and by more than this at the end of the design, warned about
 
@@ -563,10 +568,41 @@ def _range(share: float, possible: np.ndarray) -> tuple[float, float]:
     return min(share, float(possible.min())), max(share, float(possible.max()))
 
 
+def what_polarisation_needs(state: OpticalState) -> tuple:
+    """All that ``compute_polarisation`` depends on but the wavelength, to tell whether it has
+    changed: the source's light, and what each part is and does to it. Places along z are not in it."""
+    parts: list[tuple] = []
+    for index, element in enumerate(state.elements):
+        does: object = None
+        if isinstance(element, PlacedMirror):
+            does = (element.incidence_deg, element.turn_deg)
+        elif isinstance(element, PlacedLens):
+            does = element.polarisation or element.cube or (element.is_tilted or None)
+        if does is not None:
+            parts.append((index, element.name, _light_starts_behind(state, element), does))
+    returned = _return_indices(state)
+    return (
+        state.source_polarisation,
+        _axes_are_right_handed_at_source(state),
+        returned.start,
+        returned.stop,
+        len(state.elements),
+        tuple(parts),
+    )
+
+
+_kept: OrderedDict[tuple, PolarisationResult] = OrderedDict()
+_kept_lock = threading.Lock()
+
+
 def compute_polarisation(
     state: OpticalState, wavelength_nm: float | None = None, leave_out: Collection[int] = ()
 ) -> PolarisationResult:
-    """Follow the light's polarisation along the design at one wavelength.
+    """Follow the light's polarisation along the design at one wavelength (``_followed``).
+
+    The last results are kept, as the window asks for the same one in several places at every
+    step of a plate being turned, and at every step of a drag, which does not change it: do
+    not alter what is returned.
 
     Parameters
     ----------
@@ -579,11 +615,29 @@ def compute_polarisation(
         still change the light, and are listed.
     """
     wavelength_nm = state.selected_field.wavelength_nm if wavelength_nm is None else wavelength_nm
+    key = (what_polarisation_needs(state), float(wavelength_nm), frozenset(leave_out))
+    with _kept_lock:
+        if key in _kept:
+            _kept.move_to_end(key)
+            return _kept[key]
+    result = _followed(state, wavelength_nm, leave_out)
+    with _kept_lock:
+        _kept[key] = result
+        while len(_kept) > KEPT_RESULTS:
+            _kept.popitem(last=False)
+    return result
+
+
+def _followed(
+    state: OpticalState, wavelength_nm: float, leave_out: Collection[int]
+) -> PolarisationResult:
+    """``compute_polarisation``, worked out."""
     right_handed = _axes_are_right_handed_at_source(state)
     source = _source_jones(state.source_polarisation, right_handed)
     result = PolarisationResult(wavelength_nm, describe(source, right_handed))
     returned = _return_indices(state)
     leaky: list[str] = []
+    mixed: dict[int, str] = {}  # what to say of light that is neither s nor p, by step
     other_way: list[str] = []  # the notes of cubes the light is polarised the wrong way for
     cube_count = sum(map(is_beam_splitter_cube, state.elements)) - sum(
         is_beam_splitter_cube(state.elements[index]) for index in returned
@@ -608,7 +662,8 @@ def compute_polarisation(
         if isinstance(element, PlacedMirror):
             right_handed = not right_handed
             if _delays_s(element):
-                _warn_if_mixed(result, before, arriving, element.turn_deg, f"{name} turns")
+                if text := _mixed_text(before, arriving, element.turn_deg, f"{name} turns"):
+                    mixed[len(result.steps)] = text
                 if _s_p_coherence(before, element.turn_deg) > IN_STEP:
                     unknown[_coating(state, index, element)] = element.name
         elif isinstance(element, PlacedLens) and element.polarisation is not None:
@@ -648,13 +703,19 @@ def compute_polarisation(
             if in_step > IN_STEP:
                 unknown[_coating(state, index, element)] = element.name
             if cube.kind == CubeKind.SPLIT:
-                _warn_if_mixed(result, before, arriving, cube.turn_deg, f"{name} splits")
+                if text := _mixed_text(before, arriving, cube.turn_deg, f"{name} splits"):
+                    mixed[len(result.steps)] = text
             elif 2.0 * in_step > RANGE_SHOWN:  # the most a later part can make of it
                 leaky.append(element.name)
         result.steps.append(replace(step, state=describe(behind, right_handed)))
     result.share = float(share[0])
     _find_ranges(state, result, unknown, leave_out)
-    result.notes = list(dict.fromkeys(other_way)) + _notes(state, leaky)
+    # A warning only where a share further on depends on that phase; else it changes nothing here
+    # but the words for the polarisation behind it, and is a note
+    warned = [text for number, text in mixed.items() if _matters_behind(result, number)]
+    harmless = [text for text in mixed.values() if text not in warned]
+    result.warnings[:0] = warned
+    result.notes = list(dict.fromkeys(other_way)) + harmless + _notes(state, leaky)
     return result
 
 
@@ -746,19 +807,26 @@ def _return_indices(state: OpticalState) -> range:
     return range(0) if places is None else range(places.mirror + 1, places.last + 1)
 
 
-def _warn_if_mixed(
-    result: PolarisationResult,
-    light: np.ndarray,
-    arriving: PolarisationState,
-    turn_deg: float,
-    what_happens: str,
-) -> None:
-    """Warn if the light at a coating of unknown phase is neither s, p nor unpolarised."""
-    if _s_p_coherence(light, turn_deg) > COHERENCE_LIMIT:
-        result.warnings.append(
-            f"{what_happens} light that is neither s nor p ({arriving.text}). The phase its "
-            "coating adds is unknown and taken as none, so the polarisation behind it may differ"
-        )
+def _mixed_text(
+    light: np.ndarray, arriving: PolarisationState, turn_deg: float, what_happens: str
+) -> str:
+    """What to say of light at a coating of unknown phase that is neither s, p nor unpolarised;
+    "" for other light."""
+    if _s_p_coherence(light, turn_deg) <= COHERENCE_LIMIT:
+        return ""
+    return (
+        f"{what_happens} light that is neither s nor p ({arriving.text}). The phase its "
+        "coating adds is unknown and taken as none, so the polarisation behind it may differ"
+    )
+
+
+def _matters_behind(result: PolarisationResult, number: int) -> bool:
+    """True if a share behind step ``number`` can be another than the one given, by the phase of a
+    coating."""
+    limits = [result.share_range]
+    for step in result.steps[number + 1 :]:
+        limits += [step.share_range] + ([step.leaves_range] if step.leaves_range else [])
+    return any(high - low > RANGE_SHOWN for low, high in limits)
 
 
 def _has_no_s(light: np.ndarray, cube: BeamSplitterCube) -> bool:

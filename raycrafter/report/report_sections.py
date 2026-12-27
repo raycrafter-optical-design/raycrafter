@@ -43,6 +43,7 @@ CARDS_OF_SECTION = {
         "pupil_walk",
         "pupil_power",
         "collection",
+        "target",
         "phantom",
         "phantom-detector",
         "phantom-loss",

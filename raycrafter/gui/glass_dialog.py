@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.plot_geometry import gdd_text, percent_text
-from raycrafter.core.polarisation import PolarisationResult, share_words
+from raycrafter.core.polarisation import SHARE_NAME, PolarisationResult, share_words
 from raycrafter.core.transmission import TransmissionResult
 from raycrafter.gui.polarisation_table import PolarisationTable
 from raycrafter.gui.style import section_label
@@ -32,7 +32,6 @@ DEFAULT_PULSE_FS = 100.0
 SIZE_PX = (720, 420)
 SIZE_WITH_POLARISATION_PX = (1080, 760)  # wider if the table needs it
 ROOM_PX = 40  # on the table's two sides
-POLARISATION_ROW = "Left by wave plates, polarisers and beam splitter cubes"
 NOT_COUNTED = "not counted"  # the transmission of a microscope objective (#527)
 HEADINGS = ("Lens", "Transmission", "GDD (fs²)", "Coating")
 COATING_COLUMN = 3  # words, and only for a lens whose transmission is given
@@ -173,7 +172,7 @@ class GlassDialog(QDialog):
             left = share_words(
                 transmission.polarisation.share, transmission.polarisation.share_range
             )
-            rows.append((POLARISATION_ROW, left, ""))
+            rows.append((SHARE_NAME, left, ""))
         if rows:
             has_media = bool(dispersion.media or transmission.media)
             total_name = "All lenses and media" if has_media else "All lenses"

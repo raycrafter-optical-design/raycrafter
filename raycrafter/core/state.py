@@ -743,6 +743,10 @@ class OpticalState:
     source_polarisation : SourcePolarisation
         The polarisation of every field's light, unpolarised by default (#592,
         ``raycrafter.core.polarisation``). It changes no ray.
+    source_power_mw : float or None
+        The power of each beam as it leaves the source plane, e.g. a laser's (#592); None, the
+        default, if it is not given. It only turns the light on the detector into mW
+        (``raycrafter.core.light_on_target``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -795,6 +799,7 @@ class OpticalState:
     instruments: dict[int, Instrument] = field(default_factory=dict)
     return_passes: list[ReturnPass] = field(default_factory=list)
     source_polarisation: SourcePolarisation = SourcePolarisation()
+    source_power_mw: float | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -934,7 +939,7 @@ class OpticalState:
         Which field is selected, how many rays are drawn, whether the colour rule is automatic,
         the detector, which element is the back aperture, the evaluation plane, the tolerances,
         the tissue phantom and its emitter, the names of elements and assemblies, the coatings
-        given to lenses, the polarisation of the light, the axis of a wave plate or polariser and
+        given to lenses, the polarisation and power of the light, the axis of a wave plate or polariser and
         how a beam splitter cube shares the light (#592), the instruments' recipes and the return
         pass's rule (not the elements either made) are so.
         """
@@ -962,6 +967,7 @@ class OpticalState:
             source_medium_before_phantom=None,
             source_gap_tissue=None,
             source_polarisation=SourcePolarisation(),  # it moves no ray (#592)
+            source_power_mw=None,
             fast_scanner_id=None,  # which scan a sweep turns changes no optics
             # Nor does the fill factor of beams that are uniform.
             gaussian_fill_factor=self.gaussian_fill_factor

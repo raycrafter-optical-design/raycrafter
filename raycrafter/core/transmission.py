@@ -424,9 +424,8 @@ def compute_transmission(
     if is_followed(state):
         polarised = compute_polarisation(state, path.wavelength_nm, leave_out)
         notes.append(
-            "The total includes the share of the light that wave plates, polarisers and beam "
-            f"splitter cubes leave, {share_words(polarised.share, polarised.share_range)}: see the "
-            "polarisation"
+            "The total includes the share left by polarisation (wave plates, polarisers and beam "
+            f"splitter cubes), {share_words(polarised.share, polarised.share_range)}"
         )
     if media:
         notes.append(

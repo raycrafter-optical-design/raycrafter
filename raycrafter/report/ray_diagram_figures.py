@@ -18,6 +18,7 @@ from raycrafter.core.analysis import FastTrace
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.box_shells import BoxShell, box_shell
 from raycrafter.core.cage_cube_drawing import section_cut
+from raycrafter.core.cube_ways import reach_mm
 from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     ENGRAVING_ALPHA,
@@ -65,6 +66,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import linking
+from raycrafter.report.cube_ways_figure import draw_cube_ways
 from raycrafter.report.figures import new_axes
 
 
@@ -516,7 +518,7 @@ def draw_ray_diagram(
     ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``)."""
     figure_height = FIGURE_HEIGHT_IN
     if ranges is None:
-        z_range, y_range = axis_ranges(state)
+        z_range, y_range = axis_ranges(state, reach_y=reach_mm(state))
         z_range = fitted_z_range(state, z_range, collimated)
         if any(box_shell(lens) is not None for lens in state.lenses):
             z_range, y_range, figure_height = to_true_shape(z_range, y_range)
@@ -551,6 +553,7 @@ def draw_ray_diagram(
                 alpha=ray_alpha,
                 gid=f"field-{field_index}",
             )
+    draw_cube_ways(axes, state, fast_trace.paths, ray_alpha)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
     for region in medium_regions(state):  # immersion media: a wash behind lenses and rays

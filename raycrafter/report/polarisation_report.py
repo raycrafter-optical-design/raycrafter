@@ -7,6 +7,7 @@ import html
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.polarisation import (
+    SHARE_NAME,
     PolarisationResult,
     leaving_text,
     share_percent,
@@ -53,9 +54,7 @@ def polarisation_card(model: OpticalModel) -> dict | None:
     return dict(
         key="polarisation",
         title="Polarisation along the central ray",
-        subtitle_html=html.escape(
-            f"Light left by wave plates, polarisers and beam splitter cubes: {shares}"
-        ),
+        subtitle_html=html.escape(f"{SHARE_NAME}: {shares}"),
         body=body + figures.notes_html(list(dict.fromkeys(sentences))),
         width_class="span-6",
     )

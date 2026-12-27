@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import QWidget
 from raycrafter import palette
 from raycrafter.core import image_gives_way, moving, return_pass, return_pass_edits
 from raycrafter.core.analysis import RayPaths
+from raycrafter.core.cube_ways import cube_ways, reach_mm, ways_drawing
 from raycrafter.core.dispersion import GlassDispersion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
@@ -68,13 +69,14 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.section_view import Y_SECTION, drawn_element, drawn_state
+from raycrafter.core.section_view import Y_SECTION, drawn_element, drawn_paths, drawn_state
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     OpticalState,
 )
 from raycrafter.gui.bench_zoom import AxisRange, BenchViewBox, BenchZoom
+from raycrafter.gui.cube_ways_marks import CubeWaysMarks, elements_mm
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.focus_guide_lines import FocusGuideLines
@@ -251,6 +253,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
         self.way_back = WayBackMark(self)  # what is met again behind a mirror (#588)
+        self.cube_ways = CubeWaysMarks(side)  # what leaves cubes the other way (#592)
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -342,6 +345,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             incoming=[drawn_element(element, self.section) for element in self.placement.elements]
             if self.placement is not None
             else (),
+            reach_y=reach_mm(self.drawn_state) if self.cube_ways.switched_on else 0.0,
         )
         if (z_range, y_range) == (self.fitted_z_range, self.fitted_y_range):
             return
@@ -469,6 +473,21 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
+        self.update_cube_ways(field_paths)
+
+    def update_cube_ways(self, field_paths: list[RayPaths]) -> None:
+        """Draw the light that leaves beam splitter cubes the other way, if it is switched on."""
+        ways = cube_ways(self.model.state) if self.cube_ways.switched_on else []
+        if not ways:
+            self.cube_ways.clear()
+            return
+        state = self.drawn_state
+        self.cube_ways.show_ways(
+            ways_drawing(state, ways, drawn_paths(field_paths, self.section)),
+            field_colours(self.model.state),
+            state.selected_field_index,
+            elements_mm(state),
+        )
 
     def restyle_ray_curves(self) -> None:
         """Draw each field's rays in its colour, thicker (and on top) if it is highlighted in
@@ -613,6 +632,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             self.role_markers.update()
             self.guide.place()
         self.way_back.update()
+        self.cube_ways.place()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""

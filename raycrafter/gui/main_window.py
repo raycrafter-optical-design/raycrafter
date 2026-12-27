@@ -713,7 +713,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             # Spots held back come first: the plots would keep the window busy meanwhile.
             held_back = evaluated_trace.spots_held_back
             self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
-            self.glass_readout.refresh_polarisation()  # follows a plate being turned (#592)
+            # They follow a plate being turned (#592)
+            self.glass_readout.refresh_polarisation()
+            self.collection_readout.refresh_polarisation()
             # Not with a light guide: its spot and RMS readout are the slow path's whole-core
             # ones, which the exact spots would only replace by the guide points' (#435).
             if self.model.state.light_guide is None:

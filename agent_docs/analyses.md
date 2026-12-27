@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -452,13 +452,22 @@ choose, as Zemax's plot, else -1 to 1) and
   on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
   `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
   light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
-  **Unknown phases** (a coating's, s against p): a mirror met at an angle (`_delays_s`; head-on there is no s and p, on a curved one either) and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05); what a polariser or polarising
+  **Unknown phases** (a coating's, s against p): a mirror met at an angle (`_delays_s`; head-on there is no s and p, on a curved one either) and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05) and a share further on depends on it (`_matters_behind`; else a note); what a polariser or polarising
   cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
   one per coating or polariser from the first that matters on (`_coatings_from_first_of`, `_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.
   Not modelled: rays at an angle to a plate or cube, tilted plates' s and p losses, cage cubes' dichroics.
   A polarising cube set to turn, reached by light that is under `S_SHARE_MIN` s (not by the share turned: the typical Tp leaks 5 %), adds a note of the angle it turns and the one it lets through.
   Shares shown as percentages go through `percent_of`, so one share rounds the same everywhere; `plot_geometry.field_of_view_sizes_mm` likewise shows a size that is rounding as 0.
   Tests: unit `test_polarisation` (formulas, files, tools), `test_polarisation_in_space` (ranges too; random folded benches against 3 x 3 matrices in space, `tests/polarisation_in_space.py`).
+  `compute_polarisation` keeps its last results by `what_polarisation_needs` (all but z and wavelength): the window asks for one several times at each step. `SHARE_NAME` ("Left by polarisation") is the share's only name in windows and reports.
+- `c.light_on_target` (#592): of a beam's light, what lands on the detector (else the IP): `compute_light_on_target` -> `LightOnTarget`: `share` =
+  `arrives` (`detector.pupil_points` rays weighed by `ray_weights`; rims, apertures, housing, active area, acceptance; `lost` by place) x `glass`
+  (`c.ray_losses` over the rays that land x black boxes; without the objective's, `objective_to_leave_out`; NaN = unknown, left out with a note) x
+  `polarisation`. Each loss in one of them only. The first two (`Landing`) are kept by `all_but_polarisation(state)`; `follow_polarisation` gives the number
+  after a turn of a plate with no trace (None if anything else changed); `collection.with_polarisation` does it for light delivered. Of a Gaussian beam: the light within its
+  width. `OS.source_power_mw` (`c.source_power`, optional, moves nothing) adds `power_mw`. Not for object points (`unavailable_reason`): `c.collection`.
+  Where the rays miss (a tilted return mirror) it is 0, while the polarisation share, of the light along the path, is not.
+  Tests: unit `test_light_on_target` (Malus, Fresnel, areas, Gaussian by hand).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,

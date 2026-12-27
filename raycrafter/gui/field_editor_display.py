@@ -328,6 +328,8 @@ class FieldEditorDisplay(_FieldEditorPart):
         self.fill_box.blockSignals(False)
         self.fill_group.setVisible(is_gaussian(state))
         self.polarisation_row.show_source(state.source_polarisation)
+        self.power_row.show_power(state.source_power_mw)
+        self.power_row.setVisible(not state.has_finite_object)  # the light on a target is a beam's
 
     def show_field_rows(self) -> None:
         """Show the list, the buttons and the values that the scanners set, greyed out. Cheap

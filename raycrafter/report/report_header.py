@@ -400,7 +400,7 @@ def transmission_indicator(transmission, objective_left_out: bool = False) -> In
     """The share of the light the glass and coatings pass along the central ray (not what rims
     and apertures stop: that is the light delivered, ``collection_report``). With
     ``objective_left_out`` the losses given are without the objective's (#429)."""
-    total = float(transmission.total)
+    total = float(transmission.glass_and_coatings)  # polarisation has figures of its own (#592)
     if transmission.unavailable_reason or math.isnan(total):
         return Indicator(
             TRANSMISSION_NAME,
@@ -617,6 +617,7 @@ def key_numbers(
     field_name: str = "",
     field_angle_deg: float = math.inf,
     delivered: tuple[str, str] | None = None,
+    on_target: tuple[str, str, str] | None = None,
     core_rms_um: float | None = None,
     ballistic: bool = False,
     afocal_phantom: bool = False,
@@ -679,15 +680,18 @@ def key_numbers(
         tiles.append(kpi_html("Worst Strehl ratio", html.escape(worst_strehl_text(worst[0])), note))
     if delivered is not None:
         tiles.append(kpi_html("Light delivered", html.escape(delivered[0]), delivered[1]))
+    if on_target is not None:
+        title, value, note = on_target
+        tiles.append(kpi_html(title, html.escape(value), note))
     if (
         not ideal_only
         and not transmission.unavailable_reason
-        and not math.isnan(float(transmission.total))
+        and not math.isnan(float(transmission.glass_and_coatings))
     ):
         tiles.append(
             kpi_html(
                 TRANSMISSION_NAME,
-                f"{float(transmission.total):.1%}",
+                f"{float(transmission.glass_and_coatings):.1%}",
                 f"central ray, at {transmission.wavelength_nm:g} nm"
                 + (", objective not counted" if objective_left_out else ""),
             )

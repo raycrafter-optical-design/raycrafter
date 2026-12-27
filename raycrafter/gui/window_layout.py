@@ -49,6 +49,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar
+from raycrafter.gui.cube_ways_marks import CUBE_WAYS_TEXT, ways_shown_setting
 from raycrafter.gui.custom_parts_panel import LENS, MIRROR, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
@@ -440,7 +441,7 @@ class WindowLayout(_MainWindowPart):
         self.statusBar().addPermanentWidget(self.agent_activity)
         self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
         self.statusBar().addPermanentWidget(self.phantom_readout)
-        self.collection_readout = CollectionReadout(lambda: self.model)
+        self.collection_readout = CollectionReadout(lambda: self.model, line=self.status_label)
         self.statusBar().addPermanentWidget(self.collection_readout)
         # With a tissue phantom, its light in the readout above and the phantom page's table
         self.phantom_results = PhantomResults(
@@ -589,6 +590,11 @@ class WindowLayout(_MainWindowPart):
         self.focus_guides_action.setChecked(guides_shown_setting())
         self.focus_guides_action.setToolTip("Faint rays from each OAP's true focus")
         self.focus_guides_action.toggled.connect(self.show_focus_guides)
+        self.cube_ways_action = view_menu.addAction(CUBE_WAYS_TEXT)
+        self.cube_ways_action.setCheckable(True)
+        self.cube_ways_action.setChecked(ways_shown_setting())
+        self.cube_ways_action.setToolTip("The first 15 mm, and the share going each way")
+        self.cube_ways_action.toggled.connect(self.show_cube_ways)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
         teaching_menu.setToolTipsVisible(True)

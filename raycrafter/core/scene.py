@@ -60,6 +60,7 @@ from raycrafter.core import (
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
+from raycrafter.core.cube_ways import aside_in_space, dashes, strength
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm, part_of
 from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
@@ -131,6 +132,7 @@ MIRROR_OPACITY = 0.6
 OBSTRUCTION_OPACITY = 0.7
 MOUNT_OPACITY = 0.1  # a cube's many overlapping faces add up: faint, so the light shows through
 MIRROR_THICKNESS_MM = 3.0  # of the plate that stands for a fold mirror, behind its face
+ARROW_LENGTH_MM, ARROW_RADIUS_MM = 3.0, 1.0  # at the end of the light leaving a cube
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
 
@@ -947,8 +949,42 @@ def _plane_object(
 # ------------------------------------------------------------------------- the scene
 
 
-def build_scene(state: OpticalState) -> Scene:
+def _arrow_head(tip: np.ndarray, direction: np.ndarray) -> Mesh:
+    """A small four-sided cone from ``tip`` along ``direction``."""
+    across = np.cross(direction, [0.0, 1.0, 0.0] if abs(direction[1]) < 0.9 else [1.0, 0.0, 0.0])
+    across /= np.linalg.norm(across)
+    other = np.cross(direction, across)
+    ring = [tip + ARROW_RADIUS_MM * each for each in (across, other, -across, -other)]
+    vertices = np.array([*ring, tip + ARROW_LENGTH_MM * direction])
+    faces = np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [2, 1, 0], [3, 2, 0]])
+    return Mesh(vertices, faces)
+
+
+def cube_way_objects(
+    state: OpticalState, legs_list: list[fold_path.Leg], field_paths: list[RayPaths]
+) -> list[SceneObject]:
+    """The first of the light that leaves beam splitter cubes the other way (``cube_ways``, #592):
+    dashed, in the fields' colours, paler the less of it there is, with an arrow."""
+    colours = field_colours(state)
+    objects = []
+    for each in aside_in_space(state, legs_list, field_paths):
+        strong = strength(each.share)
+        objects.append(
+            SceneObject(
+                name=f"{field_name(each.field_index)}, leaving {each.cube_name}",
+                kind=RAYS,
+                colour=palette.blended(colours[each.field_index], palette.PAPER, strong),
+                opacity=strong,
+                meshes=(_arrow_head(each.tip, each.direction),),
+                lines=tuple(piece for ray in each.rays for piece in dashes(ray)),
+            )
+        )
+    return objects
+
+
+def build_scene(state: OpticalState, show_cube_ways: bool = True) -> Scene:
     """Trace the bench and return everything the 3D views draw. The state is not changed.
+    ``show_cube_ways``: with the light that leaves beam splitter cubes the other way.
 
     With fold mirrors the objects are put where the folded path is in space (see the module
     docstring); without, the numbers are those of the straight path.
@@ -994,9 +1030,8 @@ def build_scene(state: OpticalState) -> Scene:
 
     colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
-    for field_index, (light, paths) in enumerate(
-        zip(state.fields, trace_ray_bundles(state, RAY_RINGS))
-    ):
+    bundles = trace_ray_bundles(state, RAY_RINGS)
+    for field_index, paths in enumerate(bundles):
         end_radius = np.hypot(paths.x[-1], paths.y[-1])  # NaN for a blocked ray
         image_reach_mm = max(image_reach_mm, *end_radius[np.isfinite(end_radius)], 0.0)
         objects.append(
@@ -1007,6 +1042,9 @@ def build_scene(state: OpticalState) -> Scene:
                 lines=ray_lines(rays_in_space(state, legs_list, paths)),
             )
         )
+
+    if show_cube_ways:
+        objects += cube_way_objects(state, legs_list, bundles)
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
     source_on_first_lens = bool(state.focusing_elements) and state.source_z == state.first_lens_z()
