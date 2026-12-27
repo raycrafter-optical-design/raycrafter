@@ -44,6 +44,8 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Designs that fill their stop and cut much of the beam are quick to edit**: a complete objective with its front to a parallel beam took 1.5 to 2 s for every change. Rays are now aimed at the stop in compiled code, with the same results. Should a redraw still take over 0.1 s, the rays are drawn at once and the spots follow.
+- **After an edit, rays that could not reach the stop before are looked for again.** They could stay missing until the design was opened anew: with one objective, the RMS spot was then 5 % small.
 - **The numbers at the bottom of the window stay in their places while they change**, e.g. while a wave plate is turned: every digit has the same room, and 0.4 %, 9 % and 95 % take the same room.
 - **Dragging the last lens towards the image with *Lock focus* on** was very slow for a lens with a short working distance: it moved by less than its distance to the focus with each movement of the mouse (0.9 mm for a Nikon 16x). The image plane is no longer in its way, so the lens stays under the mouse; *Move to* and agents' moves are no longer refused for it either. An iris, mirror or window behind a beam expander could not be moved back at all; now it can. In front of a real focus, which they do not move, they still stop.
 - **The field of view of light that leaves parallel is in degrees**, e.g. *3.3 × 3.3° out, ±5° in* for a galvo pair with its scan and tube lens. It was in mm, where every beam lands on the one back aperture and only rounding was left (*16 × 2.17e-15 mm*). It now stands beside the plot's name.
