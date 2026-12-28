@@ -217,7 +217,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
   view, bottom-right of the data area: the y/z pill (anchored, never moves)
   and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
-  a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  a fold mirror; it toggles the same `FoldedViewSwitch.action`). Between them one pill that never moves: "1:1" while the whole bench is
+  shown, "Fit" while zoomed in or at 1:1 (`bench_zoom`); greyed "1:1" over the folded view. `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
 - `folded_tags` (#588): `FoldedTags` (tags "image", "return mirror") and `MirrorBack` (hatching), drawn by `folded_view`.
@@ -609,7 +610,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same
   factor in z and y, never further out than the whole view; scroll, or a drag of empty space (middle
   button: of anything), pans while zoomed. Way back: "Fit" pill, View > Zoom to fit (Ctrl+0), or zooming
-  out. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
+  out. True scale (`show_true_scale`, "1:1" pill, View > True scale): z at the scale of y, whole height, kept through zooming, resizing
+  and edits (`_at_true_scale` in `_show`), and `is_zoomed`; a mouse wheel alone then scrolls along the axis. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
   `image_max_z`); `shown_z_range`/`shown_y_range` = on screen (`zoom.ranges`, None = whole view). Never set
   the plot's range yourself: `apply_shown_ranges`. An edit or undo leaves a zoomed view alone; a new, opened
   or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
