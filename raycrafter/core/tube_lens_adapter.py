@@ -135,6 +135,7 @@ def _with_the_distance(found: SearchResult, result: TubeLensResult) -> SearchRes
     """Say at which distance the numbers of lenses are compared, where the search chose it: one lens
     by itself may be several times as good at another (0.22 at 87 mm, 0.05 at the 20 mm of a pair)."""
     report, request = found.report, result.request
+    assert isinstance(request, TubeLensRequest)
     if request.farthest_pupil_distance_mm is None or not report.summary:
         return found
     if request.most_lenses == request.fewest_lenses:
