@@ -331,7 +331,9 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
         assert design.relay is not None
         if request.next_mirror is not None:
             part = None if request.next_mirror == PLAIN else request.next_mirror
-            put_between_mirrors(design, light, request.scanner, part, design.relay.beam_mm)
+            put_between_mirrors(
+                design, light, request.scanner, part, design.relay.beam_mm, design.scan_count
+            )
             continue
         width_mm = max(request.back_aperture_mm, design.relay.beam_mm)
         design.objective = objective_for(

@@ -30,6 +30,7 @@ from raycrafter.core.relay_measures import build_relay, focus_relay
 from raycrafter.core.return_pass import element_problem
 from raycrafter.core.searched_design import PlacedPart, _each_field
 from raycrafter.core.state import BeamProfile, LensAberrations
+from raycrafter.core.tolerances import compensator_gap_indices
 from raycrafter.core.tolerancing import evaluate_build, field_grid
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.core.two_photon_light import ends_in_ideal_lens
@@ -242,3 +243,28 @@ def test_onto_a_next_mirror_there_is_no_objective_and_the_light_leaves_parallel(
     # The next scanner does not bring its own beam: it stays the one asked for
     assert scanning.fields[0].diameter_mm == pytest.approx(2.0 * light.semi_diameter_mm)
     assert scanning.beam_profile == fixed.beam_profile
+
+
+def test_onto_a_next_mirror_the_bench_is_as_sharp_as_the_search_says():
+    """The search focuses for the whole scan behind its ideal lens, and the bench has no lens there:
+    the space between scan lens and tube lens does it instead, there and in each build."""
+    light = Light(2.0, 8.0, COLOURS)
+    parts = [PlacedPart(thorlabs.VENDOR_NAME, name, turned) for name, turned in ACHROMATS]
+    state = build_relay(load_catalog(), parts, [247.7], 42.0, 200.0, light, 16.0, 4.0)
+    focus_relay(state, light)
+    searched = [compute_psf(each, with_picture=False).strehl for each in _each_field(state)]
+
+    def worst_difference(scan_count):
+        found = FoundDesign.__new__(FoundDesign)
+        found.state, found.notes, found.on_bench = state, [], []
+        put_between_mirrors(found, light, "CRS 8 kHz", None, 16.0, scan_count)
+        fixed = found.on_bench[1].state
+        bench = [compute_psf(each, with_picture=False).strehl for each in _each_field(fixed)]
+        return np.abs(np.array(bench) - searched).max(), found
+
+    left_alone, _ = worst_difference(0)
+    moved, found = worst_difference(1)
+    assert left_alone > 0.1 and moved < 0.02
+    assert "further apart" in found.notes[0] or "closer together" in found.notes[0]
+    # The space behind the scan lens; one of the two benches begins with the first mirror
+    assert [compensator_gap_indices(bench.state) for bench in found.on_bench] == [[1], [0]]

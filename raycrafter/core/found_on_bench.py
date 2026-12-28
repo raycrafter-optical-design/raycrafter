@@ -20,7 +20,8 @@ of the search's.
 
 **Onto a next scanning mirror** instead (``put_between_mirrors``): that mirror stands where the
 objective would, at rest, and nothing behind it, so the light on the bench leaves parallel as it
-does on the table.
+does on the table. The search's focus for the whole scan is then set with the space between scan lens
+and tube lens (``parallel_on_the_whole``), which moves by about 1 mm.
 
 It has no Qt code.
 """
@@ -47,6 +48,10 @@ SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
 PLAIN_MIRROR = "Scan mirror"
 PLAIN_NEXT_MIRROR = "Next scan mirror"
 AT_REST = 1  # how many angles a scanner that does not turn has
+# The space between scan lens and tube lens that makes the light parallel: the first try, when it is
+# found, and what is too far to be it
+TRIED_APART_MM, SPACE_TOLERANCE_MM, MOST_APART_MM, MOST_SPACE_STEPS = 0.5, 0.01, 10.0, 6
+WORTH_SAYING_MM = 0.1
 BEHIND_NEXT_MIRROR_MM = 50.0  # the image plane, which only shows the light
 WIDER_THAN_BEAM = 1.15  # a plain scan mirror, over what the beam covers at full scan
 
@@ -214,12 +219,52 @@ def put_on_bench(
     _add_versions(design, light, scanner, fixed)
 
 
+def parallel_on_the_whole(
+    state: OpticalState, light: Light, scan_count: int
+) -> tuple[OpticalState, float]:
+    """A relay from ``relay_measures.build_relay`` with the space behind its scan lens changed until
+    the light is parallel for the whole scan, and by how much (mm).
+
+    The relay is judged in the one focus behind its ideal lens that is best for every angle and
+    colour. With no lens behind it nothing can be focused, and the light is only parallel straight on:
+    the Strehl ratio at full scan was then 0.35 where the search said 0.71. That focus is brought to
+    the ideal lens's focal plane here, so that the bench shows what was judged. As the light's
+    curvature goes with the space, a few steps of the secant do.
+    """
+
+    def moved(apart_mm: float) -> tuple[OpticalState, float]:
+        made = copy.deepcopy(state)
+        for element in made.elements[scan_count:]:
+            element.z += apart_mm
+        made.image_z += apart_mm
+        refocus_evenly(made, light)
+        ideal = made.elements[-1]
+        assert isinstance(ideal, PlacedLens) and ideal.paraxial_focal_length_mm is not None
+        return made, made.image_z - ideal.z - ideal.paraxial_focal_length_mm
+
+    last_mm, apart_mm = 0.0, TRIED_APART_MM
+    found, last_off_mm = moved(last_mm)
+    for _ in range(MOST_SPACE_STEPS):
+        made, off_mm = moved(apart_mm)
+        if not math.isfinite(off_mm) or off_mm == last_off_mm:
+            return state, 0.0
+        found = made
+        step_mm = -off_mm * (apart_mm - last_mm) / (off_mm - last_off_mm)
+        if abs(step_mm) < SPACE_TOLERANCE_MM:
+            break
+        last_mm, last_off_mm, apart_mm = apart_mm, off_mm, apart_mm + step_mm
+        if abs(apart_mm) > MOST_APART_MM:
+            return state, 0.0
+    return found, apart_mm
+
+
 def put_between_mirrors(
     design: FoundDesign,
     light: Light,
     scanner: str | None,
     next_scanner: str | None,
     beam_mm: float,
+    scan_count: int = 0,
 ) -> None:
     """``put_on_bench`` for a relay onto a next scanning mirror, which stands on the bench, at rest,
     in the place of the objective.
@@ -234,13 +279,28 @@ def put_between_mirrors(
         first stands there.
     beam_mm : float
         How wide the beam is on the next mirror.
+    scan_count : int
+        How many of the lenses are the scan lens: the space behind them is set for parallel light
+        (``parallel_on_the_whole``), here and in each build of the bench's tolerance analysis. 0: it
+        stays as it is.
     """
     assert design.state is not None
     model = OpticalModel(load_catalog(), empty=True)
     model.state = copy.deepcopy(design.state)
+    if scan_count:
+        model.state, apart_mm = parallel_on_the_whole(model.state, light, scan_count)
+        if abs(apart_mm) >= WORTH_SAYING_MM:
+            design.notes.append(
+                f"On the bench scan lens and tube lens stand {abs(apart_mm):.1f} mm "
+                f"{'further apart' if apart_mm > 0.0 else 'closer together'} than in the list of gaps: "
+                "the light is then as parallel as it can be over the whole scan, not just straight on"
+            )
     mirror_z = model.state.elements[-1].z  # of the ideal lens that the relay was judged with
     model.delete_element(len(model.state.elements) - 1)
     model.state.tolerances = OpticalState().tolerances
+    if scan_count:
+        adjusted = [model.state.elements[scan_count - 1].element_id]
+        model.state.tolerances = replace(model.state.tolerances, compensator_gaps=adjusted)
     size_mm = plain_mirror_mm(beam_mm, light.field_deg)
     model.insert_element(
         make_mirror(mirror_z, diameter_mm=size_mm, label=next_scanner or PLAIN_NEXT_MIRROR)
