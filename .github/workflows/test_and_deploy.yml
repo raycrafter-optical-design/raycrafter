@@ -20,9 +20,10 @@ on:
         default: "3.12"
 
 # A newer push to the same branch or PR cancels the run still going for the older one.
-# Release (tag) runs are never cancelled.
+# Release (tag) runs are never cancelled. A run by hand, perhaps with another Python version, and
+# the run of a push leave each other alone.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.python-version }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -84,7 +85,7 @@ jobs:
       - name: Find main's successful run on this commit
         run: |
           passed=$(gh run list --repo "${{ github.repository }}" --workflow tests --branch main \
-            --commit "${{ github.sha }}" --status success --json databaseId --jq length)
+            --event push --commit "${{ github.sha }}" --status success --json databaseId --jq length)
           if [ "$passed" -eq 0 ]; then
             echo "::error::No successful 'tests' run on main for ${{ github.sha }}. Push main, wait for its run to pass, then push the tag."
             exit 1
