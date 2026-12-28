@@ -152,7 +152,7 @@ class ExactSpots:
 
     def _start(self) -> None:
         if self.is_paused():  # e.g. something is held, though it has not moved yet
-            self.timer.start(self._wait_ms)
+            self.timer.start(HELD_BACK_MS)  # ask again soon, not after the whole wait
             return
         if self._is_running:
             self._is_due = True
