@@ -100,7 +100,7 @@ from raycrafter.core import phantom_settings
 from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
-from raycrafter.core.focusing import behind_last_element_z, image_z_within_limits
+from raycrafter.core.focusing import image_z_within_limits
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
@@ -537,7 +537,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             focus_z = self.model.autofocus(move_source=False)
         except ValueError:
             return
-        focus_is_in_view = behind_last_element_z(state) <= focus_z <= self.side_view.image_max_z()
+        # As near the last element as the Focus button goes: under 1 mm behind a collimator (#603).
+        focus_is_in_view = state.last_back_z() < focus_z <= self.side_view.image_max_z()
         if not focus_is_in_view:
             state.image_z = previous_image_z
 
