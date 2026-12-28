@@ -23,6 +23,7 @@ from raycrafter.gui.alignment_card_panel import (
 )
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tool_palette import Tool
 
 
 @pytest.fixture
@@ -184,6 +185,23 @@ def test_the_card_has_no_text_but_its_ring_numbers(window):
     items = window.alignment_card_panel.plot_widget.getPlotItem().items
     texts = sorted(item.textItem.toPlainText() for item in items if isinstance(item, pg.TextItem))
     assert texts == sorted(ring_labels())
+
+
+def test_the_laser_power_example_opens_with_its_plate_ready_to_turn(application):
+    window = MainWindow()
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
+    window.show()
+    window.tools.choose_tool(Tool.ADD_PARAXIAL_LENS)  # whatever was in use before
+    window.files.new_from_example("Laser power control, half-wave plate and cube")
+    settle(window)
+    tools = window.tools
+    assert tools.tool is Tool.MOVE and tools.polarisation_tool.selected_index() == 0
+    settings = tools.polarisation_tool.settings
+    assert settings.axis_box.isVisibleTo(window)
+    settings.axis_box.setValue(80.0)
+    settle(window)
+    assert window.model.state.elements[0].polarisation.axis_deg == 80.0
+    window.close()
 
 
 def test_the_card_dims_as_a_half_wave_plate_is_turned(application):

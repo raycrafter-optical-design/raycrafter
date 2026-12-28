@@ -355,8 +355,9 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
     The rays at focus are those of each design's largest field angle, the worst case, so that
     the row shows the same thing for every design, and every design's rays are drawn over the
     z range of them all, so that none leaves part of the shared axis empty. The field curvature
-    of every design is drawn in the unit of the largest shift among them, as the row's plots
-    share their numbers.
+    of every design is drawn from its own focus on the axis, so that the curves' shapes can be
+    compared though the designs are focused differently, and in the unit of the largest shift
+    among them, as the row's plots share their numbers.
     """
     if kind == "focal_rays":
         results = [compute_focal_rays(state, largest_angle_field_index(state)) for state in states]
@@ -374,14 +375,20 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
     if kind == "field_curvature":
         curvatures = [compute_field_curvature(state) for state in states]
         shifts = [
-            largest_magnitude(each.tangential_shift, each.sagittal_shift)
+            largest_magnitude(
+                each.tangential_shift - each.axial_shift_mm,
+                each.sagittal_shift - each.axial_shift_mm,
+            )
             for each in curvatures
             if not each.unavailable_reason
         ]
         largest_shift = max(shifts) if shifts else None
         return [
             figures.draw_field_curvature(
-                curvature, chief_ray_angle_deg(state, state.selected_field), largest_shift
+                curvature,
+                chief_ray_angle_deg(state, state.selected_field),
+                largest_shift,
+                zero_on_axis=True,
             )
             for state, curvature in zip(states, curvatures)
         ]
@@ -440,9 +447,14 @@ def _field_curvature_key(row: list[Figure]) -> str:
         for line, text in zip(legend.get_lines(), legend.get_texts()):
             keys[text.get_text()] = to_hex(line.get_color())
         legend.remove()
+    if not keys:
+        return ""
     return "".join(
         f'<span class="key"><i style="border-color: {colour}"></i>{html.escape(name)}</span>'
         for name, colour in keys.items()
+    ) + (
+        "<span>Measured from each design's own focus on the axis. "
+        "Green upright line: its image plane, where it is within the plot.</span>"
     )
 
 
