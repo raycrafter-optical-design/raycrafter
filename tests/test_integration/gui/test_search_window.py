@@ -3,11 +3,12 @@
 import dataclasses
 
 import pytest
-from PyQt6.QtCore import QEvent, QRectF, Qt
-from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt
+from PyQt6.QtGui import QEnterEvent, QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton, QPushButton
 
+from raycrafter import palette
 from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.core.collection_scene import ANY_CUBE
@@ -146,6 +147,24 @@ def test_a_list_of_a_search_ended_early_says_so(opened):
     search.report = dataclasses.replace(search.report, stopped=True)
     search_to_the_end(window, forms.TUBE_LENS)
     assert "ended the search early" in window.compare_page.order_words.text()
+
+
+def test_only_one_card_is_lit_whether_by_the_keys_or_by_the_pointer(opened, application):
+    window, _searches = opened
+    window.activateWindow()
+    application.processEvents()
+    cards = window.choose_page.cards
+
+    def lit() -> list[int]:
+        corner = [card.grab().toImage().pixelColor(40, 8).name() for card in cards]
+        return [n for n, colour in enumerate(corner) if colour == palette.MEDALLION.lower()]
+
+    assert lit() == [0]
+    middle = QPointF(cards[1].rect().center())
+    application.sendEvent(cards[1], QEnterEvent(middle, middle, middle))
+    assert lit() == [1]
+    QTest.keyClick(cards[1], Qt.Key.Key_Right)  # the pointer still lies on the one before
+    assert lit() == [2]
 
 
 def test_the_keyboard_alone_is_enough(opened, application):
