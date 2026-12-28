@@ -38,6 +38,7 @@ from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.glass_path import extrapolated_index_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.model import OpticalModel
@@ -370,6 +371,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         + black_box_warnings(state)
         + immersion_warnings(state)
         + scanner_warnings(state)
+        + extrapolated_index_warnings(state)
         + clash_warnings(state)
         + housing_warnings(state)
         + polarisation_warnings(state)

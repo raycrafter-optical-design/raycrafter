@@ -42,7 +42,7 @@ from raycrafter.core.prescription import (
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import_surfaces import ClearAperture, SurfaceExtras
-from raycrafter.core.zmx_media import ZEMAX_WATER_NAMES, named_material
+from raycrafter.core.zmx_media import ZEMAX_WATER_NAMES, marked_material
 from raycrafter.core.zmx_off_axis_mirror import LABEL_AND_PART
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 
@@ -83,9 +83,9 @@ def material_name(
     if abs(index - 1.0) < 1e-6:
         return "air"
     if extras.model_glass is not None:
-        own_material = named_material(extras.named_material)
-        if own_material is not None:  # zmx_export's fit of one of our own materials (#241)
-            return own_material
+        material_written = marked_material(extras.named_material)
+        if material_written is not None:  # zmx_export's fit of a material it names (#241)
+            return material_written
         index_d, abbe_d, partial_offset = extras.model_glass
         try:
             model_name = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)

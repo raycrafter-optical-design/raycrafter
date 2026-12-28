@@ -70,6 +70,7 @@ def test_the_report_gives_the_sections(application):
 
 def test_a_selected_cylinder_is_turned_from_the_context_bar(application):
     window = MainWindow(cylinder_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     window.tools.select_element(window.model.state.elements[0])
     application.processEvents()

@@ -679,10 +679,10 @@ def write_model_glasses(
 
 
 def mark_materials(lines: list[str], names_by_surface: dict[int, str]) -> list[str]:
-    """Name the material of each surface whose glass is a fit of one of RayCrafter's own
-    (``MATERIAL_MARKER``, #241), in its comment, so that the importer reads it back as that
-    material: the fitted numbers depend on the design's wavelengths, and two materials can be
-    closer than a fit is to its own."""
+    """Name the material of each surface whose glass is a fit of one of RayCrafter's own, or of a
+    catalogue glass Zemax would refuse (``MATERIAL_MARKER``, #241), in its comment, so that the
+    importer reads it back as that material: the fitted numbers depend on the design's
+    wavelengths, and two materials can be closer than a fit is to its own."""
     marked: list[str] = []
     for number, block in enumerate(_surface_blocks(lines), start=-1):
         if number in names_by_surface:
