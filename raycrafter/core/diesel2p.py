@@ -99,13 +99,14 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """The objective's focal length and NA, the galvos' angles and the pupil they are imaged on."""
-    magnification = abs(design.galvo_to_pupil_magnification())
+    """The NA of the beam it is placed with (0.52; the paper's 0.54 takes a beam of 8.3 mm), the
+    objective's focal length, the beam's width at its pupil and the galvos' angles."""
+    pupil_mm = abs(design.galvo_to_pupil_magnification()) * BEAM_DIAMETER_MM
     focal_length_mm = design.objective_focal_length_mm()
     return [
-        InstrumentResult("numerical_aperture", "NA", design.NUMERICAL_APERTURE),
+        InstrumentResult("numerical_aperture", "NA", pupil_mm / (2.0 * focal_length_mm)),
         InstrumentResult("objective_focal_length_mm", "objective f", focal_length_mm, "mm"),
-        InstrumentResult("pupil_mm", "pupil", magnification * BEAM_DIAMETER_MM, "mm"),
+        InstrumentResult("pupil_mm", "pupil", pupil_mm, "mm"),
         InstrumentResult(
             "galvo_angle_deg", "galvos ±", galvo_angle_deg(float(inputs["field_mm"])), "deg optical"
         ),

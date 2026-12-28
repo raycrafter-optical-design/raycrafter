@@ -545,7 +545,9 @@ def _add_element_and_image_surfaces(
                     element.paraxial_focal_length_mm is not None
                 )  # an ideal lens that stands for an objective (#593)
                 give_sine_condition(
-                    optic.surfaces.surfaces[surface_index], element.paraxial_focal_length_mm
+                    optic.surfaces.surfaces[surface_index],
+                    element.paraxial_focal_length_mm,
+                    both_ways=element.both_ways,
                 )
             elif element.aberrations is not None:  # a paraxial lens with aberrations (#323)
                 give_aberrations(optic.surfaces.surfaces[surface_index], element)

@@ -424,10 +424,23 @@ def test_a_leaning_beam_no_objective_could_pass_leaves_the_ideal_lens_ideal():
         spots.append(two_photon.compute_two_photon_spot(state))
     on_axis, leaning = spots
     assert on_axis.numerical_aperture == pytest.approx(1.5 / 7.2, rel=0.01)
-    assert two_photon.TOO_WIDE_NOTE not in on_axis.notes
-    assert two_photon.TOO_WIDE_NOTE in leaning.notes
+    assert on_axis.notes == []
+    assert leaning.notes == [two_photon.LEANING_NOTE]  # the beam is not too wide
     # Tilted by 40 degrees and farther from the lens, its cone is narrower and its spot longer
     assert leaning.numerical_aperture < on_axis.numerical_aperture
     assert all(
         0.5 < after / before < 4.0 for before, after in zip(on_axis.width_um, leaning.width_um)
     )
+
+
+def test_a_scan_does_not_go_on_with_an_ideal_lens_where_no_objective_takes_the_beam():
+    """The lens is taken as an objective up to the steepest angle one takes. Beyond, the ideal lens's
+    spot, several times longer, stood in the same curve."""
+    lens = make_paraxial_lens(7.2, 50.0, diameter_mm=40.0)
+    light = BeamField(diameter_mm=3.0, wavelength_nm=920.0)
+    state = OpticalState(elements=[lens], fields=[light], source_z=25.0, image_z=57.2)
+    result = two_photon.compute_two_photon_scan(state, 30.0, 5)
+    seen = np.isfinite(result.signal)
+    assert seen.tolist() == sorted(seen, reverse=True) and seen[0] and not seen[-1]
+    assert (np.abs(np.diff(np.log(result.width_um[2, seen]))) < 0.7).all()
+    assert "objective of this focal length does not take" in two_photon.missing_text(result)

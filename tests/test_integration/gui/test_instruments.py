@@ -79,7 +79,7 @@ def test_the_instruments_from_papers_come_last_below_a_divider(application):
         "divider" if action.isSeparator() else action.text()
         for action in instruments_menu(window).actions()
     ]
-    published = [f"{kind.title}…" for kind in KINDS.values() if kind.publication is not None]
+    published = [f"{kind.title}…" for kind in KINDS.values() if kind.publication or kind.presets]
     assert "Parabolic scan engine…" in published
     assert entries.count("divider") == 1
     assert entries[entries.index("divider") + 1 :] == published
@@ -143,8 +143,13 @@ def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, mon
     window = MainWindow(OpticalModel(empty=True))
     menu = instruments_menu(window)
     entries = [action.text() for action in menu.actions()]
-    assert entries[-3:] == ["Parabolic scan engine…", "Diesel2p…", "Twinkle…"]
-    menu.actions()[-2].trigger()
+    assert entries[-4:] == [
+        "Parabolic scan engine…",
+        "Diesel2p…",
+        "Twinkle…",
+        "Remote focusing…",
+    ]
+    menu.actions()[-3].trigger()
     window.recompute_and_redraw()
 
     assert "CC BY 4.0" in shown[0] and "creativecommons.org/licenses/by/4.0" in shown[0]
@@ -163,7 +168,7 @@ def test_twinkle_opens_in_3d_with_its_scan_on_the_sample(application, monkeypatc
         PublishedInstrumentDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted
     )
     window = MainWindow(OpticalModel(empty=True))
-    instruments_menu(window).actions()[-1].trigger()
+    instruments_menu(window).actions()[-2].trigger()
     window.recompute_and_redraw()
     state = window.model.state
     assert len(state.elements) == 13 and len(state.fields) == 25

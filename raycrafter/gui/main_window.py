@@ -245,6 +245,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
+        self.instrument_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
         self.objective_drawer.dismissed.connect(self.tools.escape)
@@ -392,7 +393,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # placement must not select it.
         self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
-        with self.tools.objectives.keeping_selection():
+        with self.tools.objectives.keeping_selection(), self.instruments.keeping_panel():
             self.side_view.rebuild_element_graphics()
         self.design_bar.refresh()
         self.field_editor.refresh()
@@ -978,6 +979,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
         self.optomech_drawer.set_open(widget is self.optomech_browser)
+        self.instrument_drawer.set_open(widget is self.instrument_panel)
+        self.docked.make_room()
         self.scanner_drawer.set_open(widget is self.scanner_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.objective_drawer.set_open(widget is self.objective_panel)
@@ -986,6 +989,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if widget in (
             self.lens_browser,
             self.optomech_browser,
+            self.instrument_panel,
             self.scanner_browser,
             self.custom_parts_panel,
             self.objective_panel,

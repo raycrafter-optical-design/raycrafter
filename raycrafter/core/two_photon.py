@@ -91,6 +91,7 @@ from raycrafter.core.two_photon_light import (
     go_on,
     last_lens,
     lights_at_focus,
+    objective_takes_cone,
     stated_numerical_aperture,
 )
 from raycrafter.lenscatalog.cousa import COLLAR_RANGE_MM, SHORT_NAME, WATER_BEHIND_GLASS_MM
@@ -147,6 +148,12 @@ TOO_WIDE_NOTE = (
     "No objective of this focal length takes so wide a beam: check its focal length and the beam's "
     "width"
 )
+LEANING_NOTE = (
+    "The beam leans too steeply, or is too far off the axis, for an objective of this focal length, so "
+    "the ideal lens is left as it is. Its spot is several times larger than that of a beam an "
+    "objective just takes"
+)
+LEANING_REASON = "An objective of this focal length does not take a beam that leans so steeply"
 COVER_GLASS_NOTE = (
     "{name} is made to focus through a cover glass into water or tissue. Put both on the bench (a "
     "window, and water behind it), or the spot is not the one in your sample"
@@ -526,7 +533,10 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
         if real > (1.0 + NA_WORTH_A_NOTE) * own and last.aberrations is None:
             included = AS_OBJECTIVE_NOTE.format(own=own, real=real)
         return included, []
-    return included, [TOO_WIDE_NOTE if ends_in_ideal_lens(state) else GLASS_BEHIND_IDEAL_NOTE]
+    if not ends_in_ideal_lens(state):
+        return included, [GLASS_BEHIND_IDEAL_NOTE]
+    leans = objective_takes_cone(light.numerical_aperture, light.index)
+    return included, [LEANING_NOTE if leans else TOO_WIDE_NOTE]
 
 
 def _collar_note(state: OpticalState) -> str:
@@ -597,6 +607,13 @@ def prepare_two_photon_scan(
         return TwoPhotonScanPlan(replace(result, unavailable_reason=reason))
     angles = np.linspace(0.0, max_angle, points)
     lights = lights_at_focus(state, [swung_to_angle(state, selected, angle) for angle in angles])
+    if not isinstance(lights[0], str) and lights[0].as_objective:
+        # Past the angle an objective takes, the ideal lens is left ideal, whose spot is several times
+        # larger: in the same curve it would look like an aberration.
+        lights = [
+            each if isinstance(each, str) or each.as_objective else LEANING_REASON
+            for each in lights
+        ]
     result.angles_deg = angles
     result.angle_label = scanners.sweep_angle_label(state)
     reasons = [each for each in lights if isinstance(each, str)]

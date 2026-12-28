@@ -84,3 +84,14 @@ def test_the_image_plane_goes_where_autofocus_puts_it():
     assert model.state.image_z == focus_z
     with pytest.raises(ValueError, match="behind the lenses"):
         model.set_image_z(model.state.last_back_z())
+
+
+@pytest.mark.parametrize("shift_mm", [-0.1, 0.01])
+def test_a_small_move_of_the_last_lens_does_not_throw_it_back(shift_mm):
+    """Its focus is 0.7 mm behind it: to keep the image plane 1 mm off, any move, even towards it,
+    put the lens 0.3 mm further away."""
+    model, _mirror_index = opened("Remote focusing")
+    lens = model.state.elements[-2]
+    before_z = lens.z
+    model.move_element(len(model.state.elements) - 2, before_z + shift_mm)
+    assert lens.z - before_z == pytest.approx(min(shift_mm, 0.0))

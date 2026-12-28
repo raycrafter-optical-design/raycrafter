@@ -289,6 +289,11 @@ def _sine_condition_na(numerical_aperture: float, index: float) -> float:
     return numerical_aperture / math.sqrt(max(1.0 - (numerical_aperture / index) ** 2, 1e-6))
 
 
+def objective_takes_cone(numerical_aperture: float, index: float) -> bool:
+    """True if an objective could make the cone that an ideal lens makes at this NA."""
+    return _sine_condition_na(numerical_aperture, index) <= LARGEST_OBJECTIVE_SINE * index
+
+
 def by_sine_condition(
     cosine_l: np.ndarray, cosine_m: np.ndarray, jacobian: np.ndarray, index: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -316,7 +321,7 @@ def focused_light(
         # A beam that leans has rays steeper than its own cone: past the index, no objective passes
         # them. The lens is then left ideal.
         sine = np.max(np.hypot(cosine_l, cosine_m)[brightness * area > 0.0], initial=0.0)
-        as_objective = _sine_condition_na(float(sine), index) <= LARGEST_OBJECTIVE_SINE * index
+        as_objective = objective_takes_cone(float(sine), index)
     if as_objective:
         cosine_l, cosine_m, jacobian = by_sine_condition(cosine_l, cosine_m, jacobian, index)
         numerical_aperture = _sine_condition_na(numerical_aperture, index)
@@ -485,10 +490,8 @@ def _light_with_enough_points(
     """A wave's light at its focus, with as many points of the pupil as the sums over a spot of its
     size need; or why it has no spot."""
     no_spot = LINE_FOCUS_REASON if has_cylinders(plane) else TOO_ABERRATED_REASON
-    as_objective = (
-        ends_in_ideal_lens(plane)
-        and _sine_condition_na(wave.numerical_aperture, wave.image_index)
-        <= LARGEST_OBJECTIVE_SINE * wave.image_index
+    as_objective = ends_in_ideal_lens(plane) and objective_takes_cone(
+        wave.numerical_aperture, wave.image_index
     )
     focused = focused_light(plane, light, wave, as_objective)
     if focused.spot_rms_mm > LARGEST_SPOT_RMS * focused.wavelength_mm / focused.cone:

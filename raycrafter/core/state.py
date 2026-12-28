@@ -285,6 +285,9 @@ class PlacedLens:
     sine_condition : bool
         True for an ideal lens that sends light to a sample as an objective does
         (``raycrafter.core.sine_lens``, #593): a paraxial lens but for its real rays.
+    both_ways : bool
+        Of an ideal lens with ``sine_condition``: it obeys it for light from either side and of any
+        vergence (``sine_lens.FourierLens``, #605), so it can be part of a relay or met again.
     """
 
     part_number: str
@@ -316,6 +319,7 @@ class PlacedLens:
     cube: BeamSplitterCube | None = None
     polarisation: PolarisationPlate | None = None
     sine_condition: bool = False
+    both_ways: bool = False
 
     @property
     def has_outside_size(self) -> bool:

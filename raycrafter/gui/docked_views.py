@@ -58,6 +58,9 @@ BUTTON_TIPS = {DockedView.BENCH: "Bench view", DockedView.VIEW_3D: "3D view"}
 BUTTON_SHORTCUTS = {DockedView.BENCH: "Ctrl+B", DockedView.VIEW_3D: None}
 
 
+PANEL_GAP_PX = 14  # between an instrument's panel and the view beside it
+
+
 class DockedViews(QObject):
     """The bench list and the 3D view, shown one at a time in place of the right-hand plots.
 
@@ -121,10 +124,19 @@ class DockedViews(QObject):
             right_edge = middle.right()
         else:
             right_edge = window.bottom_right.geometry().right()
-        self.area.setGeometry(
-            middle.left(), middle.top(), right_edge - middle.left() + 1, middle.height()
-        )
+        left_edge = middle.left()
+        drawer = window.instrument_drawer
+        if not drawer.isHidden():  # the view stands beside the instrument's panel (#605)
+            parent = self.area.parentWidget()
+            panel_right = parent.mapFrom(window, drawer.pos()).x() + drawer.body_width()
+            left_edge = max(left_edge, panel_right + PANEL_GAP_PX)
+        self.area.setGeometry(left_edge, middle.top(), right_edge - left_edge + 1, middle.height())
         self.area.raise_()
+
+    def make_room(self) -> None:
+        """Fit the view shown to the room there is, once an instrument's panel opens or closes."""
+        if self.area.isVisible():
+            self.fit_area()
 
     def editor_open(self) -> bool:
         """True while the illumination editor holds the right column."""

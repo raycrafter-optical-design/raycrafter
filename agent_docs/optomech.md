@@ -47,7 +47,7 @@ Tests: unit `test_optomech`, `test_cage_cubes`, `test_cage_cube_drawing`; gui
   which `ToolActions.on_cube_chosen` makes the ghost of (tool `ADD_CAGE_CUBE`, C) or, with Move
   and a cube selected, hands to `InstrumentActions.change_selected_cube` (thickness steps
   merge into one undo step). Selecting a cube opens the drawer on it
-  (`InstrumentActions.show_cube_in_drawer`, `show_inputs`, quiet; the drawer keeps a file's
+  (`InstrumentActions.show_in_drawer`, `show_inputs`, quiet; the drawer keeps a file's
   exact thickness while its box shows it rounded); its context-bar page has no input boxes
   (Rob, 261220: may change).
 - `g.lens_shapes.CubeSectionShape`: the cut in the side view, brass with wavy-line engraving (`lens_shapes.engraving_brush`; the report draws the same waves).

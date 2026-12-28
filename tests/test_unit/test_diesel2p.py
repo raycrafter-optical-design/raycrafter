@@ -177,3 +177,12 @@ def test_its_results():
     assert values["objective_focal_length_mm"] == pytest.approx(30.43, abs=0.02)
     assert values["pupil_mm"] == pytest.approx(31.8, abs=0.1)
     assert values["galvo_angle_deg"] == pytest.approx(19.04, abs=0.01)
+
+
+def test_the_na_shown_is_that_of_the_light_traced():
+    """The bar gave the paper's 0.54, which a beam wider than the 8 mm placed would make."""
+    state = placed().state
+    state.selected_field_index = field_at(state, 0.0, 0.0)
+    (wave,) = wavefront.trace_wavefronts(state, [state.selected_field], 33)
+    values = {r.name: r.value for r in instruments.instrument_results(state, 0)}
+    assert values["numerical_aperture"] == pytest.approx(wave.numerical_aperture, abs=0.001)

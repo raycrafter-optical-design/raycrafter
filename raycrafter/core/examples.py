@@ -666,10 +666,10 @@ def remote_focusing_olympus() -> OpticalState:
     """Remote focusing in water: the bench of ``remote_focusing`` with an Olympus 40x/0.8 W as the
     sample lens, its back aperture (7.2 mm) filled.
 
-    With the 354240-B as the remote lens the Strehl ratio stays above 0.8 for some 0.25 mm of
+    With the 354240-B as the remote lens the Strehl ratio stays above 0.8 for some 0.27 mm of
     focus: the best single lens, around the objective's own focus, of those compared in #603. With
     the focus nearer to the objective the light is wider at its back aperture, which cuts some of
-    it: 7 % at 0.04 mm.
+    it: 2.5 % at 0.04 mm, 10 % at 0.16 mm.
     """
     objective = _catalogue_lens(OLYMPUS_40X, flipped=True, vendor="Other")
     state = _remote_focusing([objective], None, OLYMPUS_40X_BEAM_MM)

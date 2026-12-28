@@ -9,6 +9,7 @@ import pytest
 from raycrafter.core import (
     dispersion,
     focusing,
+    fold_mirrors,
     fold_path,
     footprint_diagram,
     instruments,
@@ -75,7 +76,7 @@ def test_it_is_placed_with_its_light_and_water():
     assert len(state.elements) == 13
     light = state.selected_field
     assert light.scan_angles_deg == (0.0, 0.0)
-    assert (light.diameter_mm, light.wavelength_nm) == (4.39, 920.0)
+    assert (light.diameter_mm, light.wavelength_nm) == (2.4, 920.0)
     assert state.beam_profile == BeamProfile.GAUSSIAN and state.gaussian_fill_factor == 1.0
     assert len(state.fields) == 25
     assert not any(element.is_stop for element in state.elements)  # the beam is as wide as it says
@@ -138,7 +139,10 @@ def test_the_field_is_the_papers_and_the_result_shown_is_the_traced_one():
     assert 2.0 * corner_mm == pytest.approx(1.3, abs=0.05)
     shown = {each.name: each.value for each in twinkle.results(twinkle.KIND.default_inputs())}
     assert shown["field_mm"] == pytest.approx(side_mm, rel=0.005)
-    assert shown["back_aperture_beam_mm"] == pytest.approx(16.8, abs=0.1)
+    assert shown["back_aperture_beam_mm"] == pytest.approx(9.18, abs=0.05)
+    assert shown["numerical_aperture"] == pytest.approx(0.366, abs=0.005)
+    inputs = twinkle.KIND.default_inputs() | {"beam_mm": twinkle.PAPER_NA_BEAM_DIAMETER_MM}
+    shown = {each.name: each.value for each in twinkle.results(inputs)}
     assert shown["numerical_aperture"] == pytest.approx(0.67, abs=0.01)
     scale_change = 1.0 - corner_mm / (2**0.5 * 2.0 * abs(landing_mm(state, 4.0, 0.0)[0]))
     assert 0.0 < scale_change < 0.05
@@ -158,7 +162,7 @@ def test_the_two_photon_spot_turns_on_the_width_of_the_beam(beam_mm, across_um, 
 
 def test_the_tube_lens_is_what_cuts_the_beam_at_the_edge_of_the_field():
     """The paper: the field is "limited by vignetting of the two inch diameter optics"."""
-    state = placed().state
+    state = placed(beam_mm=twinkle.PAPER_NA_BEAM_DIAMETER_MM).state
     look_at(state, 8.0, 8.0)
     result = vignetting.compute_vignetting(state, None, 3)
     most = max(result.blockers, key=lambda blocker: blocker.fraction[-1])
@@ -167,14 +171,14 @@ def test_the_tube_lens_is_what_cuts_the_beam_at_the_edge_of_the_field():
 
 
 def test_its_glass_stretches_pulses_less_than_the_whole_path_was_measured_to():
-    state = placed().state
+    state = placed(beam_mm=twinkle.PAPER_NA_BEAM_DIAMETER_MM).state
     look_at(state, 0.0, 0.0)
     gdd_fs2 = dispersion.compute_dispersion(state).gdd_fs2
     assert gdd_fs2 == pytest.approx(7700.0, rel=0.02)  # of the 20 200 the paper measured
 
 
 def test_every_scan_point_is_drawn_though_the_objective_cuts_the_beams_rim():
-    state = placed().state
+    state = placed(beam_mm=twinkle.PAPER_NA_BEAM_DIAMETER_MM).state
     result = footprint_diagram.compute_footprint_diagram(state, footprint_diagram.IMAGE_PLANE)
     assert len(result.footprints) == 25
     assert (
@@ -193,6 +197,14 @@ def test_a_rebuild_changes_the_beam_only_if_its_input_changes():
     assert {light.diameter_mm for light in model.state.fields} == {3.0}
     assert max(light.scan_angles_deg[0] for light in model.state.fields) == 5.0
     assert not any(element.is_stop for element in model.state.elements)
+
+
+def test_its_beam_input_still_sets_the_beam_behind_a_fold_mirror():
+    model = placed()
+    model.insert_element(fold_mirrors.make_mirror(70.0, incidence_deg=45.0))
+    assert model.state.elements[1].label == "Resonant scanner"
+    model.set_instrument_inputs(1, {"beam_mm": 4.0})
+    assert {light.diameter_mm for light in model.state.fields} == {4.0}
 
 
 @pytest.mark.parametrize("name", [spec.name for spec in twinkle.KIND.inputs])
