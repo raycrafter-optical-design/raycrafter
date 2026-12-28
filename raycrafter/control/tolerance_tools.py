@@ -240,7 +240,9 @@ class ToleranceTools:
         say so to the user before relying on them, and offer a new run. running: a newer
         analysis is under way. result is exactly what run_tolerance_analysis returns:
         tolerance_set (every setting used: each lens's tolerances, compensators, builds, seed,
-        wavelengths, strehl_drop), advice (verdict, holders to tighten or relax, shims),
+        wavelengths, strehl_drop), advice (verdict, holders to tighten or relax, shims;
+        design_is_blurred true: no error can lower the Strehl ratio further, so holders
+        called relaxed are really unknown),
         sensitivity (each error's cost, worst first), holder_spec, nominal and monte_carlo
         (percentiles, yield, min, max). include_builds adds every build's values
         (monte_carlo.per_build): long, only if you need them.

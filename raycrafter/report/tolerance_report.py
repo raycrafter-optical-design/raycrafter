@@ -175,7 +175,9 @@ def build_tolerance_report(
     <p class="finding-context">{html.escape(finding_context)}</p>
   </header>"""
     readings = {
-        "verdict": f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}",
+        "verdict": "The design is blurred before any build error"
+        if advice.design_is_blurred
+        else f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}",
         "errors": f"{len(result.sensitivity)} errors tested, each alone at its tolerance",
     }
     if result.monte_carlo is not None:
@@ -255,12 +257,14 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
             row = rows_by_error.get((index, holder.error))
             drop = "" if row is None else f"<br>drop {-row.strehl_change:.3f}"
             lost = 0.0 if row is None else -row.strehl_change
+            mark = f"{STATUS_MARKS[holder.status]} {STATUS_WORDS[holder.status]}"
+            if advice.design_is_blurred and holder.status == RELAXED:
+                mark = "not known"
             cells.append(
                 f'<td class="{holder.status}" data-element="{index}" '
                 f'data-error="{html.escape(holder.error)}" data-value="{lost:.6f}" '
                 f'title="{html.escape(lens["basis"][name])}">'
-                f'<span class="status-mark">{STATUS_MARKS[holder.status]} '
-                f"{STATUS_WORDS[holder.status]}</span><br>"
+                f'<span class="status-mark">{mark}</span><br>'
                 f"±{tolerance_text(holder.tolerance, holder.error)} → "
                 f"{html.escape(limit_words)}{drop}</td>"
             )

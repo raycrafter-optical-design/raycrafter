@@ -117,6 +117,31 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert "Input beam" not in visible  # the page's data does name it (#296)
 
 
+def test_a_design_already_blurred_is_not_told_that_its_errors_are_harmless(shimmed_run):
+    """The Keplerian example, its Strehl ratio 0 as designed, read "Must do: nothing" and "17
+    errors take twice their tolerance before the image suffers"."""
+    state, result = shimmed_run
+    blurred = replace(
+        result,
+        nominal_compensated=replace(
+            result.nominal_compensated,
+            strehl=np.full_like(result.nominal_compensated.strehl, 0.004),
+        ),
+        monte_carlo=replace(
+            result.monte_carlo, worst_strehl=np.zeros(BUILDS), refocus_only_worst_strehl=None
+        ),
+        holder_limits=[replace(limit, limit=None) for limit in result.holder_limits],
+    )
+    assert advise(blurred).design_is_blurred and not advise(result).design_is_blurred
+    page = build_tolerance_report(blurred, "Doublet pair", state)
+    assert "blurred before any build error: its Strehl ratio falls to 0.00 within the ±2°" in page
+    assert "Improve the design first" in page and "Not known" in page
+    for wrong in ("before the image suffers", "Nothing: every error", "● relaxed"):
+        assert wrong not in page and wrong in build_tolerance_report(
+            replace(result, holder_limits=blurred.holder_limits), "Doublet pair", state
+        )
+
+
 def with_shim(result, gain: float, at_limit: bool):
     """The run with its builds ``gain`` better than with refocus alone, and its gap at the end of
     its range in all of them, or in none."""
