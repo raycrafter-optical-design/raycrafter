@@ -162,8 +162,6 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
         painter.drawText(x, baseline, MORE_MARK)
 
 
-
-
 class StatusReadouts(QLabel):
     """One line of readouts: those of the image at the image plane or, while the
     output is collimated and they mean little, of the output; then any stop warnings.

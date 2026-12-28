@@ -308,9 +308,14 @@ def test_progress_is_reported_from_start_to_end():
     state = doublet_pair_state()
     set_tolerances(state, included_tolerances=["decentre_mm"])
     seen = []
-    run_tolerance_analysis(state, lambda fraction, text: seen.append((fraction, text)), False)
+    told = lambda fraction, text: seen.append((fraction, text))  # noqa: E731
+    result = run_tolerance_analysis(state, told, False)
     fractions = [fraction for fraction, _text in seen]
     assert fractions[0] == 0.0 and fractions == sorted(fractions) and seen[-1][1] == "Done"
+    # It moves with every error, in the sensitivity and in the holder spec.
+    for part in ("Sensitivity", "Holder spec"):
+        steps = {fraction for fraction, text in seen if text.startswith(part)}
+        assert len(steps) >= len(result.sensitivity), part
 
 
 def test_a_separate_evaluation_plane_is_where_the_analysis_judges_and_refocuses():
