@@ -332,6 +332,16 @@ def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> lis
     return notes
 
 
+def extrapolated_index_warnings(state: OpticalState) -> list[str]:
+    """``formula_range_notes`` at the design's own wavelengths, as warnings about the bench: every
+    result there rests on an index that is carried on beyond what was measured."""
+    wavelengths_nm = sorted({light.wavelength_nm for light in state.fields})
+    return [
+        f"{note}, so its index is extrapolated"
+        for note in formula_range_notes(state, wavelengths_nm)
+    ]
+
+
 def substitution_notes(materials: list[str]) -> list[str]:
     """A note for each glass whose dispersion is only estimated (a model glass: every other
     glass is a catalogue's own, ``glass_catalogues``)."""

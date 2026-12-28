@@ -35,7 +35,12 @@ from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_export_fields import loses_a_side
 from raycrafter.core.zmx_fold_export import ascii_comment
-from raycrafter.core.zmx_media import has_coated_lens, has_coated_window, uses_named_medium
+from raycrafter.core.zmx_media import (
+    glasses_written_as_index,
+    has_coated_lens,
+    has_coated_window,
+    uses_named_medium,
+)
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -133,6 +138,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             "RayCrafter's name (it is a model glass fitted to RayCrafter's index at the design's "
             "wavelengths: Zemax's index agrees there, and is within about 1e-4 between them)"
         )
+    left_out += glasses_written_as_index(state)
     if has_coated_window(state):
         left_out.append("the coatings of windows")
     if has_coated_lens(state):
