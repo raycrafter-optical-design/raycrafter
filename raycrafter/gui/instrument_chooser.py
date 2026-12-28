@@ -29,6 +29,7 @@ from raycrafter.gui.style import section_label, serif_family
 
 DETAIL_WIDTH_PX = 500
 LIST_WIDTH_PX = 236
+CAPTION_GAP_PX = 6.0  # between the names of two parts side by side
 SKETCH_HEIGHT_PX = 122
 SHOWS_LINES, PAPER_LINES, CHECK_LINES = 4, 7, 3
 CAPTIONS = {
@@ -73,10 +74,16 @@ class InstrumentSketch(QWidget):
         font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
+        flags = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        last_right = 0.0
         for part, place in zip(self.parts, places, strict=True):
             room = QRectF(place.x() - 40, middle_y + 27, 80, 34)
-            flags = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
-            painter.drawText(room, flags, CAPTIONS.get(part, ""))
+            words = CAPTIONS.get(part, "")
+            taken = painter.boundingRect(room, flags, words)
+            if words:  # beside a neighbour's words, not against them
+                moved = max(last_right + CAPTION_GAP_PX - taken.left(), 0.0)
+                last_right = taken.right() + moved
+                painter.drawText(room.translated(moved, 0.0), flags, words)
 
     def _half_width(self, part: str) -> float:
         """How wide the light is at a part: nothing where it is in focus."""

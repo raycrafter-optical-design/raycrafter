@@ -56,7 +56,8 @@ STEPS = ("What to build", "Values", "Search", "Compare")
 CHOOSE, VALUES, SEARCH, COMPARE = range(4)
 USUAL_SIZE = QSize(1180, 720)
 SMALLEST_SIZE = QSize(720, 400)
-LEAST_PAGES_SIZE = QSize(1000, 470)  # in a smaller window the pages scroll, never the buttons
+UNSCROLLED_SIZE = QSize(1040, 640)  # below it the pages scroll, never the buttons
+LEAST_PAGES_SIZE = QSize(1000, 470)
 ENDED_EARLY = "You ended the search early: there may be better designs."
 TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
@@ -280,6 +281,17 @@ class ComparePage(QWidget):
             self.strip.mark(key)
 
 
+class Pages(QStackedWidget):
+    """The pages of the window. They fit in ``LEAST_PAGES_SIZE``: the lists and texts that may need
+    more scroll within a page, so none asks for the height of its text at its full length."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802  (Qt's name)
+        return LEAST_PAGES_SIZE
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802  (Qt's name)
+        return False
+
+
 class SearchWindow(QDialog):
     """The window (see the module docstring).
 
@@ -365,7 +377,7 @@ class SearchWindow(QDialog):
         self.compare_page = ComparePage()
         self.close_page = CloseLook()
         self.nothing_page = NothingPage()
-        self.pages = QStackedWidget()
+        self.pages = Pages()
         for page in (
             self.choose_page,
             self.running_page,
@@ -408,8 +420,11 @@ class SearchWindow(QDialog):
         layout.setSpacing(12)
         layout.addLayout(head)
         layout.addWidget(self.running_bar)
-        self.pages.setMinimumSize(LEAST_PAGES_SIZE)
-        self.pages_scroller = ContentScroller(self.pages)
+        holder = QWidget()  # else the scroll area asks the pages' layout, not ``Pages``
+        around = QVBoxLayout(holder)
+        around.setContentsMargins(0, 0, 0, 0)
+        around.addWidget(self.pages)
+        self.pages_scroller = ContentScroller(holder)
         layout.addWidget(self.pages_scroller, 1)
         layout.addLayout(buttons)
         self.searched_panel = SearchedPanel(self)

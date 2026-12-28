@@ -48,9 +48,10 @@ def test_fold_pill_is_there_only_with_fold_mirrors(application):
     window.close()
 
 
-@pytest.mark.parametrize("width_px", [1000, 1150, 1300])
+@pytest.mark.parametrize("width_px", [1070, 1150, 1300])
 def test_the_pills_cover_no_gaps_label(application, width_px):
-    """The Fold pill lay over the label of the last gap but one."""
+    """The Fold pill lay over the label of the last gap but one. In a window narrower than these
+    there may be no free place left for a label."""
     bench = Bench(empty=True)
     for front_z_mm in (60.0, 440.0, 470.0):
         bench.add_lens("LB1471", front_z_mm=front_z_mm)

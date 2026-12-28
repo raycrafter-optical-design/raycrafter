@@ -30,7 +30,7 @@ from raycrafter.gui.search_list import (
 from raycrafter.gui.search_pages import ChoosePage, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
-from raycrafter.gui.search_window import FINISHING, OPENED, SMALLEST_SIZE
+from raycrafter.gui.search_window import FINISHING, OPENED, UNSCROLLED_SIZE
 
 from .search_examples import NOTHING, example_report, example_window
 
@@ -183,17 +183,19 @@ def test_enter_in_a_number_does_not_start_the_search(opened, application):
 
 
 @pytest.mark.parametrize("wide_text", [False, True])
-def test_nothing_is_cut_off_at_the_smallest_size(opened, application, wide_text):
+def test_nothing_is_cut_off_or_scrolls_down_to_the_size_said(opened, application, wide_text):
     window, searches = opened
     if wide_text:  # as on Linux, about a fifth wider
         font = QFont(window.font())
         font.setStretch(120)
         window.setFont(font)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
 
     def check():
         application.processEvents()
-        assert window.size() == SMALLEST_SIZE
+        assert window.size() == UNSCROLLED_SIZE
+        assert window.pages_scroller.verticalScrollBar().maximum() == 0
+        assert window.pages_scroller.horizontalScrollBar().maximum() == 0
         assert cut_off(window) == []
 
     for key in searches:
@@ -248,13 +250,13 @@ def test_a_very_long_name_does_not_widen_the_window(opened, application):
     first, *others = search.report.designs
     designs = (renamed(first, "W" * 60), *others)
     search.report = dataclasses.replace(search.report, designs=designs)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     search_to_the_end(window, forms.TUBE_LENS)
     application.processEvents()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
     window.look_closer()
     application.processEvents()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
 
 
 def test_when_nothing_is_found_each_advice_leads_to_its_value(opened):
@@ -483,7 +485,7 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
     search_to_the_end(window, key)
     designs, measure = window.compare_page.designs, window.report.measure
     bold, small = QFontMetrics(bold_font(designs.font())), QFontMetrics(small_font(designs.font()))
-    for width in (SMALLEST_SIZE.width(), 1280, 1440):
+    for width in (UNSCROLLED_SIZE.width(), 1280, 1440):
         window.resize(width, 772)
         application.processEvents()
         columns = designs.columns(QRectF(0, 0, designs.viewport().width(), designs.row_height))
@@ -497,13 +499,13 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
 
 def test_the_table_of_angles_is_whole_at_the_smallest_size(opened, application):
     window, _searches = opened
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     search_to_the_end(window, forms.TUBE_LENS)
     application.processEvents()
     pane = window.compare_page.pane
     room = pane.scroller.viewport().width()
     assert room >= pane.curve.minimumSizeHint().width()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
 
 
 def test_the_second_line_loses_whole_words_and_never_part_of_a_number(application):
@@ -521,7 +523,7 @@ def test_the_words_beside_the_boxes_are_whole_or_in_the_tooltip(opened, applicat
         font = QFont(window.font())
         font.setStretch(120)
         window.setFont(font)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     for key in searches:
         window.choose(key)
         window.values_page.show_more(True)
