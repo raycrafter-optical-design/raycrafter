@@ -21,13 +21,13 @@ EDGE_MM = 2.0 * EDGE_PRECISION * BEAM_DIAMETER_MM / 2.0  # how closely a diamete
 def traces(monkeypatch) -> list[int]:
     """The number of rays in each trace the search makes, in order."""
     counts: list[int] = []
-    trace = transmitted_beam.trace_reference_rays
+    trace = transmitted_beam.trace_to_image
 
-    def counted(optic, rays):
+    def counted(optic, rays, wavelength_um):
         counts.append(np.size(rays.x))
-        return trace(optic, rays)
+        return trace(optic, rays, wavelength_um)
 
-    monkeypatch.setattr(transmitted_beam, "trace_reference_rays", counted)
+    monkeypatch.setattr(transmitted_beam, "trace_to_image", counted)
     return counts
 
 
