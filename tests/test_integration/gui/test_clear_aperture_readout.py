@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from PyQt6.QtTest import QTest
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.gui.main_window import MainWindow
@@ -45,9 +46,12 @@ def test_the_warning_is_shown_whole_at_1280_px_behind_any_overlap(application, o
     window.resize(1280, 840)
     window.show()
     window.recompute_and_redraw()
-    window.update_slow_plots()
-    application.processEvents()  # the number at the image plane gives way to the warnings ...
-    application.processEvents()  # ... and the status bar is laid out again
+    for _turn in range(500):  # the slower readouts come one a turn of the event loop
+        application.processEvents()
+        if not window.slow_timer.isActive():
+            break
+        QTest.qWait(5)
+    application.processEvents()  # the number at the image plane gave way: laid out again
     label = window.status_label
     fitted = [item for item, _ in readouts_that_fit(label, label.contentsRect().width())]
     if overlap:

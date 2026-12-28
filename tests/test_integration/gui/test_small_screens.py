@@ -286,6 +286,7 @@ DIALOGS_THAT_NEED_NO_SCROLLING = {
     "SearchWindow",  # its pages scroll
     "StepExportDialog",
     "UserPartDialog",
+    "View3DWindow",  # the detached 3D view, which is as large as the window
 }
 
 
