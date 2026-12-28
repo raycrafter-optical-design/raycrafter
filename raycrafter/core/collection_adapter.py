@@ -514,9 +514,12 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
                 "of what the objective collects from there",
             ),
         ]
-        by_chance = f"\u00b1{100.0 * design.checked_error:.1f} % by chance; "
         if math.isfinite(design.checked_error):
-            facts[2] = replace(facts[2], detail=by_chance + "with mounts that block no light")
+            facts[2] = Fact(
+                facts[2].name,
+                f"{100.0 * whole:.1f} \u00b1 {100.0 * design.checked_error:.1f} %",
+                "by chance, with other photons; with mounts that block no light",
+            )
     if design.cubes:
         facts.append(Fact("Cage cube", ", ".join(design.cubes), "the first turns the light"))
     first, *between, last = design.gaps_mm

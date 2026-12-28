@@ -242,6 +242,7 @@ def test_what_is_said_is_of_the_objectives_light(found):
     assert "guide" not in said.replace("guided", "")
     names = [fact.name for fact in shown.designs[0].facts]
     assert names[:2] == ["Centre of the field", "Edge of the field"]
+    assert "\u00b1" in shown.designs[0].facts[2].value  # its statistical error
 
 
 def test_designs_closer_than_their_errors_are_about_the_same(found):
