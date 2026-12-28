@@ -214,7 +214,8 @@ class SweepTools:
         set_image_z) to get the microscope's field of view.
 
         field_of_view_y_mm is the length of the chief ray's path over that scan, and
-        field_of_view_x_mm that of the same scan sideways (null if blocked at either end);
+        field_of_view_x_mm that of the same scan sideways (null if blocked at either end); with
+        scanning mirrors each is that of the mirror that moves the light in that direction;
         max_radius_mm the farthest from the axis any ray of the y scan lands. ``grid`` is the
         chief ray over every pair of x and y angles (a two-mirror scanner), indexed
         [y angle][x angle]. ``fields`` says where the design's own fields land.

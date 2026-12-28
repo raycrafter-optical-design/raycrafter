@@ -74,7 +74,7 @@ class SweepMethods:
         chief ray is also scanned over a grid of x and y angles.
 
         The result has ``field_of_view_x_mm`` and ``field_of_view_y_mm`` (the length of the
-        chief ray's path, NaN if it is blocked at either end), ``corner_chief_ray_mm``,
+        chief ray's path along each, NaN if it is blocked at either end), ``corner_chief_ray_mm``,
         ``grid_angles_deg`` and ``grid_chief_ray_points`` (indexed [y angle, x angle]),
         ``max_radius_mm`` (the farthest any ray of the y scan lands), ``angles_deg``,
         ``scan_chief_ray_points`` and ``scan_spots`` for the y scan, and
