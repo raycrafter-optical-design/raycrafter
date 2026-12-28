@@ -220,7 +220,7 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
     )
     if design.low is not None and design.high is not None and report.range_words:
         low, high = measure.text(design.low), measure.text(design.high)
-        limits = f"{low} to {high}" if low != high else f"{low} either way"
+        limits = f"{low} to {high}" if low != high else f"{low} in every case"
         text += (
             f'<br><span style="color: {palette.TEXT_SECONDARY};">'
             f"{escape(report.range_words)}: {limits}</span>"

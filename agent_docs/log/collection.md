@@ -100,3 +100,9 @@ N: an objective placed at focus on the tissue's top now shows the default emitte
 D (review): "Put source on focus" puts the emitter on F, at the smallest spot of its refracted cone, not at its paraxial depth. W: autofocus takes the smallest spot; the two agree to 0.02 mm at 20x, NA 1, 0.1 mm of 1.36 under water, where the paraxial depth is 0.45 mm off (1.3 um in the tissue).
 D (review): the rays are aimed at the first lens that is not a window, and the ZMX file's stop is there. W: a coverslip is 5 um above the source plane, so the emitter's edge aimed at its middle set off almost sideways, and none got through.
 D (review): the gap optimiser is repeated until the cone agrees with the gap; letting the cone follow every trial was rejected: the smallest spot is then at the longest gap, with next to no light.
+
+### 261228 A tissue phantom behind an objective as the source of the detector search (#593)
+D: the photons at the objective's back stand in place of the guide's rays; one set for searching and ranking, another for the figure given, a third on the bench. W: 12.5 mm, NA 0.8 water objective, 1 mm field, 600 um deep in LS100, DFM1/M, 4 lenses: PMT5101/M 87 % (at best 96), PDA45 79 % (87); two cubes 86 and 78 %; without scattering 98 % everywhere, with two lenses. Search and bench within 0.3 points.
+D: the bound from the last lens takes the light in the fullest cells of size x NA (`most_light_in`), as this light is densest in the middle; where in doubt it is too high. No design of eight searches came above it.
+N: `phantom_objective_rays` hands the photons out with the least scattered first. A list cut short made every share 2 points too high; the check on the bench showed it. Permute before cutting.
+D: the bench is asked, not copied, by the form; what stands behind the objective is dropped. Rejected: a source of stored rays in the scene (hundreds of kB for each job and project).

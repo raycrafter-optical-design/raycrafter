@@ -388,12 +388,11 @@ _expander_minutes = _minutes_of(EXPANDER_MINUTES, EXPANDER_MINUTES_ANY_COATING)
 # 300 s, four 522 s with one cube and 815 s with two, five 910 s (1105 s with three other searches beside it) and 1551 s
 DETECTOR_MINUTES = {2: 2.0, 3: 5.0, 4: 9.0, 5: 20.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
-# Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
-# are nine times as many as with Thorlabs alone
+# No cube between two lenses: hardly a pair can be ruled out; both makers give nine times as many
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
-# Behind a small guide thousands of pairs bring nearly all the light, so few can be ruled out: 2 mm
-# of NA 0.3 with one cube
+# Behind a small guide (2 mm, NA 0.3) or an objective few pairs can be ruled out
 SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
+TWO_BEHIND_AN_OBJECTIVE_MINUTES = 6.0  # one cube; three to five lenses took as long as for a guide
 # "Whichever is best" of the six kinds, one cube, by the number of lenses: two 254 s, three 1090 s on
 # the PC. More lenses, or two cubes (26 pairs), were not timed
 ANY_CUBE_MINUTES = {2: 5.0, 3: 20.0}
@@ -406,7 +405,9 @@ def _minutes_onto_detector(values: Values) -> str:
     minutes = DETECTOR_MINUTES[lenses]
     if cubes == 2:
         minutes = WITH_TWO_CUBES_MINUTES.get(lenses, minutes)
-    if lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
+    if lenses == 2 and values.get("source") == "phantom":
+        minutes = TWO_BEHIND_AN_OBJECTIVE_MINUTES
+    elif lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
         minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
         minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]

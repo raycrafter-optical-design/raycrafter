@@ -41,7 +41,7 @@ from raycrafter.core.search_report import (
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
-RUN = {
+RUN: dict[str, Callable[..., SearchResult]] = {
     TUBE_LENS: tube_lens_adapter.run,
     SCAN_LENS: scan_lens_adapter.run,
     SCAN_AND_TUBE: scan_relay_adapter.run,

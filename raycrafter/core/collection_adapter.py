@@ -427,10 +427,10 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
             else "Depending on the coatings"
         ),
         order_words=(
-            "Equally good designs are in order of how much they forgive a lens off its place."
-            if has_ties
-            else ""
-        ),
+            "Shares of the light that the objective collects. " * result.scene.from_objective
+            + "Equally good designs are in order of how much they forgive a lens off its place."
+            * has_ties
+        ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
         stopped=result.outcome.stopped,

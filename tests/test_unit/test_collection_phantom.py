@@ -240,6 +240,7 @@ def test_what_is_said_is_of_the_objectives_light(found):
     shown = collection_adapter.report_of("asked", found).report
     said = repr(shown)
     assert "guide" not in said.replace("guided", "")
+    assert shown.order_words.startswith("Shares of the light that the objective collects.")
     names = [fact.name for fact in shown.designs[0].facts]
     assert names[:2] == ["Centre of the field", "Edge of the field"]
     assert "\u00b1" in shown.designs[0].facts[2].value  # its statistical error
@@ -274,6 +275,8 @@ def test_the_form_asks_for_the_bench_only_when_it_needs_it(bench):
     )
     assert "guide" not in said and "520 nm" in said
     form.sketch(from_phantom)
+    two = form.outlook({**from_phantom, "most_lenses": 2})
+    assert "It takes about 6 minutes" in [heading for heading, _ in two]
 
 
 def test_an_agents_scene_gets_the_designs_phantom(bench):
