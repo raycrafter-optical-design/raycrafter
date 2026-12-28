@@ -374,7 +374,7 @@ def sharp_range_um(points: list[tuple[float, float]]) -> tuple[float, float] | N
             start = None
     if start is not None:
         stretches.append((start, points[-1][0]))
-    return max(stretches, key=lambda each: each[1] - each[0], default=None)
+    return max(stretches, key=lambda each: each[1] - each[0]) if stretches else None
 
 
 def _crossing(before: tuple[float, float], after: tuple[float, float]) -> float:

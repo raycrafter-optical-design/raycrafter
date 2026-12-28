@@ -276,12 +276,12 @@ def _lens_unit(choice: LensChoice, collimates: bool, medium: str) -> _LensUnit:
     front, back = key_planes.own_focal_planes(state, 0)
     front_z = state.elements[0].z
     lenses = []
-    for element in state.elements:
-        assert isinstance(element, PlacedLens)
-        element.z -= front_z
-        element.assembly_id, element.locked_to_next = None, False
-        element.is_stop = element.is_back_aperture = False  # it was the only lens there
-        lenses.append(element)
+    for part in state.elements:
+        assert isinstance(part, PlacedLens)
+        part.z -= front_z
+        part.assembly_id, part.locked_to_next = None, False
+        part.is_stop = part.is_back_aperture = False  # it was the only lens there
+        lenses.append(part)
     return _LensUnit(tuple(lenses), front.z_mm - front_z, back.z_mm - front_z)
 
 

@@ -559,8 +559,11 @@ def _counterparts(
     found: list[AnyElement | None] = []
     for element in new_elements:
         same = waiting.get(element.label, [])
-        old, built = same.pop(0) if same else (None, None)
-        if old is not None and built is not None and _is_other_part(built, element):
+        if not same:
+            found.append(None)
+            continue
+        old, built = same.pop(0)
+        if _is_other_part(built, element):
             old = replace(old)
             if isinstance(old, PlacedLens) and isinstance(element, PlacedLens):
                 old.coating = element.coating  # that of the part now there

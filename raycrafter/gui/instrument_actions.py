@@ -496,13 +496,14 @@ class InstrumentActions:
     def _show_in_panel(self, index: int | None) -> bool:
         """Show the instrument of this element in the panel; False if it has none."""
         state = self.window.model.state
-        if index is None or instruments.instrument_id(state, index) is None:
+        instrument_id = None if index is None else instruments.instrument_id(state, index)
+        if index is None or instrument_id is None:
             return False
         there = instruments.instrument_of(state, index)
         kind = instruments.kind_of(there.kind)
         if kind.explorer is None:
             return False
-        name = instruments.instrument_name(state, state.elements[index].assembly_id)
+        name = instruments.instrument_name(state, instrument_id)
         results = kind.results(there.inputs)
         self.panel.show_instrument(name, kind, there.inputs, results)
         return True
