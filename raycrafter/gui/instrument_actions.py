@@ -504,7 +504,9 @@ class InstrumentActions:
         name = instruments.instrument_name(state, instrument_id)
         results = kind.results(there.inputs)
         self.panel.show_instrument(name, kind, there.inputs, results)
-        self.window.instrument_drawer.refit()  # another kind may have wider rows
+        drawer = self.window.instrument_drawer
+        if drawer.browser.width() != drawer.body_width():  # another kind may have wider rows
+            drawer.refit()  # not at every step of a slider: it repaints the whole window
         return True
 
     @contextmanager

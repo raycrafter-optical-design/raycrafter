@@ -322,7 +322,8 @@ class InstrumentPanel(QWidget):
         """Show an instrument as it is on the bench."""
         explorer = kind.explorer
         assert explorer is not None
-        if self.kind is not kind:
+        is_another_kind = self.kind is not kind
+        if is_another_kind:
             self.kind = kind
             self.timer.stop()  # a change of the one before is not one of this
             self._make_rows(kind)
@@ -349,7 +350,9 @@ class InstrumentPanel(QWidget):
             verdict = explorer.verdict(inputs)
             self._say(verdict.text, palette.IMAGE if verdict.is_good else palette.TEXT)
         self.point.setData([explorer.here(results)[0]], [explorer.here(results)[1]])
-        self.scroller.keep_whole_width()
+        # Not at every step of a slider: it lays out the whole panel again
+        if is_another_kind or self.scroller.is_too_narrow():
+            self.scroller.keep_whole_width()
         self._ask_for_curve()
 
     def show_refusal(self, reason: str) -> None:
