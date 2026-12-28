@@ -76,6 +76,8 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Zemax refused an exported file with a glass used outside the wavelengths of its formula**, as the Twinkle microscope's E-FKH1 at 920 nm ("not within valid range of dispersion formula"). Such a glass is now written as a model glass with RayCrafter's index at the design's wavelengths, and its name in the surface's comment. The message after the export says which glass and why, and RayCrafter reads it back as the glass itself. Files whose glasses are all within their formulas are unchanged.
+- **A glass used outside the wavelengths of its formula is pointed out**, in the line under the bench, the summary and the report: its index there is extrapolated.
 - **Small screens, e.g. 1366 × 768 at 150 %**: the window can be made small enough for them, with every tool in reach, and the dialogs of the instruments, the telescopes, the tolerance analysis and the lens optimiser scroll, with their buttons always in view. The texts of the tolerance dialog are no longer cut.
 - **No number loses its first digits.** In a narrow window "Ø 2.5 mm" over the card read "5 mm". A plot's reading is now shown whole or left out (hover for it), and drop-downs and titles that are too narrow end in "…", never in part of a number.
 - **The OPD fan of a perfect wavefront** is a flat line with P-V 0 λ, not rounding noise that fills the plot.
