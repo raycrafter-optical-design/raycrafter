@@ -117,6 +117,28 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert "Input beam" not in visible  # the page's data does name it (#296)
 
 
+@pytest.mark.parametrize(
+    "strehl, allowed_loss, words",
+    [
+        (0.101, 0.02, ""),
+        (0.099, 0.02, "Build errors have next to nothing left to spoil"),
+        (0.45, 0.5, "An error is allowed to cost 0.5 here, more than there is to lose"),
+        (0.55, 0.5, ""),
+    ],
+)
+def test_when_a_design_is_too_blurred_to_judge_its_errors(shimmed_run, strehl, allowed_loss, words):
+    state, result = shimmed_run
+    nominal = result.nominal_compensated
+    result = replace(
+        result,
+        nominal_compensated=replace(nominal, strehl=np.full_like(nominal.strehl, strehl)),
+        tolerance_set={**result.tolerance_set, "strehl_drop": allowed_loss},
+    )
+    page = build_tolerance_report(result, "Doublet pair", state)
+    assert advise(result).design_is_blurred == bool(words)
+    assert ("blurred before any build error" in page) == bool(words) and words in page
+
+
 def test_a_design_already_blurred_is_not_told_that_its_errors_are_harmless(shimmed_run):
     """The Keplerian example, its Strehl ratio 0 as designed, read "Must do: nothing" and "17
     errors take twice their tolerance before the image suffers"."""

@@ -21,6 +21,7 @@ from raycrafter.core.tolerance_advice import (
     CARE,
     CARE_FACTOR,
     DIFFRACTION_LIMITED_STREHL,
+    LEAST_STREHL_TO_JUDGE,
     MUST,
     RELAXED,
     HolderAdvice,
@@ -212,8 +213,14 @@ def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         quality = (
             f"The design itself is <b>already blurred</b>, without any build error: its worst "
             f"Strehl ratio in the field is {advice.design_strehl:.3f}, where "
-            f"{DIFFRACTION_LIMITED_STREHL:g} is diffraction-limited. Build errors have next to "
-            "nothing left to spoil, so this analysis cannot say which of them matter."
+            f"{DIFFRACTION_LIMITED_STREHL:g} is diffraction-limited. "
+            + (
+                "Build errors have next to nothing left to spoil"
+                if advice.design_strehl < LEAST_STREHL_TO_JUDGE
+                else "An error is allowed to cost "
+                f"{result.tolerance_set['strehl_drop']:g} here, more than there is to lose"
+            )
+            + ", so this analysis cannot say which of them matter."
         )
     elif advice.from_monte_carlo:
         quality = (
