@@ -446,6 +446,16 @@ def left_out_sentence(left_out: Counter) -> str:
     return "Catalogue parts left out: " + ("; ".join(listed) if listed else "none") + "."
 
 
+def pairs_traced(coverage: Coverage) -> str:
+    """Which of the pairs that have the focal length and the room were traced, in words."""
+    if coverage.traced == coverage.allowed:
+        return "and all of those were traced"
+    return (
+        f"and the best {coverage.traced:,} of those by their third-order aberrations, without light "
+        "at a rim, were traced"
+    )
+
+
 def coverage_sentence(coverage: Coverage, shapes: int) -> str:
     """One number of lenses, in words."""
     if coverage.lens_count == 1:
@@ -464,7 +474,7 @@ def coverage_sentence(coverage: Coverage, shapes: int) -> str:
     if coverage.lens_count == 2:
         return (
             f"{start} (each way round, in either order): {coverage.allowed:,} have the focal "
-            "length and the room" + (", and all of those were traced." if coverage.allowed else ".")
+            "length and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
         )
     if not coverage.allowed:
         return (

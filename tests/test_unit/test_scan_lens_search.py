@@ -15,6 +15,7 @@ from raycrafter.core.fast_trace import Traced
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mounting_loss import mounting_loss_waves
+from raycrafter.core.scan_lens_combinations import few_representatives, representatives
 from raycrafter.core.scan_lens_measures import scan_measures
 from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.scan_lens_result import bought_sentence, poor_sentence
@@ -37,6 +38,14 @@ def task_and_lenses():
     request = checked_scan(ASKED)
     lenses = scan_lens_search._lenses_for(request, LensShapeTable(small_scan_catalog()))
     return scan_lens_search._task(request, lenses.oriented), lenses
+
+
+def test_triples_are_formed_among_no_more_kinds_than_wanted(task_and_lenses):
+    lenses = task_and_lenses[0].lenses
+    kinds = representatives(lenses)
+    np.testing.assert_array_equal(few_representatives(lenses, 1.0, len(kinds)), kinds)
+    fewer = few_representatives(lenses, 1.0, len(kinds) - 1)
+    assert 0 < len(fewer) < len(kinds)
 
 
 def test_the_field_is_even_and_better_than_one_achromat_or_a_pair(result):

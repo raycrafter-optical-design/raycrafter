@@ -41,6 +41,7 @@ from raycrafter.core.relay_task import Relays, RelayTask, polish
 from raycrafter.core.scan_lens_combinations import (
     Designs,
     all_triples,
+    few_representatives,
     polished,
     representatives,
 )
@@ -63,6 +64,7 @@ MIRROR_SHIFTS = (-0.15, -0.07, 0.0, 0.07, 0.15, 0.22, 0.3)
 # and 221 (6 times) only the next, in a quarter of the time
 FINER_FOR_TRIPLES = 3.0
 LOOSER_FOR_TRIPLES = 6.0
+MOST_ELSEWHERE = 300  # at the others, no more than this with any coating
 TRIPLES_TRACED = 20_000
 LIST_LENGTH = 8000  # of tube lenses that are joined
 RELAYS_TRACED = 4000  # whole, of those that two lists make with the mirror at one place
@@ -411,8 +413,8 @@ def searched_relays(
     (module docstring). ``on_found`` is called with those of each step that may be the best so
     far."""
     pool = representatives(task.lenses)
-    finer = representatives(task.lenses, FINER_FOR_TRIPLES)
-    looser = representatives(task.lenses, LOOSER_FOR_TRIPLES)
+    finer = few_representatives(task.lenses, FINER_FOR_TRIPLES)
+    looser = few_representatives(task.lenses, LOOSER_FOR_TRIPLES, MOST_ELSEWHERE)
     wide = _wide_enough(task, pool)
     coverage = RelayCoverage(
         ways=len(pool), ways_for_triples=len(finer), ways_elsewhere=len(looser)

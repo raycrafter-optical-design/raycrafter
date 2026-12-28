@@ -44,11 +44,10 @@ from raycrafter.core.search_limits import TaskLimits, each_place
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
 
-# The best third-order sums of pairs that are traced. Measured by tracing every pair (#593): of the 400
-# scan lenses that go on, the deepest stood at place PLACE among the sums, those of the ten best at DEEP
+# The best third-order sums of pairs that are traced. Measured by tracing every pair (#593; five
+# questions for a scan lens, up to 560,000 pairs): of the 400 that go on, the deepest stood at place
+# 2844 among the sums, and the deepest of the ten best at 61. For a tube lens: 772
 TRACED_PAIRS = 10_000
-# Pairs are ranked with light a little further over a rim than triples: they are few
-RIM_USE_OF_PAIRS = 1.2
 TRACED_TRIPLES = 20_000  # the best third-order sums that are traced
 # How many of the best go on, by number of lenses (0: all): of triples, to have the first gap
 # moved. A pair's one gap is set by the focal length already.
@@ -458,7 +457,7 @@ def _all_pairs(task: SearchTask, coverage: Coverage, progress: Progress, stop: S
         combination, gaps_mm = combination[allowed], gaps_mm[allowed]
         sums = task.sums(combination, gaps_mm)
         coverage.summed += len(combination)
-        score = np.where(sums.rim_use < RIM_USE_OF_PAIRS, sums.merit, NOT_ALLOWED)
+        score = np.where(sums.rim_use < RIM_USE_BY_SUMS, sums.merit, NOT_ALLOWED)
         by_sums.add(combination, gaps_mm, score)
         by_sums = by_sums.only_best(TRACED_PAIRS)
         progress(

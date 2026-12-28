@@ -10,6 +10,10 @@ There are some 10^11 ways to fill five places, so not all can be tried. ``larger
 - **two equal achromats side by side as the last two**, with single lenses in front, drawn at random
   too: they share the bending and are one part to buy.
 
+The first and the other two go on **apart**: designs grown from good ones are good at once, and would
+crowd out beginnings that lead further (75 mm with any coating: four lenses begun anew are better, 0.038
+waves against 0.045, and five grown from both kinds of four reach 0.033 instead of 0.038).
+
 The third-order sums choose which are traced; the best of each *pattern* (the order of converging and
 diverging lenses) have their gaps and mirror moved, so that no pattern crowds out the others early.
 Then one lens is exchanged at a time for every other, as with three lenses. A better design may exist.
@@ -51,6 +55,7 @@ POLISHED, POLISHED_OF_EACH_PATTERN = 600, 60
 POLISH_ROUNDS = 12
 SWAP_BEAM, SWAP_OF_EACH_PATTERN, SWAP_SWEEPS, TRACED_PER_SWAP = 60, 8, 10, 8
 SWAP_POLISH_ROUNDS = 6
+KEPT = 3000  # designs of one number of lenses
 FRONTS_AT_ONCE = 2_000
 MIRROR_NEARER = 0.5  # where the mirror starts: see ``ScanTask``
 SEED = 593
@@ -206,23 +211,61 @@ def larger_designs(
         ``looked_at``, ``allowed``, ``summed``, ``traced`` and ``refined`` of ``Coverage``.
     """
     lens_count = smaller.combination.shape[1] + 1
-    rng = np.random.default_rng(SEED)
+    counts = dict.fromkeys(("looked_at", "allowed", "summed", "traced", "refined"), 0)
+    grown = _grown_from(task, smaller, pool, counts, lambda f, text: progress(0.4 * f, text), stop)
+    begun = _begun_anew(
+        task,
+        lens_count,
+        pool,
+        achromats,
+        counts,
+        lambda f, text: progress(0.4 + 0.6 * f, text),
+        stop,
+    )
+    return grown.joined(begun).best(KEPT), counts
+
+
+def _grown_from(
+    task: ScanTask,
+    smaller: Designs,
+    pool: np.ndarray,
+    counts: dict[str, int],
+    progress: Progress,
+    stop: Stop,
+) -> Designs:
+    """The best designs that adding a lens to ``smaller`` leads to. ``counts`` is added to."""
+    if not len(smaller) or stop():
+        return no_designs(smaller.combination.shape[1] + 1)
     progress(0.0, "adding a lens to the best with fewer")
+    parents = varied(task, smaller, GROWN_FROM, GROWN_OF_EACH_PATTERN)
+    tried = len(parents) * len(pool) * (parents.combination.shape[1] + 1) * len(ADDED_GAP_SHARES)
+    found = with_one_more(task, parents, pool)
+    for what in ("looked_at", "allowed", "summed"):
+        counts[what] += tried
+    counts["traced"] += len(found)
+    return _improved(task, found, counts, lambda f, text: progress(0.2 + 0.8 * f, text), stop)
+
+
+def _begun_anew(
+    task: ScanTask,
+    lens_count: int,
+    pool: np.ndarray,
+    achromats: np.ndarray,
+    counts: dict[str, int],
+    progress: Progress,
+    stop: Stop,
+) -> Designs:
+    """The best designs that the two beginnings drawn at random lead to. ``counts`` is added to."""
+    rng = np.random.default_rng(SEED)
     found = no_designs(lens_count)
-    looked_at = allowed = 0
-    if len(smaller) and not stop():
-        parents = varied(task, smaller, GROWN_FROM, GROWN_OF_EACH_PATTERN)
-        looked_at = allowed = len(parents) * len(pool) * lens_count * len(ADDED_GAP_SHARES)
-        found = with_one_more(task, parents, pool)
-    traced = len(found)
     drawn: list[tuple[float, str, Callable[[], BestSums]]] = [
         (
-            0.2,
+            0.0,
             "a diverging lens first",
             lambda: _diverging_first(task, lens_count, pool, rng, stop),
         ),
         (
-            0.35,
+            0.25,
             "two equal achromats last",
             lambda: _equal_pair_last(
                 task, lens_count, pool, equal_pairs(task, achromats), rng, stop
@@ -233,18 +276,23 @@ def larger_designs(
         progress(share, words)
         sums = draw()
         found = found.joined(sums.through_the_best(_to_move(task), TRACED_OF_DRAWN, lens_count))
-        looked_at, allowed, traced = (
-            looked_at + sums.looked_at,
-            allowed + sums.allowed,
-            traced + sums.traced,
-        )
-    progress(0.45, "moving the gaps and the mirror of the best")
+        counts["looked_at"] += sums.looked_at
+        counts["allowed"] += sums.allowed
+        counts["summed"] += sums.allowed
+        counts["traced"] += sums.traced
+    return _improved(task, found, counts, lambda f, text: progress(0.4 + 0.6 * f, text), stop)
+
+
+def _improved(
+    task: ScanTask, found: Designs, counts: dict[str, int], progress: Progress, stop: Stop
+) -> Designs:
+    """The best of these, and of each pattern, with their gaps and mirror moved and then each lens
+    exchanged for every other."""
+    progress(0.0, "moving the gaps and the mirror of the best")
     found = varied(task, found, POLISHED, POLISHED_OF_EACH_PATTERN)
-    refined = len(found)
+    counts["refined"] += len(found)
     found = polished(task, found, POLISH_ROUNDS, stop)
-    found = _exchanged(task, found, lambda share: progress(0.55 + 0.45 * share, EXCHANGING), stop)
-    counts = {"looked_at": looked_at, "allowed": allowed, "summed": allowed, "traced": traced}
-    return found, {**counts, "refined": refined}
+    return _exchanged(task, found, lambda share: progress(0.2 + 0.8 * share, EXCHANGING), stop)
 
 
 def _exchanged(
@@ -273,5 +321,5 @@ def _exchanged(
         fresh = [row for row in range(len(new)) if tuple(new.combination[row]) not in known]
         new = new.take(np.array(fresh, dtype=int))
         new = varied(task, new, 3 * SWAP_BEAM, 2 * SWAP_OF_EACH_PATTERN)
-        every = every.joined(polished(task, new, SWAP_POLISH_ROUNDS, stop)).best(3000)
+        every = every.joined(polished(task, new, SWAP_POLISH_ROUNDS, stop)).best(KEPT)
     return every

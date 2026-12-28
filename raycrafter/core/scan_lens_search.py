@@ -38,6 +38,7 @@ from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses
 from raycrafter.core.scan_lens_combinations import (
     Designs,
     all_triples,
+    few_representatives,
     improved_by_swaps,
     no_designs,
     polished,
@@ -647,7 +648,7 @@ def _searched(
         designs = polished(task, designs.best(PAIRS_KEPT), POLISH_ROUNDS, stop)
         return designs, coverage, len(lenses)
 
-    pool = representatives(lenses)
+    pool = few_representatives(lenses)
     coverage = Coverage(lens_count, len(lenses), len(pool) ** lens_count)
     designs, sums = all_triples(task, pool, TRIPLES_TRACED, tell(0.0, 0.8), stop)
     coverage.looked_at, coverage.allowed = sums.looked_at, sums.allowed

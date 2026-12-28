@@ -20,6 +20,7 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     TubeLensResult,
     bought_sentence,
+    pairs_traced,
 )
 
 ACHROMAT_PAIR = "pair of achromats"
@@ -192,7 +193,7 @@ def scan_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int) ->
         return (
             f"Two lenses: {coverage.looked_at:,} of {coverage.combinations:,} pairs among {shapes} "
             f"lens shapes (each way round, in either order) were tried: {coverage.allowed:,} have "
-            f"the focal length and the room, and all of those were traced.{stopped}"
+            f"the focal length and the room, {pairs_traced(coverage)}.{stopped}"
         )
     if coverage.lens_count > 3:
         name = COUNT_WORDS[coverage.lens_count].capitalize()

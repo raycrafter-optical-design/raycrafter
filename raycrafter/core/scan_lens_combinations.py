@@ -33,6 +33,12 @@ FIRST_GAP_SHARES = (0.0, 0.12, 0.3, 0.6)
 TWIN_CURVATURE = 0.03  # of the lens's steepest curvature
 TWIN_THICKNESS_MM = 1.5
 TWIN_INDEX = 0.02
+# Triples are formed among no more lenses than this, each way round counted, as the time goes with the
+# cube. Measured by the best triples after the swaps, for 75 mm with coatings for the colours (#593):
+# 374 of 585 and 472 of 761 find the same best twenty, 266 and 308 the best five to 0.0001 waves, 154
+# and 169 not the best. With any coating (1319), 593 and 359 differ by 0.0004 waves
+MOST_KINDS = 480
+FINEST_FOR_TRIPLES = 3.0  # times ``TWIN_...``: lenses nearer to one another than this never count apart
 KEPT_PER_PART = 1500
 TRACED_PER_SWAP = 8  # of all lenses tried in one place of one design, those that are traced
 SWAP_POLISH_ROUNDS = 8
@@ -114,6 +120,17 @@ def representatives(lenses: OrientedLenses, looser: float = 1.0) -> np.ndarray:
     """Indices of oriented lenses such that every other is nearly the same as one of them
     (``looser``: as in ``twins_of``)."""
     return np.unique(twins_of(lenses, looser))
+
+
+def few_representatives(
+    lenses: OrientedLenses, looser: float = FINEST_FOR_TRIPLES, most: int = MOST_KINDS
+) -> np.ndarray:
+    """``representatives``, with ``looser`` raised until there are no more than ``most``."""
+    pool = representatives(lenses, looser)
+    while len(pool) > most:
+        looser += 1.0
+        pool = representatives(lenses, looser)
+    return pool
 
 
 def _best_sums(

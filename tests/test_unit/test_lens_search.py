@@ -40,6 +40,16 @@ def test_one_lens_is_the_achromat_of_that_focal_length(lenses, task):
     assert found.merit[0] == pytest.approx(0.154, abs=0.005)
 
 
+def test_the_best_pairs_are_among_the_few_that_are_traced(task, monkeypatch):
+    monkeypatch.setattr(lens_search, "TRACED_PAIRS", 10**9)
+    every, counted = search(task, 2)
+    monkeypatch.setattr(lens_search, "TRACED_PAIRS", counted.allowed // 10)
+    some, fewer = search(task, 2)
+    assert fewer.traced == counted.allowed // 10 < counted.traced
+    assert fewer.allowed == fewer.summed == counted.allowed and fewer.finished
+    np.testing.assert_array_equal(some.combination[:5], every.combination[:5])
+
+
 def test_two_and_three_lenses_beat_one_and_keep_every_limit(lenses, task):
     best, whole = {}, {}
     for lens_count in (1, 2, 3):
