@@ -501,7 +501,8 @@ def test_every_front_end_says_what_a_guides_share_is_of():
     assert answer["delivered"] == pytest.approx(result.delivered, abs=1e-5)
     metrics = comparison_metrics.design_metrics(bench._tools.model.state)
     assert comparison_metrics.LIGHT_DELIVERED not in metrics
-    assert metrics[comparison_metrics.GUIDE_LIGHT_DELIVERED] == 100.0 * result.delivered
+    assert metrics[comparison_metrics.LIGHT_COLLECTED] == 100.0 * result.delivered
+    assert "of all the guide sends" in comparison_metrics.summary_table_html(["a"], [metrics])
 
 
 def test_a_cone_through_thick_condensers_is_absorbed_less_than_the_central_ray():

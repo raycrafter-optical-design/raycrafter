@@ -50,6 +50,7 @@ WHOLE_GLASS_NOTE = (
 PRACTICE_LOW, PRACTICE_HIGH = "Strehl in practice, low", "Strehl in practice, high"
 # Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
 OBJECTIVE_LEFT_OUT = "Objective not counted in the transmission"
+OF_ALL_THE_GUIDE_SENDS = "Light collected, of all the guide sends"  # not a row either (#540)
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,8 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         name = GUIDE_LIGHT_DELIVERED if collection.is_of_all_light else LIGHT_DELIVERED
         if is_detector_design(state):
             name = LIGHT_COLLECTED
+            if collection.is_of_all_light:
+                values[OF_ALL_THE_GUIDE_SENDS] = 1.0
         values[name] = 100.0 * collection.delivered
     if ideal_lenses_only(state):
         return values
@@ -261,6 +264,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
                 )
             if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
                 delta += " <small>objective not counted</small>"
+            if row.name == LIGHT_COLLECTED and OF_ALL_THE_GUIDE_SENDS in metrics[index]:
+                delta += " <small>of all the guide sends</small>"
             cls = ' class="best"' if index in best else ""
             cells.append(f"<td{cls}><b>{html.escape(number)}</b>{mark}{delta}</td>")
         direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(better or "", "")
