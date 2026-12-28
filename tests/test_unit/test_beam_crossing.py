@@ -5,6 +5,7 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_crossing import NEAR_AXIS_DEG, compute_beam_crossing
+from raycrafter.core.state import BeamProfile
 from raycrafter.report import build_report_html
 
 SCAN_F_MM, TUBE_F_MM = 75.0, 300.0
@@ -128,3 +129,15 @@ def test_the_share_let_through_counts_each_ray_by_its_brightness():
     cut = (shares["uniform"] < 1.0) & (shares["uniform"] > 0.5)
     assert cut.any()
     assert (shares["gaussian"][cut] > shares["uniform"][cut]).all()
+
+
+def test_the_width_of_a_gaussian_beam_is_its_1_e2_diameter():
+    """The report gives the beam's movement as a share of its width."""
+    model = paraxial_relay()
+    uniform_mm = compute_beam_crossing(model.state).beam_diameter_mm(TUBE_REAR_F_Z)
+    assert uniform_mm == pytest.approx(16.0, rel=0.02)  # 4x of 4 mm
+    model.state.beam_profile = BeamProfile.GAUSSIAN
+    for fill_factor, width_mm in ((0.5, 8.0), (1.0, 16.0), (2.0, 16.0)):  # 2: cut at its edge
+        model.state.gaussian_fill_factor = fill_factor
+        result = compute_beam_crossing(model.state)
+        assert result.beam_diameter_mm(TUBE_REAR_F_Z) == pytest.approx(width_mm, rel=0.02)

@@ -21,12 +21,16 @@ class CollimationTools:
         reducers and other designs with a collimated output, where spots say little.
 
         divergence_urad is the RMS angle of the rays to their mean direction, beside
-        diffraction_angle_urad (1.22 wavelength / output diameter); is_collimated means
+        diffraction_angle_urad (1.22 wavelength / width of all the light); is_collimated means
         below 1000 urad. diameter_ratio is output over input beam diameter, and
         angular_magnification how far the output turns per turn of the input beam. null
         where a value does not apply. With a cylindrical lens the beam differs between the x-z
         and y-z sections: ``sections`` gives each one's output and input width, their ratio and
         its angular magnification, and the single diameter and magnification are null.
+
+        Widths are of the light that gets through, in front as behind. A Gaussian beam's are its
+        1/e^2 diameters, or go to the hard edge where it is cut closer in; width_is says which:
+        "edge" (uniform light), "1/e^2", "1/e^2, partly cut" or "cut edge".
         """
         result = self.model.compute_collimation()
         numbers = {
@@ -47,6 +51,7 @@ class CollimationTools:
                 name: round(float(value), 4) if np.isfinite(value) else None
                 for name, value in numbers.items()
             },
+            "width_is": result.width_is or None,
             **_sections(result),
             "note": result.unavailable_reason,
         }

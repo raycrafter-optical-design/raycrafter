@@ -402,8 +402,18 @@ choose, as Zemax's plot, else -1 to 1) and
   behind a collimating lens, a focus 4 f lambda / (pi D), w(z) at 1 and 3 zR, a bare fibre (0.2
   mm, NA 0.22, 22 mm) round and within 2 % of its true profile.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
-  divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
-  and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
+  divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle (from the width
+  of all the light), output and input diameter across the beam, angular magnification;
+  `is_collimated` below 1 mrad (#39). Slow path only (the window calls it once changes settle).
+  **A beam's width, everywhere it is shown**: of the light that gets through, in front as behind (the
+  same rays, as launched and at the last lens), so the ratio is the lenses' own however the beam is
+  cut. Gaussian: the 1/e^2 diameter, not the edge of the drawn rays (1.5 x that when scanned),
+  or to the hard edge where it is cut closer in; `width_is` says which (`EDGE`,
+  `GAUSSIAN_WIDTH`, `PARTLY_CUT`, `CUT_EDGE`). Shown by a ring of unweighted rays at the 1/e^2 radius in the
+  one trace. Rays only: not a waist's width near a focus. `launched_diameter_mm`: the whole beam as
+  launched (`c.gap_trials`, whose rays nothing cuts). `BeamCrossingResult.beam_diameter_mm` keeps the
+  same rule by `light_fill_factor`. Not beam widths, so rays' edges: footprint ranges (as Zemax),
+  the f-number's "beam clipped to".
   With a cylinder (#365): `x_section`, `y_section` (`SectionBeam`: output/input width along x or y,
   `width_ratio`, angular magnification of a tilt in that section) in place of the diameter and
   magnification (NaN); the diffraction angle is of the narrower width.

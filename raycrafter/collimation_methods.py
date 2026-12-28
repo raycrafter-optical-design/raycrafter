@@ -34,7 +34,7 @@ class CollimationMethods:
         """The light leaving the last lens, for one field (default: selected).
 
         The result has ``divergence_urad`` (RMS angle of the rays to their mean direction),
-        ``diffraction_angle_urad`` (1.22 wavelength / output diameter),
+        ``diffraction_angle_urad`` (1.22 wavelength over the width of all the light),
         ``is_collimated`` (divergence below 1 mrad), ``output_diameter_mm``,
         ``input_diameter_mm`` and ``diameter_ratio`` (beams only) and
         ``angular_magnification`` (a beam with a collimated output). Values that do not
@@ -42,6 +42,12 @@ class CollimationMethods:
         cylindrical lens, ``x_section`` and ``y_section`` give each section's output and
         input widths, ``width_ratio`` and ``angular_magnification``, in place of the one
         diameter and magnification (NaN then).
+
+        All widths are of the light that gets through, in front as behind, so the ratio is the
+        lenses' own where a lens or an iris cuts the beam. A Gaussian beam's are its 1/e^2
+        diameters, or, where it is cut closer in than that, go to the hard edge of the cut.
+        ``width_is`` says which: "edge" (uniform light), "1/e^2", "1/e^2, partly cut" (on some
+        sides only) or "cut edge". They are widths of rays, not of a waist near a focus.
 
         Raises
         ------

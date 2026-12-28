@@ -32,6 +32,7 @@ from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     collimation_status_texts,
+    collimation_tooltip,
     f_number_text,
     focal_length_text,
     image_point_text,
@@ -160,14 +161,6 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
         x += width
     if len(fitted) < len(widget.text().split(READOUT_SEPARATOR)):
         painter.drawText(x, baseline, MORE_MARK)
-
-
-COLLIMATED_TOOLTIP = (
-    "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
-    "little.\nShown for the selected field after the last lens: RMS divergence, with the "
-    "diffraction angle as the limit;\nbeam diameter (output over input); angular "
-    "magnification."
-)
 
 
 class StatusReadouts(QLabel):
@@ -333,8 +326,8 @@ class StatusReadouts(QLabel):
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
         readouts += self._immersion_warnings + self._scanner_warnings + self._index_warnings
         self.setText(READOUT_SEPARATOR.join(readouts))
-        if collimated:
-            tip = COLLIMATED_TOOLTIP
+        if output is not None and collimated:
+            tip = collimation_tooltip(output)
         else:
             tip = F_NUMBER_HELP if self._f_number is not None else ""
         in_full = [note.full for note in self._black_box_notes]
