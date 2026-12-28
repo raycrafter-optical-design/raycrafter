@@ -26,6 +26,7 @@ def window_with_a_placed_mirror(application, z_mm: float = 200.0) -> MainWindow:
     """A window on whose bench (the default lens, then) a mirror was placed with the tool,
     which selects it."""
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
@@ -50,6 +51,7 @@ def menu_texts(window: MainWindow, index: int) -> list[str]:
 
 def test_the_mirror_tool_places_one_mirror_and_selects_it(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
@@ -71,6 +73,7 @@ def test_the_mirror_tool_places_one_mirror_and_selects_it(application):
 
 def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
@@ -101,6 +104,7 @@ def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(applicati
 
 def test_the_next_mirror_starts_from_the_last_settings_and_a_refused_one_is_kept_out(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
@@ -382,6 +386,7 @@ def test_a_mirror_is_dragged_along_the_path_and_back_past_a_lens(application):
 
 def test_a_mirror_is_placed_and_dragged_in_a_locked_gap_and_deleted(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     model, side_view = window.model, window.side_view
@@ -547,6 +552,7 @@ def test_a_project_file_with_a_mirror_opens_with_its_settings_shown(
 
 def test_with_no_mirror_the_window_has_nothing_of_one(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.recompute_and_redraw()
@@ -565,6 +571,7 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
 
 def test_the_folded_view_is_offered_only_with_a_mirror(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.recompute_and_redraw()
@@ -648,6 +655,7 @@ def test_redrawing_the_folded_view_is_quick(application):
 
 def test_a_mirror_being_placed_takes_incidence_zero_and_the_boxes_of_its_shape(application):
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
     settings = window.context_bar.mirror_settings
