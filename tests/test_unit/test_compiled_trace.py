@@ -20,10 +20,17 @@ from optiland.surfaces.surface_group import SurfaceGroup
 from raycrafter.core import OpticalModel, compiled_trace
 from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.analysis import FastTrace, trace_fast
-from raycrafter.core.compiled_trace import CompiledTrace, trace_to_image
+from raycrafter.core.compiled_trace import (
+    RECORDED,
+    CompiledTrace,
+    trace_in_turn,
+    trace_through,
+    trace_to_image,
+)
 from raycrafter.core.field_launch import transmitted
 from raycrafter.core.grid_trace import apertures_seen_through
 from raycrafter.core.light_cut_policy import quick_light_cuts
+from raycrafter.core.light_on_target import landing
 from raycrafter.core.optic_apertures import _InclusiveRadial
 from raycrafter.core.optic_builder import build_optic, use_raycrafter_geometry
 from raycrafter.core.ray_launch import launch_rays, trace_rays
@@ -135,6 +142,28 @@ def made_up_system(random: np.random.Generator, kind: str) -> Optic:
     return optic
 
 
+def made_up_rays(random: np.random.Generator, wavelengths_um: np.ndarray, count: int = 1000):
+    """Rays at a made-up system, each of one of these wavelengths, with the number of its own."""
+    rows = random.integers(0, wavelengths_um.size, count)
+    slope_x, slope_y = random.normal(0.0, 0.3, (2, count))
+    length = np.sqrt(1.0 + slope_x**2 + slope_y**2)
+    x, y = random.uniform(-10.0, 10.0, (2, count))
+    x[:5] = np.nan
+    along_z = 1.0 / length
+    along_z[5:15] *= -1.0
+    rays = RealRays(
+        x,
+        y,
+        np.full(count, random.choice([-2.0, 0.0, 0.2])),
+        slope_x / length,
+        slope_y / length,
+        along_z,
+        np.where(random.random(count) < 0.05, 0.0, 1.0),
+        wavelengths_um[rows],
+    )
+    return rays, rows
+
+
 @pytest.mark.parametrize("kind", [*KINDS, "asphere, compiled"])
 def test_made_up_systems_of_every_kind_of_surface_are_traced_to_the_last_bit(kind, monkeypatch):
     """Those that the compiled code takes and those it must leave to Optiland; with rays that
@@ -148,24 +177,7 @@ def test_made_up_systems_of_every_kind_of_surface_are_traced_to_the_last_bit(kin
     arrived = 0
     for _ in range(12):
         optic = made_up_system(random, kind)
-        count = 1000
-        rows = random.integers(0, 3, count)
-        slope_x, slope_y = random.normal(0.0, 0.3, (2, count))
-        length = np.sqrt(1.0 + slope_x**2 + slope_y**2)
-        x, y = random.uniform(-10.0, 10.0, (2, count))
-        x[:5] = np.nan
-        along_z = 1.0 / length
-        along_z[5:15] *= -1.0
-        rays = RealRays(
-            x,
-            y,
-            np.full(count, random.choice([-2.0, 0.0, 0.2])),
-            slope_x / length,
-            slope_y / length,
-            along_z,
-            np.where(random.random(count) < 0.05, 0.0, 1.0),
-            wavelengths_um[rows],
-        )
+        rays, rows = made_up_rays(random, wavelengths_um)
         expected = copy.deepcopy(rays)
         for surface in optic.surfaces.surfaces:
             surface.trace(expected, record=False)
@@ -185,6 +197,64 @@ def test_a_rim_that_is_seen_through_stops_no_ray():
     with apertures_seen_through(optic):
         assert not compiled_trace._is_plain(surface)
     assert compiled_trace._is_plain(surface)
+
+
+def assert_same(name: str, mine: np.ndarray, theirs: np.ndarray) -> None:
+    """The same to the last bit, but for the light that glass absorbs: the same to rounding."""
+    if name in ("i", "intensity"):
+        assert np.asarray(mine) == pytest.approx(np.asarray(theirs), rel=1e-14, nan_ok=True)
+    else:
+        assert np.array_equal(mine, theirs, equal_nan=True), name
+
+
+def assert_same_rays(rays: RealRays, expected: RealRays) -> None:
+    for name in [*"xyzLMN", "i", "opd"]:
+        assert_same(name, getattr(rays, name), getattr(expected, name))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("in_threads", [False, True])
+def test_every_surface_records_what_it_does_in_optilands_trace(kind, in_threads, monkeypatch):
+    """To the last bit, the optical path too; also with the rays shared out between threads."""
+    if in_threads:
+        monkeypatch.setattr(compiled_trace, "RAY_SURFACES_PER_THREAD", 200)
+        monkeypatch.setattr(compiled_trace.os, "cpu_count", lambda: 4)
+        assert len(compiled_trace._parts(1000, 1)) == 4
+    random = np.random.default_rng(5)
+    for _ in range(4):
+        optic = made_up_system(random, kind)
+        rays, _rows = made_up_rays(random, np.array([0.45, 0.55, 0.9]))
+        expected, step_by_step = copy.deepcopy(rays), copy.deepcopy(rays)
+        optic.surfaces.trace(expected)
+        surfaces = optic.surfaces.surfaces
+        records = [[np.array(getattr(each, name)) for name in RECORDED] for each in surfaces]
+        trace_through(optic, rays)
+        assert_same_rays(rays, expected)
+        for surface, theirs in zip(surfaces, records, strict=True):
+            for name, values in zip(RECORDED, theirs, strict=True):
+                assert_same(name, getattr(surface, name), values)
+
+        by_hand = copy.deepcopy(step_by_step)
+        for surface, _step in zip(surfaces, trace_in_turn(surfaces, step_by_step), strict=True):
+            surface.trace(by_hand, record=False)
+            assert_same_rays(step_by_step, by_hand)
+
+
+def test_a_rim_that_is_seen_through_keeps_the_crossings_of_optilands_trace():
+    random = np.random.default_rng(1)
+    optic = made_up_system(random, "sphere")
+    rays, _rows = made_up_rays(random, np.array([0.55]))
+    expected = copy.deepcopy(rays)
+    with apertures_seen_through(optic) as theirs:
+        optic.surfaces.trace(expected)
+    with apertures_seen_through(optic) as mine:
+        trace_through(optic, rays)
+    assert_same_rays(rays, expected)
+    assert len(mine) == len(theirs) > 1
+    for crossing, other in zip(mine, theirs, strict=True):
+        assert crossing.aperture is other.aperture
+        assert np.array_equal(crossing.x, other.x, equal_nan=True)
+        assert np.array_equal(crossing.y, other.y, equal_nan=True)
 
 
 def test_an_asphere_does_not_wait_for_its_compiled_trace(monkeypatch):
@@ -266,6 +336,21 @@ def test_a_cut_beam_costs_few_traces_of_the_surfaces(surface_traces, dragging, a
     assert surface_traces["surfaces"] <= at_most * whole_system
 
 
+@pytest.mark.parametrize(
+    "analysis",
+    ["trace_fast", "compute_f_number", "compute_collimation", "build_scene", "compute_light"],
+)
+def test_no_plain_lens_is_traced_surface_by_surface(surface_traces, analysis):
+    """What the window works out for each change: on a bench of 120 surfaces, Optiland's trace
+    of one surface after another was most of its time."""
+    model = catalogue_bench("Note60-Fig1")
+    if analysis == "compute_light":
+        landing(model.state, catalog=model.catalog)
+    else:
+        getattr(model, analysis)()
+    assert surface_traces["surfaces"] == 0
+
+
 def test_an_edit_after_another_is_traced_as_if_it_were_the_first():
     """What the aiming remembers of the last redraw is where it starts, never its answer."""
     model = catalogue_bench(SLOW_OBJECTIVE)
@@ -299,3 +384,23 @@ def test_the_spots_wait_only_where_the_rays_took_too_long():
     # Nothing to wait for where the whole beam gets through.
     model.flip_lens(0)
     assert not model.trace_fast(spots_within_s=0.0).spots_held_back
+
+
+def test_a_design_is_built_with_each_surface_linked_once(monkeypatch):
+    """Optiland links every surface anew for each one added: the time a build takes then grows
+    with the square of their number."""
+    links = Counter()
+    original = Surface.previous_surface
+
+    def counted(surface, value):
+        links[id(surface)] += 1
+        original.fset(surface, value)
+
+    monkeypatch.setattr(Surface, "previous_surface", property(original.fget, counted))
+    model = catalogue_bench(SLOW_OBJECTIVE)
+    links.clear()
+    surfaces = build_optic(model.state).surfaces.surfaces
+    in_front = dict(zip(surfaces[1:], surfaces))
+    assert all(surface.previous_surface is in_front[surface] for surface in surfaces[1:])
+    # Once as it is added, and once more for those that are given another kind of surface then
+    assert max(links[id(surface)] for surface in surfaces) <= 2

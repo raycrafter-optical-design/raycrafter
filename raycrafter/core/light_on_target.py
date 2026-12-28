@@ -240,8 +240,7 @@ def _traced_landing(state: OpticalState, field_index: int, catalog: LensCatalog 
     lost_at = np.full(RAYS, "", dtype=object)
     going = transmitted(rays)
     surfaces = optic.surfaces.surfaces
-    for number, surface in enumerate(surfaces):
-        losses.trace(number, surface, rays)
+    for number, _surface in losses.trace_in_turn(surfaces, rays):
         still = going & transmitted(rays)
         is_image = number == len(surfaces) - 1
         lost_at[going & ~still] = MISSED_IMAGE if is_image else owners.get(number, "the source")

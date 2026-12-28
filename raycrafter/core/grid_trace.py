@@ -6,36 +6,21 @@ measuring rays out from.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 from optiland.optic import Optic
-from optiland.physical_apertures import BaseAperture
 from optiland.rays import RealRays
 
 from raycrafter.core.aim_memory import AimMemory
+from raycrafter.core.compiled_trace import trace_through
 from raycrafter.core.field_launch import transmitted
-from raycrafter.core.optic_apertures import ObstructionAperture, tested_points
+from raycrafter.core.optic_apertures import Crossing, SeenThrough
 from raycrafter.core.pupil_grid_map import GRID_RINGS, SPOKES, spoke_angles, unit_nodes
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting
 from raycrafter.core.state import AnyField, OpticalState
-
-
-@dataclass(frozen=True)
-class Crossing:
-    """Where each ray of a trace crossed one rim or obstruction: x and y (mm) in the
-    surface's own coordinates, as its ``aperture`` tests them (``optic_apertures.tested_points``)."""
-
-    aperture: BaseAperture
-    x: np.ndarray
-    y: np.ndarray
-
-    @property
-    def is_obstruction(self) -> bool:
-        """True for an obstruction (#374), False for a rim (an opening)."""
-        return isinstance(self.aperture, ObstructionAperture)
 
 
 @dataclass(frozen=True)
@@ -85,14 +70,8 @@ def apertures_seen_through(optic: Optic) -> Iterator[list[Crossing]]:
         if surface.aperture is not None
     }
 
-    def recorder(aperture: BaseAperture) -> Callable[[RealRays], None]:
-        def record(rays: RealRays) -> None:
-            crossings.append(Crossing(aperture, *tested_points(aperture, rays)))
-
-        return record
-
     for aperture in apertures.values():
-        aperture.clip = recorder(aperture)  # on the instance, over the class's method
+        aperture.clip = SeenThrough(aperture, crossings)  # on the instance, over the class's method
     try:
         yield crossings
     finally:
@@ -147,7 +126,7 @@ def trace_grids(
     )
     rays = join_rays(bundles)
     with apertures_seen_through(optic) as crossings:
-        optic.surfaces.trace(rays)
+        trace_through(optic, rays)
     return grid_traces(rays, crossings, 0, len(lights), radius)
 
 

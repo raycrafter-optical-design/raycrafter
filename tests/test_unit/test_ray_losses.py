@@ -78,8 +78,8 @@ def traced_with_losses(state: OpticalState, starts, directions, faces=None):
     if faces is None:
         faces = design_faces(state, WAVELENGTH_NM, CATALOG)
     losses = RayLosses(DesignLosses(tuple(faces)), count)
-    for number, surface in enumerate(optic.surfaces.surfaces[:-1]):
-        losses.trace(number, surface, rays)
+    for _step in losses.trace_in_turn(optic.surfaces.surfaces[:-1], rays):
+        pass
     with np.errstate(invalid="ignore"):
         return losses, transmitted(rays)
 
@@ -321,8 +321,8 @@ def losses_along(state, starts, directions, of_rays) -> RayLosses:
         wavelength=np.full(count, WAVELENGTH_NM / 1000.0),
     )
     losses = RayLosses(of_rays, count)
-    for number, surface in enumerate(optic.surfaces.surfaces[:-1]):
-        losses.trace(number, surface, rays)
+    for _step in losses.trace_in_turn(optic.surfaces.surfaces[:-1], rays):
+        pass
     return losses
 
 

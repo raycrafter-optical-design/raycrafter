@@ -456,7 +456,7 @@ choose, as Zemax's plot, else -1 to 1) and
   after the face (Snell in vectors), no surface needed. Every model = `normal_reflectance` head-on.
 - `c.ray_losses` (#540): `design_losses(state, wavelength_nm, catalog, leave_out)` -> `DesignLosses`: the `Face`s (`design_faces`, from
   `glass_path.surface_crossings` and `transmission.normal_reflection`) and the `GlassRun`s (`glass_runs`: absorption per mm up to
-  a surface). `RayLosses(losses, rays).trace(number, surface, rays)` in place of the surface's own trace keeps `passed`
+  a surface). `RayLosses(losses, rays).trace_in_turn(surfaces, rays, first)`, a surface at a step, keeps `passed`
   (3 x rays), `faces_passed` and `by_element`. Black boxes and polarisation stay the central ray's (counted once). Used by `c.collection` and `c.scattered_collection` (collection.md), never on the fast path.
 - `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
   `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.

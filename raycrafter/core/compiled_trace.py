@@ -1,4 +1,5 @@
-"""Rays traced by compiled code where only the places they end at are wanted (``CompiledTrace``).
+"""Rays traced by compiled code (``trace_through`` a design; ``CompiledTrace`` where only the
+places they end at are wanted).
 
 Aiming rays at a filled stop (``stop_aiming``) traces them from the source to the stop again and
 again, often some hundreds of times for one redraw where a design cuts its beam, and the search
@@ -16,18 +17,23 @@ through Optiland's compiled trace (``_asphere_alone``), once that is ready: it t
 to compile, so nothing waits for it (``load_asphere_trace``). Every other surface (a tilted plate,
 a mirror, a black box) is traced by its own ``trace``, in its turn. Nothing is approximated.
 
-What is not worked out is the optical path, and nothing is recorded on the surfaces. The light a
-ray carries is what tells whether it gets through (``field_launch.transmitted``): a rim takes it
-to zero, as in Optiland, and what glass absorbs is the same to rounding.
+``trace_through`` leaves on each surface what Optiland's trace does: where the rays met it, their
+directions behind it, their light and their optical path. ``CompiledTrace`` alone works out no
+optical path and records nothing, which is quicker for the aiming's many small traces.
+The light a ray carries is what tells whether it gets through (``field_launch.transmitted``): a rim
+takes it to zero, as in Optiland, and what glass absorbs is the same to rounding.
 It has no Qt code.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
+import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numba
@@ -35,6 +41,7 @@ import numpy as np
 from numba.core import event
 from optiland.geometries import Plane
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
+from optiland.materials import BaseMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 from optiland.propagation.homogeneous import HomogeneousPropagation
@@ -43,7 +50,7 @@ from optiland.surfaces.object_surface import ObjectSurface
 from optiland.surfaces.standard_surface import Surface
 from optiland.surfaces.surface_group import SurfaceGroup
 
-from raycrafter.core.optic_apertures import plain_rim_radius_mm
+from raycrafter.core.optic_apertures import Crossing, SeenThrough, plain_rim_radius_mm
 from raycrafter.core.optic_builder import (
     is_plain_conic,
     is_quiet_asphere,
@@ -53,6 +60,12 @@ from raycrafter.core.optic_builder import (
 
 PLANE, CONIC = 0, 1  # the kinds of surface ``_trace_plain`` traces
 NO_RIM_MM = np.inf
+RECORDED = ("x", "y", "z", "L", "M", "N", "intensity", "opd")  # of each ray, on every surface
+# Where rays times surfaces are fewer than twice this (about 6 ms), threads would save nothing.
+RAY_SURFACES_PER_THREAD = 60_000
+MAX_THREADS = 4
+RECORDS_AT_ONCE = 4_000_000  # numbers (32 MB) that ``trace_in_turn`` holds, however many the rays
+NOT_RECORDED = np.empty((0, len(RECORDED), 0))
 ROUNDOFF = 4.0 * np.finfo(np.float64).eps  # as Optiland's ``_conic_candidates``
 
 # What a second process runs to compile Optiland's trace of an asphere (``start_compiling_aspheres``).
@@ -71,6 +84,57 @@ class _PlainRun:
     before: np.ndarray  # surfaces x fields: the refractive index in front of the surface ...
     behind: np.ndarray  # ... and behind it
     absorption: np.ndarray  # surfaces x fields: of the medium in front (1/mm); 0 for clear ones
+    stops: np.ndarray  # whether its rim takes a ray's light: not one that is seen through
+
+    def trace(
+        self, rays: RealRays, rows: np.ndarray, keeps_light: bool, records: np.ndarray
+    ) -> None:
+        """Move the rays on through these surfaces. ``records`` is filled with what each ray is
+        behind each surface (surfaces x ``RECORDED`` x rays); with ``NOT_RECORDED``, neither that
+        nor the optical path is worked out."""
+        state = np.stack(
+            [np.asarray(getattr(rays, name), dtype=np.float64) for name in "xyzLMNi"]
+            + ([np.asarray(rays.opd, dtype=np.float64)] if records.size else [])
+        )
+
+        def trace_part(part: tuple[int, int]) -> None:
+            _trace_plain(
+                state,
+                rows,
+                self.kinds,
+                self.shapes,
+                self.before,
+                self.behind,
+                self.absorption,
+                self.stops,
+                keeps_light,
+                records,
+                *part,
+            )
+
+        # No ray depends on another, so many are shared out between threads: the compiled code
+        # does not hold the interpreter's lock. The threads end here, so that a process that is
+        # forked later has none missing.
+        parts = _parts(rows.size, self.kinds.size)
+        if len(parts) == 1:
+            trace_part(parts[0])
+        else:
+            with ThreadPoolExecutor(len(parts)) as threads:
+                list(threads.map(trace_part, parts))
+        _set_rays(rays, state)
+
+
+def _set_rays(rays: RealRays, state: np.ndarray) -> None:
+    """Give the rays these places, directions and light, and optical paths if there are any."""
+    for name, values in zip([*"xyzLMNi", "opd"], state):
+        setattr(rays, name, values)
+
+
+def _parts(rays: int, surfaces: int) -> list[tuple[int, int]]:
+    """The rays shared out between threads: the first of each part and the one after its last."""
+    threads = min(MAX_THREADS, os.cpu_count() or 1, rays * surfaces // RAY_SURFACES_PER_THREAD)
+    ends = np.linspace(0, rays, max(threads, 1) + 1).astype(int).tolist()
+    return list(itertools.pairwise(ends))
 
 
 class CompiledTrace:
@@ -114,21 +178,7 @@ class CompiledTrace:
         each belongs to. The path length is kept only by the surfaces that are not plain."""
         for stage in self.stages:
             if isinstance(stage, _PlainRun):
-                state = np.stack(
-                    [np.asarray(getattr(rays, name), dtype=np.float64) for name in "xyzLMNi"]
-                )
-                _trace_plain(
-                    state,
-                    rows,
-                    stage.kinds,
-                    stage.shapes,
-                    stage.before,
-                    stage.behind,
-                    stage.absorption,
-                    self.keeps_light,
-                )
-                for name, values in zip("xyzLMNi", state):
-                    setattr(rays, name, values)
+                stage.trace(rays, rows, self.keeps_light, NOT_RECORDED)
             elif isinstance(stage, SurfaceGroup):
                 stage.trace(rays, skip=1, record=False)  # past the surface in front of it
             else:
@@ -145,6 +195,87 @@ def trace_to_image(optic: Optic, rays: RealRays, wavelength_um: float) -> RealRa
     tracer = CompiledTrace(surfaces, np.array([wavelength_um]), keeps_light=True)
     tracer.trace(rays, np.zeros(np.size(rays.x), dtype=np.int64))
     return rays
+
+
+def trace_through(optic: Optic, rays: RealRays) -> RealRays:
+    """Trace rays through the whole system, with the numbers of ``optic.surfaces.trace(rays)`` on
+    the rays and on every surface, but quicker: that spends 0.15 ms and more on each surface,
+    however few the rays, so 20 ms and more on a bench of 120 surfaces. Only what glass absorbs
+    is the same to rounding, not to the last bit.
+
+    Rims that are seen through for a while (``grid_trace.apertures_seen_through``) keep where the
+    rays crossed them, as they do in Optiland's trace.
+    """
+    surfaces = optic.surfaces.surfaces
+    is_plain = [_is_plain(surface, or_seen_through=True) for surface in surfaces]
+    if not any(is_plain):
+        return optic.surfaces.trace(rays)
+    for neighbours, records in _runs(surfaces, is_plain, rays):
+        if records is None:
+            for surface in neighbours:
+                _trace_alone(surface, rays)
+            continue
+        for surface, record in zip(neighbours, records):
+            surface.reset()
+            for name, values in zip(RECORDED, record):
+                setattr(surface, name, values)
+            seen_through = SeenThrough.on(surface.aperture)
+            if seen_through is not None:
+                # In the surface's own axes, which are the system's across it (``_is_plain``)
+                crossing = Crossing(surface.aperture, record[0].copy(), record[1].copy())
+                seen_through.crossings.append(crossing)
+    return rays
+
+
+def trace_in_turn(surfaces: Sequence[Surface], rays: RealRays) -> Iterator[None]:
+    """Trace rays through neighbouring surfaces of a system, one at each step of this iterator:
+    ``rays`` then are what they are behind it. The numbers are those of each surface's own
+    ``trace(rays, record=False)``, and nothing is left on the surfaces."""
+    is_plain = [_is_plain(surface) for surface in surfaces]
+    at_once = max(1, RECORDS_AT_ONCE // (len(RECORDED) * max(np.size(rays.x), 1)))
+    for neighbours, records in _runs(surfaces, is_plain, rays, at_once):
+        if records is None:
+            for surface in neighbours:
+                surface.trace(rays, record=False)
+                yield
+            continue
+        for record in records:
+            _set_rays(rays, record)
+            yield
+
+
+def _runs(
+    surfaces: Sequence[Surface],
+    is_plain: list[bool],
+    rays: RealRays,
+    at_once: int = sys.maxsize,
+) -> Iterator[tuple[list[Surface], np.ndarray | None]]:
+    """The surfaces in runs of neighbours that are all plain, or all not. The rays have been
+    traced through a plain run when it comes, with what they are behind each of its surfaces
+    (surfaces x ``RECORDED`` x rays); through the others the caller traces them (None). A plain
+    run is no longer than ``at_once``."""
+    wavelengths_um, rows = np.unique(np.asarray(rays.w, dtype=np.float64), return_inverse=True)
+    for plain, group in itertools.groupby(zip(surfaces, is_plain), key=lambda each: each[1]):
+        neighbours = [surface for surface, _plain in group]
+        if not plain:
+            yield neighbours, None
+            continue
+        for run in (neighbours[at:][:at_once] for at in range(0, len(neighbours), at_once)):
+            records = np.empty((len(run), len(RECORDED), rows.size))
+            _plain_run(run, wavelengths_um).trace(rays, rows, True, records)
+            yield run, records
+
+
+def _trace_alone(surface: Surface, rays: RealRays) -> None:
+    """Trace rays through a surface that is not plain, and leave its records on it."""
+    alone = _asphere_alone(surface) if _asphere_trace_is_ready else None
+    if alone is None:
+        surface.trace(rays)
+        return
+    alone.trace(rays, skip=1)
+    surface.reset()
+    for name in RECORDED:
+        setattr(surface, name, getattr(alone.surfaces[1], name))
 
 
 def compile_plain_trace() -> None:
@@ -219,10 +350,14 @@ def _trace_one_ray(asphere: bool) -> None:
     )
 
 
-def _is_plain(surface: Surface) -> bool:
-    """Whether ``_trace_plain`` traces this surface exactly as its own ``trace`` does."""
+def _is_plain(surface: Surface, or_seen_through: bool = False) -> bool:
+    """Whether ``_trace_plain`` traces this surface exactly as its own ``trace`` does: with
+    ``or_seen_through`` also one whose rim is seen through, if it is centred on the axis."""
     geometry, model = surface.geometry, surface.interaction_model
     axes = geometry.cs
+    rim_mm = plain_rim_radius_mm(surface.aperture)
+    if rim_mm is None and or_seen_through and float(axes.x) == float(axes.y) == 0.0:
+        rim_mm = _seen_through_radius_mm(surface)
     return (
         type(surface) is Surface
         and (type(geometry) is Plane or is_plain_conic(geometry))
@@ -232,10 +367,16 @@ def _is_plain(surface: Surface) -> bool:
         and not model.is_reflective
         and model.coating is None
         and model.bsdf is None
-        and plain_rim_radius_mm(surface.aperture) is not None
+        and rim_mm is not None
         and type(surface.material_pre.propagation_model) is HomogeneousPropagation
         and type(surface.material_post.propagation_model) is HomogeneousPropagation
     )
+
+
+def _seen_through_radius_mm(surface: Surface) -> float | None:
+    """The radius of a round rim that is seen through; None for any other."""
+    seen_through = SeenThrough.on(surface.aperture)
+    return None if seen_through is None else seen_through.plain_radius_mm
 
 
 def _asphere_alone(surface: Surface) -> SurfaceGroup | None:
@@ -261,8 +402,12 @@ def _asphere_alone(surface: Surface) -> SurfaceGroup | None:
 
 def _plain_run(surfaces: Sequence[Surface], wavelengths_um: np.ndarray) -> _PlainRun:
     """The tables of some plain surfaces (``_is_plain``)."""
-    shapes = []
+    shapes, stops = [], []
     for surface in surfaces:
+        rim_mm = plain_rim_radius_mm(surface.aperture)
+        stops.append(rim_mm is not None)
+        if rim_mm is None:  # it still says which side of a sphere a ray meets
+            rim_mm = _seen_through_radius_mm(surface)
         geometry, axes = surface.geometry, surface.geometry.cs
         is_plane = type(geometry) is Plane
         shapes.append(
@@ -272,36 +417,47 @@ def _plain_run(surfaces: Sequence[Surface], wavelengths_um: np.ndarray) -> _Plai
                 float(axes.z),
                 np.inf if is_plane else float(geometry.radius),
                 1.0 if is_plane else 1.0 + float(geometry.k),
-                plain_rim_radius_mm(surface.aperture),
+                rim_mm,
             ]
         )
 
-    def by_field(values: list) -> np.ndarray:
-        return np.array(
-            [np.broadcast_to(each, wavelengths_um.shape) for each in values], dtype=np.float64
-        )
+    # A long design has a few media, each many times over: each is asked once.
+    asked: dict[tuple[int, str], np.ndarray] = {}
+
+    def by_field(media: list[BaseMaterial], name: str) -> np.ndarray:
+        """The index ("n") or extinction ("k") of each medium at each wavelength."""
+        for medium in media:
+            if (id(medium), name) not in asked:
+                values = getattr(medium, name)(wavelengths_um)
+                asked[id(medium), name] = np.broadcast_to(values, wavelengths_um.shape)
+        return np.array([asked[id(medium), name] for medium in media], dtype=np.float64)
 
     in_front = [surface.material_pre for surface in surfaces]
-    extinction = by_field([medium.k(wavelengths_um) for medium in in_front])
 
     return _PlainRun(
         kinds=np.array([PLANE if type(s.geometry) is Plane else CONIC for s in surfaces]),
         shapes=np.array(shapes, dtype=np.float64),
-        before=by_field([medium.n(wavelengths_um) for medium in in_front]),
-        behind=by_field([surface.material_post.n(wavelengths_um) for surface in surfaces]),
+        before=by_field(in_front, "n"),
+        behind=by_field([surface.material_post for surface in surfaces], "n"),
         # Beer's law, 4 pi k / wavelength, from 1/um to 1/mm.
-        absorption=4.0 * np.pi * extinction / wavelengths_um * 1e3,
+        absorption=4.0 * np.pi * by_field(in_front, "k") / wavelengths_um * 1e3,
+        stops=np.array(stops),
     )
 
 
 @numba.njit(cache=True, error_model="numpy", nogil=True)
-def _trace_plain(state, rows, kinds, shapes, before, behind, absorption, keeps_light) -> None:
-    """Trace each ray (a column of ``state``: x, y, z, L, M, N and its light, changed in place)
+def _trace_plain(
+    state, rows, kinds, shapes, before, behind, absorption, stops, keeps_light, records, first, end
+) -> None:
+    """Trace the rays from ``first`` to before ``end`` (each a column of ``state``: x, y, z, L, M,
+    N, its light and, only if there are ``records`` to fill, its optical path; changed in place)
     through the surfaces of a ``_PlainRun``; its light only with ``keeps_light``."""
-    for ray in range(state.shape[1]):
+    keeps_records = records.size > 0
+    for ray in range(first, end):
         x, y, z = state[0, ray], state[1, ray], state[2, ray]
         along_x, along_y, along_z = state[3, ray], state[4, ray], state[5, ray]
         light = state[6, ray]
+        path = state[7, ray] if keeps_records else 0.0
         field = rows[ray]
         for number in range(kinds.size):
             vertex_x, vertex_y, vertex_z = shapes[number, 0], shapes[number, 1], shapes[number, 2]
@@ -319,8 +475,10 @@ def _trace_plain(state, rows, kinds, shapes, before, behind, absorption, keeps_l
                 if absorption[number, field] > 0.0 and light != 0.0:
                     light *= np.exp(-absorption[number, field] * distance)
                 rim = shapes[number, 5]
-                if rim < np.inf and not _inside(x, y, rim):
+                if stops[number] and rim < np.inf and not _inside(x, y, rim):
                     light = 0.0
+            if keeps_records:
+                path = path + distance * before[number, field]
 
             # The surface's normal, turned to the side the light goes on to.
             normal_x, normal_y, normal_z = 0.0, 0.0, 1.0
@@ -344,9 +502,16 @@ def _trace_plain(state, rows, kinds, shapes, before, behind, absorption, keeps_l
             along_y = ratio * along_y + normal_y * root - ratio * normal_y * cosine
             along_z = ratio * along_z + normal_z * root - ratio * normal_z * cosine
             x, y, z = x + vertex_x, y + vertex_y, z + vertex_z
+            if keeps_records:
+                records[number, 0, ray], records[number, 1, ray] = x, y
+                records[number, 2, ray], records[number, 3, ray] = z, along_x
+                records[number, 4, ray], records[number, 5, ray] = along_y, along_z
+                records[number, 6, ray], records[number, 7, ray] = light, path
         state[0, ray], state[1, ray], state[2, ray] = x, y, z
         state[3, ray], state[4, ray], state[5, ray] = along_x, along_y, along_z
         state[6, ray] = light
+        if keeps_records:
+            state[7, ray] = path
 
 
 @numba.njit(cache=True, error_model="numpy", nogil=True)

@@ -28,12 +28,13 @@ a coating. It has no Qt code.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
+from raycrafter.core.compiled_trace import trace_in_turn
 from raycrafter.core.face_reflection import (
     ASSUMED,
     BROADBAND,
@@ -255,7 +256,7 @@ def design_losses(
 class RayLosses:
     """The share of each ray's light that is left so far in a trace.
 
-    Use ``trace`` in place of a surface's own, for every surface the rays cross.
+    Trace them with ``trace_in_turn``.
 
     Attributes
     ----------
@@ -278,20 +279,31 @@ class RayLosses:
         self.faces_passed = np.ones(ray_count)
         self._launched_at: np.ndarray | None = None
 
-    def trace(self, number: int, surface: Any, rays: Any) -> None:
-        """Trace ``rays`` through the design's surface ``number`` (an Optiland surface), and
-        take off what the glass in front of it absorbs and what it reflects."""
+    def trace_in_turn(
+        self, surfaces: Sequence[Any], rays: Any, first: int = 0
+    ) -> Iterator[tuple[int, Any]]:
+        """Trace ``rays`` through a design's surfaces (Optiland's) from number ``first`` on. At
+        each step they are what they are behind the surface given, with its number, and what the
+        glass in front of it absorbs and what it reflects has been taken off."""
+        steps = trace_in_turn(surfaces[first:], rays)
+        for number in range(first, len(surfaces)):
+            if number == 0:  # the object surface, which may be far in front of the source plane
+                self._launched_at = np.array([rays.x, rays.y, rays.z], dtype=float)
+            if number in self._faces or number in self._runs:
+                before = np.array([rays.L, rays.M, rays.N], dtype=float)
+                start = np.array([rays.x, rays.y, rays.z], dtype=float)
+                if number == 1 and self._launched_at is not None:
+                    start = self._launched_at
+                next(steps)
+                self._take_off(number, start, before, rays)
+            else:
+                next(steps)
+            yield number, surfaces[number]
+
+    def _take_off(self, number: int, start: np.ndarray, before: np.ndarray, rays: Any) -> None:
+        """Take off what surface ``number`` and the glass in front of it take from the rays, now
+        behind it, which came from ``start`` in the directions ``before``."""
         face, run = self._faces.get(number), self._runs.get(number)
-        if number == 0:  # the object surface, which may be far in front of the source plane
-            self._launched_at = np.array([rays.x, rays.y, rays.z], dtype=float)
-        if face is None and run is None:
-            surface.trace(rays, record=False)
-            return
-        before = np.array([rays.L, rays.M, rays.N], dtype=float)
-        start = np.array([rays.x, rays.y, rays.z], dtype=float)
-        if number == 1 and self._launched_at is not None:
-            start = self._launched_at
-        surface.trace(rays, record=False)
         if run is not None:
             end = np.array([rays.x, rays.y, rays.z], dtype=float)
             with np.errstate(invalid="ignore"):

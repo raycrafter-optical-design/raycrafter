@@ -34,9 +34,11 @@ for the paraxial trace, and a seed for the real one.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 import warnings
+from collections.abc import Iterator
 from dataclasses import replace
 
 import numpy as np
@@ -380,9 +382,39 @@ def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
     return candidates[0] if candidates else None
 
 
+# -------------------------------------------------------- Optiland's links between surfaces
+# Workaround for Optiland 0.7.0 (see optiland_fix.md, "Adding a surface links every earlier one
+# again"): speed only.
+
+
+@contextlib.contextmanager
+def _linking_only_the_newest(optic: Optic) -> Iterator[None]:
+    """Within this block, a surface added behind the others of ``optic`` is linked to the one in
+    front of it, and no other is touched. Optiland links every surface anew each time, half the
+    time a design of 120 surfaces takes to build. No surface may be put between others here."""
+    group = optic.surfaces
+
+    def link_the_newest() -> None:
+        group.__dict__.pop("surfaces", None)  # Optiland's cached tuple of them
+        if len(group._surfaces) > 1:
+            group._surfaces[-1].previous_surface = group._surfaces[-2]
+
+    group._update_surface_links = link_the_newest  # on the instance, over the class's method
+    try:
+        yield
+    finally:
+        del group._update_surface_links
+
+
 def _add_element_and_image_surfaces(
     optic: Optic, state: OpticalState, wavelength_um: float
 ) -> None:
+    """Add the surfaces of the design (``_add_surfaces``)."""
+    with _linking_only_the_newest(optic):
+        _add_surfaces(optic, state, wavelength_um)
+
+
+def _add_surfaces(optic: Optic, state: OpticalState, wavelength_um: float) -> None:
     """Add the surfaces of every lens and set aperture, then the image surface. A curved
     mirror's paraxial focal length allows for the index of its medium at ``wavelength_um``
     (the primary wavelength, ``mirror_optiland``).

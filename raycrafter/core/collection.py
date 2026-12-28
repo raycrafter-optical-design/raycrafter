@@ -466,11 +466,11 @@ def _through_objective(
     surfaces = optic.surfaces.surfaces[: objective_last_surface(objective) + 1]
     outside_fit = np.zeros(np.size(rays.x), bool)
     losses = RayLosses(DesignLosses(), 0) if losses is None else losses
-    for number, surface in enumerate(surfaces):
-        going = _going(rays)
-        losses.trace(number, surface, rays)
+    going = _going(rays)
+    for _number, surface in losses.trace_in_turn(surfaces, rays):
         outside_fit |= going & _outside_fit(surface, outside_fit.size)
-    return rays, _going(rays), outside_fit
+        going = _going(rays)
+    return rays, going, outside_fit
 
 
 def acceptance_cap_deg(objective: OpticalState, optic: Optic, wavelength_um: float) -> float:
@@ -635,8 +635,8 @@ def _behind_objective(
     lost_at = np.full(leaving.collected.shape, "", dtype=object)
     going = leaving.collected.copy()
     losses = RayLosses(DesignLosses() if of_rays is None else of_rays, lost_at.size)
-    for number in range(objective_last_surface(state) + 1, len(surfaces)):
-        losses.trace(number, surfaces[number], rays)
+    behind = objective_last_surface(state) + 1
+    for number, _surface in losses.trace_in_turn(surfaces, rays, first=behind):
         still = going & _going(rays)
         is_image = number == len(surfaces) - 1
         lost = going & ~still

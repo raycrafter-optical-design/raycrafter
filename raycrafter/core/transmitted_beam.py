@@ -18,12 +18,13 @@ from optiland.optic import Optic
 from raycrafter.core import scanners
 from raycrafter.core.aim_memory import ChiefMemory
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
+from raycrafter.core.compiled_trace import trace_to_image
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_launch import pupil_points, transmitted
-from raycrafter.core.optic_apertures import rectangles_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import has_tilted_mirror, tilted_plates
-from raycrafter.core.ray_launch import launch_fields_reporting, trace_reference_rays
+from raycrafter.core.ray_launch import launch_fields_reporting
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -275,7 +276,9 @@ class _Lines:
         crossing_y = np.asarray(rays.y + distance_mm * rays.M / rays.N, dtype=float)
         launched = np.asarray(rays.i, dtype=float) > 0
         # The f-number is the aperture's: an obstruction in the beam does not count (#374).
-        getting_through = transmitted(trace_reference_rays(self._optic, rays))
+        with obstructions_seen_through(self._optic):
+            trace_to_image(self._optic, rays, self._beam.wavelength_um)
+        getting_through = transmitted(rays)
         return launched, getting_through, np.column_stack([crossing_x, crossing_y])
 
     def edges(self, half_lines: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

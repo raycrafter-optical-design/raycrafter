@@ -260,7 +260,9 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
   last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
   Job 32), at most 12 steps while dragged. Near the edge of what can reach the stop, which rays are found can still depend on the start.
-- `c.compiled_trace`: rays traced in numba where only their ends are wanted: `CompiledTrace` (to the
+- `c.compiled_trace`: rays traced in numba. **Trace a design with `trace_through`, never `optic.surfaces.trace`** (0.15 ms+ of Python a
+  surface): same rays and records on every surface, OPD too, seen-through rims included. `trace_in_turn`: a surface at a step, no records
+  (`c.ray_losses`). Many rays are shared out between threads (`_parts`). Where only their ends are wanted: `CompiledTrace` (to the
   stop, `Aim.to_stop`) and `trace_to_image` (`c.pupil_fit`'s probes and fitted pattern, the plain
   grid of `c.spots`): no OPD, no records on the surfaces (it empties them). Runs of plain surfaces
   (`_is_plain`: `Plane` / `_ConicNearestVertexPlane` square to the axis, round rim or none, refracting,

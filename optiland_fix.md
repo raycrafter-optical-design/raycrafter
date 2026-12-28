@@ -231,6 +231,19 @@ entry to "Retired".
 - **Remove when:** a release bounds the cache or offers a public way to empty it.
 
 
+### Adding a surface links every earlier one again (speed only)
+- **Tracked in:** this entry only (no upstream report).
+- **Where:** `raycrafter/core/optic_builder.py`, `_linking_only_the_newest`, round the surfaces `build_optic` adds.
+- **Problem (0.7.1):** `SurfaceGroup.add` calls `_update_surface_links`, which sets `previous_surface` of
+  every surface there is, so building a system takes a time that grows with the square of its surfaces:
+  6.8 ms for 120 surfaces, of which 4 ms are this.
+- **Workaround:** the private `_update_surface_links` is replaced on the instance, while the design is
+  built, by one that links only the surface just added (they are always added at the end).
+- **Remove when:** a release links only what changed. Then delete it;
+  `test_a_design_is_built_with_each_surface_linked_once` (`tests/test_unit/test_compiled_trace.py`)
+  still has to pass.
+
+
 ### A missing k is printed to standard output
 - **Tracked in:** [evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14).
 - **Where:** `raycrafter/core/glass_catalogues.py`, `silence_missing_absorption`, used for every glass
