@@ -302,7 +302,7 @@ def results(inputs: Inputs) -> list[InstrumentResult]:
         ),
         result("strehl", "Strehl ratio", focus.strehl, "", f"{focus.strehl:.2f}"),
         result("two_photon_length_um", "Two-photon length", length_um, "\u00b5m", spot),
-        result("numerical_aperture", "NA", focus.numerical_aperture, "", _na_text(focus)),
+        result("numerical_aperture", "NA (1/e²)", focus.numerical_aperture, "", _na_text(focus)),
         result("light", "Light left", light, "", f"{100.0 * light:.0f}%"),
         result("rule_ratio", "Rule", system.rule_ratio, "", f"{system.rule_ratio:.2f}"),
     ]
