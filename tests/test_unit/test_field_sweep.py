@@ -373,6 +373,19 @@ def test_a_single_scanner_scans_one_direction_and_the_other_is_not_called_blocke
     assert field_of_view_text(result).startswith(text)
 
 
+@pytest.mark.parametrize("turn_deg", [30.0, 45.0, 60.0])
+def test_the_field_of_view_of_scanners_turned_by_an_odd_angle(turn_deg):
+    """One such scanner does move the light along x and along y, of which one read "not scanned";
+    of two, the sides of the turned square were read as their shadows, 12.4 mm for 17.5 at 45."""
+    side_mm, turn = 200.0 * tan_deg(5.0), math.radians(turn_deg)
+    one = compute_footprint(scanned_camera((turn_deg,)).state)
+    assert one.field_of_view_x_mm == pytest.approx(side_mm * math.cos(turn), rel=0.01)
+    assert one.field_of_view_y_mm == pytest.approx(side_mm * math.sin(turn), rel=0.01)
+    two = compute_footprint(scanned_camera((turn_deg, turn_deg + 90.0)).state)
+    assert two.field_of_view_x_mm == pytest.approx(side_mm, rel=0.01)
+    assert two.field_of_view_y_mm == pytest.approx(side_mm, rel=0.01)
+
+
 def test_a_scan_position_is_named_by_its_scan_angles():
     """All 25 fields of Twinkle's report were "+0.0 deg", the angle in front of the scanners."""
     names = [field_position_text(light) for light in scanned_camera((0.0, 270.0)).state.fields]

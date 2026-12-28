@@ -117,9 +117,8 @@ class FootprintResult:
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unaimable_grid_points: int = 0  # likewise, of the two-dimensional scan
     unavailable_reason: str = ""
-    # Which way the scan moves the light: along y, but with a fast scanner that turns it more
-    # along x than along y, along x, and the slow scanner's columns are then along y.
-    scan_is_along_x: bool = False
+    # The unit (x, y) direction in which the scan moves the light: y, or the fast scanner's.
+    scan_direction: tuple[float, float] = (0.0, 1.0)
 
     @property
     def max_angle_deg(self) -> float:
@@ -128,28 +127,35 @@ class FootprintResult:
 
     @property
     def field_of_view_y_mm(self) -> float:
-        """The length (mm) along y of the line the chief ray draws over the scan along y.
+        """The length (mm) of the line the chief ray draws over the scan along y; of two
+        scanners turned by an odd angle, over that of the one that moves the light more along y.
 
-        NaN if there is no scan along y (one scanner, turning the light along x), or the chief
-        ray is blocked at either end of it: the field of view then ends somewhere inside the
+        With one scanner, how far its line reaches along y. NaN if it does not scan that way, or
+        the chief ray is blocked at either end: the field of view then ends somewhere inside the
         angles asked for.
         """
-        return self._second_scan_mm(1) if self.scan_is_along_x else self._scan_mm(1)
+        return self._size_mm(1)
 
     @property
     def field_of_view_x_mm(self) -> float:
         """As ``field_of_view_y_mm``, along x."""
-        return self._scan_mm(0) if self.scan_is_along_x else self._second_scan_mm(0)
+        return self._size_mm(0)
 
-    def _scan_mm(self, axis: int) -> float:
-        """The length along x (``axis`` 0) or y (1) of the scan's line."""
-        return _extent_mm(self.scan_chief_ray_points[:, axis])
-
-    def _second_scan_mm(self, axis: int) -> float:
-        """The same of the line across it: the row of the two-dimensional scan in its middle."""
+    def _size_mm(self, axis: int) -> float:
+        """The field of view along x (``axis`` 0) or y (1)."""
+        shares = [abs(share) for share in self.scan_direction]
+        is_odd = min(shares) > NOT_THAT_WAY
         if self.grid_angles_deg.size == 0:
-            return float("nan")
-        return _extent_mm(self.grid_chief_ray_points[self.grid_angles_deg.size // 2, :, axis])
+            if shares[axis] <= NOT_THAT_WAY:
+                return float("nan")
+            return _extent_mm(self.scan_chief_ray_points[:, axis])
+        if axis == int(shares[1] >= shares[0]):  # the scan itself, else the row across it
+            line = self.scan_chief_ray_points
+        else:
+            line = self.grid_chief_ray_points[self.grid_angles_deg.size // 2]
+        if is_odd:  # neither x nor y runs along the line
+            return float(np.hypot(_extent_mm(line[:, 0]), _extent_mm(line[:, 1])))
+        return _extent_mm(line[:, axis])
 
     @property
     def corner_chief_ray_mm(self) -> tuple[float, float]:
@@ -289,6 +295,10 @@ class BackApertureResult:
 
 
 # ----------------------------------------------------------------------------- helpers
+
+
+# A scanner whose direction has no more than this share along x or y does not scan that way.
+NOT_THAT_WAY = 1e-6
 
 
 def _extent_mm(positions: np.ndarray) -> float:
@@ -506,7 +516,6 @@ def compute_footprint(
         grid = _grid_lights(state, state.selected_field, grid_angles)
         flat_points, unaimable_grid = _trace_chief_rays(state, optic, grid)
         grid_points = flat_points.reshape(grid_angles.size, grid_angles.size, 2)
-    scan_x, scan_y = scanners.sweep_direction(state, state.selected_field)
     return FootprintResult(
         field_spots=spots[:field_count],
         field_chief_ray_points=chief_points[:field_count],
@@ -516,7 +525,7 @@ def compute_footprint(
         scan_chief_ray_points=chief_points[field_count:],
         grid_angles_deg=grid_angles,
         grid_chief_ray_points=grid_points,
-        scan_is_along_x=abs(scan_x) > abs(scan_y),
+        scan_direction=scanners.sweep_direction(state, state.selected_field),
         unaimable_grid_points=len(unaimable_grid),
         unaimable_angles_deg=[
             float(angles[number - field_count]) for number in unaimable if number >= field_count
