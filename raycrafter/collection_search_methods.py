@@ -37,7 +37,8 @@ class CollectionSearchMethods:
             The width of the scanned field, in the tissue: the light comes from all over it. By
             default the width of the bench's emitter.
         room_mm : float
-            Kept free behind the objective, as for the laser's dichroic.
+            Kept free behind the objective, as for the laser's dichroic. A datasheet objective has
+            no housing on the bench and ends at its back aperture: add what the real one has behind that.
 
         Raises
         ------

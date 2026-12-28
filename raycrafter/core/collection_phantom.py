@@ -204,6 +204,20 @@ def start_z_mm(state: OpticalState) -> float:
     return back_z
 
 
+def is_without_glass(state: OpticalState) -> bool:
+    """True if the objective is a datasheet or ideal one. The source's rays then start at its back
+    aperture, which in many objectives is inside the housing, and nothing on the bench shows how far
+    that reaches."""
+    index = _objective_index(state)
+    last = None if index is None else state.elements[index]
+    return isinstance(last, PlacedLens) and (last.is_objective or bool(last.sine_condition))
+
+
+def starts_at(source: PhantomSource) -> str:
+    """What of the objective the distances to the lenses are from, in words."""
+    return "back aperture" if is_without_glass(_bench(source.bench)) else "last glass"
+
+
 def wavelength_nm(source: PhantomSource) -> float:
     """The light's one colour."""
     phantom, _emitter = design_phantom(_bench(source.bench))

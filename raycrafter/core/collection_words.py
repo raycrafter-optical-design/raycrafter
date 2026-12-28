@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from raycrafter.core.collection_phantom import PhantomSource
+from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_scene import placing_text
 from raycrafter.core.collection_search import SearchOutcome
 
@@ -117,6 +117,12 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
             "figure follows other and more photons. Designs closer than these errors are about the same.",
             "Lenses are taken as perfectly centred. What the objective's own glass takes is left out.",
         ]
+        if starts_at(source) == "back aperture":
+            taken.append(
+                "The objective is drawn without its glass, so the distance to the first lens is from its "
+                "back aperture. That may be inside its housing, which is not modelled: ask for room "
+                "behind the objective (room_mm) if the housing reaches further."
+            )
         if source.room_mm > scene.clearance_mm:
             taken.append(f"{source.room_mm:g} mm are kept free behind the objective.")
     else:

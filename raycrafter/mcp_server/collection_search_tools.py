@@ -60,8 +60,9 @@ def collection_search_job_tools(
         set_tissue_phantom and an objective marked as back aperture (set_back_aperture; a datasheet
         objective need not be); what stands behind it is left out. Optional there: field_width_mm,
         the width of the scanned field (default: the emitter's), and room_mm, kept free behind the
-        objective for the laser's dichroic. Leave wavelengths_nm out: it is the phantom's. The share
-        is of the light the objective collects; say so.
+        objective for the laser's dichroic. A datasheet objective ends at its back aperture, often inside
+        the real housing: ask how far that reaches and add it to room_mm. Leave
+        wavelengths_nm out: it is the phantom's. The share is of the light the objective collects; say so.
 
         scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
         "parts": [...in the order the light meets them...],

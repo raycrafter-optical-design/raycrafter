@@ -19,7 +19,7 @@ import numpy as np
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.cage_cubes import build as build_cube
 from raycrafter.core.collection_bench_form import Bench, is_phantom, source_of, with_bench
-from raycrafter.core.collection_phantom import PhantomSource
+from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
     CollectionSearchResult,
@@ -523,7 +523,14 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
     if design.cubes:
         facts.append(Fact("Cage cube", ", ".join(design.cubes), "the first turns the light"))
     first, *between, last = design.gaps_mm
-    facts.append(Fact(f"{result.scene.source_name.capitalize()} to first lens", f"{first:.1f} mm"))
+    source = result.scene.source
+    facts.append(
+        Fact(
+            f"{result.scene.source_name.capitalize()} to first lens",
+            f"{first:.1f} mm",
+            f"from its {starts_at(source)}" if isinstance(source, PhantomSource) else "",
+        )
+    )
     facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
     spacers = (design.scene or result.scene).spacers
     for number, cubes in enumerate(spacers, start=1):

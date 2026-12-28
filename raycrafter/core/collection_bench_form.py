@@ -14,10 +14,13 @@ from dataclasses import replace
 from raycrafter.core.collection_phantom import (
     PhantomSource,
     field_width_of,
+    is_without_glass,
     phantom_source,
     source_problem,
+    start_z_mm,
 )
 from raycrafter.core.phantom_settings import design_phantom
+from raycrafter.core.scattered_collection import tissue_top_z
 from raycrafter.core.search_form import (
     CHOICE,
     FROM_NM,
@@ -34,6 +37,7 @@ SOURCE, GUIDE, PHANTOM = "source", "guide", "phantom"
 FIELD, ROOM = "field_mm", "behind_mm"
 USUAL_FIELD_MM = 1.0
 WIDEST_FIELD_MM = 20.0
+SPOT_MM = 0.05  # an emitter narrower than this is the laser's focus, not the field it scans
 GUIDE_ROWS = ("source_mm", "aperture", "colours")  # that only a guide has
 Bench = Callable[[], OpticalState]
 
@@ -54,12 +58,28 @@ def source_of(values: Values, bench: OpticalState) -> PhantomSource:
     return phantom_source(bench, values[FIELD], values[ROOM] or 0.0)
 
 
+def _housing_words(bench: OpticalState, values: Values) -> list[tuple[str, str]]:
+    """That the lenses may be put inside the objective's housing, where the bench cannot tell and no
+    room is asked for."""
+    if values[ROOM] or not is_without_glass(bench):
+        return []
+    from_tissue_mm = start_z_mm(bench) - tissue_top_z(bench)
+    return [
+        (
+            "How far the objective's housing reaches is not known",
+            f"Lenses may stand right behind its back aperture, {from_tissue_mm:.0f} mm from the tissue. "
+            "If that is inside the housing, give the rest of it under More choices.",
+        )
+    ]
+
+
 def with_bench(form: SearchForm, now: Bench) -> SearchForm:
     """The form with the choice of the source at its top, and the rows that a phantom needs."""
 
     def usual_field_mm(_values: Values) -> float:
         bench = now()
-        return USUAL_FIELD_MM if bench.tissue_phantom is None else round(field_width_of(bench), 2)
+        width_mm = 0.0 if bench.tissue_phantom is None else field_width_of(bench)
+        return USUAL_FIELD_MM if width_mm < SPOT_MM else round(width_mm, 2)
 
     source = Row(
         SOURCE,
@@ -92,7 +112,7 @@ def with_bench(form: SearchForm, now: Bench) -> SearchForm:
         ROOM,
         "Free behind the objective",
         (number(ROOM, 0.0, " mm", (0.0, 200.0), 0, empty="none"),),
-        "for the dichroic of the laser, if it stands there",
+        "for the rest of its housing, and the laser's dichroic",
         shown=is_phantom,
     )
 
@@ -155,7 +175,7 @@ def with_bench(form: SearchForm, now: Bench) -> SearchForm:
             "for its centre and for its edge.",
         )
         # The first line about a guide's light is that on its colours
-        return [light, *lines[1:]]
+        return [light, *_housing_words(bench, values), *lines[1:]]
 
     return replace(
         form,

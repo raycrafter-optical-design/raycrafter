@@ -309,3 +309,31 @@ def test_the_ceiling_is_that_of_the_packed_light(light):
     scene = small_scene(light)
     small = replace(scene, detector=replace(scene.detector, part_number=None, size_mm=0.5))
     assert ceiling(small) < ceiling(scene) <= 1.0
+
+
+def test_it_says_that_the_objectives_housing_is_not_known(bench, light):
+    """A datasheet objective ends at its back aperture, here 29 mm from the tissue: inside the
+    housing of a real one."""
+    form = collection_adapter.joined_form(bench._state)
+    values = {**form.starting_values(), "source": collection_bench_form.PHANTOM}
+
+    def said_of(values) -> str:
+        return " ".join(" ".join(line) for line in form.outlook(values))
+
+    assert "back aperture, 29 mm from the tissue" in said_of(values)
+    assert "housing" not in said_of({**values, "behind_mm": 46.0})
+    assert collection_phantom.starts_at(light) == "back aperture"
+
+
+def test_an_emitter_as_small_as_the_lasers_focus_is_not_the_scanned_field():
+    made = Bench(empty=True)
+    made.set_finite_object(True)
+    made.set_field_wavelengths([520.0])
+    made.set_source_medium("WATER")
+    made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    form = collection_adapter.joined_form(made._state)
+    (field,) = next(row for row in form.rows if row.key == collection_bench_form.FIELD).boxes
+    for radius_um, width_mm in ((0.5, collection_bench_form.USUAL_FIELD_MM), (400.0, 0.8)):
+        made.set_emitter(shape="disc", radius_um=radius_um)
+        assert field.follows(form.starting_values()) == width_mm

@@ -105,7 +105,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     *Bound from the last lens*: a guide's light is even over size x NA, this is not (densest in the middle): `most_light_in(size x NA)` = the light in the
     fullest cells (rings x sines x turns), counted on the photons that fill them, so rather too high; `ceiling` is the same curve at the detector's size x NA.
     The bound forwards only counts rays; `PHOTON_ERROR` 0.015 in place of `RAY_ERROR`. Starts: `PHANTOM_STARTS` (the light of each angle meets on the
-    detector, or the objective's back imaged there). One wavelength. Left out: the objective's own glass losses, light not even about the axis (in the bound only).
+    detector, or the objective's back imaged there). One wavelength. A datasheet or ideal objective ends at its back aperture (`is_without_glass`), often inside the real housing: form and notes say so. Left out: the objective's own glass losses, light not even about the axis (in the bound only).
   - **Another score or source** (recipes C to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
