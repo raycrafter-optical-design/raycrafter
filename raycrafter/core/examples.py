@@ -639,8 +639,9 @@ def remote_focusing_olympus() -> OpticalState:
     sample lens, its back aperture (7.2 mm) filled.
 
     With the 354240-B as the remote lens the Strehl ratio stays above 0.8 for some 0.25 mm of
-    focus, the most of the remote lenses compared in #603. With the focus nearer to the objective the
-    light is wider at its back aperture, which cuts some of it: 7 % at 0.04 mm.
+    focus: the best single lens, around the objective's own focus, of those compared in #603. With
+    the focus nearer to the objective the light is wider at its back aperture, which cuts some of
+    it: 7 % at 0.04 mm.
     """
     objective = _catalogue_lens(OLYMPUS_40X, flipped=True, vendor="Other")
     state = _remote_focusing([objective], None, OLYMPUS_40X_BEAM_MM)

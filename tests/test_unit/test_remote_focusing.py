@@ -59,8 +59,9 @@ def test_the_focus_of_an_equal_lens_moves_twice_as_far_as_the_mirror(mirror_shif
 
 
 def test_the_focus_in_water_moves_by_the_ratio_of_the_focal_lengths():
-    """The path the mirror adds, 2 d (1 - cos a), is what the sample takes away, n z (1 - cos b), with
-    sin a = h / f_remote and sin b = h / (n f_sample): for small angles z = 2 d n (f_s / f_r)^2."""
+    """The path the mirror adds, 2 d (1 - cos a), is what the sample takes away, n z (1 - cos b),
+    with sin a = h / f_remote and sin b = h / (n f_sample): for small angles
+    z = 2 d n (f_s / f_r)^2."""
     model, mirror_index = opened("Remote focusing, Olympus 40x")
 
     shift_mm = focus_shift_mm(model, mirror_index, -0.02)
