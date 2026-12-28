@@ -75,6 +75,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **The OPD fan of a perfect wavefront** is a flat line with P-V 0 λ, not rounding noise that fills the plot.
 - **The Cooke triplet and the reverse telephoto from *Help > Examples*** are no longer titled "imported from tmpXXXX.zmx, modified".
 - **The tolerance report of a design that is blurred before any build error** says so first, and that it cannot tell which errors matter. It read "Must do: nothing".
 - **The two-photon spot of a beam that leans steeply behind an ideal lens** was several times too wide, or refused, where no objective could pass its steepest ray: the lens is now left ideal, with a note, as its spot is then several times larger than that of a beam an objective just takes. The curve against scan angle ends there and says why.
