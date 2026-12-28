@@ -65,8 +65,8 @@ def place_labels(
     it fits inside the view, and moved in from the edge where it does not (#303). It takes the
     lowest row in which it clears the label before it and the buttons in the view's corner,
     which start at ``clear_right_px`` in each row. Once every row is taken, it moves left of the
-    buttons if there is room, else beside the label that ends furthest left, unless that would push it out of the view. Only then may
-    two labels overlap, or a button cover one.
+    buttons if there is room, else beside the label that ends furthest left, unless that would
+    push it out of the view. Only then may two labels overlap, or a button cover one.
     """
     row_right_edges_px = [-np.inf] * ROW_COUNT
     places = []
