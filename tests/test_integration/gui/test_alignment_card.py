@@ -15,7 +15,12 @@ from raycrafter.core.alignment_card import (
 from raycrafter.core.examples import EXAMPLES, scan_relay
 from raycrafter.core.footprint_diagram import IMAGE_PLANE
 from raycrafter.core.model import OpticalModel
-from raycrafter.gui.alignment_card_panel import diameter_text, length_text, ring_labels
+from raycrafter.gui.alignment_card_panel import (
+    diameter_text,
+    glowing_picture,
+    length_text,
+    ring_labels,
+)
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
 
@@ -179,3 +184,22 @@ def test_the_card_has_no_text_but_its_ring_numbers(window):
     items = window.alignment_card_panel.plot_widget.getPlotItem().items
     texts = sorted(item.textItem.toPlainText() for item in items if isinstance(item, pg.TextItem))
     assert texts == sorted(ring_labels())
+
+
+def test_the_card_dims_as_a_half_wave_plate_is_turned(application):
+    window = MainWindow()
+    window.files.new_from_example("Laser power control, half-wave plate and cube")
+    panel = window.alignment_card_panel
+    brightest, headings = [], []
+    for plate_deg in (90.0, 67.5, 45.0):
+        window.model.set_polarisation_plate(0, {"axis_deg": plate_deg})
+        settle(window)
+        brightest.append(glowing_picture(panel.result).max())
+        headings.append(panel.property("headingValue"))
+    window.close()
+    assert brightest[0] > 1.5 * brightest[1] > 3.0 * brightest[2]
+    assert [each.split(", ")[1] for each in headings] == [
+        "95 % of light",
+        "48 % of light",
+        "1 % of light",
+    ]

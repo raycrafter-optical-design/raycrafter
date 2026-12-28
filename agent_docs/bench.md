@@ -623,6 +623,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `OpeningView`
   (`show_opening_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
   example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
+  `laser_power_control`: linear light, a half-wave plate 22.5 degrees off it, a polarising cube, the card.
   `remote_focusing` and `remote_focusing_olympus` (#603) share `_remote_focusing`: polarising cube, quarter-wave plate, 354240-B, mirror sent back, a 1:1 relay
   from the remote lens's front focal plane (as seen through the glass) to the sample lens's. The Olympus is no stop there: the beam keeps its width.
   Collimating gaps are solved when built, then locked.

@@ -85,6 +85,11 @@ REMOTE_CUBE_Z_MM = 30.0
 REMOTE_CUBE_MM = 12.7
 REMOTE_COATING = "Thorlabs B"
 REMOTE_GAP_MM = 5.0  # between the cube, the wave plate and the remote lens
+POWER_BEAM_MM = 3.0  # of the example that sets a laser's power
+POWER_PLATE_Z_MM = 40.0
+POWER_CUBE_Z_MM = 70.0
+POWER_CARD_Z_MM = 150.0
+POWER_COATING = "Thorlabs A"  # for the red laser
 OLYMPUS_40X = "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX1"
 OLYMPUS_40X_BEAM_MM = 7.2  # fills its back aperture
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
@@ -622,6 +627,31 @@ def two_photon_cousa() -> OpticalState:
     return state
 
 
+def laser_power_control() -> OpticalState:
+    """Setting a laser's power with a half-wave plate and a polarising cube (#592).
+
+    A red laser, linearly polarised so that all of it would go straight through the cube to the
+    card (the image plane). The plate turns the polarisation by twice the angle it is itself
+    turned, and the cube sends the part at right angles out of its side. The plate starts at 22.5
+    degrees from the laser's polarisation, where about half goes each way: turned by 22.5 degrees
+    one way nearly all the light reaches the card, the other way nearly none.
+    """
+    state = OpticalState(
+        fields=[BeamField(diameter_mm=POWER_BEAM_MM, wavelength_nm=HENE_NM)],
+        source_z=POWER_PLATE_Z_MM,
+        image_z=POWER_CARD_Z_MM,
+    )
+    polarisation.set_source(state, "linear", 90.0)  # straight through a cube that turns to +y
+    plate = polarisation_plates.make_plate(
+        "half_wave_plate", 67.5, HENE_NM, coating=POWER_COATING, z=POWER_PLATE_Z_MM
+    )
+    cube = beam_splitter_cube.make_cube(
+        coating=POWER_COATING, kind="polarising", turns=False, z=POWER_CUBE_Z_MM
+    )
+    placement.insert_elements(state, [plate, cube])
+    return state
+
+
 def remote_focusing() -> OpticalState:
     """Remote focusing with two equal aspheres (#603): a small mirror moves, and the focus of a
     second lens, which stays still, moves twice as far.
@@ -831,6 +861,10 @@ EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView
         "Galilean telescope": (galilean_telescope, _TELESCOPE_VIEW),
         "Keplerian telescope": (keplerian_telescope, _TELESCOPE_VIEW),
         "Basic microscope": (basic_microscope, OpeningView()),
+        "Laser power control, half-wave plate and cube": (
+            laser_power_control,
+            OpeningView("Field", ("alignment_card",), view_3d=True),
+        ),
         "Relay imaging an optical fibre": (
             light_guide_relay,
             OpeningView(plots=("spot", "footprint_diagram")),

@@ -374,7 +374,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.alignment_card` (#448, GUI only): `compute_alignment_card(state, plane, rays)` ->
   `AlignmentCardResult`: the light of every fld on a card at a plane (`card_planes`: IP, EP while
   separate, every `footprint_surfaces` surface; `default_card_plane` EP else IP), one irradiance
-  picture per wavelength (`CardLight`, brightest pixel 1), the selected fld's D4-sigma diameters
+  picture per wavelength (`CardLight`, brightest pixel 1; its `share`, `polarisation.share_at`, is what
+  polarisers and cubes leave: the panel dims the light by it and names it), the selected fld's D4-sigma diameters
   and centroid. The card has a fixed size (Rob 261221: `CARD_HALF_WIDTH_MM`, rings
   `RING_DIAMETERS_MM` 5 to 25 mm across); light beyond it spills off. Rays by
   `field_sweep.trace_to_surface` weighted by `beam_profile`. Each ray
