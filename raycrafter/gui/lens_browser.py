@@ -853,11 +853,19 @@ class CatalogueDrawer(QWidget):
     dismissed = pyqtSignal()
 
     def __init__(
-        self, workspace: QWidget, modes: QWidget, browser: QWidget, share: float = DRAWER_SHARE
+        self,
+        workspace: QWidget,
+        modes: QWidget,
+        browser: QWidget,
+        share: float = DRAWER_SHARE,
+        leaves_plots: bool = False,
     ) -> None:
         super().__init__(workspace.window())
         # Of the analysis width; never narrower than the content needs, so 0 fits the content.
         self.share = share
+        # True for one used beside the plots (#605): it covers no more than it needs, and washes
+        # nothing out.
+        self.leaves_plots = leaves_plots
         self.workspace = workspace
         self.modes = modes
         self.browser = browser
@@ -902,10 +910,15 @@ class CatalogueDrawer(QWidget):
         top = analysis_top(self.modes)
         origin = area.mapTo(self.parentWidget(), QPoint(-1, top))
         room = OVERHANG_PX + SHADOW_SPREAD_PX
-        self.setGeometry(
-            origin.x(), origin.y() - room, area.width() + 1, area.height() - top + 2 * room
-        )
+        width = self.body_width() + SHADOW_SPREAD_PX if self.leaves_plots else area.width() + 1
+        self.setGeometry(origin.x(), origin.y() - room, width, area.height() - top + 2 * room)
         self._position_browser()
+
+    def body_width(self) -> int:
+        """How wide it is once open, its shadow apart."""
+        whole = self.workspace.width() + 1
+        wanted = round(whole * self.share)
+        return min(whole, max(wanted, self.browser.minimumSizeHint().width()))
 
     def _wash_area(self) -> QRect:
         """The part of the drawer over the analysis plots, which it washes out."""
@@ -914,8 +927,7 @@ class CatalogueDrawer(QWidget):
 
     def _position_browser(self) -> None:
         fraction = self.slide.currentValue() or 0.0
-        wanted = round(self.width() * self.share)
-        width = min(self.width(), max(wanted, self.browser.minimumSizeHint().width()))
+        width = self.body_width()
         self.browser.setGeometry(
             round((fraction - 1) * width),
             SHADOW_SPREAD_PX,
@@ -931,7 +943,8 @@ class CatalogueDrawer(QWidget):
         wash = QColor(palette.PAPER)
         wash.setAlphaF(0.78 * (self.slide.currentValue() or 0.0))
         painter = QPainter(self)
-        painter.fillRect(self._wash_area(), wash)
+        if not self.leaves_plots:
+            painter.fillRect(self._wash_area(), wash)
         body = self.browser.geometry()
         painter.drawPixmap(
             body.x() - SHADOW_SPREAD_PX,
@@ -942,6 +955,8 @@ class CatalogueDrawer(QWidget):
     def mousePressEvent(self, event) -> None:
         """Clicking the exposed wash returns to Move; a click on the strips that hold the shadow,
         above and below, does nothing."""
+        if self.leaves_plots:
+            return
         if not self.browser.geometry().contains(event.pos()) and self._wash_area().contains(
             event.pos()
         ):

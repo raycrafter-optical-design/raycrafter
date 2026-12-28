@@ -345,7 +345,7 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
-        self.window.instruments.show_cube_in_drawer(element_index)
+        self.window.instruments.show_in_drawer(element_index)
         self.objectives.follow_selection()
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
