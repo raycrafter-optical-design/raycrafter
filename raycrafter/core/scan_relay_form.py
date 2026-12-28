@@ -60,7 +60,14 @@ from raycrafter.core.search_objective import (
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
 
 RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
+RELAY_MINUTES_ANY_COATING = "up to 60 minutes"
+
 RELAY_ROOM, WANDER = "room", "wander"
+
+
+def _minutes(values: Values) -> str:
+    """About how long the search takes."""
+    return RELAY_MINUTES_ANY_COATING if values["any_coating"] else RELAY_MINUTES
 
 
 def widened(values: Values) -> float:
@@ -138,7 +145,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                 6,
                 "At most 3 in each.",
                 "Fewer are less sharp.",
-                lambda _values: RELAY_MINUTES,
+                _minutes,
             ),
         }
 
@@ -257,7 +264,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             ),
             *unconfirmed_words(values),
             relay_colours_words(values),
-            time_words(RELAY_MINUTES, values["any_coating"]),
+            time_words(_minutes(values)),
         ],
         folded=folded,
         hints=hints,

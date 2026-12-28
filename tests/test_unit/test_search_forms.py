@@ -325,14 +325,18 @@ def test_a_quantity_that_two_searches_ask_for_has_one_name_sign_and_unit():
 
 
 @pytest.mark.parametrize("form", ALL_FORMS[:4], ids=lambda form: form.key)
-def test_a_form_says_that_any_coating_takes_much_longer(form):
-    values = {**form.starting_values(), "any_coating": True}
-    said = [line for pair in form.outlook(values) for line in pair]
-    assert "It takes much longer with any coating" in said
-    assert not any("minutes" in line for line in said)
-    assert "minutes" not in form.hints(values).get("lenses", "")
+def test_a_form_says_how_long_any_coating_takes(form):
+    (box,) = next(row for row in form.every_row if row.key == "lenses").boxes
+    for count, _name in box.choices:
+        said = []
+        for any_coating in (False, True):
+            values = {**form.starting_values(), "most_lenses": count, "any_coating": any_coating}
+            said.append(
+                next(head for head, _ in form.outlook(values) if head.startswith("It takes"))
+            )
+        assert "minutes" in said[1] and said[0] != said[1]
     coating = next(row for row in form.every_row if row.key == "coating")
-    assert "much longer" in coating.hint
+    assert "longer" in coating.hint
 
 
 def test_no_text_beside_a_value_says_either_way():

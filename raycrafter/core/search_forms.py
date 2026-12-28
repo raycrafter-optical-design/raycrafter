@@ -173,9 +173,6 @@ def lens_number_words(
         How long the search takes, from the values.
     """
     most = values["most_lenses"]
-    if values.get("any_coating"):  # the times were measured with coatings for the colours
-        usually = f"{usual} is a good start. " if most == usual else ""
-        return f"{usually}{more if most >= usual else fewer}".strip()
     start = minutes({**values, "most_lenses": usual})
     if most == usual:
         fewer_too = ": the best with fewer is shown too" if usual > 2 else ""
@@ -225,7 +222,7 @@ def coating_row() -> Row:
                 tip="Which coatings are taken",
             ),
         ),
-        hint="any takes much longer to search, and loses more light",
+        hint="any takes longer to search, and loses more light",
     )
 
 
@@ -358,11 +355,31 @@ SCAN_MINUTES = {
     5: "up to 12 minutes",
 }
 EXPANDER_MINUTES = {2: "1 to 3 minutes", 3: "1 to 4 minutes"}
+# With any coating there are up to three times the lenses. On the PC with two or three other searches
+# beside each: a tube lens of one 196 s, of two 276 s, of three 856 s; a scan lens of two 272 s, of
+# three 538 s, of four 887 s, of five 974 s (1298 s at 75 mm with five wavelengths); a beam expander of
+# two 219 s, of three 246 s
+TUBE_MINUTES_ANY_COATING = {1: "up to 4 minutes", 2: "up to 5 minutes", 3: "up to 15 minutes"}
+SCAN_MINUTES_ANY_COATING = {
+    2: "up to 5 minutes",
+    3: "up to 10 minutes",
+    4: "up to 15 minutes",
+    5: "up to 25 minutes",
+}
+EXPANDER_MINUTES_ANY_COATING = {2: "up to 4 minutes", 3: "up to 5 minutes"}
 
 
-def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
-    """About how long a search takes, by its number of lenses."""
-    return lambda values: minutes[values["most_lenses"]]
+def _minutes_of(
+    minutes: Mapping[int, str], any_coating: Mapping[int, str]
+) -> Callable[[Values], str]:
+    """About how long a search takes, by its number of lenses: with coatings made for the colours, and
+    with any."""
+    return lambda values: (any_coating if values["any_coating"] else minutes)[values["most_lenses"]]
+
+
+_tube_minutes = _minutes_of(TUBE_MINUTES, TUBE_MINUTES_ANY_COATING)
+_scan_minutes = _minutes_of(SCAN_MINUTES, SCAN_MINUTES_ANY_COATING)
+_expander_minutes = _minutes_of(EXPANDER_MINUTES, EXPANDER_MINUTES_ANY_COATING)
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
@@ -403,15 +420,8 @@ def _minutes_onto_detector(values: Values) -> str:
     return f"about {5.0 * round(minutes / 5.0):.0f} minutes"
 
 
-def time_words(minutes: str, any_coating: bool = False) -> tuple[str, str]:
-    """How long a search takes, for a form's outlook. ``minutes`` are with coatings made for the
-    colours: with any coating there are many more lenses to try."""
-    if any_coating:
-        return (
-            "It takes much longer with any coating",
-            "It can take hours. You can go on working meanwhile, and end it early with the best "
-            "designs so far.",
-        )
+def time_words(minutes: str) -> tuple[str, str]:
+    """How long a search takes, for a form's outlook."""
     return (
         f"It takes {minutes}",
         "Longer on a busy computer. You can go on working meanwhile, and end it early with the best "
@@ -483,7 +493,7 @@ def tube_lens_form() -> SearchForm:
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
             "lenses": lens_number_words(
-                values, 3, "", "A third lens is often worth it.", _minutes_of(TUBE_MINUTES)
+                values, 3, "", "A third lens is often worth it.", _tube_minutes
             ),
         }
 
@@ -587,7 +597,7 @@ def tube_lens_form() -> SearchForm:
             *unconfirmed_words(values),
             SCANNING_TOO,
             colours_words(values),
-            time_words(TUBE_MINUTES[values["most_lenses"]], values["any_coating"]),
+            time_words(_tube_minutes(values)),
         ],
         folded=shared_words,
         hints=hints,
@@ -646,7 +656,7 @@ def scan_lens_form() -> SearchForm:
             3,
             "4 or 5 help most over a wide range of colours.",
             "A third lens is often worth it.",
-            _minutes_of(SCAN_MINUTES),
+            _scan_minutes,
         )
         angle = f"scans a line {image_mm:.1f} mm long"
         return {**shared_hints(values), "angle": angle, "lenses": lenses}
@@ -710,7 +720,7 @@ def scan_lens_form() -> SearchForm:
                 "with a tube lens behind it.",
             ),
             colours_words(values),
-            time_words(SCAN_MINUTES[values["most_lenses"]], values["any_coating"]),
+            time_words(_scan_minutes(values)),
         ],
         folded=shared_words,
         hints=hints,
@@ -742,7 +752,7 @@ def expander_form() -> SearchForm:
         ratio = values["out_mm"] / values["in_mm"]
         width = f"{ratio:.3g} times as wide as before"
         lenses = lens_number_words(
-            values, 2, "A third lens is seldom needed.", "", _minutes_of(EXPANDER_MINUTES)
+            values, 2, "A third lens is seldom needed.", "", _expander_minutes
         )
         return {**shared_hints(values), "out": width, "focus": focus, "lenses": lenses}
 
@@ -793,7 +803,7 @@ def expander_form() -> SearchForm:
         ),
         outlook=lambda values: [
             colours_words(values),
-            time_words(EXPANDER_MINUTES[values["most_lenses"]], values["any_coating"]),
+            time_words(_expander_minutes(values)),
         ],
         folded=lambda values: shared_words(values, says_longest=False),
         hints=hints,

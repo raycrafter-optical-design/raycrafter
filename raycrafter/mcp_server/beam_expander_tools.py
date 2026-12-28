@@ -71,7 +71,8 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         clear over this many times the light on it. suppliers both; preferred_supplier: a design
         with another supplier's lens is listed only if better than the preferred one's best by
         more than preference_margin_percent (5) of the Strehl ratio; any_coating false: only
-        parts sold with a coating made for all the wavelengths; leave_out: part numbers not to
+        parts sold with a coating made for all the wavelengths (true: any part;
+        other_coatings says what they gain); leave_out: part numbers not to
         use; designs: how many to return (10). as_built false skips the simulated builds: a
         quick look, ranked on paper only.
         adjustments false skips what to make adjustable in each design (a minute in all).

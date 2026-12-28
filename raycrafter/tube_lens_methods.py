@@ -105,7 +105,8 @@ class TubeLensMethods:
             Of the lenses. By default every lens wide enough for the whole light at the first
             lens, up to 2.2 times that width.
         any_coating : bool
-            False: only parts sold with a coating made for all the wavelengths.
+            False: only parts sold with a coating made for all the wavelengths. True: any part,
+            which takes up to 15 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional

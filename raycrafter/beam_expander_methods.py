@@ -103,7 +103,8 @@ class BeamExpanderMethods:
             Of the lenses. By default up to twice the clear width that the wider beam needs, and
             one-inch lenses in any case.
         any_coating : bool
-            False: only parts sold with a coating made for all the wavelengths.
+            False: only parts sold with a coating made for all the wavelengths. True: any part,
+            which takes up to 5 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional
