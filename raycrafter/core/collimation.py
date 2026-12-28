@@ -7,7 +7,8 @@ so a spot on an image plane says little. These readouts, for the selected field,
   (as ``gap_optimisation`` measures it), beside the diffraction angle 1.22 wavelength / D of
   a beam as wide as the output;
 - the **output diameter**, across the direction the beam travels, where it leaves the last
-  lens, and its ratio to the input diameter at the source plane;
+  lens, and its ratio to the input diameter at the source plane (of a beam that scanning mirrors
+  cut, the diameter there of the light that gets through);
 - the **angular magnification**: how much the output direction turns when the input beam is
   tilted a little from the axis (e.g. -2 for a 2x beam reducer of two positive lenses).
 
@@ -39,6 +40,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
     trace_reference_rays,
 )
+from raycrafter.core.scanners import is_scanned
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.spots import fit_is_better, pattern_is_cut
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
@@ -71,7 +73,8 @@ class CollimationResult:
     divergence_urad: float = float("nan")  # RMS angle to the mean direction
     diffraction_angle_urad: float = float("nan")  # 1.22 wavelength / output diameter
     output_diameter_mm: float = float("nan")
-    input_diameter_mm: float = float("nan")  # a beam's, at the source plane
+    # A beam's, at the source plane; a scanned one's as far as it gets through
+    input_diameter_mm: float = float("nan")
     angular_magnification: float = float("nan")  # of a beam, with a collimated output
     unavailable_reason: str = ""
     # With a cylindrical lens, each section's beam, in place of the three above (NaN then).
@@ -108,16 +111,11 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     input_diameter_mm = float("nan")
     input_widths_mm = (float("nan"), float("nan"))
     if isinstance(light, BeamField):
-        # Read before the trace moves the rays on; they start at the start of the axis.
+        # Read before the trace moves the rays on.
         launched = np.asarray(rays.i, dtype=float) > 0
         launched &= ray_weights(state, light, spot_x, spot_y) > 0.0  # not beside a scanner (#507)
-        to_source_mm = state.beam_reference_z() - AXIS_START_Z
-        direction = _directions(rays)[launched]
-        crossing = np.column_stack([rays.x, rays.y])[launched]
-        crossing = crossing + to_source_mm * direction[:, :2] / direction[:, 2:]
         if launched.any():
-            input_diameter_mm = _diameter_mm(crossing, direction)
-            input_widths_mm = _widths_mm(crossing, direction)
+            input_diameter_mm, input_widths_mm = _input_size(state, rays, launched)
 
     trace_rays(optic, rays)
     through = transmitted(rays)
@@ -142,6 +140,11 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
             input_diameter_mm=input_diameter_mm,
             unavailable_reason="Too little light gets through to measure",
         )
+    if isinstance(light, BeamField) and is_scanned(state, light):
+        # The scanners cut the beam, so what they let through is compared with the same light
+        # at the source plane: else the ratio would be that of a cut beam over a whole one.
+        (as_launched,) = launch_fields(state, [light], optic, pupil_x, pupil_y)
+        input_diameter_mm, input_widths_mm = _input_size(state, as_launched, through)
     direction = _directions(rays)[through]
     divergence_urad = rms_divergence_urad(direction, weights)
 
@@ -183,6 +186,18 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
             y_section=y_beam,
         )
     return result
+
+
+def _input_size(
+    state: OpticalState, launched_rays, counted: np.ndarray
+) -> tuple[float, tuple[float, float]]:
+    """The diameter (mm) at the source plane, and the widths along x and y, of a beam's rays as
+    launched (not yet traced: they start at the start of the axis); ``counted`` marks which."""
+    direction = _directions(launched_rays)[counted]
+    crossing = np.column_stack([launched_rays.x, launched_rays.y])[counted]
+    to_source_mm = state.beam_reference_z() - AXIS_START_Z
+    crossing = crossing + to_source_mm * direction[:, :2] / direction[:, 2:]
+    return _diameter_mm(crossing, direction), _widths_mm(crossing, direction)
 
 
 def rms_divergence_urad(directions: np.ndarray, weights: np.ndarray | None = None) -> float:

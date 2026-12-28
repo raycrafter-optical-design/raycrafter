@@ -110,3 +110,17 @@ def test_a_beam_with_vergence_is_measured_at_the_source_plane():
     model = telescope()
     model.state.fields = [BeamField(diameter_mm=8.0, vergence_dioptres=0.5)]
     assert compute_collimation(model.state).input_diameter_mm == pytest.approx(8.0, rel=1e-6)
+
+
+def test_a_beam_the_scanners_cut_is_compared_with_the_light_that_gets_through(tmp_path):
+    """The galvo pair's mirrors cut the beam: its cut output over the whole input read 2.56x, and
+    2.48x once a ZMX file had made the mirrors' plates rectangles. The relay is 3x."""
+    model = OpticalModel()
+    model.new_design_from_example("Galvo pair, scan and tube lens")
+    model.save_zmx(tmp_path / "pair.zmx")
+    imported = OpticalModel()
+    imported.load_zmx(tmp_path / "pair.zmx")
+    for state in (model.state, imported.state):
+        result = compute_collimation(state)
+        assert result.diameter_ratio == pytest.approx(3.004, abs=0.001)
+        assert result.diameter_ratio == pytest.approx(-1.0 / result.angular_magnification, rel=1e-3)
