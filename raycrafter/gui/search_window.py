@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from PyQt6.QtCore import QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent, QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
 from PyQt6.QtWidgets import (
     QDialog,
@@ -814,6 +814,17 @@ class SearchWindow(QDialog):
         self.searched_panel.setGeometry(20, foot - height, width, height)
 
     # ------------------------------------------------------------------ Qt
+
+    def changeEvent(self, event: QEvent | None) -> None:
+        """The user comes back to the window, maybe from the bench: a form may ask for what is there."""
+        super().changeEvent(event)
+        if (
+            event is not None
+            and event.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and self.values_page is not None
+        ):
+            self.values_page.look_again()
 
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """Keep the panel above its button."""

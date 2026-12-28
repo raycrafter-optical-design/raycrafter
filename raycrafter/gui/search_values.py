@@ -476,6 +476,10 @@ class ValuesPage(QWidget):
         name = next((row.name for row in self.form.every_row if row.key == key), "")
         return f"{name}: {why}." if key else ""
 
+    def look_again(self) -> None:
+        """Bring the words up to date with the bench, which may have changed meanwhile."""
+        self._changed()
+
     def _changed(self) -> None:
         """Bring the drawing and all the words up to date with the values."""
         if not hasattr(self, "sketch"):  # the first boxes are still being filled in

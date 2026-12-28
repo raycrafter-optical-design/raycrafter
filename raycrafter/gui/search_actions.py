@@ -80,7 +80,9 @@ class SearchActions:
         from raycrafter.gui.search_window import SearchWindow
 
         self.jobs = LensSearchJobs()
-        self.search_window = SearchWindow(joined_searches(self.jobs), first_page_drawings())
+        self.search_window = SearchWindow(
+            joined_searches(self.jobs, lambda: self.window.model.state), first_page_drawings()
+        )
         self.search_window.setStyleSheet(style_sheet())  # it is no child of the main window
         self.search_window.fit_to_screen()
         self.search_window.design_opened.connect(self.open_design)

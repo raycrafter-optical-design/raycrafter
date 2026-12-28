@@ -484,7 +484,9 @@ def build_server(
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.lens_swap_jobs = swaps  # type: ignore[attr-defined]
     collection_searches = CollectionSearchJobs()
-    for job_tool in collection_search_job_tools(collection_searches):
+    for job_tool in collection_search_job_tools(
+        collection_searches, lambda: _design_now(tools, link_client, model_lock)
+    ):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.collection_search_jobs = collection_searches  # type: ignore[attr-defined]
     tube_lens_searches = TubeLensJobs()

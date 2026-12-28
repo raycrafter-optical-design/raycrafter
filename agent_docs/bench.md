@@ -542,7 +542,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
   `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
   counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.scan_relay_adapter`, `c.expander_adapter`, `c.collection_adapter`,
-  `c.lens_swap_adapter`. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  `c.lens_swap_adapter`. `c.collection_bench_form` adds "the tissue phantom and objective on your bench" to the detector form: `joined_form(now)`
+  asks the bench each time, `DetectorSearch` sends it along, and `SearchWindow.changeEvent` looks again when the user comes back. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
 - Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made

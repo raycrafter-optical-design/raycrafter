@@ -388,6 +388,7 @@ def onto_detector(
     detector_mm: float,
     housing: tuple[np.ndarray, np.ndarray] | None,
     names: tuple[str, str],
+    is_parallel: bool = False,
 ) -> Sketch:
     """Light from a small source, through lenses and cage cubes, onto a small detector. The sizes
     are true; where the lenses stand between the cubes, and their focal lengths, are only drawn so.
@@ -407,6 +408,8 @@ def onto_detector(
         heights (``detector_parts.housing_profile_mm``).
     names : (str, str)
         Of the source and the detector.
+    is_parallel : bool
+        True for light that leaves the whole width of the source about parallel, as an objective's.
     """
     focal_length = 1.26 * lens_half_mm
     gap = 0.63 * lens_half_mm
@@ -425,7 +428,11 @@ def onto_detector(
     end_z = lens_zs[-1] + focal_length
     # The first lens makes the light parallel, the last a focus; one between is weak
     weak = [(each, math.inf) for each in lens_zs[1:-1]]
-    bending = [(lens_zs[0], focal_length), *weak, (lens_zs[-1], focal_length)]
+    bending = [
+        (lens_zs[0], math.inf if is_parallel else focal_length),
+        *weak,
+        (lens_zs[-1], focal_length),
+    ]
     lines = []
     if housing is not None:
         lines = [
@@ -434,7 +441,12 @@ def onto_detector(
         ]
     return Sketch(
         rays=[
-            SketchRay(ray_through((0.0, 0.0), share * slope, bending, end_z)) for share in FIVE_RAYS
+            SketchRay(
+                ray_through((0.0, 0.4 * source_mm * share), 0.0, bending, end_z)
+                if is_parallel
+                else ray_through((0.0, 0.0), share * slope, bending, end_z)
+            )
+            for share in FIVE_RAYS
         ],
         lenses=[SketchLens(each, lens_half_mm) for each in lens_zs],
         cubes=cubes,

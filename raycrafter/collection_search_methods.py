@@ -1,9 +1,10 @@
 """The ``Bench`` methods of the light collection search (#593): find the lenses that put most of
-a light guide's light on a detector.
+a light guide's light on a detector, or of the light of the bench's tissue phantom behind its
+objective (``phantom_light``).
 
 ``Bench`` (``raycrafter.api``) inherits them. The search runs here, with the same core functions
-as the agents' background job (``raycrafter.core.collection_search``); it does not look at the
-bench's own design and changes nothing. ``open_found_design`` (``tube_lens_methods``) puts one of
+as the agents' background job (``raycrafter.core.collection_search``); it changes nothing on
+the bench. ``open_found_design`` (``tube_lens_methods``) puts one of
 the designs found on the bench.
 """
 
@@ -12,13 +13,50 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 
+from raycrafter.core.collection_phantom import PhantomSource, phantom_source
 from raycrafter.core.collection_results import CollectionSearchResult, finish
 from raycrafter.core.collection_scene import CollectionScene, scene_from_plain
 from raycrafter.core.collection_search import search_collection
+from raycrafter.core.state import OpticalState
 
 
 class CollectionSearchMethods:
     """The light collection search, for ``Bench`` to inherit."""
+
+    _state: Callable[[], OpticalState]  # of ``Bench``
+
+    def phantom_light(
+        self, field_width_mm: float | None = None, room_mm: float = 0.0
+    ) -> PhantomSource:
+        """The light of the bench's tissue phantom as it leaves the objective, as the ``source`` of
+        ``find_collection_lenses``. What stands behind the objective is left out.
+
+        Parameters
+        ----------
+        field_width_mm : float, optional
+            The width of the scanned field, in the tissue: the light comes from all over it. By
+            default the width of the bench's emitter.
+        room_mm : float
+            Kept free behind the objective, as for the laser's dichroic.
+
+        Raises
+        ------
+        ValueError
+            If the bench has no tissue phantom, or no lens marked as back aperture (a datasheet
+            objective need not be marked).
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> from raycrafter.core.collection_scene import recipe_a
+        >>> bench = Bench(empty=True)
+        >>> bench.set_source_medium("WATER")  # doctest: +SKIP
+        >>> bench.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)  # doctest: +SKIP
+        >>> bench.set_tissue_phantom("ZINTER_2011_LS100")  # doctest: +SKIP
+        >>> light = bench.phantom_light(field_width_mm=1.0)  # doctest: +SKIP
+        >>> result = bench.find_collection_lenses(recipe_a(source=light))  # doctest: +SKIP
+        """
+        return phantom_source(self._state(), field_width_mm, room_mm)
 
     def find_collection_lenses(
         self,
@@ -31,7 +69,10 @@ class CollectionSearchMethods:
         """Find the catalogue lenses that put most of a light guide's light on a detector. Two
         lenses take a minute or two (about five with no cube between them: most pairs are then only
         looked at), three about five, four about ten and five about twenty, and only a part of the
-        combinations of more than two can be tried. The bench is neither used nor changed.
+        combinations of more than two can be tried. The bench is not changed, and only used by
+        ``phantom_light``, whose light may stand in place of the guide's; the shares are then of the
+        light that the objective collects, with ``centre_score`` and ``edge_score`` for the scanned
+        field's centre and edge, and ``score_error``, as the light is counted on photons.
 
         The limits of the other searches are not offered here: no room can be asked to stay free for
         something else (only ``clearance_mm`` on either side of each lens, and ``gap_after_mm`` behind a

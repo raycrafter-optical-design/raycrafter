@@ -25,6 +25,7 @@ from raycrafter.core import (
     scan_relay_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.collection_bench_form import is_phantom
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_curve import finer
@@ -295,13 +296,30 @@ class BetterLensSearch(WorkerSearch):
         return lens_swap_adapter.swapped_bench(self.now(), known, found, self.swapped)
 
 
-def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:
-    """Every search that can be used in the window, in the order of its first page."""
+class DetectorSearch(WorkerSearch):
+    """The search for the lenses that bring light onto a detector: from a light guide, or from the
+    tissue phantom and the objective on the bench, which ``now`` gives as it is by then."""
+
+    def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
+        super().__init__(collection_adapter.joined_form(now), jobs)
+        self.now = now
+
+    def start(self, values: Mapping[str, Any]) -> WorkerRun:
+        """As ``WorkerSearch.start``."""
+        if not is_phantom(values):
+            return super().start(values)
+        job_id = self.jobs.start(self.form.key, values, state_to_dict(self.now()))
+        return WorkerRun(self, job_id, values)
+
+
+def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> list[WorkerSearch]:
+    """Every search that can be used in the window, in the order of its first page. ``now`` gives
+    the bench as it is by then."""
     adapters = (
         tube_lens_adapter,
         scan_lens_adapter,
         scan_relay_adapter,
         expander_adapter,
-        collection_adapter,
     )
-    return [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]
+    searches = [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]
+    return [*searches, DetectorSearch(now, jobs)]

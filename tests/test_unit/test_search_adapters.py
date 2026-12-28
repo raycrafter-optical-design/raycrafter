@@ -55,6 +55,7 @@ from raycrafter.core.search_report import (
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
+from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -380,13 +381,13 @@ def jobs():
 
 
 def test_every_joined_search_has_its_worker(jobs):
-    keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs)]
+    keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs, OpticalState)]
     assert keys == [TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE, EXPANDER, ONTO_DETECTOR]
     assert set(lens_search_worker.RUN) == set(keys)
 
 
 def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     run = tube.start(tube_values(most_lenses=1, edmund=False))
     assert run.progress().fraction == 0.0 and run.progress().doing
     deadline = time.monotonic() + 240.0
@@ -405,13 +406,13 @@ def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
 
 
 def test_a_search_that_makes_no_sense_fails_with_its_reason(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     with pytest.raises(RuntimeError, match="focal length"):
         ended(tube.start(tube_values(focal_mm=-5.0)))
 
 
 def test_a_search_can_be_finished_early_or_cancelled(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     run = tube.start(tube_values())
     run.finish_now()
     assert ended(run).stopped

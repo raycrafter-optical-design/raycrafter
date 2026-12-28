@@ -9,6 +9,7 @@ so far. A line with a bench under ``curve_of`` is answered with the points of it
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TextIO
@@ -33,6 +34,7 @@ from raycrafter.core.search_forms import (
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
+    SearchResult,
     progress_to_plain,
     report_to_plain,
 )
@@ -46,7 +48,11 @@ RUN = {
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
-RUN_ON_BENCH = {BETTER_LENS: lens_swap_adapter.run}  # these begin with the design on the bench
+# These begin with the design on the bench: that onto a detector only if its light comes from there
+RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {
+    BETTER_LENS: lens_swap_adapter.run,
+    ONTO_DETECTOR: collection_adapter.run,
+}
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
@@ -65,7 +71,7 @@ def _answer(request: dict, replies: TextIO) -> dict:
 
     try:
         key, values, stop = request["search"], request["values"], Path(request["stop_file"]).exists
-        if key in RUN_ON_BENCH:
+        if "bench" in request:
             result = RUN_ON_BENCH[key](values, news, stop, state_from_dict(request["bench"]))
         else:
             result = RUN[key](values, news, stop)

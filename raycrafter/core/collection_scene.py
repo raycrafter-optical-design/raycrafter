@@ -27,6 +27,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
+from raycrafter.core.collection_phantom import PhantomSource, most_light_in, wavelength_nm
 from raycrafter.core.detector_parts import (
     DetectorPart,
     check_housing,
@@ -44,6 +45,10 @@ REFLECTED = "reflected"  # the light is turned by 90 degrees in the cube
 STRAIGHT = "straight"  # it goes straight through
 WAYS = (REFLECTED, STRAIGHT)
 ROUND, SQUARE = "round", "square"
+GUIDE, PHANTOM = (
+    "guide",
+    "phantom",
+)  # the ``kind`` of a source as plain data; a guide's may be left out
 
 DEFAULT_CLEARANCE_MM = 2.0
 DEFAULT_FOCAL_LENGTHS_MM = (8.0, 80.0)
@@ -160,15 +165,17 @@ class CollectionScene:
 
     Attributes
     ----------
-    source : GuideSource
+    source : GuideSource or PhantomSource
+        A light guide's end, or the light of a tissue phantom behind an objective.
     parts : tuple of LensSlot, CageCube or GlassCube
         In the order the light meets them.
     detector : DetectorChoice
     clearance_mm : float
-        The least air between glass and the guide's end, a cube's face, the front of the
-        detector's housing or another lens. It stands for the lens mounts, which are not known.
+        The least air between glass and the source (the guide's end, the objective's back), a
+        cube's face, the front of the detector's housing or another lens. It stands for the lens
+        mounts, which are not known.
     wavelengths_nm : tuple of float
-        The score is the mean over them.
+        The score is the mean over them. A phantom's light has one, its own.
     suppliers : tuple of str or None
         Whose lenses are taken, by their full names (``CatalogEntry.vendor``); None for all.
     preferred_supplier : str or None
@@ -177,13 +184,13 @@ class CollectionScene:
     preference_margin_points : float
         In points of the share of light (5 means 0.05), for each such lens.
     longest_mm : float or None
-        The longest the design may be, from the guide's end to the detector's active area.
+        The longest the design may be, from the source to the detector's active area.
     any_placing : bool
         True if the lens slots may also stand at other places among the cubes than ``parts``
         says (``placings``). Two slots have one placing only.
     """
 
-    source: GuideSource
+    source: GuideSource | PhantomSource
     parts: tuple[LensSlot | CageCube | GlassCube, ...]
     detector: DetectorChoice
     clearance_mm: float = DEFAULT_CLEARANCE_MM
@@ -193,6 +200,16 @@ class CollectionScene:
     preference_margin_points: float = DEFAULT_MARGIN_POINTS
     longest_mm: float | None = None
     any_placing: bool = False
+
+    @property
+    def from_objective(self) -> bool:
+        """True for the light of a phantom behind an objective, False for a light guide's."""
+        return isinstance(self.source, PhantomSource)
+
+    @property
+    def source_name(self) -> str:
+        """What the light comes from, in a word: "guide" or "objective"."""
+        return "objective" if self.from_objective else "guide"
 
     @property
     def slots(self) -> tuple[LensSlot, ...]:
@@ -222,11 +239,17 @@ def check_scene(scene: CollectionScene) -> None:
     """
     _check_numbers(scene)
     source = scene.source
-    check_settings(source.diameter_mm, source.numerical_aperture)
-    if source.numerical_aperture >= 1.0:
-        raise ValueError(f"In air a guide's NA is below 1, not {source.numerical_aperture:g}")
-    if source.medium != AIR:
-        raise ValueError(f"The search works in air only, not with the guide in {source.medium}")
+    if isinstance(source, PhantomSource):
+        if tuple(scene.wavelengths_nm) != (wavelength_nm(source),):
+            raise ValueError(
+                f"A phantom's light has one wavelength, its own: {wavelength_nm(source):g} nm"
+            )
+    else:
+        check_settings(source.diameter_mm, source.numerical_aperture)
+        if source.numerical_aperture >= 1.0:
+            raise ValueError(f"In air a guide's NA is below 1, not {source.numerical_aperture:g}")
+        if source.medium != AIR:
+            raise ValueError(f"The search works in air only, not with the guide in {source.medium}")
     if not scene.wavelengths_nm:
         raise ValueError("A search needs at least one wavelength")
     if len(set(scene.wavelengths_nm)) < len(scene.wavelengths_nm):
@@ -239,7 +262,7 @@ def check_scene(scene: CollectionScene) -> None:
         )
     if not isinstance(scene.parts[0], LensSlot) or not isinstance(scene.parts[-1], LensSlot):
         raise ValueError(
-            "The first and the last part must be lens slots: a cube next to the guide or the "
+            f"The first and the last part must be lens slots: a cube next to the {scene.source_name} or the "
             "detector, with no lens between, is not served yet"
         )
     for part in scene.parts:
@@ -285,13 +308,20 @@ def _check_numbers(scene: CollectionScene) -> None:
         if not isinstance(several, (tuple, list)):
             raise ValueError(f"The {name} must be a list, not {several!r}")
     positive: list[tuple[str, Any]] = [
-        ("guide's diameter", scene.source.diameter_mm),
-        ("guide's NA", scene.source.numerical_aperture),
         ("detector's size", scene.detector.size_mm),
         *(("wavelength", each) for each in scene.wavelengths_nm),
     ]
+    source = scene.source
+    if isinstance(source, GuideSource):
+        positive += [
+            ("guide's diameter", source.diameter_mm),
+            ("guide's NA", source.numerical_aperture),
+        ]
+    else:
+        positive.append(("width of the scanned field", source.field_width_mm))
     zero_too: list[tuple[str, Any]] = [
         ("clearance", scene.clearance_mm),
+        ("room behind the objective", getattr(scene.source, "room_mm", 0.0)),
         ("margin for the preferred supplier", scene.preference_margin_points),
     ]
     if scene.longest_mm is not None:
@@ -492,11 +522,15 @@ def source_etendue_mm2(source: GuideSource) -> float:
 
 
 def ceiling(scene: CollectionScene) -> float:
-    """The largest share of the guide's light that any lenses could put on the detector: the
+    """The largest share of the source's light that any lenses could put on the detector: the
     size x NA the detector takes through its housing, at any angle, over the guide's; at most 1.
-    Glass, coatings and the cubes are left out, so real designs stay below it."""
+    Of a phantom's light it is the share in the fullest part of that size x NA, counted from
+    photons (``collection_phantom.most_light_in``), and so an estimate. Glass, coatings and the
+    cubes are left out, so real designs stay below it."""
     detector, _depth = detector_array(scene.detector)
     _start, etendue = detector_samples(detector)
+    if isinstance(scene.source, PhantomSource):
+        return min(1.0, float(most_light_in(scene.source, etendue)))
     return min(1.0, etendue / source_etendue_mm2(scene.source))
 
 
@@ -506,6 +540,8 @@ def scene_to_plain(scene: CollectionScene) -> dict:
     kinds = {LensSlot: "lens", CageCube: "cage_cube", GlassCube: "glass_cube"}
     for each, part in zip(plain["parts"], scene.parts):
         each["kind"] = kinds[type(part)]
+    if scene.from_objective:
+        plain["source"]["kind"] = PHANTOM
     return plain
 
 
@@ -595,10 +631,19 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     rest = {
         name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
+    source = plain["source"]
+    kind = source.get("kind", GUIDE) if isinstance(source, dict) else GUIDE
+    if kind not in (GUIDE, PHANTOM):
+        raise ValueError(f"A source's kind is {GUIDE} or {PHANTOM}, not {kind!r}")
+    if isinstance(source, dict):
+        source = {name: value for name, value in source.items() if name != "kind"}
+    light = made(PhantomSource if kind == PHANTOM else GuideSource, source, "The source")
+    if kind == PHANTOM:
+        rest.setdefault("wavelengths_nm", (wavelength_nm(light),))
     return made(
         CollectionScene,
         {
-            "source": made(GuideSource, plain["source"], "The source"),
+            "source": light,
             "parts": tuple(parts),
             "detector": made(DetectorChoice, detector, "The detector"),
             **rest,
@@ -614,9 +659,12 @@ def recipe_a(
     cubes: int = 1,
     lenses: int = 2,
     cube: str = ANY_CUBE,
+    source: PhantomSource | None = None,
     **settings: Any,
 ) -> CollectionScene:
-    """Recipe A of #593: a light guide onto a small detector through one or two cage cubes.
+    """Recipe A of #593: a light guide onto a small detector through one or two cage cubes; or,
+    with a ``source`` (``collection_phantom.phantom_source``), recipe B: the light of a tissue
+    phantom behind an objective, in place of the guide's.
 
     The first cube turns the light by 90 degrees (a dichroic), a second one is empty and passed
     straight. With two lenses they stand before and behind the cubes. Three or four are tried in
@@ -626,6 +674,8 @@ def recipe_a(
     (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``).
     """
     settings = {"any_placing": lenses > 2, **settings}
+    if source is not None:
+        settings.setdefault("wavelengths_nm", (wavelength_nm(source),))
     cube_parts = [CageCube(cube, REFLECTED), CageCube(cube, STRAIGHT)][:cubes]
     parts: list = [LensSlot()]
     if lenses == 3 and cubes == 2:
@@ -638,7 +688,7 @@ def recipe_a(
         parts += cube_parts
     parts.append(LensSlot())
     return CollectionScene(
-        GuideSource(guide_diameter_mm, numerical_aperture),
+        source or GuideSource(guide_diameter_mm, numerical_aperture),
         tuple(parts),
         DetectorChoice(part_number=detector),
         **settings,

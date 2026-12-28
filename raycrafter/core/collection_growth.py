@@ -35,10 +35,10 @@ import numpy as np
 from raycrafter.core.collection_problem import (
     SOFT_EDGE_MM,
     Prepared,
-    guide_rays,
     least_gaps,
     most_gaps,
     placed,
+    source_rays,
     true_scores,
     within_length,
 )
@@ -310,7 +310,7 @@ class _Growth:
         self.report, self.must_stop = report, must_stop
         scene = workers.prepared.scene
         colours = len(scene.wavelengths_nm)
-        self.rays = guide_rays(scene.source, colours, _look_rays(colours), LOOK_SEED)
+        self.rays = source_rays(scene.source, colours, _look_rays(colours), LOOK_SEED)
         self.pools: dict[CollectionScene, _Pool] = {}
         self.choice_of: dict[CollectionScene, int] = {}  # the placings asked for
         self.pools_in_all = 1
