@@ -363,6 +363,7 @@ def test_a_relay_onto_a_next_mirror_has_no_objective(tmp_path):
     found = find_scan_relays(asked, small_relay_catalog())
     best = found.designs[0]
     assert best.objective is None and "next mirror" in best.light_sentence()
+    assert "of the light" not in best.light_sentence()  # the mirror is wider than the beam
     assert [each.name for each in best.on_bench[0].state.elements][-1] == "Next scan mirror"
     assert len(best.on_bench[0].state.elements) == best.lens_count + 2  # both mirrors
     said = " ".join([*found.covered, *best.notes, *best.measures.transmission_notes])

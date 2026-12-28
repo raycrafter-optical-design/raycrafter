@@ -85,8 +85,10 @@ class RelayDesign(FoundDesign):
             f"{strehl[1]:.2f} at half and {strehl[-1]:.2f} at full scan, all angles and colours in "
             f"one focus. The beam is {relay.beam_mm:.1f} mm wide ({relay.magnification:.2f} x) and "
             f"moves by {relay.wander_mm:.2f} mm over the scan ({100.0 * relay.wander_share:.1f} % of "
-            f"the {over}), which costs {100.0 * (1.0 - relay.edge_share):.1f} % of the light"
+            f"the {over})"
         )
+        if self.next_mirror is None:  # a mirror wider than the beam cuts nothing off
+            text += f", which costs {100.0 * (1.0 - relay.edge_share):.1f} % of the light"
         if relay.lateral_colour_airy > 1.0:
             text += (
                 f". The colours land {relay.lateral_colour_airy:.1f} Airy radii apart at full scan: "
