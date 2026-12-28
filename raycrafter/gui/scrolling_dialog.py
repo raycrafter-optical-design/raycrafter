@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.app import TITLE_BAR_ALLOWANCE_PX
 
 VALUE_BOXES = (QAbstractSpinBox, QComboBox, QSlider)  # what the wheel would change
+TAKES_WHEEL_PROPERTY = "takesFocusFromTheWheel"  # on a box that did before it was in a scroller
 LEAST_SIZE = QSize(240, 120)  # of the part that scrolls
 
 
@@ -68,6 +69,8 @@ class ContentScroller(QScrollArea):
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
+        # Else it, not the first box, would be ready for typing in a dialog that has just opened
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setWidget(content)
         for each in (self.viewport(), content):  # the window's own background shows through
             each.setAutoFillBackground(False)
@@ -99,22 +102,36 @@ class ContentScroller(QScrollArea):
         """Ask for the content's least width, beside the upright bar: it then only scrolls down.
         To be called again when the content has changed."""
         self.settle()
+        self.setMinimumWidth(self._whole_width())
+
+    def is_too_narrow(self) -> bool:
+        """True if the content has come to need more than ``keep_whole_width`` asked for."""
+        return self._whole_width() > self.minimumWidth()
+
+    def _whole_width(self) -> int:
         bar_px = self.verticalScrollBar().sizeHint().width()
-        self.setMinimumWidth(self.widget().minimumSizeHint().width() + bar_px)
+        return self.widget().minimumSizeHint().width() + bar_px
 
     def scroll_past_boxes(self) -> None:
         """Let the wheel scroll over a number box or a drop-down that has not been clicked, where
         it would otherwise change a value unseen."""
         for kind in VALUE_BOXES:
             for box in self.widget().findChildren(kind):
+                if box.focusPolicy() == Qt.FocusPolicy.WheelFocus:
+                    # Else Qt gives it the focus just before ``eventFilter`` asks whether it has it
+                    box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                    box.setProperty(TAKES_WHEEL_PROPERTY, True)
                 box.removeEventFilter(self)
                 box.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
-        if event.type() == QEvent.Type.Wheel and self.verticalScrollBar().maximum() > 0:
-            if isinstance(watched, VALUE_BOXES) and not watched.hasFocus():
-                QApplication.sendEvent(self.viewport(), event)
-                return True
+        if event.type() == QEvent.Type.Wheel and isinstance(watched, VALUE_BOXES):
+            if not watched.hasFocus():
+                if self.verticalScrollBar().maximum() > 0:
+                    QApplication.sendEvent(self.viewport(), event)
+                    return True
+                if watched.property(TAKES_WHEEL_PROPERTY):  # nothing to scroll: as any box
+                    watched.setFocus(Qt.FocusReason.MouseFocusReason)
         return super().eventFilter(watched, event)
 
 
@@ -122,6 +139,7 @@ class ScrollingDialog(QDialog):
     """A dialog whose content scrolls above its row of buttons on a screen too small for it."""
 
     scroller: ContentScroller
+    own_size: QSize | None = None  # what it gave itself; another is the user's choice
 
     def lay_out(
         self,
@@ -147,6 +165,7 @@ class ScrollingDialog(QDialog):
         holder.setLayout(content)
         content.setContentsMargins(0, 0, 0, 0)
         self.scroller = ContentScroller(holder)
+        holder.installEventFilter(self)
         rows = QVBoxLayout(self)
         rows.setContentsMargins(*margins)
         rows.setSpacing(spacing)
@@ -171,12 +190,39 @@ class ScrollingDialog(QDialog):
             wanted += QSize(0, bar_px)
         return wanted.boundedTo(room)
 
+    def _room(self) -> QSize | None:
+        """The largest size it may have on its screen."""
+        screen = self.screen()
+        if screen is None:
+            return None
+        return screen.availableGeometry().size() - QSize(0, TITLE_BAR_ALLOWANCE_PX)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
+        if event.type() == QEvent.Type.LayoutRequest and watched is self.scroller.widget():
+            self._grow_with_content()
+        return super().eventFilter(watched, event)
+
+    def _grow_with_content(self) -> None:
+        """Stay large enough to show all, where it did until a choice made the content larger."""
+        bars = (self.scroller.verticalScrollBar(), self.scroller.horizontalScrollBar())
+        room = self._room()
+        if room is None or self.size() != self.own_size or any(bar.maximum() for bar in bars):
+            return
+        shown = self.scroller.viewport().size()
+        content = self.scroller.widget()
+        needed = content.minimumSizeHint().expandedTo(shown)
+        if content.hasHeightForWidth():
+            needed.setHeight(max(needed.height(), content.heightForWidth(needed.width())))
+        if needed != shown:
+            self.own_size = (self.size() + needed - shown).boundedTo(room)
+            self.resize(self.own_size)
+
     def setVisible(self, visible: bool) -> None:  # noqa: N802  (Qt's name)
         """Take the right size when first shown."""
         if visible and not self.testAttribute(Qt.WidgetAttribute.WA_Resized):
             self.scroller.scroll_past_boxes()
-            screen = self.screen()
-            if screen is not None:
-                room = screen.availableGeometry().size() - QSize(0, TITLE_BAR_ALLOWANCE_PX)
-                self.resize(self.size_within(room))
+            room = self._room()
+            if room is not None:
+                self.own_size = self.size_within(room)
+                self.resize(self.own_size)
         super().setVisible(visible)

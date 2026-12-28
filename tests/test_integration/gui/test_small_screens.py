@@ -225,8 +225,49 @@ def test_the_wheel_scrolls_a_dialog_and_changes_no_number_on_the_way(application
     for box in (dialog.decentre, dialog.mount):
         box.clearFocus()
         send_wheel(box)
+        # A real wheel first gives the focus to a box that takes it, which no sent event does
+        assert box.focusPolicy() != Qt.FocusPolicy.WheelFocus
     assert dialog.decentre.value() == before and dialog.mount.currentIndex() == choice
     assert dialog.scroller.verticalScrollBar().value() > 0
+    dialog.decentre.setFocus()
+    send_wheel(dialog.decentre)
+    assert dialog.decentre.value() < before  # the box in use still turns
+    dialog.resize(dialog.width(), 900)
+    application.processEvents()
+    dialog.seed.setFocus()
+    send_wheel(dialog.decentre)
+    assert dialog.decentre.hasFocus()  # nothing to scroll: as in any other window
+    dialog.close()
+
+
+@pytest.mark.parametrize(
+    "make, first",
+    [
+        (lambda: ToleranceDialog(None, act508_model()), "mount"),
+        (lambda: InstrumentChooser(None, KINDS["remote_focusing"]), "list"),
+        (lambda: SvgExportDialog(MainWindow(act508_model()), lambda *_: []), "stem_box"),
+    ],
+)
+def test_the_first_control_of_a_dialog_is_ready_for_typing(application, make, first):
+    """The area that scrolls took the keys, so that nothing typed arrived."""
+    dialog = make()
+    dialog.show()
+    dialog.activateWindow()
+    application.processEvents()
+    assert dialog.focusWidget() is getattr(dialog, first)
+    dialog.close()
+
+
+def test_a_dialog_grows_with_a_choice_that_needs_more_room(application):
+    """The telescope's drawing became 4 px wider, and both scroll bars came."""
+    dialog = InstrumentDialog(None, KINDS["relay_4f"])
+    dialog.show()
+    application.processEvents()
+    before = dialog.size()
+    dialog.heading.setFixedWidth(dialog.heading.width() + 30)
+    application.processEvents()
+    assert dialog.width() == before.width() + 30
+    assert dialog.scroller.horizontalScrollBar().maximum() == 0
     dialog.close()
 
 

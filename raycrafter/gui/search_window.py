@@ -473,6 +473,7 @@ class SearchWindow(QDialog):
     def show_page(self, page: QWidget) -> None:
         """Go to a page: its title, what the buttons do, and the step it belongs to."""
         self.pages.setCurrentWidget(page)
+        self.pages_scroller.scroll_past_boxes()
         self.searched_button.setChecked(False)
         self.message.setText("")
         values = page is self.values_page
