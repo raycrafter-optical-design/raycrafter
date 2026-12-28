@@ -19,6 +19,7 @@ from raycrafter.core import (
     wavefront,
     wavefront_results,
 )
+from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.diesel2p_design import gap_matrix, paraxial_matrix
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
@@ -237,3 +238,14 @@ def test_its_validation_page_is_named_in_one_place():
     publication = instruments.KINDS["twinkle"].publication
     assert publication.validation == twinkle.VALIDATION
     assert publication.licence == "CC BY 4.0"
+
+
+def test_its_text_explains_the_light_outside_the_tube_lens_that_it_warns_of():
+    model = OpticalModel(empty=True)
+    model.add_instrument("twinkle", {})
+    outside = light_outside(model.state)
+    assert [each.name for each in outside] == ["Tube lens 1", "Tube lens 2"]
+    assert 0.25 < max(outside[0].fraction) < 0.45  # "about a third", at a corner
+    assert "outside the clear aperture of the tube lens" in " ".join(
+        twinkle.KIND.publication.introduction
+    )

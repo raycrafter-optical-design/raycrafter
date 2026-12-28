@@ -23,6 +23,7 @@ def window_with_a_placed_mirror(application, z_mm: float = 200.0) -> MainWindow:
     """A window whose bench (the default lens, then) has a mirror placed with the tool, which
     selects it."""
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
@@ -98,6 +99,7 @@ def window_with_a_placed_oap(application) -> MainWindow:
     """A window whose bench (the default lens, then) has a catalogue off-axis parabola behind
     it, selected."""
     window = MainWindow(act508_model())
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     application.processEvents()
     window.model.insert_element(window.model.make_mirror(200.0, "MPD129-P01"))

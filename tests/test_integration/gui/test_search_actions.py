@@ -247,7 +247,7 @@ def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opene
     window.request_update()
     window.finish_pending_redraw()
     asked = []
-    monkeypatch.setattr(search_window.comparison, "open", asked.append)
+    monkeypatch.setattr(search_window.comparison, "open", lambda *given: asked.append(given))
     bench = state_to_dict(model.state)
     kept = copy.deepcopy(model.named_designs)
     history = copy.deepcopy(model.history)
@@ -259,7 +259,7 @@ def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opene
         designs.tick_boxes[design.key].click()
     search_window.compare_page.compare_button.click()
     window.finish_pending_redraw()
-    (compared,) = asked
+    ((compared, _searched_for),) = asked
     assert [each.state for each in compared] == [FOUND, FOUND]
     assert state_to_dict(model.state) == bench and model.named_designs == kept
     assert (model.history.can_undo, model.history.can_redo) == (history.can_undo, history.can_redo)

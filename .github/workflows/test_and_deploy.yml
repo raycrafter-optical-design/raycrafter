@@ -14,11 +14,16 @@ on:
       - '*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      python-version:
+        description: Python version to test with
+        default: "3.12"
 
 # A newer push to the same branch or PR cancels the run still going for the older one.
-# Release (tag) runs are never cancelled.
+# Release (tag) runs are never cancelled. A run by hand, perhaps with another Python version, and
+# the run of a push leave each other alone.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.python-version }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -37,7 +42,8 @@ jobs:
       matrix:
         # Early development: one Python version on Linux only. The wider matrix (all supported
         # Python versions, macOS and Windows) comes back before the first non-preview release.
-        python-version: ["3.12"]
+        # A run by hand can name another version.
+        python-version: ["${{ inputs.python-version || '3.12' }}"]
         os: [ubuntu-latest]
         # The suite in parts, side by side (tests/ci_plugin.py): quicker, and one machine alone ran
         # out of memory. Together they are every test.
@@ -79,7 +85,7 @@ jobs:
       - name: Find main's successful run on this commit
         run: |
           passed=$(gh run list --repo "${{ github.repository }}" --workflow tests --branch main \
-            --commit "${{ github.sha }}" --status success --json databaseId --jq length)
+            --event push --commit "${{ github.sha }}" --status success --json databaseId --jq length)
           if [ "$passed" -eq 0 ]; then
             echo "::error::No successful 'tests' run on main for ${{ github.sha }}. Push main, wait for its run to pass, then push the tag."
             exit 1

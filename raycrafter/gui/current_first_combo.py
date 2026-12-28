@@ -18,6 +18,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.gui.elided_label import shortened
+
 TEXT_MARGIN_PX = 2  # that Qt leaves on the text's sides
 
 
@@ -58,18 +60,21 @@ class CurrentFirstComboBox(QComboBox):
         option.textAlignment = self.text_alignment
         if self.currentIndex() < 0:
             option.currentText = self.placeholderText()
-        if self.list_shows_whole_entries:  # too long a text keeps its start, and ends in "…"
-            room = self.style().subControlRect(
-                QStyle.ComplexControl.CC_ComboBox,
-                option,
-                QStyle.SubControl.SC_ComboBoxEditField,
-                self,
-            )
-            option.currentText = self.fontMetrics().elidedText(
-                option.currentText, Qt.TextElideMode.ElideRight, room.width() - TEXT_MARGIN_PX
-            )
+        option.currentText = self.shown_text(option)
         painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+
+    def shown_text(self, option: QStyleOptionComboBox) -> str:
+        """What the box shows of the text of ``option``: too long a text keeps its start and ends
+        in "…", as right-aligned it would otherwise lose its start ("olarising")."""
+        room = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        room_px = room.width() - (TEXT_MARGIN_PX if self.list_shows_whole_entries else 0)
+        return shortened(option.currentText, self.fontMetrics(), room_px)
 
     def showPopup(self) -> None:
         """Open the list, as wide as the box (or its entries: ``list_shows_whole_entries``)."""

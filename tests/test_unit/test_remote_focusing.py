@@ -1,29 +1,26 @@
-"""The remote focusing examples (#603): the mirror moves, and the focus of a lens that stands still
-follows, with little loss of image quality."""
+"""A double pass through real parts (#603, ``tests/remote_focus_benches.py``): the mirror moves,
+and the focus of a lens that stands still follows, with little loss of image quality."""
 
 import pytest
 
-from raycrafter.core import examples
 from raycrafter.core.arm_clashes import clash_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_on_target import compute_light_on_target
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedMirror
 from raycrafter.core.wavefront_results import compute_psf
+from tests.remote_focus_benches import asphere_model
 
-NAMES = ["Remote focusing", "Remote focusing, Olympus 40x"]
 
-
-def opened(name: str) -> tuple[OpticalModel, int]:
-    """The example as Help opens it, and the index of its mirror."""
-    model = OpticalModel()
-    model.new_design_from_example(name)
+def opened() -> tuple[OpticalModel, int]:
+    """The bench of two aspheres, and the index of its mirror."""
+    model = asphere_model()
     (mirror,) = [e for e in model.state.elements if isinstance(e, PlacedMirror)]
     return model, model.state.elements.index(mirror)
 
 
 def focus_shift_mm(model: OpticalModel, mirror_index: int, mirror_shift_mm: float) -> float:
-    """How far the focus moves from the sample lens as the mirror moves away from its own."""
+    """How far the focus moves from the last lens as the mirror moves away from its own."""
 
     def working_distance_mm() -> float:
         model.autofocus(move_source=False)
@@ -36,9 +33,8 @@ def focus_shift_mm(model: OpticalModel, mirror_index: int, mirror_shift_mm: floa
     return working_distance_mm() - before_mm
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_all_the_light_leaves_by_the_cubes_side_and_nothing_is_cut(name):
-    state = opened(name)[0].state
+def test_all_the_light_leaves_by_the_cubes_side_and_nothing_is_cut():
+    state = opened()[0].state
 
     landed = compute_light_on_target(state)
 
@@ -50,7 +46,7 @@ def test_all_the_light_leaves_by_the_cubes_side_and_nothing_is_cut(name):
 
 @pytest.mark.parametrize("mirror_shift_mm", [-0.05, 0.05])
 def test_the_focus_of_an_equal_lens_moves_twice_as_far_as_the_mirror(mirror_shift_mm):
-    model, mirror_index = opened("Remote focusing")
+    model, mirror_index = opened()
 
     shift_mm = focus_shift_mm(model, mirror_index, mirror_shift_mm)
 
@@ -58,26 +54,10 @@ def test_the_focus_of_an_equal_lens_moves_twice_as_far_as_the_mirror(mirror_shif
     assert compute_psf(model.state, with_picture=False).strehl > 0.98
 
 
-def test_the_focus_in_water_moves_by_the_ratio_of_the_focal_lengths():
-    """The path the mirror adds, 2 d (1 - cos a), is what the sample takes away, n z (1 - cos b),
-    with sin a = h / f_remote and sin b = h / (n f_sample): for small angles
-    z = 2 d n (f_s / f_r)^2."""
-    model, mirror_index = opened("Remote focusing, Olympus 40x")
-
-    shift_mm = focus_shift_mm(model, mirror_index, -0.02)
-
-    assert shift_mm == pytest.approx(2.0 * 0.02 * 1.328 * (4.5 / 8.0) ** 2, rel=0.05)
-
-
-def test_the_menu_offers_both():
-    menu = examples.EXAMPLE_MENUS["Examples: double pass"]
-    assert list(menu) == NAMES
-
-
 def test_the_image_plane_goes_where_autofocus_puts_it():
     """Autofocus may find a focus nearer the last lens than the 1 mm kept while dragging; asking
     for that place by name was refused."""
-    model, _mirror_index = opened("Remote focusing")
+    model, _mirror_index = opened()
     focus_z = model.autofocus()
     assert 0.0 < focus_z - model.state.last_back_z() < 1.0
     model.set_image_z(focus_z)
@@ -90,7 +70,7 @@ def test_the_image_plane_goes_where_autofocus_puts_it():
 def test_a_small_move_of_the_last_lens_does_not_throw_it_back(shift_mm):
     """Its focus is 0.7 mm behind it: to keep the image plane 1 mm off, any move, even towards it,
     put the lens 0.3 mm further away."""
-    model, _mirror_index = opened("Remote focusing")
+    model, _mirror_index = opened()
     lens = model.state.elements[-2]
     before_z = lens.z
     model.move_element(len(model.state.elements) - 2, before_z + shift_mm)

@@ -1,4 +1,4 @@
-"""GUI test: the remote focusing example, used as the guide tells the user to (#603)."""
+"""GUI test: moving the mirror of a remote focusing bench by typing the gap in front of it (#603)."""
 
 import pytest
 from PyQt6.QtCore import Qt
@@ -6,14 +6,14 @@ from PyQt6.QtTest import QTest
 
 from raycrafter.core.state import PlacedMirror
 from raycrafter.gui.main_window import MainWindow
+from tests.remote_focus_benches import asphere_model
 
 from .helpers import click_gap_label
 
 
 def test_typing_the_gap_in_front_of_the_mirror_moves_the_focus(application):
-    window = MainWindow()
+    window = MainWindow(asphere_model())
     window.show()
-    window.files.new_from_example("Remote focusing")
     application.processEvents()
     elements = window.model.state.elements
     mirror_index = next(i for i, each in enumerate(elements) if isinstance(each, PlacedMirror))

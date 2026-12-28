@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core import image_simulation as simulation
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_to_dict
+from raycrafter.gui.app import resize_within_screen
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import style_plot
 
@@ -96,7 +97,7 @@ class ImageSimulationWindow(QDialog):
         super().__init__(parent)
         self.model = model
         self.setWindowTitle("Image simulation")
-        self.resize(*WINDOW_SIZE_PX)
+        resize_within_screen(self, *WINDOW_SIZE_PX)
         self.result: simulation.ImageSimulationResult | None = None  # the one shown
         self._renderer: _Renderer | None = None
         self._rendered_design: dict | None = None

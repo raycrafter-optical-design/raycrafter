@@ -13,7 +13,6 @@ from html import escape
 from PyQt6.QtCore import QPointF, QRectF, Qt, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
@@ -25,10 +24,12 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentPreset
 from raycrafter.gui.published_instrument_dialog import TITLE_SIZE_PX, link_text
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label, serif_family
 
 DETAIL_WIDTH_PX = 500
 LIST_WIDTH_PX = 236
+CAPTION_GAP_PX = 6.0  # between the names of two parts side by side
 SKETCH_HEIGHT_PX = 122
 SHOWS_LINES, PAPER_LINES, CHECK_LINES = 4, 7, 3
 CAPTIONS = {
@@ -73,10 +74,16 @@ class InstrumentSketch(QWidget):
         font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
+        flags = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        last_right = 0.0
         for part, place in zip(self.parts, places, strict=True):
             room = QRectF(place.x() - 40, middle_y + 27, 80, 34)
-            flags = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
-            painter.drawText(room, flags, CAPTIONS.get(part, ""))
+            words = CAPTIONS.get(part, "")
+            taken = painter.boundingRect(room, flags, words)
+            if words:  # beside a neighbour's words, not against them
+                moved = max(last_right + CAPTION_GAP_PX - taken.left(), 0.0)
+                last_right = taken.right() + moved
+                painter.drawText(room.translated(moved, 0.0), flags, words)
 
     def _half_width(self, part: str) -> float:
         """How wide the light is at a part: nothing where it is in focus."""
@@ -135,7 +142,7 @@ class InstrumentSketch(QWidget):
                 painter.drawLine(QPointF(x + shift - 5, y + 10), QPointF(x + shift + 5, y - 10))
 
 
-class InstrumentChooser(QDialog):
+class InstrumentChooser(ScrollingDialog):
     """The list, with OK and Cancel.
 
     Parameters
@@ -187,15 +194,10 @@ class InstrumentChooser(QDialog):
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        rows = QVBoxLayout(self)
-        rows.setContentsMargins(22, 18, 22, 16)
-        rows.setSpacing(12)
-        rows.addLayout(columns)
-        rows.addWidget(self.buttons)
+        self.lay_out(columns, self.buttons, (22, 18, 22, 16), spacing=12)
         self.list.currentRowChanged.connect(self._show)
         self.list.itemDoubleClicked.connect(lambda _item: self.accept())
         self.list.setCurrentRow(chosen)
-        self.setFixedSize(self.sizeHint())
 
     def _text(self, lines: int) -> QLabel:
         """A paragraph with room for so many lines, so that nothing moves with the choice."""

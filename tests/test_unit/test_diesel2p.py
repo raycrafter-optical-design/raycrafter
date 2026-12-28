@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import (
+    arm_clashes,
     diesel2p,
     focusing,
     fold_mirrors,
@@ -186,3 +187,10 @@ def test_the_na_shown_is_that_of_the_light_traced():
     (wave,) = wavefront.trace_wavefronts(state, [state.selected_field], 33)
     values = {r.name: r.value for r in instruments.instrument_results(state, 0)}
     assert values["numerical_aperture"] == pytest.approx(wave.numerical_aperture, abs=0.001)
+
+
+def test_its_text_explains_the_overlap_it_warns_of():
+    model = placed()
+    (clash,) = arm_clashes.clashes(model.state)
+    text = " ".join(diesel2p.KIND.publication.introduction)
+    assert f"elements {clash[0]} and {clash[1]} overlap" in text

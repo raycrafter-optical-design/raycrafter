@@ -145,6 +145,9 @@ KIND = InstrumentKind(
             "independent scan paths, each of which has a maximum FoV of 1.5 x 5 mm.",
             "RayCrafter shows a model of the Diesel2p using 910 nm excitation light and Thorlabs' QS10 "
             "galvos.",
+            "It warns that elements 6 and 8 overlap: at the printed widths and distances, the rims of "
+            "the two lenses beside the Y galvo meet in the corner of the fold. No light passes there. "
+            "The paper does not say how the real lenses keep clear of each other.",
         ),
         authors="C.-H.\u00a0Yu, J.\u00a0N.\u00a0Stirman, Y.\u00a0Yu, R.\u00a0Hira and S.\u00a0L.\u00a0Smith",
         paper_title=(

@@ -37,6 +37,13 @@ def test_every_example_opens_as_a_saved_design(name):
     assert not model.has_unsaved_changes()
 
 
+@pytest.mark.parametrize("name", examples.EXAMPLES)
+def test_no_example_says_that_it_comes_from_a_file(name):
+    """The lenses taken from Optiland pass through a temporary ZMX file, whose name was in the
+    window's title: "imported from tmpk2x1.zmx, modified"."""
+    assert examples.EXAMPLES[name]().imported_from is None
+
+
 def test_the_beam_expander_gives_a_four_times_wider_collimated_beam():
     state = examples.galilean_beam_expander()
     result = compute_collimation(state)

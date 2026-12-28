@@ -43,9 +43,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
-- The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D,
-  brought up to date with the slower plots, once nothing is being dragged. Either is shown in
-  place of the middle and right plots (``raycrafter.gui.docked_views``, #499).
+- The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D.
+  Either covers two panes of plots, and 3D can be detached (``raycrafter.gui.docked_views``).
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
   Open and Import clear the history.
 - The plots below the side view are in three panes whose tabs follow the analysis mode
@@ -469,6 +468,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
+            self.docked.close_view_window()
             self.lessons.stop()
             self.ipython.stop()
             self.exact_spots.changed()  # no exact pass after the window has gone

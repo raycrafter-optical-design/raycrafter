@@ -19,7 +19,6 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QMenu,
     QPushButton,
     QTabBar,
@@ -48,6 +47,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.rim_diffraction import is_rim_note
 from raycrafter.core.spots import AiryRing
+from raycrafter.gui.elided_label import WholeLabel
 from raycrafter.gui.style import (
     PLOT_MIN_SIZE_PX,
     add_legend,
@@ -163,8 +163,7 @@ class PlotHeading(QTabBar):
         self.popup = QFrame(self, Qt.WindowType.Popup)
         self.popup.setObjectName("plotOptions")
         QHBoxLayout(self.popup)
-        self.value = QLabel()
-        self.value.setMinimumWidth(1)
+        self.value = WholeLabel()  # part of a number would read as another number
         self.value.setTextFormat(Qt.TextFormat.PlainText)
         self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.value.setObjectName("panelValue")
@@ -190,10 +189,11 @@ class PlotHeading(QTabBar):
 
     def fit_controls(self) -> None:
         """Keep the heading one line tall, even for long surface names."""
+        available = self.width() - self.selector.sizeHint().width() - 17
         if self.controls is None:
             self.options.hide()
+            self.give_value_room(available)
             return
-        available = self.width() - self.selector.sizeHint().width() - 17
         narrow = self.controls.minimumSizeHint().width() > available
         parent = self.popup if narrow else self
         if self.controls.parentWidget() is not parent:
@@ -209,6 +209,14 @@ class PlotHeading(QTabBar):
                     caption or "Options…", Qt.TextElideMode.ElideRight, max(70, available - 24)
                 )
             )
+        beside = self.options.sizeHint() if narrow else self.controls.minimumSizeHint()
+        self.give_value_room(available - beside.width() - self.layout().spacing())
+
+    def give_value_room(self, available_px: int) -> None:
+        """Let the value have its full width before a control beside it gets more than its least;
+        with less than that (``available_px``) it is left out."""
+        wanted_px = self.value.full_width() if self.value.full_text else 1
+        self.value.setMinimumWidth(wanted_px if wanted_px <= available_px else 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.pane.width(), 32)
@@ -266,10 +274,10 @@ class PlotHeading(QTabBar):
                 self.controls.setParent(self.controls_owner)
             self.controls = controls
             self.controls_owner = panel
-        self.fit_controls()
         text = panel.property("headingValue") if panel is not None else ""
-        self.value.setText(text or "")
+        self.value.set_full_text(text or "")
         self.value.setToolTip(text or "")
+        self.fit_controls()
 
 
 class AnalysisPane(QTabWidget):

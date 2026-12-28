@@ -1,14 +1,17 @@
 """The form of the search for a scan lens and a tube lens together (#593), as those of
-``search_forms``. The objective gives the back aperture and, with the field of view, the scan
-angle; how much wider the laser is made follows. The light may go onto a next scanning mirror
-instead (``onto_mirror``): the beam's width on it is then given, and the scan angle. It has no Qt code.
+``search_forms``. It makes the forms of two searches, which differ in what the light goes to:
+
+- an objective, which gives the back aperture and, with the field of view, the scan angle; how much
+  wider the laser is made follows;
+- a next scanning mirror: the beam's width on it is given, and the scan angle.
+
+The values say which of the two they are for (``onto_mirror``). It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import replace
 
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.relay_request import PLAIN
@@ -33,6 +36,7 @@ from raycrafter.core.search_forms import (
     BEAM_DIAMETER,
     LARGEST_SCAN_DEG,
     LASER_NM,
+    MIRROR_RELAY,
     PULSE,
     SCAN_AND_TUBE,
     coating_row,
@@ -68,13 +72,16 @@ RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026:
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
 RELAY_ROOM, WANDER = "room", "wander"
-GOES_TO, TO_OBJECTIVE, TO_MIRROR = "goes_to", "objective", "mirror"  # what the light goes to
 ROOM_TO_OBJECTIVE_MM, ROOM_TO_MIRROR_MM = 50.0, 18.0
+# What the engine allows for the values that the forms start with
+LONGEST_TO_OBJECTIVE_MM, LONGEST_TO_MIRROR_MM = 750.0, 500.0
 
 
 def onto_mirror(values: Values) -> bool:
-    """True if the light goes onto a next scanning mirror, not into an objective."""
-    return values[GOES_TO] == TO_MIRROR
+    """True if the light goes onto a next scanning mirror, not into an objective: only that form
+    asks for the beam's width there. Values kept from when one form served both have the rows of
+    both, and "goes_to" says which counts."""
+    return "next_mm" in values and values.get("goes_to", "mirror") == "mirror"
 
 
 def by_objective(values: Values) -> bool:
@@ -88,7 +95,7 @@ def light_goes_onto_mm(values: Values) -> float:
     return values["next_mm"] if onto_mirror(values) else values["back_mm"]
 
 
-def _angle_rows() -> tuple[Row, ...]:
+def _angle_rows(to_mirror: bool) -> tuple[Row, ...]:
     """The rows of the scan angle: typed, or from the objective where there is one."""
     typed = Row(
         ANGLE,
@@ -96,46 +103,30 @@ def _angle_rows() -> tuple[Row, ...]:
         (number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),),
         held=UP_TO,
     )
-    how, *from_objective = angle_rows(typed, magnifies=16.0, field_mm=1.1)
-    way, angle = how.boxes
-    boxes = (
-        replace(way, shown=lambda values: not onto_mirror(values)),
-        replace(angle, shown=lambda values: not by_objective(values)),
-    )
-    return (
-        replace(how, boxes=boxes),
-        *(replace(row, shown=by_objective) for row in from_objective),
-    )
+    return (typed,) if to_mirror else angle_rows(typed, magnifies=16.0, field_mm=1.1)
 
 
-def _goal_rows() -> tuple[Row, Row]:
+def _goal_row(to_mirror: bool) -> Row:
     """What the light is to fill: the back aperture, or the beam's width on the next mirror."""
+    if not to_mirror:
+        boxes = back_aperture_boxes("back_mm", 20.0, (1.0, 60.0), na=0.8)
+        return Row("back", BACK_APERTURE, boxes, held=EXACTLY)
     scanners = tuple((name, name) for name, entry in load_scanners().items() if not entry.is_pair)
-    return (
-        Row(
-            "back",
-            BACK_APERTURE,
-            back_aperture_boxes("back_mm", 20.0, (1.0, 60.0), na=0.8),
-            held=EXACTLY,
-            shown=lambda values: not onto_mirror(values),
-        ),
-        Row(
-            "next",
-            "Beam on the next mirror",
-            (
-                number("next_mm", 4.0, " mm", (0.2, 50.0), 1),
-                Box(
-                    "next_mirror",
-                    CHOICE,
-                    PLAIN,
-                    choices=((PLAIN, "another"), *scanners),
-                    text="on a",
-                    tip="The next scanning mirror",
-                ),
+    return Row(
+        "next",
+        "Beam on the next mirror",
+        (
+            number("next_mm", 4.0, " mm", (0.2, 50.0), 1),
+            Box(
+                "next_mirror",
+                CHOICE,
+                PLAIN,
+                choices=((PLAIN, "another"), *scanners),
+                text="on a",
+                tip="The next scanning mirror",
             ),
-            held=EXACTLY,
-            shown=onto_mirror,
         ),
+        held=EXACTLY,
     )
 
 
@@ -173,9 +164,27 @@ def too_wide_words(values: Values) -> str:
     return f"; on the bench f = {objective.focal_length_mm:.4g} mm, the shortest for it in air"
 
 
-def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = None) -> SearchForm:
-    """A scan lens and a tube lens chosen as one system. ``longest_mm`` gives the length to start
-    with for the other values."""
+def asked_in_words(values: Values) -> str:
+    """What is asked for, in one line."""
+    return (
+        f"beam diameter {values['beam_mm']:g} mm at \u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
+        f"onto {light_goes_onto_mm(values):g} mm"
+        f"{' on the next mirror' if onto_mirror(values) else ''}, {in_words(values)}"
+    )
+
+
+def scan_and_tube_form(
+    longest_mm: Callable[[Values], float | None] | None = None, to_mirror: bool = False
+) -> SearchForm:
+    """A scan lens and a tube lens chosen as one system.
+
+    Parameters
+    ----------
+    longest_mm : callable, optional
+        Gives the length to start with for the other values.
+    to_mirror : bool
+        True for the search onto a next scanning mirror, False for that into an objective.
+    """
 
     def sketch(values: Values) -> Sketch:
         ratio = widened(values)
@@ -213,10 +222,17 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
         place = "next mirror" if onto_mirror(values) else "objective"
         at_objective = f"\u00b1{math.degrees(math.atan(slope)):.2f}\u00b0 at the {place}"
         shows = f"\u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror, "
+        if onto_mirror(values):
+            goal = {"next": f"made {ratio:.3g}\u00d7 as wide"}
+        else:
+            goal = {
+                "back": f"made {ratio:.3g}\u00d7 wider, to fill it{too_wide_words(values)}",
+                OBJECTIVE: objective_words(values),
+                FIELD: "at the sample: the width of the scan",
+            }
         return {
             **shared_hints(values),
-            "back": f"made {ratio:.3g}\u00d7 wider, to fill it{too_wide_words(values)}",
-            "next": f"made {ratio:.3g}\u00d7 as wide",
+            **goal,
             RELAY_ROOM: (
                 "from the last glass: for the next mirror and its mount"
                 if onto_mirror(values)
@@ -228,8 +244,6 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                 else "of the back aperture, over the scan"
             ),
             ANGLE: (shows if by_objective(values) else "") + at_objective,
-            OBJECTIVE: objective_words(values),
-            FIELD: "at the sample: the width of the scan",
             "lenses": lens_number_words(
                 values,
                 6,
@@ -259,10 +273,13 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
         return ", ".join(words)
 
     return SearchForm(
-        SCAN_AND_TUBE,
-        "Scan and tube lens together",
-        "Fills an objective's back aperture, or the next mirror, with a scanned laser that stays "
-        "still there.",
+        MIRROR_RELAY if to_mirror else SCAN_AND_TUBE,
+        "Relay one scan mirror onto the next" if to_mirror else "Scan and tube lens together",
+        (
+            "Keeps a scanned laser still on the next mirror: a resonant scanner onto a galvo, say."
+            if to_mirror
+            else "Fills an objective's back aperture with a scanned laser that stays still there."
+        ),
         rows=(
             scanner_row(),
             Row(
@@ -272,21 +289,8 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                 "on the scanning mirror",
                 held=EXACTLY,
             ),
-            Row(
-                GOES_TO,
-                "The light goes to",
-                (
-                    Box(
-                        GOES_TO,
-                        CHOICE,
-                        TO_OBJECTIVE,
-                        choices=((TO_OBJECTIVE, "an objective"), (TO_MIRROR, "the next mirror")),
-                        tip="What the two lenses image the scanner onto",
-                    ),
-                ),
-            ),
-            *_angle_rows(),
-            *_goal_rows(),
+            *_angle_rows(to_mirror),
+            _goal_row(to_mirror),
             colours_row(LASER_NM),
             Row(
                 "lenses",
@@ -313,25 +317,25 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
                     Box(
                         "longest",
                         NUMBER,
-                        750.0,
+                        LONGEST_TO_MIRROR_MM if to_mirror else LONGEST_TO_OBJECTIVE_MM,
                         " mm",
                         (1.0, 5000.0),
                         follows=longest_mm,
                         tip="At most",
                     ),
                 ),
-                "from the scanner to the objective or the next mirror",
+                f"from the scanner to the {'next mirror' if to_mirror else 'objective'}",
                 held=AT_MOST,
             ),
             Row(
                 RELAY_ROOM,
                 "Room behind the lenses",
                 (
-                    replace(
-                        number("room_mm", ROOM_TO_OBJECTIVE_MM, " mm", (1.0, 500.0)),
-                        follows=lambda values: (
-                            ROOM_TO_MIRROR_MM if onto_mirror(values) else ROOM_TO_OBJECTIVE_MM
-                        ),
+                    number(
+                        "room_mm",
+                        ROOM_TO_MIRROR_MM if to_mirror else ROOM_TO_OBJECTIVE_MM,
+                        " mm",
+                        (1.0, 500.0),
                     ),
                 ),
                 held=AT_LEAST,
@@ -352,11 +356,7 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
             pulse_row(),
         ),
         sketch=sketch,
-        asked=lambda values: (
-            f"beam diameter {values['beam_mm']:g} mm at \u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
-            f"onto {light_goes_onto_mm(values):g} mm"
-            f"{' on the next mirror' if onto_mirror(values) else ''}, {in_words(values)}"
-        ),
+        asked=asked_in_words,
         outlook=lambda values: [
             (
                 "The two are chosen as one",

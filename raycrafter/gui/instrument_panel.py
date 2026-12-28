@@ -45,6 +45,7 @@ from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.phantom_density import PhantomJob
+from raycrafter.gui.scrolling_dialog import ContentScroller, Shrinkable
 from raycrafter.gui.steady_text import draw_steady, steady_width
 from raycrafter.gui.style import add_legend, section_label, serif_family, style_plot
 
@@ -252,7 +253,8 @@ class InstrumentPanel(QWidget):
         layout.setContentsMargins(14, 8, 12, 10)
         layout.setSpacing(8)
         layout.addLayout(heading)
-        layout.addLayout(self.body, stretch=1)
+        self.scroller = ContentScroller(Shrinkable(self.body))  # in a low window
+        layout.addWidget(self.scroller, stretch=1)
 
     # ------------------------------------------------------------------------- its parts
 
@@ -303,6 +305,8 @@ class InstrumentPanel(QWidget):
                 grid.addWidget(row.box, number, 2)
         grid.setRowStretch(len(kind.inputs), 1)
         self.body.replaceWidget(old, self.inputs_holder)
+        self.inputs_holder.show()  # Qt would show it later, and until then it has no width
+        self.scroller.scroll_past_boxes()
         old.hide()
         old.deleteLater()
 
@@ -318,7 +322,8 @@ class InstrumentPanel(QWidget):
         """Show an instrument as it is on the bench."""
         explorer = kind.explorer
         assert explorer is not None
-        if self.kind is not kind:
+        is_another_kind = self.kind is not kind
+        if is_another_kind:
             self.kind = kind
             self.timer.stop()  # a change of the one before is not one of this
             self._make_rows(kind)
@@ -345,6 +350,9 @@ class InstrumentPanel(QWidget):
             verdict = explorer.verdict(inputs)
             self._say(verdict.text, palette.IMAGE if verdict.is_good else palette.TEXT)
         self.point.setData([explorer.here(results)[0]], [explorer.here(results)[1]])
+        # Not at every step of a slider: it lays out the whole panel again
+        if is_another_kind or self.scroller.is_too_narrow():
+            self.scroller.keep_whole_width()
         self._ask_for_curve()
 
     def show_refusal(self, reason: str) -> None:

@@ -26,6 +26,7 @@ from raycrafter.core.search_curve import strehl_by_angle
 from raycrafter.core.search_forms import (
     BETTER_LENS,
     EXPANDER,
+    MIRROR_RELAY,
     ONTO_DETECTOR,
     SCAN_AND_TUBE,
     SCAN_LENS,
@@ -45,6 +46,7 @@ RUN: dict[str, Callable[..., SearchResult]] = {
     TUBE_LENS: tube_lens_adapter.run,
     SCAN_LENS: scan_lens_adapter.run,
     SCAN_AND_TUBE: scan_relay_adapter.run,
+    MIRROR_RELAY: scan_relay_adapter.run,  # the values say which of the two it is
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }

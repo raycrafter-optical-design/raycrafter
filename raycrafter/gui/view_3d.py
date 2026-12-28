@@ -42,8 +42,13 @@ from raycrafter.core.scene import (
     Scene,
     SceneObject,
 )
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, CONTROL_GAP_PX, rounded_button
+from raycrafter.gui.tool_icons import attach_icon, detach_icon
 
 DEFAULT_VIEW = "3D"
+DETACH_TIP = "Detach: show the 3D view in its own window"
+ATTACH_TIP = "Attach: put the 3D view back in the main window"
+ICON_BUTTON_EXTRA_WIDTH_PX = 6  # the icon button is a little wider than it is high
 FIELD_OF_VIEW_DEG = 30.0  # horizontal; narrow, so that a long bench is not much distorted
 FIT_MARGIN = 1.08  # room left round the scene when a view is chosen
 OBLIQUE_MIN_TURN_DEG = 20.0  # least turn from the side view that still looks 3D
@@ -112,11 +117,17 @@ class PanningGLView(gl.GLViewWidget):
 class View3D(QWidget):
     """A ``Scene`` drawn in 3D, with buttons for the standard views.
 
+    At the top right is the button that detaches the view to a window of its own, or attaches
+    it again. It only asks (``detach_toggled``); ``gui.docked_views`` moves the view and then
+    says which it is (``set_detached``).
+
     Parameters
     ----------
     parent : QWidget, optional
         The widget it is docked in.
     """
+
+    detach_toggled = pyqtSignal()  # the detach (or attach) button was pressed
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -134,17 +145,33 @@ class View3D(QWidget):
 
         buttons = QHBoxLayout()
         self.view_buttons: dict[str, QPushButton] = {}
+        buttons.setSpacing(CONTROL_GAP_PX)
         for name in STANDARD_VIEWS:
-            button = QPushButton(name)
+            button = rounded_button(name)
+            button.setProperty("plain", True)
             button.clicked.connect(lambda _checked=False, name=name: self.set_view(name))
             buttons.addWidget(button)
             self.view_buttons[name] = button
         buttons.addStretch(1)
+        self.detach_button = rounded_button()
+        self.detach_button.setProperty("plain", True)
+        self.detach_button.setProperty("icononly", True)
+        self.detach_button.setFixedWidth(BOX_HEIGHT_PX + ICON_BUTTON_EXTRA_WIDTH_PX)
+        self.detach_button.clicked.connect(lambda _checked=False: self.detach_toggled.emit())
+        self.set_detached(False)
+        buttons.addWidget(self.detach_button)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)  # aligned with the plots beside it
         layout.addLayout(buttons)
         layout.addWidget(self.gl_view, stretch=1)
+
+    def set_detached(self, detached: bool) -> None:
+        """Show the button that attaches the view again (``detached``), or that detaches it."""
+        tip = ATTACH_TIP if detached else DETACH_TIP
+        self.detach_button.setIcon(attach_icon() if detached else detach_icon())
+        self.detach_button.setToolTip(tip)
+        self.detach_button.setAccessibleName(tip)
 
     def show_scene(self, scene: Scene) -> None:
         """Replace what is drawn. The first scene is fitted to the window."""

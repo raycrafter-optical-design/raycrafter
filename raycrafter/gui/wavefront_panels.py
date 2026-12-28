@@ -36,9 +36,11 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     circle_outline,
     field_name,
+    opd_fan_limit_waves,
     psf_levels,
     psf_text,
     strehl_text,
+    without_rounding_waves,
 )
 from raycrafter.core.strehl_bound import is_known
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
@@ -414,7 +416,7 @@ def opd_fan_title(result: OpdFanResult) -> str:
     name = field_name(result.field_index)
     if not finite:
         return f"{name}: no light"
-    largest = max(finite)
+    largest = without_rounding_waves(max(finite))
     # 5460, not 5.46e+03, whose width would widen the window
     text = f"{largest:.3g}" if largest < 1000.0 else f"{largest:.0f}"
     return f"{name}: P-V {text} λ"
@@ -490,7 +492,7 @@ class OpdFanPanel(QWidget):
                     self.legend.addItem(curve, f"{wavelength:g} nm")
         every = np.concatenate([result.tangential_waves.ravel(), result.sagittal_waves.ravel()])
         largest = float(np.abs(every[np.isfinite(every)]).max(initial=0.0))
-        limit = 1.15 * largest if largest > 0.0 else 0.1
+        limit = opd_fan_limit_waves(largest)
         self.tangential_plot.getPlotItem().setYRange(-limit, limit, padding=0)
         self.title.setText(opd_fan_title(result))
         self.setProperty("headingValue", self.title.text().split(": ")[-1])
@@ -501,8 +503,8 @@ class OpdFanPanel(QWidget):
 def wavefront_map_title(result: WavefrontMapResult) -> str:
     """The wavefront map's title: the field, its RMS and peak-to-valley in waves."""
     return (
-        f"{field_name(result.field_index)}: RMS {result.rms_waves:.2g} λ, "
-        f"P-V {result.peak_to_valley_waves:.2g} λ"
+        f"{field_name(result.field_index)}: RMS {without_rounding_waves(result.rms_waves):.2g} λ, "
+        f"P-V {without_rounding_waves(result.peak_to_valley_waves):.2g} λ"
     )
 
 
@@ -643,10 +645,10 @@ class ZernikePanel(QWidget):
             )
             plot.addItem(bars)
             self.bars.append(bars)
-        largest = float(np.abs(values).max(initial=0.0)) or 1e-3
+        largest = max(float(np.abs(values).max(initial=0.0)), 1e-3)
         plot.setYRange(-1.1 * largest, 1.1 * largest, padding=0)
         self.title.setText(f"{field_name(result.field_index)}: {zernike_text(result)}")
-        self.setProperty("headingValue", f"RMS {result.rms_waves:.2g} λ")
+        self.setProperty("headingValue", f"RMS {without_rounding_waves(result.rms_waves):.2g} λ")
         self.title.hide()
         notes = [f"residual {result.residual_rms_waves:.1g} λ", f"{result.wavelength_nm:g} nm"]
         if result.collimated:

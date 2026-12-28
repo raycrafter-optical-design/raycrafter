@@ -234,7 +234,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     lens): curves and measures use that. Relay: `with_real_objective` = `c.sine_lens` of `objective_for` (given, else 15 mm, else the shortest
     for NA 0.95), focused again. A thin ideal lens there flatters (0.02 to 0.12 at f = 15 to 10 mm). The bench's tolerance set has every
     colour, and the scan-to-tube gap as compensator. Window: `SearchResult.on_bench` -> `WorkerSearch.versions` -> `OpticalModel.open_versions`.
-  - Onto a NEXT SCAN MIRROR in place of an objective: `RelayRequest.next_mirror` (None, `PLAIN` or a scanner's part number;
+  - Onto a NEXT SCAN MIRROR in place of an objective (in the window an entry of its own, bench.md): `RelayRequest.next_mirror` (None, `PLAIN` or a scanner's part number;
     `back_aperture_mm` is then the beam's width on it, `NEXT_MIRROR_SPACE_MM` the room). The search is the same: only the words
     (`arrives_at`), the focal lengths (`SCAN_FOCAL_ONTO_MIRROR_MM`: 1:1 at 4 mm and 13 deg, four lenses give 0.42 as built within
     60 mm and 0.66 within 100 mm, five 0.76, six 0.82; 5 mm wide on the next mirror 0.73, 0.83, 0.84, so there five do) and the bench differ: `put_between_mirrors`, no ideal lens, so the space between

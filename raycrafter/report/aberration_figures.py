@@ -14,6 +14,7 @@ from matplotlib.patches import Circle
 from raycrafter import palette
 from raycrafter.core import aberrated_lens
 from raycrafter.core.encircled_energy import EncircledEnergyResult, compute_encircled_energy
+from raycrafter.core.plot_geometry import opd_fan_limit_waves
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import IncidentAngleResult, compute_incident_angles
@@ -167,7 +168,7 @@ def draw_opd_fan(result: OpdFanResult) -> Figure:
     every = np.concatenate([result.tangential_waves.ravel(), result.sagittal_waves.ravel()])
     every = every[np.isfinite(every)]
     largest = float(np.abs(every).max(initial=0.0))
-    limit = 1.15 * largest if largest > 0.0 else 0.1
+    limit = opd_fan_limit_waves(largest)
     tangential_axes.set_ylim(-limit, limit)
     figure.legend(
         *tangential_axes.get_legend_handles_labels(),

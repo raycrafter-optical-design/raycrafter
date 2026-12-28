@@ -461,7 +461,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
-  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row (the two relays side
+  by side), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
@@ -688,7 +689,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example submenus of Help (`EXAMPLE_MENUS`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
-  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked or detached; its buttons are
+  `bar_controls.rounded_button` with property `plain` (shaped as Bench and 3D, uncoloured).
 - `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
@@ -703,6 +705,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
   on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown
   (`refresh_3d`); the 3D view (OpenGL) made on first show. Remembered (`SHOWN_KEY`).
+  Detach (the view's top right button) moves the same `View3D` into `View3DWindow` (non-modal
+  QDialog, own undo keys): `detached` is True and `shown` is not VIEW_3D, so `covers` is False
+  while `refresh_3d` goes on. Close or Escape there attaches; 3D raises the window;
+  `close_view_window` when MW closes. Not remembered. The GL items survive the move only with
+  `AA_ShareOpenGLContexts`, set in `gui.app` before the application is made.
 - `bench_viewer`: `BenchViewer`, docked (`docked_views`); its tree keeps Delete/Backspace from
   `MW`'s delete-under-pointer shortcut (`eventFilter`, ShortcutOverride). List of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
@@ -724,6 +731,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
   address. Test: `test_open_from_browser`.
+- `elided_label`: labels that never show part of a number (one that lost its first digits reads as another):
+  `ElidedLabel` ends in "…" (`shortened`, also for `CurrentFirstComboBox`), `WholeLabel` (a plot heading's
+  readout) shows all or nothing.
+- `scrolling_dialog`: `ScrollingDialog`, the base of any dialog that may be larger than a small screen (911 x 512 px):
+  `lay_out(content, footer)`, the content scrolls, the buttons stay; it opens at the size its text needs, not at Qt's
+  two thirds of the screen, and grows with its content until the user resizes it. The scroll area never takes the focus
+  (a dialog's first box must be ready for typing). `ContentScroller` alone for a window
+  (`SearchWindow`) or a panel (`InstrumentPanel`).
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and
@@ -852,7 +867,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
   `branding.md`.
-- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+- The window can be made as small as 1366 x 768 at 150 % (911 x 512 px, `test_small_screens`): `PLOT_MIN_SIZE_PX` is small for
+  it, and the tool palette's icons shrink in a low window (`ToolPalette.fit_icons`).
+- Everything must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
   wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; each analysis heading opens the plot choices.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.

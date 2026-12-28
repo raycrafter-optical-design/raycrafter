@@ -1,7 +1,8 @@
 """The search for a scan lens and a tube lens together (``relay_search``) for the search window
 (#593).
 
-``joined_form`` is its form, ``run`` the search from the form's values to a report. See
+``joined_form`` is its form: one for the light into an objective, one for a next scanning mirror.
+``run`` is the search from the values of either to a report. See
 ``search_adapter`` for what an adapter is, and ``strehl_adapter`` for what it shares with others.
 In a found design an ideal lens stands for the objective; the drawing ends at its back aperture.
 It has no Qt code.
@@ -27,6 +28,7 @@ from raycrafter.core.scan_relay_form import (
     RELAY_ROOM,
     WANDER,
     angle_at_mirror_deg,
+    asked_in_words,
     by_objective,
     light_goes_onto_mm,
     onto_mirror,
@@ -86,9 +88,10 @@ SET_PARALLEL = "the distance between scan lens and tube lens"
 # ---------------------------------------------------------------------------- the form
 
 
-def joined_form() -> SearchForm:
-    """The form of the search, which knows what the scanner can do."""
-    form = scan_and_tube_form(_usual_length_mm)
+def joined_form(to_mirror: bool = False) -> SearchForm:
+    """The form of the search into an objective, or onto a next scanning mirror (``to_mirror``),
+    which knows what the scanner can do."""
+    form = scan_and_tube_form(_usual_length_mm, to_mirror)
 
     def hints(values: Values) -> dict[str, str]:
         words = form.hints(values)
@@ -206,7 +209,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         teller.best = reporter.design(design, "best", FOUND, 1, built)
         teller.measure = reporter.measure([teller.best], built)
 
-    asked = scan_and_tube_form().asked(values)
+    asked = asked_in_words(values)
     try:
         result = find_scan_relays(request, None, progress, stop, on_better)
     except ValueError as reason:  # it makes sense, but there is no lens to try

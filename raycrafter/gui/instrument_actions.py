@@ -28,7 +28,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -42,6 +41,7 @@ from raycrafter.gui.instrument_chooser import InstrumentChooser
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview
 from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -56,7 +56,7 @@ SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
 RESULTS_LINES = 3  # the most results a kind with no summary has (2, the 4f relay), and one wrapped
 
 
-class InstrumentDialog(QDialog):
+class InstrumentDialog(ScrollingDialog):
     """Asks for the inputs of an instrument of one kind: a new one, starting from their
     defaults, or one on the bench, starting from its ``inputs``."""
 
@@ -94,7 +94,7 @@ class InstrumentDialog(QDialog):
             self.heading = self.preview.heading
             self._layout_newtonian(self.preview, buttons)
         else:
-            form = QFormLayout(self)
+            form = QFormLayout()
             self.heading = QLabel(kind.description)
             self.heading.setWordWrap(True)
             self.heading.setFixedWidth(DESCRIPTION_WIDTH_PX)
@@ -114,7 +114,7 @@ class InstrumentDialog(QDialog):
                     RESULTS_LINES * self.results.fontMetrics().lineSpacing()
                 )
                 form.addRow(self.results)
-            form.addRow(buttons)
+            self.lay_out(form, buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
                 self.heading.setFixedHeight(
@@ -134,8 +134,6 @@ class InstrumentDialog(QDialog):
 
     def _layout_newtonian(self, preview: NewtonianPreview, buttons: QDialogButtonBox) -> None:
         """Keep editable inputs together beside the live section."""
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
         columns = QHBoxLayout()
         columns.setSpacing(26)
         form = QFormLayout()
@@ -163,8 +161,7 @@ class InstrumentDialog(QDialog):
             form.addRow(self.eyepiece_control)
         columns.addLayout(form)
         columns.addWidget(preview)
-        layout.addLayout(columns)
-        layout.addWidget(buttons)
+        self.lay_out(columns, buttons, (20, 16, 20, 16))
 
     def _own_inputs(self) -> list[InputSpec]:
         """The inputs that have a box of their own: all but a telescope's eyepiece inputs."""
@@ -507,6 +504,9 @@ class InstrumentActions:
         name = instruments.instrument_name(state, instrument_id)
         results = kind.results(there.inputs)
         self.panel.show_instrument(name, kind, there.inputs, results)
+        drawer = self.window.instrument_drawer
+        if drawer.browser.width() != drawer.body_width():  # another kind may have wider rows
+            drawer.refit()  # not at every step of a slider: it repaints the whole window
         return True
 
     @contextmanager

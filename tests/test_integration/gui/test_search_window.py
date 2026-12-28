@@ -1,13 +1,15 @@
 """The window that searches for lenses (#593), with example data in place of the searches."""
 
 import dataclasses
+from functools import partial
 
 import pytest
-from PyQt6.QtCore import QEvent, QRectF, Qt
-from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt
+from PyQt6.QtGui import QEnterEvent, QFont, QFontMetrics
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractButton, QPushButton
 
+from raycrafter import palette
 from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
 from raycrafter.core.collection_scene import ANY_CUBE
@@ -27,12 +29,12 @@ from raycrafter.gui.search_list import (
     small_font,
     two_lines,
 )
-from raycrafter.gui.search_pages import ChoosePage, time_left_text
+from raycrafter.gui.search_pages import ChoosePage, first_page_drawings, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
-from raycrafter.gui.search_window import FINISHING, OPENED, SMALLEST_SIZE
+from raycrafter.gui.search_window import FINISHING, OPENED, UNSCROLLED_SIZE, SearchWindow
 
-from .search_examples import NOTHING, example_report, example_window
+from .search_examples import NOTHING, example_report, example_searches, example_window
 
 
 @pytest.fixture
@@ -148,6 +150,24 @@ def test_a_list_of_a_search_ended_early_says_so(opened):
     assert "ended the search early" in window.compare_page.order_words.text()
 
 
+def test_only_one_card_is_lit_whether_by_the_keys_or_by_the_pointer(opened, application):
+    window, _searches = opened
+    window.activateWindow()
+    application.processEvents()
+    cards = window.choose_page.cards
+
+    def lit() -> list[int]:
+        corner = [card.grab().toImage().pixelColor(40, 8).name() for card in cards]
+        return [n for n, colour in enumerate(corner) if colour == palette.MEDALLION.lower()]
+
+    assert lit() == [0]
+    middle = QPointF(cards[1].rect().center())
+    application.sendEvent(cards[1], QEnterEvent(middle, middle, middle))
+    assert lit() == [1]
+    QTest.keyClick(cards[1], Qt.Key.Key_Right)  # the pointer still lies on the one before
+    assert lit() == [2]
+
+
 def test_the_keyboard_alone_is_enough(opened, application):
     window, _searches = opened
     window.activateWindow()
@@ -183,17 +203,19 @@ def test_enter_in_a_number_does_not_start_the_search(opened, application):
 
 
 @pytest.mark.parametrize("wide_text", [False, True])
-def test_nothing_is_cut_off_at_the_smallest_size(opened, application, wide_text):
+def test_nothing_is_cut_off_or_scrolls_down_to_the_size_said(opened, application, wide_text):
     window, searches = opened
     if wide_text:  # as on Linux, about a fifth wider
         font = QFont(window.font())
         font.setStretch(120)
         window.setFont(font)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
 
     def check():
         application.processEvents()
-        assert window.size() == SMALLEST_SIZE
+        assert window.size() == UNSCROLLED_SIZE
+        assert window.pages_scroller.verticalScrollBar().maximum() == 0
+        assert window.pages_scroller.horizontalScrollBar().maximum() == 0
         assert cut_off(window) == []
 
     for key in searches:
@@ -248,13 +270,13 @@ def test_a_very_long_name_does_not_widen_the_window(opened, application):
     first, *others = search.report.designs
     designs = (renamed(first, "W" * 60), *others)
     search.report = dataclasses.replace(search.report, designs=designs)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     search_to_the_end(window, forms.TUBE_LENS)
     application.processEvents()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
     window.look_closer()
     application.processEvents()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
 
 
 def test_when_nothing_is_found_each_advice_leads_to_its_value(opened):
@@ -456,11 +478,11 @@ def test_the_running_page_says_what_is_searched_not_what_was_typed_since(opened)
     window, _searches = opened
     window.choose(forms.TUBE_LENS)
     window.start()
-    asked = window.asked.text()
+    asked = window.asked.full_text
     window.go_to_step(1)
     window.values_page.set_values({"focal_mm": 150.0})
     window.show_running()
-    assert window.asked.text() == asked and "150" not in asked
+    assert window.asked.full_text == asked and "150" not in asked
 
 
 def test_opened_on_the_bench_is_not_said_of_the_next_design(opened):
@@ -483,7 +505,7 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
     search_to_the_end(window, key)
     designs, measure = window.compare_page.designs, window.report.measure
     bold, small = QFontMetrics(bold_font(designs.font())), QFontMetrics(small_font(designs.font()))
-    for width in (SMALLEST_SIZE.width(), 1280, 1440):
+    for width in (UNSCROLLED_SIZE.width(), 1280, 1440):
         window.resize(width, 772)
         application.processEvents()
         columns = designs.columns(QRectF(0, 0, designs.viewport().width(), designs.row_height))
@@ -497,13 +519,13 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
 
 def test_the_table_of_angles_is_whole_at_the_smallest_size(opened, application):
     window, _searches = opened
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     search_to_the_end(window, forms.TUBE_LENS)
     application.processEvents()
     pane = window.compare_page.pane
     room = pane.scroller.viewport().width()
     assert room >= pane.curve.minimumSizeHint().width()
-    assert window.size() == SMALLEST_SIZE
+    assert window.size() == UNSCROLLED_SIZE
 
 
 def test_the_second_line_loses_whole_words_and_never_part_of_a_number(application):
@@ -521,7 +543,7 @@ def test_the_words_beside_the_boxes_are_whole_or_in_the_tooltip(opened, applicat
         font = QFont(window.font())
         font.setStretch(120)
         window.setFont(font)
-    window.resize(SMALLEST_SIZE)
+    window.resize(UNSCROLLED_SIZE)
     for key in searches:
         window.choose(key)
         window.values_page.show_more(True)
@@ -577,6 +599,57 @@ def test_the_first_page_has_four_searches_two_by_two(application):
     page.deleteLater()
 
 
+def test_the_relay_onto_a_next_mirror_has_a_card_a_form_and_a_result_of_its_own(opened):
+    window, searches = opened
+    names = [card.text() for card in window.choose_page.cards]
+    relay = names.index("Relay one scan mirror onto the next")
+    assert names[relay - 1] == "Scan and tube lens together"
+    assert window.choose_page.cards[relay].drawing is not None
+
+    window.choose_page.cards[relay].click()
+    window.values_page.set_values({"beam_mm": 3.0, "next_mm": 5.0})
+    window.choose_page.cards[relay - 1].click()
+    assert window.values_page.values()["beam_mm"] == 4.0  # each form keeps values of its own
+    assert "next_mm" not in window.values_page.values()
+    window.choose_page.cards[relay].click()
+    assert window.values_page.values()["next_mm"] == 5.0
+    window.start()
+    window.finish_now()
+    assert window.page is window.compare_page and window.title.text() == names[relay]
+    window.back_button.click()  # "Change the values"
+    assert window.page is window.values_page and window.values_page.form.key == forms.MIRROR_RELAY
+    assert searches[forms.MIRROR_RELAY].values["beam_mm"] == 3.0
+
+
+def test_values_kept_from_the_one_form_for_both_goals_fill_the_mirrors_form(opened):
+    window, searches = opened
+    both = {**scan_and_tube_form().starting_values(), "goes_to": "mirror", "next_mm": 6.0}
+    window.choose(forms.MIRROR_RELAY)
+    window.values_page.set_values(both)
+    window.start()
+    assert "goes_to" not in searches[forms.MIRROR_RELAY].values
+    window.finish_now()
+    assert window.title.text() == "Relay one scan mirror onto the next"
+    assert "onto 6 mm on the next mirror" in window.running_asked
+
+
+@pytest.mark.parametrize(("width", "height", "is_whole"), [(1280, 680, True), (911, 472, False)])
+def test_the_first_page_fits_or_scrolls_to_its_last_card(application, width, height, is_whole):
+    window = SearchWindow(example_searches()[:6], first_page_drawings())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    assert (window.width(), window.height()) == (width, height)
+    bars = window.pages_scroller.verticalScrollBar(), window.pages_scroller.horizontalScrollBar()
+    assert (max(bar.maximum() for bar in bars) == 0) == is_whole
+    last = window.choose_page.cards[-1]
+    window.pages_scroller.ensureWidgetVisible(last)
+    corner = last.mapTo(window.pages_scroller.viewport(), last.rect().bottomRight())
+    assert window.pages_scroller.viewport().rect().contains(corner)
+    window.close()
+    window.deleteLater()
+
+
 @pytest.mark.parametrize("where", [BEFORE, BETWEEN, BEHIND])
 def test_a_free_space_is_drawn_as_long_as_it_is_and_clear_of_the_lenses(application, where):
     form = forms.tube_lens_form()
@@ -608,7 +681,9 @@ def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, 
     assert name in drawn
 
 
-@pytest.mark.parametrize("make_form", [forms.scan_lens_form, scan_and_tube_form])
+@pytest.mark.parametrize(
+    "make_form", [forms.scan_lens_form, scan_and_tube_form, partial(scan_and_tube_form, None, True)]
+)
 def test_the_scan_angle_box_shows_its_sign_and_takes_a_plain_number(application, make_form):
     page = ValuesPage(make_form())
     row = page.rows["angle"]
@@ -706,12 +781,13 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
     benches = {key: OpticalState() for key in keys}
     window.search.design = benches.__getitem__
     asked = []
-    monkeypatch.setattr(window.comparison, "open", asked.append)
+    monkeypatch.setattr(window.comparison, "open", lambda *given: asked.append(given))
     for key in (keys[-1], keys[0]):
         click(designs.tick_boxes[key])
     geometry = designs.geometry()
     page.compare_button.click()
-    (compared,) = asked
+    ((compared, searched_for),) = asked
+    assert searched_for == "Tube lens"
     assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
     first = designs.report.find(keys[0])
     assert compared[0].figures.practice == first.value  # in practice, as the list has it

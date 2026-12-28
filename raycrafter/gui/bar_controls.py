@@ -15,7 +15,14 @@ Colours, corners and fonts are in the style sheet (``raycrafter.gui.style``).
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PyQt6.QtWidgets import (
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+)
 
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
@@ -63,6 +70,20 @@ def number_box(
     box.setFixedSize(width_px, BOX_HEIGHT_PX)
     box.setProperty(SLIM_PROPERTY, True)
     return box
+
+
+def rounded_button(text: str = "") -> QPushButton:
+    """A button of the shape and size of Bench and 3D: ``BOX_HEIGHT_PX`` high, rounded all round.
+
+    Text size, padding and corners are the style sheet's for ``modeButton[position="alone"]``,
+    so that the Analysis row's buttons and the 3D view's cannot drift apart.
+    """
+    button = QPushButton(text)
+    button.setObjectName("modeButton")
+    button.setProperty("position", "alone")
+    button.setFixedHeight(BOX_HEIGHT_PX)
+    button.setAutoDefault(False)  # in a dialog, Enter must not press it
+    return button
 
 
 class DirectionBox(QDoubleSpinBox):

@@ -21,7 +21,6 @@ from PyQt6.QtCore import QEvent, QObject, QStandardPaths, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
-    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -36,6 +35,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.state import state_to_dict
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import check_box, section_label
 from raycrafter.report.figures import PlotChoices
 from raycrafter.report.svg_figures import (
@@ -119,7 +119,7 @@ def default_directory(project_path: Path | None) -> Path:
     return Path(desktop) if desktop and Path(desktop).is_dir() else Path.home()
 
 
-class SvgExportDialog(QDialog):
+class SvgExportDialog(ScrollingDialog):
     """The SVG exporter.
 
     Parameters
@@ -247,15 +247,14 @@ class SvgExportDialog(QDialog):
         button_row.addWidget(self.status_label, 1)
         button_row.addWidget(self.close_button)
         button_row.addWidget(self.write_button)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 14)
+        layout = QVBoxLayout()
         layout.setSpacing(10)
         layout.addLayout(heading)
         layout.addLayout(stem_row)
         layout.addLayout(directory_row)
         layout.addSpacing(6)
         layout.addLayout(middle_row)
-        layout.addLayout(button_row)
+        self.lay_out(layout, button_row, (20, 16, 20, 14), spacing=10)
         self.writing_finished.connect(self._show_result)
         self._update_write_button()
 

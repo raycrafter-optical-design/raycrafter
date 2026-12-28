@@ -110,12 +110,15 @@ class FootprintResult:
     scan_chief_ray_points: np.ndarray  # (angles, 2): x, y
     # The angles of the two-dimensional scan, used for x and for y.
     grid_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # (n, n, 2): the chief ray's (x, y) for y angle [row] and x angle [column]; NaN if blocked.
+    # (n, n, 2): the chief ray's (x, y) for y angle [row] and x angle [column] (with scanners,
+    # the fast one's and the slow one's); NaN if blocked.
     grid_chief_ray_points: np.ndarray = field(default_factory=lambda: np.empty((0, 0, 2)))
     # Angles whose light could not fill the stop, and so was launched as described.
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unaimable_grid_points: int = 0  # likewise, of the two-dimensional scan
     unavailable_reason: str = ""
+    # The unit (x, y) direction in which the scan moves the light: y, or the fast scanner's.
+    scan_direction: tuple[float, float] = (0.0, 1.0)
 
     @property
     def max_angle_deg(self) -> float:
@@ -124,20 +127,35 @@ class FootprintResult:
 
     @property
     def field_of_view_y_mm(self) -> float:
-        """The length (mm) along y of the line the chief ray draws over the y scan.
+        """The length (mm) of the line the chief ray draws over the scan along y; of two
+        scanners turned by an odd angle, over that of the one that moves the light more along y.
 
-        NaN if there is no scan, or the chief ray is blocked at either end of it: the field
-        of view then ends somewhere inside the angles asked for.
+        With one scanner, how far its line reaches along y. NaN if it does not scan that way, or
+        the chief ray is blocked at either end: the field of view then ends somewhere inside the
+        angles asked for.
         """
-        return _extent_mm(self.scan_chief_ray_points[:, 1])
+        return self._size_mm(1)
 
     @property
     def field_of_view_x_mm(self) -> float:
-        """As ``field_of_view_y_mm``, along x: from the row of the two-dimensional scan with
-        no y angle."""
+        """As ``field_of_view_y_mm``, along x."""
+        return self._size_mm(0)
+
+    def _size_mm(self, axis: int) -> float:
+        """The field of view along x (``axis`` 0) or y (1)."""
+        shares = [abs(share) for share in self.scan_direction]
+        is_odd = min(shares) > NOT_THAT_WAY
         if self.grid_angles_deg.size == 0:
-            return float("nan")
-        return _extent_mm(self.grid_chief_ray_points[self.grid_angles_deg.size // 2, :, 0])
+            if shares[axis] <= NOT_THAT_WAY:
+                return float("nan")
+            return _extent_mm(self.scan_chief_ray_points[:, axis])
+        if axis == int(shares[1] >= shares[0]):  # the scan itself, else the row across it
+            line = self.scan_chief_ray_points
+        else:
+            line = self.grid_chief_ray_points[self.grid_angles_deg.size // 2]
+        if is_odd:  # neither x nor y runs along the line
+            return float(np.hypot(_extent_mm(line[:, 0]), _extent_mm(line[:, 1])))
+        return _extent_mm(line[:, axis])
 
     @property
     def corner_chief_ray_mm(self) -> tuple[float, float]:
@@ -277,6 +295,10 @@ class BackApertureResult:
 
 
 # ----------------------------------------------------------------------------- helpers
+
+
+# A scanner whose direction has no more than this share along x or y does not scan that way.
+NOT_THAT_WAY = 1e-6
 
 
 def _extent_mm(positions: np.ndarray) -> float:
@@ -503,6 +525,7 @@ def compute_footprint(
         scan_chief_ray_points=chief_points[field_count:],
         grid_angles_deg=grid_angles,
         grid_chief_ray_points=grid_points,
+        scan_direction=scanners.sweep_direction(state, state.selected_field),
         unaimable_grid_points=len(unaimable_grid),
         unaimable_angles_deg=[
             float(angles[number - field_count]) for number in unaimable if number >= field_count

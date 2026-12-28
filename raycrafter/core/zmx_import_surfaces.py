@@ -131,7 +131,8 @@ MEDIUM_MARKER = "RayCrafter medium"
 # behind it (#548): the importer puts the source plane back there.
 SOURCE_PLANE_MARKER = "RayCrafter source plane"
 # The comment of a surface whose glass is a model glass fitted to a material of RayCrafter's own
-# data (water, diamond ...): the text after it is the material's name (#241).
+# data (water, diamond ...), or to a catalogue glass used outside its formula's limits
+# (``zmx_glass_range``): the text after it is the material's name (#241).
 MATERIAL_MARKER = "RayCrafter material "
 _MATERIAL_MARKED = re.compile(re.escape(MATERIAL_MARKER) + r"(\S+)")
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass

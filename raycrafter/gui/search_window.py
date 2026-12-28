@@ -36,6 +36,8 @@ from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
 from raycrafter.gui.comparison_opener import ComparisonOpener
+from raycrafter.gui.elided_label import ElidedLabel
+from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.search_curve import CurveAsker
 from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
 from raycrafter.gui.search_list import (
@@ -53,7 +55,9 @@ from raycrafter.report.comparison import ComparedDesign
 STEPS = ("What to build", "Values", "Search", "Compare")
 CHOOSE, VALUES, SEARCH, COMPARE = range(4)
 USUAL_SIZE = QSize(1180, 720)
-SMALLEST_SIZE = QSize(1040, 640)
+SMALLEST_SIZE = QSize(720, 400)
+UNSCROLLED_SIZE = QSize(1040, 640)  # below it the pages scroll, never the buttons
+LEAST_PAGES_SIZE = QSize(1000, 470)
 ENDED_EARLY = "You ended the search early: there may be better designs."
 TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
@@ -277,6 +281,17 @@ class ComparePage(QWidget):
             self.strip.mark(key)
 
 
+class Pages(QStackedWidget):
+    """The pages of the window. They fit in ``LEAST_PAGES_SIZE``: the lists and texts that may need
+    more scroll within a page, so none asks for the height of its text at its full length."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802  (Qt's name)
+        return LEAST_PAGES_SIZE
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802  (Qt's name)
+        return False
+
+
 class SearchWindow(QDialog):
     """The window (see the module docstring).
 
@@ -339,9 +354,8 @@ class SearchWindow(QDialog):
     def _build_widgets(self, drawings: Mapping[str, tuple[FoldedDrawing, int | None]]) -> None:
         self.title = section_label(CHOOSE_TITLE, 23)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.asked = QLabel()
+        self.asked = ElidedLabel()
         self.asked.setObjectName("sliderLabel")
-        self.asked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.trail = StepTrail()
         self.all_button = QPushButton(ALL_SEARCHES)
         self.all_button.setToolTip("Back to the first page. A search that is running goes on.")
@@ -363,7 +377,7 @@ class SearchWindow(QDialog):
         self.compare_page = ComparePage()
         self.close_page = CloseLook()
         self.nothing_page = NothingPage()
-        self.pages = QStackedWidget()
+        self.pages = Pages()
         for page in (
             self.choose_page,
             self.running_page,
@@ -406,7 +420,12 @@ class SearchWindow(QDialog):
         layout.setSpacing(12)
         layout.addLayout(head)
         layout.addWidget(self.running_bar)
-        layout.addWidget(self.pages, 1)
+        holder = QWidget()  # else the scroll area asks the pages' layout, not ``Pages``
+        around = QVBoxLayout(holder)
+        around.setContentsMargins(0, 0, 0, 0)
+        around.addWidget(self.pages)
+        self.pages_scroller = ContentScroller(holder)
+        layout.addWidget(self.pages_scroller, 1)
         layout.addLayout(buttons)
         self.searched_panel = SearchedPanel(self)
 
@@ -454,6 +473,7 @@ class SearchWindow(QDialog):
     def show_page(self, page: QWidget) -> None:
         """Go to a page: its title, what the buttons do, and the step it belongs to."""
         self.pages.setCurrentWidget(page)
+        self.pages_scroller.scroll_past_boxes()
         self.searched_button.setChecked(False)
         self.message.setText("")
         values = page is self.values_page
@@ -479,7 +499,7 @@ class SearchWindow(QDialog):
             asked = self.report.asked  # the values may have been changed since
         elif step == SEARCH:
             asked = self.running_asked
-        self.asked.setText(asked)
+        self.asked.set_full_text(asked)
         self.asked.setToolTip(asked)
         self.all_button.setVisible(step != CHOOSE)
         self.back_button.setVisible(step != CHOOSE)
@@ -793,7 +813,7 @@ class SearchWindow(QDialog):
             colours = len({light.wavelength_nm for each in benches for light in each.fields})
             figures = compared_figures(self.report, key, colours)
             compared.append(ComparedDesign(name, note, state, figures))
-        self.comparison.open(compared)
+        self.comparison.open(compared, self.search.form.name)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:
         self.compare_page.set_comparing(button_text)
