@@ -64,9 +64,9 @@ def place_labels(
     width, in pixels on one scale with the view's edges. A label is centred on its gap where
     it fits inside the view, and moved in from the edge where it does not (#303). It takes the
     lowest row in which it clears the label before it and the buttons in the view's corner,
-    which start at ``clear_right_px`` in each row; once every row is taken, it goes beside
-    the label that ends furthest left, unless that would push it out of the view. Only then may
-    two labels overlap, or a button cover one.
+    which start at ``clear_right_px`` in each row. Once every row is taken, it moves left of the
+    buttons if there is room, else beside the label that ends furthest left, unless that would
+    push it out of the view. Only then may two labels overlap, or a button cover one.
     """
     row_right_edges_px = [-np.inf] * ROW_COUNT
     places = []
@@ -85,8 +85,18 @@ def place_labels(
             if centre_px - half_width_px >= right_edge + LABEL_SPACE_PX
             and centre_px + half_width_px <= clear_right_px[row]
         ]
+        # Moved left, just clear of the buttons, by row
+        beside_buttons = [
+            (clear_px - half_width_px, row)
+            for row, (right_edge, clear_px) in enumerate(zip(row_right_edges_px, clear_right_px))
+            if np.isfinite(clear_px)
+            and clear_px - half_width_px < centre_px
+            and clear_px - width_px >= max(right_edge + LABEL_SPACE_PX, lowest_px - half_width_px)
+        ]
         if free_rows:
             row = free_rows[0]
+        elif beside_buttons:
+            centre_px, row = beside_buttons[0]
         else:  # every row is taken here: beside the label that ends furthest left
             row = int(np.argmin(row_right_edges_px))
             beside_px = row_right_edges_px[row] + LABEL_SPACE_PX + half_width_px

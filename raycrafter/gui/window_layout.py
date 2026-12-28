@@ -592,6 +592,11 @@ class WindowLayout(_MainWindowPart):
         self.zoom_to_fit_action.setToolTip("Show the whole bench")
         self.zoom_to_fit_action.setEnabled(False)  # until zoomed in
         self.side_view.zoom.zoomed_changed.connect(self.zoom_to_fit_action.setEnabled)
+        self.true_scale_action = view_menu.addAction("True scale (1:1)")
+        self.true_scale_action.setCheckable(True)
+        self.true_scale_action.setToolTip("Same scale along and across the bench")
+        self.true_scale_action.toggled.connect(self.side_view.zoom.set_true_scale)
+        self.side_view.zoom.true_scale_changed.connect(self.true_scale_action.setChecked)
         self.folded.add_menu_action(view_menu)
         self.focus_guides_action = view_menu.addAction("Focus guides")
         self.focus_guides_action.setCheckable(True)
