@@ -281,8 +281,7 @@ def put_between_mirrors(
         How wide the beam is on the next mirror.
     scan_count : int
         How many of the lenses are the scan lens: the space behind them is set for parallel light
-        (``parallel_on_the_whole``), here and in each build of the bench's tolerance analysis. 0: it
-        stays as it is.
+        (``parallel_on_the_whole``). 0: it stays as it is.
     """
     assert design.state is not None
     model = OpticalModel(load_catalog(), empty=True)
@@ -298,9 +297,6 @@ def put_between_mirrors(
     mirror_z = model.state.elements[-1].z  # of the ideal lens that the relay was judged with
     model.delete_element(len(model.state.elements) - 1)
     model.state.tolerances = OpticalState().tolerances
-    if scan_count:
-        adjusted = [model.state.elements[scan_count - 1].element_id]
-        model.state.tolerances = replace(model.state.tolerances, compensator_gaps=adjusted)
     size_mm = plain_mirror_mm(beam_mm, light.field_deg)
     model.insert_element(
         make_mirror(mirror_z, diameter_mm=size_mm, label=next_scanner or PLAIN_NEXT_MIRROR)

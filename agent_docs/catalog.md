@@ -238,7 +238,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     `back_aperture_mm` is then the beam's width on it, `NEXT_MIRROR_SPACE_MM` the room). The search is the same: only the words
     (`arrives_at`), the focal lengths (`SCAN_FOCAL_ONTO_MIRROR_MM`: 1:1 at 4 mm and 13 deg, four lenses give 0.42 as built within
     60 mm and 0.66 within 100 mm, five 0.76, six 0.82; 5 mm wide on the next mirror 0.73, 0.83, 0.84, so there five do) and the bench differ: `put_between_mirrors`, no ideal lens, so the space between
-    scan and tube lens (about 1 mm) sets the search's one focus for the whole scan (`parallel_on_the_whole`), and is the compensator; the scanner stands still (`angle_count=1`), for a
+    scan and tube lens (about 1 mm) sets the search's one focus for the whole scan (`parallel_on_the_whole`); the bench does not tolerance parallel light; the scanner stands still (`angle_count=1`), for a
     catalogue scanner cannot be told not to scan and owns the fields.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
     `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
