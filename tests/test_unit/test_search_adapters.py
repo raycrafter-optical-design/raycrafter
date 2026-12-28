@@ -134,7 +134,10 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     stands = next(
         each for each in report.designs[0].facts if each.name == "Objective to first lens"
     )
-    assert 100.0 <= float(stands.value.split()[0]) <= 300.0 and stands.detail
+    distance = stands.value.split()[0]
+    assert 100.0 <= float(distance) <= 300.0 and stands.detail
+    # One, two and three lenses are compared at one distance, which need not suit one lens best
+    assert f"All with the first lens {distance} mm from the objective" in report.summary
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))  # none was missed
     assert told[-1].best is not None and told[-1].best.low is not None  # judged as built

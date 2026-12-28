@@ -153,7 +153,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.tube_lens_distance`: where the first lens stands if the search may choose (`TubeLensRequest.farthest_pupil_distance_mm`;
     the window only, not yet in scripts or MCP). `best_distance` tries 4 distances with one and two lenses and the search is
     done at the best; `good_range_mm` (`FoundDesign.good_pupil_range_mm`) halves towards each end with the worst Strehl
-    ratio in the best plane, 0.05 less being "about as good". Tests `test_tube_lens_distance`.
+    ratio in the best plane, 0.05 less being "about as good". Tests `test_tube_lens_distance`. One lens
+    may be far better elsewhere (0.22 at 87 mm, 0.05 at a pair's 20 mm), so the summary names the distance.
   - `c.tube_lens_search`: `find_tube_lenses(request, catalog, progress, stop)` -> `TubeLensResult`. `are_alike`
     (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
     `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
