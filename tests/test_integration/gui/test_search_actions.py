@@ -48,7 +48,7 @@ def opened(application, monkeypatch):
     for search in searches:
         search.design = lambda _key: FOUND
     monkeypatch.setattr(lens_search_jobs, "LensSearchJobs", FakeJobs)
-    monkeypatch.setattr(lens_search_jobs, "joined_searches", lambda _jobs: searches)
+    monkeypatch.setattr(lens_search_jobs, "joined_searches", lambda _jobs, _bench: searches)
     model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(50.0, 100.0))
     window = MainWindow(model, focus_on_start=False)
