@@ -137,7 +137,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `InstrumentActions.change_from_panel` (rebuild, one undo step per gesture). The curve before a new gesture is kept,
   dashed; `swept_input` moves the point only. A refusal stands until the next change. The drawer leaves the plots uncovered
   (`CatalogueDrawer(leaves_plots=...)`), and a docked 3D view stands beside it (`DockedViews.make_room`).
-  Tests: gui `test_remote_focusing_window`.
+  Tests: gui `test_remote_focusing_panel`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both

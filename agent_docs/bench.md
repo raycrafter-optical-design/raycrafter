@@ -362,7 +362,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   (`rule_ratio`), `mirror_for_shift_mm` (inf where no mirror position gives it). Beam 9.6 mm (1/e^2): the one that gives the
   paper's 2.6 um at rest; the paper's D has the opposite sign (its Eq. 3 and 4 against a trace). The 27 mm of cube and
   plate glass, met by light that is not parallel, is an error too: 1 wave at the rim for 14 mm and +300 um.
-  Its return pass belongs to the instrument (`InstrumentKind.return_pass`, `return_pass.owner`): `return_pass.md`.
+  Its return pass belongs to the instrument (`InstrumentKind.return_pass`, `return_pass.owner`): `return_pass.md`. Tests: `test_remote_focusing_instrument`, `test_axial_focus`, gui
+  `test_remote_focusing_panel`.
 - New fields of `InstrumentKind` for such kinds (#605): `presets` (`InstrumentPreset`: the menu entry opens a list),
   `explorer` (`InstrumentExplorer`: a panel with sliders, readings, a sentence, a curve on a thread), `return_pass`
   (inputs -> index of the mirror), `beam_diameter_mm` (inputs -> the beam's width in front, set again on a rebuild).
