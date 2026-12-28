@@ -163,10 +163,12 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.scan_lens_task`: `ScanTask(SearchTask)`: the mirror at the front focal point within limits, `even_focus` (one
     plane, worst point best), `even_merit`, costs for the angle at the image, the scan law and a missed focal length;
     `polish` moves gaps and mirror.
-  - `c.scan_lens_combinations`: `representatives`, `all_triples` (first-order filter as a table, third-order sums, best
-    20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
+  - `c.scan_lens_combinations`: `representatives` (one lens for each kind), `few_representatives` (no more than `MOST_KINDS`, for
+    triples: their time goes with the cube, and the swaps mend what a coarse choice misses), `all_triples` (first-order filter
+    as a table, third-order sums, best 20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
   - `c.scan_lens_growth` `larger_designs`: four and five lenses, from the best with one fewer (every kind of lens in every
-    place) and from two beginnings drawn at random (a diverging lens first; two equal achromats last); `varied` keeps the
+    place) and from two beginnings drawn at random (a diverging lens first; two equal achromats last), each way gone on with
+    apart, as the grown ones crowd out beginnings that lead further; `varied` keeps the
     best of each order of converging and diverging lenses, then exchanges as with three. `_searched_each_place(smaller=)`.
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
@@ -186,6 +188,9 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
+- ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced
+  (how deep the good ones stand: beside that number), and triples are formed among few kinds. `FoundDesign.all_coated`;
+  `with_coated` has the best coated designs judged too, for `search_finish.other_coatings_sentence` (`TubeLensResult.other_coatings`).
 - What to make adjustable, and quality against number of lenses (#593), for all searches (`c.search_finish`:
   `advise_designs` after the ranking, `compare_lens_counts`; a new recipe calls both):
   - WHAT THE RANKING ASSUMES IS ADJUSTED. Tube and scan lens (`searched_design.as_built`): in every build the image plane

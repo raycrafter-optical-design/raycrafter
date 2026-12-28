@@ -224,7 +224,9 @@ def other_coatings_sentence(judged: Sequence[FoundDesign]) -> str:
     if gain >= SEARCHES_DIFFER:
         said = f"Lenses without a coating for these colours gain {gain:.2f} here: {figures}"
     else:
-        said = f"Lenses without a coating for these colours gain nothing to speak of here: {figures}"
+        said = (
+            f"Lenses without a coating for these colours gain nothing to speak of here: {figures}"
+        )
     through, coated_through = _light_through(other), _light_through(one)
     if through is not None and coated_through is not None:
         said += (

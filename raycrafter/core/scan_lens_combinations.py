@@ -38,7 +38,9 @@ TWIN_INDEX = 0.02
 # 374 of 585 and 472 of 761 find the same best twenty, 266 and 308 the best five to 0.0001 waves, 154
 # and 169 not the best. With any coating (1319), 593 and 359 differ by 0.0004 waves
 MOST_KINDS = 480
-FINEST_FOR_TRIPLES = 3.0  # times ``TWIN_...``: lenses nearer to one another than this never count apart
+FINEST_FOR_TRIPLES = (
+    3.0  # times ``TWIN_...``: lenses nearer to one another than this never count apart
+)
 KEPT_PER_PART = 1500
 TRACED_PER_SWAP = 8  # of all lenses tried in one place of one design, those that are traced
 SWAP_POLISH_ROUNDS = 8
