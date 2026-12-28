@@ -81,6 +81,7 @@ Each release also has a release message on
 - **The OPD fan of a perfect wavefront** is a flat line with P-V 0 λ, not rounding noise that fills the plot.
 - **The Cooke triplet and the reverse telephoto from *Help > Examples*** are no longer titled "imported from tmpXXXX.zmx, modified".
 - **The tolerance report of a design that is blurred before any build error** says so first, and that it cannot tell which errors matter. It read "Must do: nothing".
+- **The shares of light at a beam splitter cube no longer lie over each other** in the report's ray diagram of a long bench, such as a remote focusing microscope.
 - **The two-photon spot of a beam that leans steeply behind an ideal lens** was several times too wide, or refused, where no objective could pass its steepest ray: the lens is now left ideal, with a note, as its spot is then several times larger than that of a beam an objective just takes. The curve against scan angle ends there and says why.
 - **A last lens with its focus less than 1 mm behind it** is no longer thrown back when it is moved a little: the image plane was kept 1 mm off, so a move of 0.01 mm towards it put the lens 0.3 mm further away.
 - **The image plane can be set to where autofocus puts it**, from scripts and by agents, also when the focus is less than 1 mm behind the last lens, as in the example *Remote focusing*: that was refused.
