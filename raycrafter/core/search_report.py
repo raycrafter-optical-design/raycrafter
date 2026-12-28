@@ -27,6 +27,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_form import SearchForm
@@ -447,7 +448,22 @@ class SearchResult:
 
 
 class RunningSearch(Protocol):
-    """A search under way, in a process of its own; the window asks it for news as it runs."""
+    """A search under way, in a process of its own; the window asks it for news as it runs.
+
+    Attributes
+    ----------
+    search : Search
+        The search that has the designs once there is a report; another run does not change them.
+    made_with : MadeWith or None
+        The code and the catalogue it was run with, once there is a report; None if that is not
+        known.
+    """
+
+    @property
+    def search(self) -> Search: ...
+
+    @property
+    def made_with(self) -> MadeWith | None: ...
 
     def progress(self) -> SearchProgress:
         """How far it is."""
@@ -506,6 +522,22 @@ class Search(Protocol):
     def versions(self, key: str) -> list[NamedDesign]:
         """That design's versions to keep beside each other, the one to open first; empty if it
         has only the one."""
+        ...
+
+    def starting_bench(self, values: Mapping[str, Any]) -> OpticalState | None:
+        """The design on the bench now, if a search with these values begins with it."""
+        ...
+
+    def designs_as_plain(self) -> dict[str, Any]:
+        """The designs of the last report as plain data, to be saved."""
+        ...
+
+    def with_designs(
+        self, plain: Mapping[str, Any], values: Mapping[str, Any], bench: OpticalState | None
+    ) -> Search:
+        """This search with designs that were saved as ``designs_as_plain`` had them; ``values``
+        and ``bench`` are those it was started with. Raises ValueError, TypeError or KeyError if they cannot
+        be read."""
         ...
 
 

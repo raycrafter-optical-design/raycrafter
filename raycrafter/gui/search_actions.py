@@ -76,12 +76,16 @@ class SearchActions:
     def _make_window(self) -> None:
         # imported here, as the searches take a while to load and are not always wanted
         from raycrafter.control.lens_search_jobs import LensSearchJobs, joined_searches
+        from raycrafter.control.past_searches import PastSearches
         from raycrafter.gui.search_pages import first_page_drawings
         from raycrafter.gui.search_window import SearchWindow
 
         self.jobs = LensSearchJobs()
+        searches = joined_searches(self.jobs, lambda: self.window.model.state)
         self.search_window = SearchWindow(
-            joined_searches(self.jobs, lambda: self.window.model.state), first_page_drawings()
+            searches,
+            first_page_drawings(),
+            past=PastSearches(searches, lambda: self.window.model.state, self.jobs),
         )
         self.search_window.setStyleSheet(style_sheet())  # it is no child of the main window
         self.search_window.fit_to_screen()

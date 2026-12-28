@@ -445,7 +445,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
   click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
-- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+- `search_window` (#593): `SearchWindow(searches, drawings, past)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
   not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
   (`MW.lens_searches`; Analyse > Lens optimiser…) makes it, without a parent so that either window can be in front, with
@@ -465,6 +465,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   by side), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.
+  Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
+  change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
+  `search_compare` `ComparePage`. Tests `gui/test_past_searches`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

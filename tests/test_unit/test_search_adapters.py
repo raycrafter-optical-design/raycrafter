@@ -398,8 +398,8 @@ def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
     report = ended(run)
     assert report.measure.name and run.progress().stages and run.progress().best is not None
     for design in report.everything:
-        assert len(tube.design(design.key).elements) == design.lens_count
-    asked = tube.curve(report.designs[0])
+        assert len(run.search.design(design.key).elements) == design.lens_count
+    asked = run.search.curve(report.designs[0])
     deadline = time.monotonic() + 120.0
     while (curve := asked.curve()) is None and time.monotonic() < deadline:
         time.sleep(0.05)

@@ -178,8 +178,9 @@ def test_a_search_that_was_cancelled_does_not_change_which_lens_is_swapped(searc
 
     search = lens_search_jobs.BetterLensSearch(lambda: bench, 1, Jobs())
     values = search.form.starting_values()
-    assert search.start(values).report() is not None
+    run = search.start(values)
+    assert run.report() is not None
     search.start({**values, "lens": 0}).cancel()
-    opened = search.design("found 1")
+    opened = run.search.design("found 1")
     assert opened.elements[0].part_number == bench.elements[0].part_number
     assert opened.elements[1].part_number == result.report.designs[0].parts[1].part_number

@@ -4,6 +4,7 @@ import pytest
 
 from raycrafter.control.link import ENDPOINT_FILE_VARIABLE
 from raycrafter.core import OpticalModel
+from raycrafter.core.saved_searches import SAVED_SEARCHES_VARIABLE
 from tests.act508 import act508_model
 
 # On CI: the suite in parts, and a log of the memory
@@ -21,6 +22,15 @@ def hide_open_windows(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(ENDPOINT_FILE_VARIABLE, str(absent_endpoint_path))
         yield
+
+
+@pytest.fixture(autouse=True)
+def private_saved_searches(monkeypatch, tmp_path):
+    """Keep each test's past searches to itself, and out of the user's own. Returns their folder,
+    which is not there yet."""
+    folder = tmp_path / "saved searches"
+    monkeypatch.setenv(SAVED_SEARCHES_VARIABLE, str(folder))
+    return folder
 
 
 @pytest.fixture
