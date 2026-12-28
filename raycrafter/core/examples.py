@@ -23,7 +23,6 @@ from raycrafter.core import (
     beam_splitter_cube,
     correction_collar,
     focusing,
-    fold_mirrors,
     gap_optimisation,
     gaps,
     key_planes,
@@ -35,7 +34,6 @@ from raycrafter.core import (
     plossl,
     polarisation,
     polarisation_plates,
-    return_pass,
     scanner_parts,
     scanners,
     windows,
@@ -56,7 +54,6 @@ from raycrafter.core.state import (
     PlacedLens,
     ScanPattern,
 )
-from raycrafter.core.stop import set_stop
 from raycrafter.lenscatalog import cousa, vendors
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -78,20 +75,11 @@ COUSA_TUBE_LENS_Z_MM = 314.246
 COUSA_OBJECTIVE_Z_MM = 526.865
 COUSA_TO_COVER_GLASS_MM = 20.004  # where the light focuses 0.35 mm behind the glass
 COVER_GLASS_SIZE_MM = 12.0
-REMOTE_ASPHERE = "354240-B"  # f 8 mm, NA 0.5: the remote lens of both remote focusing examples
-REMOTE_RELAY_LENS = "AC254-100-B"
-REMOTE_ASPHERE_BEAM_MM = 6.0  # NA 0.37 with this lens
-REMOTE_CUBE_Z_MM = 30.0
-REMOTE_CUBE_MM = 12.7
-REMOTE_COATING = "Thorlabs B"
-REMOTE_GAP_MM = 5.0  # between the cube, the wave plate and the remote lens
 POWER_BEAM_MM = 3.0  # of the example that sets a laser's power
 POWER_PLATE_Z_MM = 40.0
 POWER_CUBE_Z_MM = 70.0
 POWER_CARD_Z_MM = 150.0
 POWER_COATING = "Thorlabs A"  # for the red laser
-OLYMPUS_40X = "OLYMPUS-LUMPLFLN40XW-JPH08292374-EX1"
-OLYMPUS_40X_BEAM_MM = 7.2  # fills its back aperture
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
 
 
@@ -650,113 +638,6 @@ def laser_power_control() -> OpticalState:
     return state
 
 
-def remote_focusing() -> OpticalState:
-    """Remote focusing with two equal aspheres (#603): a small mirror moves, and the focus of a
-    second lens, which stays still, moves twice as far.
-
-    Two 354240-B (f 8 mm) joined by a 1:1 relay (``_remote_focusing``). Move the mirror by changing
-    the gap in front of it, with Lock focus on. As the lenses are equal, one undoes the spherical
-    aberration the other has away from its focus.
-    """
-    lens, name = placement.make_catalogue_elements(vendors.load_catalog().find(REMOTE_ASPHERE))
-    return _remote_focusing(lens, name, REMOTE_ASPHERE_BEAM_MM)
-
-
-def remote_focusing_olympus() -> OpticalState:
-    """Remote focusing in water: the bench of ``remote_focusing`` with an Olympus 40x/0.8 W as the
-    sample lens, its back aperture (7.2 mm) filled.
-
-    With the 354240-B as the remote lens the Strehl ratio stays above 0.8 for some 0.27 mm of
-    focus: the best single lens, around the objective's own focus, of those compared in #603. With
-    the focus nearer to the objective the light is wider at its back aperture, which cuts some of
-    it: 2.5 % at 0.04 mm, 10 % at 0.16 mm.
-    """
-    objective = _catalogue_lens(OLYMPUS_40X, flipped=True, vendor="Other")
-    state = _remote_focusing([objective], None, OLYMPUS_40X_BEAM_MM)
-    media.set_gap_medium(state, len(state.elements) - 1, "Water")
-    # The laser beam keeps its width, whatever gets through the objective.
-    set_stop(state, None)
-    focusing.autofocus(state)
-    return state
-
-
-def _remote_focusing(
-    sample_lens: list[AnyElement], sample_lens_name: str | None, beam_diameter_mm: float
-) -> OpticalState:
-    """A remote focusing bench: a polarising cube, a quarter-wave plate, the remote lens and a
-    mirror at its focus; then, at the cube's side, a 1:1 relay and the sample lens (its elements,
-    and the name they have as an assembly).
-
-    Linear light goes straight through the cube, comes back through the plate at right angles to
-    how it went in, and leaves by the side. The relay, two AC254-100-B, images the front focal plane
-    of the remote lens on that of the sample lens: there each ray keeps its height as the mirror
-    moves, so the numerical aperture hardly changes. The image plane is where the light focuses.
-    """
-    state = OpticalState(
-        fields=[BeamField(diameter_mm=beam_diameter_mm, wavelength_nm=TWO_PHOTON_NM)],
-        beam_profile=BeamProfile.GAUSSIAN,  # a laser
-        source_z=REMOTE_CUBE_Z_MM,
-    )
-    polarisation.set_source(state, "linear", 90.0)  # straight through a cube that turns to +y
-    cube = beam_splitter_cube.make_cube(
-        REMOTE_CUBE_MM,
-        coating=REMOTE_COATING,
-        kind="polarising",
-        p_transmitted=1.0,
-        s_turned=1.0,
-        z=REMOTE_CUBE_Z_MM,
-    )
-    plate = polarisation_plates.make_plate(
-        "quarter_wave_plate",
-        45.0,
-        TWO_PHOTON_NM,
-        diameter_mm=REMOTE_CUBE_MM,
-        coating=REMOTE_COATING,
-        z=cube.back_z + REMOTE_GAP_MM,
-    )
-    placement.insert_elements(state, [cube, plate])
-    remote_lens, name = placement.make_catalogue_elements(
-        vendors.load_catalog().find(REMOTE_ASPHERE)
-    )
-    placement.place_run(state, remote_lens, plate.back_z + REMOTE_GAP_MM, name)
-    remote_index = state.elements.index(remote_lens[0])
-    front_focus, back_focus = key_planes.own_focal_planes(state, remote_index)
-    mirror = fold_mirrors.make_mirror(
-        back_focus.z_mm, incidence_deg=0.0, diameter_mm=REMOTE_CUBE_MM
-    )
-    placement.insert_elements(state, [mirror])
-    return_pass.send_light_back(state, state.elements.index(mirror), 0)
-
-    # The remote lens's front focal plane as the light coming back sees it from behind the glass of
-    # the plate and the cube, which brings it nearer.
-    pupil_z = 2.0 * mirror.z - front_focus.z_mm
-    for glass in (plate, cube):
-        index = media.medium_index(glass.surfaces[0].material_after, TWO_PHOTON_NM)
-        pupil_z += (glass.back_z - glass.z) * (1.0 - 1.0 / index)
-    # The first focuses the parallel light, so it stands as catalogued; the second
-    # sends it out parallel: flipped.
-    for flipped in (False, True):
-        lens = _catalogue_lens(REMOTE_RELAY_LENS, flipped)
-        pupil_z = _place_front_focus_at(state, [lens], None, pupil_z)
-    state.image_z = _place_front_focus_at(state, sample_lens, sample_lens_name, pupil_z)
-    focusing.autofocus(state)
-    return state
-
-
-def _place_front_focus_at(
-    state: OpticalState, new_elements: list[AnyElement], assembly_name: str | None, focus_z: float
-) -> float:
-    """Put a lens (with its window, if it has one) behind everything else, its front focal point at
-    ``focus_z``. Returns the z of its back focal point."""
-    placement.place_run(state, new_elements, None, assembly_name)
-    index = state.elements.index(new_elements[0])
-    front_focus, back_focus = key_planes.own_focal_planes(state, index)
-    shift_mm = focus_z - front_focus.z_mm
-    for element in new_elements:
-        element.z += shift_mm
-    return back_focus.z_mm + shift_mm
-
-
 def cooke_triplet() -> OpticalState:
     """Optiland's Cooke triplet (``optiland.samples.objectives.CookeTriplet``), as in its
     through-focus spot diagram example.
@@ -892,13 +773,6 @@ EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView
             OpeningView(
                 "Field", ("footprint_diagram", "field_curvature", "quality"), quality="Strehl"
             ),
-        ),
-    },
-    "Examples: double pass": {
-        "Remote focusing": (remote_focusing, OpeningView("Wavefront", ("psf",))),
-        "Remote focusing, Olympus 40x": (
-            remote_focusing_olympus,
-            OpeningView("Wavefront", ("psf",)),
         ),
     },
 }
