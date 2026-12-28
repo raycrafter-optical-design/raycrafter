@@ -591,3 +591,19 @@ def test_a_parabolic_scan_engine_is_laid_out_by_snapping_alone():
     iris = model.make_aperture(0.0)  # anything put by itself: a scanner's anchor is itself
     last_z = drop(iris, 60.0 + 4.0 * OAP_RFL_MM + 0.8, "itself", "F′ of Thorlabs MPD249-P01")
     assert last_z == pytest.approx(60.0 + 4.0 * OAP_RFL_MM)
+
+
+def test_the_focal_points_of_the_same_lens_are_worked_out_once(monkeypatch):
+    """The side view asks for those of the lens selected at every redraw, wherever it is."""
+    model = act508_model()
+    builds = []
+    original = key_planes.build_optic
+    monkeypatch.setattr(key_planes, "build_optic", lambda s: builds.append(1) or original(s))
+    key_planes._known_foci.clear()
+    planes = key_planes.own_focal_planes(model.state, 0)
+    assert planes and key_planes.own_focal_planes(model.state, 0) == planes
+    assert len(builds) == 1
+    model.state.elements[0].surfaces[0].radius *= 1.1  # another lens: worked out afresh
+    changed = key_planes.own_focal_planes(model.state, 0)
+    assert len(builds) == 2
+    assert changed[0].distance_mm != planes[0].distance_mm
