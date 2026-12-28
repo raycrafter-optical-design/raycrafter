@@ -323,6 +323,7 @@ class InstrumentPanel(QWidget):
         assert explorer is not None
         if self.kind is not kind:
             self.kind = kind
+            self.timer.stop()  # a change of the one before is not one of this
             self._make_rows(kind)
             self.curve = self.before = None
             self.gesture = ("", 0.0)

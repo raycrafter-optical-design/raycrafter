@@ -38,7 +38,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import lru_cache
 
-from raycrafter.core import axial_focus, polarisation, remote_focus_bench, transmission
+from raycrafter.core import (
+    axial_focus,
+    polarisation,
+    remote_focus_bench,
+    scanners,
+    transmission,
+)
 from raycrafter.core.instrument_kinds import (
     InputSpec,
     InstrumentCurve,
@@ -230,8 +236,12 @@ def measure(
 
 @lru_cache(maxsize=64)
 def light_through(system: RemoteFocusSystem, beam_mm: float) -> float:
-    """The share of the light that the cube, the plate, the coatings and the glass let through."""
-    return float(transmission.compute_transmission(bench(system, 0.0, beam_mm)).total)
+    """The share of the light that the cube, the plate, the coatings and the glass let through, but
+    for the outermost 1% of the beam, which no analysis launches (``scanners.launched_power_share``).
+    """
+    state = bench(system, 0.0, beam_mm)
+    launched = scanners.launched_power_share(state, state.fields[0]) or 1.0
+    return launched * float(transmission.compute_transmission(state).total)
 
 
 def focus_shift_um(system: RemoteFocusSystem, mirror_mm: float, beam_mm: float) -> float:
@@ -410,11 +420,11 @@ def slider_limits(inputs: Inputs) -> dict[str, tuple[float, float]]:
         remote_focus_bench.mirror_for_shift_mm(system, sign * 1e-3 * SLIDER_LIMIT_UM)
         for sign in (-1.0, 1.0)
     )
+    # Rounded down as the number box rounds, or the slider's end would touch the lens.
+    steps_per_mm = 10**MIRROR_INPUT.decimals
+    room_mm = math.floor(steps_per_mm * remote_focus_bench.mirror_room_mm(system)) / steps_per_mm
     return {
-        "mirror_mm": (
-            max(far, -MIRROR_LIMIT_MM),
-            min(near, remote_focus_bench.mirror_room_mm(system)),
-        ),
+        "mirror_mm": (max(far, -MIRROR_LIMIT_MM), min(near, room_mm)),
         "beam_mm": (4.0, 18.0),
         "scan_um": (0.0, MAX_SCAN_UM),
         "remote_focal_length_mm": (6.0, 30.0),

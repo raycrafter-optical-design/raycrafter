@@ -224,3 +224,35 @@ def test_close_goes_back_to_the_plots_and_selecting_it_brings_the_panel_again(
     window.instruments.show_in_drawer(3)
     application.processEvents()
     assert window.instrument_drawer.isVisible()
+
+
+def test_the_panel_stays_with_an_undo_and_goes_with_its_instrument(
+    application, window, monkeypatch
+):
+    choose(window, monkeypatch, PLAY)
+    window.recompute_and_redraw()
+    panel = window.instruments.panel
+    change(application, panel, "magnification", 1.3)
+    window.undo()
+    application.processEvents()
+    assert window.instrument_drawer.isVisible()
+    assert panel.inputs["magnification"] == 1.0
+    assert instrument_panel.box_value(panel.rows["magnification"].box) == 1.0
+    change(application, panel, "magnification", 1.4)  # it still holds the one on the bench
+    (instrument,) = window.model.state.instruments.values()
+    assert instrument.inputs["magnification"] == 1.4
+    window.model.new_design()
+    window.show_replaced_design()
+    application.processEvents()
+    assert not window.instrument_drawer.isVisible()
+
+
+def test_a_change_not_yet_told_of_is_not_taken_for_one_of_the_next_instrument(
+    application, window, monkeypatch
+):
+    choose(window, monkeypatch, PLAY)
+    panel = window.instruments.panel
+    panel.rows["mirror_mm"].box.setValue(0.1)
+    choose(window, monkeypatch, 0)
+    application.processEvents()
+    assert panel.rows["mirror_mm"].limits[1] > 20.0  # those of the one now shown

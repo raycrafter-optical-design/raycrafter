@@ -198,7 +198,7 @@ def test_the_light_left_is_what_the_cube_and_plate_give(system):
     assert left == pytest.approx(0.95 * 0.995, abs=1e-4)
     shown = {each.name: each.value for each in remote.results(model.state.instruments[1].inputs)}
     on_target = light_on_target.compute_light_on_target(model.state).share
-    assert shown["light"] == pytest.approx(on_target, abs=0.015)
+    assert shown["light"] == pytest.approx(on_target, abs=0.004)
 
 
 @pytest.mark.parametrize("kind", ["remote_focusing", "remote_focusing_play"])
@@ -282,6 +282,15 @@ def test_inputs_that_make_no_microscope_are_refused_and_leave_the_bench_alone():
 
 
 # ----------------------------------------------------------------- the list, scripts, agents
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_the_mirror_can_go_to_both_ends_of_its_slider(system):
+    """With no telescope the slider ends where the mirror all but touches the lens."""
+    inputs = {**remote.KIND.default_inputs(), "system": system}
+    for end_mm in remote.slider_limits(inputs)["mirror_mm"]:
+        shown_mm = round(end_mm, remote.MIRROR_INPUT.decimals)
+        assert remote.KIND.build({**inputs, "mirror_mm": shown_mm})
 
 
 def test_every_preset_can_be_built_and_says_where_it_comes_from():

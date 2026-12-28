@@ -393,7 +393,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # placement must not select it.
         self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
-        with self.tools.objectives.keeping_selection():
+        with self.tools.objectives.keeping_selection(), self.instruments.keeping_panel():
             self.side_view.rebuild_element_graphics()
         self.design_bar.refresh()
         self.field_editor.refresh()

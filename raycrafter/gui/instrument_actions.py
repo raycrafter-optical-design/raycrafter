@@ -16,7 +16,8 @@ of ``raycrafter.core.instruments``."""
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
@@ -507,6 +508,25 @@ class InstrumentActions:
         results = kind.results(there.inputs)
         self.panel.show_instrument(name, kind, there.inputs, results)
         return True
+
+    @contextmanager
+    def keeping_panel(self) -> Iterator[None]:
+        """Round a redraw of a changed design (an undo, an edit by an agent), which clears the
+        selection: an open panel stays, and shows what is there now, if there still is such an
+        instrument at the place that was selected; else it closes."""
+        shown = self.window.side_view.selected_index
+        if shown is None or self.window.instrument_drawer.isHidden():
+            yield
+            return
+        self.reselecting = True
+        try:
+            yield
+        finally:
+            self.reselecting = False
+        is_there = shown < len(self.window.model.state.elements) and self._show_in_panel(shown)
+        self.window.side_view.set_selected_element(shown if is_there else None)
+        if not is_there:
+            self.show_in_drawer(None)  # nothing was selected already, so nobody was told
 
     def show_in_drawer(self, element_index: int | None) -> None:
         """A selected cage cube is changed in the optomech drawer (#450), and an instrument to be
