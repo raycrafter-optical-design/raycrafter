@@ -144,6 +144,22 @@ def test_the_photons_are_even_and_those_of_the_figure_are_others(light):
     assert of_all == pytest.approx([0.0625, 0.19], abs=0.02)
 
 
+def test_the_photons_spread_as_the_benchs_own_do(light):
+    """The bench hands them out with the least scattered first: a list cut short is too narrow."""
+    state = collection_phantom.bench_of(light)
+    phantom, emitter = collection_phantom.design_phantom(state)
+    (whole,) = collection_phantom.phantom_objective_rays(state, phantom, emitter, 2**17, 1, 77)
+    rays = {name: np.asarray(whole.leaving.rays[name], float) for name in "xyzLMN"}
+    far = collection_phantom.start_z_mm(state) + 60.0 - rays["z"]
+    theirs = np.hypot(
+        rays["x"] + far * rays["L"] / rays["N"], rays["y"] + far * rays["M"] / rays["N"]
+    )
+    x, y, slope_x, slope_y, along = collection_phantom.figure_rays(light).start
+    ours = np.hypot(x + 60.0 * slope_x / along, y + 60.0 * slope_y / along)
+    for within_mm in (8.0, 12.0, 20.0):
+        assert np.mean(ours < within_mm) == pytest.approx(np.mean(theirs < within_mm), abs=0.012)
+
+
 def test_the_light_is_packed_closest_first(light):
     sizes = np.linspace(0.0, 400.0, 200)
     most = collection_phantom.most_light_in(light, sizes)
@@ -202,7 +218,7 @@ def test_the_bench_agrees_with_the_search_from_other_photons(found):
     best = found.designs[0]
     assert best.score > 0.2 and best.score <= found.ceiling
     allowed = 4.0 * np.hypot(best.score_error, best.checked_error)
-    assert 0.0 < allowed < 0.03
+    assert 0.0 < allowed < 0.02
     assert best.checked == pytest.approx(best.whole_glass_score, abs=allowed)
     assert 0.0 < best.edge_score <= best.centre_score + 0.05
 

@@ -331,7 +331,7 @@ def _next_mirror_sentences(request: RelayRequest) -> list[str]:
         f"The {request.beam_diameter_mm:g} mm beam arrives {beam_mm:.3g} mm wide on the next mirror, "
         f"at up to {request.angle_at_objective_deg:.2f} deg to the axis.",
         f"CHECK THE ROOM FOR THE NEXT MIRROR: at least {request.free_space_mm:g} mm were left from "
-        "the last glass to its middle (free_space_mm).",
+        "the last glass to its middle (free_space_mm), and its housing must fit in there too.",
     ]
     if request.next_mirror != PLAIN:
         assert request.next_mirror is not None

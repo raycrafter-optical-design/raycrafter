@@ -101,8 +101,8 @@ def few_collecting_lenses(monkeypatch):
     few = LensSlot(focal_length_range_mm=(15.0, 21.0), diameter_range_mm=(24.0, 25.6))
     asked = collection_adapter.scene_of
 
-    def small_scene(values):
-        scene = asked(values)
+    def small_scene(values, source=None):
+        scene = asked(values, source)
         parts = tuple(few if isinstance(part, LensSlot) else part for part in scene.parts)
         return replace(scene, parts=parts)
 

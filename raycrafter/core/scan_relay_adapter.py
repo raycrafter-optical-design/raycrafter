@@ -266,7 +266,11 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
         found,
         report=replace(
             report,
-            summary=" ".join(filter(None, (_gain_words(result), report.summary))),
+            summary=" ".join(
+                filter(
+                    None, (_gain_words(result), _housing_words(reporter.request), report.summary)
+                )
+            ),
             searched=(*map(in_plain_units, _searched(result)), *report.searched),
         ),
     )
@@ -289,6 +293,16 @@ def _gain_words(result: RelayResult) -> str:
         return ""
     ours, theirs = best.measures.as_built.median_strehl, apart.measures.as_built.median_strehl
     return f"In practice {ours:.2f} chosen together, {theirs:.2f} with each lens chosen alone."
+
+
+def _housing_words(request: RelayRequest) -> str:
+    """What the user must check at a next mirror, which the search knows only as a mirror."""
+    if request.next_mirror is None:
+        return ""
+    return (
+        f"Check that the next mirror's housing fits behind the last lens: at least "
+        f"{request.free_space_mm:g} mm to the mirror's middle."
+    )
 
 
 def _searched(result: RelayResult) -> list[str]:

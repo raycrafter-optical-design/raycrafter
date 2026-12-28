@@ -258,7 +258,10 @@ def _photons(bench: str, seed: int) -> _Photons:
             f"{MOST_RUNS * PHOTONS_A_RUN:,} photons): is it focused into the tissue?"
         )
     count = min(HALF_THE_PHOTONS, 2 ** int(math.log2(kept)))
-    photons = np.concatenate(pieces, axis=1)[:, :count]
+    photons = np.concatenate(pieces, axis=1)
+    # They come with the least scattered first: cut off at the end, the widest light would be missing
+    kept_ones = np.random.default_rng(seed).permutation(photons.shape[1])[:count]
+    photons = photons[:, kept_ones]
     photons = photons[:, np.argsort(_along_the_curve(photons[:4]), kind="stable")]
     return _Photons(np.ascontiguousarray(photons[:5]), photons[5])
 

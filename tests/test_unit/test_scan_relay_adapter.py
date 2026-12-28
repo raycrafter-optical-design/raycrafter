@@ -141,3 +141,12 @@ def test_a_design_is_drawn_up_to_the_objective_and_opened_with_it(searched):
 def test_a_search_that_is_ended_at_once_says_so():
     result = adapter.run(values_with(), lambda news: None, lambda: True)
     assert not result.report.designs and "ended the search" in result.report.why_nothing
+
+
+def test_the_result_says_that_the_next_mirrors_housing_must_fit():
+    asked = adapter.request_of(
+        values_with(goes_to="mirror", next_mirror="GVS001", room_mm=18.0, longest=400.0)
+    )
+    said = adapter._housing_words(asked)
+    assert "housing fits behind the last lens" in said and "18 mm" in said
+    assert adapter._housing_words(replace(asked, next_mirror=None)) == ""
