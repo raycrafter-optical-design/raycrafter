@@ -22,7 +22,6 @@ from raycrafter import gui
 from raycrafter.core import newtonian, return_pass
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.instruments import KINDS
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import Detector
 from raycrafter.gui.about_dialog import AboutDialog
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -43,6 +42,7 @@ from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.telescope_dialogs import HUBBLE, REFRACTOR, SCT, TelescopeDialog
 from raycrafter.gui.tolerance_actions import ToleranceDialog
 from tests.act508 import act508_model
+from tests.remote_focus_benches import asphere_bench
 
 SMALL_SCREEN = QSize(911, 482)  # less a title bar
 
@@ -142,9 +142,7 @@ def test_the_main_window_fits_a_small_laptop_with_every_tool_and_axis(applicatio
 
 
 def send_back_dialog() -> SendBackDialog:
-    model = OpticalModel()
-    model.new_design_from_example("Remote focusing")
-    state = model.state
+    state = asphere_bench()
     state.return_passes = []
     mirrors = [
         i

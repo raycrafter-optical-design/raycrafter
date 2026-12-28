@@ -285,10 +285,13 @@ def test_the_field_curvature_of_every_design_is_drawn_in_one_unit(model):
     # Each plot picks µm or mm from its own largest shift; sharing the numbers of a row
     # drawn in two units made a worse design look as good as a better one.
     states = tilted_pair(model)
-    states[1].image_z += 3.0  # a shift of millimetres here, of micrometres in the other
+    states[0].fields[-1].angle_deg = 0.5  # shifts of micrometres here, of millimetres in the other
+    states[1].fields[-1].angle_deg = 10.0
+    alone = [_row_figures([state], "field_curvature")[0].axes[0].get_xlabel() for state in states]
+    assert alone == ["focus shift from axial focus (\u00b5m)", "focus shift from axial focus (mm)"]
     row = _row_figures(states, "field_curvature")
     units = {figure.axes[0].get_xlabel() for figure in row}
-    assert units == {"focus shift from image plane (mm)"}
+    assert units == {"focus shift from axial focus (mm)"}
 
 
 def test_the_rays_at_focus_of_every_design_fill_the_shared_z_range(model):
