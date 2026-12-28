@@ -368,5 +368,6 @@ def test_every_front_end_gives_the_through_focus_at_the_evaluation_plane():
     assert from_bench.best_offset == pytest.approx(20.0, abs=0.5)
     assert from_mcp["best_offset_mm"] == pytest.approx(from_bench.best_offset, abs=1e-3)
     assert model.compute_through_focus().best_offset == pytest.approx(from_bench.best_offset)
-    series = dict(overlay_charts(["a"], [model.state]))["Through-focus"].series[0]
+    charts = {title: chart for title, chart, _ in overlay_charts(["a"], [model.state])}
+    series = charts["Through-focus"].series[0]
     assert series.x[int(np.nanargmin(series.y))] == pytest.approx(from_bench.best_offset)

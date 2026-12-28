@@ -114,9 +114,10 @@ def split_dashed(chart: Chart, doubtful: np.ndarray) -> Chart:
 def overlay_charts(
     names: list[str], states: list[OpticalState]
 ) -> list[tuple[str, Chart, list[str]]]:
-    """The overlays that at least one design can draw, as (title, chart, lines to say under it): the through-focus RMS
-    radius and the RMS radius against field angle (the first wavelength of each). The MTF is
-    left to the side-by-side table: two curves a design are too many on one pair of axes."""
+    """The overlays that at least one design can draw, as (title, chart, lines to say under it):
+    the through-focus RMS radius and the RMS radius against field angle (the first wavelength of
+    each). The MTF is left to the side-by-side table: two curves a design are too many on one
+    pair of axes."""
     through: list[tuple[str, Chart | None]] = []
     fields: list[tuple[str, Chart | None]] = []
     said: list[str] = []
