@@ -176,7 +176,7 @@ class TelescopeOptics:
 
 @dataclass(frozen=True)
 class InstrumentLight:
-    """The light an instrument is made for: one uniform beam, which its scanners turn.
+    """The light an instrument is made for: one beam, which its scanners turn.
 
     Attributes
     ----------
@@ -191,6 +191,9 @@ class InstrumentLight:
     source_gap_mm : float
         How far in front of the instrument the source plane is, so that the light is seen arriving
         at a mirror.
+    gaussian : bool
+        True for a laser beam, whose ``diameter_mm`` is the 1/e^2 diameter; False for one that is
+        evenly bright.
     """
 
     diameter_mm: float
@@ -198,6 +201,7 @@ class InstrumentLight:
     polarised: bool = False
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS
     source_gap_mm: float = 0.0
+    gaussian: bool = False
 
 
 VALIDATION_PAGE = "https://raycrafter.org/evaluation/designs/{}/HTML_summary/index.html"
@@ -327,6 +331,10 @@ class InstrumentKind:
         the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
     opening_view : OpeningView or None
         The plots the window shows when it is placed from the menu; None to leave them as they are.
+    beam_diameter_mm : callable or None
+        ``beam_diameter_mm(inputs)``: for an instrument whose inputs set the width of the beam that
+        enters it. The bench's beam is given it when the instrument is placed first on the path,
+        and again when a rebuild changes it.
     """
 
     name: str
@@ -351,6 +359,7 @@ class InstrumentKind:
     image_medium: str = AIR
     light: InstrumentLight | None = None
     publication: Publication | None = None
+    beam_diameter_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

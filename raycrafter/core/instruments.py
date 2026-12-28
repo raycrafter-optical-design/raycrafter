@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    beam_profile,
     cage_cubes,
     diesel2p,
     gaps,
@@ -77,6 +78,7 @@ from raycrafter.core import (
     sct,
     stop,
     telescope_fields,
+    twinkle,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentLight, InstrumentResult
 from raycrafter.core.materials import AIR, material_in_text
@@ -103,6 +105,7 @@ KINDS: dict[str, InstrumentKind] = {
         cage_cubes.KIND,
         parabolic_scan_engine.KIND,
         diesel2p.KIND,
+        twinkle.KIND,
     )
 }
 
@@ -336,11 +339,27 @@ def insert_instrument(
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
+    if kind.beam_diameter_mm is not None and not any(stop_marks):
+        # The inputs say how wide the beam is: it does not fill the stop of an objective in it,
+        # which ``insert_elements`` made the design's.
+        for index in new_indices:
+            if state.elements[index].is_stop:
+                state.elements[index].is_stop = False
+                state.fields_fill_stop = False
     _take_up_stop_and_focus(state, kind, checked, new_indices)
     if new_indices[0] == 0 and kind.light is not None:
-        _take_up_light(state, kind.light)
+        _take_up_light(state, _light_of(kind, kind.light, checked))
     telescope_fields.set_telescope_fields(state, kind, checked)
     return new_indices
+
+
+def _light_of(
+    kind: InstrumentKind, light: InstrumentLight, inputs: Mapping[str, InstrumentInput]
+) -> InstrumentLight:
+    """The kind's light, as wide as its inputs say if they do."""
+    if kind.beam_diameter_mm is None:
+        return light
+    return replace(light, diameter_mm=kind.beam_diameter_mm(inputs))
 
 
 def _take_up_light(state: OpticalState, light: InstrumentLight) -> None:
@@ -349,7 +368,8 @@ def _take_up_light(state: OpticalState, light: InstrumentLight) -> None:
     state.fields = [BeamField(diameter_mm=light.diameter_mm, wavelength_nm=light.wavelength_nm)]
     state.selected_field_index = 0
     state.set_aside_fields = ()  # they belonged to the fields replaced
-    state.beam_profile = BeamProfile.UNIFORM
+    state.beam_profile = BeamProfile.GAUSSIAN if light.gaussian else BeamProfile.UNIFORM
+    state.gaussian_fill_factor = beam_profile.DEFAULT_FILL_FACTOR  # the 1/e^2 diameter
     if light.source_gap_mm:
         state.source_z = max(state.elements[0].z - light.source_gap_mm, AXIS_START_Z)
         state.source_gap_locked = False  # a lock would put it back at the first lens
@@ -467,6 +487,12 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     if state.assembly_names.get(assembly_id) == kind.default_name(instrument.inputs):
         state.assembly_names[assembly_id] = kind.default_name(inputs)  # not renamed by the user
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
+    if kind.beam_diameter_mm is not None and first == 0:
+        old_mm, new_mm = kind.beam_diameter_mm(instrument.inputs), kind.beam_diameter_mm(inputs)
+        if new_mm != old_mm:
+            for light in state.fields:
+                if isinstance(light, BeamField):
+                    light.diameter_mm = new_mm
     scanners.sync_fields(state)  # the fields of its scanners, if it has any
     telescope_fields.set_telescope_fields(state, kind, inputs)
 

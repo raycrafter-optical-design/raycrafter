@@ -21,6 +21,7 @@ INPUTS = {
     "hubble": {"mirror": "corrected"},
     "parabolic_scan_engine": {"scan_deg": 6.0},
     "diesel2p": {"field_mm": 1.5},
+    "twinkle": {"scan_deg": 6.0, "beam_mm": 3.0},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",

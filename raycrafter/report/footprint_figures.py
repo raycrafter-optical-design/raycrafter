@@ -66,7 +66,7 @@ def draw_footprint_diagram(
     for position, footprint in enumerate(result.footprints):
         colour = colours[footprint.field_index]
         marker = FIELD_MARKERS[footprint.field_index % len(FIELD_MARKERS)]
-        x, y, inside = rays_drawn(footprint, fill_beams)
+        x, y, inside = rays_drawn(footprint, fill_beams or result.has_beam_without_rim)
         axes.scatter(
             x[inside],
             y[inside],

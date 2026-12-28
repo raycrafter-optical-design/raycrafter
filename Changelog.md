@@ -8,6 +8,8 @@ Each release also has a release message on
 
 **New**
 
+- **The Twinkle two-photon microscope** ([#606](https://github.com/raycrafter-optical-design/raycrafter/issues/606)): *Instruments > Twinkle…* puts the laser's path of this open-source microscope on the bench (Schottdorf et al. 2025, PLoS ONE 20(2), e0318924, CC BY 4.0), from its scanners to the focus in water, folded as the real one is. Change the scan, the width of the beam and the distance from the scanners to the scan lens in the bar at the top, and see what the field, the lost light and the two-photon spot do. The Nikon 16x/0.8 is the first design of the patent that describes it.
+- **Footprints: a beam whose whole edge is cut off on its way** has all the beams drawn filled. It was missing from the plot, e.g. a Gaussian beam that overfills an objective.
 - **Instruments from papers link to their check against Zemax**, in the window that introduces them.
 - **Setting a laser's power, an example**: *Help > Examples: basic > Laser power control, half-wave plate and cube*. Turn the plate and watch the light on the card grow and fade, with the light the cube sends aside in the 3D view beside it.
 - **The examples with a laser have a Gaussian beam**: the beam expander, the scanners, remote focusing and the power control. They were evenly lit, but for the Cousa's.
