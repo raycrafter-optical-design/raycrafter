@@ -30,8 +30,8 @@ class CollectionSearchMethods:
     ) -> CollectionSearchResult:
         """Find the catalogue lenses that put most of a light guide's light on a detector. Two
         lenses take a minute or two (about five with no cube between them: most pairs are then only
-        looked at), three about five and four about ten, and only a part of the combinations of more
-        than two can be tried. The bench is neither used nor changed.
+        looked at), three about five, four about ten and five about twenty, and only a part of the
+        combinations of more than two can be tried. The bench is neither used nor changed.
 
         The limits of the other searches are not offered here: no room can be asked to stay free for
         something else (only ``clearance_mm`` on either side of each lens, and ``gap_after_mm`` behind a

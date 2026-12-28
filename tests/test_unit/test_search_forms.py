@@ -205,14 +205,15 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
 @pytest.mark.parametrize(
     ("lenses", "cubes", "cube", "time"),
     [
-        (2, 1, "DFM1/M", "about 1 minute"),
+        (2, 1, "DFM1/M", "about 2 minutes"),
         (2, 0, "DFM1/M", "about 5 minutes"),  # hardly a pair is ruled out
         (4, 1, "DFM1/M", "about 9 minutes"),
         (4, 2, "DFM1/M", "about 15 minutes"),
-        (5, 1, "DFM1/M", "about 15 minutes"),
+        (5, 1, "DFM1/M", "about 20 minutes"),
         (5, 2, "DFM1/M", "about 25 minutes"),
-        (3, 1, ANY_CUBE, "about 25 minutes"),
-        (3, 2, ANY_CUBE, "about 2 hours"),
+        (2, 1, ANY_CUBE, "about 5 minutes"),
+        (4, 1, ANY_CUBE, "much longer, as every cube is tried"),  # never timed: no promise
+        (3, 2, ANY_CUBE, "much longer, as every cube is tried"),
     ],
 )
 def test_the_time_onto_a_detector_grows_with_the_lenses_and_the_choice_of_cubes(
@@ -222,6 +223,15 @@ def test_the_time_onto_a_detector_grows_with_the_lenses_and_the_choice_of_cubes(
     values = {**form.starting_values(), "most_lenses": lenses, "cubes": cubes, "cube": cube}
     assert f"It takes {time}" in dict(form.outlook(values))
     assert form.problem(values) == ("", "")
+
+
+@pytest.mark.parametrize("form", ALL_FORMS[:5], ids=lambda form: form.key)
+def test_every_number_of_lenses_that_a_form_offers_has_its_time(form):
+    (box,) = next(row for row in form.rows if row.key == "lenses").boxes
+    for count, _name in box.choices:
+        values = {**form.starting_values(), "most_lenses": count}
+        says = " ".join(line[0] for line in form.outlook(values))
+        assert "It takes" in says and "minute" in says, count
 
 
 def test_two_lenses_behind_a_small_guide_take_longer():

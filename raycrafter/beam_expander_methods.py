@@ -63,7 +63,7 @@ class BeamExpanderMethods:
     ) -> BeamExpanderResult:
         """Find a beam expander (or reducer) made of two or three catalogue lenses.
 
-        The light that comes in is parallel and leaves parallel. It takes about a minute, less with
+        The light that comes in is parallel and leaves parallel. It takes 1 to 4 minutes, less with
         ``as_built=False``. The bench is neither used nor changed.
 
         Parameters

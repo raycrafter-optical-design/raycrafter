@@ -111,7 +111,7 @@ def better_lens_form(
                 "so far whenever you like.",
             )
             if slow_part
-            else time_words("about 1 minute"),
+            else time_words("1 to 2 minutes"),
         ]
 
     def hints(values: Values) -> dict[str, str]:

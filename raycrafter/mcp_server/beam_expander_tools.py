@@ -55,7 +55,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a beam expander or reducer made of 2 or 3 catalogue lenses (Thorlabs, Edmund
-        Optics): parallel light in, parallel light out. Runs in the background, about a minute; returns
+        Optics): parallel light in, parallel light out. Runs in the background, 1 to 4 minutes; returns
         a job_id at once. It does not use or change the design on the bench.
 
         Needed: beam_in_mm (an evenly lit beam's diameter; a Gaussian's at 1/e^2), and

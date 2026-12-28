@@ -345,20 +345,19 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
     return 2.0 * focal_length_mm * math.tan(math.radians(angle_deg))
 
 
-# With two and three lenses. Measured with the starting values on a Mac of 8 cores in December 2026,
-# since the simulated builds are worked out quickly: a tube lens of one 44 s, of two 69 s, of three
-# 214 and 234 s; a scan lens of two 86 s, of three 190 s; a beam expander of two 57 s, of three 75 s
-# A PC of 6 cores needs about 2.4 times as long: a tube lens of three 507 s, a scan lens of two 203 s, of
-# three 509 s, of five 600 s, an expander of three 182 s. A scan lens of four or five was not timed on
-# the Mac: the lower figures of those are worked out from that
-TUBE_MINUTES = {1: "1 to 2 minutes", 2: "1 to 3 minutes", 3: "4 to 8 minutes"}
+# Every time was measured with the starting values in December 2026, since the simulated builds are
+# worked out quickly: from the shortest, on a Mac of 8 cores, to the longest, on a PC of 6 cores with
+# another search beside it. A tube lens of one 44 to 166 s, of two 69 to 200 s, of three 214 to 651 s;
+# a scan lens of two 86 to 209 s, of three 190 to 509 s; a beam expander of two 57 to 132 s, of three
+# 75 to 233 s. A scan lens of four (661 and 722 s) or five (600 to 671 s) was timed on the PC alone
+TUBE_MINUTES = {1: "1 to 3 minutes", 2: "1 to 4 minutes", 3: "4 to 11 minutes"}
 SCAN_MINUTES = {
-    2: "1 to 3 minutes",
-    3: "3 to 8 minutes",
-    4: "4 to 9 minutes",
-    5: "5 to 10 minutes",
+    2: "1 to 4 minutes",
+    3: "3 to 9 minutes",
+    4: "up to 12 minutes",
+    5: "up to 12 minutes",
 }
-EXPANDER_MINUTES = {2: "1 to 2 minutes", 3: "1 to 3 minutes"}
+EXPANDER_MINUTES = {2: "1 to 3 minutes", 3: "1 to 4 minutes"}
 
 
 def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
@@ -367,9 +366,9 @@ def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
-# 218 s (187 s with no cube), four 239 s with no cube. On a PC of 6 cores: four 520 s with one cube and
-# 815 s with two, five 910 s and 1551 s
-DETECTOR_MINUTES = {2: 1.0, 3: 4.0, 4: 9.0, 5: 15.0}
+# 218 s (187 s with no cube), four 239 s with no cube. On a PC of 6 cores: two 91 s, three 234 s, four
+# 522 s with one cube and 815 s with two, five 910 s (1105 s with three other searches beside it) and 1551 s
+DETECTOR_MINUTES = {2: 2.0, 3: 4.0, 4: 9.0, 5: 20.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
@@ -377,7 +376,10 @@ TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
 # Behind a small guide thousands of pairs bring nearly all the light, so few can be ruled out: 2 mm
 # of NA 0.3 with one cube
 SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
-KINDS_OF_CUBE = {0: 1, 1: 6, 2: 26}  # tried for "whichever is best", by the number of cubes
+# "Whichever is best" of the six kinds, one cube, by the number of lenses: two 254 s on the PC.
+# More lenses, or two cubes (26 pairs), were not timed
+ANY_CUBE_MINUTES = {2: 5.0}
+NOT_TIMED = "much longer, as every cube is tried"
 
 
 def _minutes_onto_detector(values: Values) -> str:
@@ -390,15 +392,15 @@ def _minutes_onto_detector(values: Values) -> str:
         minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
         minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
-    if values["cube"] == ANY_CUBE:
-        minutes *= KINDS_OF_CUBE[cubes]
+    if values["cube"] == ANY_CUBE and cubes:
+        if cubes != 1 or lenses not in ANY_CUBE_MINUTES:
+            return NOT_TIMED
+        minutes = ANY_CUBE_MINUTES[lenses]
     if minutes == SMALL_GUIDE_MINUTES:  # between two whole numbers
         return "2 to 3 minutes"
     if minutes < 15.0:
-        return f"about {minutes:.0f} minute{'' if minutes == 1.0 else 's'}"
-    if minutes < 75.0:
-        return f"about {5.0 * round(minutes / 5.0):.0f} minutes"
-    return f"about {round(minutes / 60.0)} hours"
+        return f"about {minutes:.0f} minutes"
+    return f"about {5.0 * round(minutes / 5.0):.0f} minutes"
 
 
 def time_words(minutes: str, any_coating: bool = False) -> tuple[str, str]:
