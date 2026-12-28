@@ -124,7 +124,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
   Tool `ADD_CAGE_CUBE` ("C") opens the optomech drawer (`g.optomech_browser`, see optomech).
   Tests: `test_instrument_previews`.
-- `published_instrument_dialog.PublishedInstrumentDialog`: the window for a kind with a `publication`: title,
+- `published_instrument_dialog.PublishedInstrumentDialog`: the window for a kind with a `publication` (its
+  `validation`: the evaluation design whose page is linked, "Checked against Zemax"): title,
   introduction, paper and link, licence if any, OK and Cancel; as high as its text needs. Instruments lists
   these kinds last, below a divider (`InstrumentActions.introduce`); their inputs are only on the
   context bar. Tests: gui `test_published_instrument_dialog`.

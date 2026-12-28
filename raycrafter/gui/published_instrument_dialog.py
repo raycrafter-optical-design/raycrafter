@@ -1,5 +1,6 @@
 """The window shown before an instrument taken from a paper is put on the bench: what it is, the
-paper with a link to it, and its licence if the paper gives one.
+paper with a link to it, its licence if the paper gives one, and the page that compares it with
+Zemax.
 
 Instruments > (a published kind) opens it in place of a window that asks for the inputs. All it says
 comes from the kind (``InstrumentKind.publication``). OK puts the instrument on the bench
@@ -76,6 +77,14 @@ class PublishedInstrumentDialog(QDialog):
                 _link(publication.licence_url, publication.licence)
                 if publication.licence_url
                 else escape(publication.licence)
+            )
+        self.validation_label: QLabel | None = None
+        if publication.validation:
+            self.rows.addSpacing(2)
+            self.rows.addWidget(section_label("Checked against Zemax"))
+            self.validation_label = self._add_text(
+                f"{escape(publication.validation_text)} "
+                f"{_link(publication.validation_url, 'See the comparison')}"
             )
         self.rows.addSpacing(6)
         self.buttons = QDialogButtonBox(

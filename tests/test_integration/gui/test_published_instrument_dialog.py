@@ -39,6 +39,9 @@ def test_it_says_what_the_instrument_is_and_names_the_paper(application, kind):
         assert expected in text.replace("\u00a0", " ")
     assert publication.url in dialog.paper_label.text()
     assert (dialog.licence_label is None) == (publication.licence == "")
+    # Every one has been compared with Zemax, and says where to see it
+    assert dialog.validation_label is not None
+    assert f'href="{publication.validation_url}"' in dialog.validation_label.text()
     dialog.close()
 
 

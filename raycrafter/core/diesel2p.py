@@ -154,5 +154,7 @@ KIND = InstrumentKind(
         url="https://doi.org/10.1038/s41467-021-26736-4",
         licence=design.LICENCE,
         licence_url=design.LICENCE_URL,
+        validation="from_raycrafter/diesel2p",
+        validation_text="Traced in Zemax and in RayCrafter at nine scan positions.",
     ),
 )

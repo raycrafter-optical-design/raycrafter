@@ -200,6 +200,9 @@ class InstrumentLight:
     source_gap_mm: float = 0.0
 
 
+VALIDATION_PAGE = "https://raycrafter.org/evaluation/designs/{}/HTML_summary/index.html"
+
+
 @dataclass(frozen=True)
 class Publication:
     """Where a published instrument comes from, and what the window says of it before it is placed.
@@ -216,6 +219,11 @@ class Publication:
     licence, licence_url : str
         The licence the design is published under and the address of its text; "" if the paper
         gives none.
+    validation : str
+        The design's folder in the evaluation repository, e.g. "from_raycrafter/diesel2p", whose
+        page compares RayCrafter with Zemax; "" if there is none.
+    validation_text : str
+        What was compared, in a sentence for the user.
     """
 
     introduction: tuple[str, ...]
@@ -225,6 +233,13 @@ class Publication:
     url: str
     licence: str = ""
     licence_url: str = ""
+    validation: str = ""
+    validation_text: str = ""
+
+    @property
+    def validation_url(self) -> str:
+        """The address of the page that compares RayCrafter with Zemax ("" if there is none)."""
+        return VALIDATION_PAGE.format(self.validation) if self.validation else ""
 
     @property
     def citation(self) -> str:

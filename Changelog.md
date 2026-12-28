@@ -8,6 +8,7 @@ Each release also has a release message on
 
 **New**
 
+- **Instruments from papers link to their check against Zemax**, in the window that introduces them.
 - **Setting a laser's power, an example**: *Help > Examples: basic > Laser power control, half-wave plate and cube*. Turn the plate and watch the light on the card grow and fade, with the light the cube sends aside in the 3D view beside it.
 - **The examples with a laser have a Gaussian beam**: the beam expander, the scanners, remote focusing and the power control. They were evenly lit, but for the Cousa's.
 - **The card dims** as polarisers and beam splitter cubes take light from the beam, and its heading says how much is left. It was always drawn at full brightness.

@@ -97,6 +97,7 @@ class InstrumentTools:
             if (paper := kind.publication) is not None:
                 described["publication"] = {
                     "citation": paper.citation,
+                    "validation_url": paper.validation_url,
                     "url": paper.url,
                     "licence": paper.licence,
                 }

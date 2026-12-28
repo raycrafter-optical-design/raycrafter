@@ -92,7 +92,7 @@ class InstrumentMethods:
     def instrument_kinds(self) -> list[dict]:
         """The kinds of instrument ``add_instrument`` can build, each with its ``kind``,
         ``title``, ``description`` and ``inputs`` (name, label, unit, default, limits or
-        choices, description), and the ``publication`` of one taken from a paper (citation, url,
+        choices, description), and the ``publication`` of one taken from a paper (citation, url, validation_url,
         licence)."""
         return self._call("list_instrument_kinds")["kinds"]
 

@@ -155,5 +155,10 @@ KIND = InstrumentKind(
         paper_title="Off-axis parabolic optical relays: almost perfect imaging",
         journal="Proc. SPIE 8011, 80112D (2011)",
         url="https://doi.org/10.1117/12.903430",
+        validation="from_raycrafter/parabolic_scan_engine",
+        validation_text=(
+            "The four mirrors, without the ideal lens, traced in Zemax and in RayCrafter at 25 scan "
+            "positions."
+        ),
     ),
 )
