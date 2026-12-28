@@ -366,9 +366,9 @@ def _minutes_of(minutes: Mapping[int, str]) -> Callable[[Values], str]:
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
-# 218 s (187 s with no cube), four 239 s with no cube. On a PC of 6 cores: two 91 s, three 234 s, four
-# 522 s with one cube and 815 s with two, five 910 s (1105 s with three other searches beside it) and 1551 s
-DETECTOR_MINUTES = {2: 2.0, 3: 4.0, 4: 9.0, 5: 20.0}
+# 218 s (187 s with no cube), four 239 s with no cube. On a PC of 6 cores: two 91 s, three 234 to
+# 300 s, four 522 s with one cube and 815 s with two, five 910 s (1105 s with three other searches beside it) and 1551 s
+DETECTOR_MINUTES = {2: 2.0, 3: 5.0, 4: 9.0, 5: 20.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # Two lenses with no cube between them: hardly a pair can be ruled out, and with both makers there
 # are nine times as many as with Thorlabs alone
@@ -376,9 +376,9 @@ TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
 # Behind a small guide thousands of pairs bring nearly all the light, so few can be ruled out: 2 mm
 # of NA 0.3 with one cube
 SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
-# "Whichever is best" of the six kinds, one cube, by the number of lenses: two 254 s on the PC.
-# More lenses, or two cubes (26 pairs), were not timed
-ANY_CUBE_MINUTES = {2: 5.0}
+# "Whichever is best" of the six kinds, one cube, by the number of lenses: two 254 s, three 1090 s on
+# the PC. More lenses, or two cubes (26 pairs), were not timed
+ANY_CUBE_MINUTES = {2: 5.0, 3: 20.0}
 NOT_TIMED = "much longer, as every cube is tried"
 
 
