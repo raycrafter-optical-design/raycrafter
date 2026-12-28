@@ -325,6 +325,9 @@ KIND = InstrumentKind(
             "a field about 1 mm wide.",
             "RayCrafter shows the path of its 920 nm laser from the scanners to the sample. The Nikon "
             "16x/0.8 objective is taken from a patent, so it may differ a little from the real one.",
+            "It warns of light outside the clear aperture of the tube lens. That is true of the "
+            "published parts: at the corners of the field about a third of the beam passes near the "
+            "rim of these 2 inch lenses.",
         ),
         authors=(
             "M.\u00a0Schottdorf, P.\u00a0D.\u00a0Rich, E.\u00a0M.\u00a0Diamanti, A.\u00a0Lin, "
