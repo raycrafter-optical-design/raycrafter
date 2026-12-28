@@ -62,6 +62,10 @@ class Group:
     def __len__(self) -> int:
         return len(self.pupil_mm)
 
+    @property
+    def lens_count(self) -> int:
+        return self.combination.shape[1]
+
     def take(self, rows: np.ndarray) -> Group:
         return Group(
             self.combination[rows], self.gaps_mm[rows], self.pupil_mm[rows], self.length_mm[rows]

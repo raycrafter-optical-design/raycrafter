@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS
 from raycrafter.core.search_report import (
     LIGHT_IN_A_MOUNT,
     Measure,
@@ -783,7 +784,8 @@ class _Tile(QAbstractButton):
 
 
 class CountStrip(QWidget):
-    """The best with each number of lenses, and what they are compared with, side by side.
+    """The best with each number of lenses, and what they are compared with, side by side: what has
+    no room here (``LIST_ONLY_KEYS``) is in the list alone.
 
     Signals
     -------
@@ -815,7 +817,7 @@ class CountStrip(QWidget):
         if not report.lens_counts and report.designs:
             self._add("Best found", report.measure, report.designs[0], "")
         for design in report.beside:
-            if design.key not in self.tiles:
+            if design.key not in self.tiles and design.key not in LIST_ONLY_KEYS:
                 self._add(design.title, report.measure, design, "")
 
     def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:

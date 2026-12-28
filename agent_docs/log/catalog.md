@@ -268,6 +268,19 @@ aperture they fill. W: no pair in the catalogue magnifies 5 x; a beam that is to
 D: the scanner is on the bench only in a second, named design. W: a relay is judged with the source plane at the mirror's middle.
 N: not tried: more than three lenses in either part; a third focus or a field lens at the image.
 
+### 261228 The best symmetric relay is a comparison, not a choice or a constraint (#608)
+D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own and
+shown beside the designs. The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
+choice in the form. W: people expect a 1:1 relay to be symmetric and found the results odd; but the second half cancels only the
+first's coma, distortion and lateral colour, while spherical aberration, astigmatism, field curvature and axial colour add up, and two
+different halves can cancel some of those. For 4 mm at 13 deg, 920 to 1040 nm (merit in waves): 2 + 2 symmetric 0.087, which the search
+finds by itself; 3 + 3 symmetric 0.067 (from the lists of 71 mm; 0.073, 0.084 and 0.086 from 84, 100 and 60) against 0.055 of any kind. Symmetric starts for
+the main search gained at most 0.003, and once made it worse.
+D: each scan lens of the lists is mirrored with the mirror at its front focal point only. W: the best of the other `MIRROR_SHIFTS`
+were at most 0.0004 waves better, at 4 focal lengths with 25,000 to 38,000 pairs and 2,000 to 10,000 triples, for seven times the time.
+D: symmetric means the same part numbers and gaps, not mirrors at the same distance. W: the second stands where the beam moves
+least, a few mm off (spherical aberration of the pupil), and moving it back would only make it worse.
+
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
 costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and

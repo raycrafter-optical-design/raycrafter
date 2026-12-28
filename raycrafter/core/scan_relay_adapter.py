@@ -26,6 +26,7 @@ from raycrafter.core.relay_search import (
 from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
     RELAY_ROOM,
+    SYMMETRIC_KEY,
     WANDER,
     angle_at_mirror_deg,
     asked_in_words,
@@ -77,6 +78,7 @@ SEARCH_TIME = (0.0, 0.2, 0.3, 0.51, 0.575, 0.66, 0.78, 0.845, 0.94, 1.0)
 NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
 # What the engine is doing (the first words that fit), and how the window says it
 DOING = (
+    ("same lenses", "the same lenses in both halves"),
     ("adding", "adding up the errors of both"),
     ("moving", "setting the gaps of the best"),
     ("exchanging", "changing one lens at a time in the best"),
@@ -240,7 +242,10 @@ def _bounds() -> dict[str, tuple[float, float]]:
 
 
 def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
-    beside = [Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone")]
+    beside = [
+        Beside(result.symmetric, SYMMETRIC_KEY, SIMPLE, "Best symmetric"),
+        Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone"),
+    ]
     bought = result.bought_lens
     if isinstance(bought, RelayDesign):
         beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
@@ -271,7 +276,13 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
             report,
             summary=" ".join(
                 filter(
-                    None, (_gain_words(result), _housing_words(reporter.request), report.summary)
+                    None,
+                    (
+                        _gain_words(result),
+                        _symmetry_words(result),
+                        _housing_words(reporter.request),
+                        report.summary,
+                    ),
                 )
             ),
             searched=(*map(in_plain_units, _searched(result)), *report.searched),
@@ -298,6 +309,20 @@ def _gain_words(result: RelayResult) -> str:
     return f"In practice {ours:.2f} chosen together, {theirs:.2f} with each lens chosen alone."
 
 
+def _symmetry_words(result: RelayResult) -> str:
+    """What symmetry costs, or that the best design is symmetric; empty where the beam's width
+    changes. Why there is no symmetric relay is said with what was searched."""
+    best, symmetric = result.designs[0], result.symmetric
+    assert isinstance(best, RelayDesign)
+    if symmetric is None and not best.is_mirror_pair:
+        return ""
+    said = result.symmetry.replace(" as built", " in practice").replace(" on paper", "")
+    names = [design.name for design in result.designs]
+    if symmetric is not None and symmetric.name in names:  # it has no entry of its own then
+        said += f" It is number {names.index(symmetric.name) + 1} in the list."
+    return said
+
+
 def _housing_words(request: RelayRequest) -> str:
     """What the user must check at a next mirror, which the search knows only as a mirror."""
     if request.next_mirror is None:
@@ -309,8 +334,13 @@ def _housing_words(request: RelayRequest) -> str:
 
 
 def _searched(result: RelayResult) -> list[str]:
-    """What the engine says of the lists it made, without the sentences for scripts."""
-    return [said for said in result.covered if said.startswith(("The lists were", "Their wave"))]
+    """What the engine says of the lists it made, without the sentences for scripts, and why there is
+    no symmetric relay to compare with."""
+    said = [said for said in result.covered if said.startswith(("The lists were", "Their wave"))]
+    best = result.designs[0]
+    if result.symmetric is None and isinstance(best, RelayDesign) and not best.is_mirror_pair:
+        said += [result.symmetry] if result.symmetry else []
+    return said
 
 
 def _up_to_the_objective(design: FoundDesign) -> OpticalState:

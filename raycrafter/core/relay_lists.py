@@ -10,7 +10,8 @@ moved, and each lens exchanged for every other. More tube lenses of three are ma
 relays with two by adding a lens.
 
 ``found_apart`` is the comparison that says what all this gains: the best scan lenses and the best
-tube lenses, each chosen by itself, put together. It has no Qt code.
+tube lenses, each chosen by itself, put together. A second comparison, for relays that keep the beam's
+width, is the best relay that is the same lenses twice (``relay_symmetric``). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from raycrafter.core.relay_combinations import (
     singles,
     with_one_more,
 )
+from raycrafter.core.relay_symmetric import mirror_pairs
 from raycrafter.core.relay_task import Relays, RelayTask, polish
 from raycrafter.core.scan_lens_combinations import (
     Designs,
@@ -131,11 +133,13 @@ class RelayCoverage:
 @dataclass
 class SearchedRelays:
     """``searched_relays``'s result: the relays by the numbers of lenses of their two parts, best
-    first, and for each focal length the best two found apart (none where there is none)."""
+    first; for each focal length the best two found apart (none where there is none); and the mirror
+    pairs, where they were asked for, a ``Relays`` for each focal length and number of lenses."""
 
     relays: dict[tuple[int, int], Relays]
     apart: list[Relays]
     coverage: RelayCoverage
+    symmetric: list[Relays] = field(default_factory=list)
 
 
 def focal_grid(low_mm: float, high_mm: float) -> list[float]:
@@ -413,10 +417,12 @@ def searched_relays(
     progress: Progress,
     stop: Stop,
     on_found: Callable[[Relays], None] | None = None,
+    symmetric: bool = False,
 ) -> SearchedRelays:
     """The best relays with each of ``counts``: (lenses in the scan lens, in the tube lens)
     (module docstring). ``on_found`` is called with those of each step that may be the best so
-    far."""
+    far. ``symmetric``: the best mirror pairs of these numbers of lenses are looked for too, which
+    changes nothing in the others."""
     pool = representatives(task.lenses)
     of_pairs = few_representatives(task.lenses, 1.0, MOST_IN_PAIRS)
     finer = few_representatives(task.lenses, FINER_FOR_TRIPLES)
@@ -435,6 +441,7 @@ def searched_relays(
         tube_counts.add(2)
     results: dict[tuple[int, int], Relays] = {}
     apart: list[Relays] = []
+    mirrored: list[Relays] = []
     to_beat: dict[tuple[int, int], float] = {}
     for number, focal_mm in enumerate(focals):
         if stop() or not len(wide):
@@ -461,6 +468,11 @@ def searched_relays(
         )
         coverage.triples += scans.triples
         coverage.tube_triples += tubes.triples
+        if symmetric:
+            tell(0.3, 0.3)(0.0, "the same lenses in both halves")
+            halves = [each for each in scans.groups if (each.lens_count, each.lens_count) in counts]
+            same_width = replace(task, magnification=1.0)
+            mirrored += mirror_pairs(same_width, halves, pool, focal_mm, stop)
         together = found_apart(task, scans.alone, tubes.alone, focal_mm)
         if together is not None and on_found is not None:
             on_found(together)  # minutes before the first of those chosen together
@@ -484,4 +496,4 @@ def searched_relays(
         coverage.focal_mm.append(focal_mm)
     coverage.finished = not stop()
     best = {key: results[key].best(BEST_LENGTH) for key in sorted(counts) if key in results}
-    return SearchedRelays(best, apart, coverage)
+    return SearchedRelays(best, apart, coverage, mirrored)

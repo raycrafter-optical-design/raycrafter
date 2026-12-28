@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from raycrafter.core import relay_lists, relay_search, search_adapter
+from raycrafter.core import relay_lists, relay_to_buy, search_adapter
 from raycrafter.core import scan_relay_adapter as adapter
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import checked_relay
@@ -137,8 +137,8 @@ def searched():
             ),
         )
         patch.setattr(relay_lists, "MIRROR_SHIFTS", relay_lists.MIRROR_SHIFTS[3:4])
-        patch.setattr(relay_search, "PAIRS_TO_BUY", 1)
-        patch.setattr(relay_search, "MIRROR_TRIALS", (0.0,))
+        patch.setattr(relay_to_buy, "PAIRS_TO_BUY", 1)
+        patch.setattr(relay_to_buy, "MIRROR_TRIALS", (0.0,))
         patch.setattr(search_adapter, "load_catalog", lambda: catalog)
         patch.setattr(adapter, "request_of", asked)
         values = values_with(from_nm=980.0, to_nm=980.0, angle_how=AS_ANGLE, angle_deg=13.0)

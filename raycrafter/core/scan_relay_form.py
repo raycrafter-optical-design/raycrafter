@@ -72,6 +72,9 @@ RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026:
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
 RELAY_ROOM, WANDER = "room", "wander"
+# Designs beside those found that have a row in the list and no tile above it, which has no room
+SYMMETRIC_KEY = "symmetric"
+LIST_ONLY_KEYS = (SYMMETRIC_KEY,)
 ROOM_TO_OBJECTIVE_MM, ROOM_TO_MIRROR_MM = 50.0, 18.0
 # What the engine allows for the values that the forms start with
 LONGEST_TO_OBJECTIVE_MM, LONGEST_TO_MIRROR_MM = 750.0, 500.0
