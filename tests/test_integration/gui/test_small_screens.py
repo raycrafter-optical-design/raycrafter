@@ -26,7 +26,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import Detector
 from raycrafter.gui.about_dialog import AboutDialog
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.elided_label import ElidedLabel
+from raycrafter.gui.elided_label import ElidedLabel, shortened
 from raycrafter.gui.gaps_window import GapsWindow
 from raycrafter.gui.glass_dialog import GlassDialog
 from raycrafter.gui.housing_dialog import HousingDialog
@@ -270,3 +270,37 @@ def test_a_window_that_the_user_sizes_opens_within_the_screen(application, make)
     least = window.minimumSizeHint().expandedTo(window.minimumSize())
     assert least.width() <= SMALL_SCREEN.width() and least.height() <= SMALL_SCREEN.height()
     window.close()
+
+
+def test_the_remote_focusing_panel_is_whole_or_scrolls_in_a_small_window(application):
+    """With another system chosen, whose rows are wider, the panel was cut off at the right."""
+    window = MainWindow()
+    window.show()
+    for name in ("remote_focusing", "remote_focusing_play"):
+        window.instruments._place(KINDS[name], KINDS[name].default_inputs())
+        window.resize(SMALL_SCREEN)
+        application.processEvents()
+        window.instrument_drawer.slide.setCurrentTime(window.instrument_drawer.slide.duration())
+        panel, drawer = window.instrument_panel, window.instrument_drawer
+        assert drawer.isVisible() and panel.geometry().right() < drawer.width()
+        assert panel.width() >= panel.minimumSizeHint().width()
+        assert panel.scroller.horizontalScrollBar().maximum() == 0
+        assert panel.close_button.isVisible()
+        inside = panel.scroller.widget()
+        assert inside.height() >= inside.minimumSizeHint().height()
+    window.close()
+
+
+def test_words_are_shortened_before_a_number_never_inside_it_or_its_unit(application):
+    text = "f = 200 mm, Nikon 10×, field 2.5 mm wide"
+    metrics = QLabel().fontMetrics()
+    for room_px in range(10, metrics.horizontalAdvance(text) + 10, 2):
+        shown = shortened(text, metrics, room_px)
+        assert metrics.horizontalAdvance(shown) <= room_px or shown == "…"
+        if shown != text:
+            kept = shown.removesuffix("…")
+            assert text.startswith(kept)
+            for quantity in ("200 mm", "10×", "2.5 mm"):
+                start = text.index(quantity)
+                assert not start < len(kept) < start + len(quantity)
+    assert shown == text

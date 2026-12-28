@@ -729,7 +729,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   readout) shows all or nothing.
 - `scrolling_dialog`: `ScrollingDialog`, the base of any dialog that may be larger than a small screen (911 x 512 px):
   `lay_out(content, footer)`, the content scrolls, the buttons stay; it opens at the size its text needs, not at Qt's
-  two thirds of the screen. `ContentScroller` alone for a window (`SearchWindow`).
+  two thirds of the screen. `ContentScroller` alone for a window
+  (`SearchWindow`) or a panel (`InstrumentPanel`).
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and

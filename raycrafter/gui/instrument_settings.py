@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QPushButton, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput
@@ -148,7 +148,9 @@ class InstrumentSettings(QWidget):
         elif in_panel:
             button = QPushButton("Systems…")
             button.setToolTip("Choose another one")
-            button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+            button.setMinimumWidth(BUTTON_WIDTH_PX)  # wider where the font needs it
+            button.setFixedHeight(BOX_HEIGHT_PX)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.clicked.connect(lambda _checked: self.systems_requested.emit())
             self.inputs_row.addWidget(button)
         elif self.inputs_in_dialog:

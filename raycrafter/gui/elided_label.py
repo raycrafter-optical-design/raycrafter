@@ -14,13 +14,14 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFontMetrics, QResizeEvent
 from PyQt6.QtWidgets import QLabel, QSizePolicy
 
-NUMBER = re.compile(r"[+\-−±]?\d[\d.,]*(?<![.,])")
+# A number with its unit: "2 m…" for 2 mm would be another length
+NUMBER = re.compile(r"[+\-−±]?\d[\d.,]*(?:\s?(?:[^\W\d]+|[%°×]))?(?<![.,])")
 SPARE_PX = 2  # the last letter of a slanted or bold font may reach past its own width
 
 
 def shortened(text: str, metrics: QFontMetrics, room_px: int) -> str:
     """``text``, or as much of its start as fits in ``room_px`` with "…" behind it, never ending
-    inside a number ("450 to 6…" would read as another number)."""
+    inside a number or its unit ("450 to 6…" would read as another number)."""
     shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room_px)
     if shown == text or not shown.endswith("…"):
         return shown

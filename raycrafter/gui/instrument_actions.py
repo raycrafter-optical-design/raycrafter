@@ -504,6 +504,7 @@ class InstrumentActions:
         name = instruments.instrument_name(state, instrument_id)
         results = kind.results(there.inputs)
         self.panel.show_instrument(name, kind, there.inputs, results)
+        self.window.instrument_drawer.refit()  # another kind may have wider rows
         return True
 
     @contextmanager

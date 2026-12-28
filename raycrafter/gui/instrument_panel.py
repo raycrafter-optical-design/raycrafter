@@ -45,6 +45,7 @@ from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.phantom_density import PhantomJob
+from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.steady_text import draw_steady, steady_width
 from raycrafter.gui.style import add_legend, section_label, serif_family, style_plot
 
@@ -252,7 +253,11 @@ class InstrumentPanel(QWidget):
         layout.setContentsMargins(14, 8, 12, 10)
         layout.setSpacing(8)
         layout.addLayout(heading)
-        layout.addLayout(self.body, stretch=1)
+        inside = QWidget()  # scrolls in a low window
+        inside.setLayout(self.body)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.scroller = ContentScroller(inside)
+        layout.addWidget(self.scroller, stretch=1)
 
     # ------------------------------------------------------------------------- its parts
 
@@ -303,6 +308,8 @@ class InstrumentPanel(QWidget):
                 grid.addWidget(row.box, number, 2)
         grid.setRowStretch(len(kind.inputs), 1)
         self.body.replaceWidget(old, self.inputs_holder)
+        self.inputs_holder.show()  # Qt would show it later, and until then it has no width
+        self.scroller.scroll_past_boxes()
         old.hide()
         old.deleteLater()
 
@@ -345,6 +352,7 @@ class InstrumentPanel(QWidget):
             verdict = explorer.verdict(inputs)
             self._say(verdict.text, palette.IMAGE if verdict.is_good else palette.TEXT)
         self.point.setData([explorer.here(results)[0]], [explorer.here(results)[1]])
+        self.scroller.keep_whole_width()
         self._ask_for_curve()
 
     def show_refusal(self, reason: str) -> None:

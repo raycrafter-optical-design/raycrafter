@@ -19,13 +19,14 @@ from PyQt6.QtWidgets import (
     QFrame,
     QLayout,
     QScrollArea,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
 from raycrafter.gui.app import TITLE_BAR_ALLOWANCE_PX
 
-VALUE_BOXES = (QAbstractSpinBox, QComboBox)  # what the wheel would change
+VALUE_BOXES = (QAbstractSpinBox, QComboBox, QSlider)  # what the wheel would change
 LEAST_SIZE = QSize(240, 120)  # of the part that scrolls
 
 
@@ -59,6 +60,21 @@ class ContentScroller(QScrollArea):
         if content.hasHeightForWidth():
             size.setHeight(max(size.height(), content.heightForWidth(size.width())))
         return size
+
+    def settle(self) -> None:
+        """Bring the content's sizes up to date with what it holds and with the font."""
+        for each in self.widget().findChildren(QWidget):
+            each.ensurePolished()
+        layout = self.widget().layout()
+        layout.invalidate()  # a size asked for before is kept
+        layout.activate()
+
+    def keep_whole_width(self) -> None:
+        """Ask for the content's least width, beside the upright bar: it then only scrolls down.
+        To be called again when the content has changed."""
+        self.settle()
+        bar_px = self.verticalScrollBar().sizeHint().width()
+        self.setMinimumWidth(self.widget().minimumSizeHint().width() + bar_px)
 
     def scroll_past_boxes(self) -> None:
         """Let the wheel scroll over a number box or a drop-down that has not been clicked, where
@@ -118,9 +134,9 @@ class ScrollingDialog(QDialog):
         """The size to open at: what the content needs, or as much of it as ``room`` has."""
         for each in (self, *self.findChildren(QWidget)):  # else the sizes are of another font
             each.ensurePolished()
-        for layout in (self.scroller.widget().layout(), self.layout()):
-            layout.invalidate()  # a size asked for before is kept
-            layout.activate()
+        self.scroller.settle()
+        self.layout().invalidate()
+        self.layout().activate()
         wanted = self.layout().totalSizeHint()
         bar_px = self.scroller.verticalScrollBar().sizeHint().width()
         if wanted.height() > room.height():
