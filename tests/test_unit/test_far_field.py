@@ -413,7 +413,9 @@ def test_the_agent_tool_gives_the_angles():
     tools = DesignTools(model)
     numbers = tools.get_psf()
     assert numbers["note"] == "" and numbers["airy_radius_um"] is None
-    assert numbers["far_field"]["airy_radius_urad"] == pytest.approx(77.1, abs=0.1)
+    assert numbers["far_field"]["airy_radius_urad"] == pytest.approx(
+        84.7, abs=0.1
+    )  # Gaussian; 77.1 evenly lit
     assert numbers["far_field"]["strehl_refocused"] >= numbers["strehl"]
     assert far_field.FAR_FIELD_NOTE in numbers["notes"]
-    assert tools.get_psf(focal_length_mm=100.0)["airy_radius_um"] == pytest.approx(7.71, abs=0.01)
+    assert tools.get_psf(focal_length_mm=100.0)["airy_radius_um"] == pytest.approx(8.47, abs=0.01)

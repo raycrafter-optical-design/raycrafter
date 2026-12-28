@@ -34,7 +34,7 @@ import pytest
 from raycrafter.core import examples, key_planes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
-from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.wavefront import trace_wavefronts
 from tests.test_unit.test_parabolic_scan_engine_paper import (
     DIFFRACTION_LIMIT_WAVES,
@@ -243,6 +243,9 @@ def test_the_catalogue_example_is_the_hand_built_pse_with_real_galvos_and_a_scan
     assert front.z_mm == pytest.approx(mirrors[-1].z)
     assert state.image_z == pytest.approx(rear.z_mm, abs=0.1)  # traced focus, near F′
     # The lens focuses the light, so the reference is the sphere about the image, not a plane.
+    # Over an evenly lit beam: the example's Gaussian one is traced out to 1.5 times its radius.
+    assert state.beam_profile == BeamProfile.GAUSSIAN
+    state.beam_profile = BeamProfile.UNIFORM
     rms = [wave.rms_waves for wave in trace_wavefronts(state, state.fields, WAVEFRONT_SAMPLES)]
     assert rms[12] < 0.01  # on axis
     assert max(rms) == pytest.approx(0.869, abs=0.01)  # the scan's corners, the lens's field

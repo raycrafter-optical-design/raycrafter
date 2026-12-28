@@ -160,6 +160,7 @@ def galilean_beam_expander() -> OpticalState:
         elements=[negative, positive],
         source_z=negative.z,  # the beam is defined at the first lens
         fields=[BeamField(diameter_mm=LASER_DIAMETER_MM, wavelength_nm=HENE_NM)],
+        beam_profile=BeamProfile.GAUSSIAN,  # a laser
         image_z=positive.back_z + 200.0,
         rays_per_field=7,
     )
@@ -437,9 +438,7 @@ def parabolic_scan_engine_catalogue() -> OpticalState:
     for index in (0, 3):
         scanners.change_scan(state, index, True, scan)
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a galvo made the beam Gaussian, and as wide as the galvo is rated for; the paper's is
-    # 5 mm, and evenly lit.
-    state.beam_profile = BeamProfile.UNIFORM
+    # Placing a galvo made the beam as wide as the galvo is rated for; the paper's is 5 mm.
     all_fields.set_all_fields(state, "diameter_mm", pse.BEAM_DIAMETER_MM)
     _put_lens_on_plane(state, PSE_SCAN_LENS, "its F", f"the {PSE_GALVOS[1]}", True, "Edmund Optics")
     set_back_aperture(state, len(state.elements) - 1)
@@ -525,7 +524,6 @@ def galvo_pair_scan_tube_catalogue() -> OpticalState:
     """
     state = OpticalState(fields=[BeamField()], colour_rule=ColourRule.ANGLE)
     scanner_parts.insert_scanner(state, scanner_catalogue.find_scanner(PAIR_PART), FIRST_LENS_Z_MM)
-    state.beam_profile = BeamProfile.UNIFORM  # placing a scanner made it Gaussian
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
     _put_lens_on_plane(state, PAIR_SCAN_LENS, "its F", "the midpoint of")
     # The tube lens takes the light from the focus and sends it out collimated: curved face to
@@ -565,8 +563,7 @@ def relay_4f_galvos_catalogue() -> OpticalState:
             state, index, True, {"max_angle_deg": RELAY_SCAN_DEG, "angle_count": 3}
         )
     scanners.set_scan_pattern(state, ScanPattern.GRID.value)
-    # Placing a scanner made the beam Gaussian and as wide as it is rated for.
-    state.beam_profile = BeamProfile.UNIFORM
+    # Placing a scanner made the beam as wide as it is rated for.
     all_fields.set_all_fields(state, "diameter_mm", RELAY_BEAM_MM)
     aperture = apertures.make_aperture(
         last_mirror.z + RELAY_BACK_APERTURE_GAP_MM, RELAY_BACK_APERTURE_MM
@@ -638,6 +635,7 @@ def laser_power_control() -> OpticalState:
     """
     state = OpticalState(
         fields=[BeamField(diameter_mm=POWER_BEAM_MM, wavelength_nm=HENE_NM)],
+        beam_profile=BeamProfile.GAUSSIAN,  # a laser
         source_z=POWER_PLATE_Z_MM,
         image_z=POWER_CARD_Z_MM,
     )
@@ -696,6 +694,7 @@ def _remote_focusing(
     """
     state = OpticalState(
         fields=[BeamField(diameter_mm=beam_diameter_mm, wavelength_nm=TWO_PHOTON_NM)],
+        beam_profile=BeamProfile.GAUSSIAN,  # a laser
         source_z=REMOTE_CUBE_Z_MM,
     )
     polarisation.set_source(state, "linear", 90.0)  # straight through a cube that turns to +y
