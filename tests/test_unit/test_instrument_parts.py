@@ -21,6 +21,8 @@ INPUTS = {
     "hubble": {"mirror": "corrected"},
     "parabolic_scan_engine": {"scan_deg": 6.0},
     "diesel2p": {"field_mm": 1.5},
+    "remote_focusing": {"system": "matched_pair", "mirror_mm": 0.05, "scan_um": 50.0},
+    "remote_focusing_play": {"magnification": 1.05, "mirror_mm": 0.03, "beam_mm": 8.0},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",
@@ -272,7 +274,7 @@ def test_in_water_the_menu_and_the_part_give_the_same_media_and_the_bench_stays_
     assert gap_media(from_part) == gap_media(from_menu)
     media = gap_media(from_menu)
     assert media[0] == media[-2] == "WATER"  # around it
-    assert set(media[1:-2]) == {"air"}  # inside it
+    assert media[1:-2] == gap_media(source)[:-1]  # inside it: air, or water at its own mirror
 
     for model in (from_menu, from_part):
         model.set_gap_medium(len(model.state.elements) - 2, "air")  # behind it

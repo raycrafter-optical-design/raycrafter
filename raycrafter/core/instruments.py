@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    beam_profile,
     cage_cubes,
     diesel2p,
     gaps,
@@ -73,6 +74,7 @@ from raycrafter.core import (
     polarisation,
     refractor,
     relay_4f,
+    remote_focusing,
     scanners,
     sct,
     stop,
@@ -88,7 +90,9 @@ from raycrafter.core.state import (
     Instrument,
     InstrumentInput,
     OpticalState,
+    PlacedLens,
     PlacedMirror,
+    ReturnPass,
 )
 
 # The kinds of instrument, by name, in the order the Instruments menu lists them.
@@ -103,6 +107,8 @@ KINDS: dict[str, InstrumentKind] = {
         cage_cubes.KIND,
         parabolic_scan_engine.KIND,
         diesel2p.KIND,
+        remote_focusing.KIND,
+        remote_focusing.PLAY_KIND,
     )
 }
 
@@ -319,6 +325,10 @@ def insert_instrument(
     ):
         raise ValueError(f"These elements are not the {kind.title} that its inputs build")
     _check_mirrors_in_air(state, kind, new_elements)
+    if kind.return_pass is not None and state.return_passes:
+        raise ValueError(
+            f"This design already has light sent back by a mirror, so it has no room for a {kind.title}"
+        )
     stop_marks = [element.is_stop for element in new_elements]
     if kind.stop_index is not None:
         for element in new_elements:
@@ -336,11 +346,39 @@ def insert_instrument(
     assembly_id = state.elements[new_indices[0]].assembly_id
     assert assembly_id is not None  # two or more elements become an assembly
     state.instruments[assembly_id] = Instrument(kind.name, checked)
+    _take_up_return_pass(state, kind, checked, new_indices[0])
+    if kind.beam_diameter_mm is not None and not any(stop_marks):
+        # The inputs say how wide the beam is: it does not fill the stop of an objective in it,
+        # which ``insert_elements`` made the design's.
+        for index in new_indices:
+            if state.elements[index].is_stop:
+                state.elements[index].is_stop = False
+                state.fields_fill_stop = False
     _take_up_stop_and_focus(state, kind, checked, new_indices)
     if new_indices[0] == 0 and kind.light is not None:
-        _take_up_light(state, kind.light)
+        _take_up_light(state, _light_of(kind, kind.light, checked))
     telescope_fields.set_telescope_fields(state, kind, checked)
     return new_indices
+
+
+def _take_up_return_pass(
+    state: OpticalState, kind: InstrumentKind, inputs: Mapping[str, InstrumentInput], first: int
+) -> None:
+    """For a kind with a mirror that sends the light back: say so of its elements, the first of
+    which is at index ``first`` (``InstrumentKind.return_pass``)."""
+    if kind.return_pass is None:
+        return
+    count = kind.return_pass(inputs)
+    state.return_passes = [ReturnPass(state.elements[first + count].element_id, count)]
+
+
+def _light_of(
+    kind: InstrumentKind, light: InstrumentLight, inputs: Mapping[str, InstrumentInput]
+) -> InstrumentLight:
+    """The kind's light, as wide as its inputs say if they do."""
+    if kind.beam_diameter_mm is None:
+        return light
+    return replace(light, diameter_mm=kind.beam_diameter_mm(inputs))
 
 
 def _take_up_light(state: OpticalState, light: InstrumentLight) -> None:
@@ -349,7 +387,8 @@ def _take_up_light(state: OpticalState, light: InstrumentLight) -> None:
     state.fields = [BeamField(diameter_mm=light.diameter_mm, wavelength_nm=light.wavelength_nm)]
     state.selected_field_index = 0
     state.set_aside_fields = ()  # they belonged to the fields replaced
-    state.beam_profile = BeamProfile.UNIFORM
+    state.beam_profile = BeamProfile.GAUSSIAN if light.gaussian else BeamProfile.UNIFORM
+    state.gaussian_fill_factor = beam_profile.DEFAULT_FILL_FACTOR  # the 1/e^2 diameter
     if light.source_gap_mm:
         state.source_z = max(state.elements[0].z - light.source_gap_mm, AXIS_START_Z)
         state.source_gap_locked = False  # a lock would put it back at the first lens
@@ -420,7 +459,13 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     first, last = members[0], members[-1]
     old_elements = state.elements[first : last + 1]
     new_elements = built_elements(kind, inputs, old_elements[0].z)
-    _take_over(old_elements, new_elements, assembly_id)
+    counterparts: list[AnyElement | None] = list(old_elements[: len(new_elements)])
+    counterparts += [None] * (len(new_elements) - len(counterparts))
+    if kind.return_pass is not None:
+        counterparts = _counterparts(
+            old_elements, built_elements(kind, instrument.inputs, old_elements[0].z), new_elements
+        )
+    _take_over(old_elements[-1], counterparts, new_elements, assembly_id)
     shift_mm = new_elements[-1].back_z - old_elements[-1].back_z
 
     # Check on copies first, so that a refusal leaves the bench as it was.
@@ -467,6 +512,13 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     if state.assembly_names.get(assembly_id) == kind.default_name(instrument.inputs):
         state.assembly_names[assembly_id] = kind.default_name(inputs)  # not renamed by the user
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
+    _take_up_return_pass(state, kind, inputs, first)
+    if kind.beam_diameter_mm is not None and first == 0:
+        old_mm, new_mm = kind.beam_diameter_mm(instrument.inputs), kind.beam_diameter_mm(inputs)
+        if new_mm != old_mm:
+            for light in state.fields:
+                if isinstance(light, BeamField):
+                    light.diameter_mm = new_mm
     scanners.sync_fields(state)  # the fields of its scanners, if it has any
     telescope_fields.set_telescope_fields(state, kind, inputs)
 
@@ -494,26 +546,59 @@ def _moved_with_instrument(z_mm: float, old_elements: list[AnyElement], new_back
     return front_z + fraction * (new_back_z - front_z)
 
 
+def _counterparts(
+    old_elements: list[AnyElement], old_built: list[AnyElement], new_elements: list[AnyElement]
+) -> list[AnyElement | None]:
+    """For each new element of an instrument whose elements the builder names, the old one it takes
+    the place of: the one that was built with the same name, the first with the first and so on.
+    ``old_built`` is what the old inputs build. An old one is given the new one's name in place
+    of the one it was built with, so that only a name the user gave it is kept."""
+    waiting: dict[str, list[tuple[AnyElement, AnyElement]]] = {}
+    for old, built in zip(old_elements, old_built, strict=True):
+        waiting.setdefault(built.label, []).append((old, built))
+    found: list[AnyElement | None] = []
+    for element in new_elements:
+        same = waiting.get(element.label, [])
+        old, built = same.pop(0) if same else (None, None)
+        if old is not None and built is not None and _is_other_part(built, element):
+            old = replace(old)
+            if isinstance(old, PlacedLens) and isinstance(element, PlacedLens):
+                old.coating = element.coating  # that of the part now there
+        found.append(old)
+    return found
+
+
+def _is_other_part(built: AnyElement, element: AnyElement) -> bool:
+    """True if two lenses are not the same part."""
+    return (
+        isinstance(built, PlacedLens)
+        and isinstance(element, PlacedLens)
+        and built.part_number != element.part_number
+    )
+
+
 def _take_over(
-    old_elements: list[AnyElement], new_elements: list[AnyElement], assembly_id: int
+    old_last: AnyElement,
+    counterparts: list[AnyElement | None],
+    new_elements: list[AnyElement],
+    assembly_id: int,
 ) -> None:
     """Give the new elements of an instrument what the old ones had that is not the builder's:
-    each the id, name, coating and roles of the old one at its position (a role only where the
-    element is of the same type), all the assembly and its locked inner gaps, and the last the
-    lock and medium of the gap behind the instrument."""
-    for position, element in enumerate(new_elements):
+    each the id, name, coating and roles of the old one it takes the place of (a role only where
+    the element is of the same type), all the assembly and its locked inner gaps, and the last the
+    lock and medium of the gap behind the instrument (behind ``old_last``)."""
+    for element, old in zip(new_elements, counterparts, strict=True):
         element.assembly_id = assembly_id
         element.locked_to_next = True
-        if position < len(old_elements):
-            old = old_elements[position]
+        if old is not None:
             element.element_id = old.element_id
             element.label = old.label
             lens_coating.keep_coating(old, element)
             if type(old) is type(element):
                 element.is_stop = old.is_stop
                 element.is_back_aperture = old.is_back_aperture
-    new_elements[-1].locked_to_next = old_elements[-1].locked_to_next
-    new_elements[-1].medium_after = old_elements[-1].medium_after
+    new_elements[-1].locked_to_next = old_last.locked_to_next
+    new_elements[-1].medium_after = old_last.medium_after
 
 
 def _overlap_problem(
@@ -541,7 +626,9 @@ def _overlap_problem(
 
 def detach(state: OpticalState, element_index: int) -> None:
     """Make an instrument a plain assembly: its elements stay as they are, can be edited
-    freely, and are never rebuilt.
+    freely, and are never rebuilt. One with a mirror that sends the light back becomes single
+    elements: an assembly cannot hold both passes, and the way back follows each of them
+    (``return_pass``).
 
     Raises
     ------
@@ -555,6 +642,13 @@ def detach(state: OpticalState, element_index: int) -> None:
     if kind.single_part:
         raise ValueError(f"A {kind.title.lower()} is one part: it cannot be detached")
     del state.instruments[assembly_id]
+    if kind.return_pass is not None:
+        members = [element for element in state.elements if element.assembly_id == assembly_id]
+        for element in members:
+            element.assembly_id = None
+        for element in members[:-1]:
+            element.locked_to_next = False
+        state.assembly_names.pop(assembly_id, None)
 
 
 def remove_instrument(state: OpticalState, element_index: int) -> None:
@@ -570,6 +664,8 @@ def remove_instrument(state: OpticalState, element_index: int) -> None:
     if assembly_id is None:
         raise ValueError(f"Element {element_index} is not part of an instrument")
     trial = copy.deepcopy(state)
+    if kind_of(trial.instruments[assembly_id].kind).return_pass is not None:
+        trial.return_passes = []
     del trial.instruments[assembly_id]
     for index in reversed(assemblies.assembly_indices(trial, element_index)):
         placement.delete_element(trial, index)

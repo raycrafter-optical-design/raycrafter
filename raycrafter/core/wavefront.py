@@ -344,12 +344,14 @@ def trace_pupil_points(
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
     chiefs: list[ChiefRay | None] | None = None,
+    from_plane: bool = False,
 ) -> list[PupilWave]:
     """The pupil waves of fields traced through only the given points of the unit pupil
     (as ``trace_wavefronts``, but with no grid and no fitting to the light that gets
     through): for fans of rays across the pupil. Each ray's ``row`` and ``column`` are its
     number in ``pupil_x``. Given ``chiefs`` (``PupilWave.chief``, one for each field), the
-    phases share those waves' reference."""
+    phases share those waves' reference. ``from_plane``: each ray's phase is that of a plane wave
+    at the chief ray's image, wherever the exit pupil is."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.focusing_elements:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
@@ -362,7 +364,7 @@ def trace_pupil_points(
         np.asarray(pupil_y, dtype=float),
         numbers,
         numbers,
-        _exit_pupil_to_image_mm(state),
+        float("inf") if from_plane else _exit_pupil_to_image_mm(state),
         chiefs=chiefs,
     )
 

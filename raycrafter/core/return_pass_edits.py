@@ -159,6 +159,8 @@ class _Edit:
         if not keep_rule:
             self.state.return_passes = []  # what it calls is not to do this again
         result = self.run(arguments)
+        if not keep_rule:
+            self._refuse_a_second()
         self.state.return_passes = rule
         self._check_undisturbed()
         return_pass.settle_media(self.state)
@@ -195,6 +197,7 @@ class _Edit:
         """After an edit in front: check that the return pass can follow it, make the return
         elements again and put what is behind them in its place."""
         state, before, places = self.state, self.before, self.places
+        self._refuse_a_second()
         media.join_gap_media(state)
         state.elements = [each for each in state.elements if each.element_id != self.divider_id]
         rule = before.return_passes[0]
@@ -266,6 +269,14 @@ class _Edit:
         self._check_room_behind()
 
     # ------------------------------------------------------------------------- its parts
+
+    def _refuse_a_second(self) -> None:
+        """Refuse an edit that put in an instrument with a return pass of its own (#605)."""
+        if self.state.return_passes:
+            raise ReturnPassRefusal(
+                "This design already has light sent back by a mirror, and only one return pass is "
+                "possible for now"
+            )
 
     def _settle_without_rule(self, front_count: int) -> None:
         """The return pass has gone with its last element or its mirror: the bench is an
