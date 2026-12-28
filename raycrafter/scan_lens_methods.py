@@ -69,7 +69,7 @@ class ScanLensMethods:
         """Find a scan lens made of catalogue lenses: an even, flat, telecentric field.
 
         Only the focal length must be given; the rest starts at what an 8 kHz resonant scanner
-        with a 4 mm beam needs for two-photon imaging. It takes 1 to 12 minutes, most of it the
+        with a 4 mm beam needs for two-photon imaging. It takes 1 to 16 minutes, most of it the
         builds of the tolerance analysis for each design, and less with ``as_built=False``.
         The bench is neither used nor changed.
 

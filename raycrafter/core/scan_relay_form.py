@@ -60,7 +60,7 @@ from raycrafter.core.search_objective import (
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
 
 RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
-RELAY_MINUTES_ANY_COATING = "up to 60 minutes"
+RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
 RELAY_ROOM, WANDER = "room", "wander"
 

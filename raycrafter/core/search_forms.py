@@ -346,13 +346,14 @@ def _image_mm(focal_length_mm: float, angle_deg: float) -> float:
 # worked out quickly: from the shortest, on a Mac of 8 cores, to the longest, on a PC of 6 cores with
 # another search beside it. A tube lens of one 44 to 166 s, of two 69 to 200 s, of three 214 to 651 s;
 # a scan lens of two 86 to 209 s, of three 190 to 509 s; a beam expander of two 57 to 132 s, of three
-# 75 to 233 s. A scan lens of four (661 and 722 s) or five (600 to 671 s) was timed on the PC alone
+# 75 to 233 s. A scan lens of four (573 to 722 s) or five (796 s, and 938 s with two
+# others beside it) was timed on the PC only
 TUBE_MINUTES = {1: "1 to 3 minutes", 2: "1 to 4 minutes", 3: "4 to 11 minutes"}
 SCAN_MINUTES = {
     2: "1 to 4 minutes",
     3: "3 to 9 minutes",
     4: "up to 12 minutes",
-    5: "up to 12 minutes",
+    5: "up to 16 minutes",
 }
 EXPANDER_MINUTES = {2: "1 to 3 minutes", 3: "1 to 4 minutes"}
 # With any coating there are up to three times the lenses. On the PC with two or three other searches
