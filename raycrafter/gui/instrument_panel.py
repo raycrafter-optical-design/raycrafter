@@ -236,9 +236,6 @@ class InstrumentPanel(QWidget):
         self.verdict_label = QLabel()
         self.verdict_label.setWordWrap(True)
         self.verdict_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.verdict_label.setFixedHeight(
-            VERDICT_LINES * (self.verdict_label.fontMetrics().lineSpacing() + 1) + 2
-        )
         self._make_plot()
 
         self.right = QVBoxLayout()
@@ -359,6 +356,11 @@ class InstrumentPanel(QWidget):
         self._say(reason, palette.WARNING_TEXT)
 
     def _say(self, text: str, colour: str) -> None:
+        # Room for the longest verdict, so that the curve below stays still. Asked of the label itself,
+        # in its final font: a line may be higher there than its font's line spacing.
+        self.verdict_label.ensurePolished()
+        self.verdict_label.setText("\n".join("M" * VERDICT_LINES))
+        self.verdict_label.setFixedHeight(self.verdict_label.sizeHint().height())
         self.verdict_label.setText(text)
         self.verdict_label.setStyleSheet(f"color: {colour};")
 
