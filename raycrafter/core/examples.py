@@ -863,7 +863,8 @@ EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView
         "Basic microscope": (basic_microscope, OpeningView()),
         "Laser power control, half-wave plate and cube": (
             laser_power_control,
-            OpeningView("Field", ("alignment_card",), view_3d=True),
+            # The plate is selected, to be turned at once
+            OpeningView("Field", ("alignment_card",), view_3d=True, selected_element=0),
         ),
         "Relay imaging an optical fibre": (
             light_guide_relay,

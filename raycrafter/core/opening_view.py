@@ -25,6 +25,8 @@ class OpeningView:
         The footprint diagram is of the image plane, not of its usual surface.
     quality : str
         The view of the "Quality" tab.
+    selected_element : int or None
+        The element selected with the Move tool, so that its settings are in the context bar.
     """
 
     mode: str = "Summary"
@@ -32,6 +34,7 @@ class OpeningView:
     view_3d: bool = False
     footprints_on_image: bool = False
     quality: str = "RMS spot"
+    selected_element: int | None = None
 
 
 # For a design with scanners: how the mirrors stand, and where every scan point lands on the image
