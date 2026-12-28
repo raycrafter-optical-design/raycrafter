@@ -8,6 +8,7 @@ Each release also has a release message on
 
 **New**
 
+- **Remote focusing, two examples** ([#603](https://github.com/raycrafter-optical-design/raycrafter/issues/603)): *Help > Examples: double pass*. A small mirror moves behind a polarising cube, a quarter-wave plate and an asphere, and the focus of a second lens, which stays still, follows: an equal asphere, or an Olympus 40x/0.8 in water. Turn on *Lock focus* and change the gap in front of the mirror.
 - **Instruments from papers**: *Instruments > Parabolic scan engine…*, below a divider, puts the scan engine of Holdsworth et al. (2011) on the bench with its beam and scan: two scanning mirrors with two off-axis parabolas between them, and an ideal 100 mm lens in the scan lens's place. It opens with the 3D view and the footprints of every scan point on the image plane. A window first says what it is and links to the paper. Change the scan angle in the bar at the top; *Detach* frees the parts for any other change. Scripts and agents have it too (`add_instrument("parabolic_scan_engine")`). In *Help > Examples: scanning* the version with real galvos and a scan lens is now called *Parabolic scan engine from catalogue parts*.
 - **Thorlabs' LSM54-1050 scan lens** (54 mm focal length, 750 to 1200 nm), among the scan lenses of the vendor *Whitebox*, as a black box fitted to Thorlabs' Zemax file, with its housing and its name on it. It works to 24°, well past the 14.5° of Thorlabs' file, so you can see where the lens starts to cut the beam: all of a 6 mm beam gets through to about 17°, and 63 % at 20°.
 - **The Diesel2p two-photon mesoscope**: *Instruments > Diesel2p…* puts one of its two scan paths on the bench, from the X galvo to 0.5 mm deep in the sample, with every lens as published by Yu et al. (2021, Nature Communications 12, 6639, CC BY 4.0): 5 × 5 mm at NA 0.54, at 910 nm. Change how far it scans in the bar at the top. The galvos are Thorlabs parts in place of the microscope's own.
@@ -62,6 +63,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Lock focus follows a focus closer than 1 mm behind the last element**, as behind a mounted asphere, where the image plane silently stayed where it was; the *Focus* button already went there ([#603](https://github.com/raycrafter-optical-design/raycrafter/issues/603)).
 - **Scanners are called "X galvo", "Y galvo", "resonant" or by the name you gave them in the report and the plots**, a close-coupled pair "X and Y galvos", and no tag covers another. A fold mirror is tagged only where the drawing cannot show which way it turns the light.
 - **A beam is drawn parallel right up to a scanner.** With the mirror swung far, it seemed to spread or narrow just in front of it. Only the drawing was wrong.
 - **The tolerance dialog says which wavelength builds are judged at** (*Wavelength judged*), and offers the design's own together where it has several. The default is as before: the wavelength of the largest field.
