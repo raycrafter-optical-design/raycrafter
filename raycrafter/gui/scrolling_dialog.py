@@ -30,6 +30,31 @@ VALUE_BOXES = (QAbstractSpinBox, QComboBox, QSlider)  # what the wheel would cha
 LEAST_SIZE = QSize(240, 120)  # of the part that scrolls
 
 
+class Shrinkable(QWidget):
+    """Content with a part that may shrink, as a plot: it scrolls only below its least height.
+    With wrapped text beside the plot, Qt would ask for the plot's usual height instead.
+
+    Parameters
+    ----------
+    content : QLayout
+        What it holds, in a layout that has no parent yet.
+    """
+
+    def __init__(self, content: QLayout) -> None:
+        super().__init__()
+        content.setContentsMargins(0, 0, 0, 0)
+        inside = _NoHeightForWidth()
+        inside.setLayout(content)
+        around = QVBoxLayout(self)  # a scroll area asks its widget's layout, not the widget
+        around.setContentsMargins(0, 0, 0, 0)
+        around.addWidget(inside)
+
+
+class _NoHeightForWidth(QWidget):
+    def hasHeightForWidth(self) -> bool:  # noqa: N802  (Qt's name)
+        return False
+
+
 class ContentScroller(QScrollArea):
     """A scroll area without a frame that asks for all the room its content needs.
 
@@ -66,7 +91,8 @@ class ContentScroller(QScrollArea):
         for each in self.widget().findChildren(QWidget):
             each.ensurePolished()
         layout = self.widget().layout()
-        layout.invalidate()  # a size asked for before is kept
+        for each in (*self.widget().findChildren(QLayout), layout):
+            each.invalidate()  # a size asked for before is kept
         layout.activate()
 
     def keep_whole_width(self) -> None:

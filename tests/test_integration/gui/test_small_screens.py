@@ -288,6 +288,9 @@ def test_the_remote_focusing_panel_is_whole_or_scrolls_in_a_small_window(applica
         assert panel.close_button.isVisible()
         inside = panel.scroller.widget()
         assert inside.height() >= inside.minimumSizeHint().height()
+        window.resize(1280, 690)  # with room, the plot shrinks and nothing scrolls
+        application.processEvents()
+        assert panel.scroller.verticalScrollBar().maximum() == 0
     window.close()
 
 

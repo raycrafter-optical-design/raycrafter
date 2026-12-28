@@ -45,7 +45,7 @@ from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.phantom_density import PhantomJob
-from raycrafter.gui.scrolling_dialog import ContentScroller
+from raycrafter.gui.scrolling_dialog import ContentScroller, Shrinkable
 from raycrafter.gui.steady_text import draw_steady, steady_width
 from raycrafter.gui.style import add_legend, section_label, serif_family, style_plot
 
@@ -253,10 +253,7 @@ class InstrumentPanel(QWidget):
         layout.setContentsMargins(14, 8, 12, 10)
         layout.setSpacing(8)
         layout.addLayout(heading)
-        inside = QWidget()  # scrolls in a low window
-        inside.setLayout(self.body)
-        self.body.setContentsMargins(0, 0, 0, 0)
-        self.scroller = ContentScroller(inside)
+        self.scroller = ContentScroller(Shrinkable(self.body))  # in a low window
         layout.addWidget(self.scroller, stretch=1)
 
     # ------------------------------------------------------------------------- its parts
