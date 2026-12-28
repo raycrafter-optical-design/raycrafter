@@ -4,6 +4,7 @@ design that is opened."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
 import json
 
@@ -18,6 +19,7 @@ from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.search_report import FOUND, PRESENT, report_from_plain, report_to_plain
 from raycrafter.core.state import state_to_dict
+from raycrafter.gui.search_list import two_lines
 from tests.test_unit.test_lens_swap import expander, relay, small_table
 
 
@@ -83,6 +85,21 @@ def test_the_report_has_the_other_lenses_and_ones_own_beside_them(searched):
     assert json.loads(json.dumps(report_to_plain(report_from_plain(plain)))) == plain
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert told[-1].best.swapped.part_number == "ACA254-150-A" and told[-1].can_finish
+
+
+def test_the_list_says_of_a_lens_that_it_loses_clearly_more_light(searched):
+    bench, _told, _result = searched
+    request = adapter.request_of(adapter.joined_form(bench, 1).starting_values(), bench)
+    found = find_better_lenses(bench, request, table=small_table())
+    present = dataclasses.replace(found.present, transmission=0.97)
+    others = [each for each in found.designs if not each.is_present_lens]
+    dark = dataclasses.replace(others[0], transmission=0.67, coating_unknown=False)
+    nearly = dataclasses.replace(others[1], transmission=0.93)
+    result = dataclasses.replace(found, designs=[dark, nearly, present])
+    first, second = adapter.report_of("", result, bench).report.designs
+    assert first.warning == "light lost in the lens 33.0 %" and second.warning == ""
+    assert {fact.name: fact.value for fact in first.facts}["Light lost in the lens"] == "33.0 %"
+    assert first.warning in two_lines(first, 0.0, None)[1]
 
 
 def test_a_design_is_opened_on_the_bench_as_it_is_by_then(searched):

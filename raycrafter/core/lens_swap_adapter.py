@@ -91,6 +91,9 @@ TASK_WORDS = {
     COLLIMATE_SOURCE: "make the light parallel",
 }
 MOST_NAMED = 4  # wavelengths; more are given as a range
+LIGHT_LOST = "Light lost in the lens"
+# The list says it of a lens that lets through this much less of the light than the one it replaces
+LESS_LIGHT_WORTH_SAYING = 0.05
 CHANGED_BEFORE = "the design on the bench has changed. Use the lens's menu again"
 PRESENT_KEY, TURNED_KEY = "present", "present turned"
 # Each stage: how its sentences begin, and its name
@@ -298,6 +301,7 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
             _facts(design, result),
             tuple(f"{in_plain_units(note)}." for note in design.notes) + _other_parts(design),
             title,
+            _light_warning(design, result.present),
         )
 
     others = [design for design in result.designs if not design.is_present_lens]
@@ -420,13 +424,27 @@ def _searched(result: LensSwapResult) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def _light_lost(design: LensAlternative) -> str:
+    lost = 1.0 - design.transmission
+    return f"{100.0 * lost:.1f} %" if math.isfinite(lost) else "not known"
+
+
+def _light_warning(design: LensAlternative, present: LensAlternative) -> str:
+    """For the list, which is in order of sharpness alone: the light lost in a lens that lets through
+    clearly less than the one it replaces, as ``_facts`` has it. Empty otherwise."""
+    less = present.transmission - design.transmission  # not a number where one is not known
+    if not less >= LESS_LIGHT_WORTH_SAYING:
+        return ""
+    said = f"{LIGHT_LOST[:1].lower()}{LIGHT_LOST[1:]} {_light_lost(design)}"
+    return f"{said} if not coated" if design.coating_unknown else said
+
+
 def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
     present, check = result.present, design.check
     gained = "the same lens"
     if design is not present and present.check.quality > 0.0:
         percent = 100.0 * (check.quality / present.check.quality - 1.0)
         gained = f"{abs(percent):.0f} % {'smaller' if percent < 0.0 else 'larger'}"
-    lost = design.transmission
     facts = [
         Fact("Against your lens", gained, "the light, with the gaps set for each"),
         Fact("Length", f"{check.length_mm:.1f} mm", _length_words(check, present.check)),
@@ -436,8 +454,8 @@ def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
         facts.append(Fact("Magnification", f"{check.magnification:.4g}", "of the whole design"))
     facts.append(
         Fact(
-            "Light lost in the lens",
-            f"{100.0 * (1.0 - lost):.1f} %" if math.isfinite(lost) else "not known",
+            LIGHT_LOST,
+            _light_lost(design),
             "if it is not coated: its coating is not known"
             if design.coating_unknown
             else "in glass and coating, at the worst colour",
@@ -494,6 +512,7 @@ def _reported(
     facts: tuple[Fact, ...] = (),
     notes: tuple[str, ...] = (),
     title: str = "",
+    warning: str = "",
 ) -> ReportedDesign:
     """One design; ``index`` is the element that is swapped, and ``has_image`` is False where the
     light leaves parallel, so that the image plane is anywhere."""
@@ -529,6 +548,7 @@ def _reported(
         lengths=air_lengths(bench, to_image=has_image) if is_straight else (),
         notes=notes,
         title=title,
+        warning=warning,
     )
 
 

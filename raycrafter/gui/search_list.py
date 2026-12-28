@@ -101,7 +101,8 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     swapped = design.swapped
     if swapped is not None:
         turned = " (turned round)" if swapped.turned else ""
-        words = (design.title, swapped.what, "" if design.title else swapped.maker)
+        # The warning before the rest, as the last words go where there is no room (``fitted``)
+        words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
         return swapped.part_number + turned, DOT.join(word for word in words if word)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
@@ -479,7 +480,7 @@ class DesignList(QListWidget):
                 ),
             )
             also = f"or {design.also}: the same optics" if design.also else ""
-            lines = (design.name, also, design.makers, design.doubt)
+            lines = (design.name, also, design.makers, design.doubt, design.warning)
             item.setToolTip("\n".join(line for line in lines if line))
             self.addItem(item)
             self._add_tick_box(item, design)

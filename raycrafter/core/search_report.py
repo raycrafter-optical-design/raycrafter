@@ -272,6 +272,8 @@ class ReportedDesign:
         maker's data (11.5\u00b0)". Empty if they are.
     curve : Curve or None
         None if the search has no such figure.
+    warning : str
+        What must be seen in the list already, in a few words: "light lost in the lens 33.0 %".
     """
 
     key: str
@@ -293,6 +295,7 @@ class ReportedDesign:
     doubt: str = ""
     places: tuple[tuple[str, float], ...] = ()
     curve: Curve | None = None
+    warning: str = ""
 
     @property
     def lens_count(self) -> int:
