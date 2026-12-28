@@ -58,7 +58,7 @@ def test_a_job_finds_a_design_that_load_project_opens(server, tmp_path):
 def test_what_cannot_be_done_is_refused_at_once(server):
     with pytest.raises(ToolError, match="from 2 to 3"):
         call(server, "start_beam_expander_search", {**ASKED, "most_lenses": 4})
-    with pytest.raises(ToolError, match="Give the width"):
+    with pytest.raises(ToolError, match="Give the beam diameter behind"):
         call(server, "start_beam_expander_search", {"beam_in_mm": 4.0})
     with pytest.raises(ToolError, match="no beam expander search job .nothing."):
         call(server, "beam_expander_search_status", {"job_id": "nothing"})

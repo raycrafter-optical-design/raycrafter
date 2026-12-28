@@ -156,7 +156,8 @@ def test_a_search_that_was_cancelled_does_not_change_which_lens_is_swapped(searc
 
         def result(self, _job):
             benches = {key: state_to_dict(each) for key, each in result.benches.items()}
-            return {"benches": benches, "report": report_to_plain(result.report)}
+            report = report_to_plain(result.report)
+            return {"benches": benches, "report": report, "versions": {}}
 
     search = lens_search_jobs.BetterLensSearch(lambda: bench, 1, Jobs())
     values = search.form.starting_values()
