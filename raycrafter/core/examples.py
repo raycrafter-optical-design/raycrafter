@@ -799,6 +799,7 @@ def _optiland_sample(optic: Optic, lens_name: str) -> OpticalState:
     """
     ray_reach_mm = optiland_json.ray_semi_apertures_mm(optic)
     state = optiland_json.import_optic(optic, LensCatalog([])).state
+    state.imported_from = None  # a temporary file, of which the user knows nothing
     first_surface_z = state.elements[0].z
     for number, lens in enumerate(state.lenses, start=1):
         lens.part_number = f"{lens_name} {number}"
