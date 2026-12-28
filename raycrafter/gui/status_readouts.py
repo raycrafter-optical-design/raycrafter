@@ -286,7 +286,9 @@ class StatusReadouts(QLabel):
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal()
+        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal(
+            self._output
+        )
         if not self._output.is_collimated and not self._nearly_afocal:
             sections = self._sections
             if sections is None:

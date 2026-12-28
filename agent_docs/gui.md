@@ -798,7 +798,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: focus guides, f-number and
+4. Slow path, the parts `MW._slow_path_parts` lists, each in an event-loop turn of its own (`MW._update_next_slow_part`; the window answers in between, so **keep a part under ~0.1 s** on a bench of 120 surfaces; `slow_timer` is active until the last), after `SLOW_PLOT_DELAY_MS` (120) or on release. Start it with `MW.start_slow_path` (from the first part), never `slow_timer.start`; `MW.update_slow_plots` does all of it at once (tests, scripts). `g.exact_spots` waits while it is under way. The parts: focus guides, f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view (if docked and shown), plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of
@@ -810,7 +810,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    field about 200 ms on the telescope examples.
 
 5. Safety net (#277, #517): the fast path runs through `g.safety_net.run_guarded`, each part of the slow path
-   (a line in `update_slow_plots`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
+   (a line in `_slow_path_parts`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
    that computes should be called from them, or accept that only `install_excepthook` catches it. A specific
    refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
    the fallback for what no rule refuses yet.

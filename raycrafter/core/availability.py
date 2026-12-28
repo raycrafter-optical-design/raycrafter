@@ -150,15 +150,17 @@ def _collimated_on_axis(state: OpticalState) -> bool:
     return compute_collimation(replace(state, fields=fields)).is_collimated
 
 
-def design_is_nearly_afocal(state: OpticalState) -> bool:
+def design_is_nearly_afocal(
+    state: OpticalState, collimation: CollimationResult | None = None
+) -> bool:
     """``is_nearly_afocal`` for the state as it is (it builds and traces: not for the fast
-    path)."""
+    path). ``collimation`` is its ``compute_collimation``, if the caller has it."""
     if not state.focusing_elements:
         return False
     summary = analysis.system_summary(state, build_optic(state))
     if summary is None:
         return False
-    return is_nearly_afocal(state, summary, compute_collimation(state))
+    return is_nearly_afocal(state, summary, collimation or compute_collimation(state))
 
 
 def has_afocal_output(state: OpticalState, optic: Optic | None = None) -> bool:

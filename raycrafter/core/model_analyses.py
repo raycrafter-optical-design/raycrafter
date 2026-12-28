@@ -224,9 +224,9 @@ class ModelAnalyses:
         """The teaching overlays (see ``overlays.compute_annotations``)."""
         return overlays.compute_annotations(self.state)
 
-    def is_nearly_afocal(self) -> bool:
+    def is_nearly_afocal(self, output: collimation.CollimationResult | None = None) -> bool:
         """True if the design is afocal but for a little (``availability.design_is_nearly_afocal``)."""
-        return availability.design_is_nearly_afocal(self.state)
+        return availability.design_is_nearly_afocal(self.state, output)
 
     def compute_collimation(self) -> collimation.CollimationResult:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""

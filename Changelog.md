@@ -74,6 +74,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Benches of many surfaces react several times faster**, e.g. the remote focusing instruments, Twinkle and Diesel2p: placing one, changing it and dragging on it. The readouts and plots that follow a change come one after another, and the window answers in between. The numbers are the same.
 - **The shares of light at a beam splitter cube no longer lie over each other** in the report's ray diagram of a long bench, such as a remote focusing microscope.
 - **The two-photon spot of a beam that leans steeply behind an ideal lens** was several times too wide, or refused, where no objective could pass its steepest ray: the lens is now left ideal, with a note, as its spot is then several times larger than that of a beam an objective just takes. The curve against scan angle ends there and says why.
 - **A last lens with its focus less than 1 mm behind it** is no longer thrown back when it is moved a little: the image plane was kept 1 mm off, so a move of 0.01 mm towards it put the lens 0.3 mm further away.

@@ -108,9 +108,9 @@ def test_a_failing_readout_does_not_hold_up_the_plots(monkeypatch):
     window = quiet_window(monkeypatch)
     updated = []
     monkeypatch.setattr(window.glass_readout, "refresh", failing_trace)
-    monkeypatch.setattr(window, "update_shown_plots", lambda: updated.append(True))
+    monkeypatch.setattr(window, "update_pane", lambda pane: updated.append(pane))
     window.update_slow_plots()
-    assert updated == [True]
+    assert updated == window.panes.panes
     assert "Some results" in window.statusBar().currentMessage()
 
 
@@ -180,3 +180,17 @@ def test_undo_after_a_failing_refocus_goes_back_one_step(monkeypatch):
     assert "cannot be traced" in window.statusBar().currentMessage()
     window.undo()
     assert window.model.state.elements[0].z == start_z
+
+
+def test_the_slow_path_in_turns_reports_its_failures_together(monkeypatch, caplog):
+    window = quiet_window(monkeypatch)
+    monkeypatch.setattr(window.glass_readout, "refresh", failing_trace)
+    monkeypatch.setattr(window.collection_readout, "refresh", failing_trace)
+    shown = []
+    monkeypatch.setattr(window.statusBar(), "showMessage", lambda text, *_: shown.append(text))
+    window.start_slow_path(0)
+    with caplog.at_level(logging.ERROR, logger="raycrafter.gui"):
+        while window.slow_timer.isActive():
+            window.slow_timer.stop()
+            window.slow_timer.timeout.emit()
+    assert len(caplog.records) == len(shown) == 1
