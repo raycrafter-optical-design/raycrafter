@@ -211,6 +211,16 @@ def make_ideal_objective(focal_length_mm: float, z: float, diameter_mm: float) -
     return lens
 
 
+def make_ideal_relay_lens(focal_length_mm: float, z: float, diameter_mm: float) -> PlacedLens:
+    """An ideal lens that obeys the sine condition for light from either side
+    (``sine_lens.FourierLens``), at ``z``, not yet on the bench: two of them make a relay with no
+    errors. Refused as ``make_ideal_objective`` refuses."""
+    lens = make_ideal_objective(focal_length_mm, z, diameter_mm)
+    lens.both_ways = True
+    _set_paraxial_properties(lens, focal_length_mm, diameter_mm)  # its name
+    return lens
+
+
 def set_objective(state: OpticalState, element_index: int, objective: AplanaticObjective) -> None:
     """Give a datasheet objective on the bench new values (it stays at its principal plane).
 
@@ -301,7 +311,8 @@ def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_
     kind = "Paraxial" if lens.aberrations is None else "Aberrated"
     lens.part_number = f"{kind} f={focal_length_mm:+g} mm"
     if lens.sine_condition:
-        lens.part_number = f"Ideal objective f={focal_length_mm:.4g} mm"
+        what = "Perfect lens" if lens.both_ways else "Ideal objective"
+        lens.part_number = f"{what} f={focal_length_mm:.4g} mm"
     lens.paraxial_focal_length_mm = focal_length_mm
     lens.is_negative = focal_length_mm < 0
     lens.semi_aperture = diameter_mm / 2.0

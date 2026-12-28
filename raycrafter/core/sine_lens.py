@@ -25,6 +25,15 @@ allows (a sine of 1) is stopped.
 The datasheet objective (``raycrafter.core.objective``) obeys the same condition, for light that
 comes from the sample; it cannot be turned round. This lens is for light that goes to the sample.
 
+**Both ways** (``FourierLens``, #605): an ideal lens for light that meets it from either side and at any
+vergence, as in a relay, or in front of a mirror that sends the light back. Heights are taken in its
+front focal plane, n f in front of it, as those of a microscope objective are in its back aperture:
+a ray that crosses it at X with cosines p crosses the back focal plane at ``Y = f p`` with
+``p' = -X / f``. The path from plane to plane is then ``-X . Y / f`` beside the axis's, whichever way the
+light goes. Two such lenses f1 + f2 apart make a relay with no errors for any light, which an ideal
+thin lens (tangents) and the lens above (heights at the lens) do not. On the axis, for parallel light,
+it is the lens above.
+
 It has no Qt code.
 """
 
@@ -62,10 +71,45 @@ class SineThinLens(ThinLensInteractionModel):
         return rays
 
 
-def give_sine_condition(surface: Any, focal_length_mm: float) -> None:
+class FourierLens(ThinLensInteractionModel):
+    """An ideal lens that obeys the sine condition from both sides (module docstring)."""
+
+    def interact_real_rays(self, rays: Any) -> Any:
+        """Take each ray from the front focal plane to the back one, and back to the lens."""
+        focal_mm = float(np.ravel(np.asarray(self.f, dtype=float))[0])
+        before = np.asarray(self.material_pre.n(rays.w), dtype=float)
+        after = np.asarray(self.material_post.n(rays.w), dtype=float)
+        cos_x, cos_y, cos_z = (np.array(getattr(rays, name), dtype=float) for name in "LMN")
+        from_front_mm = before * focal_mm / cos_z  # along the ray, from the front focal plane
+        front_x = np.asarray(rays.x, dtype=float) - from_front_mm * cos_x
+        front_y = np.asarray(rays.y, dtype=float) - from_front_mm * cos_y
+        back_x, back_y = focal_mm * before * cos_x, focal_mm * before * cos_y
+        out_x, out_y = -front_x / (after * focal_mm), -front_y / (after * focal_mm)
+        cos_z_squared = 1.0 - out_x**2 - out_y**2
+        too_steep = ~(cos_z_squared > 0.0)
+        out_z = np.sqrt(np.where(too_steep, 1.0, cos_z_squared))
+        to_back_mm = after * focal_mm / out_z  # along the ray, on to the back focal plane
+        rays.x, rays.y = back_x - to_back_mm * out_x, back_y - to_back_mm * out_y
+        rays.L, rays.M, rays.N = (
+            np.where(too_steep, 0.0, out_x),
+            np.where(too_steep, 0.0, out_y),
+            out_z,
+        )
+        rays.i = np.where(too_steep, 0.0, rays.i)
+        rays.opd = (
+            rays.opd
+            + before * (before * focal_mm - from_front_mm)
+            + after * (after * focal_mm - to_back_mm)
+            - (front_x * back_x + front_y * back_y) / focal_mm
+        )
+        return rays
+
+
+def give_sine_condition(surface: Any, focal_length_mm: float, both_ways: bool = False) -> None:
     """Make the Optiland paraxial surface of an ideal lens (built by ``optic_builder``) obey the
-    sine condition."""
+    sine condition; ``both_ways``: a ``FourierLens``."""
     plain = surface.interaction_model
-    surface.interaction_model = SineThinLens(
+    model = FourierLens if both_ways else SineThinLens
+    surface.interaction_model = model(
         surface, focal_length_mm, plain.is_reflective, plain.coating, plain.bsdf
     )
