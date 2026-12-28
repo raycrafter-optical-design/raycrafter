@@ -209,7 +209,9 @@ def test_editing_an_ideal_objective_and_what_it_cannot_do():
     assert objective.sine_condition and objective.name == "Ideal objective f=12.5 mm"
     with pytest.raises(ValueError, match="positive"):
         model.set_paraxial_lens(0, -12.5, 20.0)
-    assert model.state.elements[0].paraxial_focal_length_mm == 12.5
+    refused = model.state.elements[0]  # it keeps its name too
+    assert (refused.name, refused.paraxial_focal_length_mm) == (objective.name, 12.5)
+    assert refused.name == "Ideal objective f=12.5 mm"
     assert not ends_in_ideal_lens(model.state)
     assert "one way" in element_problem(model.state, objective)
     assert any("sine condition" in each for each in left_out_of_zmx(model.state))

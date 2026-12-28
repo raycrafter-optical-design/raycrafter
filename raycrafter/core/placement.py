@@ -296,11 +296,11 @@ def _set_paraxial_properties(lens: PlacedLens, focal_length_mm: float, diameter_
         raise ValueError("A paraxial lens needs a non-zero focal length")
     if diameter_mm <= 0.0:
         raise ValueError("A paraxial lens needs a diameter greater than 0 mm")
+    if lens.sine_condition and focal_length_mm < 0.0:
+        raise ValueError("An ideal objective needs a positive focal length")
     kind = "Paraxial" if lens.aberrations is None else "Aberrated"
     lens.part_number = f"{kind} f={focal_length_mm:+g} mm"
     if lens.sine_condition:
-        if focal_length_mm < 0.0:
-            raise ValueError("An ideal objective needs a positive focal length")
         lens.part_number = f"Ideal objective f={focal_length_mm:.4g} mm"
     lens.paraxial_focal_length_mm = focal_length_mm
     lens.is_negative = focal_length_mm < 0
