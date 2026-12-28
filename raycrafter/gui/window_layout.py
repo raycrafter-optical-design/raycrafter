@@ -75,6 +75,8 @@ from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_conic as set_image_conic
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
+from raycrafter.gui.instrument_panel import DRAWER_SHARE as INSTRUMENT_DRAWER_SHARE
+from raycrafter.gui.instrument_panel import InstrumentPanel
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.mirror_form import MirrorForm
@@ -285,6 +287,7 @@ class WindowLayout(_MainWindowPart):
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
         self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
+        self.instrument_panel = InstrumentPanel()  # an instrument to be played with (#605)
         self.scanner_browser = ScannerBrowser()  # the catalogue scanners (#487)
         # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
         self.singlet_form = SingletForm(
@@ -493,6 +496,13 @@ class WindowLayout(_MainWindowPart):
         )
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
+        )
+        self.instrument_drawer = CatalogueDrawer(
+            central,
+            self.mode_buttons,
+            self.instrument_panel,
+            INSTRUMENT_DRAWER_SHARE,
+            leaves_plots=True,
         )
         self.objective_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.objective_panel, OBJECTIVE_DRAWER_SHARE

@@ -129,6 +129,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   introduction, paper and link, licence if any, OK and Cancel; as high as its text needs. Instruments lists
   these kinds last, below a divider (`InstrumentActions.introduce`); their inputs are only on the
   context bar. Tests: gui `test_published_instrument_dialog`.
+- `instrument_chooser.InstrumentChooser` (#605): the list of a kind with `presets`, with a sketch, key numbers, the paper
+  and its check; fixed size, nothing moves with the choice. `InstrumentActions.choose`, `choose_another` ("Systems…").
+- `instrument_panel.InstrumentPanel` (`MW.instrument_panel`, in `MW.instrument_drawer`, #605): for a kind with an
+  `explorer`: a slider and box per input, readings (`ReadingRow`, room for the widest value so nothing jitters), the
+  verdict, and the curve (a `PhantomJob`: threaded, stale ones dropped). `_tell` 15 ms after a change ->
+  `InstrumentActions.change_from_panel` (rebuild, one undo step per gesture). The curve before a new gesture is kept,
+  dashed; `swept_input` moves the point only. A refusal stands until the next change. The drawer leaves the plots uncovered
+  (`CatalogueDrawer(leaves_plots=...)`), and a docked 3D view stands beside it (`DockedViews.make_room`).
+  Tests: gui `test_remote_focusing_panel`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both

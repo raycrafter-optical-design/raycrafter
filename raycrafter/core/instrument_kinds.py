@@ -253,6 +253,105 @@ class Publication:
 
 
 @dataclass(frozen=True)
+class InstrumentPreset:
+    """One of the instruments a kind offers by name, each with inputs of its own (#605): the
+    Instruments menu then opens a list of them.
+
+    Attributes
+    ----------
+    title : str
+        What the list calls it.
+    shows : str
+        One or two sentences: what it is there to show.
+    facts : tuple of (str, str)
+        A few key numbers, each with its name, e.g. ("Remote lens", "f 30 mm").
+    kind : str
+        The kind it is one of (a key of ``instruments.KINDS``): not always that of the list.
+    inputs : mapping
+        The inputs that differ from the kind's defaults.
+    sketch : tuple of str
+        What the light meets between its moving mirror and the sample, for a small drawing: "mirror",
+        "objective", "lens", "cube", "scanners" and "sample", in order.
+    publication : Publication or None
+        The paper it comes from, and the page that compares it with Zemax.
+    """
+
+    title: str
+    shows: str
+    facts: tuple[tuple[str, str], ...]
+    kind: str
+    inputs: Mapping[str, InstrumentInput]
+    sketch: tuple[str, ...] = ()
+    publication: Publication | None = None
+
+
+@dataclass(frozen=True)
+class InstrumentCurve:
+    """A curve of an instrument's panel: one quantity against another as one input sweeps.
+
+    The stretch of it with ``y`` at or above ``threshold`` is marked, from ``marked[0]`` to
+    ``marked[1]`` (None if there is none), and ``text`` says so.
+    """
+
+    x: tuple[float, ...]
+    y: tuple[float, ...]
+    threshold: float
+    marked: tuple[float, float] | None
+    text: str
+
+
+@dataclass(frozen=True)
+class InstrumentVerdict:
+    """What an instrument's panel says of its inputs in words, and whether it is good news."""
+
+    text: str
+    is_good: bool
+
+
+@dataclass(frozen=True)
+class InstrumentExplorer:
+    """The panel of an instrument that is there to be played with (#605): a slider or a list for
+    each input, which change it at once with no Rebuild, its ``results``, and a curve.
+
+    Attributes
+    ----------
+    readings : tuple of str
+        The results it shows, by name, in order.
+    verdict : callable
+        ``verdict(inputs)``: the sentence under them.
+    curve : callable
+        ``curve(inputs, should_stop)``: the curve, worked out on a thread; it asks ``should_stop()``
+        now and then, and returns None if that is True.
+    here : callable
+        ``here(results)``: the point of the plot that the present inputs are at, (x, y).
+    curve_title : str
+        What the plot is of.
+    curve_labels : tuple of str
+        What its x and y are, with their units.
+    curve_limits : tuple of float
+        (x from, x to, y from, y to) of the plot, which stay put as the curve changes.
+    swept_input : str
+        The input that the curve sweeps: changing it moves the point and not the curve.
+    slider_limits : callable
+        ``slider_limits(inputs)``: the smallest and largest value each number slides over, by name.
+    is_used : callable
+        ``is_used(name, inputs)``: False for an input that changes nothing beside the others, e.g.
+        the focal length of a lens that is a catalogue part.
+    """
+
+    readings: tuple[str, ...]
+    verdict: Callable[[Mapping[str, InstrumentInput]], InstrumentVerdict]
+    curve: Callable[[Mapping[str, InstrumentInput], Callable[[], bool]], InstrumentCurve | None]
+    here: Callable[[list[InstrumentResult]], tuple[float, float]]
+    curve_title: str
+    curve_labels: tuple[str, str]
+    curve_limits: tuple[float, float, float, float]
+    swept_input: str
+    slider_limits: Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]]
+    is_used: Callable[[str, Mapping[str, InstrumentInput]], bool] = lambda _name, _inputs: True
+
+
+@dataclass(frozen=True)
 class InstrumentKind:
     """A kind of instrument: its inputs, how it is built, and the results it shows.
 
@@ -331,10 +430,18 @@ class InstrumentKind:
         the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
     opening_view : OpeningView or None
         The plots the window shows when it is placed from the menu; None to leave them as they are.
+    return_pass : callable or None
+        ``return_pass(inputs)``: for an instrument in which a mirror sends the light back through the
+        elements in front of it (#605), how many elements are in front of that mirror. The light goes
+        back as far as the first of them, and ``build`` makes the elements of the way back too.
     beam_diameter_mm : callable or None
         ``beam_diameter_mm(inputs)``: for an instrument whose inputs set the width of the beam that
         enters it. The bench's beam is given it when the instrument is placed first on the path,
         and again when a rebuild changes it, also behind a fold mirror put in front of it.
+    presets : tuple of InstrumentPreset
+        The instruments that the menu lists, in place of asking for this kind's inputs.
+    explorer : InstrumentExplorer or None
+        For an instrument to be played with: its panel.
     """
 
     name: str
@@ -359,7 +466,10 @@ class InstrumentKind:
     image_medium: str = AIR
     light: InstrumentLight | None = None
     publication: Publication | None = None
+    return_pass: Callable[[Mapping[str, InstrumentInput]], int] | None = None
     beam_diameter_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
+    presets: tuple[InstrumentPreset, ...] = ()
+    explorer: InstrumentExplorer | None = None
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

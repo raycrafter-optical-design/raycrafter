@@ -31,7 +31,7 @@ TEXT_WIDTH_PX = 430
 TITLE_SIZE_PX = 24
 
 
-def _link(url: str, text: str) -> str:
+def link_text(url: str, text: str) -> str:
     """A link in rich text, in the program's blue."""
     return f'<a href="{escape(url)}" style="color: {palette.ACCENT_DARK};">{escape(text)}</a>'
 
@@ -67,14 +67,14 @@ class PublishedInstrumentDialog(QDialog):
         title, authors, journal = map(escape, paper)
         shown_address = publication.url.removeprefix("https://")
         self.paper_label = self._add_text(
-            f"<i>{title}</i><br>{authors}<br>{journal}<br>{_link(publication.url, shown_address)}"
+            f"<i>{title}</i><br>{authors}<br>{journal}<br>{link_text(publication.url, shown_address)}"
         )
         self.licence_label: QLabel | None = None
         if publication.licence:
             self.rows.addSpacing(2)
             self.rows.addWidget(section_label("Licence"))
             self.licence_label = self._add_text(
-                _link(publication.licence_url, publication.licence)
+                link_text(publication.licence_url, publication.licence)
                 if publication.licence_url
                 else escape(publication.licence)
             )
@@ -84,7 +84,7 @@ class PublishedInstrumentDialog(QDialog):
             self.rows.addWidget(section_label("Checked against Zemax"))
             self.validation_label = self._add_text(
                 f"{escape(publication.validation_text)} "
-                f"{_link(publication.validation_url, 'See the comparison')}"
+                f"{link_text(publication.validation_url, 'See the comparison')}"
             )
         self.rows.addSpacing(6)
         self.buttons = QDialogButtonBox(

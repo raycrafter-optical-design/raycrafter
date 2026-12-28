@@ -110,6 +110,16 @@ def layout(state: OpticalState) -> ReturnPassLayout | None:
     return ReturnPassLayout(mirror - rule.element_count, mirror)
 
 
+def owner(state: OpticalState) -> int | None:
+    """The id of the live instrument that the return pass is part of (#605): the instrument made
+    its elements, and only its inputs change them, so nothing of the run is edited apart from the
+    rest. None for a return pass of the user's own, or no return pass."""
+    if not state.return_passes:
+        return None
+    mirror = state.elements[state.element_index(state.return_passes[0].mirror_id)]
+    return mirror.assembly_id if mirror.assembly_id in state.instruments else None
+
+
 def return_of(state: OpticalState, index: int) -> str | None:
     """The id of the first-pass element this one is met again as; None for any other element."""
     places = layout(state)
@@ -144,7 +154,7 @@ def moves_with(state: OpticalState, indices: list[int]) -> list[int]:
     in front of the run, or the cube that parts the light (``ends_at_a_cube``), from which what is
     behind keeps its distance."""
     places = layout(state)
-    if places is None:
+    if places is None or owner(state) is not None:  # an instrument moves as one block
         return list(indices)
     moving = set(indices)
     if any(index == places.mirror for index in indices):
@@ -187,14 +197,14 @@ def _negated(value: float) -> float:
 def element_problem(state: OpticalState, element: AnyElement) -> str | None:
     """Why light cannot be sent back through this element; None if it can."""
     name = element.name
-    if element.assembly_id in state.instruments:
+    if element.assembly_id in state.instruments and element.assembly_id != owner(state):
         return f"{name} is part of an instrument, which is met only once: detach it first"
     if isinstance(element, PlacedCubeSection):
         return f"{name} is part of a cage cube, which is met only once"
     if isinstance(element, PlacedLens):
         if element.is_objective:
             return f"{name} is a datasheet objective, which works one way only"
-        if element.sine_condition:
+        if element.sine_condition and not element.both_ways:
             return f"{name} is an ideal objective, which works one way only"
         if element.aberrations is not None:
             return f"{name} has aberrations given for light going one way"
@@ -242,11 +252,13 @@ def return_elements(
         last one is the caller's business.
     """
     mirror_z = state.elements[places.mirror].z
+    owner_id = owner(state)
     made = []
     for index in range(places.mirror - 1, places.first - 1, -1):
         element = state.elements[index]
         twin = mirrored(element, mirror_z)
         old = previous.get(element.element_id)
+        twin.assembly_id = owner_id
         twin.element_id = _new_id(state) if old is None else old.element_id
         twin.is_back_aperture = old is not None and old.is_back_aperture
         # Its gap behind is the one in front of the element on the first pass.
@@ -282,6 +294,24 @@ def renew(state: OpticalState) -> None:
     mirror.locked_to_next = state.elements[places.mirror - 1].locked_to_next
     mirror.medium_after = state.medium_behind(places.mirror - 1)
     state.elements[places.mirror + 1 : places.last + 1] = made
+
+
+def match_ways(before: OpticalState, state: OpticalState) -> None:
+    """After an edit of a design whose return pass is an instrument's (``owner``): give the part met
+    twice, on both passes, the name and coating that the edit gave it on one of them."""
+    places = layout(state)
+    if places is None:
+        return
+    old = {element.element_id: element for element in before.elements}
+    for index in range(places.first, places.mirror):
+        part, met_again = state.elements[index], state.elements[places.twin(index)]
+        was = old.get(met_again.element_id)
+        for name in ("label", "coating"):
+            if not hasattr(part, name):
+                continue
+            if was is not None and getattr(met_again, name) != getattr(was, name, None):
+                setattr(part, name, getattr(met_again, name))
+            setattr(met_again, name, getattr(part, name))
 
 
 def difference(state: OpticalState) -> str | None:
@@ -484,6 +514,8 @@ def release(state: OpticalState, mirror_index: int | None = None) -> None:
         raise ValueError(
             f"Element {mirror_index} does not send the light back: element {places.mirror} does"
         )
+    if owner(state) is not None:
+        raise ValueError("The mirror is part of an instrument: detach it first")
     for index in range(places.mirror + 1, places.last + 1):
         # From now on each is a part of its own, so it shares nothing with the first pass.
         state.elements[index] = copy.deepcopy(state.elements[index])
