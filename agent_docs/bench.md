@@ -562,7 +562,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.
 - `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
   Focus rays drags; `behind_last_element_z` the nearest) and `set_image_z` (OM, MCP: refuses a
-  locked image gap or a z too near). `focus_z` (the IP only, as "Lock focus" uses): a real
+  locked image gap or a z not behind the last element, `may_hold_image`, the limit of `focus_z` too). `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (scanners turning 2+ angles: the first
   scanner's image, `scanner_image_z`, #388; one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first

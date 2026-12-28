@@ -64,6 +64,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **The image plane can be set to where autofocus puts it**, from scripts and by agents, also when the focus is less than 1 mm behind the last lens, as in the example *Remote focusing*: that was refused.
 - **Lock focus follows a focus closer than 1 mm behind the last element**, as behind a mounted asphere, where the image plane silently stayed where it was; the *Focus* button already went there ([#603](https://github.com/raycrafter-optical-design/raycrafter/issues/603)).
 - **Scanners are called "X galvo", "Y galvo", "resonant" or by the name you gave them in the report and the plots**, a close-coupled pair "X and Y galvos", and no tag covers another. A fold mirror is tagged only where the drawing cannot show which way it turns the light.
 - **A beam is drawn parallel right up to a scanner.** With the mirror swung far, it seemed to spread or narrow just in front of it. Only the drawing was wrong.

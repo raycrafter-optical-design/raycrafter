@@ -595,8 +595,9 @@ def test_with_quadrature_alone_leaves_a_cut_pupil_on_the_grid_for_its_best_focus
     assert wave.best_focus_offset_mm() == pytest.approx(by_rays, rel=1e-9)
 
 
-def test_the_image_plane_keeps_its_gap_to_the_last_element_however_it_is_moved():
-    # One rule for the side view, the Focus rays plot and set_image_z (#11 of the review).
+def test_the_image_plane_keeps_its_gap_when_dragged_and_stays_behind_the_lenses_when_set():
+    # One rule for dragging in the side view and the Focus rays plot (#11 of the review), and one
+    # for set_image_z and autofocus, whose focus may be nearer.
     from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
     from tests.act508 import act508_model
 
@@ -607,11 +608,11 @@ def test_the_image_plane_keeps_its_gap_to_the_last_element_however_it_is_moved()
     assert focusing.image_z_within_limits(state, 500.0, highest_z=400.0) == 400.0
     assert focusing.image_z_within_limits(state, 250.0) == 250.0
     with pytest.raises(ValueError, match="behind the lenses"):
-        model.set_image_z(lowest_z - 0.1)
+        model.set_image_z(state.last_back_z())
     with pytest.raises(ValueError, match="finite"):
         model.set_image_z(math.inf)
-    model.set_image_z(lowest_z)
-    assert state.image_z == lowest_z
+    model.set_image_z(lowest_z - 0.1)
+    assert state.image_z == lowest_z - 0.1
     model.set_gap_locked(0, True)
     with pytest.raises(ValueError, match="locked"):
         model.set_image_z(300.0)

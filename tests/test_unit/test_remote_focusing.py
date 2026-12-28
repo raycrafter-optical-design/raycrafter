@@ -72,3 +72,15 @@ def test_the_focus_in_water_moves_by_the_ratio_of_the_focal_lengths():
 def test_the_menu_offers_both():
     menu = examples.EXAMPLE_MENUS["Examples: double pass"]
     assert list(menu) == NAMES
+
+
+def test_the_image_plane_goes_where_autofocus_puts_it():
+    """Autofocus may find a focus nearer the last lens than the 1 mm kept while dragging; asking
+    for that place by name was refused."""
+    model, _mirror_index = opened("Remote focusing")
+    focus_z = model.autofocus()
+    assert 0.0 < focus_z - model.state.last_back_z() < 1.0
+    model.set_image_z(focus_z)
+    assert model.state.image_z == focus_z
+    with pytest.raises(ValueError, match="behind the lenses"):
+        model.set_image_z(model.state.last_back_z())

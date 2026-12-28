@@ -114,7 +114,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     if best_z is not None:
         if criterion == FOCUS_ON_WAVEFRONT:
             best_z = _wavefront_focus_z(state, best_z, beam_width_at_last_lens_mm(state, spot))
-        if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
+        if not may_hold_image(state, best_z):  # a focus in front of a fold mirror behind the lens
             raise ValueError(
                 "The light comes to a focus in front of a fold mirror, where the image plane "
                 "cannot go, so it was left where it is"
@@ -221,8 +221,15 @@ def _wavefront_focus_z(state: OpticalState, start_z: float, beam_width_mm: float
     return best_z
 
 
+def may_hold_image(state: OpticalState, image_z: float) -> bool:
+    """True if the image plane may be put at this z by name or by autofocus: anywhere behind the
+    last element, as a focus may be nearer than the room that is kept while dragging
+    (``behind_last_element_z``)."""
+    return image_z > state.last_back_z()
+
+
 def behind_last_element_z(state: OpticalState) -> float:
-    """The nearest the image plane may be behind the last element (mm)."""
+    """The nearest the image plane may be dragged behind the last element (mm)."""
     return state.last_back_z() + gaps.minimum_image_gap_mm(state)
 
 
@@ -247,14 +254,15 @@ def set_image_z(state: OpticalState, image_z: float) -> None:
     ------
     ValueError
         If the gap to the image plane is locked, ``image_z`` is not a finite number, or it is
-        nearer the last element than ``behind_last_element_z``.
+        not behind the last element (``may_hold_image``).
     """
     placement.refuse_if_image_gap_locked(state, "move the image")
     if not np.isfinite(image_z):
         raise ValueError("image_z_mm must be a finite number")
-    lowest_z = behind_last_element_z(state)
-    if image_z < lowest_z:
-        raise ValueError(f"The image plane must be at z >= {lowest_z:.1f} mm (behind the lenses)")
+    if not may_hold_image(state, image_z):
+        raise ValueError(
+            f"The image plane must be at z > {state.last_back_z():.2f} mm (behind the lenses)"
+        )
     state.image_z = float(image_z)
 
 
