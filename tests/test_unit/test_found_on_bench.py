@@ -239,3 +239,6 @@ def test_onto_a_next_mirror_there_is_no_objective_and_the_light_leaves_parallel(
         assert not any(each.is_back_aperture for each in bench.elements)
         assert is_collimated(trace_spot(bench))
     assert len(scanning.fields) == 5  # the first mirror alone turns the beams
+    # The next scanner does not bring its own beam: it stays the one asked for
+    assert scanning.fields[0].diameter_mm == pytest.approx(2.0 * light.semi_diameter_mm)
+    assert scanning.beam_profile == fixed.beam_profile

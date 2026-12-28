@@ -41,6 +41,7 @@ from raycrafter.core.relay_measures import (
     beam_wander,
     build_relay,
     focus_relay,
+    ideal_lens_label,
     measure_relay,
     spacing_per_focus,
     without_objective,
@@ -273,6 +274,7 @@ def _measured(
         light,
         request.back_aperture_mm,
         candidate.focal_lengths_mm[1] / candidate.focal_lengths_mm[0],
+        ideal_lens_label(request.next_mirror),
     )
     focus_relay(state, light)
     measures, relay = measure_relay(
@@ -463,6 +465,7 @@ def _where_the_beam_stays(
             light,
             back_aperture_mm,
             magnification,
+            ideal_lens_label(request.next_mirror),
         )
 
     nearest = max(request.free_space_mm, (1.0 - OBJECTIVE_REACH) * objective_mm)

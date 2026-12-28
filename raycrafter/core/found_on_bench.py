@@ -257,6 +257,10 @@ def put_between_mirrors(
         first_of_pair = 0 if find_scanner(next_scanner).is_pair else None
         (number,) = model.insert_scanner(next_scanner, mirror_z, mirror_index=first_of_pair)
         model.set_mirror_scan(number, angle_count=AT_REST)
+        # A new scanner gets the Gaussian beam that fills it: back to the beam asked for
+        model.state.beam_profile = BeamProfile(fixed.beam_profile)
+        model.set_field_values(0, {"diameter_mm": 2.0 * light.semi_diameter_mm})
+        model.select_field(len(model.state.fields) // 2)  # straight on
     except ValueError as reason:
         design.notes.append(f"The {next_scanner} is a plain mirror on the bench: {reason}")
         return

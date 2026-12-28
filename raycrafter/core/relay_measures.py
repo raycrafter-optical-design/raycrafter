@@ -47,6 +47,7 @@ PERFECT_OBJECTIVE_F_NUMBER = 10.0
 WIDER_THAN_APERTURE = 1.2  # the ideal lens, over the back aperture or a beam wider than it
 WANDER_POINTS = 9  # scan angles at which the beam is looked at on the back aperture
 OBJECTIVE_LABEL = "Objective (ideal lens at its back aperture)"
+NEXT_MIRROR_LABEL = "Ideal lens at the next mirror"
 
 
 @dataclass
@@ -104,6 +105,12 @@ class RelayMeasures:
         return _plain(asdict(self))
 
 
+def ideal_lens_label(next_mirror: str | None) -> str:
+    """What the ideal lens that the light is judged with is called: it stands for the objective,
+    but not where the light goes to a next mirror."""
+    return OBJECTIVE_LABEL if next_mirror is None else NEXT_MIRROR_LABEL
+
+
 def build_relay(
     catalog: LensCatalog,
     parts: Sequence[PlacedPart],
@@ -113,6 +120,7 @@ def build_relay(
     light: Light,
     aperture_mm: float,
     magnification: float,
+    label: str = OBJECTIVE_LABEL,
 ) -> OpticalState:
     """A relay as a bench (module docstring).
 
@@ -132,6 +140,8 @@ def build_relay(
     magnification : float
         About how much wider the beam is there than at the mirror. A beam wider than the back
         aperture needs a wider ideal lens: what the aperture cuts off is not lost in the relay.
+    label : str
+        What the ideal lens is called.
 
     Raises
     ------
@@ -158,7 +168,7 @@ def build_relay(
     )
     model.insert_element(objective)
     number = len(model.state.elements) - 1
-    model.set_label(number, OBJECTIVE_LABEL)
+    model.set_label(number, label)
     model.set_back_aperture(number)
     _set_light(model, light, mirror_mm)
     objective_z = model.state.elements[number].z

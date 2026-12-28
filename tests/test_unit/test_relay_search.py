@@ -361,7 +361,7 @@ def test_a_relay_onto_a_next_mirror_has_no_objective(tmp_path):
     assert best.objective is None and "next mirror" in best.light_sentence()
     assert [each.name for each in best.on_bench[0].state.elements][-1] == "Next scan mirror"
     assert len(best.on_bench[0].state.elements) == best.lens_count + 2  # both mirrors
-    said = " ".join([*found.covered, *best.notes])
+    said = " ".join([*found.covered, *best.notes, *best.measures.transmission_notes])
     assert "back aperture" not in said and "objective" not in said
     json.dumps(found.to_plain(), allow_nan=False)
     found.save_projects(tmp_path)
