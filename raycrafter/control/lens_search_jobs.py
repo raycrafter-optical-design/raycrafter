@@ -315,11 +315,12 @@ class DetectorSearch(WorkerSearch):
 def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> list[WorkerSearch]:
     """Every search that can be used in the window, in the order of its first page. ``now`` gives
     the bench as it is by then."""
-    adapters = (
-        tube_lens_adapter,
-        scan_lens_adapter,
-        scan_relay_adapter,
-        expander_adapter,
+    joined = (
+        tube_lens_adapter.joined_form(),
+        scan_lens_adapter.joined_form(),
+        expander_adapter.joined_form(),
+        scan_relay_adapter.joined_form(),
+        scan_relay_adapter.joined_form(to_mirror=True),
     )
-    searches = [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]
+    searches = [WorkerSearch(form, jobs) for form in joined]
     return [*searches, DetectorSearch(now, jobs)]

@@ -292,7 +292,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
   The served page has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
   to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
-- `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
+- `r.comparison`: page of named designs side by side (`build_comparison_html`; `searched_for` names the search that found them; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
   `assets/compare.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
   design's `fields.largest_angle_field_index`, every design's drawn over the row's whole z range

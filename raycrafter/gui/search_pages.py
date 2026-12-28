@@ -117,6 +117,11 @@ class ChoiceCard(QAbstractButton):
         painter.setFont(serif)
         painter.setPen(QColor(palette.TEXT))
         name = QRectF(inside.left(), inside.bottom() - words_px, inside.width(), 24)
+        while serif.pixelSize() > 13 and painter.fontMetrics().horizontalAdvance(self.text()) > int(
+            name.width()
+        ):
+            serif.setPixelSize(serif.pixelSize() - 1)  # a long name on a narrow card
+            painter.setFont(serif)
         painter.drawText(
             name, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text()
         )

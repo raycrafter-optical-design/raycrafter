@@ -567,12 +567,13 @@ def drawing_of(
     # Where parallel light starts says nothing; a guide or an object is drawn as wide as it shines
     starts = np.array([[ray[0][0], ray[1][0]] for rays in drawing.rays for ray in rays])
     source = [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
-    drawing = _levelled(replace(drawing, source=source if drawn.has_finite_object else []))
+    drawing = levelled(replace(drawing, source=source if drawn.has_finite_object else []))
     return drawing if with_image else replace(drawing, image=None)
 
 
-def _levelled(drawing: FoldedDrawing) -> FoldedDrawing:
-    """The drawing turned so that the light ends to the right; as it is, if it does already."""
+def levelled(drawing: FoldedDrawing) -> FoldedDrawing:
+    """The drawing turned so that the last leg of its axis runs to the right; as it is, if it does
+    already."""
     if drawing.axis is None:
         return drawing
     along, up = (float(np.diff(each)[-1]) for each in drawing.axis)

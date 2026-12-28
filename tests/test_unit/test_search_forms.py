@@ -44,8 +44,9 @@ DRAWING = FoldedDrawing(
 ALL_FORMS = [
     forms.tube_lens_form(),
     forms.scan_lens_form(),
-    scan_and_tube_form(),
     forms.expander_form(),
+    scan_and_tube_form(),
+    scan_and_tube_form(to_mirror=True),
     forms.onto_detector_form(lambda _values: 0.5, sketch_of),
     better_lens_form(
         ((0, "LA1131-A"), (1, "AC508-150-A")),
@@ -75,8 +76,9 @@ def test_every_form_can_be_searched_with_as_it_starts(form):
 @pytest.mark.parametrize("form", ALL_FORMS, ids=lambda form: form.key)
 def test_every_form_has_the_limits_that_all_share(form):
     keys = {row.key for row in form.every_row}
-    # A relay's free space is that in front of the objective: always kept, so a row of its own
-    free = "room" if form.key == forms.SCAN_AND_TUBE else forms.FREE_SPACE
+    # A relay's free space is that in front of the objective or the next mirror: always kept, so a
+    # row of its own
+    free = "room" if form.key in (forms.SCAN_AND_TUBE, forms.MIRROR_RELAY) else forms.FREE_SPACE
     assert {"makers", free, forms.PULSE} <= keys
     assert ("coating" in keys) == (form.key != forms.BETTER_LENS)  # its engine has no such choice
 
@@ -111,8 +113,8 @@ def test_a_range_of_wavelengths_is_searched_at_its_ends_and_between():
 def test_every_form_asks_for_a_range_of_wavelengths(form):
     """Not the last: a lens is swapped for the light that is on the bench."""
     values = form.starting_values()
-    is_for_a_laser = form.key in (forms.SCAN_LENS, forms.SCAN_AND_TUBE, forms.EXPANDER)
-    start = forms.LASER_NM if is_for_a_laser else forms.VISIBLE_NM
+    for_a_laser = (forms.SCAN_LENS, forms.EXPANDER, forms.SCAN_AND_TUBE, forms.MIRROR_RELAY)
+    start = forms.LASER_NM if form.key in for_a_laser else forms.VISIBLE_NM
     assert (values["from_nm"], values["to_nm"]) == start
     one = {**values, "to_nm": values["from_nm"]}
     assert form.problem(one) == ("", "")
@@ -156,7 +158,7 @@ def test_a_measure_has_a_word_for_each_stretch_whichever_way_is_better():
 @pytest.mark.parametrize("cubes", [0, 1, 2])
 @pytest.mark.parametrize("lenses", [2, 3, 4])
 def test_the_drawing_onto_a_detector_has_what_is_searched_in_its_order(cubes, lenses):
-    values = {**ALL_FORMS[4].starting_values(), "cubes": cubes, "most_lenses": lenses}
+    values = {**ALL_FORMS[5].starting_values(), "cubes": cubes, "most_lenses": lenses}
     drawn = sketch_of(values)
     order = sorted(
         [(lens.z, "lens") for lens in drawn.lenses] + [(c.z, "cube") for c in drawn.cubes]
@@ -172,7 +174,7 @@ def test_the_drawing_onto_a_detector_has_what_is_searched_in_its_order(cubes, le
 
 
 def test_the_drawings_name_the_objective_rear_focal_plane():
-    for form in (ALL_FORMS[0], ALL_FORMS[2]):
+    for form in (ALL_FORMS[0], ALL_FORMS[3]):
         names = [plane.name for plane in form.sketch(form.starting_values()).planes]
         assert "objective rear focal plane" in names
 
@@ -183,7 +185,7 @@ def test_the_tube_lens_form_says_that_it_serves_a_scanning_microscope_and_what_i
 
 
 def test_the_objective_is_given_by_its_back_aperture():
-    for form in (ALL_FORMS[0], ALL_FORMS[2]):
+    for form in (ALL_FORMS[0], ALL_FORMS[3]):
         assert "Back aperture diameter" in [row.name for row in form.rows]
     assert "back aperture 20 mm" in ALL_FORMS[0].asked(ALL_FORMS[0].starting_values())
 
@@ -221,13 +223,13 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
 def test_the_time_onto_a_detector_grows_with_the_lenses_and_the_choice_of_cubes(
     lenses, cubes, cube, time
 ):
-    form = ALL_FORMS[4]
+    form = ALL_FORMS[5]
     values = {**form.starting_values(), "most_lenses": lenses, "cubes": cubes, "cube": cube}
     assert f"It takes {time}" in dict(form.outlook(values))
     assert form.problem(values) == ("", "")
 
 
-@pytest.mark.parametrize("form", ALL_FORMS[:5], ids=lambda form: form.key)
+@pytest.mark.parametrize("form", ALL_FORMS[:6], ids=lambda form: form.key)
 def test_every_number_of_lenses_that_a_form_offers_has_its_time(form):
     (box,) = next(row for row in form.rows if row.key == "lenses").boxes
     for count, _name in box.choices:
@@ -237,13 +239,13 @@ def test_every_number_of_lenses_that_a_form_offers_has_its_time(form):
 
 
 def test_two_lenses_behind_a_small_guide_take_longer():
-    form = ALL_FORMS[4]
+    form = ALL_FORMS[5]
     values = {**form.starting_values(), "most_lenses": 2, "source_mm": 2.0, "aperture": 0.3}
     assert "It takes 2 to 3 minutes" in dict(form.outlook(values))
 
 
 def test_four_lenses_are_not_offered_with_every_pair_of_cubes():
-    form = ALL_FORMS[4]
+    form = ALL_FORMS[5]
     values = {**form.starting_values(), "most_lenses": 4, "cubes": 2, "cube": ANY_CUBE}
     row, why = form.problem(values)
     assert row == "lenses" and "takes hours" in why
@@ -288,7 +290,7 @@ def test_the_tube_lens_is_drawn_with_the_focal_length_asked_for(lenses):
     assert not any("f =" in span.text for span in drawn.spans)
 
 
-@pytest.mark.parametrize("form", ALL_FORMS[:5], ids=lambda form: form.key)
+@pytest.mark.parametrize("form", ALL_FORMS[:6], ids=lambda form: form.key)
 def test_a_line_under_the_number_of_lenses_helps_to_choose(form):
     """What to start with, and for any other number what it costs in time."""
     row = next(row for row in form.rows if row.key == "lenses")
@@ -307,7 +309,7 @@ def test_a_line_under_the_number_of_lenses_helps_to_choose(form):
 def test_a_quantity_that_two_searches_ask_for_has_one_name_sign_and_unit():
     """The beam on the scanning mirror, the angle either side of the axis and the back aperture."""
     named: dict[str, set[tuple[str, str]]] = {}
-    for form in ALL_FORMS[:4]:  # the other two ask for none of these
+    for form in ALL_FORMS[:5]:  # the other two ask for none of these
         for row in form.every_row:
             for box in row.boxes:
                 if box.kind == NUMBER and box.key in ("angle_deg", "beam_mm", "back_mm"):
@@ -324,7 +326,7 @@ def test_a_quantity_that_two_searches_ask_for_has_one_name_sign_and_unit():
     }
 
 
-@pytest.mark.parametrize("form", ALL_FORMS[:4], ids=lambda form: form.key)
+@pytest.mark.parametrize("form", ALL_FORMS[:5], ids=lambda form: form.key)
 def test_a_form_says_how_long_any_coating_takes(form):
     (box,) = next(row for row in form.every_row if row.key == "lenses").boxes
     for count, _name in box.choices:

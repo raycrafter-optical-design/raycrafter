@@ -1,6 +1,7 @@
 """The window that searches for lenses (#593), with example data in place of the searches."""
 
 import dataclasses
+from functools import partial
 
 import pytest
 from PyQt6.QtCore import QEvent, QRectF, Qt
@@ -27,12 +28,12 @@ from raycrafter.gui.search_list import (
     small_font,
     two_lines,
 )
-from raycrafter.gui.search_pages import ChoosePage, time_left_text
+from raycrafter.gui.search_pages import ChoosePage, first_page_drawings, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
-from raycrafter.gui.search_window import FINISHING, OPENED, UNSCROLLED_SIZE
+from raycrafter.gui.search_window import FINISHING, OPENED, UNSCROLLED_SIZE, SearchWindow
 
-from .search_examples import NOTHING, example_report, example_window
+from .search_examples import NOTHING, example_report, example_searches, example_window
 
 
 @pytest.fixture
@@ -579,6 +580,57 @@ def test_the_first_page_has_four_searches_two_by_two(application):
     page.deleteLater()
 
 
+def test_the_relay_onto_a_next_mirror_has_a_card_a_form_and_a_result_of_its_own(opened):
+    window, searches = opened
+    names = [card.text() for card in window.choose_page.cards]
+    relay = names.index("Relay one scan mirror onto the next")
+    assert names[relay - 1] == "Scan and tube lens together"
+    assert window.choose_page.cards[relay].drawing is not None
+
+    window.choose_page.cards[relay].click()
+    window.values_page.set_values({"beam_mm": 3.0, "next_mm": 5.0})
+    window.choose_page.cards[relay - 1].click()
+    assert window.values_page.values()["beam_mm"] == 4.0  # each form keeps values of its own
+    assert "next_mm" not in window.values_page.values()
+    window.choose_page.cards[relay].click()
+    assert window.values_page.values()["next_mm"] == 5.0
+    window.start()
+    window.finish_now()
+    assert window.page is window.compare_page and window.title.text() == names[relay]
+    window.back_button.click()  # "Change the values"
+    assert window.page is window.values_page and window.values_page.form.key == forms.MIRROR_RELAY
+    assert searches[forms.MIRROR_RELAY].values["beam_mm"] == 3.0
+
+
+def test_values_kept_from_the_one_form_for_both_goals_fill_the_mirrors_form(opened):
+    window, searches = opened
+    both = {**scan_and_tube_form().starting_values(), "goes_to": "mirror", "next_mm": 6.0}
+    window.choose(forms.MIRROR_RELAY)
+    window.values_page.set_values(both)
+    window.start()
+    assert "goes_to" not in searches[forms.MIRROR_RELAY].values
+    window.finish_now()
+    assert window.title.text() == "Relay one scan mirror onto the next"
+    assert "onto 6 mm on the next mirror" in window.running_asked
+
+
+@pytest.mark.parametrize(("width", "height", "is_whole"), [(1280, 680, True), (911, 472, False)])
+def test_the_first_page_fits_or_scrolls_to_its_last_card(application, width, height, is_whole):
+    window = SearchWindow(example_searches()[:6], first_page_drawings())
+    window.resize(width, height)
+    window.show()
+    application.processEvents()
+    assert (window.width(), window.height()) == (width, height)
+    bars = window.pages_scroller.verticalScrollBar(), window.pages_scroller.horizontalScrollBar()
+    assert (max(bar.maximum() for bar in bars) == 0) == is_whole
+    last = window.choose_page.cards[-1]
+    window.pages_scroller.ensureWidgetVisible(last)
+    corner = last.mapTo(window.pages_scroller.viewport(), last.rect().bottomRight())
+    assert window.pages_scroller.viewport().rect().contains(corner)
+    window.close()
+    window.deleteLater()
+
+
 @pytest.mark.parametrize("where", [BEFORE, BETWEEN, BEHIND])
 def test_a_free_space_is_drawn_as_long_as_it_is_and_clear_of_the_lenses(application, where):
     form = forms.tube_lens_form()
@@ -610,7 +662,9 @@ def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, 
     assert name in drawn
 
 
-@pytest.mark.parametrize("make_form", [forms.scan_lens_form, scan_and_tube_form])
+@pytest.mark.parametrize(
+    "make_form", [forms.scan_lens_form, scan_and_tube_form, partial(scan_and_tube_form, None, True)]
+)
 def test_the_scan_angle_box_shows_its_sign_and_takes_a_plain_number(application, make_form):
     page = ValuesPage(make_form())
     row = page.rows["angle"]
@@ -708,12 +762,13 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
     benches = {key: OpticalState() for key in keys}
     window.search.design = benches.__getitem__
     asked = []
-    monkeypatch.setattr(window.comparison, "open", asked.append)
+    monkeypatch.setattr(window.comparison, "open", lambda *given: asked.append(given))
     for key in (keys[-1], keys[0]):
         click(designs.tick_boxes[key])
     geometry = designs.geometry()
     page.compare_button.click()
-    (compared,) = asked
+    ((compared, searched_for),) = asked
+    assert searched_for == "Tube lens"
     assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
     first = designs.report.find(keys[0])
     assert compared[0].figures.practice == first.value  # in practice, as the list has it

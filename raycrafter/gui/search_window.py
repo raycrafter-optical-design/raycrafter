@@ -813,7 +813,7 @@ class SearchWindow(QDialog):
             colours = len({light.wavelength_nm for each in benches for light in each.fields})
             figures = compared_figures(self.report, key, colours)
             compared.append(ComparedDesign(name, note, state, figures))
-        self.comparison.open(compared)
+        self.comparison.open(compared, self.search.form.name)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:
         self.compare_page.set_comparing(button_text)

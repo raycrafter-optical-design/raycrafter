@@ -164,9 +164,11 @@ class ComparedDesign:
     figures: SearchFigures | None = None
 
 
-def comparison_request(designs: list[ComparedDesign]) -> dict:
-    """The designs as data that can be sent to the report's worker process."""
+def comparison_request(designs: list[ComparedDesign], searched_for: str = "") -> dict:
+    """The designs, and what they were searched for (``build_comparison_html``), as data that can
+    be sent to the report's worker process."""
     return {
+        "searched_for": searched_for,
         "comparison": [
             {
                 "name": each.name,
@@ -175,7 +177,7 @@ def comparison_request(designs: list[ComparedDesign]) -> dict:
                 "figures": each.figures and asdict(each.figures),
             }
             for each in designs
-        ]
+        ],
     }
 
 
@@ -190,7 +192,7 @@ def build_comparison_from_data(data: dict) -> str:
         )
         for each in data["comparison"]
     ]
-    return build_comparison_html(designs)
+    return build_comparison_html(designs, data["searched_for"])
 
 
 def summary_rows(state: OpticalState) -> dict[str, str]:
@@ -491,8 +493,14 @@ def _chart_notes(notes: list[str]) -> str:
     return f'<div class="chart-notes"><p>Dashed:</p>{said}</div>'
 
 
-def build_comparison_html(designs: list[ComparedDesign]) -> str:
+def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "") -> str:
     """The whole page: a column for each design.
+
+    Parameters
+    ----------
+    designs : list of ComparedDesign
+    searched_for : str
+        For designs of the lens optimiser, the name of the search, as its window has it.
 
     Raises
     ------
@@ -589,8 +597,12 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
         + ([("overlay", "Overlay")] if overlays else [])
         + [("plots", "Side by side")]
     )
+    searched = (
+        f'<p class="when">Lens optimiser: {html.escape(searched_for)}</p>' if searched_for else ""
+    )
     header = f"""<header>
     <h1>Design comparison</h1>
+    {searched}
     <p class="when">Generated {generated} by RayCrafter. Rays at focus show each design's largest field
     angle; the other single-field plots show its selected field. Click a row's title to fold the row
     away, a plot to see it large.</p>

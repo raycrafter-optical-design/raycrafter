@@ -161,8 +161,9 @@ def example_searches() -> list[ExampleSearch]:
     return [
         ExampleSearch(forms.tube_lens_form(), tube),
         ExampleSearch(forms.scan_lens_form(), tube),
-        ExampleSearch(scan_and_tube_form(), tube),
         ExampleSearch(forms.expander_form(), tube),
+        ExampleSearch(scan_and_tube_form(), tube),
+        ExampleSearch(scan_and_tube_form(to_mirror=True), tube),
         ExampleSearch(
             forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
             example_report(forms.ONTO_DETECTOR),

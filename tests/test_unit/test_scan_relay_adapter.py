@@ -10,7 +10,10 @@ import pytest
 from raycrafter.core import relay_lists, relay_search, search_adapter
 from raycrafter.core import scan_relay_adapter as adapter
 from raycrafter.core.relay_measures import without_objective
+from raycrafter.core.relay_request import checked_relay
 from raycrafter.core.relay_search import find_scan_relays
+from raycrafter.core.scan_relay_form import asked_in_words, onto_mirror
+from raycrafter.core.search_forms import MIRROR_RELAY, SCAN_AND_TUBE
 from raycrafter.core.search_objective import AS_ANGLE, NA
 from raycrafter.core.search_report import BOUGHT, SIMPLE, report_from_plain, report_to_plain
 from tests.small_relay_table import small_relay_catalog
@@ -18,6 +21,15 @@ from tests.small_relay_table import small_relay_catalog
 
 def values_with(**changes) -> dict:
     return {**adapter.joined_form().starting_values(), **changes}
+
+
+def mirror_values(**changes) -> dict:
+    return {**adapter.joined_form(to_mirror=True).starting_values(), **changes}
+
+
+def kept_values(goes_to: str) -> dict:
+    """As one form for both goals gave them: the rows of both, and which of the two counts."""
+    return {**mirror_values(), **values_with(goes_to=goes_to)}
 
 
 def test_the_form_starts_with_a_relay_that_can_be_searched_for():
@@ -51,8 +63,8 @@ def test_the_drawing_shows_the_objective_of_the_bench():
 
 
 def test_the_form_for_a_next_mirror_says_nothing_of_an_objective():
-    form = adapter.joined_form()
-    values = values_with(goes_to="mirror", next_mirror="GVS001", room_mm=18.0, longest=400.0)
+    form = adapter.joined_form(to_mirror=True)
+    values = mirror_values(next_mirror="GVS001")
     request = adapter.request_of(values)
     assert (request.back_aperture_mm, request.next_mirror, request.field_deg) == (4.0, "GVS001", 13)
     assert request.objective_focal_mm is None and form.problem(values) == ("", "")
@@ -64,6 +76,36 @@ def test_the_form_for_a_next_mirror_says_nothing_of_an_objective():
     said += [form.asked(values), form.folded(values), str(form.outlook(values))]
     assert "objective" not in " ".join(said) and "back aperture" not in " ".join(said)
     assert not {"objective", "field", "back"} & {row.key for row in shown}
+
+
+def test_each_goal_has_a_form_of_its_own_with_no_row_to_choose_it():
+    to_objective, to_mirror = adapter.joined_form(), adapter.joined_form(to_mirror=True)
+    assert (to_objective.key, to_mirror.key) == (SCAN_AND_TUBE, MIRROR_RELAY)
+    assert to_mirror.name == "Relay one scan mirror onto the next"
+    keys = [{row.key for row in form.every_row} for form in (to_objective, to_mirror)]
+    assert not any("goes_to" in each for each in keys)
+    assert keys[0] - keys[1] == {"back", "objective", "field"} and keys[1] - keys[0] == {"next"}
+    rows = [f"{row.name} {row.hint}" for row in to_objective.every_row]
+    assert "next mirror" not in " ".join([to_objective.sentence, *rows])
+
+
+@pytest.mark.parametrize("to_mirror", [False, True])
+def test_each_form_starts_with_the_room_and_length_of_its_own_goal(to_mirror):
+    values = adapter.joined_form(to_mirror).starting_values()
+    assert values["room_mm"] == (18.0 if to_mirror else 50.0)
+    assert values["longest"] == adapter._usual_length_mm(values) == (500.0 if to_mirror else 750.0)
+    focal_mm = checked_relay(adapter.request_of(values)).scan_focal_mm
+    assert focal_mm is not None and (focal_mm[1] == 100.0) == to_mirror
+
+
+@pytest.mark.parametrize("goes_to", ["objective", "mirror"])
+def test_values_kept_from_the_one_form_for_both_ask_for_the_same_as_before(goes_to):
+    kept = kept_values(goes_to)
+    assert onto_mirror(kept) == (goes_to == "mirror")
+    now = mirror_values() if goes_to == "mirror" else values_with()
+    kept.update(room_mm=now["room_mm"], longest=now["longest"])
+    assert adapter.request_of(kept) == adapter.request_of(now)
+    assert asked_in_words(kept) == asked_in_words(now)
 
 
 @pytest.mark.parametrize(
@@ -144,9 +186,7 @@ def test_a_search_that_is_ended_at_once_says_so():
 
 
 def test_the_result_says_that_the_next_mirrors_housing_must_fit():
-    asked = adapter.request_of(
-        values_with(goes_to="mirror", next_mirror="GVS001", room_mm=18.0, longest=400.0)
-    )
+    asked = adapter.request_of(mirror_values(next_mirror="GVS001"))
     said = adapter._housing_words(asked)
     assert "housing fits behind the last lens" in said and "18 mm" in said
     assert adapter._housing_words(replace(asked, next_mirror=None)) == ""
