@@ -6,7 +6,7 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.axial_focus`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_fresh_aiming` `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -98,6 +98,10 @@ choose, as Zemax's plot, else -1 to 1) and
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.axial_focus` (#605): `axial_focus(state)` -> `AxialFocus` (z, Strehl ratio, NA, two-photon length, light through) of
+  the first beam, on the axis, from one fan of 1D rays and no search by re-tracing: about 25 ms with the build of the
+  bench. For instruments whose numbers change as a slider moves. Below `LEAST_STREHL` there is no one focus: z is where
+  half the light has crossed the axis, the length NaN. Within 0.01 of `compute_psf` on benches (test).
 - `c.two_photon` (#595): the full widths of the squared intensity at a focus in x, y, z, for light over
   700 nm, and the signal. `c.two_photon_light`: `lights_at_focus` traces each field to its own focus
   (`evaluation_plane.cut_off`; right behind a cover glass is allowed, nearer than the image plane may
@@ -658,6 +662,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.sine_lens` `give_sine_condition`: `PlacedLens.sine_condition`, an ideal lens (`is_paraxial`) that obeys the sine condition: height =
   f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_ideal_objective`
   (no tool places one); project key `sine_condition`, written only where true; one way only; ZMX: written as PARAXIAL, and said.
+  `both_ways` (project key `both_ways`, `placement.make_ideal_relay_lens`, `FourierLens`): the same for light from either side at any
+  vergence, heights taken in its focal planes; two make an exact relay, and it may be met twice (#605).
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction(state, optic, lights, groups)` puts right
   the traced rays' optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`):
   the line integral of the change in optical direction cosines across the lens, along the straight line

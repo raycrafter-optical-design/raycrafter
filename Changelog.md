@@ -8,6 +8,7 @@ Each release also has a release message on
 
 **New**
 
+- **Remote focusing, an instrument to play with** ([#605](https://github.com/raycrafter-optical-design/raycrafter/issues/605)): *Instruments > Remote focusing…* lists five two-photon microscopes that focus by moving a small mirror far from the sample. Two are those of Rupprecht et al. (2016), one has the same objective twice, one is a matched pair of objectives, and in the last you change everything: the lens in front of the mirror, the magnification, what the mirror sits in, the beam, and lenses out of place. Move the mirror and the image plane follows the focus. A panel shows at once the focus shift, Strehl ratio, two-photon length, NA and light left, says whether the lenses are matched and which way they are off, and draws the Strehl ratio against the focus shift, with the setting before it dashed. From scripts and for agents too.
 - **Instruments from papers link to their check against Zemax**, in the window that introduces them.
 - **Setting a laser's power, an example**: *Help > Examples: basic > Laser power control, half-wave plate and cube*. Turn the plate and watch the light on the card grow and fade, with the light the cube sends aside in the 3D view beside it.
 - **The examples with a laser have a Gaussian beam**: the beam expander, the scanners, remote focusing and the power control. They were evenly lit, but for the Cousa's.

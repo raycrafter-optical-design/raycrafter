@@ -70,7 +70,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,
   `detach_instrument`, `remove_instrument`; inputs are a dict by name, as each kind has its own.
   `instrument_properties` gives `get_design` `instruments` (id, kind, name, element_indices, inputs,
-  results, warnings: `c.instruments.instrument_results`, so with the clipping check). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
+  results (null if NaN), warnings: `c.instruments.instrument_results`, so with the clipping check; `verdict`: the panel's sentence, #605).
+  A kind with `presets` lists them in `list_instrument_kinds`, each with the `kind` and `inputs` to pass. Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
   `instrument_kinds`, `add_instrument(kind, front_z_mm, **inputs)`, `set_instrument_inputs(element,
   **inputs)`, `detach_instrument`, `remove_instrument`).
 - `ct.scanner_tools` (#451, Stage 6): `DesignTools` mixin: `list_scanners(maker)` (read-only; the

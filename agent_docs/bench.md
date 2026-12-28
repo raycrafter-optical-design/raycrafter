@@ -355,6 +355,17 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `make_mirrors` and `make_parabola` are also what the PSE examples are built from: one prescription.
   `examples.parabolic_scan_engine` keeps the second scanner to +y and an aperture for the lens: evaluation's Zemax
   run is of that. `InstrumentKind.opening_view` (`c.opening_view`): the plots shown once it is placed from the menu.
+- `c.remote_focusing` (#605): `KIND` "remote_focusing" (input `system`: the two of Rupprecht et al. 2016, theirs with the
+  same objective twice, a matched pair) and `PLAY_KIND` "remote_focusing_play" (every parameter; perfect relay). Both:
+  `mirror_mm` (+ towards the remote lens = deeper), image plane on the focus (`focus_behind_mm`), results from
+  `c.axial_focus`, cached (`measure`). `c.remote_focus_bench`: `RemoteFocusSystem` -> elements; the rule M n_m f_r = n_s f_s
+  (`rule_ratio`), `mirror_for_shift_mm` (inf where no mirror position gives it). Beam 9.6 mm (1/e^2): the one that gives the
+  paper's 2.6 um at rest; the paper's D has the opposite sign (its Eq. 3 and 4 against a trace). The 27 mm of cube and
+  plate glass, met by light that is not parallel, is an error too: 1 wave at the rim for 14 mm and +300 um.
+  Its return pass belongs to the instrument (`InstrumentKind.return_pass`, `return_pass.owner`): `return_pass.md`.
+- New fields of `InstrumentKind` for such kinds (#605): `presets` (`InstrumentPreset`: the menu entry opens a list),
+  `explorer` (`InstrumentExplorer`: a panel with sliders, readings, a sentence, a curve on a thread), `return_pass`
+  (inputs -> index of the mirror), `beam_diameter_mm` (inputs -> the beam's width in front, set again on a rebuild).
 - `c.relay_4f`: the first kind, `KIND` "relay_4f": two ideal lenses f1 + f2 apart (inputs f1, f2, Ø;
   results M = -f2/f1, length 2 (f1 + f2)). Physics test in `test_instruments`. Not in the Instruments
   menu (Rob does not need it there); scripts, agents and files still have it.

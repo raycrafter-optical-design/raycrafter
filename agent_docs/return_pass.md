@@ -112,6 +112,11 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `load_project`, `state_from_dict` | the rule is read; a file whose elements break it opens with ordinary elements and a note |
 | `send_light_back`, `release_return_pass` | make and end the rule |
 
+**An instrument's own return pass** (#605, `owner(state)`): the instrument makes its elements and both passes, and only
+its inputs change them. The guards in `c.model_guards` treat such a bench as one with no rule (`_has_free_return_pass`):
+the instrument's guard refuses the rest, and `match_ways` gives a name or a coating to both passes. Detach leaves the
+elements with an ordinary return pass. A second return pass is refused either way round.
+
 A new OM method that can change elements must be guarded and added to `_HANDLERS` and here
 (`test_every_guarded_method_knows_what_to_do_with_a_return_pass`).
 
