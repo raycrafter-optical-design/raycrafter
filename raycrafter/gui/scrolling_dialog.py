@@ -55,6 +55,7 @@ class ContentScroller(QScrollArea):
         content = self.widget()
         content.ensurePolished()
         size = content.sizeHint().expandedTo(content.minimumSizeHint())
+        size = size.expandedTo(content.minimumSize()).boundedTo(content.maximumSize())
         if content.hasHeightForWidth():
             size.setHeight(max(size.height(), content.heightForWidth(size.width())))
         return size

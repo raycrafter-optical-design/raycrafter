@@ -14,6 +14,16 @@ if TYPE_CHECKING:  # Qt is imported only once the user has been told it is being
 TITLE_BAR_ALLOWANCE_PX = 30  # the window's own title bar, above the size it is given
 
 
+def resize_within_screen(window: QWidget, width_px: int, height_px: int) -> None:
+    """Give a window that is not shown yet this size, or as much of it as its screen has."""
+    screen = window.screen()
+    if screen is not None:
+        room = screen.availableGeometry()
+        width_px = min(width_px, room.width())
+        height_px = min(height_px, room.height() - TITLE_BAR_ALLOWANCE_PX)
+    window.resize(width_px, height_px)
+
+
 def fit_to_screen(window: QWidget, available: QRect) -> None:
     """Shrink a window that would open larger than ``available``, the usable part of the
     screen, and put it inside that part: centred across, its title bar just below the top.

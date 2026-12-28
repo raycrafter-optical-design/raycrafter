@@ -36,6 +36,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.gui.bar_controls import drop_down
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import colour_with_alpha
 
 if TYPE_CHECKING:
@@ -230,7 +231,7 @@ def arrow_head(painter: QPainter, x: float, y: float, direction: float) -> None:
     painter.drawPolygon(QPolygonF([QPointF(x, y), QPointF(back, y - 4.0), QPointF(back, y + 4.0)]))
 
 
-class SendBackDialog(QDialog):
+class SendBackDialog(ScrollingDialog):
     """Asks how far back the light goes, and shows what the command will do.
 
     Parameters
@@ -272,14 +273,14 @@ class SendBackDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
-        layout = QFormLayout(self)
+        layout = QFormLayout()
         layout.addRow(self.sketch)
         if len(mirrors) > 1:
             layout.addRow("From the mirror", self.mirror_box)
         layout.addRow("Back through", self.first_box)
         layout.addRow(self.limit_note)
         layout.addRow(explanation)
-        layout.addRow(buttons)
+        self.lay_out(layout, buttons)
         self.mirror_box.currentIndexChanged.connect(self._mirror_chosen)
         self.first_box.currentIndexChanged.connect(self._first_chosen)
         self._mirror_chosen()

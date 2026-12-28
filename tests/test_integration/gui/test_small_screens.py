@@ -2,24 +2,44 @@
 fits a laptop of 1366 x 768 at 150 % (911 x 512 of Qt's pixels), and dialogs scroll above buttons
 that stay in reach."""
 
+import importlib
+import pkgutil
 import re
 
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, QSize, Qt
 from PyQt6.QtGui import QWheelEvent
-from PyQt6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QStyleOptionComboBox, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QStyleOptionComboBox,
+    QWidget,
+)
 
-from raycrafter.core import newtonian
-from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter import gui
+from raycrafter.core import newtonian, return_pass
+from raycrafter.core.detector import changed_detector
 from raycrafter.core.instruments import KINDS
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import Detector
+from raycrafter.gui.about_dialog import AboutDialog
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.elided_label import ElidedLabel
+from raycrafter.gui.gaps_window import GapsWindow
+from raycrafter.gui.glass_dialog import GlassDialog
+from raycrafter.gui.housing_dialog import HousingDialog
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.instrument_chooser import InstrumentChooser
+from raycrafter.gui.light_delivered_dialog import LightDeliveredDialog
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
+from raycrafter.gui.return_pass_actions import SendBackDialog
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.search_window import SMALLEST_SIZE
 from raycrafter.gui.style import TOOL_ICON_SIZE_PX
+from raycrafter.gui.svg_export_dialog import SvgExportDialog
 from raycrafter.gui.telescope_dialogs import HUBBLE, REFRACTOR, SCT, TelescopeDialog
 from raycrafter.gui.tolerance_actions import ToleranceDialog
 from tests.act508 import act508_model
@@ -121,8 +141,17 @@ def test_the_main_window_fits_a_small_laptop_with_every_tool_and_axis(applicatio
     window.close()
 
 
-def published() -> InstrumentKind:
-    return KINDS["twinkle"]
+def send_back_dialog() -> SendBackDialog:
+    model = OpticalModel()
+    model.new_design_from_example("Remote focusing")
+    state = model.state
+    state.return_passes = []
+    mirrors = [
+        i
+        for i, each in enumerate(state.elements)
+        if return_pass.send_back_problem(state, i) is None
+    ]
+    return SendBackDialog(None, state, mirrors)
 
 
 @pytest.mark.parametrize(
@@ -134,8 +163,12 @@ def published() -> InstrumentKind:
         lambda: TelescopeDialog(None, SCT),
         lambda: TelescopeDialog(None, HUBBLE),
         lambda: ToleranceDialog(None, act508_model()),
-        lambda: PublishedInstrumentDialog(None, published()),
+        lambda: PublishedInstrumentDialog(None, KINDS["twinkle"]),
         lambda: InstrumentChooser(None, KINDS["remote_focusing"]),
+        lambda: GapsWindow(MainWindow(act508_model())),
+        lambda: SvgExportDialog(MainWindow(act508_model()), lambda *_: []),
+        lambda: HousingDialog(changed_detector(Detector(), part_number="PMT5101/M"), "PMT5101/M"),
+        send_back_dialog,
     ],
 )
 def test_a_dialog_fits_a_small_screen_with_its_buttons_in_reach(application, make):
@@ -157,7 +190,7 @@ def test_a_dialog_fits_a_small_screen_with_its_buttons_in_reach(application, mak
     dialog.resize(fitted)
     application.processEvents()
     assert dialog.size() == fitted
-    buttons = dialog.findChild(QDialogButtonBox)
+    buttons = dialog.findChild(QDialogButtonBox) or dialog.close_button
     place = buttons.mapTo(dialog, QPoint(0, 0))
     assert dialog.rect().contains(place) and dialog.rect().contains(
         place + QPoint(buttons.width() - 1, buttons.height() - 1)
@@ -200,3 +233,40 @@ def test_the_wheel_scrolls_a_dialog_and_changes_no_number_on_the_way(application
 def test_the_optimisers_smallest_size_fits_a_small_screen():
     assert SMALLEST_SIZE.width() <= SMALL_SCREEN.width()
     assert SMALLEST_SIZE.height() <= SMALL_SCREEN.height()
+
+
+# Small in any font, or as small as the user makes them (their tables scroll)
+DIALOGS_THAT_NEED_NO_SCROLLING = {
+    "AboutDialog",
+    "ConfigurationDialog",
+    "DesignDialog",
+    "GlassDialog",
+    "ImageSimulationWindow",
+    "LightDeliveredDialog",
+    "PartsListWindow",
+    "SearchWindow",  # its pages scroll
+    "StepExportDialog",
+    "UserPartDialog",
+}
+
+
+def test_every_other_dialog_is_one_that_scrolls():
+    for module in pkgutil.iter_modules(gui.__path__):
+        if module.name != "__main__":
+            importlib.import_module(f"raycrafter.gui.{module.name}")
+    ours = [each for each in QDialog.__subclasses__() if each.__module__.startswith("raycrafter")]
+    assert {each.__name__ for each in ours} - {ScrollingDialog.__name__} == (
+        DIALOGS_THAT_NEED_NO_SCROLLING
+    )
+
+
+@pytest.mark.parametrize("make", [LightDeliveredDialog, GlassDialog, AboutDialog])
+def test_a_window_that_the_user_sizes_opens_within_the_screen(application, make):
+    window = make()
+    window.show()
+    application.processEvents()
+    room = window.screen().availableGeometry()
+    assert window.width() <= room.width() and window.height() <= room.height()
+    least = window.minimumSizeHint().expandedTo(window.minimumSize())
+    assert least.width() <= SMALL_SCREEN.width() and least.height() <= SMALL_SCREEN.height()
+    window.close()
