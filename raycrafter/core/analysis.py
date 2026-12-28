@@ -93,7 +93,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.transmitted_beam import (
     PUPIL_PROBE_RAYS,
-    has_rectangles,
+    has_edges_not_round,
     probe_transmitted_beam,
     spoke_points,
 )
@@ -886,8 +886,8 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     optic = build_optic(state)
     # An obstruction (#374) is not an edge that limits the light: it does not count.
     pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
-    if has_rectangles(state) and not has_cylinders(state):
-        # A rectangle may cut the light in x alone, or at its corners alone (#23).
+    if has_edges_not_round(state) and not has_cylinders(state):
+        # A rectangle or a tilted plate may cut the light in x alone, or at corners alone (#23).
         spokes_x, spokes_y = spoke_points()
         pupil_x, pupil_y = np.append(pupil_x, spokes_x), np.append(pupil_y, spokes_y)
     with obstructions_seen_through(optic):

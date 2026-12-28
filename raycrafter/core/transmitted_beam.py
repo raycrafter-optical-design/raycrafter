@@ -22,7 +22,7 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_launch import pupil_points, transmitted
 from raycrafter.core.optic_apertures import rectangles_seen_through
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.plate_tilt import has_tilted_mirror
+from raycrafter.core.plate_tilt import has_tilted_mirror, tilted_plates
 from raycrafter.core.ray_launch import launch_fields_reporting, trace_reference_rays
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -82,15 +82,18 @@ def probe_transmitted_beam(state: OpticalState, optic: Optic) -> BeamProbe:
     Where every rim that cuts the beam is round, one fan along y says it all. Obstructions
     (#374) do not count: the f-number is the aperture's, as in Zemax.
 
-    Two kinds of edge are not round, and leave light that is not round: a fold mirror's
-    outline, which clips differently along and across its tilt, and a rectangular lens, window
-    or aperture (#23). Whether one of them cuts some of the beam is found by tracing
-    ``OUTLINE_PROBE_SPOKES`` fans through the beam's middle with and without the mirrors, or the
-    rectangles. If so, the beam that gets through is described by those fans instead: by its
-    farthest edge (``widest_diameter_mm``) and by the circle of equal area, the root mean square
-    of the extents along them (``equal_area_diameter_mm``). Both are the same however the mirror
-    or the rectangle is turned about the axis, and a beam clipped in x alone is found to be
-    clipped. Where none cuts any of it, the result is that of the bench without the mirrors.
+    Some edges are not round, and leave light that is not round: a fold mirror's outline, which
+    clips differently along and across its tilt, a rectangular lens, window or aperture (#23),
+    and the rim of a plate tilted in the beam. Whether a mirror or a rectangle cuts some of the
+    beam is found by tracing ``OUTLINE_PROBE_SPOKES`` fans through the beam's middle with and
+    without the mirrors, or the rectangles, and comparing where the light ends along them
+    (``_ends_elsewhere``). If so, the beam that gets through is described by those fans instead:
+    by its farthest edge (``widest_diameter_mm``) and by the circle of equal area, the root mean
+    square of the extents along them (``equal_area_diameter_mm``). Both are the same however the
+    mirror or the rectangle is turned about the axis, and a beam clipped in x alone is found to
+    be clipped. Where none cuts any of it, the result is that of the bench without the mirrors.
+    With a tilted plate on the bench the fans describe any light that is cut, as the plate also
+    moves the beam off the middle of the rims behind it.
 
     A design with a cylindrical lens has an f-number in each of its two sections
     (``cylinder_focus.section_summaries``), so a rectangle there keeps the one fan along y: the
@@ -114,18 +117,18 @@ def probe_transmitted_beam(state: OpticalState, optic: Optic) -> BeamProbe:
         vignetting=VignettingFactors(),
     )
     if any(is_fold_mirror(element) for element in state.elements):
-        spokes = _Lines(state, optic, on_axis_beam, *spoke_points(), drawn_in=True)
+        spokes = _Spokes(state, optic, on_axis_beam)
         # A scanner's face with corners shapes the beam: its spokes are drawn in to the face (#507).
         # One that sends it back tilted (#588) puts it off the middle of the lenses it meets again.
         is_shaped = scanners.is_cut_to_outline(state, on_axis_beam) or has_tilted_mirror(state)
         if is_shaped or _is_cut_by_folds(state, on_axis_beam, spokes):
             return _probe_of_spokes(spokes)
         # No mirror cuts any of the light: as on a bench with no mirror.
-    if has_rectangles(state) and not has_cylinders(state):
-        spokes = _Lines(state, optic, on_axis_beam, *spoke_points(), drawn_in=True)
-        with rectangles_seen_through(optic):
-            uncut = _Lines(state, optic, on_axis_beam, *spoke_points(), drawn_in=True)
-        if np.any(spokes.getting_through != uncut.getting_through):
+    if has_edges_not_round(state) and not has_cylinders(state):
+        spokes = _Spokes(state, optic, on_axis_beam)
+        if spokes.lose_light and (
+            tilted_plates(state) or _is_cut_by_rectangles(state, optic, on_axis_beam, spokes)
+        ):
             return _probe_of_spokes(spokes)
 
     fan = _Lines(state, optic, on_axis_beam, *pupil_points("line_y", PUPIL_PROBE_RAYS))
@@ -138,9 +141,12 @@ def probe_transmitted_beam(state: OpticalState, optic: Optic) -> BeamProbe:
     return BeamProbe(widest, widest, nominal, widest < nominal * (1.0 - 1e-9))
 
 
-def has_rectangles(state: OpticalState) -> bool:
-    """True if a lens, window or aperture on the bench has a rectangular opening."""
-    return any(clear_rectangle_half_sides_mm(element) is not None for element in state.elements)
+def has_edges_not_round(state: OpticalState) -> bool:
+    """True if a lens, window or aperture on the bench has a rectangular opening, or a plate is
+    tilted, so that the beam sees its rim as an ellipse."""
+    return bool(tilted_plates(state)) or any(
+        clear_rectangle_half_sides_mm(element) is not None for element in state.elements
+    )
 
 
 def spoke_points() -> tuple[np.ndarray, np.ndarray]:
@@ -155,11 +161,36 @@ def spoke_points() -> tuple[np.ndarray, np.ndarray]:
     return pupil_x, pupil_y
 
 
-def _is_cut_by_folds(state: OpticalState, beam: BeamField, spokes: _Lines) -> bool:
-    """Whether the fold mirrors stop any of the rays of ``spokes``."""
+def _is_cut_by_folds(state: OpticalState, beam: BeamField, spokes: _Spokes) -> bool:
+    """Whether the fold mirrors cut any of the light of ``spokes``."""
+    if not spokes.lose_light:
+        return False
     bare_state = replace(state, elements=[e for e in state.elements if not is_plain_fold(e)])
-    bare = _Lines(bare_state, build_optic(bare_state), beam, *spoke_points(), drawn_in=True)
-    return bool(np.any(spokes.getting_through != bare.getting_through))
+    return _ends_elsewhere(spokes, _Spokes(bare_state, build_optic(bare_state), beam))
+
+
+def _is_cut_by_rectangles(
+    state: OpticalState, optic: Optic, beam: BeamField, spokes: _Spokes
+) -> bool:
+    """Whether the rectangular openings cut any of the light of ``spokes``."""
+    with rectangles_seen_through(optic):
+        without_rectangles = _Spokes(state, optic, beam)
+    return _ends_elsewhere(spokes, without_rectangles)
+
+
+def _ends_elsewhere(spokes: _Spokes, others: _Spokes) -> bool:
+    """Whether the light of two systems ends at different places along the spokes.
+
+    Which rays get through is not enough: where a round rim cuts the beam too, a rectangle or a
+    mirror a little smaller than it can lie between the same two rays as the rim all the way
+    round, and stop none of them.
+    """
+    if np.any(spokes.getting_through != others.getting_through):
+        return True
+    both = spokes.has_light & others.has_light
+    apart_mm = np.hypot(*(spokes.edges_mm - others.edges_mm)[both].T)
+    # Each edge is known to ``EDGE_PRECISION``: closer than this they are the same one.
+    return bool(np.any(apart_mm > 3.0 * EDGE_PRECISION * spokes.launched_radius_mm))
 
 
 def _half_lines(lines: int, rays: int) -> np.ndarray:
@@ -170,21 +201,19 @@ def _half_lines(lines: int, rays: int) -> np.ndarray:
     return np.concatenate([numbers[:, middle:], numbers[:, middle::-1]])
 
 
-def _probe_of_spokes(spokes: _Lines) -> BeamProbe:
+def _probe_of_spokes(spokes: _Spokes) -> BeamProbe:
     """The transmitted beam from the traced spokes: how far along each of them (both halves
     of every line) the light gets through, as the circle holding it all and the circle of equal
     area (twice the root mean square of those reaches)."""
-    chief_mm = spokes.crossing_mm[0]
-    from_chief = np.hypot(*(spokes.crossing_mm - chief_mm).T)
-    nominal = 2.0 * float(from_chief[spokes.launched].max(initial=0.0))
-    is_clipped = bool(np.any(spokes.launched & ~spokes.getting_through))
+    nominal = 2.0 * spokes.launched_radius_mm
     if not spokes.getting_through[0]:
-        return BeamProbe(0.0, 0.0, nominal, is_clipped)
-    # The chief ray comes before the lines.
-    edges_mm, has_light = spokes.edges(1 + _half_lines(OUTLINE_PROBE_SPOKES, OUTLINE_PROBE_RAYS))
-    reach = np.where(has_light, np.hypot(*(edges_mm - chief_mm).T), 0.0)
+        return BeamProbe(0.0, 0.0, nominal, spokes.lose_light)
+    reach = np.where(spokes.has_light, np.hypot(*(spokes.edges_mm - spokes.crossing_mm[0]).T), 0.0)
     return BeamProbe(
-        2.0 * float(reach.max()), 2.0 * float(np.sqrt(np.mean(reach**2))), nominal, is_clipped
+        2.0 * float(reach.max()),
+        2.0 * float(np.sqrt(np.mean(reach**2))),
+        nominal,
+        spokes.lose_light,
     )
 
 
@@ -288,6 +317,29 @@ class _Lines:
             edges_mm[cut[moved]] = found_mm[moved, last[moved] - 1]
             lit, dark = between[rows, last], between[rows, last + 1]
         return edges_mm, has_light
+
+
+class _Spokes(_Lines):
+    """The rays of ``spoke_points`` sent through the system, and where the light ends on them.
+
+    Attributes
+    ----------
+    edges_mm, has_light : numpy.ndarray
+        For each half of every line, as ``edges`` gives them.
+    launched_radius_mm : float
+        How far from the chief ray (the first) the beam reaches as launched, at the source plane.
+    lose_light : bool
+        Whether any ray launched is stopped.
+    """
+
+    def __init__(self, state: OpticalState, optic: Optic, beam: BeamField) -> None:
+        super().__init__(state, optic, beam, *spoke_points(), drawn_in=True)
+        # The chief ray comes before the lines.
+        half_lines = 1 + _half_lines(OUTLINE_PROBE_SPOKES, OUTLINE_PROBE_RAYS)
+        self.edges_mm, self.has_light = self.edges(half_lines)
+        from_chief_mm = np.hypot(*(self.crossing_mm - self.crossing_mm[0]).T)
+        self.launched_radius_mm = float(from_chief_mm[self.launched].max(initial=0.0))
+        self.lose_light = bool(np.any(self.launched & ~self.getting_through))
 
 
 def _last_true(flags: np.ndarray) -> np.ndarray:
