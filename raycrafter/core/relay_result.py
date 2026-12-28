@@ -284,9 +284,11 @@ def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> s
 def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, int]]) -> list[str]:
     """What was searched, and what was not."""
     grid = ", ".join(f"{focal:.1f}" for focal in sorted(coverage.focal_mm))
+    fewer = coverage.ways_in_pairs < coverage.ways
+    of_pairs = f" of {coverage.ways_in_pairs} ways round" if fewer else ""
     said = [
         f"The lists were made at a scan lens of {grid} mm (the tube lens in step), and the best then "
-        "moved freely over the whole range. Scan lenses: every pair"
+        f"moved freely over the whole range. Scan lenses: every pair{of_pairs}"
         + (
             f", and every triple of {coverage.ways_for_triples} ways round that stand for all "
             f"{coverage.ways}"
@@ -298,7 +300,7 @@ def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, in
             + f" ({coverage.triples:,} have the focal length and the room), of which "
             "those best by themselves were kept"
             if coverage.triples
-            else f" of {coverage.ways} ways round"
+            else ("" if fewer else f" of {coverage.ways} ways round")
         )
         + ". Tube lenses, of those wide enough: every single lens and every pair"
         + (
