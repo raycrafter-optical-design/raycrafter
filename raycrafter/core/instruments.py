@@ -91,6 +91,7 @@ from raycrafter.core.state import (
     InstrumentInput,
     OpticalState,
     PlacedMirror,
+    bends_nothing,
 )
 
 # The kinds of instrument, by name, in the order the Instruments menu lists them.
@@ -487,7 +488,7 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
     if state.assembly_names.get(assembly_id) == kind.default_name(instrument.inputs):
         state.assembly_names[assembly_id] = kind.default_name(inputs)  # not renamed by the user
     state.instruments[assembly_id] = Instrument(kind.name, inputs)
-    if kind.beam_diameter_mm is not None and first == 0:
+    if kind.beam_diameter_mm is not None and all(map(bends_nothing, state.elements[:first])):
         old_mm, new_mm = kind.beam_diameter_mm(instrument.inputs), kind.beam_diameter_mm(inputs)
         if new_mm != old_mm:
             for light in state.fields:

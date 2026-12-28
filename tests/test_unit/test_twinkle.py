@@ -9,6 +9,7 @@ import pytest
 from raycrafter.core import (
     dispersion,
     focusing,
+    fold_mirrors,
     fold_path,
     footprint_diagram,
     instruments,
@@ -196,6 +197,14 @@ def test_a_rebuild_changes_the_beam_only_if_its_input_changes():
     assert {light.diameter_mm for light in model.state.fields} == {3.0}
     assert max(light.scan_angles_deg[0] for light in model.state.fields) == 5.0
     assert not any(element.is_stop for element in model.state.elements)
+
+
+def test_its_beam_input_still_sets_the_beam_behind_a_fold_mirror():
+    model = placed()
+    model.insert_element(fold_mirrors.make_mirror(70.0, incidence_deg=45.0))
+    assert model.state.elements[1].label == "Resonant scanner"
+    model.set_instrument_inputs(1, {"beam_mm": 4.0})
+    assert {light.diameter_mm for light in model.state.fields} == {4.0}
 
 
 @pytest.mark.parametrize("name", [spec.name for spec in twinkle.KIND.inputs])

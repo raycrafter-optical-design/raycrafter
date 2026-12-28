@@ -245,7 +245,10 @@ def _slide_or_swap(
     image_moves_too = is_last_block and state.image_gap_locked
     if not image_moves_too:
         if is_last_block:
-            next_front_z = state.image_z - gaps.minimum_image_gap_mm(state)
+            # No nearer than it is, where a focus is closer than the usual limit (#603): that limit
+            # would throw the block back at the smallest move.
+            image_gap_mm = state.image_z - block[-1].back_z
+            next_front_z = state.image_z - min(gaps.minimum_image_gap_mm(state), image_gap_mm)
         else:
             behind = elements[last + 1]
             next_front_z = behind.z - clearances.gap_mm(block[-1], behind)

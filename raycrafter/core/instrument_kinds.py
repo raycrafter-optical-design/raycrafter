@@ -334,7 +334,7 @@ class InstrumentKind:
     beam_diameter_mm : callable or None
         ``beam_diameter_mm(inputs)``: for an instrument whose inputs set the width of the beam that
         enters it. The bench's beam is given it when the instrument is placed first on the path,
-        and again when a rebuild changes it.
+        and again when a rebuild changes it, also behind a fold mirror put in front of it.
     """
 
     name: str
