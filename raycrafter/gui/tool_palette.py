@@ -21,6 +21,7 @@ module only shows the tools and reports the user's choice.
 
 from __future__ import annotations
 
+import math
 from enum import Enum
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, pyqtSignal
@@ -67,6 +68,9 @@ from raycrafter.gui.tool_icons import (
 )
 
 PALETTE_WIDTH_PX = TOOL_ICON_SIZE_PX + 2  # the icons and 1 px on each side, as in graphics editors
+LEAST_ICON_SIZE_PX = 26  # in a low window (``ToolPalette.fit_icons``)
+# What Qt adds to a smaller icon for its button; one of the full size has none (the style sheet).
+BUTTON_RIM_PX = 3
 MENU_CORNER_PX = 14  # a click this close to a button's bottom right opens its menu
 
 # The palette's shape: a strip with rounded right-hand corners (the left ones are square, at the
@@ -458,6 +462,35 @@ class ToolPalette(QToolBar):
         action.setToolTip(tooltip)
         self.addAction(action)
         return action
+
+    def shortest_px(self) -> int:
+        """The least height that shows every button, with its icon ``LEAST_ICON_SIZE_PX`` high."""
+        spared_px = TOOL_ICON_SIZE_PX - LEAST_ICON_SIZE_PX - BUTTON_RIM_PX
+        return self._full_height_px() - self._button_count() * spared_px
+
+    def fit_icons(self, height_px: int) -> None:
+        """Make the icons as large as ``height_px`` has room for, up to TOOL_ICON_SIZE_PX, so that
+        a low window (a small laptop at 150 %) still shows every tool."""
+        size_px = TOOL_ICON_SIZE_PX
+        missing_px = self._full_height_px() - height_px
+        if missing_px > 0:
+            size_px -= math.ceil(missing_px / self._button_count()) + BUTTON_RIM_PX
+        size_px = max(size_px, LEAST_ICON_SIZE_PX)
+        if self.iconSize().height() != size_px:
+            self.setIconSize(QSize(size_px, size_px))
+
+    def _button_count(self) -> int:
+        """How many buttons show (one for each family of tools)."""
+        return sum(
+            each.isVisible() and isinstance(self.widgetForAction(each), QToolButton)
+            for each in self.actions()
+        )
+
+    def _full_height_px(self) -> int:
+        """The height of the palette with its icons at their full size."""
+        self.ensurePolished()  # the margins come from the style sheet
+        smaller_px = max(TOOL_ICON_SIZE_PX - self.iconSize().height() - BUTTON_RIM_PX, 0)
+        return self.sizeHint().height() + self._button_count() * smaller_px
 
     def current_tool(self) -> Tool:
         """The tool whose button is checked."""

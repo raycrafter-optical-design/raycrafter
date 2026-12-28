@@ -45,7 +45,9 @@ PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its bo
 LEGEND_MARGINS_PX = (3, 1, 3, 1)  # inside a legend's border: left, top, right, bottom
 PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
 NOTES_TOOLTIP_WIDTH = 90  # characters in a line of a tooltip that gives a result's notes
-PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
+# The smallest size of each analysis plot: small, so that the window fits a laptop screen of
+# 1366 x 768 at 150 % (911 x 512 here). A plot larger than its pane loses its lower axis.
+PLOT_MIN_SIZE_PX = (200, 100)
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
 TOOL_ICON_SIZE_PX = 38  # shared by the tool palette and its menus
 TOOL_PALETTE_RISE_PX = 10  # how far the tool palette reaches up into the context bar

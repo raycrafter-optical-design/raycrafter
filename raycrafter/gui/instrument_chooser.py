@@ -13,7 +13,6 @@ from html import escape
 from PyQt6.QtCore import QPointF, QRectF, Qt, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
@@ -25,6 +24,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentPreset
 from raycrafter.gui.published_instrument_dialog import TITLE_SIZE_PX, link_text
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label, serif_family
 
 DETAIL_WIDTH_PX = 500
@@ -135,7 +135,7 @@ class InstrumentSketch(QWidget):
                 painter.drawLine(QPointF(x + shift - 5, y + 10), QPointF(x + shift + 5, y - 10))
 
 
-class InstrumentChooser(QDialog):
+class InstrumentChooser(ScrollingDialog):
     """The list, with OK and Cancel.
 
     Parameters
@@ -187,15 +187,10 @@ class InstrumentChooser(QDialog):
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        rows = QVBoxLayout(self)
-        rows.setContentsMargins(22, 18, 22, 16)
-        rows.setSpacing(12)
-        rows.addLayout(columns)
-        rows.addWidget(self.buttons)
+        self.lay_out(columns, self.buttons, (22, 18, 22, 16), spacing=12)
         self.list.currentRowChanged.connect(self._show)
         self.list.itemDoubleClicked.connect(lambda _item: self.accept())
         self.list.setCurrentRow(chosen)
-        self.setFixedSize(self.sizeHint())
 
     def _text(self, lines: int) -> QLabel:
         """A paragraph with room for so many lines, so that nothing moves with the choice."""

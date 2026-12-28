@@ -456,11 +456,11 @@ def test_the_running_page_says_what_is_searched_not_what_was_typed_since(opened)
     window, _searches = opened
     window.choose(forms.TUBE_LENS)
     window.start()
-    asked = window.asked.text()
+    asked = window.asked.full_text
     window.go_to_step(1)
     window.values_page.set_values({"focal_mm": 150.0})
     window.show_running()
-    assert window.asked.text() == asked and "150" not in asked
+    assert window.asked.full_text == asked and "150" not in asked
 
 
 def test_opened_on_the_bench_is_not_said_of_the_next_design(opened):

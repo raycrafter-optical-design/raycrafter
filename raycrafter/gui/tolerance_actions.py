@@ -54,6 +54,7 @@ from raycrafter.core.tolerances import (
 )
 from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
 from raycrafter.report.tolerance_summary import stopped_page
@@ -130,7 +131,7 @@ def report_path(project_path: Path | None, folder_for_unsaved: Path, when: datet
     return folder / f"{stem}{REPORT_SUFFIX}{when.strftime(REPORT_TIME_FORMAT)}.html"
 
 
-class ToleranceDialog(QDialog):
+class ToleranceDialog(ScrollingDialog):
     """Shows the design's tolerance set and lets the user change it before a run.
 
     Parameters
@@ -290,7 +291,7 @@ class ToleranceDialog(QDialog):
         run.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout = QFormLayout(self)
+        layout = QFormLayout()
         layout.addRow(intro)
         layout.addRow("Mount", self.mount)
         layout.addRow("", self.mount_support)
@@ -307,7 +308,7 @@ class ToleranceDialog(QDialog):
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
         layout.addRow(note)
-        layout.addRow(buttons)
+        self.lay_out(layout, buttons)
 
     def _mounting_values(self) -> tuple[float, float, float]:
         """The decentre (mm), tilt (degrees) and gap (mm) in the boxes."""

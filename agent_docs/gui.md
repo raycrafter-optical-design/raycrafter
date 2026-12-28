@@ -722,6 +722,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
   address. Test: `test_open_from_browser`.
+- `elided_label`: labels that never show part of a number (one that lost its first digits reads as another):
+  `ElidedLabel` ends in "…" (`shortened`, also for `CurrentFirstComboBox`), `WholeLabel` (a plot heading's
+  readout) shows all or nothing.
+- `scrolling_dialog`: `ScrollingDialog`, the base of any dialog that may be larger than a small screen (911 x 512 px):
+  `lay_out(content, footer)`, the content scrolls, the buttons stay; it opens at the size its text needs, not at Qt's
+  two thirds of the screen. `ContentScroller` alone for a window (`SearchWindow`).
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and
@@ -850,7 +856,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
   `branding.md`.
-- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+- The window can be made as small as 1366 x 768 at 150 % (911 x 512 px, `test_small_screens`): `PLOT_MIN_SIZE_PX` is small for
+  it, and the tool palette's icons shrink in a low window (`ToolPalette.fit_icons`).
+- Everything must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
   wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; each analysis heading opens the plot choices.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.

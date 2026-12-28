@@ -1,0 +1,139 @@
+"""Dialogs that fit any screen: what they hold scrolls, and their buttons are always in reach.
+
+A laptop of 1366 x 768 at 150 % has 911 x 512 of Qt's pixels, less than many a dialog needs. Every
+dialog that may be larger is a ``ScrollingDialog``: with room for it, it looks as if there were no
+scroll area. ``ContentScroller`` is the area alone, for a window that lays itself out.
+
+Qt opens a dialog at no more than two thirds of the screen's height, which squeezed those of
+word-wrapped text until its lines were cut; a ``ScrollingDialog`` takes the size its text needs.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import QEvent, QObject, QSize, Qt
+from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QLayout,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter.gui.app import TITLE_BAR_ALLOWANCE_PX
+
+VALUE_BOXES = (QAbstractSpinBox, QComboBox)  # what the wheel would change
+LEAST_SIZE = QSize(240, 120)  # of the part that scrolls
+
+
+class ContentScroller(QScrollArea):
+    """A scroll area without a frame that asks for all the room its content needs.
+
+    Parameters
+    ----------
+    content : QWidget
+        What scrolls once there is less room than its least size.
+    """
+
+    def __init__(self, content: QWidget) -> None:
+        super().__init__()
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setWidget(content)
+        for each in (self.viewport(), content):  # the window's own background shows through
+            each.setAutoFillBackground(False)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802  (Qt's name)
+        """Small: the content scrolls."""
+        return LEAST_SIZE
+
+    def sizeHint(self) -> QSize:  # noqa: N802  (Qt's name)
+        """The size at which the content is whole, the lines of its wrapped text too."""
+        content = self.widget()
+        content.ensurePolished()
+        size = content.sizeHint().expandedTo(content.minimumSizeHint())
+        if content.hasHeightForWidth():
+            size.setHeight(max(size.height(), content.heightForWidth(size.width())))
+        return size
+
+    def scroll_past_boxes(self) -> None:
+        """Let the wheel scroll over a number box or a drop-down that has not been clicked, where
+        it would otherwise change a value unseen."""
+        for kind in VALUE_BOXES:
+            for box in self.widget().findChildren(kind):
+                box.removeEventFilter(self)
+                box.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802  (Qt's name)
+        if event.type() == QEvent.Type.Wheel and self.verticalScrollBar().maximum() > 0:
+            if isinstance(watched, VALUE_BOXES) and not watched.hasFocus():
+                QApplication.sendEvent(self.viewport(), event)
+                return True
+        return super().eventFilter(watched, event)
+
+
+class ScrollingDialog(QDialog):
+    """A dialog whose content scrolls above its row of buttons on a screen too small for it."""
+
+    scroller: ContentScroller
+
+    def lay_out(
+        self,
+        content: QLayout,
+        footer: QLayout | QWidget,
+        margins: tuple[int, int, int, int] = (12, 12, 12, 12),
+        spacing: int = 8,
+    ) -> None:
+        """Fill the dialog.
+
+        Parameters
+        ----------
+        content : QLayout
+            All but the buttons, in a layout that has no parent yet.
+        footer : QLayout or QWidget
+            The buttons, and what stands beside them: always in view.
+        margins : tuple of int
+            Left, top, right and bottom (px).
+        spacing : int
+            Between the content and the footer (px).
+        """
+        holder = QWidget()
+        holder.setLayout(content)
+        content.setContentsMargins(0, 0, 0, 0)
+        self.scroller = ContentScroller(holder)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(*margins)
+        rows.setSpacing(spacing)
+        rows.addWidget(self.scroller, 1)
+        if isinstance(footer, QWidget):
+            rows.addWidget(footer)
+        else:
+            rows.addLayout(footer)
+
+    def size_within(self, room: QSize) -> QSize:
+        """The size to open at: what the content needs, or as much of it as ``room`` has."""
+        for each in (self, *self.findChildren(QWidget)):  # else the sizes are of another font
+            each.ensurePolished()
+        for layout in (self.scroller.widget().layout(), self.layout()):
+            layout.invalidate()  # a size asked for before is kept
+            layout.activate()
+        wanted = self.layout().totalSizeHint()
+        bar_px = self.scroller.verticalScrollBar().sizeHint().width()
+        if wanted.height() > room.height():
+            wanted += QSize(bar_px, 0)  # else the upright bar would call for the other one
+        if wanted.width() > room.width():
+            wanted += QSize(0, bar_px)
+        return wanted.boundedTo(room)
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802  (Qt's name)
+        """Take the right size when first shown."""
+        if visible and not self.testAttribute(Qt.WidgetAttribute.WA_Resized):
+            self.scroller.scroll_past_boxes()
+            screen = self.screen()
+            if screen is not None:
+                room = screen.availableGeometry().size() - QSize(0, TITLE_BAR_ALLOWANCE_PX)
+                self.resize(self.size_within(room))
+        super().setVisible(visible)

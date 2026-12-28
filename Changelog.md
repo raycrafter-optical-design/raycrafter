@@ -75,6 +75,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **Small screens, e.g. 1366 × 768 at 150 %**: the window can be made small enough for them, with every tool in reach, and the dialogs of the instruments, the telescopes, the tolerance analysis and the lens optimiser scroll, with their buttons always in view. The texts of the tolerance dialog are no longer cut.
 - **No number loses its first digits.** In a narrow window "Ø 2.5 mm" over the card read "5 mm". A plot's reading is now shown whole or left out (hover for it), and drop-downs and titles that are too narrow end in "…", never in part of a number.
 - **The OPD fan of a perfect wavefront** is a flat line with P-V 0 λ, not rounding noise that fills the plot.
 - **The Cooke triplet and the reverse telephoto from *Help > Examples*** are no longer titled "imported from tmpXXXX.zmx, modified".

@@ -36,6 +36,8 @@ from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
 from raycrafter.gui.comparison_opener import ComparisonOpener
+from raycrafter.gui.elided_label import ElidedLabel
+from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.search_curve import CurveAsker
 from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
 from raycrafter.gui.search_list import (
@@ -53,7 +55,8 @@ from raycrafter.report.comparison import ComparedDesign
 STEPS = ("What to build", "Values", "Search", "Compare")
 CHOOSE, VALUES, SEARCH, COMPARE = range(4)
 USUAL_SIZE = QSize(1180, 720)
-SMALLEST_SIZE = QSize(1040, 640)
+SMALLEST_SIZE = QSize(720, 400)
+LEAST_PAGES_SIZE = QSize(1000, 470)  # in a smaller window the pages scroll, never the buttons
 ENDED_EARLY = "You ended the search early: there may be better designs."
 TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
@@ -339,9 +342,8 @@ class SearchWindow(QDialog):
     def _build_widgets(self, drawings: Mapping[str, tuple[FoldedDrawing, int | None]]) -> None:
         self.title = section_label(CHOOSE_TITLE, 23)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.asked = QLabel()
+        self.asked = ElidedLabel()
         self.asked.setObjectName("sliderLabel")
-        self.asked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.trail = StepTrail()
         self.all_button = QPushButton(ALL_SEARCHES)
         self.all_button.setToolTip("Back to the first page. A search that is running goes on.")
@@ -406,7 +408,9 @@ class SearchWindow(QDialog):
         layout.setSpacing(12)
         layout.addLayout(head)
         layout.addWidget(self.running_bar)
-        layout.addWidget(self.pages, 1)
+        self.pages.setMinimumSize(LEAST_PAGES_SIZE)
+        self.pages_scroller = ContentScroller(self.pages)
+        layout.addWidget(self.pages_scroller, 1)
         layout.addLayout(buttons)
         self.searched_panel = SearchedPanel(self)
 
@@ -479,7 +483,7 @@ class SearchWindow(QDialog):
             asked = self.report.asked  # the values may have been changed since
         elif step == SEARCH:
             asked = self.running_asked
-        self.asked.setText(asked)
+        self.asked.set_full_text(asked)
         self.asked.setToolTip(asked)
         self.all_button.setVisible(step != CHOOSE)
         self.back_button.setVisible(step != CHOOSE)
