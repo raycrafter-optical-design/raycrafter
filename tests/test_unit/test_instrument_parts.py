@@ -21,6 +21,7 @@ INPUTS = {
     "hubble": {"mirror": "corrected"},
     "parabolic_scan_engine": {"scan_deg": 6.0},
     "diesel2p": {"field_mm": 1.5},
+    "twinkle": {"scan_deg": 6.0, "beam_mm": 3.0},
     "remote_focusing": {"system": "matched_pair", "mirror_mm": 0.05, "scan_um": 50.0},
     "remote_focusing_play": {"magnification": 1.05, "mirror_mm": 0.03, "beam_mm": 8.0},
     "cage_cube": {

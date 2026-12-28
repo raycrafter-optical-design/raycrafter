@@ -410,3 +410,24 @@ def test_from_the_evaluation_plane_its_distance_is_said_to_be_from_there():
     model.autofocus()
     DesignTools(model).set_evaluation_plane(model.state.image_z - 5.0)
     assert "5.00 mm behind the evaluation plane" in light_text(model.compute_two_photon_spot())
+
+
+def test_a_leaning_beam_no_objective_could_pass_leaves_the_ideal_lens_ideal():
+    """A 3 mm beam 6 mm off the axis of an ideal lens of f 7.2 mm: its own cone is narrow, but its
+    steepest ray would need a sine of 7.5 / 7.2 behind an objective. Taken as one all the same, it
+    gave spots several times too wide (the authors' file of the Twinkle microscope)."""
+    spots = []
+    for offset_mm in (0.0, 6.0):
+        lens = make_paraxial_lens(7.2, 30.0, diameter_mm=20.0)
+        light = BeamField(diameter_mm=3.0, wavelength_nm=920.0, offset_mm=offset_mm)
+        state = OpticalState(elements=[lens], fields=[light], image_z=37.2)
+        spots.append(two_photon.compute_two_photon_spot(state))
+    on_axis, leaning = spots
+    assert on_axis.numerical_aperture == pytest.approx(1.5 / 7.2, rel=0.01)
+    assert two_photon.TOO_WIDE_NOTE not in on_axis.notes
+    assert two_photon.TOO_WIDE_NOTE in leaning.notes
+    # Tilted by 40 degrees and farther from the lens, its cone is narrower and its spot longer
+    assert leaning.numerical_aperture < on_axis.numerical_aperture
+    assert all(
+        0.5 < after / before < 4.0 for before, after in zip(on_axis.width_um, leaning.width_um)
+    )

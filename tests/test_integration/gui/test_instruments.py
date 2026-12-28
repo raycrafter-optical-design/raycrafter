@@ -143,8 +143,13 @@ def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, mon
     window = MainWindow(OpticalModel(empty=True))
     menu = instruments_menu(window)
     entries = [action.text() for action in menu.actions()]
-    assert entries[-3:-1] == ["Parabolic scan engine…", "Diesel2p…"]
-    menu.actions()[-2].trigger()
+    assert entries[-4:] == [
+        "Parabolic scan engine…",
+        "Diesel2p…",
+        "Twinkle…",
+        "Remote focusing…",
+    ]
+    menu.actions()[-3].trigger()
     window.recompute_and_redraw()
 
     assert "CC BY 4.0" in shown[0] and "creativecommons.org/licenses/by/4.0" in shown[0]
@@ -155,6 +160,24 @@ def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, mon
     settings.rebuild_button.click()
     assert next(iter(model.state.instruments.values())).inputs == {"field_mm": 1.0}
     assert model.state.image_z - model.state.elements[-1].back_z == pytest.approx(0.5)
+    window.close()
+
+
+def test_twinkle_opens_in_3d_with_its_scan_on_the_sample(application, monkeypatch):
+    monkeypatch.setattr(
+        PublishedInstrumentDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted
+    )
+    window = MainWindow(OpticalModel(empty=True))
+    instruments_menu(window).actions()[-2].trigger()
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert len(state.elements) == 13 and len(state.fields) == 25
+    settings = window.context_bar.instrument_settings
+    assert list(settings.boxes) == ["scan_deg", "beam_mm", "scanner_gap_mm"]
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    settings.boxes["beam_mm"].setValue(2.4)
+    settings.rebuild_button.click()
+    assert {light.diameter_mm for light in window.model.state.fields} == {2.4}
     window.close()
 
 

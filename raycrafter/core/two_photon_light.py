@@ -305,12 +305,18 @@ def focused_light(
     state: OpticalState, light: AnyField, wave: PupilWave, as_objective: bool = False
 ) -> FocusedLight:
     """The plane waves of a field's traced wave, which is at its focus. ``as_objective``: with an
-    objective in place of the ideal lens it comes from (``by_sine_condition``)."""
+    objective in place of the ideal lens it comes from (``by_sine_condition``), if one could pass
+    every ray."""
     phase, cosine_l, cosine_m, jacobian, brightness, area, through = _pupil_samples(
         state, light, wave
     )
     index = wave.image_index
     numerical_aperture = wave.numerical_aperture
+    if as_objective:
+        # A beam that leans has rays steeper than its own cone: past the index, no objective passes
+        # them. The lens is then left ideal.
+        sine = np.max(np.hypot(cosine_l, cosine_m)[brightness * area > 0.0], initial=0.0)
+        as_objective = _sine_condition_na(float(sine), index) <= LARGEST_OBJECTIVE_SINE * index
     if as_objective:
         cosine_l, cosine_m, jacobian = by_sine_condition(cosine_l, cosine_m, jacobian, index)
         numerical_aperture = _sine_condition_na(numerical_aperture, index)

@@ -79,6 +79,7 @@ from raycrafter.core import (
     sct,
     stop,
     telescope_fields,
+    twinkle,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentLight, InstrumentResult
 from raycrafter.core.materials import AIR, material_in_text
@@ -107,6 +108,7 @@ KINDS: dict[str, InstrumentKind] = {
         cage_cubes.KIND,
         parabolic_scan_engine.KIND,
         diesel2p.KIND,
+        twinkle.KIND,
         remote_focusing.KIND,
         remote_focusing.PLAY_KIND,
     )

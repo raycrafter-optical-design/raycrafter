@@ -9,6 +9,8 @@ Each release also has a release message on
 **New**
 
 - **Remote focusing, an instrument to play with** ([#605](https://github.com/raycrafter-optical-design/raycrafter/issues/605)): *Instruments > Remote focusing…* lists five two-photon microscopes that focus by moving a small mirror far from the sample. Two are those of Rupprecht et al. (2016), one has the same objective twice, one is a matched pair of objectives, and in the last you change everything: the lens in front of the mirror, the magnification, what the mirror sits in, the beam, and lenses out of place. Move the mirror and the image plane follows the focus. A panel shows at once the focus shift, Strehl ratio, two-photon length, NA and light left, says whether the lenses are matched and which way they are off, and draws the Strehl ratio against the focus shift, with the setting before it dashed. From scripts and for agents too.
+- **The Twinkle two-photon microscope** ([#606](https://github.com/raycrafter-optical-design/raycrafter/issues/606)): *Instruments > Twinkle…* puts the laser's path of this open-source microscope on the bench (Schottdorf et al. 2025, PLoS ONE 20(2), e0318924, CC BY 4.0), from its scanners to the focus in water, folded as the real one is. Change the scan, the width of the beam and the distance from the scanners to the scan lens in the bar at the top, and see what the field, the lost light and the two-photon spot do. The Nikon 16x/0.8 is the first design of the patent that describes it.
+- **Footprints: a beam whose whole edge is cut off on its way** has all the beams drawn filled. It was missing from the plot, e.g. a Gaussian beam that overfills an objective.
 - **Instruments from papers link to their check against Zemax**, in the window that introduces them.
 - **Setting a laser's power, an example**: *Help > Examples: basic > Laser power control, half-wave plate and cube*. Turn the plate and watch the light on the card grow and fade, with the light the cube sends aside in the 3D view beside it.
 - **The examples with a laser have a Gaussian beam**: the beam expander, the scanners, remote focusing and the power control. They were evenly lit, but for the Cousa's.
@@ -71,6 +73,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **The two-photon spot of a beam that leans steeply behind an ideal lens** was several times too wide, or refused, where no objective could pass its steepest ray: the lens is now left ideal, with a note.
 - **The image plane can be set to where autofocus puts it**, from scripts and by agents, also when the focus is less than 1 mm behind the last lens, as in the example *Remote focusing*: that was refused.
 - **Lock focus follows a focus closer than 1 mm behind the last element**, as behind a mounted asphere, where the image plane silently stayed where it was; the *Focus* button already went there ([#603](https://github.com/raycrafter-optical-design/raycrafter/issues/603)).
 - **Scanners are called "X galvo", "Y galvo", "resonant" or by the name you gave them in the report and the plots**, a close-coupled pair "X and Y galvos", and no tag covers another. A fold mirror is tagged only where the drawing cannot show which way it turns the light.
