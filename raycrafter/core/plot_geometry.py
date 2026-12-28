@@ -13,7 +13,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import obstructions
+from raycrafter.core import collimation, obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.beam_profile import (
     airy_name,
@@ -336,6 +336,14 @@ def outside_clear_warnings(state: OpticalState, lights: list[LightOutside]) -> l
     ]
 
 
+# What a Gaussian beam's width is measured to (``CollimationResult.width_is``), as shown after it.
+WIDTH_WORDS = {
+    collimation.GAUSSIAN_WIDTH: " at 1/e²",
+    collimation.PARTLY_CUT: " at 1/e², partly cut",
+    collimation.CUT_EDGE: " to its cut edge",
+}
+
+
 def collimation_text(result: CollimationResult) -> str:
     """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
     (0.50x), angle -2.00x", or why there is none."""
@@ -347,13 +355,29 @@ def collimation_text(result: CollimationResult) -> str:
         f"(diffraction {result.diffraction_angle_urad:.0f}), "
     )
     if result.x_section is not None and result.y_section is not None:
-        return text + ", ".join(_section_beam_texts(result, 2))
-    text += f"Ø{result.output_diameter_mm:.2f} mm"
+        return text + ", ".join(_section_beam_texts(result, 2)) + _measured_to(result)
+    text += f"Ø{result.output_diameter_mm:.2f} mm{_measured_to(result)}"
     if np.isfinite(result.diameter_ratio):
         text += f" ({result.diameter_ratio:.2f}x)"
     if np.isfinite(result.angular_magnification):
         text += f", angle {result.angular_magnification:.2f}x"
     return text
+
+
+def _measured_to(result: CollimationResult) -> str:
+    """What a Gaussian beam's width is measured to, to follow it, e.g. " at 1/e²"; "" for
+    uniform light, whose width is to its edge."""
+    return WIDTH_WORDS.get(result.width_is, "")
+
+
+def collimation_tooltip(result: CollimationResult) -> str:
+    """The status bar's tooltip for ``collimation_status_texts``."""
+    return (
+        "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
+        "little.\nShown for the selected field after the last lens: RMS divergence, with the "
+        f"diffraction angle as the limit;\nbeam diameter{_measured_to(result)} (output over "
+        "input); angular magnification."
+    )
 
 
 def collimation_status_texts(result: CollimationResult) -> list[str]:

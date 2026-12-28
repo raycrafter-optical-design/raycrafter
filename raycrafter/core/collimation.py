@@ -4,13 +4,22 @@ For a beam expander or reducer, or an infinity-corrected objective, the output i
 so a spot on an image plane says little. These readouts, for the selected field, say instead:
 
 - the **divergence**: the RMS angle of the rays leaving the system to their mean direction
-  (as ``gap_optimisation`` measures it), beside the diffraction angle 1.22 wavelength / D of
-  a beam as wide as the output;
+  (as ``gap_optimisation`` measures it), beside the diffraction angle 1.22 wavelength / D, D
+  being the width of all the light that leaves, to its very edge;
 - the **output diameter**, across the direction the beam travels, where it leaves the last
-  lens, and its ratio to the input diameter at the source plane (of a beam that scanning mirrors
-  cut, the diameter there of the light that gets through);
+  lens, and its ratio to the input diameter at the source plane. Both are of the light that gets
+  through: where a lens or an iris cuts the beam, the input diameter is that of the part it
+  passes, so the ratio is what the lenses do to the beam;
 - the **angular magnification**: how much the output direction turns when the input beam is
   tilted a little from the axis (e.g. -2 for a 2x beam reducer of two positive lenses).
+
+**The width of a Gaussian beam** is its 1/e^2 diameter, as in the field's settings, however far
+out its rays are drawn (a scanned one's go to 1.5 times that). It is the width of the light inside
+the beam's 1/e^2 radius that gets through. So where something cuts the beam closer in than that,
+the width is to that hard edge, as it always is for uniform light: a cut does not scale the beam,
+and its rim is where the light really ends. An opening wholly outside the 1/e^2 radius passes only
+the beam's faint skirt, whose own width is then given. The widths are of rays, which know nothing
+of diffraction: close to a focus they are not the width of the waist.
 
 The output counts as collimated if the divergence is below COLLIMATED_DIVERGENCE_URAD.
 
@@ -30,23 +39,30 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import gaussian_radii, has_gaussian_profile, ray_weights
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.pupil_fit import trace_fitted
+from raycrafter.core.pupil_fit import FoundLight, trace_fitted
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
+    launch_rays,
     trace_rays,
     trace_reference_rays,
 )
-from raycrafter.core.scanners import is_scanned
-from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spot_pupil import SpotPupil, spot_pupil
 from raycrafter.core.spots import fit_is_better, pattern_is_cut
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
 
 COLLIMATED_DIVERGENCE_URAD = 1000.0  # 1 mrad RMS
 MIN_FOCUS_RAYS = 3  # with fewer through, nothing can be said of collimation or a focus
+CONTOUR_RAYS = 72  # round a Gaussian beam's 1/e^2 radius, for its width
+WIDTH_DIRECTIONS = 72  # in which a beam's width is measured (every 2.5 degrees: to 0.03 %)
+# What the widths are measured to (``CollimationResult.width_is``)
+EDGE = "edge"  # the edge of uniform light
+GAUSSIAN_WIDTH = "1/e^2"  # a Gaussian beam's 1/e^2 radius, all round
+PARTLY_CUT = "1/e^2, partly cut"  # that, but something cuts the beam inside it in places
+CUT_EDGE = "cut edge"  # the hard edge of a Gaussian beam, cut all round inside that radius
 TILT_STEP_DEG = 0.01  # the small tilt the angular magnification is measured with
 
 
@@ -54,7 +70,9 @@ TILT_STEP_DEG = 0.01  # the small tilt the angular magnification is measured wit
 class SectionBeam:
     """The output beam in one section, x-z or y-z, of a design with a cylindrical lens."""
 
-    output_width_mm: float  # across the beam, along x or along y, where it leaves the last lens
+    # Across the beam, along x or along y, where it leaves the last lens; a Gaussian beam's is
+    # its 1/e^2 width (module docstring)
+    output_width_mm: float
     input_width_mm: float = float("nan")  # a beam's, at the source plane
     angular_magnification: float = float("nan")  # of a beam tilted in this section
 
@@ -71,12 +89,17 @@ class CollimationResult:
 
     field_index: int
     divergence_urad: float = float("nan")  # RMS angle to the mean direction
-    diffraction_angle_urad: float = float("nan")  # 1.22 wavelength / output diameter
+    # 1.22 wavelength / the width of all the light, for a Gaussian beam too
+    diffraction_angle_urad: float = float("nan")
+    # Of a Gaussian beam the 1/e^2 diameter, or to the hard edge where it is cut closer in
     output_diameter_mm: float = float("nan")
-    # A beam's, at the source plane; a scanned one's as far as it gets through
+    # A beam's, likewise, at the source plane: of the light that gets through
     input_diameter_mm: float = float("nan")
     angular_magnification: float = float("nan")  # of a beam, with a collimated output
     unavailable_reason: str = ""
+    # What the widths, in front and behind, are measured to: EDGE, GAUSSIAN_WIDTH, PARTLY_CUT or
+    # CUT_EDGE; "" with no output
+    width_is: str = ""
     # With a cylindrical lens, each section's beam, in place of the three above (NaN then).
     x_section: SectionBeam | None = field(default=None)
     y_section: SectionBeam | None = field(default=None)
@@ -96,7 +119,8 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     """Trace the selected field and measure the light leaving the system.
 
     A spot's rays are traced (``spot_pupil``); of those that get through, the measuring ones
-    give the divergence, and all of them (the drawn ones reach the rim) the diameter.
+    give the divergence, and all of them (the drawn ones reach the rim) the diameter; a Gaussian
+    beam's those inside its 1/e^2 radius, with a ring of rays on it.
     Elements behind the last lens (apertures) only cut rays off.
     """
     number = state.selected_field_index
@@ -104,58 +128,73 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         return CollimationResult(number, unavailable_reason="No lens on the bench")
     light = state.selected_field
     optic = build_optic(state)
-    pattern = spot_pupil()  # the drawn rays reach the rim, for the diameters
-    spot_x, spot_y = pattern.x, pattern.y
-    (rays,) = launch_fields(state, [light], optic, spot_x, spot_y)
-
-    input_diameter_mm = float("nan")
-    input_widths_mm = (float("nan"), float("nan"))
-    if isinstance(light, BeamField):
-        # Read before the trace moves the rays on.
-        launched = np.asarray(rays.i, dtype=float) > 0
-        launched &= ray_weights(state, light, spot_x, spot_y) > 0.0  # not beside a scanner (#507)
-        if launched.any():
-            input_diameter_mm, input_widths_mm = _input_size(state, rays, launched)
+    spot = spot_pupil()  # the drawn rays reach the rim, for the diameters
+    contour_x, contour_y = _gaussian_contour(state, light)
+    pattern = _with_unweighted(spot, contour_x, contour_y)
+    pupil_x, pupil_y = pattern.x, pattern.y
+    (rays,) = launch_fields(state, [light], optic, pupil_x, pupil_y)
+    # Read before the trace moves the rays on.
+    launched_at, launched_along = _crossing(rays), _directions(rays)
 
     trace_rays(optic, rays)
     through = transmitted(rays)
-    pupil_x, pupil_y = spot_x, spot_y
     drawn = pattern.drawn
     if pattern_is_cut(int(through[drawn].sum())):  # a cut beam (``refit_sparse_spots``)
-        fit = trace_fitted(state, optic, light, spot_x, spot_y)
+        found = FoundLight(state, optic, light)
+        box = found.box()
+        fit = None
+        if box is not None:  # the 1/e^2 contour stays where it is, not squeezed with the pattern
+            pattern = _with_unweighted(
+                spot,
+                (contour_x - box.centre[0]) / box.half_width[0],
+                (contour_y - box.centre[1]) / box.half_width[1],
+            )
+            fit = trace_fitted(state, optic, light, pattern.x, pattern.y, found=found)
         fitted_through = int(transmitted(fit.rays)[drawn].sum()) if fit is not None else 0
         if fit is not None and fit_is_better(int(through[drawn].sum()), fitted_through):
             rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
             through = transmitted(rays)
+            if isinstance(light, BeamField):
+                # The points of the pattern outside the pupil have no light, wherever they start.
+                inward = 1.0 / np.maximum(np.hypot(pupil_x, pupil_y), 1.0)
+                as_launched = launch_rays(
+                    state, light, optic, pupil_x * inward, pupil_y * inward, found.chiefs
+                )
+                launched_at, launched_along = _crossing(as_launched), _directions(as_launched)
     if not through.any():
-        return CollimationResult(
-            number,
-            input_diameter_mm=input_diameter_mm,
-            unavailable_reason="No light gets through",
-        )
+        return CollimationResult(number, unavailable_reason="No light gets through")
     weights = pattern.weights(state, light, pupil_x, pupil_y)[through]
     if np.count_nonzero(weights) < MIN_FOCUS_RAYS:
         return CollimationResult(
-            number,
-            input_diameter_mm=input_diameter_mm,
-            unavailable_reason="Too little light gets through to measure",
+            number, unavailable_reason="Too little light gets through to measure"
         )
-    if isinstance(light, BeamField) and is_scanned(state, light):
-        # The scanners cut the beam, so what they let through is compared with the same light
-        # at the source plane: else the ratio would be that of a cut beam over a whole one.
-        (as_launched,) = launch_fields(state, [light], optic, pupil_x, pupil_y)
-        input_diameter_mm, input_widths_mm = _input_size(state, as_launched, through)
     direction = _directions(rays)[through]
     divergence_urad = rms_divergence_urad(direction, weights)
 
-    at_lens = _at_last_lens(state, rays, through)
-    output_diameter_mm = _diameter_mm(at_lens, direction)
     sections = has_cylinders(state)
-    output_widths_mm = _widths_mm(at_lens, direction)
-    narrowest_mm = min(output_widths_mm) if sections else output_diameter_mm
+    all_at_lens = _at_last_lens(state, rays, through)
+    narrowest_mm = (
+        min(_widths_mm(all_at_lens, direction))
+        if sections
+        else _diameter_mm(all_at_lens, direction)
+    )
     diffraction_urad = float("nan")
     if narrowest_mm > 0.0:
         diffraction_urad = 1.22 * light.wavelength_um * 1e-3 / narrowest_mm * 1e6
+
+    # The width: of the light that gets through, inside a Gaussian beam's 1/e^2 radius, in front
+    # and behind.
+    measured = _inside_gaussian_radius(state, light, pupil_x, pupil_y, through)
+    at_lens, leaving = _at_last_lens(state, rays, measured), _directions(rays)[measured]
+    output_diameter_mm = _diameter_mm(at_lens, leaving)
+    output_widths_mm = _widths_mm(at_lens, leaving)
+    input_diameter_mm = float("nan")
+    input_widths_mm = (float("nan"), float("nan"))
+    if isinstance(light, BeamField):
+        entering = launched_along[measured]
+        at_source = _at_source_plane(state, launched_at[measured], entering)
+        input_diameter_mm = _diameter_mm(at_source, entering)
+        input_widths_mm = _widths_mm(at_source, entering)
 
     result = CollimationResult(
         field_index=number,
@@ -163,6 +202,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         diffraction_angle_urad=diffraction_urad,
         output_diameter_mm=output_diameter_mm,
         input_diameter_mm=input_diameter_mm,
+        width_is=_width_is(state, light, through[spot.size :]),
     )
     magnifications = (float("nan"), float("nan"))
     if isinstance(light, BeamField) and result.is_collimated:
@@ -188,16 +228,85 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     return result
 
 
-def _input_size(
-    state: OpticalState, launched_rays, counted: np.ndarray
-) -> tuple[float, tuple[float, float]]:
-    """The diameter (mm) at the source plane, and the widths along x and y, of a beam's rays as
-    launched (not yet traced: they start at the start of the axis); ``counted`` marks which."""
-    direction = _directions(launched_rays)[counted]
-    crossing = np.column_stack([launched_rays.x, launched_rays.y])[counted]
+def _with_unweighted(pattern: SpotPupil, x: np.ndarray, y: np.ndarray) -> SpotPupil:
+    """The pattern with more pupil points behind its own, that count for nothing in averages."""
+    none = np.zeros(x.size)
+    return SpotPupil(
+        x=np.concatenate([pattern.x, x]),
+        y=np.concatenate([pattern.y, y]),
+        area=np.concatenate([pattern.area, none]),
+        drawn=np.concatenate([pattern.drawn, none.astype(bool)]),
+    )
+
+
+def _gaussian_contour(state: OpticalState, light: AnyField) -> tuple[np.ndarray, np.ndarray]:
+    """Pupil points round a Gaussian beam's 1/e^2 radius, where that is inside the pupil: rays
+    there show its width. None for uniform light, and where the pupil's rim is closer in."""
+    if not has_gaussian_profile(state, light):
+        return np.empty(0), np.empty(0)
+    angle = np.linspace(0.0, 2.0 * np.pi, CONTOUR_RAYS, endpoint=False)
+    x, y = np.cos(angle), np.sin(angle)
+    # The radii grow in proportion to the distance from the middle of the pupil.
+    distance = 1.0 / np.linalg.norm(gaussian_radii(state, light, x, y), axis=0)
+    inside = distance <= 1.0 + 1e-9  # the pupil's rim itself with a fill factor of 1
+    distance = np.minimum(distance, 1.0)
+    return (distance * x)[inside], (distance * y)[inside]
+
+
+def _inside_gaussian_radius(
+    state: OpticalState,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    through: np.ndarray,
+) -> np.ndarray:
+    """Which of the rays that get through (a mask) show the light's width: those inside a Gaussian
+    beam's 1/e^2 radius, or all of them for uniform light and where (nearly) none is inside."""
+    if not has_gaussian_profile(state, light):
+        return through
+    radii = np.linalg.norm(gaussian_radii(state, light, pupil_x, pupil_y), axis=0)
+    inside = through & (radii <= 1.0 + 1e-9)
+    return inside if np.count_nonzero(inside) >= MIN_FOCUS_RAYS else through
+
+
+def _width_is(state: OpticalState, light: AnyField, contour_through: np.ndarray) -> str:
+    """What the light's width is measured to (``CollimationResult.width_is``), from which of the
+    rays round a Gaussian beam's 1/e^2 radius (``_gaussian_contour``) get through."""
+    if not has_gaussian_profile(state, light):
+        return EDGE
+    if not contour_through.any():
+        return CUT_EDGE
+    return GAUSSIAN_WIDTH if np.sum(contour_through) == CONTOUR_RAYS else PARTLY_CUT
+
+
+def launched_diameter_mm(state: OpticalState) -> float:
+    """The diameter (mm) at the source plane of the selected beam's rays as launched, to the edge
+    of the outermost, whatever cuts them further on; NaN for an object point. For ratios to
+    ``output_diameter_mm`` of rays that nothing has cut."""
+    light = state.selected_field
+    if not isinstance(light, BeamField):
+        return float("nan")
+    pattern = spot_pupil()
+    (rays,) = launch_fields(state, [light], build_optic(state), pattern.x, pattern.y)
+    launched = np.asarray(rays.i, dtype=float) > 0
+    launched &= ray_weights(state, light, pattern.x, pattern.y) > 0.0  # not beside a scanner (#507)
+    if not launched.any():
+        return float("nan")
+    along = _directions(rays)[launched]
+    return _diameter_mm(_at_source_plane(state, _crossing(rays)[launched], along), along)
+
+
+def _crossing(rays) -> np.ndarray:
+    """A copy of where the rays are now: x and y (mm), one row each."""
+    return np.column_stack([rays.x, rays.y])
+
+
+def _at_source_plane(
+    state: OpticalState, launched_at: np.ndarray, direction: np.ndarray
+) -> np.ndarray:
+    """Where rays launched from the start of the axis cross the source plane: x and y (mm)."""
     to_source_mm = state.beam_reference_z() - AXIS_START_Z
-    crossing = crossing + to_source_mm * direction[:, :2] / direction[:, 2:]
-    return _diameter_mm(crossing, direction), _widths_mm(crossing, direction)
+    return launched_at + to_source_mm * direction[:, :2] / direction[:, 2:]
 
 
 def rms_divergence_urad(directions: np.ndarray, weights: np.ndarray | None = None) -> float:
@@ -220,8 +329,8 @@ def _at_last_lens(state: OpticalState, rays, through: np.ndarray) -> np.ndarray:
 
 
 def output_diameter_mm(state: OpticalState, rays, through: np.ndarray) -> float:
-    """The diameter (mm) of the light where it leaves the last lens, as ``compute_collimation``
-    gives it, from rays already traced; ``through`` marks those that get through."""
+    """The diameter (mm) of rays already traced where they leave the last lens, to the edge of
+    the outermost (not a Gaussian beam's 1/e^2 width); ``through`` marks those to count."""
     return _diameter_mm(_at_last_lens(state, rays, through), _directions(rays)[through])
 
 
@@ -239,21 +348,31 @@ def _across(points_mm: np.ndarray, direction: np.ndarray) -> np.ndarray:
     """
     offsets = np.zeros((len(points_mm), 3))
     offsets[:, :2] = points_mm - points_mm.mean(axis=0)
-    mean = direction.mean(axis=0)
-    mean = mean / np.linalg.norm(mean)
+    mean = _mean_direction(direction)
     return offsets - np.outer(offsets @ mean, mean)
 
 
+def _mean_direction(direction: np.ndarray) -> np.ndarray:
+    """The unit vector along the rays' mean direction."""
+    mean = direction.mean(axis=0)
+    return mean / np.linalg.norm(mean)
+
+
 def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
-    """Twice the farthest a ray is from the beam's middle, measured across the beam."""
-    return 2.0 * float(np.linalg.norm(_across(points_mm, direction), axis=1).max())
+    """The beam's greatest width in any direction, measured across the beam: from edge to edge,
+    so it is right for a beam cut on one side too."""
+    mean = _mean_direction(direction)
+    first = np.array([mean[2], 0.0, -mean[0]]) / np.hypot(mean[0], mean[2])  # x, across the beam
+    second = np.cross(mean, first)
+    along = _across(points_mm, direction) @ np.column_stack([first, second])  # n x 2
+    angle = np.linspace(0.0, np.pi, WIDTH_DIRECTIONS, endpoint=False)
+    return float(np.ptp(along @ np.vstack([np.cos(angle), np.sin(angle)]), axis=0).max())
 
 
 def _widths_mm(points_mm: np.ndarray, direction: np.ndarray) -> tuple[float, float]:
-    """The beam's width along x and along y: twice the farthest a ray is from its middle,
-    along each, measured across the beam."""
-    across = _across(points_mm, direction)
-    return 2.0 * float(np.abs(across[:, 0]).max()), 2.0 * float(np.abs(across[:, 1]).max())
+    """The beam's width along x and along y, from edge to edge, measured across the beam."""
+    width_x, width_y, _ = np.ptp(_across(points_mm, direction), axis=0)
+    return float(width_x), float(width_y)
 
 
 def _angular_magnification(

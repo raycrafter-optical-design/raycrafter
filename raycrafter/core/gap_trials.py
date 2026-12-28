@@ -19,7 +19,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import gaps, optic_builder
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.collimation import compute_collimation, output_diameter_mm
+from raycrafter.core.collimation import launched_diameter_mm, output_diameter_mm
 from raycrafter.core.design_check import (
     COLLIMATED_DIVERGENCE_URAD,
     FOCUS_FACTOR,
@@ -185,7 +185,7 @@ class GapTrials:
         self.input_diameter_mm = math.nan
         if request.task == EXPAND and request.magnification is not None:
             nearest = replace(self.state, selected_field_index=field_nearest_axis(state))
-            self.input_diameter_mm = compute_collimation(nearest).input_diameter_mm
+            self.input_diameter_mm = launched_diameter_mm(nearest)
 
     def require_light(self, start: Trial) -> None:
         """From now on, a trial may let no less light through than ``start``. A beam may reach as
