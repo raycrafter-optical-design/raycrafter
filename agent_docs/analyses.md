@@ -27,7 +27,7 @@ choose, as Zemax's plot, else -1 to 1) and
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.transmitted_beam`: how much of the on-axis beam gets through, for `compute_f_number`:
   `probe_transmitted_beam` -> `BeamProbe` (widest, equal-area and launched diameter). One line of rays
-  where every edge is round, else `spoke_points`; where the light is cut, `_Lines.edges` sends small batches
+  where every edge is round, else `_Spokes` (a mirror or rectangle that ends the light elsewhere than without it, `_ends_elsewhere`; any cut with a tilted plate on the bench); where the light is cut, `_Lines.edges` sends small batches
   between the last ray through and the next one, to `EDGE_PRECISION` (1e-5 of the beam's radius); an uncut beam costs
   no more rays. `transmitted_beam_diameter` is the widest.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
@@ -840,7 +840,7 @@ so with one that clips nothing every result equals the bench without it
 - A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
   the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
   16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`c.transmitted_beam`: f-number) is found from
-  72 lines (144 directions) where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (within 0.1 %; the f-number from the circle of the same area); a
+  72 lines (144 directions) where a mirror, or a rectangular lens, window or aperture or a tilted plate (#23, no cylinder on the bench), clips (within 0.1 %; the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
 
