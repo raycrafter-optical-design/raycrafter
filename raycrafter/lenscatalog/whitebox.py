@@ -23,6 +23,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,6 +55,7 @@ KNOWN_BLACK_BOXES = {
     "FTH100-1064": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
+    "LSM54-1050": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "TL200-2P2": ("Thorlabs", TUBE_LENSES, "Tube lens"),
 }
@@ -140,8 +142,38 @@ BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 # (``Surrogate.vendor_field_deg``, #575): between it and the fit's own the box is extrapolated. Not
 # in the packaged surrogates, which hold only the field they were sampled to.
 # - SL50-2P2: 11.5 degrees; the fit was sampled to 16.5, past the corner of a square scan (#575).
-# The other boxes' vendor ranges are not recorded here.
-BOX_VENDOR_FIELD_DEG = {"Thorlabs SL50-2P2": 11.5}
+# - LSM54-1050: 14.5 degrees; the fit was sampled to 24, past most of where the lens cuts its beam.
+# - LSM54-850: 14.5 degrees too; the fit goes to 21.
+# - LSM04-BB: 10.6 degrees; the fit goes to 16.
+# - TL200-2P2: images up to 11 mm from the axis, 3.15 degrees; the fit goes to 5.
+# Not recorded: the FTH100-1064, whose file turns the light with scan mirrors and has no field angles,
+# and the Cousa, whose file has fields to 3 degrees while the fit goes to 8.5.
+BOX_VENDOR_FIELD_DEG = {
+    "Thorlabs SL50-2P2": 11.5,
+    "Thorlabs LSM54-1050": 14.5,
+    "Thorlabs LSM54-850": 14.5,
+    "Thorlabs LSM04-BB": 10.6,
+    "Thorlabs TL200-2P2": 3.15,
+}
+
+
+# Boxes with the same optics in their vendor's files, and the wavelength (nm) that each is coated for
+# by its name: a search shows one row for them (``one_of_each``).
+SAME_OPTICS = ({"Thorlabs LSM54-850": 850.0, "Thorlabs LSM54-1050": 1050.0},)
+
+
+# What a user should know of a box that its numbers do not show, by part number: the lens
+# browser's tooltip and the agents' tools give it.
+BOX_NOTES = {
+    "Thorlabs LSM54-1050": (
+        "At the widest angles the real lens may pass less light than shown. This model follows "
+        "Thorlabs' Zemax file, which lets light out through 43 mm at the wide end; their drawing "
+        "gives a clear aperture of 35.4 mm there. A 6 mm beam reaches past that from about 16 "
+        "degrees; the file is made for up to 14.5 degrees. In Thorlabs' files this lens and the "
+        "LSM54-850 have the same optics: Zemax's rays through the two are the same, and only the "
+        "image plane is elsewhere, by 0.12 mm. The coatings are not in this model."
+    ),
+}
 
 
 # How wide (half, mm) each box is drawn and listed, by part number, whatever the fit's range: a
@@ -153,6 +185,7 @@ BOX_DRAWN_SEMI_APERTURE_MM = {
     "Pacific Optica Cousa": 21.636,
     "Thorlabs LSM04-BB": 16.244,
     "Thorlabs LSM54-850": 22.647,
+    "Thorlabs LSM54-1050": 21.5,  # its housing, and its aperture in the vendor's file
     "Thorlabs SL50-2P2": 14.588,
     "Thorlabs TL200-2P2": 24.979,
 }
@@ -318,6 +351,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         per_surface_apertures=PER_SURFACE_APERTURES,
         short_name=LISTED_NAMES.get(part_number, part_number),
         provenance="black-box",
+        notes=BOX_NOTES.get(part_number, ""),
     )
 
 
@@ -432,3 +466,26 @@ def package(input_folder: Path) -> dict:
             ),
         }
     return {"source": {"vendor": VENDOR_NAME, "n_lenses": len(lenses)}, "lenses": lenses}
+
+
+def one_of_each(
+    entries: Sequence[CatalogEntry], wavelength_nm: float
+) -> list[tuple[CatalogEntry, str]]:
+    """The entries with one for each set of the same optics (``SAME_OPTICS``), the one coated for
+    the nearest wavelength, in the first one's place; and with each the part number of the other
+    that it stands for ("" if none)."""
+    known = {entry.part_number: entry for entry in entries}
+    kept: list[tuple[CatalogEntry, str]] = []
+    done: set[str] = set()
+    for entry in entries:
+        if entry.part_number in done:
+            continue
+        coated = next((each for each in SAME_OPTICS if entry.part_number in each), {})
+        same = [name for name in coated if name in known]
+        same.sort(key=lambda name: abs(coated[name] - wavelength_nm))
+        done.update(same)
+        if len(same) < 2:
+            kept.append((entry, ""))
+        else:
+            kept.append((known[same[0]], same[1]))
+    return kept

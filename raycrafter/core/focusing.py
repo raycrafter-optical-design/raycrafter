@@ -68,10 +68,11 @@ from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
+from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.spots import SpotResult, rms_through_focus
-from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 FOCUS_ON_SPOT = "spot"  # the smallest RMS spot
@@ -113,7 +114,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     if best_z is not None:
         if criterion == FOCUS_ON_WAVEFRONT:
             best_z = _wavefront_focus_z(state, best_z, beam_width_at_last_lens_mm(state, spot))
-        if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
+        if not may_hold_image(state, best_z):  # a focus in front of a fold mirror behind the lens
             raise ValueError(
                 "The light comes to a focus in front of a fold mirror, where the image plane "
                 "cannot go, so it was left where it is"
@@ -157,10 +158,10 @@ def no_source_image_error(state: OpticalState) -> ValueError:
     # A scanner between lenses is not explained by where the source plane is.
     if link is None or link.is_on or (scans and link.plane != focal_links.SCANNER):
         return plain
-    source_z, elements = link.focus_z_mm, state.elements
+    source_z, elements = state.source_z - link.offset_mm, state.elements
     if scans:  # the image of the first mirror, moved with the scanner, from the lens on
         assert link.element_index is not None
-        source_z += elements[link.element_index].z - link.plane_z_mm
+        source_z = link.focus_z_mm + elements[link.element_index].z - link.plane_z_mm
         elements = elements[elements.index(state.focusing_elements[0]) :]
     on_focus = replace(state, imported_from=None, elements=elements, source_z=source_z)
     image_z = source_image_z(on_focus)
@@ -220,8 +221,15 @@ def _wavefront_focus_z(state: OpticalState, start_z: float, beam_width_mm: float
     return best_z
 
 
+def may_hold_image(state: OpticalState, image_z: float) -> bool:
+    """True if the image plane may be put at this z by name or by autofocus: anywhere behind the
+    last element, as a focus may be nearer than the room that is kept while dragging
+    (``behind_last_element_z``)."""
+    return image_z > state.last_back_z()
+
+
 def behind_last_element_z(state: OpticalState) -> float:
-    """The nearest the image plane may be behind the last element (mm)."""
+    """The nearest the image plane may be dragged behind the last element (mm)."""
     return state.last_back_z() + gaps.minimum_image_gap_mm(state)
 
 
@@ -246,14 +254,15 @@ def set_image_z(state: OpticalState, image_z: float) -> None:
     ------
     ValueError
         If the gap to the image plane is locked, ``image_z`` is not a finite number, or it is
-        nearer the last element than ``behind_last_element_z``.
+        not behind the last element (``may_hold_image``).
     """
     placement.refuse_if_image_gap_locked(state, "move the image")
     if not np.isfinite(image_z):
         raise ValueError("image_z_mm must be a finite number")
-    lowest_z = behind_last_element_z(state)
-    if image_z < lowest_z:
-        raise ValueError(f"The image plane must be at z >= {lowest_z:.1f} mm (behind the lenses)")
+    if not may_hold_image(state, image_z):
+        raise ValueError(
+            f"The image plane must be at z > {state.last_back_z():.2f} mm (behind the lenses)"
+        )
     state.image_z = float(image_z)
 
 
@@ -337,7 +346,8 @@ def scanner_image_z(state: OpticalState) -> float | None:
 
 
 def source_image_z(state: OpticalState) -> float | None:
-    """Where the lenses image the source plane (z in mm, paraxial).
+    """Where the lenses image the source plane (z in mm, paraxial), or with a tissue phantom its
+    emitter, inside the tissue.
 
     None if that image is not a real one behind the last element (virtual, at infinity, or
     further than FURTHEST_IMAGE_MM behind the last element).
@@ -352,6 +362,10 @@ def source_image_z(state: OpticalState) -> float | None:
     # A ray leaving the axis at the source plane with unit slope, as it leaves the last
     # surface; it crosses the axis again at the image of the source plane.
     distance_mm = state.first_surface_z() - state.source_z
+    light = state.selected_field
+    if isinstance(light, ObjectPoint) and light.in_tissue is not None:
+        index_above = medium_index(state.medium_at_source(), light.wavelength_nm)
+        distance_mm += light.in_tissue.apparent_depth_mm(index_above)
     height = a * distance_mm + b
     slope = c * distance_mm + d
     if slope == 0.0:

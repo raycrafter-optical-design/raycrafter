@@ -188,6 +188,7 @@ def _element_properties(element: AnyElement) -> dict:
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
         "objective": None if element.objective is None else element.objective.to_dict(),
+        "sine_condition": element.sine_condition,
         "provenance": element.provenance or None,
         "discontinued": vendors.is_discontinued(element.part_number, element.vendor),
         "reversed": element.is_black_box and element.flipped,
@@ -363,7 +364,8 @@ class DesignTools(
         is (null with no phantom): ``z_mm``, ``coverslip`` (its name, null for none) and
         ``medium``, what the light leaves the tissue into (the coverslip's glass, or with
         none the source gap's medium) and ``emitter`` where in it the light starts
-        (``set_emitter``).
+        (``set_emitter``). ``unscattered_rays`` says what the fields, its unscattered rays, fill
+        (null with no phantom).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -916,7 +918,10 @@ class DesignTools(
 
         With a scanning mirror in front of every lens, it is that scanner which moves (a
         close-coupled pair by its midpoint, both mirrors together); otherwise only the source
-        plane does. Before a black-box scan lens (by itself, not turned round) the scanner goes
+        plane does. With a tissue phantom it is the emitter that goes on F, not the tissue's top:
+        the middle of its thickness, where its unscattered rays look to come from once refracted
+        at the top (their smallest spot, so that autofocus agrees). The tissue moves, with the
+        coverslip on it. Before a black-box scan lens (by itself, not turned round) the scanner goes
         to the vendor's scan mirror position, the scan plane, which is not quite F.
 
         Refused, changing nothing, while a locked gap holds what would move to the lens, or if

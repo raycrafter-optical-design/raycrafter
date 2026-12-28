@@ -32,7 +32,7 @@ from raycrafter.gui.style import colour_with_alpha
 
 MOST_STRETCH = 4.0  # of the height over the length
 SIDE_MARGIN_PX = 48
-TOP_PX, BOTTOM_PX = 46, 46  # room for the names above and the lengths below
+TOP_PX, BOTTOM_PX = 58, 46  # room for the names above and the lengths below
 LENS_WIDTH_PX = 13.0
 LENS_STEP_PX = 15.0  # from one lens of a group to the next
 SPACE_BEYOND_PX = 6  # how far the band of a free space reaches beyond the light
@@ -108,8 +108,12 @@ class SketchView(QWidget):
         painter.setPen(QPen(QColor(palette.DETECTOR), 1.2))
         for line in sketch.housing:
             painter.drawPolyline(QPolygonF([self._at(z, y) for z, y in line]))
-        for plane in sketch.planes:
-            self._plane(painter, plane)
+        taken = [self._plane(painter, plane) for plane in sketch.planes]
+        for name in sketch.names:
+            middle = self._at(0.5 * (name.start + name.end), name.half_height)
+            self._words(
+                painter, middle.x(), middle.y() - 12, name.text, palette.LENS_HOVER, tuple(taken)
+            )
         for span in sketch.spans:
             if not span.is_space:
                 self._length(painter, span)
@@ -118,17 +122,30 @@ class SketchView(QWidget):
     def _at(self, z: float, y: float) -> QPointF:
         return QPointF(self._left + self._across * z, self._middle - self._up * y)
 
-    def _words(self, painter: QPainter, x: float, y: float, text: str, colour: str) -> None:
-        """Words centred on x, kept inside the drawing, the middle of their last line at y."""
+    def _words(
+        self,
+        painter: QPainter,
+        x: float,
+        y: float,
+        text: str,
+        colour: str,
+        taken: tuple[QRectF, ...] = (),
+    ) -> QRectF:
+        """Words centred on x, kept inside the drawing, the middle of their last line at y, or
+        higher where other words have ``taken`` that place. Returns their own place."""
         metrics = painter.fontMetrics()
         lines = text.split("\n")
         width = max(metrics.horizontalAdvance(line) for line in lines) + 8
         left = min(max(x - 0.5 * width, 2.0), self.width() - width - 2.0)
         height = metrics.height() * len(lines)
         box = QRectF(left, y + 0.5 * metrics.height() - height, width, height)
+        for other in taken:
+            if box.intersects(other):
+                box.moveBottom(other.top())
         painter.fillRect(box, colour_with_alpha(palette.PAPER, 215))  # over a band or the light
         painter.setPen(QColor(colour))
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        return box
 
     def _lens(self, painter: QPainter, lens: SketchLens) -> None:
         """The place of a lens or a group: pale glass, dashed, as it is still to be found."""
@@ -162,7 +179,8 @@ class SketchView(QWidget):
             path.quadTo(x - 2 * wide, y, x, y - half)
         return path
 
-    def _plane(self, painter: QPainter, plane: SketchPlane) -> None:
+    def _plane(self, painter: QPainter, plane: SketchPlane) -> QRectF:
+        """A plane and its name; where the name is."""
         colour = PLANE_COLOURS[plane.what]
         half = plane.half_height
         lean = half * self._up / self._across if plane.what == MIRROR else 0.0
@@ -173,7 +191,9 @@ class SketchView(QWidget):
         painter.drawLine(top, foot)
         y = top.y() if self._names_y is None else min(top.y(), self._names_y)
         x = self._at(plane.z, 0.0).x()
-        self._words(painter, x, y - 14, self._name_beside_lenses(painter, x, plane.name), colour)
+        return self._words(
+            painter, x, y - 14, self._name_beside_lenses(painter, x, plane.name), colour
+        )
 
     def _name_beside_lenses(self, painter: QPainter, x: float, name: str) -> str:
         """A plane's name, on two lines where on one it would run into a lens beside it."""

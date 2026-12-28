@@ -33,6 +33,7 @@ from raycrafter.core.pupil_density import (
 from raycrafter.core.pupil_quadrature import fitted_jacobian, polar_jacobian, polar_nodes
 from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens, bends_nothing
+from raycrafter.core.stated_aperture import stated_lens_aperture
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
@@ -40,7 +41,6 @@ from raycrafter.core.wavefront import (
     with_quadrature,
 )
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog import cousa, vendors, whitebox
 
 # The points of the pupil the waves come from: more than the Strehl ratio needs, as the sum over the
 # volume goes to where the light is far out of focus.
@@ -275,15 +275,23 @@ def last_lens(state: OpticalState) -> PlacedLens | None:
 
 
 def ends_in_ideal_lens(state: OpticalState) -> bool:
-    """True if nothing but an ideal lens makes the final cone: there is no glass behind it."""
+    """True if nothing but an ideal lens makes the final cone: there is no glass behind it. False
+    for one that obeys the sine condition itself (``sine_lens``)."""
     last = last_lens(state)
     bending = [element for element in state.elements if not bends_nothing(element)]
-    return last is not None and last.is_ideal_thin_lens and bending[-1] is last
+    if last is None or last.sine_condition:
+        return False
+    return last.is_ideal_thin_lens and bending[-1] is last
 
 
 def _sine_condition_na(numerical_aperture: float, index: float) -> float:
     """The NA an objective makes of the beam an ideal lens of its focal length gives this NA."""
     return numerical_aperture / math.sqrt(max(1.0 - (numerical_aperture / index) ** 2, 1e-6))
+
+
+def objective_takes_cone(numerical_aperture: float, index: float) -> bool:
+    """True if an objective could make the cone that an ideal lens makes at this NA."""
+    return _sine_condition_na(numerical_aperture, index) <= LARGEST_OBJECTIVE_SINE * index
 
 
 def by_sine_condition(
@@ -302,12 +310,18 @@ def focused_light(
     state: OpticalState, light: AnyField, wave: PupilWave, as_objective: bool = False
 ) -> FocusedLight:
     """The plane waves of a field's traced wave, which is at its focus. ``as_objective``: with an
-    objective in place of the ideal lens it comes from (``by_sine_condition``)."""
+    objective in place of the ideal lens it comes from (``by_sine_condition``), if one could pass
+    every ray."""
     phase, cosine_l, cosine_m, jacobian, brightness, area, through = _pupil_samples(
         state, light, wave
     )
     index = wave.image_index
     numerical_aperture = wave.numerical_aperture
+    if as_objective:
+        # A beam that leans has rays steeper than its own cone: past the index, no objective passes
+        # them. The lens is then left ideal.
+        sine = np.max(np.hypot(cosine_l, cosine_m)[brightness * area > 0.0], initial=0.0)
+        as_objective = objective_takes_cone(float(sine), index)
     if as_objective:
         cosine_l, cosine_m, jacobian = by_sine_condition(cosine_l, cosine_m, jacobian, index)
         numerical_aperture = _sine_condition_na(numerical_aperture, index)
@@ -371,16 +385,8 @@ def stated_numerical_aperture(state: OpticalState) -> float:
     last = last_lens(state)
     if last is None:
         return math.nan
-    if last.black_box is not None:  # its input is its back aperture
-        stated = None if last.flipped else whitebox.numerical_aperture(last.black_box)
-    elif cousa.is_cousa(last.part_number):  # its front is its back aperture, as a black box's
-        stated = None if last.flipped else cousa.NUMERICAL_APERTURE
-    elif not last.flipped:  # a catalogue design's front is its sample side
-        stated = None
-    else:
-        entry = vendors.load_catalog().get(last.part_number, last.vendor)
-        stated = None if entry is None else entry.numerical_aperture
-    return math.nan if stated is None else stated
+    stated, sample_in_front = stated_lens_aperture(last)
+    return math.nan if stated is None or sample_in_front else stated
 
 
 def evenly_filled_light(
@@ -484,10 +490,8 @@ def _light_with_enough_points(
     """A wave's light at its focus, with as many points of the pupil as the sums over a spot of its
     size need; or why it has no spot."""
     no_spot = LINE_FOCUS_REASON if has_cylinders(plane) else TOO_ABERRATED_REASON
-    as_objective = (
-        ends_in_ideal_lens(plane)
-        and _sine_condition_na(wave.numerical_aperture, wave.image_index)
-        <= LARGEST_OBJECTIVE_SINE * wave.image_index
+    as_objective = ends_in_ideal_lens(plane) and objective_takes_cone(
+        wave.numerical_aperture, wave.image_index
     )
     focused = focused_light(plane, light, wave, as_objective)
     if focused.spot_rms_mm > LARGEST_SPOT_RMS * focused.wavelength_mm / focused.cone:

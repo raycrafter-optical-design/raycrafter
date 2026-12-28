@@ -71,6 +71,7 @@ from raycrafter.core.footprint_diagram import (
     vertex_z_mm,
 )
 from raycrafter.core.media import medium_index
+from raycrafter.core.polarisation import share_at
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 
 EVALUATION_PLANE = "evaluation"  # the key of the evaluation plane
@@ -129,13 +130,15 @@ class CardLight:
 
     wavelength_nm: float
     irradiance: np.ndarray  # PIXELS x PIXELS, rows along y (first row at -half width), 0 to 1
+    share: float = 1.0  # of its light left by polarisers and beam splitter cubes
 
 
 @dataclass
 class AlignmentCardResult:
     """The light on the card; with none, ``unavailable_reason`` says why.
 
-    The irradiance of every wavelength is on one scale, its brightest pixel 1.
+    The irradiance of every wavelength is on one scale, its brightest pixel 1, without what
+    polarisers and beam splitter cubes on the way take from it: that is ``CardLight.share``.
     """
 
     plane: CardPlane
@@ -144,6 +147,7 @@ class AlignmentCardResult:
     diameter_x_mm: float = float("nan")  # D4-sigma of the selected field's light, along x
     diameter_y_mm: float = float("nan")
     centre_mm: tuple[float, float] = (float("nan"), float("nan"))  # of the selected field's light
+    light_share: float = 1.0  # ``CardLight.share`` of the selected field's light
     unavailable_reason: str = ""
 
 
@@ -227,20 +231,25 @@ def compute_alignment_card(
             target, z_mm, unavailable_reason=NO_LIGHT_REASON.format(target.label)
         )
 
+    def share(wavelength_nm: float) -> float:
+        return share_at(traced_state, wavelength_nm, element_index, behind=surface_number > 0)
+
     peak = max(float(picture.max()) for picture in by_wavelength.values())
     result = AlignmentCardResult(
         target,
         z_mm,
         [
-            CardLight(wavelength, picture / peak if peak > 0 else picture)
+            CardLight(wavelength, picture / peak if peak > 0 else picture, share(wavelength))
             for wavelength, picture in sorted(by_wavelength.items())
         ],
     )
-    selected = measured[_selected_source(traced_state, sources)]
+    selected_source = _selected_source(traced_state, sources)
+    selected = measured[selected_source]
     if selected is not None:
         light, spread = selected
         result.diameter_x_mm, result.diameter_y_mm = d4_sigma_mm(light, spread)
         result.centre_mm = light.centre
+        result.light_share = share(sources[selected_source].wavelength_nm)
     return result
 
 

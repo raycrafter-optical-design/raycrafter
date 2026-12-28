@@ -38,6 +38,9 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
   report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
   (``raycrafter.gui.tolerance_actions``).
+- Analyse > Lens optimiser… searches the catalogue for a design
+  (``raycrafter.gui.search_actions``), and Analyse > Optimise several gaps… sets the gaps of
+  the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
 - The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D,
@@ -96,10 +99,11 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, codex_connect, palette
+from raycrafter.core import phantom_settings
 from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
-from raycrafter.core.focusing import behind_last_element_z, image_z_within_limits
+from raycrafter.core.focusing import image_z_within_limits
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.light_cut_policy import exact_light_cuts, quick_light_cuts
@@ -229,7 +233,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
-        self.lens_searches = SearchActions(self)  # Edit > Find lenses
+        self.lens_searches = SearchActions(self)  # Analyse > Lens optimiser
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -241,6 +245,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.tools = ToolActions(self)  # what the palette's tools do
         self.catalogue_drawer.dismissed.connect(self.tools.escape)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
+        self.instrument_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
         self.objective_drawer.dismissed.connect(self.tools.escape)
@@ -388,7 +393,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # placement must not select it.
         self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
-        with self.tools.objectives.keeping_selection():
+        with self.tools.objectives.keeping_selection(), self.instruments.keeping_panel():
             self.side_view.rebuild_element_graphics()
         self.design_bar.refresh()
         self.field_editor.refresh()
@@ -478,7 +483,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window.activateWindow()
 
     def show_gaps_window(self) -> None:
-        """Optimise several gaps… (Edit, and a gap's menu): the form, search and result of
+        """Optimise several gaps… (Analyse, and a gap's menu): the form, search and result of
         ``raycrafter.gui.gaps_window``."""
         if self.gaps_window is None:
             self.gaps_window = GapsWindow(self)
@@ -536,7 +541,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             focus_z = self.model.autofocus(move_source=False)
         except ValueError:
             return
-        focus_is_in_view = behind_last_element_z(state) <= focus_z <= self.side_view.image_max_z()
+        # As near the last element as the Focus button goes: under 1 mm behind a collimator (#603).
+        focus_is_in_view = state.last_back_z() < focus_z <= self.side_view.image_max_z()
         if not focus_is_in_view:
             state.image_z = previous_image_z
 
@@ -587,6 +593,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.exact_spots.changed()
         self.show_present_tabs()
         start = time.perf_counter()
+        phantom_settings.follow_emitter(state)  # for the few edits made straight on the state
         try:
             self.apply_focus_locks()
         finally:
@@ -972,6 +979,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         """Show the right pane's plots, or a tool's panel, bottom right."""
         self.catalogue_drawer.set_open(widget is self.lens_browser)
         self.optomech_drawer.set_open(widget is self.optomech_browser)
+        self.instrument_drawer.set_open(widget is self.instrument_panel)
+        self.docked.make_room()
         self.scanner_drawer.set_open(widget is self.scanner_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.objective_drawer.set_open(widget is self.objective_panel)
@@ -980,6 +989,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         if widget in (
             self.lens_browser,
             self.optomech_browser,
+            self.instrument_panel,
             self.scanner_browser,
             self.custom_parts_panel,
             self.objective_panel,

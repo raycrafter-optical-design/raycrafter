@@ -9,6 +9,7 @@ switch (``set_finite_object``) converts every field at once.
 from __future__ import annotations
 
 import copy
+import math
 import numbers
 from dataclasses import replace
 
@@ -111,7 +112,14 @@ def set_rays_per_field(state: OpticalState, ray_count: int) -> None:
 
 
 def source_to_lens_mm(state: OpticalState) -> float:
-    """Distance (mm) from the source plane (a finite object's plane) to the first lens."""
+    """Distance (mm) from the source plane (a finite object's plane) to the first lens. From the
+    emitter of a tissue phantom, whose points are below that plane, it is to the first lens that
+    is not a window: the coverslip on the tissue is not what they are aimed at."""
+    light = state.fields[0] if state.has_points_in_tissue else None
+    if isinstance(light, ObjectPoint) and light.in_tissue is not None:
+        lens = state.first_lens_behind_windows()
+        if lens is not None:
+            return lens.z - state.source_z + light.in_tissue.depth_mm
     return state.first_lens_z() - state.source_z
 
 
@@ -160,10 +168,14 @@ def largest_field_angle_deg(state: OpticalState) -> float:
 def largest_angle_field_index(state: OpticalState) -> int:
     """The number of the field whose chief ray is furthest from the axis (the first if two tie).
 
-    This is the worst case that a comparison of designs shows. If every field is on the axis,
-    it is the selected field. The bench must have a field.
+    This is the worst case that a comparison of designs shows. A beam that a scanning mirror
+    turns counts by its scan angle: its own angle is that before the mirror. If every field is
+    on the axis, it is the selected field. The bench must have a field.
     """
-    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
+    angles = [
+        max(abs(chief_ray_angle_deg(state, light)), math.hypot(*light.scan_angles_deg))
+        for light in state.fields
+    ]
     largest = max(angles)
     if largest <= 0.0:
         return state.selected_field_index
@@ -421,6 +433,7 @@ def set_field_value(
         (``check_wavelength``), or an object point's NA would not be less than the index of
         the medium it is in (``media.check_numerical_apertures``).
     """
+    check_no_phantom(state)
     light_guide.check_may_set(state, [attribute])
     scanners.check_may_set(state, attribute, value)
     if attribute in ("angle_deg", "angle_x_deg"):
@@ -585,6 +598,15 @@ def _cross_with_wavelengths(state: OpticalState, wavelengths: list[float]) -> No
     )
     state.fields = crossed
     state.selected_field_index = selected_number * len(wavelengths) + within
+
+
+def check_no_phantom(state: OpticalState) -> None:
+    """ValueError if the fields may not be edited, as a tissue phantom's emitter makes them."""
+    if state.tissue_phantom is not None:
+        raise ValueError(
+            "With a tissue phantom its emitter sets the unscattered rays: change the emitter, "
+            "or take the phantom off"
+        )
 
 
 def set_finite_object(state: OpticalState, finite: bool) -> None:

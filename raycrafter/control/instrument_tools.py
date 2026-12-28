@@ -8,18 +8,22 @@ request raises its ``ValueError``.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from raycrafter.control.analysis_tools import json_number
 from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core import instruments
+from raycrafter.core.instrument_kinds import Publication
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
 
 
 def instrument_properties(state: OpticalState) -> list[dict]:
     """``get_design``'s ``instruments``: each instrument's id, kind, name, elements, inputs,
-    results, and its warnings in words (e.g. "mirror 2 clips the beam")."""
+    results (null for one that has no value, as the length of a focus that is not sharp), its
+    warnings in words (e.g. "mirror 2 clips the beam"), and its ``verdict``: what its panel in the window
+    says of it, "" for a kind without one."""
     described = []
     for assembly_id, instrument in sorted(state.instruments.items()):
         indices = [
@@ -28,6 +32,7 @@ def instrument_properties(state: OpticalState) -> list[dict]:
             if element.assembly_id == assembly_id
         ]
         results = instruments.instrument_results(state, indices[0])
+        explorer = instruments.kind_of(instrument.kind).explorer
         described.append(
             {
                 "id": assembly_id,
@@ -35,11 +40,25 @@ def instrument_properties(state: OpticalState) -> list[dict]:
                 "name": instruments.instrument_name(state, assembly_id),
                 "element_indices": indices,
                 "inputs": dict(instrument.inputs),
-                "results": {result.name: result.value for result in results},
+                "results": {
+                    result.name: result.value if math.isfinite(result.value) else None
+                    for result in results
+                },
                 "warnings": [result.text() for result in results if result.warning],
+                "verdict": "" if explorer is None else explorer.verdict(instrument.inputs).text,
             }
         )
     return described
+
+
+def _describe_paper(paper: Publication) -> dict[str, str]:
+    """A paper an instrument is taken from, as the tools give it."""
+    return {
+        "citation": paper.citation,
+        "validation_url": paper.validation_url,
+        "url": paper.url,
+        "licence": paper.licence,
+    }
 
 
 class InstrumentTools:
@@ -59,7 +78,10 @@ class InstrumentTools:
         Each has its ``kind`` (the name to pass), ``title``, ``description`` and ``inputs``:
         for each input its ``name``, ``label``, ``unit``, ``default``, ``minimum`` and
         ``maximum`` (or ``choices`` and what the window calls them, ``choice_labels``, for one
-        chosen from a list) and ``description``.
+        chosen from a list) and ``description``. One taken from a paper also has its
+        ``publication``: the paper's ``citation`` and ``url``, and its ``licence`` ("" if the paper
+        gives none). One whose menu entry opens a list has its ``presets``: for each its ``title``,
+        what it ``shows``, a few ``facts``, and the ``kind`` and ``inputs`` to pass, with the paper it follows.
         """
         kinds = []
         for kind in instruments.KINDS.values():
@@ -86,14 +108,29 @@ class InstrumentTools:
                         "description": spec.description,
                     }
                 )
-            kinds.append(
-                {
-                    "kind": kind.name,
-                    "title": kind.title,
-                    "description": kind.description,
-                    "inputs": inputs,
-                }
-            )
+            described: dict[str, object] = {
+                "kind": kind.name,
+                "title": kind.title,
+                "description": kind.description,
+                "inputs": inputs,
+            }
+            if kind.publication is not None:
+                described["publication"] = _describe_paper(kind.publication)
+            if kind.presets:
+                described["presets"] = [
+                    {
+                        "title": preset.title,
+                        "shows": preset.shows,
+                        "facts": dict(preset.facts),
+                        "kind": preset.kind,
+                        "inputs": dict(preset.inputs),
+                        "publication": _describe_paper(preset.publication)
+                        if preset.publication
+                        else None,
+                    }
+                    for preset in kind.presets
+                ]
+            kinds.append(described)
         return {"kinds": kinds}
 
     @says_where_medium_ends
@@ -111,7 +148,8 @@ class InstrumentTools:
         a plain assembly. ``get_design`` lists the instruments (``instruments``: id, kind, name,
         element_indices, inputs, results). The result includes ``instrument``, the new
         instrument's id. A telescope replaces the fields by beams on the axis and at the edge of
-        its field, at the wavelengths they had; ``set_instrument_inputs`` does so again.
+        its field, at the wavelengths they had; ``set_instrument_inputs`` does so again. One taken from
+        a paper brings the paper's light when it is placed as the first thing on the bench.
         """
         instrument_id = self.model.add_instrument(kind, inputs or {}, front_z_mm)
         return {**self.get_design(), "instrument": instrument_id}

@@ -145,7 +145,7 @@ def checked_image_radius(radius_mm: float | None) -> float:
         return math.inf
     if math.isnan(radius_mm) or abs(radius_mm) < SMALLEST_IMAGE_RADIUS_MM:
         raise ValueError(
-            f"The image radius must be at least {SMALLEST_IMAGE_RADIUS_MM:g} mm either way, "
+            f"The image radius must be {SMALLEST_IMAGE_RADIUS_MM:g} mm or more, positive or negative, "
             f"or 0 for a flat image, not {radius_mm!r}"
         )
     return float(radius_mm)

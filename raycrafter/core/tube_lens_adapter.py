@@ -7,6 +7,8 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
@@ -124,7 +126,25 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     lenses = {each.lens_count: each.lenses for each in result.coverage}
     fewer = lenses.get(3, 0) < lenses.get(1, lenses.get(2, 0)) and 3 in lenses
     left_out = ["Groups of three with the widest lenses: all would take too long."] if fewer else []
-    return reporter.report(asked, result, beside, THREES_WORDS, left_out)
+    return _with_the_distance(
+        reporter.report(asked, result, beside, THREES_WORDS, left_out), result
+    )
+
+
+def _with_the_distance(found: SearchResult, result: TubeLensResult) -> SearchResult:
+    """Say at which distance the numbers of lenses are compared, where the search chose it: one lens
+    by itself may be several times as good at another (0.22 at 87 mm, 0.05 at the 20 mm of a pair)."""
+    report, request = found.report, result.request
+    assert isinstance(request, TubeLensRequest)
+    if request.farthest_pupil_distance_mm is None or not report.summary:
+        return found
+    if request.most_lenses == request.fewest_lenses:
+        return found
+    said = (
+        f"All with the first lens {request.pupil_distance_mm:.0f} mm from the objective: fewer "
+        "lenses may do better at another distance."
+    )
+    return replace(found, report=replace(report, summary=f"{report.summary} {said}"))
 
 
 def _reporter(request: TubeLensRequest) -> Reporter:

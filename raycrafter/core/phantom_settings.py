@@ -13,20 +13,30 @@ without a coverslip) the source gap is what is above the tissue, the immersion o
 dry objective, and the light leaves the tissue straight into it; setting a phantom leaves it as
 it is, or puts back the medium it replaced if a coverslip has been taken away since.
 
-The emitter left unset (None) is ``default_emitter``: a disc as wide as the object field,
-1 um thick, at the top of the tissue, so it follows the fields as they change.
+The emitter left unset (None) is ``default_emitter``: a disc of 500 um radius, 5 um thick,
+100 um deep. With a phantom the emitter is the design's light: the fields are its unscattered
+rays, from its middle on the axis and at its edge, filling the objective (``follow_emitter``,
+``emitter_points``), and nothing else sets them.
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
+import copy
+import itertools
 import math
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import Any
 
-from raycrafter.core import collection, fields, media, scanners
+from raycrafter.core import fields, light_guide, media, scanners
+from raycrafter.core.emitter_points import (
+    NA_DECIMALS,
+    emitter_points,
+    on_source_plane,
+    unscattered_rays_text,
+)
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import material_label
 from raycrafter.core.scattered_collection import (
@@ -35,7 +45,7 @@ from raycrafter.core.scattered_collection import (
     phantom_medium,
     phantom_unavailable_reason,
 )
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.tissue_scattering import (
     NON_SCATTERING,
     UM_PER_MM,
@@ -55,9 +65,9 @@ PRESETS: dict[str, TissuePhantom] = {
     "NON_SCATTERING": NON_SCATTERING,
 }
 CUSTOM_NAME = "Custom phantom"
-DEFAULT_EMITTER_THICKNESS_UM = 1.0
-# The default emitter's radius when the object field has none (one on-axis point, or beams)
-MIN_EMITTER_RADIUS_UM = 1.0
+DEFAULT_EMITTER_THICKNESS_UM = 5.0
+DEFAULT_EMITTER_RADIUS_UM = 500.0
+DEFAULT_EMITTER_DEPTH_UM = 100.0
 SUMMARY_NAME_CHARS = 20  # of the phantom's name in the status bar, which must fit 1150 px
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
@@ -204,7 +214,12 @@ def set_tissue_phantom(
     else:
         # A medium the user chose since is no news here: only a medium put back is said
         restored = _restore_source_gap(state, say_kept=False)
+    if state.tissue_phantom is None:
+        light_guide.clear_light_guide(state)  # the emitter is the light now
+        fields.set_finite_object(state, True)
+        state.fields_before_phantom = tuple(copy.deepcopy(state.fields))
     state.tissue_phantom = phantom
+    follow_emitter(state)
     return ([restored] if restored else []) + phantom_warnings(state)
 
 
@@ -215,6 +230,16 @@ def clear_tissue_phantom(state: OpticalState) -> str:
     note = _restore_source_gap(state)
     state.tissue_phantom = None
     state.emitter = None
+    if state.fields_before_phantom:  # the user's own points come back (this session only)
+        state.fields = list(state.fields_before_phantom)
+        state.fields_before_phantom = ()
+        state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
+    state.fields = [
+        on_source_plane(light)
+        if isinstance(light, ObjectPoint) and light.in_tissue is not None
+        else light
+        for light in state.fields
+    ]
     state.source_gap_tissue = None  # no phantom, no tissue: whatever is left is a medium
     return note
 
@@ -292,7 +317,9 @@ def phantom_details(state: OpticalState) -> list[str]:
         + " above the tissue",
         f"Emitter: {shape}, {emitter.thickness_um:g} µm thick, {emitter.depth_um:g} µm deep"
         + default,
-        "Used only by the tissue-phantom analyses (scripts and agents: get_scattered_collection)",
+        "The emitter's photons, sent in every direction and scattered, are followed only by the "
+        "tissue-phantom analyses (scripts and agents: get_scattered_collection)",
+        unscattered_rays_text(state) + ": the spot, PSF and other plots are of these",
     ]
     return [*lines[:2], tissue_top_summary(state), *lines[2:], *phantom_warnings(state)]
 
@@ -329,18 +356,102 @@ def tissue_top_summary(state: OpticalState) -> str:
 # ---------------------------------------------------------------- the emitter
 
 
-def default_emitter(state: OpticalState) -> Emitter:
-    """The emitter of a design that sets none: a disc as wide as the object field (at least
-    ``MIN_EMITTER_RADIUS_UM``), ``DEFAULT_EMITTER_THICKNESS_UM`` thick, at the tissue top."""
-    radius_um = MIN_EMITTER_RADIUS_UM
-    if state.has_finite_object:
-        radius_um = max(radius_um, collection.object_radius_mm(state) * UM_PER_MM)
-    return Emitter("disc", radius_um=radius_um, thickness_um=DEFAULT_EMITTER_THICKNESS_UM)
+def follow_emitter(state: OpticalState) -> None:
+    """With a phantom, make the fields the emitter's unscattered rays (``emitter_points``): from
+    its middle on the axis and at its edge, filling the objective. Called after every edit
+    (``model_guards``), so they follow the objective too; nothing else sets them
+    (``fields.check_no_phantom``). The points keep their own colours."""
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return
+    colours = [light.colour for light in state.fields]
+    points = emitter_points(state, phantom, emitter_in_use(state))
+    state.fields = [
+        replace(point, colour=colour)
+        for point, colour in itertools.zip_longest(points, colours[: len(points)])
+    ]
+    state.selected_field_index = min(state.selected_field_index, len(state.fields) - 1)
+
+
+def settle_opened_phantom(state: OpticalState) -> str:
+    """Make a design just read from a file follow its emitter, and say what that changed ("" if
+    nothing).
+
+    A file of 0.1.8 or earlier may hold a phantom with no emitter of its own. That meant a disc
+    as wide as the object field, 1 um thick, at the tissue's top, which the design keeps, so
+    that its phantom gives the results it did. (A file of a newer version always holds the
+    emitter's values.) Its fields are then the emitter's (``follow_emitter``), which says so if
+    they were not (up to 0.1.8 object points of the user's; later, points at the tissue's top with
+    an NA of 0.1), and a light guide goes.
+    """
+    phantom = state.tissue_phantom
+    if phantom is None:
+        return ""
+    if state.emitter is None:
+        radius_mm = max(
+            (
+                math.hypot(light.height_x_mm, light.height_y_mm)
+                for light in state.fields
+                if isinstance(light, ObjectPoint)
+            ),
+            default=0.0,
+        )
+        state.emitter = Emitter("disc", radius_um=max(1.0, radius_mm * UM_PER_MM), thickness_um=1.0)
+    elif state.emitter == default_emitter():
+        state.emitter = None  # it was the default when it was saved
+    light_guide.clear_light_guide(state)
+    before = state.fields
+    follow_emitter(state)
+    if _same_points(before, state.fields):
+        return ""
+    state.fields_before_phantom = tuple(before)
+    return (
+        "its unscattered rays now start inside the tissue, from the middle and the edge of the "
+        "phantom's emitter, and fill the objective, in place of the fields in the file: spots and "
+        "other plots differ, the phantom's own results do not"
+    )
+
+
+def _same_points(before: list[AnyField], after: list[AnyField]) -> bool:
+    """Whether two lists of fields are the same object points: in the same places, with the same
+    wavelengths and NAs. (A traced NA may differ in its last decimal on another machine.)"""
+
+    def drawn(lights: list[AnyField]) -> list[tuple[float, ...]]:
+        return [
+            (
+                light.height_x_mm,
+                light.height_y_mm,
+                light.wavelength_nm,
+                light.numerical_aperture,
+            )
+            for light in lights
+            if isinstance(light, ObjectPoint)
+        ]
+
+    first, second = drawn(before), drawn(after)
+    if not len(first) == len(before) == len(second) == len(after):
+        return False
+    return all(
+        math.isclose(one, other, abs_tol=2.0 * 10**-NA_DECIMALS)
+        for ones, others in zip(first, second, strict=True)
+        for one, other in zip(ones, others, strict=True)
+    )
+
+
+def default_emitter() -> Emitter:
+    """The emitter of a design that sets none: a disc of ``DEFAULT_EMITTER_RADIUS_UM``,
+    ``DEFAULT_EMITTER_THICKNESS_UM`` thick, ``DEFAULT_EMITTER_DEPTH_UM`` deep."""
+    return Emitter(
+        "disc",
+        radius_um=DEFAULT_EMITTER_RADIUS_UM,
+        thickness_um=DEFAULT_EMITTER_THICKNESS_UM,
+        depth_um=DEFAULT_EMITTER_DEPTH_UM,
+    )
 
 
 def emitter_in_use(state: OpticalState) -> Emitter:
     """The design's emitter, or ``default_emitter`` if it sets none."""
-    return default_emitter(state) if state.emitter is None else state.emitter
+    return default_emitter() if state.emitter is None else state.emitter
 
 
 def design_phantom(state: OpticalState) -> tuple[TissuePhantom, Emitter]:
@@ -390,6 +501,7 @@ def set_emitter(
     emitter = replace(emitter_in_use(state), **changes)  # Emitter checks its values
     _check_emitter_fits(state.tissue_phantom, emitter)
     state.emitter = emitter
+    follow_emitter(state)
     return emitter
 
 
@@ -451,9 +563,13 @@ def phantom_from_file(data: object) -> TissuePhantom | None:
     return TissuePhantom(**values)
 
 
-def emitter_to_file(emitter: Emitter | None) -> dict | None:
-    """The emitter as a project file holds it (None: the default, ``default_emitter``)."""
-    return None if emitter is None else {key: getattr(emitter, key) for key in EMITTER_KEYS}
+def emitter_to_file(state: OpticalState) -> dict | None:
+    """The emitter as a project file holds it: with a phantom always its values, the default's
+    too, as None means another emitter to earlier versions (``settle_opened_phantom``)."""
+    if state.tissue_phantom is None and state.emitter is None:
+        return None
+    emitter = emitter_in_use(state)
+    return {key: getattr(emitter, key) for key in EMITTER_KEYS}
 
 
 def emitter_from_file(data: object) -> Emitter | None:

@@ -199,7 +199,7 @@ def objective_drawing(objective: AplanaticObjective, area: QRectF) -> ObjectiveD
         front_x = place(working_distance_mm, WORKING_DISTANCE)
 
     front_aperture = None
-    limit = objective.field_limit
+    limit = objective.applied_field_limit
     if isinstance(limit, FrontAperture):
         widest_px = area.height() / 2.0 - FRONT_BLADE_PX
         opening_px = 0.5 * limit.diameter_mm * scale
@@ -334,7 +334,7 @@ def field_edge_mm(objective: AplanaticObjective) -> float:
     """The height in the sample beyond which nothing gets through an objective with a field
     limit: the limit's own edge, or nearer the axis if the back aperture stops the light first
     (found by tracing, to one in ``FIELD_STEPS``)."""
-    limit = objective.field_limit
+    limit = objective.applied_field_limit
     sine = objective.sin_theta_max
     if isinstance(limit, FieldFalloff):
         edge_mm = limit.field_radius_mm
@@ -355,7 +355,7 @@ def field_edge_mm(objective: AplanaticObjective) -> float:
 def field_curve(objective: AplanaticObjective) -> FieldCurve | None:
     """The light collected across the field, by the objective's own trace; None without a field
     limit."""
-    limit = objective.field_limit
+    limit = objective.applied_field_limit
     if limit is None:
         return None
     edge_mm = field_edge_mm(objective)
@@ -763,7 +763,7 @@ class ObjectiveSketch(QWidget):
             (f"NA {objective.numerical_aperture:.3g}", INK),
             (f"{medium}n = {objective.object_index:.4g}", INK),
         ]
-        limit = objective.field_limit
+        limit = objective.applied_field_limit
         if isinstance(limit, FrontAperture):
             texts += [
                 ("front aperture", LIMIT),

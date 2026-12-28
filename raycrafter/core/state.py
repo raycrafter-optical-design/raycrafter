@@ -63,6 +63,7 @@ from raycrafter.core.state_fields import (  # noqa: F401 (re-exported)
     LightBeforeGuide,
     LightGuide,
     ObjectPoint,
+    PointInTissue,
     PolarisationKind,
     SetAsideSource,
     SourcePolarisation,
@@ -281,6 +282,12 @@ class PlacedLens:
         its diagonal sends the light.
     polarisation : PolarisationPlate or None
         Set only for a wave plate or a polariser (#592), which is also a (round) ``window``.
+    sine_condition : bool
+        True for an ideal lens that sends light to a sample as an objective does
+        (``raycrafter.core.sine_lens``, #593): a paraxial lens but for its real rays.
+    both_ways : bool
+        Of an ideal lens with ``sine_condition``: it obeys it for light from either side and of any
+        vergence (``sine_lens.FourierLens``, #605), so it can be part of a relay or met again.
     """
 
     part_number: str
@@ -311,6 +318,8 @@ class PlacedLens:
     outside_diameter_mm: float | None = None
     cube: BeamSplitterCube | None = None
     polarisation: PolarisationPlate | None = None
+    sine_condition: bool = False
+    both_ways: bool = False
 
     @property
     def has_outside_size(self) -> bool:
@@ -713,10 +722,11 @@ class OpticalState:
     tissue_phantom : TissuePhantom or None
         The scattering tissue whose top is the source plane (or a coverslip on it), for the
         tissue-phantom analyses; None (the default) if there is none
-        (``raycrafter.core.phantom_settings``). It changes no optics.
+        (``raycrafter.core.phantom_settings``). With one, its emitter sets the fields.
     emitter : Emitter or None
-        Where in the phantom the light starts; None (the default) for a disc as wide as the
-        object field (``phantom_settings.default_emitter``). It changes no optics.
+        Where in the phantom the light starts; None (the default) for
+        ``phantom_settings.default_emitter``. The fields are object points at its middle and
+        edge.
     source_medium_before_phantom : str or None
         The source gap's medium before ``phantom_settings.set_tissue_phantom`` filled it with
         the tissue (under a coverslip), so that clearing the phantom puts it back; None if the
@@ -776,6 +786,9 @@ class OpticalState:
     # switching back restores what the other kind cannot hold (``fields.set_finite_object``).
     # Not saved in files.
     set_aside_fields: tuple[AnyField, ...] = field(default=(), compare=False)
+    # The object points before a tissue phantom's emitter took their place, which
+    # ``phantom_settings.clear_tissue_phantom`` puts back. Not saved in files.
+    fields_before_phantom: tuple[AnyField, ...] = field(default=(), compare=False)
     # Where the source plane was before switching to object points moved it, and where it was
     # moved to (``fields.set_finite_object``). Not saved either.
     set_aside_source: SetAsideSource | None = field(default=None, compare=False)
@@ -990,6 +1003,25 @@ class OpticalState:
         focusing = self.focusing_elements
         return focusing[0].z if focusing else AXIS_START_Z
 
+    def first_lens_behind_windows(self) -> PlacedLens | PlacedMirror | None:
+        """The first lens or curved mirror that is not a window; None if there is none. It is what
+        the rays of a tissue phantom's emitter are aimed at, through a coverslip."""
+        return next(
+            (
+                element
+                for element in self.focusing_elements
+                if not (isinstance(element, PlacedLens) and element.window is not None)
+            ),
+            None,
+        )
+
+    @property
+    def has_points_in_tissue(self) -> bool:
+        """Whether the fields are the unscattered rays of a tissue phantom's emitter
+        (``emitter_points``), which start inside the tissue."""
+        light = self.fields[0] if self.fields else None
+        return isinstance(light, ObjectPoint) and light.in_tissue is not None
+
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
 
@@ -1034,11 +1066,13 @@ def state_to_dict(state: OpticalState) -> dict:
 
     A flat surface has an infinite radius. Python's ``json`` module writes and reads that as
     ``Infinity``, which is enough for RayCrafter talking to itself (``state_from_dict``).
-    ``set_aside_fields`` and ``set_aside_source`` are left out: they belong to the session,
-    not the design.
+    ``set_aside_fields``, ``set_aside_source`` and ``fields_before_phantom`` are left out: they
+    belong to the session, not the design.
     """
-    data = asdict(replace(state, set_aside_fields=(), set_aside_source=None))
-    del data["set_aside_fields"], data["set_aside_source"]
+    data = asdict(
+        replace(state, set_aside_fields=(), set_aside_source=None, fields_before_phantom=())
+    )
+    del data["set_aside_fields"], data["set_aside_source"], data["fields_before_phantom"]
     return data
 
 
@@ -1122,7 +1156,14 @@ def _field_from_dict(data: dict) -> AnyField:
     """A field from ``asdict`` output: it does not record the class, but only an object point
     has an NA."""
     if "numerical_aperture" in data:
-        return ObjectPoint(**{**data, "scan_angles_deg": tuple(data.get("scan_angles_deg", ()))})
+        in_tissue = data.get("in_tissue")
+        return ObjectPoint(
+            **{
+                **data,
+                "scan_angles_deg": tuple(data.get("scan_angles_deg", ())),
+                "in_tissue": None if in_tissue is None else PointInTissue(**in_tissue),
+            }
+        )
     return _beam_from_dict(data)
 
 

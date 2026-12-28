@@ -25,7 +25,7 @@ from raycrafter.core.relay_measures import (
     share_inside,
     spacing_per_focus,
 )
-from raycrafter.core.relay_request import RelayRequest, checked_relay
+from raycrafter.core.relay_request import RelayRequest, checked_relay, objective_sentences
 from raycrafter.core.relay_result import BETWEEN_PARTS, gain_sentence, no_relay
 from raycrafter.core.relay_search import find_scan_relays, lens_counts_of
 from raycrafter.core.searched_design import AsBuilt, PlacedPart
@@ -204,7 +204,7 @@ def test_a_beam_that_does_not_fit_the_back_aperture(result, beam_mm, fills):
 def test_a_design_on_the_limit_of_wander_says_so(result):
     relay = result.designs[0].relay
     for share, said in ((0.029, True), (0.02, False), (0.05, False)):
-        notes = relay_search._on_the_wander_limit(replace(relay, wander_share=share), ASKED)
+        notes = relay_search.on_the_wander_limit(replace(relay, wander_share=share), ASKED)
         assert bool(notes) == said
         assert not said or "about as far as the limit of 3 %" in notes[0]
 
@@ -223,9 +223,9 @@ def test_pairs_to_buy_are_set_up_for_parallel_light(result):
     assert any("fills" in note for note in pair.notes)
     # One whose mirror stands nearer than the scanner's room says so where it is compared
     (other,) = result.others_to_buy
-    assert other.name.startswith("Thorlabs LSM54-850") and other.pupil_distance_mm < 18.0
+    assert other.name.startswith("Thorlabs LSM54") and other.pupil_distance_mm < 18.0
     assert any("nearer than the 18 mm of room" in note for note in other.notes)
-    (sentence,) = [each for each in result.covered if "the bought Thorlabs LSM54-850" in each]
+    (sentence,) = [each for each in result.covered if "the bought Thorlabs LSM54" in each]
     assert "nearer than the 18 mm of room" in sentence
     # The mirror is imaged on the back aperture, so the beam stays there
     for each in (pair, *result.others_to_buy):
@@ -269,8 +269,14 @@ def test_a_design_opens_as_an_ordinary_one(result, tmp_path):
     bench = Bench(empty=True)
     best = result.designs[0]
     opened = bench.open_found_design(best)
-    assert len(opened["elements"]) == best.lens_count + 1  # and the ideal lens for the objective
-    assert {round(field["angle_deg"], 3) for field in opened["fields"]} == {0.0, 6.5, 13.0}
+    assert len(opened["elements"]) == best.lens_count + 2  # and the scanner and the objective
+    assert len(opened["fields"]) == 5
+    assert len(best.state.elements) == best.lens_count + 1  # as judged: with the slow ideal lens
+    assert [round(field.angle_deg, 3) for field in best.on_bench[1].state.fields[::3]] == [
+        0,
+        6.5,
+        13,
+    ]
     json.dumps(result.to_plain(), allow_nan=False)
     saved = result.save_projects(tmp_path)
     assert len(saved) == len(result.designs) + len(list(result.compared()))
@@ -331,3 +337,36 @@ def test_light_inside_the_aperture():
 def test_the_numbers_of_lenses():
     request = replace(ASKED, fewest_lenses=3, most_lenses=6)
     assert lens_counts_of(request) == [(2, 1), (2, 2), (2, 3), (3, 1), (3, 2), (3, 3)]
+
+
+def test_a_next_mirror_is_asked_for_by_the_beam_on_it():
+    filled = checked_relay(RelayRequest(back_aperture_mm=5.0, next_mirror="GVS001"))
+    assert filled.magnification == 1.25 and filled.free_space_mm == 18.0
+    # Longer focal lengths than in front of an objective, unless there is no room for them
+    assert filled.scan_focal_mm == (60.0, 100.0)
+    short = checked_relay(RelayRequest(back_aperture_mm=4.0, next_mirror="plain", longest_mm=200))
+    assert short.scan_focal_mm == pytest.approx((33.0, 55.0))
+    assert "objective" not in " ".join(objective_sentences(filled)).lower()
+    for changed, why in (
+        ({"objective_na": 0.8}, "not both"),
+        ({"back_aperture_mm": None}, "width of the beam"),
+        ({"next_mirror": "no such"}, "no such"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            checked_relay(
+                replace(RelayRequest(back_aperture_mm=5.0, next_mirror="plain"), **changed)
+            )
+
+
+def test_a_relay_onto_a_next_mirror_has_no_objective(tmp_path):
+    asked = replace(ASKED, next_mirror="plain", most_lenses=4, designs=1)
+    found = find_scan_relays(asked, small_relay_catalog())
+    best = found.designs[0]
+    assert best.objective is None and "next mirror" in best.light_sentence()
+    assert "of the light" not in best.light_sentence()  # the mirror is wider than the beam
+    assert [each.name for each in best.on_bench[0].state.elements][-1] == "Next scan mirror"
+    assert len(best.on_bench[0].state.elements) == best.lens_count + 2  # both mirrors
+    said = " ".join([*found.covered, *best.notes, *best.measures.transmission_notes])
+    assert "back aperture" not in said and "objective" not in said
+    json.dumps(found.to_plain(), allow_nan=False)
+    found.save_projects(tmp_path)

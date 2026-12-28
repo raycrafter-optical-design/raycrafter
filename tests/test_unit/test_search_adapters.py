@@ -20,6 +20,7 @@ from raycrafter.core import (
     scan_lens_adapter,
     search_adapter,
     search_finish,
+    search_forms,
     strehl_adapter,
     tube_lens_adapter,
 )
@@ -40,6 +41,7 @@ from raycrafter.core.search_forms import (
     FREE_SPACE,
     ONTO_DETECTOR,
     PULSE,
+    SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
 )
@@ -53,6 +55,7 @@ from raycrafter.core.search_report import (
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
+from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -98,8 +101,8 @@ def few_collecting_lenses(monkeypatch):
     few = LensSlot(focal_length_range_mm=(15.0, 21.0), diameter_range_mm=(24.0, 25.6))
     asked = collection_adapter.scene_of
 
-    def small_scene(values):
-        scene = asked(values)
+    def small_scene(values, source=None):
+        scene = asked(values, source)
         parts = tuple(few if isinstance(part, LensSlot) else part for part in scene.parts)
         return replace(scene, parts=parts)
 
@@ -132,7 +135,10 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     stands = next(
         each for each in report.designs[0].facts if each.name == "Objective to first lens"
     )
-    assert 100.0 <= float(stands.value.split()[0]) <= 300.0 and stands.detail
+    distance = stands.value.split()[0]
+    assert 100.0 <= float(distance) <= 300.0 and stands.detail
+    # One, two and three lenses are compared at one distance, which need not suit one lens best
+    assert f"All with the first lens {distance} mm from the objective" in report.summary
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))  # none was missed
     assert told[-1].best is not None and told[-1].best.low is not None  # judged as built
@@ -273,7 +279,7 @@ def test_a_beam_expander_search_from_values_to_report(monkeypatch):
     assert len(best.lengths) == best.lens_count - 1 and best.parts[-1].gap_after_mm is None
     facts = {fact.name: fact.value for fact in best.facts}
     shown = compute_collimation(result.benches[best.key])
-    assert facts["Beam behind"] == f"{shown.output_diameter_mm:.2f} mm"
+    assert facts["Beam out"] == f"{shown.output_diameter_mm:.2f} mm"
     assert float(facts["Free space"].removesuffix(" mm")) >= 20.0
     assert float(facts["Pulses behind"].removesuffix(" fs")) <= 120.0
     assert [each.lenses for each in report.lens_counts] == [2]  # one cannot expand a beam
@@ -302,18 +308,28 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
     report = result.report
     assert_told_in_order(told, report)
     assert {each.kind for each in report.beside} == {SIMPLE, BOUGHT}
+    # The SL50-2P2's own file ends at 11.5 degrees: its figure at 13 is marked wherever it stands
+    (bought,) = [each for each in report.beside if each.kind == BOUGHT]
+    assert bought.doubt == "beyond the maker's data (11.5\u00b0)"
+    assert bought.doubt in practice_words(report.measure, bought)
+    assert not any(each.doubt for each in report.everything if each is not bought)
     best = report.designs[0]
     facts = {fact.name: fact.value for fact in best.facts}
     summary = compute_design_summary(result.benches[best.key])
     assert facts["Focal length"] == f"{summary.effective_focal_length_mm:.1f} mm"
     assert float(facts["Scanner to first lens"].removesuffix(" mm")) >= 18.0
+    assert float(facts["Telecentric to within"].removesuffix("\u00b0")) >= 0.0
+    heading, words = form.outlook(values)[0]
+    assert heading == "Telecentric, to within 1\u00b0"
+    assert "a right angle at every scan angle" in words and "tube lens" in words
     assert form.problem({**values, "angle_deg": 20.0})[0] == "angle"  # more than the scanner turns
     assert "lost" in form.hints({**values, "beam_mm": 9.0})["beam"]
 
 
 def test_a_light_search_from_values_to_report(few_collecting_lenses):
     told = []
-    values = {**collection_adapter.joined_form().starting_values(), "edmund": False}
+    start = collection_adapter.joined_form().starting_values()
+    values = {**start, "edmund": False, "most_lenses": 3}
     result = collection_adapter.run(values, told.append, never)
     report = result.report
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
@@ -340,7 +356,9 @@ def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
     fractions = [each.fraction for each in told]
     assert fractions == sorted(fractions) and fractions[-1] <= 1.0
     assert told[-1].best is not None and len(told[-1].best.parts) == 4
-    assert all(len(design.parts) == 4 for design in result.report.designs)
+    counts = [row.lenses for row in result.report.lens_counts]
+    assert counts == [2, 3, 4] == sorted({len(design.parts) for design in result.report.designs})
+    assert "A third lens" in result.report.summary and "Take " in result.report.summary
     orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
     assert "2 lenses, DFM1/M, 2 lenses" in orders and "3 lenses, DFM1/M, 1 lens" in orders
 
@@ -363,13 +381,13 @@ def jobs():
 
 
 def test_every_joined_search_has_its_worker(jobs):
-    keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs)]
-    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, ONTO_DETECTOR]
+    keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs, OpticalState)]
+    assert keys == [TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE, EXPANDER, ONTO_DETECTOR]
     assert set(lens_search_worker.RUN) == set(keys)
 
 
 def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     run = tube.start(tube_values(most_lenses=1, edmund=False))
     assert run.progress().fraction == 0.0 and run.progress().doing
     deadline = time.monotonic() + 240.0
@@ -388,13 +406,13 @@ def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
 
 
 def test_a_search_that_makes_no_sense_fails_with_its_reason(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     with pytest.raises(RuntimeError, match="focal length"):
         ended(tube.start(tube_values(focal_mm=-5.0)))
 
 
 def test_a_search_can_be_finished_early_or_cancelled(jobs):
-    tube = lens_search_jobs.joined_searches(jobs)[0]
+    tube = lens_search_jobs.joined_searches(jobs, OpticalState)[0]
     run = tube.start(tube_values())
     run.finish_now()
     assert ended(run).stopped
@@ -508,7 +526,7 @@ def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
     minutes."""
     values = collection_adapter.joined_form().starting_values()
     search = collection_adapter.SEARCH
-    for cubes, share in ((0, 0.80), (1, 0.08)):
+    for cubes, share in ((0, 0.68), (1, 0.08)):
         scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
         told = []
         progress = collection_adapter._Progress(scene, told.append)
@@ -524,3 +542,8 @@ def test_a_light_form_without_cubes_asks_for_no_cube_and_says_so():
     box = next(box for row in form.every_row for box in row.boxes if box.key == "cube")
     assert box.shown is not None and not box.shown(values) and box.shown({**values, "cubes": 1})
     assert "no cube" in form.asked(values)
+
+
+def test_the_beam_expander_s_rows_are_the_beam_in_and_the_beam_out():
+    names = {row.key: row.name for row in search_forms.expander_form().every_row}
+    assert names["in"] == "Beam in" and names["out"] == "Beam out"

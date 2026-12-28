@@ -70,7 +70,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   inputs, front_z_mm)` (reply has `instrument`, its id), `set_instrument_inputs(element, inputs)`,
   `detach_instrument`, `remove_instrument`; inputs are a dict by name, as each kind has its own.
   `instrument_properties` gives `get_design` `instruments` (id, kind, name, element_indices, inputs,
-  results, warnings: `c.instruments.instrument_results`, so with the clipping check). Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
+  results (null if NaN), warnings: `c.instruments.instrument_results`, so with the clipping check; `verdict`: the panel's sentence, #605).
+  A kind with `presets` lists them in `list_instrument_kinds`, each with the `kind` and `inputs` to pass. Bench side: `raycrafter.instrument_methods` (`InstrumentInfo`, `instruments`, `instrument`,
   `instrument_kinds`, `add_instrument(kind, front_z_mm, **inputs)`, `set_instrument_inputs(element,
   **inputs)`, `detach_instrument`, `remove_instrument`).
 - `ct.scanner_tools` (#451, Stage 6): `DesignTools` mixin: `list_scanners(maker)` (read-only; the
@@ -145,7 +146,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
 - `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP, or
-  the scanner in front of every lens (#501), onto the first lens's F
+  the scanner in front of every lens (#501), onto the first lens's F (with a phantom its emitter)
   (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
   `c.focusing.SourceOffFocusError` (still a `ValueError`; over the link it arrives as one).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
@@ -213,8 +214,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `TubeLensJobs` of another `KIND`), `ct.scan_lens_worker` (`tube_lens_worker.answer_search`), `m.scan_lens_tools`
   (`SCAN_LENS_TOOL_NAMES`), `raycrafter.scan_lens_methods` `find_scan_lens`; `open_found_design` opens its designs too.
 - A scan lens and a tube lens together (#593, `c.relay_search`, catalog.md): the same: `ct.scan_relay_jobs` `ScanRelayJobs`,
-  `ct.scan_relay_worker`, `m.scan_relay_tools` (`SCAN_RELAY_TOOL_NAMES`), `raycrafter.scan_relay_methods` `find_scan_relay`. A design's
-  project has the scanner itself on the bench as a named design ("With the CRS 8 kHz").
+  `ct.scan_relay_worker`, `m.scan_relay_tools` (`SCAN_RELAY_TOOL_NAMES`), `raycrafter.scan_relay_methods` `find_scan_relay`. The
+  project of a design of either scan search has the scanner on the bench, and the fixed beams as second named design (`bench_designs`).
 - A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
   `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
   `find_beam_expander`. The tube lens, scan lens, expander and lens swap searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and all but the lens swap `adjustments=False` to leave out what to make adjustable.

@@ -195,10 +195,11 @@ class FootprintDiagramPanel(QWidget):
         # With scanners there is a field per scan point: a legend of them hides the plot (Rob,
         # 261221), and the points' places say which is which.
         with_legend = not scanners.has_scanners(state)
+        fill_beams = self.fill_beams_box.isChecked() or result.has_beam_without_rim
         for number, footprint in enumerate(result.footprints):
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
-            x, y, inside = rays_drawn(footprint, self.fill_beams_box.isChecked())
+            x, y, inside = rays_drawn(footprint, fill_beams)
             chief_x, chief_y = footprint.chief_ray_point
             if magnified is not None:  # about its own centre, which stays put
                 factor, (middle_x, middle_y) = magnified.factor, magnified.centres_mm[number]

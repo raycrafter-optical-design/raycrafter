@@ -200,6 +200,14 @@ class ModelFiles:
         self.state = state
         self.chosen_design = None
 
+    def open_versions(self, versions: list[NamedDesign]) -> None:
+        """As ``replace_bench`` with the first of these, and keep all of them as named designs: a
+        design that a search found, and the same in another form beside it. One that is in the
+        list already is not added again. Undo brings back the bench; the list keeps them."""
+        self.replace_bench(versions[0].state)
+        names = [named_designs.keep_version(self.named_designs, each) for each in versions]
+        self.chosen_design = names[0]
+
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
         # The fields follow the scanners, also after an edit that only reordered them.

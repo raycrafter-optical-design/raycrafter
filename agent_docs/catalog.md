@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.found_on_bench` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -92,7 +92,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths, `CatalogEntry.gaps_nm` the gaps between a surrogate's bands that do not meet (none for the packaged boxes; the browser's wavelength filter leaves a box out for a beam in one).
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
   each named in `KNOWN_BLACK_BOXES` (maker, category, family). Fitted to (deg, beam radius mm): Cousa 8.5, 13;
-  FTH100-1064 24, 9; LSM04-BB 16, 5; LSM54-850 21, 6; SL50-2P2 16.5, 6; TL200-2P2 5, 16. The drawn size is fixed in
+  FTH100-1064 24, 9; LSM04-BB 16, 5; LSM54-850 21, 6; SL50-2P2 16.5, 6; TL200-2P2 5, 16;
+  LSM54-1050 24, 6 (the same optics as the LSM54-850 in Thorlabs' files: `SAME_OPTICS`, a
+  search shows the two as one, `one_of_each`; its caveats are in `BOX_NOTES`,
+  which becomes `CatalogEntry.notes`). The drawn size is fixed in
   `BOX_DRAWN_SEMI_APERTURE_MM`, not taken from the fit (log 261226).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
@@ -150,7 +153,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.tube_lens_distance`: where the first lens stands if the search may choose (`TubeLensRequest.farthest_pupil_distance_mm`;
     the window only, not yet in scripts or MCP). `best_distance` tries 4 distances with one and two lenses and the search is
     done at the best; `good_range_mm` (`FoundDesign.good_pupil_range_mm`) halves towards each end with the worst Strehl
-    ratio in the best plane, 0.05 less being "about as good". Tests `test_tube_lens_distance`.
+    ratio in the best plane, 0.05 less being "about as good". Tests `test_tube_lens_distance`. One lens
+    may be far better elsewhere (0.22 at 87 mm, 0.05 at a pair's 20 mm), so the summary names the distance.
   - `c.tube_lens_search`: `find_tube_lenses(request, catalog, progress, stop)` -> `TubeLensResult`. `are_alike`
     (glass, any order), `_promise` / `_promise_measured` (which designs get the costly as-built analysis; see
     `SPHERICAL_SIZE_WEIGHT`), `as_built_wavelengths`, `_first_with_each_count` (the best pair and triple are always
@@ -159,15 +163,20 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.scan_lens_task`: `ScanTask(SearchTask)`: the mirror at the front focal point within limits, `even_focus` (one
     plane, worst point best), `even_merit`, costs for the angle at the image, the scan law and a missed focal length;
     `polish` moves gaps and mirror.
-  - `c.scan_lens_combinations`: `representatives`, `all_triples` (first-order filter as a table, third-order sums, best
-    20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
+  - `c.scan_lens_combinations`: `representatives` (one lens for each kind), `few_representatives` (no more than `MOST_KINDS`, for
+    triples: their time goes with the cube, and the swaps mend what a coarse choice misses), `all_triples` (first-order filter
+    as a table, third-order sums, best 20,000 traced), `improved_by_swaps` (each lens for every other). Lists are judged with `focal_length_waves=0`.
+  - `c.scan_lens_growth` `larger_designs`: four and five lenses, from the best with one fewer (every kind of lens in every
+    place) and from two beginnings drawn at random (a diverging lens first; two equal achromats last), each way gone on with
+    apart, as the grown ones crowd out beginnings that lead further; `varied` keeps the
+    best of each order of converging and diverging lenses, then exchanges as with three. `_searched_each_place(smaller=)`.
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
     for quality as built.
   - `c.scan_lens_measures`: `refocus_evenly`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
   - `c.scan_lens_request` `ScanLensRequest`, `checked_scan`, `mirror_sentence` (does the beam fit the mirror), `room_sentence`;
     `c.scan_lens_result` `ScanDesign` (`made_for`), `ScanLensResult` (`achromat_pair`, `others_to_buy`), `scan_bought_sentence`; `c.scan_lens_search` `find_scan_lenses`.
-  - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
+  - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_growth` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
 - `c.tube_lens_result` `comparison`: the first design against another in words, for all three searches; with
   `unknown_loss` for a bought lens (`bought_sentence`), whose own making errors nobody knows. Limits do not hold for what
   is only compared: `compared_notes` says so, in the notes and in the sentence.
@@ -179,7 +188,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
-- What to make adjustable, and quality against number of lenses (#593), for all three searches (`c.search_finish`:
+- ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced
+  (how deep the good ones stand: beside that number), and triples are formed among few kinds. `FoundDesign.all_coated`;
+  `with_coated` has the best coated designs judged too, for `search_finish.other_coatings_sentence` (`TubeLensResult.other_coatings`).
+- What to make adjustable, and quality against number of lenses (#593), for all searches (`c.search_finish`:
   `advise_designs` after the ranking, `compare_lens_counts`; a new recipe calls both):
   - WHAT THE RANKING ASSUMES IS ADJUSTED. Tube and scan lens (`searched_design.as_built`): in every build the image plane
     is refocused AND, where the tolerance analysis finds that one gap helps, that gap is set (+-2 mm; which:
@@ -194,7 +206,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     and the coarsest that cost <= `SLACK_STREHL`. The first `CHECKED_BUILDS` builds are traced (`quick_builds`); the difference is
     in `gain_error`. Off by more than `MODEL_OFF_STREHL` (very poor designs): `TRACED_IF_OFF` builds are traced instead.
   - `c.lens_counts` `quality_by_lens_count` -> `LensCountQuality` rows, `lens_count_advice`: from designs already judged,
-    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty.
+    listed or not. A lens must add `WORTH_A_LENS` and more than the builds' uncertainty; a change within
+    `SEARCHES_DIFFER` (what two searches of one question differ by) is "about the same". `CountRule`: by which figure (Strehl
+    ratio by default; points of light on a detector: `collection_results.LIGHT_RULE`). `most_possible`: says to allow one
+    more if the largest number allowed was worth it.
   - In the search window (`c.strehl_adapter`): the list from `needed`, "not sure" unless `is_sure`, then the focus and the
     plain spacers in its own words (`advice` would say the list twice); lens counts by `position` in `designs` (0: the one
     beside them of that `name`, or none), under `lens_count_advice`; `adjusted_gap` in the design's notes.
@@ -212,11 +227,24 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - `c.relay_measures`: `build_relay`: source plane = middle of the mirror; an IDEAL LENS (no errors, f / 10; as wide as a beam that overfills the aperture) at the back aperture, marked
     as such, stands for the objective. Refocusing behind it = moving scan lens and tube lens apart (`spacing_per_focus`).
-    `measure_relay` -> `DesignMeasures` + `RelayMeasures`; `with_scanner`: the scanner on the bench, a named design of the project.
+    `measure_relay` -> `DesignMeasures` + `RelayMeasures`.
+  - `c.found_on_bench` `put_on_bench` (relay AND scan lens search, at their end): `FoundDesign.on_bench`, two `NamedDesign`s: first
+    `with_scanner` (one wavelength, 5 angles, uniform beam as judged; no scanner named: `plain_mirror_mm`), then the fixed beams. The
+    project file, `open_found_design`, the window's button and Compare take the first; `FoundDesign.state` stays what was judged (slow
+    lens): curves and measures use that. Relay: `with_real_objective` = `c.sine_lens` of `objective_for` (given, else 15 mm, else the shortest
+    for NA 0.95), focused again. A thin ideal lens there flatters (0.02 to 0.12 at f = 15 to 10 mm). The bench's tolerance set has every
+    colour, and the scan-to-tube gap as compensator. Window: `SearchResult.on_bench` -> `WorkerSearch.versions` -> `OpticalModel.open_versions`.
+  - Onto a NEXT SCAN MIRROR in place of an objective: `RelayRequest.next_mirror` (None, `PLAIN` or a scanner's part number;
+    `back_aperture_mm` is then the beam's width on it, `NEXT_MIRROR_SPACE_MM` the room). The search is the same: only the words
+    (`arrives_at`), the focal lengths (`SCAN_FOCAL_ONTO_MIRROR_MM`: 1:1 at 4 mm and 13 deg, four lenses give 0.42 as built within
+    60 mm and 0.66 within 100 mm, five 0.76, six 0.82; 5 mm wide on the next mirror 0.73, 0.83, 0.84, so there five do) and the bench differ: `put_between_mirrors`, no ideal lens, so the space between
+    scan and tube lens (about 1 mm) sets the search's one focus for the whole scan (`parallel_on_the_whole`); the bench does not tolerance parallel light; the scanner stands still (`angle_count=1`), for a
+    catalogue scanner cannot be told not to scan and owns the fields.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
-    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`).
+    `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
+    `on_better` first while the lists are made (`_EarlyBest`).
   - `adjustments.relay_advice`; `lens_counts` takes the numbers of lenses to compare (`counts`).
-  - Tests: unit `test_relay_search` `test_scan_relay_jobs`, table `tests/small_relay_table.py`.
+  - Tests: unit `test_relay_search` `test_scan_relay_jobs` `test_found_on_bench`, table `tests/small_relay_table.py`.
 - The beam expander from catalogue lenses (#593): parallel in, parallel out, so no focal length, image or field.
   - `c.expander_task`: `ExpanderTask`: `solved` (the gaps in closed form: two lenses, parallel light; three, the exact ratio
     too), `allowed`, `sums` (third order + colour, foci counted), `trace` (one fan, RMS wavefront against a plane wave).

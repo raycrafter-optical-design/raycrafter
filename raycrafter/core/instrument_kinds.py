@@ -21,7 +21,9 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from raycrafter.core.state import AnyElement, InstrumentInput
+from raycrafter.core.materials import AIR
+from raycrafter.core.opening_view import OpeningView
+from raycrafter.core.state import AnyElement, InstrumentInput, ScanPattern
 
 
 @dataclass(frozen=True)
@@ -173,6 +175,183 @@ class TelescopeOptics:
 
 
 @dataclass(frozen=True)
+class InstrumentLight:
+    """The light an instrument is made for: one beam, which its scanners turn.
+
+    Attributes
+    ----------
+    diameter_mm : float
+        The beam's width where it enters.
+    wavelength_nm : float
+        Its wavelength.
+    polarised : bool
+        True for light polarised along y, for an instrument with a polarising cube.
+    scan_pattern : ScanPattern
+        Which combinations of two scanners' angles are fields.
+    source_gap_mm : float
+        How far in front of the instrument the source plane is, so that the light is seen arriving
+        at a mirror.
+    gaussian : bool
+        True for a laser beam, whose ``diameter_mm`` is the 1/e^2 diameter; False for one that is
+        evenly bright.
+    """
+
+    diameter_mm: float
+    wavelength_nm: float
+    polarised: bool = False
+    scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS
+    source_gap_mm: float = 0.0
+    gaussian: bool = False
+
+
+VALIDATION_PAGE = "https://raycrafter.org/evaluation/designs/{}/HTML_summary/index.html"
+
+
+@dataclass(frozen=True)
+class Publication:
+    """Where a published instrument comes from, and what the window says of it before it is placed.
+
+    Attributes
+    ----------
+    introduction : tuple of str
+        A few short paragraphs of plain text for a microscopist: what the instrument is for, and
+        what is put on the bench.
+    authors, paper_title, journal : str
+        The paper; ``journal`` with its volume, page and year.
+    url : str
+        The paper's address, a DOI link.
+    licence, licence_url : str
+        The licence the design is published under and the address of its text; "" if the paper
+        gives none.
+    validation : str
+        The design's folder in the evaluation repository, e.g. "from_raycrafter/diesel2p", whose
+        page compares RayCrafter with Zemax; "" if there is none.
+    validation_text : str
+        What was compared, in a sentence for the user.
+    """
+
+    introduction: tuple[str, ...]
+    authors: str
+    paper_title: str
+    journal: str
+    url: str
+    licence: str = ""
+    licence_url: str = ""
+    validation: str = ""
+    validation_text: str = ""
+
+    @property
+    def validation_url(self) -> str:
+        """The address of the page that compares RayCrafter with Zemax ("" if there is none)."""
+        return VALIDATION_PAGE.format(self.validation) if self.validation else ""
+
+    @property
+    def citation(self) -> str:
+        """The paper in one line, for agents and scripts."""
+        authors = self.authors.replace("\u00a0", " ")  # they keep a name on one line in the window
+        return f'{authors}, "{self.paper_title}", {self.journal}'
+
+
+@dataclass(frozen=True)
+class InstrumentPreset:
+    """One of the instruments a kind offers by name, each with inputs of its own (#605): the
+    Instruments menu then opens a list of them.
+
+    Attributes
+    ----------
+    title : str
+        What the list calls it.
+    shows : str
+        One or two sentences: what it is there to show.
+    facts : tuple of (str, str)
+        A few key numbers, each with its name, e.g. ("Remote lens", "f 30 mm").
+    kind : str
+        The kind it is one of (a key of ``instruments.KINDS``): not always that of the list.
+    inputs : mapping
+        The inputs that differ from the kind's defaults.
+    sketch : tuple of str
+        What the light meets between its moving mirror and the sample, for a small drawing: "mirror",
+        "objective", "lens", "cube", "scanners" and "sample", in order.
+    publication : Publication or None
+        The paper it comes from, and the page that compares it with Zemax.
+    """
+
+    title: str
+    shows: str
+    facts: tuple[tuple[str, str], ...]
+    kind: str
+    inputs: Mapping[str, InstrumentInput]
+    sketch: tuple[str, ...] = ()
+    publication: Publication | None = None
+
+
+@dataclass(frozen=True)
+class InstrumentCurve:
+    """A curve of an instrument's panel: one quantity against another as one input sweeps.
+
+    The stretch of it with ``y`` at or above ``threshold`` is marked, from ``marked[0]`` to
+    ``marked[1]`` (None if there is none), and ``text`` says so.
+    """
+
+    x: tuple[float, ...]
+    y: tuple[float, ...]
+    threshold: float
+    marked: tuple[float, float] | None
+    text: str
+
+
+@dataclass(frozen=True)
+class InstrumentVerdict:
+    """What an instrument's panel says of its inputs in words, and whether it is good news."""
+
+    text: str
+    is_good: bool
+
+
+@dataclass(frozen=True)
+class InstrumentExplorer:
+    """The panel of an instrument that is there to be played with (#605): a slider or a list for
+    each input, which change it at once with no Rebuild, its ``results``, and a curve.
+
+    Attributes
+    ----------
+    readings : tuple of str
+        The results it shows, by name, in order.
+    verdict : callable
+        ``verdict(inputs)``: the sentence under them.
+    curve : callable
+        ``curve(inputs, should_stop)``: the curve, worked out on a thread; it asks ``should_stop()``
+        now and then, and returns None if that is True.
+    here : callable
+        ``here(results)``: the point of the plot that the present inputs are at, (x, y).
+    curve_title : str
+        What the plot is of.
+    curve_labels : tuple of str
+        What its x and y are, with their units.
+    curve_limits : tuple of float
+        (x from, x to, y from, y to) of the plot, which stay put as the curve changes.
+    swept_input : str
+        The input that the curve sweeps: changing it moves the point and not the curve.
+    slider_limits : callable
+        ``slider_limits(inputs)``: the smallest and largest value each number slides over, by name.
+    is_used : callable
+        ``is_used(name, inputs)``: False for an input that changes nothing beside the others, e.g.
+        the focal length of a lens that is a catalogue part.
+    """
+
+    readings: tuple[str, ...]
+    verdict: Callable[[Mapping[str, InstrumentInput]], InstrumentVerdict]
+    curve: Callable[[Mapping[str, InstrumentInput], Callable[[], bool]], InstrumentCurve | None]
+    here: Callable[[list[InstrumentResult]], tuple[float, float]]
+    curve_title: str
+    curve_labels: tuple[str, str]
+    curve_limits: tuple[float, float, float, float]
+    swept_input: str
+    slider_limits: Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]]
+    is_used: Callable[[str, Mapping[str, InstrumentInput]], bool] = lambda _name, _inputs: True
+
+
+@dataclass(frozen=True)
 class InstrumentKind:
     """A kind of instrument: its inputs, how it is built, and the results it shows.
 
@@ -201,6 +380,17 @@ class InstrumentKind:
         ``focus_behind_mm(inputs)``: how far behind its last element its image is (mm), for an
         instrument that forms one of its own (a telescope at prime focus). The image plane is
         put there while the instrument is the last thing on the bench. None for none.
+    image_medium : str
+        What is between its last element and that image, e.g. tissue behind a coverslip; put
+        there when it is placed as the last thing on the bench.
+    light : InstrumentLight or None
+        The light it is made for, which takes the place of the bench's when it is placed as the
+        first thing on the bench; the user may change it afterwards. None to leave the light as it
+        is.
+    publication : Publication or None
+        For an instrument taken from a paper: where it comes from. The Instruments menu lists these
+        last, below a divider, and shows this in place of asking for the inputs, which are on
+        the context bar once it is on the bench.
     collimating_focus_behind_mm : callable or None
         ``collimating_focus_behind_mm(inputs)``: for a telescope whose ``focus_behind_mm`` is not
         the d line's paraxial focus (a refractor's is a compromise), where that focus is, which
@@ -238,6 +428,20 @@ class InstrumentKind:
     opens_folded : bool
         True for a kind whose bench the window opens in the folded side view (#498), because
         the straight view of its mirrors is the more confusing one (SCT, Newtonian, Hubble).
+    opening_view : OpeningView or None
+        The plots the window shows when it is placed from the menu; None to leave them as they are.
+    return_pass : callable or None
+        ``return_pass(inputs)``: for an instrument in which a mirror sends the light back through the
+        elements in front of it (#605), how many elements are in front of that mirror. The light goes
+        back as far as the first of them, and ``build`` makes the elements of the way back too.
+    beam_diameter_mm : callable or None
+        ``beam_diameter_mm(inputs)``: for an instrument whose inputs set the width of the beam that
+        enters it. The bench's beam is given it when the instrument is placed first on the path,
+        and again when a rebuild changes it, also behind a fold mirror put in front of it.
+    presets : tuple of InstrumentPreset
+        The instruments that the menu lists, in place of asking for this kind's inputs.
+    explorer : InstrumentExplorer or None
+        For an instrument to be played with: its panel.
     """
 
     name: str
@@ -258,6 +462,14 @@ class InstrumentKind:
     in_instruments_menu: bool = True
     single_part: bool = False
     opens_folded: bool = False
+    opening_view: OpeningView | None = None
+    image_medium: str = AIR
+    light: InstrumentLight | None = None
+    publication: Publication | None = None
+    return_pass: Callable[[Mapping[str, InstrumentInput]], int] | None = None
+    beam_diameter_mm: Callable[[Mapping[str, InstrumentInput]], float] | None = None
+    presets: tuple[InstrumentPreset, ...] = ()
+    explorer: InstrumentExplorer | None = None
 
     def default_name(self, inputs: Mapping[str, InstrumentInput]) -> str:
         """What an instrument of this kind with these inputs is called on the bench until the

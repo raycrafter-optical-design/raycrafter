@@ -16,10 +16,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, GAP, AdjustmentAdvice
+from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.black_box_notes import past_vendor_field
+from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.mount_presets import DEFAULT_MOUNT
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_adapter import (
     News,
     Teller,
@@ -55,15 +58,18 @@ WORDS = ((0.9, "very sharp"), (0.8, "sharp"), (0.5, "soft"), (0.0, "blurred"))
 WORDS_WITHOUT_IMAGE = ((0.9, "nearly perfect"), (0.8, "good"), (0.5, "fair"), (0.0, "poor"))
 USUAL_LOWEST = 0.7  # of the scale, unless a design is below it
 MOST_ADVICE = 4  # what is said to help a request that nothing can meet
-ORDINALS = ("first", "second")  # gaps
 IN_THE_WAY = "IN THE WAY: "  # in the engines' sentences on the two limits
 
 # The stages, in order
 READ, FEW, THREES, CHECK, BUILD, ADJUST = "read", "few", "threes", "check", "build", "adjust"
+FOURS, FIVES = "fours", "fives"
+LARGER = {"Three lenses": (3, THREES), "Four lenses": (4, FOURS), "Five lenses": (5, FIVES)}
 STAGE_NAMES = {
     READ: "Read the lenses",
     FEW: "Try every pair",
     THREES: "Try groups of three",
+    FOURS: "Add a fourth lens",
+    FIVES: "Add a fifth lens",
     CHECK: "Check the best in full",
     BUILD: "Tolerancing the best designs",
     ADJUST: "Find what to make adjustable",
@@ -73,6 +79,9 @@ DOING_THREES = (
     ("moving", "setting the gaps of the best"),
     ("exchanging", "changing one lens at a time in the best"),
     ("tracing", "the best, with real rays"),
+    ("adding", "in every place of the best with fewer"),
+    ("diverging lens first", "beginning with a diverging lens"),
+    ("equal achromats", "ending with two equal achromats"),
     ("", "every group, quickly"),
 )
 Advice = tuple[str, str]  # the key of a row of the form, and what to do there
@@ -155,7 +164,7 @@ class Steps:
     ) -> None:
         self.shares = shares
         absent = {
-            THREES: 3 not in shares.by_count,
+            **{key: count not in shares.by_count for count, key in LARGER.values()},
             BUILD: not shares.build,
             ADJUST: not shares.adjust,
         }
@@ -174,19 +183,22 @@ class Steps:
             self._tell(READ, 0.0, text.partition(": ")[2])
         elif text.startswith(("One lens", "Two lenses")):
             self._tell(FEW, fraction / few if few else 1.0)
-        elif text.startswith("Three lenses"):
+        elif text.startswith(tuple(LARGER)):
             doing = next(words for start, words in DOING_THREES if start in text)
-            self._tell(THREES, (fraction - few) / shares.by_count[3], doing)
+            count, stage = LARGER[text.partition(":")[0]]
+            before = sum(share for fewer, share in shares.by_count.items() if fewer < count)
+            if count in shares.by_count:  # else it is only what larger ones are grown from
+                self._tell(stage, (fraction - before) / shares.by_count[count], doing)
         elif text.startswith("Checking"):
             doing = text.removeprefix("Checking ").removesuffix(" with RayCrafter's analyses")
             within = (fraction - shares.search) / shares.check
             self._tell(CHECK, within, doing if " of " in doing else "")
         elif text.startswith("As built"):
             within = (fraction - checked) / shares.build
-            self._tell(BUILD, within, _which_design(text.removeprefix("As built, ")))
+            self._tell(BUILD, within, which_design(text.removeprefix("As built, ")))
         elif text.startswith("What to adjust"):
             within = (fraction - checked - shares.build) / shares.adjust
-            self._tell(ADJUST, within, _which_design(text.removeprefix("What to adjust, ")))
+            self._tell(ADJUST, within, which_design(text.removeprefix("What to adjust, ")))
 
     def _tell(self, key: str, within: float, doing: str = "") -> None:
         stage = self.keys.index(key)
@@ -199,7 +211,7 @@ class Steps:
         self.teller.measure = reporter.measure([self.teller.best], built)
 
 
-def _which_design(text: str) -> str:
+def which_design(text: str) -> str:
     """ "design 2 of 9 (LA1 + LB2)" of an engine's "design 2 of 9 (LA1 + LB2): tracing"."""
     doing = text.rsplit("): ", 1)[0]
     return doing + ")" * (doing.count("(") - doing.count(")"))
@@ -232,12 +244,19 @@ class Reporter:
         Where the worst Strehl ratio is taken, e.g. "at the worst place of the image".
     has_image : bool
         False if the light leaves parallel.
+    shown_as : callable, optional
+        The bench to draw a design from, if not its own.
+    set_parallel : str
+        What is set to make the light parallel, where a design has an image only because an ideal
+        lens stands for the objective behind it; empty for all others.
     """
 
     request: Any
     facts: Callable[[FoundDesign], list[Fact]]
     judged_at: str
     has_image: bool = True
+    shown_as: Callable[[FoundDesign], OpticalState] | None = None
+    set_parallel: str = ""
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
         """The Strehl ratio in practice; the design's own if none was toleranced."""
@@ -250,7 +269,9 @@ class Reporter:
         ]
         lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
         design = "The design itself is without errors"
-        if self.has_image:
+        if self.set_parallel:
+            design += ", with one focus for all angles and colours"
+        elif self.has_image:
             design += ", focused where the image as a whole is sharpest"
         practice = (
             f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
@@ -278,7 +299,8 @@ class Reporter:
         elif as_built is not None:
             value, low, high = as_built.median_strehl, as_built.low_strehl, as_built.high_strehl
         wavelengths = self.request.wavelengths_nm
-        advice = design.adjustments
+        advice, focuses = design.adjustments, self.has_image and not self.set_parallel
+        shown = design.state if self.shown_as is None else self.shown_as(design)
         return ReportedDesign(
             key=key,
             kind=kind,
@@ -292,16 +314,18 @@ class Reporter:
             places=self.places(design),
             curve=self.curve(design),
             drawing=drawing_of(
-                design.state, wavelengths[len(wavelengths) // 2], with_image=self.has_image
+                shown, wavelengths[len(wavelengths) // 2], with_image=self.has_image
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice, as_built, self.has_image),
+            adjustments=() if advice is None else _adjustments(advice, as_built, focuses),
             adjustments_known=advice is not None,
-            advice=() if advice is None else _advice(advice, as_built, self.has_image),
-            lengths=air_lengths(design.state, self.has_image),
+            advice=() if advice is None else _advice(advice, as_built, focuses),
+            lengths=air_lengths(shown, self.has_image),
             notes=self._notes(design),
             title=title,
+            also=design.same_optics,
+            doubt=doubt_of(design.state),
         )
 
     def _every_fact(self, design: FoundDesign) -> tuple[Fact, ...]:
@@ -322,7 +346,9 @@ class Reporter:
         as_built = design.measures.as_built
         if as_built is not None:
             gap = as_built.adjusted_gap
-            if not self.has_image:
+            if self.set_parallel:
+                said = f"{self.set_parallel} set anew"
+            elif not self.has_image:
                 said = "the space between the lenses set anew"
             else:
                 said = "the focus set anew"
@@ -357,17 +383,20 @@ class Reporter:
         built = any(design.measures.as_built is not None for design in result.designs)
         groups = tie_groups([design.rank for design in result.designs])
         benches: dict[str, OpticalState] = {}
+        on_bench: dict[str, list[NamedDesign]] = {}
         found, others = [], []
         for number, (design, group) in enumerate(zip(result.designs, groups, strict=True), 1):
             found.append(self.design(design, f"found {number}", FOUND, group, built))
             assert design.state is not None
             benches[found[-1].key] = self._as_opened(design.state)
+            on_bench[found[-1].key] = design.on_bench
         names = {design.name for design in result.designs}
         for each in beside:
             if each.design is not None and each.design.name not in names:
                 others.append(self.design(each.design, each.key, each.kind, 0, built, each.title))
                 assert each.design.state is not None
                 benches[each.key] = self._as_opened(each.design.state)
+                on_bench[each.key] = each.design.on_bench
                 names.add(each.design.name)
         has_ties = len(set(groups)) < len(groups)
         report = SearchReport(
@@ -375,16 +404,18 @@ class Reporter:
             measure=self.measure(found, built),
             designs=tuple(found),
             beside=tuple(others),
-            lens_counts=_lens_counts(result.by_lens_count, found, others),
+            lens_counts=lens_counts_shown(result.by_lens_count, found, others),
             summary=self._lens_count_words(result.lens_count_advice, built)
-            + _why_not_the_first(result, found),
+            + why_not_the_first(result, found)
+            # The figure is named in front of it already
+            + f" {result.other_coatings.replace(' as built', '').replace(' on paper', '')}".rstrip(),
             range_words="Eight builds in ten",
             order_words=self._order_words(built, has_ties),
             searched=self.searched(result, built, threes),
             left_out=(*_catalogue_left_out(result), *map(in_plain_units, left_out)),
             stopped=result.stopped,
         )
-        return SearchResult(report, benches)
+        return SearchResult(report, benches, {key: each for key, each in on_bench.items() if each})
 
     def _as_opened(self, state: OpticalState) -> OpticalState:
         """The design with the middle colour's beam selected, straight on: the bench then says the
@@ -429,7 +460,7 @@ class Reporter:
         if len(known) < 2:
             return None
         places: list[float | None] = [None] * len(known)
-        if self.has_image and design.state is not None:
+        if self.has_image and not self.set_parallel and design.state is not None:
             places = image_places_mm(design.state, [at for _key, at in known])
         points = []
         for (key, at), strehl, place in zip(known, strehls, places, strict=True):
@@ -440,7 +471,8 @@ class Reporter:
                 else (there.median_strehl, there.low_strehl, there.high_strehl)
             )
             points.append(CurvePoint(at, strehl, practice, low, high, place))
-        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image)
+        in_an_image = not self.set_parallel
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image, in_an_image)
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
@@ -641,13 +673,16 @@ def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool)
     if has_image:
         said = ["The focus is always set, by moving the camera or image plane"]
     else:
-        said = [f"The light is always set parallel, by {advice.focus_what.split(',')[0]}"]
+        said = [
+            f"The light is always set parallel, by {advice.focus_what.split(',')[0].split(' (')[0]}"
+        ]
     said[0] += (
         f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
         f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
-        named = " and ".join(f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps)
+        *others, last = [f"the {ORDINALS[gap - 1]}" for gap in advice.fixed_gaps]
+        named = f"{', '.join(others)} and {last}" if others else last
         some = len(advice.fixed_gaps) > 1
         said.append(
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
@@ -667,8 +702,10 @@ def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool)
 # ------------------------------------------------------------- the numbers of lenses
 
 
-def _lens_counts(
-    rows: Sequence[LensCountQuality], found: list[ReportedDesign], beside: list[ReportedDesign]
+def lens_counts_shown(
+    rows: Sequence[LensCountQuality | LensCountLight],
+    found: list[ReportedDesign],
+    beside: list[ReportedDesign],
 ) -> tuple[LensCount, ...]:
     """The best design with each number of lenses that was searched, or that is known anyway."""
     counts = []
@@ -684,7 +721,9 @@ def _lens_counts(
     return tuple(counts)
 
 
-def _why_not_the_first(result: TubeLensResult, found: list[ReportedDesign]) -> str:
+def why_not_the_first(
+    result: TubeLensResult | CollectionSearchResult, found: list[ReportedDesign]
+) -> str:
     """Why the design to take is not the first in the list with as many lenses, where it is not."""
     for row in result.by_lens_count:
         if not row.position or not result.lens_count_advice.endswith(f": {row.name}."):
@@ -697,15 +736,28 @@ def _why_not_the_first(result: TubeLensResult, found: list[ReportedDesign]) -> s
 # -------------------------------------------------------------- what was searched
 
 
+def doubt_of(state: OpticalState) -> str:
+    """That a bought lens's figures are for light at a larger angle than its maker's file is made for
+    (``ReportedDesign.doubt``); empty if they are not."""
+    past = past_vendor_field(state)
+    return "" if past is None else f"beyond the maker's data ({past[1]:g}\u00b0)"
+
+
 def coverage_words(coverage: Coverage, threes: str) -> str:
     """How many of one number of lenses were tried. ``threes`` says how groups of three were."""
     if coverage.lens_count == 1:
         return f"All {coverage.lenses:,} lenses alone, each way round counted."
-    what = "pairs" if coverage.lens_count == 2 else "groups of three"
+    what = "pairs" if coverage.lens_count == 2 else f"groups of {coverage.lens_count}"
     if not coverage.finished:
         return f"Not all {what} of these lenses: the search was ended."
     if coverage.lens_count == 2:
         return f"All {coverage.combinations:,} pairs of these lenses."
+    if coverage.lens_count > 3:
+        return (
+            f"{coverage.lens_count} lenses: grown from the best of {coverage.lens_count - 1} and from two other "
+            f"beginnings, {coverage.traced:,} of them with real rays. Not every combination can be "
+            "tried: a good one may have been missed."
+        )
     return f"{threes}, {coverage.traced:,} of them with real rays. A good one may have been missed."
 
 

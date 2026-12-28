@@ -12,10 +12,8 @@ rank). What is a scan lens's own: the mirror stands where each design wants it a
 to be even (``scan_lens_task``), other lists of combinations (``scan_lens_combinations``), and
 what is said of each design (``scan_lens_measures``).
 
-**Four lenses** are not searched. Measured for a 4 mm beam, 13 degrees each way, 920 to 1040 nm
-(#593): on paper the worst Strehl ratio of the field rises from 0.83 to 0.87 at f = 40 mm, and by
-0.00 to 0.01 from 50 mm up; as built the best of the few that were tried had a median of 0.83
-against 0.78 at 40 mm, 0.88 against 0.88 at 50 mm and 0.80 against 0.94 at 75 mm.
+**Four and five lenses** are grown from the best with fewer (``scan_lens_growth``), and pay over a wide
+range of colours.
 
 It has no Qt code.
 """
@@ -31,6 +29,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.found_on_bench import put_on_bench
+from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.mounting_loss import mounting_loss_waves
@@ -38,11 +38,17 @@ from raycrafter.core.oriented_lenses import OrientedLenses, SearchLenses
 from raycrafter.core.scan_lens_combinations import (
     Designs,
     all_triples,
+    few_representatives,
     improved_by_swaps,
     no_designs,
     polished,
     representatives,
     twins_of,
+)
+from raycrafter.core.scan_lens_growth import (
+    BUILT_OF_EACH_COUNT,
+    larger_designs,
+    with_enough_of_each,
 )
 from raycrafter.core.scan_lens_measures import (
     field_at_a_glance,
@@ -50,6 +56,7 @@ from raycrafter.core.scan_lens_measures import (
     scan_measures,
 )
 from raycrafter.core.scan_lens_request import (
+    MOST_LENSES,
     ScanLensRequest,
     checked_scan,
     less_mirror_room,
@@ -102,6 +109,7 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     give_ranks,
     left_out_sentence,
+    same_optics_note,
     tie_sentence,
     tolerance_sentence,
 )
@@ -132,6 +140,7 @@ from raycrafter.core.tube_lens_search import (
     as_built_wavelengths,
     refuse_unknown_parts,
     rms_error_waves,
+    with_coated,
 )
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
@@ -148,6 +157,7 @@ TRIPLES_TRACED = 20_000  # the best third-order sums that are traced
 POLISHED = 1000  # of those, how many have their gaps and mirror moved
 POLISH_ROUNDS = 16
 SWAP_BEAM, SWAP_SWEEPS = 100, 8
+GROWN_ABOVE = 3  # designs with more lenses are grown from the best with fewer
 KEPT_OF_EACH_COUNT = 1500  # designs of one number of lenses that go on
 CLEARANCE_MM = 1.0  # the least air between two lenses
 ROOM_TO_SPARE_MM = 2.0  # a design with less than this beyond the scanner's room says so
@@ -165,7 +175,7 @@ LIMIT_SLACK = 0.03
 MOUNTING_LOSS_WEIGHT = 1.2
 OTHERS_TO_BUY_REACH = 0.25  # other scan lenses to buy are shown within this of the focal length
 # Progress, in shares of the search before the checks
-STAGE_WEIGHTS = {2: 0.05, 3: 1.0}
+STAGE_WEIGHTS = {2: 0.05, 3: 1.0, 4: 1.0, 5: 1.2}
 
 
 @dataclass
@@ -311,6 +321,7 @@ def _measured(
             *_room_note(candidate, request),
         ],
         space_and_pulse=space_and_pulse(state, request),
+        all_coated=candidate.all_coated,
         state=state,
         scan=scan_measures(state, light, measures, catalog),
     )
@@ -339,7 +350,7 @@ def _why_no_scan_lens(design: ScanDesign, request: ScanLensRequest) -> str:
         return not value <= limit + LIMIT_SLACK
 
     if over(scan.telecentric_deg, request.telecentric_limit_deg):
-        return "the light reaches the image too far from square"
+        return "it is not telecentric enough"
     error = scan.f_theta_percent if request.scan_law == "f-theta" else scan.f_tan_theta_percent
     if over(error, request.scan_error_limit_percent):
         return f"the spot is too far from {request.scan_law}"
@@ -601,11 +612,16 @@ def _lenses_to_buy(
                 f"No scan lens of the catalogue that covers {span} has a focal length near {focal:g} mm"
             ],
         )
-    chosen = covering[:1] + [entry for entry in covering[1:] if off(entry) <= OTHERS_TO_BUY_REACH]
+    near = covering[:1] + [entry for entry in covering[1:] if off(entry) <= OTHERS_TO_BUY_REACH]
     said, bought = [], []
-    for entry in chosen:
+    for entry, same in whitebox.one_of_each(near, 0.5 * (low + high)):
         try:
-            bought.append(_set_up_bought(entry, request, catalog))
+            design = _set_up_bought(entry, request, catalog)
+            if same:
+                design.same_optics = same
+                design.name = f"{entry.part_number} or {same}"
+                design.notes.insert(0, same_optics_note(entry.part_number, same))
+            bought.append(design)
         except ValueError as reason:
             said.append(f"{entry.part_number} could not be set up for this light: {reason}")
     return (bought[0], bought[1:], said) if bought else (None, [], said)
@@ -632,7 +648,7 @@ def _searched(
         designs = polished(task, designs.best(PAIRS_KEPT), POLISH_ROUNDS, stop)
         return designs, coverage, len(lenses)
 
-    pool = representatives(lenses)
+    pool = few_representatives(lenses)
     coverage = Coverage(lens_count, len(lenses), len(pool) ** lens_count)
     designs, sums = all_triples(task, pool, TRIPLES_TRACED, tell(0.0, 0.8), stop)
     coverage.looked_at, coverage.allowed = sums.looked_at, sums.allowed
@@ -649,10 +665,36 @@ def _searched(
     return designs, coverage, len(pool)
 
 
-def _searched_each_place(
-    task: ScanTask, lens_count: int, progress: Progress, stop: Stop
+def _grown(
+    task: ScanTask, smaller: Designs, lens_count: int, progress: Progress, stop: Stop
 ) -> tuple[Designs, Coverage, int]:
-    """``_searched``, with three lenses and a space that may be in either gap once for each."""
+    """``_searched`` for more than three lenses (``scan_lens_growth``), from the best designs with
+    one fewer."""
+    pool = representatives(task.lenses)
+    name = COUNT_WORDS[lens_count].capitalize()
+    designs, counts = larger_designs(
+        task,
+        smaller,
+        pool,
+        _is_achromat(task.lenses),
+        lambda fraction, text: progress(fraction, f"{name}: {text}"),
+        stop,
+    )
+    coverage = Coverage(lens_count, len(task.lenses), len(pool) ** lens_count, finished=not stop())
+    for what, number in counts.items():
+        setattr(coverage, what, number)
+    return designs, coverage, len(pool)
+
+
+def _searched_each_place(
+    task: ScanTask,
+    lens_count: int,
+    progress: Progress,
+    stop: Stop,
+    smaller: Designs | None = None,
+) -> tuple[Designs, Coverage, int]:
+    """``_searched``, with three lenses and more and a space that may be in any gap once for each.
+    ``smaller``: the best with one lens fewer, needed for more than three."""
     tasks = each_place(task, lens_count) if lens_count > 2 else [task]  # ``search`` does pairs
     designs, tried_among = no_designs(lens_count), 0
     coverages: list[Coverage] = []
@@ -661,7 +703,11 @@ def _searched_each_place(
         def tell(fraction: float, text: str, number: int = number) -> None:
             progress((number + fraction) / len(tasks), text)
 
-        found, counted, tried_among = _searched(one, lens_count, tell, stop)
+        if lens_count > GROWN_ABOVE:
+            assert smaller is not None
+            found, counted, tried_among = _grown(one, smaller, lens_count, tell, stop)
+        else:
+            found, counted, tried_among = _searched(one, lens_count, tell, stop)
         designs = designs.joined(found).best(len(designs) + len(found))
         coverages.append(counted)
     return designs, added_coverage(coverages), tried_among
@@ -675,12 +721,16 @@ def _shortlist(
     chosen = _truly_different(candidates, math.ceil(MEASURED_PER_DESIGN * request.designs))
     for count in range(request.fewest_lenses, request.most_lenses + 1):
         of_count = [each for each in candidates if len(each.parts) == count]
-        best_of_count = _truly_different(of_count, BEST_OF_EACH_COUNT)
+        fewest = (
+            BUILT_OF_EACH_COUNT + 1 if request.most_lenses > GROWN_ABOVE else BEST_OF_EACH_COUNT
+        )
+        best_of_count = _truly_different(of_count, fewest)
         chosen += [each for each in best_of_count if each not in chosen]
     preferred = request.preferred_supplier
     if preferred is not None:  # the preferred supplier's own best must be among them
         own = [each for each in candidates if _wholly_of(each.parts, preferred)]
         chosen += [each for each in _truly_different(own, request.designs) if each not in chosen]
+    chosen = with_coated(chosen, candidates, request)
     chosen.sort(key=_promise)
     return chosen[: request.designs] if stopped else chosen
 
@@ -740,8 +790,8 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
         f"The mirror stands where each design is best, from {request.least_mirror_room_mm:g} to "
         f"{request.most_mirror_distance_mm:g} mm in front of the first glass; that of a "
         "bought lens is moved from its maker's place only where that helps.",
-        f"The middle of the beam reaches the image within {request.telecentric_limit_deg:g} deg of "
-        f"square, and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
+        f"Telecentric to within {request.telecentric_limit_deg:g} deg (the middle of the beam at "
+        f"every scan angle), and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
         "over these limits are left out.",
         *filter(None, [mirror_sentence(request)]),
         *limit_sentences(request),
@@ -817,13 +867,19 @@ def find_scan_lenses(
     coverage: list[Coverage] = []
     candidates: list[_ScanCandidate] = []
     done = 0.0
-    for count in counts:
-        share = shares.by_count[count]
+    designs_found: Designs | None = None
+    # Four and five are grown from three: those are searched even if only larger ones are wanted
+    for count in range(min(GROWN_ABOVE, request.fewest_lenses), request.most_lenses + 1):
+        share = shares.by_count.get(count, 0.0)
 
         def tell(fraction: float, text: str, base: float = done, share: float = share) -> None:
             report(base + share * fraction, text)
 
-        designs_found, numbers, tried_among = _searched_each_place(task, count, tell, stop)
+        designs_found, numbers, tried_among = _searched_each_place(
+            task, count, tell, stop, designs_found
+        )
+        if count not in counts:
+            continue
         coverage.append(numbers)
         covered.append(scan_coverage_sentence(numbers, len(lenses.oriented.shapes), tried_among))
         best = designs_found.best(KEPT_OF_EACH_COUNT) if len(designs_found) else no_designs(count)
@@ -875,6 +931,8 @@ def find_scan_lenses(
     stopped = stopped or (request.as_built and stop())
     if request.as_built and designs and not stopped:
         to_build = _designs_to_build(designs, request, _promise_measured)
+        if request.most_lenses > GROWN_ABOVE:
+            to_build = with_enough_of_each(to_build, designs)
         compared: list[FoundDesign] = [
             design for design in (achromat, pair, bought, *others_to_buy) if design is not None
         ]
@@ -936,6 +994,9 @@ def find_scan_lenses(
             for design in (bought, *others_to_buy)
             if design is not None
         ]
+    for each in (*designs, achromat, pair, bought, *others_to_buy):
+        if each is not None:
+            put_on_bench(each, _light(request), request.scanner)
     report(1.0, "Done")
     result = ScanLensResult(
         request=request,
@@ -951,5 +1012,12 @@ def find_scan_lenses(
         others_to_buy=others_to_buy,
     )
     beside = [(achromat, "the best single achromat"), (pair, "the best pair of one achromat")]
-    compare_lens_counts(result, judged, beside, counts)
+    compare_lens_counts(
+        result,
+        judged,
+        beside,
+        counts,
+        counts=range(1, request.most_lenses + 1),
+        most_possible=MOST_LENSES,
+    )
     return result

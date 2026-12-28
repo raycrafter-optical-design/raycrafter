@@ -223,7 +223,7 @@ def test_its_insides_are_not_toleranced():
 
 
 def test_it_is_left_out_of_the_transmission_as_the_objective():
-    assert 3 in transmission.objective_elements(examples.two_photon_cousa())
+    assert 5 in transmission.objective_elements(examples.two_photon_cousa())
 
 
 def test_its_transmission_is_near_the_measured_one():
@@ -262,13 +262,13 @@ def test_the_two_photon_spot_says_when_to_turn_the_collar():
     assert "Correction collar at 0.17 mm of cover glass" in spot.included
     assert spot.width_um[2] == pytest.approx(spot.best_width_um[2], rel=0.01)
 
-    windows.set_window(state, 4, thickness_mm=1.0)
-    assert state.image_z - state.elements[4].back_z == pytest.approx(0.35)  # its depth is kept
+    windows.set_window(state, 6, thickness_mm=1.0)
+    assert state.image_z - state.elements[6].back_z == pytest.approx(0.35)  # its depth is kept
     spoiled = two_photon.compute_two_photon_spot(copy.deepcopy(state))
     assert spoiled.width_um[2] > 1.5 * spot.width_um[2]
     assert any(note.startswith("Turn the collar") for note in spoiled.notes)
 
-    correction_collar.set_for_bench(state, 3)
+    correction_collar.set_for_bench(state, 5)
     mended = two_photon.compute_two_photon_spot(state)
     assert mended.notes == []
     assert mended.width_um[2] == pytest.approx(spot.width_um[2], rel=0.02)

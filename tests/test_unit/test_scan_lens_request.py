@@ -73,8 +73,8 @@ def test_the_room_for_the_scanner_is_said_to_be_the_users_to_check():
         ({"least_mirror_room_mm": 80.0, "most_mirror_distance_mm": 60.0}, "less than the scanner"),
         ({"telecentric_limit_deg": -1.0}, "angle at the image must be more than 0"),
         ({"scan_law": "linear"}, "f-theta or f-tan-theta"),
-        ({"fewest_lenses": 1}, "from 2 to 3"),
-        ({"most_lenses": 4}, "from 2 to 3"),
+        ({"fewest_lenses": 1}, "from 2 to 5"),
+        ({"most_lenses": 6}, "from 2 to 5"),
         ({"beam_diameter_mm": float("nan")}, "beam"),
     ],
 )

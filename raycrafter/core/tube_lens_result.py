@@ -83,6 +83,14 @@ class FoundDesign:
     good_pupil_range_mm : (float, float) or None
         Where the search chose the distance from the pupil: over which distances the design stays
         about as good (``tube_lens_distance.good_range_mm``). None if it was not worked out.
+    same_optics : str
+        Of a bought lens: the part number of another with the same optics in its maker's files, which
+        has no row of its own (``whitebox.one_of_each``); empty if there is none.
+    on_bench : list of NamedDesign
+        The design as it goes on the bench, where that is not simply ``state``: the first is what
+        is opened, the others are kept beside it (``found_on_bench``).
+    all_coated : bool
+        False if a lens of it has no coating made for the wavelengths.
     """
 
     kind: str
@@ -103,6 +111,9 @@ class FoundDesign:
     project_file: str = ""
     adjustments: AdjustmentAdvice | None = None
     good_pupil_range_mm: tuple[float, float] | None = None
+    same_optics: str = ""
+    on_bench: list[NamedDesign] = field(default_factory=list, repr=False)
+    all_coated: bool = True
 
     @property
     def lens_count(self) -> int:
@@ -122,17 +133,15 @@ class FoundDesign:
         """Its name with only what a file name may have."""
         return "".join(c if c.isalnum() or c in "-+ ()" else "_" for c in self.name)
 
-    def _named_designs(self) -> list[NamedDesign]:
-        """Variants of the design that its project file holds beside it (``named_designs``)."""
-        return []
-
     def save_project(self, file_path: str | Path) -> Path:
-        """Save the design as a RayCrafter project, which opens like any other."""
+        """Save the design as a RayCrafter project, which opens like any other: as it goes on the
+        bench, with its other versions as named designs (``on_bench``)."""
         assert self.state is not None
         target = Path(file_path).expanduser()
         if not target.suffix:
             target = target.with_name(target.name + project_file.FILE_EXTENSION)
-        project_file.save_project(self.state, target, self._named_designs())
+        state = self.on_bench[0].state if self.on_bench else self.state
+        project_file.save_project(state, target, self.on_bench)
         self.project_file = str(target)
         return target
 
@@ -157,6 +166,7 @@ class FoundDesign:
             "adjustments": self.adjustments and self.adjustments.to_plain(),
             "notes": self.notes,
             "project_file": self.project_file,
+            "bench_designs": [each.name for each in self.on_bench],
         }
 
 
@@ -188,6 +198,9 @@ class TubeLensResult:
         The best design judged with one, two and three lenses, and which were not searched.
     lens_count_advice : str
         Whether another lens is worth it, in plain words.
+    other_coatings : str
+        In a search with any coating: what lenses without a coating for the wavelengths gain over
+        the best design that has none of them; empty if that is not known.
     """
 
     request: SearchLimits
@@ -201,6 +214,7 @@ class TubeLensResult:
     seconds: float
     by_lens_count: list[LensCountQuality] = field(default_factory=list)
     lens_count_advice: str = ""
+    other_coatings: str = ""
 
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
@@ -213,6 +227,7 @@ class TubeLensResult:
             "coverage": [asdict(each) for each in self.coverage],
             "by_lens_count": [each.to_plain() for each in self.by_lens_count],
             "lens_count_advice": self.lens_count_advice,
+            "other_coatings": self.other_coatings,
             "covered": self.covered,
             "stopped": self.stopped,
             "seconds": round(self.seconds, 1),
@@ -431,6 +446,16 @@ def left_out_sentence(left_out: Counter) -> str:
     return "Catalogue parts left out: " + ("; ".join(listed) if listed else "none") + "."
 
 
+def pairs_traced(coverage: Coverage) -> str:
+    """Which of the pairs that have the focal length and the room were traced, in words."""
+    if coverage.traced == coverage.allowed:
+        return "and all of those were traced"
+    return (
+        f"and the best {coverage.traced:,} of those by their third-order aberrations, without light "
+        "at a rim, were traced"
+    )
+
+
 def coverage_sentence(coverage: Coverage, shapes: int) -> str:
     """One number of lenses, in words."""
     if coverage.lens_count == 1:
@@ -449,7 +474,7 @@ def coverage_sentence(coverage: Coverage, shapes: int) -> str:
     if coverage.lens_count == 2:
         return (
             f"{start} (each way round, in either order): {coverage.allowed:,} have the focal "
-            "length and the room" + (", and all of those were traced." if coverage.allowed else ".")
+            "length and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
         )
     if not coverage.allowed:
         return (
@@ -495,4 +520,12 @@ def nothing_found(
     return (
         "NO DESIGN: every combination with the focal length has light at the rim of a lens. "
         "Allow wider lenses, or ask for a narrower beam or field."
+    )
+
+
+def same_optics_note(bought: str, other: str) -> str:
+    """That one bought lens stands for another too."""
+    return (
+        f"{other} has the same optics in its maker's files and so the same figures; the two differ "
+        f"in their coatings. Shown is {bought}, whose coating suits this light better by its name"
     )

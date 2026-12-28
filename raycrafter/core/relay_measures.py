@@ -7,6 +7,7 @@ place of the objective: it adds no error of its own, so the image behind it is a
 that arrives. It is a slow one (f / ``PERFECT_OBJECTIVE_F_NUMBER``) whatever the objective is, as
 the wavefront error does not depend on that, and it is a little wider than the back aperture, so
 that a beam that wanders is seen and not cut. The design's tolerance set says that it has no errors.
+On the user's bench an objective of a real one's size takes its place (``found_on_bench``).
 
 **The focus is the distance between scan lens and tube lens.** The tolerance analysis refocuses the
 image plane in every build. Behind the ideal lens that takes a curvature out of the light, which on
@@ -20,7 +21,6 @@ has no Qt code.
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
@@ -42,15 +42,12 @@ from raycrafter.core.searched_design import (
 )
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.lenscatalog.catalog import LensCatalog
-from raycrafter.lenscatalog.scanners import find_scanner
-from raycrafter.lenscatalog.vendors import load_catalog
 
 PERFECT_OBJECTIVE_F_NUMBER = 10.0
 WIDER_THAN_APERTURE = 1.2  # the ideal lens, over the back aperture or a beam wider than it
 WANDER_POINTS = 9  # scan angles at which the beam is looked at on the back aperture
-SOURCE_BEFORE_SCANNER_MM = 50.0
-SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
 OBJECTIVE_LABEL = "Objective (ideal lens at its back aperture)"
+NEXT_MIRROR_LABEL = "Ideal lens at the next mirror"
 
 
 @dataclass
@@ -108,6 +105,12 @@ class RelayMeasures:
         return _plain(asdict(self))
 
 
+def ideal_lens_label(next_mirror: str | None) -> str:
+    """What the ideal lens that the light is judged with is called: it stands for the objective,
+    but not where the light goes to a next mirror."""
+    return OBJECTIVE_LABEL if next_mirror is None else NEXT_MIRROR_LABEL
+
+
 def build_relay(
     catalog: LensCatalog,
     parts: Sequence[PlacedPart],
@@ -117,6 +120,7 @@ def build_relay(
     light: Light,
     aperture_mm: float,
     magnification: float,
+    label: str = OBJECTIVE_LABEL,
 ) -> OpticalState:
     """A relay as a bench (module docstring).
 
@@ -136,6 +140,8 @@ def build_relay(
     magnification : float
         About how much wider the beam is there than at the mirror. A beam wider than the back
         aperture needs a wider ideal lens: what the aperture cuts off is not lost in the relay.
+    label : str
+        What the ideal lens is called.
 
     Raises
     ------
@@ -162,7 +168,7 @@ def build_relay(
     )
     model.insert_element(objective)
     number = len(model.state.elements) - 1
-    model.set_label(number, OBJECTIVE_LABEL)
+    model.set_label(number, label)
     model.set_back_aperture(number)
     _set_light(model, light, mirror_mm)
     objective_z = model.state.elements[number].z
@@ -178,33 +184,6 @@ def focus_relay(state: OpticalState, light: Light) -> None:
     """Put the image behind the ideal lens where the worst angle and colour is best: the one focus
     for all."""
     refocus_evenly(state, light)
-
-
-def with_scanner(state: OpticalState, light: Light, scanner: str) -> OpticalState:
-    """A relay from ``build_relay`` with a scanner of the catalogue in its place, the middle of its
-    face where the source plane was, scanning as far as the light's field: the same relay as a
-    user has it on the bench. A scanner has one wavelength at a time: the middle one. Of a pair,
-    the mirror nearest the lenses stands there.
-
-    Raises
-    ------
-    ValueError
-        If the scanner cannot stand there or turn that far.
-    """
-    model = OpticalModel(load_catalog(), empty=True)
-    model.state = copy.deepcopy(state)
-    mirror_z = model.state.source_z
-    model.remove_fields(list(range(1, len(model.state.fields))))
-    model.set_field_values(
-        0, {"wavelength_nm": float(light.wavelengths_nm[light.reference]), "angle_deg": 0.0}
-    )
-    model.set_source_z(mirror_z - SOURCE_BEFORE_SCANNER_MM)
-    entry = find_scanner(scanner)
-    (number,) = model.insert_scanner(
-        scanner, mirror_z, mirror_index=len(entry.mirrors) - 1 if entry.is_pair else None
-    )
-    model.set_mirror_scan(number, max_angle_deg=light.field_deg, angle_count=SCAN_ANGLES)
-    return model.state
 
 
 def beam_wander(state: OpticalState, light: Light) -> tuple[float, float]:

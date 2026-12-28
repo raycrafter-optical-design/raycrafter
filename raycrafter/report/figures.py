@@ -74,6 +74,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
+from raycrafter.core.scan_view import scan_views
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
@@ -730,13 +731,15 @@ def draw_focal_rays(
     z_range_mm: tuple[float, float] | None = None,
     size: tuple[float, float] = WIDE_FIGURE_SIZE,
     margins: dict[str, float] = WIDE_TITLED_MARGINS,
+    legend: bool = True,
 ) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour
     (``FocalRaysResult.colours``: with one wavelength, the field's), with its best focus as a
     dashed line. ``label`` names the field. ``z_range_mm`` (from the image plane), if wider than
     the result's, draws the rays out to fill it (``extended_rays``), so that plots of several
     designs sharing an axis are all filled (comparison). ``size`` (inches) and ``margins`` are by
-    default those of the report's card, shaped as the ray fan's."""
+    default those of the report's card, shaped as the ray fan's. Without ``legend`` the
+    wavelengths are named elsewhere."""
     figure, axes = new_axes(size, margins, "distance from image plane (mm)", "height in y (µm)")
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
@@ -752,7 +755,8 @@ def draw_focal_rays(
         z, y = ray_line_segments(drawn_range, rays)
         axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
     axes.set_xlim(*(z_range_mm or result.z_range_mm))
-    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
+    if legend:
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
     return figure
 
 
@@ -861,12 +865,18 @@ EVALUATION_PLANE_PLOTS = (
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
 
+AUTOMATIC_SECTION = "auto"  # the ray diagram shows what the design scans in (``scan_figure``)
+RAY_DIAGRAM_SECTIONS = (AUTOMATIC_SECTION, "y", "x")
+
+
 @dataclass(frozen=True)
 class PlotChoices:
-    """The window's choices that change how a plot is drawn, for its SVG export."""
+    """The choices that change how a plot is drawn: the window's, for its SVG export, and the
+    ray diagram's section."""
 
     zero_on_axis: bool = False  # "Zero on axial focus" (``draw_field_curvature``)
     distortion_reference: str = "chief_ray"  # "centroid" with "Spot centroid" ticked
+    section: str = AUTOMATIC_SECTION  # of the ray diagram (``_draw_ray_diagram``)
 
 
 def draw_named_plot(
@@ -876,8 +886,8 @@ def draw_named_plot(
     choices: PlotChoices = PlotChoices(),
 ) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
-    ``fill_beams`` is for "footprint_diagram" only (see there), ``choices`` for the field
-    curvature and the two distortion plots (``PlotChoices``).
+    ``fill_beams`` is for "footprint_diagram" only (see there), ``choices`` for the ray
+    diagram, the field curvature and the two distortion plots (``PlotChoices``).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it. The plots of
@@ -896,6 +906,22 @@ def draw_named_plot(
         figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
         figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
     return figure
+
+
+def _draw_ray_diagram(state: OpticalState, section: str) -> Figure:
+    """The ray diagram: "y" from the side and "x" from above, each with every field; "auto" the
+    scan of a design with a scanner (``scan_figure``), from the side for any other."""
+    from raycrafter.report import ray_diagram_figures, scan_figure  # here: they import this module
+
+    if section not in RAY_DIAGRAM_SECTIONS:
+        allowed = ", ".join(repr(each) for each in RAY_DIAGRAM_SECTIONS)
+        raise ValueError(f"The section must be one of {allowed}, not {section!r}")
+    if section == AUTOMATIC_SECTION:
+        if scan_views(state):
+            return scan_figure.draw_scan_diagram(state)
+        section = "y"
+    fast_trace = analysis.trace_fast(state, fan_along=section)
+    return ray_diagram_figures.draw_ray_diagram(state, fast_trace, section=section)
 
 
 def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotChoices) -> Figure:
@@ -924,16 +950,17 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotCh
     if kind == "spot_diagram" and state.light_guide is not None:
         return draw_core_image(state, compute_core_image(state))
 
-    if kind in ("ray_diagram", "spot_diagram", "through_focus"):
-        fast_trace = analysis.trace_fast(state)
-    if kind in ("ray_diagram", "teaching"):
+    if kind == "ray_diagram":
+        return _draw_ray_diagram(state, choices.section)
+    if kind == "teaching":
         from raycrafter.report import ray_diagram_figures  # here: it imports this module
 
-        annotations = compute_annotations(state) if kind == "teaching" else None
-        if annotations is not None and annotations.unavailable_reason:
+        annotations = compute_annotations(state)
+        if annotations.unavailable_reason:
             return not_applicable_figure(annotations.unavailable_reason)
-        trace = fast_trace if kind == "ray_diagram" else analysis.trace_fast(state)
-        return ray_diagram_figures.draw_ray_diagram(state, trace, annotations)
+        return ray_diagram_figures.draw_ray_diagram(state, analysis.trace_fast(state), annotations)
+    if kind in ("spot_diagram", "through_focus"):
+        fast_trace = analysis.trace_fast(state)
     if kind == "spot_diagram":
         return draw_spot_diagram(state, fast_trace)
     if kind == "detector":

@@ -22,7 +22,6 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field, replace
-from typing import NamedTuple
 
 import numpy as np
 from optiland.optic import Optic
@@ -42,7 +41,6 @@ from raycrafter.core.aim_memory import (
     AimMemory,
 )
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_profile import (
     ray_weights,
 )
@@ -62,9 +60,9 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
-from raycrafter.core.optic_apertures import obstructions_seen_through, rectangles_seen_through
+from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.plate_tilt import as_centred, first_vertex_local_z, has_tilted_mirror
+from raycrafter.core.plate_tilt import as_centred, first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
@@ -72,7 +70,6 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     reference_copy,
     trace_rays,
-    trace_reference_rays,
 )
 from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
 from raycrafter.core.spots import (
@@ -92,17 +89,16 @@ from raycrafter.core.state import (
     PlacedCubeSection,
     PlacedMirror,
     VignettingFactors,
-    is_fold_mirror,
-    is_plain_fold,
 )
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.transmitted_beam import (
+    PUPIL_PROBE_RAYS,
+    has_rectangles,
+    probe_transmitted_beam,
+    spoke_points,
+)
 
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
-PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
-# With an outline that clips differently in each direction (a fold mirror's or a rectangle), so
-# many lines through the beam's middle, of so many rays, are used instead.
-OUTLINE_PROBE_SPOKES = 36
-OUTLINE_PROBE_RAYS = 201
 
 
 # ----------------------------------------------------------------------------- results
@@ -267,6 +263,19 @@ def _rim_sag(surface: Surface) -> float:
     if abs(math.sin(float(surface.geometry.cs.rz))) > 0.5:  # turned a quarter turn
         return float(surface.geometry.sag(aperture.x_max, 0.0))
     return float(surface.geometry.sag(0.0, aperture.y_max))
+
+
+def _from_tissue(state: OpticalState, light: AnyField, paths: RayPaths) -> RayPaths:
+    """The drawn rays of a field, from their point inside a tissue phantom if it is in one: one
+    more point in front of where they were launched, on the source plane."""
+    if not isinstance(light, ObjectPoint) or light.in_tissue is None:
+        return paths
+    start = np.ones((1, paths.z.shape[1]))
+    return RayPaths(
+        z=np.vstack([start * (state.source_z - light.in_tissue.depth_mm), paths.z]),
+        y=np.vstack([start * light.height_y_mm, paths.y]),
+        x=np.vstack([start * light.height_x_mm, paths.x]),
+    )
 
 
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
@@ -583,7 +592,7 @@ def trace_fast(
             )
         )
         if beam_paths is None:
-            paths.append(_ray_paths(state, optic, fan_rays))
+            paths.append(_from_tissue(state, beam, _ray_paths(state, optic, fan_rays)))
         else:
             paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
@@ -840,7 +849,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     if not state.focusing_elements or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
-    probe = _probe_transmitted_beam(state, optic)
+    probe = probe_transmitted_beam(state, optic)
     with np.errstate(divide="ignore", invalid="ignore"):  # as in ``system_summary``
         effective_focal_length = float(optic.paraxial.f2()) / image_index(state, beam.wavelength_nm)
     if is_afocal(effective_focal_length):
@@ -854,163 +863,6 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
         transmitted_beam_diameter=probe.equal_area_diameter_mm,
         beam_is_clipped=probe.is_clipped,
     )
-
-
-def transmitted_beam_diameter(state: OpticalState) -> float:
-    """Diameter (mm) of the smallest circle about the chief ray that holds the part of the
-    selected field's beam that gets through every lens.
-
-    The beam is taken on axis (no angle or offset), so this measures what the lens rims
-    allow, not vignetting. For a round clip it is the diameter of what gets through; a fold
-    mirror or a rectangle may clip more along one direction, and then it is the longest extent
-    (a rectangle's diagonal). See
-    ``_probe_transmitted_beam``.
-    """
-    return _probe_transmitted_beam(state, build_optic(state)).widest_diameter_mm
-
-
-class _BeamProbe(NamedTuple):
-    """What ``_probe_transmitted_beam`` finds, as diameters at the source plane (mm)."""
-
-    widest_diameter_mm: float  # of the smallest circle about the chief ray holding what passes
-    equal_area_diameter_mm: float  # of the circle with the area of what passes
-    launched_diameter_mm: float  # of the beam as launched
-    is_clipped: bool  # whether any of the beam is cut off
-
-
-def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
-    """How much of the on-axis beam gets through (see ``_BeamProbe``).
-
-    A dense fan of rays across the selected field's beam, put on axis, is traced, and the
-    widest ray that gets through sets the transmitted diameter (0 if none does). Widths are
-    measured where the rays cross the source plane, from the middle (chief) ray, so they
-    are right whether the beam is launched as described or to fill the stop. Only a beam
-    has a diameter.
-
-    Where every rim that cuts the beam is round, one fan along y says it all. Obstructions
-    (#374) do not count: the f-number is the aperture's, as in Zemax.
-
-    Two kinds of edge are not round, and leave light that is not round: a fold mirror's
-    outline, which clips differently along and across its tilt, and a rectangular lens, window
-    or aperture (#23). Whether one of them cuts some of the beam is found by tracing
-    ``OUTLINE_PROBE_SPOKES`` fans through the beam's middle with and without the mirrors, or the rectangles.
-    If so, the beam that gets through is described by those fans instead: by its farthest ray
-    (``widest_diameter_mm``) and by the circle of equal area, the root mean square of the
-    extents along them (``equal_area_diameter_mm``). Both are the same however the mirror or
-    the rectangle is turned about the axis, and a beam clipped in x alone is found to be
-    clipped. Where none cuts any of it, the result is that of the bench without the mirrors.
-
-    A design with a cylindrical lens has an f-number in each of its two sections
-    (``cylinder_focus.section_summaries``), so a rectangle there keeps the one fan along y: the
-    width in the section asked for.
-
-    Raises
-    ------
-    TypeError
-        If the selected field is an object point.
-    """
-    beam = state.selected_field
-    if not isinstance(beam, BeamField):
-        raise TypeError("Only a beam has a transmitted diameter; this field is an object point")
-    # The system's own clipping, not a window the file chose: no vignetting factors.
-    on_axis_beam = replace(
-        beam,
-        angle_deg=0.0,
-        angle_x_deg=0.0,
-        offset_mm=0.0,
-        offset_x_mm=0.0,
-        vignetting=VignettingFactors(),
-    )
-    if any(is_fold_mirror(element) for element in state.elements):
-        spokes = _trace_spokes(state, optic, on_axis_beam)
-        bare_state = replace(state, elements=[e for e in state.elements if not is_plain_fold(e)])
-        bare = _trace_spokes(bare_state, build_optic(bare_state), on_axis_beam)
-        # A scanner's face with corners shapes the beam: its spokes are drawn in to the face (#507).
-        # One that sends it back tilted (#588) puts it off the middle of the lenses it meets again.
-        shaped = scanners.is_cut_to_outline(state, on_axis_beam) or has_tilted_mirror(state)
-        if shaped or np.any(spokes.getting_through != bare.getting_through):
-            return _probe_of_spokes(spokes)
-        # No mirror cuts any of the light: as on a bench with no mirror.
-    if _has_rectangles(state) and not has_cylinders(state):
-        spokes = _trace_spokes(state, optic, on_axis_beam)
-        with rectangles_seen_through(optic):
-            uncut = _trace_spokes(state, optic, on_axis_beam)
-        if np.any(spokes.getting_through != uncut.getting_through):
-            return _probe_of_spokes(spokes)
-
-    pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
-    rays = launch_rays(state, on_axis_beam, optic, pupil_x, pupil_y)
-    # Where each ray crosses the source plane, read before the trace moves the rays on.
-    distance_mm = state.beam_reference_z() - AXIS_START_Z
-    crossing = np.asarray(rays.y + distance_mm * rays.M / rays.N, dtype=float)
-    half_widths = np.abs(crossing - crossing[PUPIL_PROBE_RAYS // 2])
-    launched = np.asarray(rays.i, dtype=float) > 0  # all, unless some could not be aimed
-    # The f-number is the aperture's: an obstruction in the beam does not count (#374).
-    getting_through = transmitted(trace_reference_rays(optic, rays))
-    nominal = 2.0 * float(half_widths[launched].max(initial=0.0))
-    widest = 2.0 * float(half_widths[getting_through].max(initial=0.0))
-    return _BeamProbe(widest, widest, nominal, widest < nominal * (1.0 - 1e-9))
-
-
-def _has_rectangles(state: OpticalState) -> bool:
-    """True if a lens, window or aperture on the bench has a rectangular opening."""
-    return any(clear_rectangle_half_sides_mm(element) is not None for element in state.elements)
-
-
-class _Spokes(NamedTuple):
-    """The rays of ``_spoke_points`` traced: for each, whether it was launched and gets
-    through, and how far (mm) it crossed the source plane from the chief ray (the first)."""
-
-    launched: np.ndarray
-    getting_through: np.ndarray
-    half_widths: np.ndarray
-
-
-def _trace_spokes(state: OpticalState, optic: Optic, beam: BeamField) -> _Spokes:
-    """Trace ``_spoke_points`` of a beam through the system (see ``_probe_transmitted_beam``)."""
-    pupil_x, pupil_y = _spoke_points()
-    (rays,), _ = launch_fields_reporting(
-        state, [beam], optic, pupil_x, pupil_y, drawn_in=slice(None)
-    )
-    # Where each ray crosses the source plane, read before the trace moves the rays on.
-    distance_mm = state.beam_reference_z() - AXIS_START_Z
-    crossing_x = np.asarray(rays.x + distance_mm * rays.L / rays.N, dtype=float)
-    crossing_y = np.asarray(rays.y + distance_mm * rays.M / rays.N, dtype=float)
-    launched = np.asarray(rays.i, dtype=float) > 0
-    getting_through = transmitted(trace_reference_rays(optic, rays))  # as above (#374)
-    half_widths = np.hypot(crossing_x - crossing_x[0], crossing_y - crossing_y[0])
-    return _Spokes(launched, getting_through, half_widths)
-
-
-def _probe_of_spokes(spokes: _Spokes) -> _BeamProbe:
-    """The transmitted beam from the traced spokes: how far along each of them (both halves
-    of every line) a ray gets through, as the circle holding them all and the circle of equal
-    area (twice the root mean square of those reaches)."""
-    lines = (OUTLINE_PROBE_SPOKES, OUTLINE_PROBE_RAYS)
-    through_on_line = spokes.getting_through[1:].reshape(lines)
-    reach_on_line = np.where(through_on_line, spokes.half_widths[1:].reshape(lines), 0.0)
-    middle = OUTLINE_PROBE_RAYS // 2
-    reach = np.concatenate(
-        [reach_on_line[:, middle + 1 :].max(axis=1), reach_on_line[:, :middle].max(axis=1)]
-    )
-    if not spokes.getting_through[0]:
-        reach = np.zeros_like(reach)
-    nominal = 2.0 * float(spokes.half_widths[spokes.launched].max(initial=0.0))
-    is_clipped = bool(spokes.getting_through[spokes.launched].sum() < spokes.launched.sum())
-    return _BeamProbe(
-        2.0 * float(reach.max()), 2.0 * float(np.sqrt(np.mean(reach**2))), nominal, is_clipped
-    )
-
-
-def _spoke_points() -> tuple[np.ndarray, np.ndarray]:
-    """Pupil places for finding how much of the beam gets through edges that are not round: the
-    middle first, then ``OUTLINE_PROBE_SPOKES`` straight lines of ``OUTLINE_PROBE_RAYS`` (an odd
-    number) places each across the pupil through its middle, in directions evenly spread over half a turn."""
-    angle = np.pi * np.arange(OUTLINE_PROBE_SPOKES) / OUTLINE_PROBE_SPOKES
-    along = np.linspace(-1.0, 1.0, OUTLINE_PROBE_RAYS)
-    pupil_x = np.append(0.0, np.outer(np.cos(angle), along).ravel())
-    pupil_y = np.append(0.0, np.outer(np.sin(angle), along).ravel())
-    return pupil_x, pupil_y
 
 
 def stop_clipped_by(state: OpticalState) -> int | None:
@@ -1034,9 +886,9 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     optic = build_optic(state)
     # An obstruction (#374) is not an edge that limits the light: it does not count.
     pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
-    if _has_rectangles(state) and not has_cylinders(state):
+    if has_rectangles(state) and not has_cylinders(state):
         # A rectangle may cut the light in x alone, or at its corners alone (#23).
-        spokes_x, spokes_y = _spoke_points()
+        spokes_x, spokes_y = spoke_points()
         pupil_x, pupil_y = np.append(pupil_x, spokes_x), np.append(pupil_y, spokes_y)
     with obstructions_seen_through(optic):
         trace_rays(optic, launch_rays(state, on_axis, optic, pupil_x, pupil_y))

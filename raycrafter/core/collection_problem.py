@@ -30,6 +30,7 @@ from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
 from raycrafter.core.clear_aperture import USUAL_CLEAR_SHARE, clear_diameter_in_mount
+from raycrafter.core.collection_phantom import PhantomSource, phantom_rays, width_mm
 from raycrafter.core.collection_scene import (
     CageCube,
     CollectionScene,
@@ -63,7 +64,9 @@ from raycrafter.lenscatalog.vendors import load_catalog
 
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
+LOOK_RAYS = 64  # for ``first_look``
 RANKING_RAYS, RANKING_SEED = 4096, 12
+MORE_PHOTONS = 2
 SOFT_EDGE_MM = 0.3  # the ramp at the detector's edge while gaps are searched
 FURTHEST_MM = 60.0  # how far beyond its least a gap is searched
 FURTHEST_TO_DETECTOR_MM = 120.0
@@ -75,6 +78,13 @@ START_MAGNIFICATIONS = (
     (-0.8, 0.0), (-1.2, 0.0), (-1.6, 0.0), (0.8, 0.0), (1.6, 0.0), (-1.2, 6.0),
     (-1.6, 6.0), (1.2, 6.0), (-1.2, 15.0), (-1.6, 15.0), (1.2, 15.0),
 )  # fmt: skip
+# The same behind an objective, as shares of the magnification that makes the light as wide as the
+# detector; 0 brings the light of each angle together there
+PHANTOM_STARTS = (
+    (0.0, 0.0), (0.0, 6.0), (0.0, 15.0), (-0.6, 0.0), (-1.0, 0.0), (-1.5, 0.0), (0.6, 0.0),
+    (1.0, 0.0), (-1.0, 6.0), (-1.0, 15.0), (1.0, 6.0), (1.0, 15.0),
+)  # fmt: skip
+RANDOM_ROWS = 997  # sets of random starts that the pairs choose from (``pair_starts``)
 CUBE_ROLL = "90"
 
 
@@ -206,6 +216,16 @@ def guide_rays(source: GuideSource, wavelength_count: int, count: int, seed: int
     return Rays(start, np.full(count, 1.0 / count), colours_in_turn(count, wavelength_count))
 
 
+def source_rays(
+    source: GuideSource | PhantomSource, wavelength_count: int, count: int, seed: int
+) -> Rays:
+    """``count`` rays of the source: a guide's (``guide_rays``), or photons of a phantom behind its
+    objective, ``MORE_PHOTONS`` times as many, as they are less even than a guide's rays."""
+    if isinstance(source, PhantomSource):
+        return phantom_rays(source, MORE_PHOTONS * count, seed)
+    return guide_rays(source, wavelength_count, count, seed)
+
+
 def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     """Make a scene ready (``collection_scene.check_scene`` has passed it, and every cube is
     named: ``collection_scene.cube_choices``).
@@ -292,8 +312,8 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         glass_semi_diameter_mm=glass_mm,
         path=_path_data(spacers, detector),
         back_path=_path_data([_turned_round(spacers[-1])], detector),
-        rays=guide_rays(scene.source, len(wavelengths), ray_count, SEARCH_SEED),
-        ranking_rays=guide_rays(scene.source, len(wavelengths), RANKING_RAYS, RANKING_SEED),
+        rays=source_rays(scene.source, len(wavelengths), ray_count, SEARCH_SEED),
+        ranking_rays=source_rays(scene.source, len(wavelengths), RANKING_RAYS, RANKING_SEED),
         slot_rows=tuple(slot_rows),
         opposite=opposite,
         front_mm=np.maximum(0.0, -front_sag[0]),
@@ -547,6 +567,15 @@ def _path_data(
     )
 
 
+def least_from_source_mm(prepared: Prepared, rows: np.ndarray) -> np.ndarray:
+    """The least distance of each of these lenses from the source: the clearance, or the room that
+    is kept free behind an objective."""
+    source, clear_mm = prepared.scene.source, prepared.scene.clearance_mm
+    if isinstance(source, PhantomSource):
+        clear_mm = max(clear_mm, source.room_mm)
+    return prepared.front_mm[rows] + clear_mm
+
+
 def least_gaps(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:
     """The least gaps of each design (designs, 2 x slots) that keep the clearance everywhere.
 
@@ -555,7 +584,7 @@ def least_gaps(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:
     clearance_mm = prepared.scene.clearance_mm
     slots = prepared.slot_count
     least = np.zeros((len(chosen), 2 * slots))
-    least[:, 0] = prepared.front_mm[chosen[:, 0]] + clearance_mm
+    least[:, 0] = least_from_source_mm(prepared, chosen[:, 0])
     for spacer, cubes in enumerate(prepared.scene.spacers):
         behind = prepared.back_mm[chosen[:, spacer]] + clearance_mm
         in_front = prepared.front_mm[chosen[:, spacer + 1]]
@@ -590,6 +619,16 @@ def within_length(gaps: np.ndarray, least: np.ndarray, longest_sum_mm: np.ndarra
     return least[:, None, :] + extra * share[:, :, None]
 
 
+def _magnifications(prepared: Prepared) -> tuple[tuple[float, float], ...]:
+    """``START_MAGNIFICATIONS`` for a guide; for the wide light behind an objective those that bring
+    it to about the detector's size, and 0."""
+    source = prepared.scene.source
+    if not isinstance(source, PhantomSource):
+        return START_MAGNIFICATIONS
+    fits = 2.0 * float(prepared.path.detector[:2].min()) / width_mm(source)
+    return tuple((share * fits, apart_mm) for share, apart_mm in PHANTOM_STARTS)
+
+
 def pair_starts(
     prepared: Prepared,
     chosen: np.ndarray,
@@ -599,8 +638,9 @@ def pair_starts(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Gaps to start from for designs of two lenses: (starts (designs, starts, 4), least, most).
 
-    To first order: the guide imaged on the detector at each of ``START_MAGNIFICATIONS``, and
-    the guide in the first lens's focus with the detector in the second's. Then random ones,
+    To first order: the guide imaged on the detector at each of ``START_MAGNIFICATIONS`` (an
+    objective's back at each of ``PHANTOM_STARTS``), and the guide in the first lens's focus with
+    the detector in the second's. Then random ones,
     each gap up to ``reach_mm`` above its least, more of them near the least.
     """
     least = least_gaps(prepared, chosen)
@@ -609,7 +649,7 @@ def pair_starts(
     spacer_mm = prepared.path.spacer_length_mm[0]
     starts = []
     with np.errstate(all="ignore"):
-        for magnification, apart_mm in START_MAGNIFICATIONS:
+        for magnification, apart_mm in _magnifications(prepared):
             both = 2.0 * apart_mm if most[0, 2] > 0.0 else apart_mm
             between = np.zeros((len(chosen), 2, 2))
             between[:, 0, 0] = between[:, 1, 1] = 1.0
@@ -619,7 +659,9 @@ def pair_starts(
             start = least + 0.0
             start[:, 1] += apart_mm
             start[:, 2] += apart_mm if most[0, 2] > 0.0 else 0.0
-            start[:, 0] = (1.0 / magnification - whole[:, 1, 1]) / power
+            # At 0 the light of each angle meets at the detector, wherever the first lens stands
+            if magnification:
+                start[:, 0] = (1.0 / magnification - whole[:, 1, 1]) / power
             start[:, 3] = (magnification - whole[:, 0, 0]) / power
             starts.append(start)
         apart = least[:, 1] + spacer_mm + least[:, 2]
@@ -632,8 +674,12 @@ def pair_starts(
         )
         starts.append(start)
     random = np.random.default_rng(seed)
+    # Each pair has random numbers of its own, which do not depend on the pairs that are with it: the
+    # result may not depend on how many threads share the work
+    own_row = (31 * chosen[:, 0] + chosen[:, 1]) % RANDOM_ROWS
     for _ in range(random_starts):
-        reach = random.random(least.shape) ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
+        share = random.random((RANDOM_ROWS, least.shape[1]))[own_row]
+        reach = share ** np.array([1.5, 2.0, 2.0, 1.5]) * np.array(reach_mm)
         starts.append(least + reach)
     gaps = np.stack(starts, axis=1)
     gaps = np.where(np.isfinite(gaps), gaps, least[:, None, :])
@@ -653,6 +699,26 @@ def random_starts(
     gaps = least[:, None, :] + random.random((len(chosen), count, least.shape[1])) ** 1.5 * reach
     gaps = np.clip(gaps, least[:, None, :], most[:, None, :])
     return within_length(gaps, least, prepared.longest_gap_sum_mm(chosen)), least, most
+
+
+def _start_scores(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays
+) -> np.ndarray:
+    """The score of each design at each of its starts: (designs, starts)."""
+    designs, start_count, gap_count = gaps.shape
+    everyone = np.repeat(chosen, start_count, axis=0)
+    flat = gaps.reshape(-1, gap_count)
+    light = scores(
+        prepared.lenses, prepared.path, rays, everyone, flat, ASSUMED, SOFT_EDGE_MM
+    )  # fmt: skip
+    return light.reshape(designs, start_count)
+
+
+def first_look(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:
+    """About the best score of each design at its starts (``pair_starts``), with nothing refined."""
+    scene = prepared.scene
+    rays = source_rays(scene.source, len(scene.wavelengths_nm), LOOK_RAYS, SEARCH_SEED)
+    return _start_scores(prepared, chosen, gaps, rays).max(axis=1)
 
 
 def evaluate(
@@ -676,16 +742,7 @@ def evaluate(
     gaps, least, most = starts
     designs, start_count, gap_count = gaps.shape
     slots = chosen.shape[1]
-    everyone = np.repeat(chosen, start_count, axis=0)
-    first = scores(
-        prepared.lenses,
-        prepared.path,
-        rays,
-        everyone,
-        gaps.reshape(-1, gap_count),
-        ASSUMED,
-        SOFT_EDGE_MM,
-    ).reshape(designs, start_count)
+    first = _start_scores(prepared, chosen, gaps, rays)
     best = np.argsort(-first, axis=1)[:, :refined]
     kept = best.shape[1]
     again = np.repeat(chosen, kept, axis=0)

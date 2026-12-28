@@ -91,10 +91,21 @@ def diameter_text(result: AlignmentCardResult) -> str:
     return f"beam {x_text} × {y_text}"
 
 
+def heading_text(result: AlignmentCardResult) -> str:
+    """The heading's readout: the beam's diameter and, where polarisers or beam splitter cubes
+    take some of the light, how much is left, without "beam" to fit: "Ø 3.0 mm, 51 % of light"."""
+    text = diameter_text(result)
+    if not text or result.light_share > 0.995:
+        return text
+    percent = 100.0 * result.light_share
+    return f"{text.removeprefix('beam ')}, {'<1' if percent < 0.5 else f'{percent:.0f}'} % of light"
+
+
 def glowing_picture(result: AlignmentCardResult) -> np.ndarray:
     """The card's picture under the light, as rows (along y) of RGB from 0 to 1: the card's
     black, lit by each wavelength's light in its colour (``palette.spectral_rgb`` at full
-    brightness: the near infrared is drawn red), whitening where it is brightest."""
+    brightness: the near infrared is drawn red), whitening where it is brightest. What
+    polarisers and beam splitter cubes take from it dims it in proportion."""
     card = np.array(QColor(palette.CARD).getRgbF()[:3])
     shape = result.lights[0].irradiance.shape if result.lights else (1, 1)
     light = np.zeros((*shape, 3))
@@ -103,8 +114,8 @@ def glowing_picture(result: AlignmentCardResult) -> np.ndarray:
         colour = np.array(palette.spectral_rgb(each.wavelength_nm))
         colour = colour / max(colour.max(), 1e-9)
         glow = (1.0 - np.exp(-GLOW_GAIN * each.irradiance)) / (1.0 - math.exp(-GLOW_GAIN))
-        light += glow[..., None] * colour
-        total += each.irradiance
+        light += each.share * glow[..., None] * colour
+        total += each.share * each.irradiance
     lit = np.clip(card + light, 0.0, 1.0)
     whiten = WHITEN_MOST * np.clip((total - WHITEN_FROM) / (1.0 - WHITEN_FROM), 0.0, 1.0) ** 2
     return lit * (1.0 - whiten[..., None]) + whiten[..., None]
@@ -216,7 +227,7 @@ class AlignmentCardPanel(QWidget):
         half = CARD_HALF_WIDTH_MM
         self.picture.setRect(QRectF(-half, -half, 2 * half, 2 * half))
         self.plot_widget.setToolTip("")
-        self.setProperty("headingValue", diameter_text(result))
+        self.setProperty("headingValue", heading_text(result))
 
     def _print(self) -> list[pg.GraphicsObject]:
         """Print the crosshair across the card, and the rings with their diameters just inside

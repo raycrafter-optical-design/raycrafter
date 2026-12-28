@@ -4,7 +4,9 @@ Each says what an edit of one kind must be followed by, in one place: ``edits_fi
 automatic colour rule up to date, ``keeps_instruments`` and ``edits_instruments`` guard the live
 instruments and join the gaps' media, and ``follows_return_pass`` is for the few others that a
 return pass must follow. In a design with a return pass the last three hand the edit to
-``return_pass_edits.edit`` (#588). It has no Qt code.
+``return_pass_edits.edit`` (#588), unless it is part of a live instrument (#605); in one with a
+tissue phantom they keep its unscattered rays filling the objective
+(``phantom_settings.follow_emitter``). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from raycrafter.core import (
     image_gives_way,
     instruments,
     media,
+    phantom_settings,
+    return_pass,
     return_pass_edits,
 )
 from raycrafter.core.state import OpticalState
@@ -70,6 +74,12 @@ def _with_return_pass(
     return return_pass_edits.edit(self.state, method.__name__, arguments, run, problem_after)
 
 
+def _has_free_return_pass(state: OpticalState) -> bool:
+    """True if the design has a return pass that its edits must look after: not one that is part of
+    a live instrument (#605), which the instrument's own guard keeps as it was built."""
+    return bool(state.return_passes) and return_pass.owner(state) is None
+
+
 def follows_return_pass(method: _Edit) -> _Edit:
     """Mark a model method that moves no element, but is given one by its index or changes what a
     return element is made from (a name, a medium): in a design with a return pass (#588) it acts
@@ -78,9 +88,16 @@ def follows_return_pass(method: _Edit) -> _Edit:
 
     @functools.wraps(method)
     def edit_first_pass(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
-        if self.state.return_passes:
-            return _with_return_pass(self, method, args, kwargs)
-        return method(self, *args, **kwargs)
+        if _has_free_return_pass(self.state):
+            result = _with_return_pass(self, method, args, kwargs)
+        elif self.state.return_passes:
+            before = copy.deepcopy(self.state)
+            result = method(self, *args, **kwargs)
+            return_pass.match_ways(before, self.state)
+        else:
+            result = method(self, *args, **kwargs)
+        phantom_settings.follow_emitter(self.state)
+        return result
 
     edit_first_pass.follows_return_pass = True  # type: ignore[attr-defined]  # (a test checks)
     return edit_first_pass  # type: ignore[return-value]
@@ -104,13 +121,16 @@ def keeps_instruments(method: _Edit) -> _Edit:
     @functools.wraps(method)
     def edit(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
         if not self.focus_is_locked:
-            return edit_then_check(self, *args, **kwargs)
-        arguments = inspect.signature(method).bind(self, *args, **kwargs).arguments
-        with image_gives_way.for_edit(self.state, True, method.__name__, arguments):
-            return edit_then_check(self, *args, **kwargs)
+            result = edit_then_check(self, *args, **kwargs)
+        else:
+            arguments = inspect.signature(method).bind(self, *args, **kwargs).arguments
+            with image_gives_way.for_edit(self.state, True, method.__name__, arguments):
+                result = edit_then_check(self, *args, **kwargs)
+        phantom_settings.follow_emitter(self.state)
+        return result
 
     def edit_then_check(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
-        if self.state.return_passes:
+        if _has_free_return_pass(self.state):
             return _with_return_pass(self, method, args, kwargs, _problem_after_edit)
         if not self.state.instruments:
             result = method(self, *args, **kwargs)
@@ -123,6 +143,7 @@ def keeps_instruments(method: _Edit) -> _Edit:
         if problem is not None:
             _put_back(self.state, before)
             raise ValueError(problem)
+        return_pass.match_ways(before, self.state)
         return result
 
     edit.keeps_instruments = True  # type: ignore[attr-defined]  # (a test checks)
@@ -138,7 +159,7 @@ def edits_instruments(method: _Edit) -> _Edit:
 
     @functools.wraps(method)
     def edit_then_join_media(self: OpticalModel, *args: Any, **kwargs: Any) -> Any:
-        if self.state.return_passes:
+        if _has_free_return_pass(self.state):
             return _with_return_pass(self, method, args, kwargs)  # it checks the mirrors too
         before = copy.deepcopy(self.state)
         result = method(self, *args, **kwargs)
@@ -147,6 +168,7 @@ def edits_instruments(method: _Edit) -> _Edit:
         if problem is not None:
             _put_back(self.state, before)
             raise ValueError(problem)
+        phantom_settings.follow_emitter(self.state)
         return result
 
     edit_then_join_media.follows_return_pass = True  # type: ignore[attr-defined]

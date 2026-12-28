@@ -119,6 +119,9 @@ STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the wind
 SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
 REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
 REFOCUS_TOLERANCE_MM = 0.001
+# Nor may it cost more Strehl ratio than this: behind an objective of NA 0.67, whose depth of focus
+# is 2 um, 1 um costs a quarter (#593)
+REFOCUS_STREHL_LOSS = 0.001
 # A refocus step is the vertex of a parabola, exact only for a small move: from far out (tens of
 # waves) it overshoots, so the steps go on until one is below the tolerance (a build near focus
 # stops after the first move, as with a fixed three steps) or this many have been made (#281).
@@ -410,13 +413,14 @@ def evaluate_build(
     converged = False
     for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
-        if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
+        near_mm = _refocus_tolerance_mm(waves, shift_mm) if math.isfinite(shift_mm) else 0.0
+        if not math.isfinite(shift_mm) or abs(shift_mm) < near_mm:
             converged = True  # (no light: nothing to refocus, as before)
             break
         if _step == REFOCUS_MOST_STEPS:
             break  # still moving after the most steps
         moved = _plane_moved(build, shift_mm)
-        if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
+        if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < 0.5 * near_mm:
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
         waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
@@ -538,6 +542,21 @@ def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
     return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
 
 
+def _refocus_tolerance_mm(waves: list[PupilWave], shift_mm: float) -> float:
+    """How near its best place, ``shift_mm`` from here, the image plane has to be:
+    ``REFOCUS_TOLERANCE_MM``, or for fast light less, so that no field's Strehl ratio is off by more
+    than ``REFOCUS_STREHL_LOSS`` for it. The place is a compromise: a field that is not at its own
+    best there changes in proportion to the distance."""
+    allowed = REFOCUS_STREHL_LOSS / (2.0 * math.pi) ** 2  # of the variance (Marechal)
+    nearest_mm = REFOCUS_TOLERANCE_MM
+    for wave in _lit(waves):
+        _a, b, c = wave.focus_parabola()
+        if c > 0.0:
+            slope = abs(b + c * shift_mm)
+            nearest_mm = min(nearest_mm, (math.sqrt(slope**2 + c * allowed) - slope) / c)
+    return nearest_mm
+
+
 def _best_common_focus(waves: list[PupilWave]) -> float:
     """How far to move the image plane (mm) for the best worst Strehl ratio of the fields,
     estimated from their wavefront errors as ``exp(-(2 pi rms)^2)`` (Marechal): the plane
@@ -549,8 +568,8 @@ def _best_common_focus(waves: list[PupilWave]) -> float:
     own_best = np.where(c > 0.0, -b / np.where(c > 0.0, c, 1.0), 0.0)
     # The worst field's variance is lowest between the fields' own best foci.
     low, high = float(own_best.min()), float(own_best.max())
-    if high - low < REFOCUS_TOLERANCE_MM:
-        return float(own_best.mean())
+    if not high > low:
+        return low
     shifts = np.linspace(low, high, REFOCUS_POINTS)
     variance = a[:, None] + 2.0 * b[:, None] * shifts + c[:, None] * shifts**2
     return float(shifts[np.argmin(variance.max(axis=0))])

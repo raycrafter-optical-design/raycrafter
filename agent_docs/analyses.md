@@ -1,12 +1,12 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path`
+`c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.axial_focus`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_fresh_aiming` `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -25,6 +25,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228; over a scanner's face with an outline both fans, and the OPD's, end at its edge, shown as 1: `scanners.fan_across_light`, #532), `compute_f_number`,
   `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.transmitted_beam`: how much of the on-axis beam gets through, for `compute_f_number`:
+  `probe_transmitted_beam` -> `BeamProbe` (widest, equal-area and launched diameter). One line of rays
+  where every edge is round, else `spoke_points`; where the light is cut, `_Lines.edges` sends small batches
+  between the last ray through and the next one, to `EDGE_PRECISION` (1e-5 of the beam's radius); an uncut beam costs
+  no more rays. `transmitted_beam_diameter` is the widest.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
   (`refit_sparse_spots`, drag route `quickly_refit_spots`), `rms_through_focus`, `airy_radius`,
   `airy_ring`, `single_airy_radius`.
@@ -93,6 +98,10 @@ choose, as Zemax's plot, else -1 to 1) and
   optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.axial_focus` (#605): `axial_focus(state)` -> `AxialFocus` (z, Strehl ratio, NA, two-photon length, light through) of
+  the first beam, on the axis, from one fan of 1D rays and no search by re-tracing: about 25 ms with the build of the
+  bench. For instruments whose numbers change as a slider moves. Below `LEAST_STREHL` there is no one focus: z is where
+  half the light has crossed the axis, the length NaN. Within 0.01 of `compute_psf` on benches (test).
 - `c.two_photon` (#595): the full widths of the squared intensity at a focus in x, y, z, for light over
   700 nm, and the signal. `c.two_photon_light`: `lights_at_focus` traces each field to its own focus
   (`evaluation_plane.cut_off`; right behind a cover glass is allowed, nearer than the image plane may
@@ -369,7 +378,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.alignment_card` (#448, GUI only): `compute_alignment_card(state, plane, rays)` ->
   `AlignmentCardResult`: the light of every fld on a card at a plane (`card_planes`: IP, EP while
   separate, every `footprint_surfaces` surface; `default_card_plane` EP else IP), one irradiance
-  picture per wavelength (`CardLight`, brightest pixel 1), the selected fld's D4-sigma diameters
+  picture per wavelength (`CardLight`, brightest pixel 1; its `share`, `polarisation.share_at`, is what
+  polarisers and cubes leave: the panel dims the light by it and names it), the selected fld's D4-sigma diameters
   and centroid. The card has a fixed size (Rob 261221: `CARD_HALF_WIDTH_MM`, rings
   `RING_DIAMETERS_MM` 5 to 25 mm across); light beyond it spills off. Rays by
   `field_sweep.trace_to_surface` weighted by `beam_profile`. Each ray
@@ -649,6 +659,11 @@ choose, as Zemax's plot, else -1 to 1) and
   the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
+- `c.sine_lens` `give_sine_condition`: `PlacedLens.sine_condition`, an ideal lens (`is_paraxial`) that obeys the sine condition: height =
+  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_ideal_objective`
+  (no tool places one); project key `sine_condition`, written only where true; one way only; ZMX: written as PARAXIAL, and said.
+  `both_ways` (project key `both_ways`, `placement.make_ideal_relay_lens`, `FourierLens`): the same for light from either side at any
+  vergence, heights taken in its focal planes; two make an exact relay, and it may be met twice (#605).
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction(state, optic, lights, groups)` puts right
   the traced rays' optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`):
   the line integral of the change in optical direction cosines across the lens, along the straight line
@@ -824,8 +839,8 @@ so with one that clips nothing every result equals the bench without it
   `focusing.focus_z` refuses a focus in front of a mirror.
 - A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
   the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
-  16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
-  fans in 36 directions where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (about 1 % small; the f-number from the circle of the same area); a
+  16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`c.transmitted_beam`: f-number) is found from
+  72 lines (144 directions) where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (within 0.1 %; the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
 

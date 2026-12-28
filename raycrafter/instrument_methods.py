@@ -40,9 +40,12 @@ class InstrumentInfo:
     inputs : dict of str to float or str
         Its inputs, by name.
     results : dict of str to float
-        The numbers it shows about itself, by name, e.g. "magnification".
+        The numbers it shows about itself, by name, e.g. "magnification"; None for one that has no
+        value, as the length of a focus that is not sharp.
     warnings : list of str
         Its warnings in words, e.g. "mirror 2 clips the beam" (empty if none).
+    verdict : str
+        What its panel in the window says of it, "" for a kind without one.
     """
 
     id: int
@@ -50,8 +53,9 @@ class InstrumentInfo:
     name: str
     element_indices: list[int]
     inputs: dict[str, InstrumentInput]
-    results: dict[str, float]
+    results: dict[str, float | None]
     warnings: list[str]
+    verdict: str = ""
 
 
 class InstrumentMethods:
@@ -92,7 +96,8 @@ class InstrumentMethods:
     def instrument_kinds(self) -> list[dict]:
         """The kinds of instrument ``add_instrument`` can build, each with its ``kind``,
         ``title``, ``description`` and ``inputs`` (name, label, unit, default, limits or
-        choices, description)."""
+        choices, description), and the ``publication`` of one taken from a paper (citation, url, validation_url,
+        licence). A kind that is a list of instruments, as "remote_focusing", has its ``presets``."""
         return self._call("list_instrument_kinds")["kinds"]
 
     def add_instrument(
@@ -133,6 +138,19 @@ class InstrumentMethods:
         ``eyepiece_view`` ("eyepiece", or "eye" to add an ideal eye); its results then give the
         magnification, true field and exit pupil. A telescope, placed or rebuilt, makes the
         fields beams on the axis and at the edge of the field seen (#459).
+
+        Example
+        -------
+        The focus of a remote focusing microscope, as its mirror moves:
+
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> microscope = bench.add_instrument("remote_focusing", system="matched_pair")
+        >>> for mirror_mm in (0.0, 0.05):
+        ...     moved = bench.set_instrument_inputs(0, mirror_mm=mirror_mm)
+        ...     print(round(moved.results["focus_shift_um"]), round(moved.results["strehl"], 1))
+        0 1.0
+        97 1.0
 
         Raises
         ------

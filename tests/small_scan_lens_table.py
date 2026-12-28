@@ -1,5 +1,5 @@
 """A catalogue of ten lenses, for testing the search for a scan lens (#593) in seconds: what the
-whole search uses at 50 mm, a lens coated for the visible, and two bought scan lenses. The lenses
+whole search uses at 50 mm, a lens coated for the visible, and three bought scan lenses. The lenses
 are the packaged catalogue's own.
 """
 
@@ -24,6 +24,7 @@ PARTS = (
     "AC127-050-B",  # too narrow for the light
     "Thorlabs SL50-2P2",
     "Thorlabs LSM54-850",
+    "Thorlabs LSM54-1050",  # the same optics with another coating
 )
 
 

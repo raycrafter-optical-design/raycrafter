@@ -108,7 +108,7 @@ TOLERANCE_EXPLANATIONS = {
             "Have shims or adjustment for the range shown: <i>In plain terms</i> gives the length "
             "that covers 90 % and 95 % of builds. A build outside it needs a longer adjustment, or "
             "its parts checked.",
-            "A gap is changed by at most 2 mm either way, and kept 0.1 mm from touching. If many "
+            "A gap is changed by at most ±2 mm, and kept 0.1 mm from touching. If many "
             "builds end there, the range shown is that limit, not what they need.",
         ],
     ),

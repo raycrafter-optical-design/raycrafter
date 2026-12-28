@@ -28,6 +28,7 @@ COUSA = "Pacific Optica Cousa"
 OTHER_BOXES = (
     "Thorlabs FTH100-1064",
     "Thorlabs LSM04-BB",
+    "Thorlabs LSM54-1050",
     "Thorlabs LSM54-850",
     "Thorlabs SL50-2P2",
     "Thorlabs TL200-2P2",

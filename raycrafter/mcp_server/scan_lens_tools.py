@@ -59,8 +59,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         adjustments: bool = True,
         save_folder: str | None = None,
     ) -> dict:
-        """Find a scan lens made of 2 or 3 catalogue lenses (Thorlabs, Edmund Optics) with an
-        even, flat, telecentric field. Runs in the background, about 10 minutes (about 4 with
+        """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
+        even, flat, telecentric field. Runs in the background, 1 to 16 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 
@@ -89,7 +89,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         lens is listed only if better than the preferred one's best by more than
         preference_margin_percent (5) of the Strehl ratio; lens diameters: from the width of the
         light at the first lens to 52 mm; any_coating false: only parts sold with a coating made
-        for all the wavelengths; leave_out: part numbers not to use; designs: how many to return
+        for all the wavelengths (true: any part, up to 25 minutes; other_coatings says what they
+        gain and what light they lose); leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
         adjustments false skips what to make adjustable in each design (a minute in all).
@@ -185,7 +186,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         gain_error (scale_change_percent: of the focal length); empty: the focus is enough. tried: each adjustment by
         itself. fixed_gaps: gaps that can be plain spacers.
 
-        by_lens_count: the best design with 1, 2 and 3 lenses (strehl, as_built, length_mm,
+        by_lens_count: the best design with each number of lenses (strehl, as_built, length_mm,
         light_passed, gdd_fs2, searched, note), and lens_count_advice, whether another lens is
         worth it: pass it on.
 
@@ -199,7 +200,9 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         one is missing. covered: sentences to pass on: the room for the scanner first, what was
         searched and left out, whether it was stopped, and how the first design compares with
         each lens to buy; with no design, why. notes of
-        a design: e.g. lenses of different diameters. project_file: open it with load_project;
+        a design: e.g. lenses of different diameters. project_file: open it with load_project:
+        the scan mirror is on the bench at the middle wavelength; bench_designs names its versions,
+        that one first, then the one with fixed beams at every angle and wavelength, as judged;
         save_note says how long the files last. An error says so if the job is still running,
         failed or was cancelled.
         """

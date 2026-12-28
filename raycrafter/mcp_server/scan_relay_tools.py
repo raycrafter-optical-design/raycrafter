@@ -30,6 +30,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective_focal_mm: float | None = None,
         objective_na: float | None = None,
         objective_angle_deg: float | None = None,
+        next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
@@ -65,10 +66,13 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         Optics), for a laser scanning microscope: scan mirror, scan lens, tube lens, objective.
         Use this rather than two separate searches when both are to be built: only the light at
         the objective is judged, and one lens may undo the other's errors. Runs in the background,
-        20 to 35 minutes (as_built false saves a few); returns a job_id at once. It does not use
-        or change the design on the bench.
+        20 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
+        job_id at once. It does not use or change the design on the bench.
 
-        Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na. Check
+        Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na; or, to
+        image the scanner onto the next scanning mirror (a resonant scanner onto a galvo),
+        next_mirror (a part number of list_scanners, or "plain") with back_aperture_mm the beam's
+        width on it (free_space_mm is then 18, the room for that mirror, to ask for too). Check
         with the user: scanner (a part number of list_scanners, for its largest scan angle; null:
         give field_deg, half the optical scan angle peak to peak); beam_diameter_mm at the scan
         mirror (4); magnification, the beam at the back aperture over that at the mirror (by
@@ -82,8 +86,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective, e.g. for a dichroic (free_space_mm, 50).
 
         Optional: scan_focal_mm and tube_focal_mm, each [least, greatest] (40 to 60 mm for the
-        scan lens, less where the tube lens would be over 250 mm); longest_mm from the mirror to
-        the back aperture; wander_limit_percent (3), how far the beam may move on the back
+        scan lens, onto a next mirror 60 to 100 mm, less where the tube lens would be over 250 mm);
+        longest_mm from the mirror to the back aperture; wander_limit_percent (3), how far the beam may move on the back
         aperture; fewest_lenses and most_lenses (4, 6) of the two together, 3 to 6; pulse
         stretching as in start_scan_lens_search (largest_gdd_fs2, or pulse_fs with
         longest_pulse_fs); suppliers, preferred_supplier, lens diameters, any_coating, leave_out,
@@ -99,6 +103,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             objective_focal_mm=objective_focal_mm,
             objective_na=objective_na,
             objective_angle_deg=objective_angle_deg,
+            next_mirror=next_mirror,
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
@@ -161,8 +166,13 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         aperture). ALWAYS show these: one may be better than every design. by_lens_count and
         lens_count_advice: whether more lenses are worth it. covered: sentences to pass on, what is
         the user's to check first, then what was searched and what was not. project_file: open it
-        with load_project: the source plane is the middle of the scan mirror and the last element
-        an ideal lens in the place of the objective. An error says so if the job is still running,
+        with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle
+        wavelength (set_field_wavelengths shows another), and the last element is an ideal objective
+        (bench_objective: its focal length and why that; field_mm, the scan at the sample). With
+        next_mirror, that mirror stands there at rest, no objective, and the light leaves parallel:
+        "back aperture" and "objective" in the names of the results then mean that mirror.
+        bench_designs names its versions, that one first; choose_design(the second) has fixed beams
+        at every angle and wavelength, as judged. An error says so if the job is still running,
         failed or was cancelled.
         """
         return jobs.result(job_id)

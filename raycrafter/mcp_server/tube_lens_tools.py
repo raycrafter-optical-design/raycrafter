@@ -54,7 +54,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
-        better than one achromat. Runs in the background, 5 to 15 minutes (about 2 with
+        better than one achromat. Runs in the background, 1 to 11 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 
@@ -74,7 +74,8 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         preference_margin_percent (5) of the Strehl ratio; lens diameters: every lens wide
         enough for the whole light at the first lens, up to 2.2 x that width; any_coating
         false: only parts sold with a coating made for all the wavelengths (true: any part,
-        and each design's transmission shows the loss); leave_out: part numbers not to use;
+        up to 15 minutes; each design's transmission shows the loss, and other_coatings what
+        they gain); leave_out: part numbers not to use;
         designs: how many to return (10). as_built false skips the tolerance analysis of
         each design, which takes most of the time: a quick look, ranked on paper only.
         adjustments false skips what to make adjustable in each design (a minute in all).

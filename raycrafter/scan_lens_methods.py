@@ -69,8 +69,8 @@ class ScanLensMethods:
         """Find a scan lens made of catalogue lenses: an even, flat, telecentric field.
 
         Only the focal length must be given; the rest starts at what an 8 kHz resonant scanner
-        with a 4 mm beam needs for two-photon imaging. It takes about 10 minutes, most of it the
-        builds of the tolerance analysis for each design, and about 4 with ``as_built=False``.
+        with a 4 mm beam needs for two-photon imaging. It takes 1 to 16 minutes, most of it the
+        builds of the tolerance analysis for each design, and less with ``as_built=False``.
         The bench is neither used nor changed.
 
         Parameters
@@ -112,7 +112,7 @@ class ScanLensMethods:
             distance from the last glass to the image (a quarter of the focal length, and at
             least 15 mm).
         fewest_lenses, most_lenses : int
-            2 or 3. A fourth lens does not pay for the errors of mounting it.
+            2 to 5. Four and five are grown from the best with fewer and take a little longer.
         suppliers : sequence of str
             "Thorlabs", "Edmund Optics" or both.
         preferred_supplier : str, optional
@@ -121,7 +121,8 @@ class ScanLensMethods:
         smallest_diameter_mm, largest_diameter_mm : float, optional
             Of the lenses. By default from the width of the light at the first lens to 52 mm.
         any_coating : bool
-            False: only parts sold with a coating made for all the wavelengths.
+            False: only parts sold with a coating made for all the wavelengths. True: any part,
+            which takes up to 25 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional
@@ -170,7 +171,7 @@ class ScanLensMethods:
             Each design's ``adjustments`` (``AdjustmentAdvice``) says which gap or centring to make
             adjustable, how far and how finely, what that gains as built, and what can be fixed
             (``advice``: in words). ``by_lens_count`` and ``lens_count_advice``: the best design
-            with one, two and three lenses, and whether another lens is worth it. To print:
+            with each number of lenses, and whether another lens is worth it. To print:
             ``adjustments_table()`` and ``lens_count_table()``.
 
         Raises

@@ -7,7 +7,11 @@ import pytest
 
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
-from raycrafter.core.black_box_notes import black_box_notes, black_box_warnings
+from raycrafter.core.black_box_notes import (
+    black_box_notes,
+    black_box_warnings,
+    past_vendor_field,
+)
 from raycrafter.core.element_drawing import lens_outline
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
@@ -47,6 +51,7 @@ def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
         "Pacific Optica Cousa",
         "Thorlabs FTH100-1064",
         "Thorlabs LSM04-BB",
+        "Thorlabs LSM54-1050",
         "Thorlabs LSM54-850",
         "Thorlabs SL50-2P2",
         "Thorlabs TL200-2P2",
@@ -275,12 +280,72 @@ def test_the_corner_of_a_square_scan_of_ten_degrees_gets_through_the_scan_lens()
     assert passed.mean() == pytest.approx(0.62, abs=0.02)
 
 
+def lsm54_1050_bench(*angles_deg: float) -> OpticalState:
+    """The LSM54-1050 with its input plane at z = 0, a 6 mm beam at each angle and 1050 nm, and
+    the image where the vendor's file has it."""
+    part = "Thorlabs LSM54-1050"
+    surrogate = whitebox.surrogate(part)
+    beams = [
+        BeamField(diameter_mm=6.0, angle_deg=angle, wavelength_nm=1050.0) for angle in angles_deg
+    ]
+    box = make_lens(vendors.load_catalog()[part], surrogate.lens_front_z_mm)
+    return OpticalState(elements=[box], image_z=surrogate.image_z_mm, fields=beams)
+
+
+def test_the_lsm54_1050_focuses_as_in_zemax():
+    """Zemax's own run of Thorlabs' file (evaluation, blackbox/LSM54-1050), at 1.05 um."""
+    surrogate = whitebox.surrogate("Thorlabs LSM54-1050")
+    assert surrogate.paraxial(1.05)["effective_focal_length_mm"] == pytest.approx(53.986766, 1e-6)
+    assert surrogate.lens_front_z_mm == pytest.approx(17.8)  # scan mirror to body
+    assert surrogate.image_z_mm - surrogate.output_plane_z_mm == pytest.approx(63.78843, abs=1e-5)
+
+    state = lsm54_1050_bench(10.2530483272, 14.5)
+    optic = build_optic(state)
+    for beam, chief_mm in zip(state.fields, (9.649157862, 13.631641733), strict=True):
+        rays = trace_rays(optic, launch_rays(state, beam, optic, np.zeros(1), np.zeros(1)))
+        assert abs(float(np.asarray(rays.y)[0])) == pytest.approx(chief_mm, abs=1e-6)
+
+
+def test_the_lsm54_1050_loses_its_beam_beyond_the_vendors_angles_and_says_so():
+    """Zemax passes 786 of 1253 rays of a 6 mm beam at 20 degrees, 62.7 %."""
+    assert black_box_notes(lsm54_1050_bench(14.0)) == []
+    state = lsm54_1050_bench(14.5, 20.0, 23.0)
+    optic = build_optic(state)
+    axis = np.linspace(-1.0, 1.0, 41)
+    pupil_x, pupil_y = (values.ravel() for values in np.meshgrid(axis, axis))
+    inside = np.hypot(pupil_x, pupil_y) <= 1.0
+    passed = []
+    for beam in state.fields:
+        rays = trace_rays(optic, launch_rays(state, beam, optic, pupil_x[inside], pupil_y[inside]))
+        passed.append(float((np.isfinite(np.asarray(rays.y)) & (np.asarray(rays.i) > 0)).mean()))
+    assert passed[0] == 1.0
+    assert passed[1] == pytest.approx(0.627, abs=0.01)
+    assert 0.0 < passed[2] < 0.2  # nearly out of sight, but inside the fit
+    assert [note.short for note in black_box_notes(state) if note.short] == [
+        "LSM54-1050 field 23.0° > vendor 14.5° (extrapolated)"
+    ]
+    entry = vendors.load_catalog()["Thorlabs LSM54-1050"]
+    assert "35.4 mm" in entry.notes
+
+
+def test_the_lsm54_1050_and_the_lsm54_850_have_the_same_optics():
+    """Zemax's rays through Thorlabs' two files are identical; only the image plane is elsewhere."""
+    longer, shorter = (whitebox.surrogate(f"Thorlabs LSM54-{band}") for band in (1050, 850))
+    rays = np.array([[0.0, y, 0.0, m] for y in (-3.0, 0.0, 3.0) for m in (0.0, 0.12, 0.25)])
+    for wavelength_um in (0.80, 0.92, 1.05):
+        one, _ = longer.at(wavelength_um).transfer(rays)
+        other, _ = shorter.at(wavelength_um).transfer(rays)
+        np.testing.assert_allclose(one, other, rtol=0.0, atol=1e-9)
+    assert shorter.image_z_mm - longer.image_z_mm == pytest.approx(0.12375, abs=1e-5)
+
+
 # The largest angle (degrees) and beam radius (mm) of the rays each box was fitted to
 FITTED_RANGE = {
     "Pacific Optica Cousa": (8.5, 13.0),
     "Thorlabs FTH100-1064": (24.0, 9.0),
     "Thorlabs LSM04-BB": (16.0, 5.0),
     "Thorlabs LSM54-850": (21.0, 6.0),
+    "Thorlabs LSM54-1050": (24.0, 6.0),
     "Thorlabs SL50-2P2": (16.5, 6.0),
     "Thorlabs TL200-2P2": (5.0, 16.0),
 }
@@ -317,6 +382,12 @@ def test_a_beam_between_the_vendors_range_and_the_fit_is_said_to_be_extrapolated
     assert note.short == "SL50-2P2 field 12.6° > vendor 11.5° (extrapolated)"
     assert "beyond the vendor file's 11.5°" in note.full and "fit" in note.full
     assert "not traced" not in note.full  # it is traced: only the fit is stretched
+
+
+def test_light_at_the_vendors_own_largest_angle_is_within_its_data():
+    assert black_box_notes(scan_lens_bench(11.5)) == []
+    assert past_vendor_field(scan_lens_bench(0.0, 11.5)) is None
+    assert past_vendor_field(scan_lens_bench(0.0, 11.6)) == ("SL50-2P2", 11.5)
 
 
 def test_the_worst_field_is_the_one_the_status_line_shows():

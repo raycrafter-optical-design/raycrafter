@@ -5,6 +5,7 @@ while the telescope has no eyepiece, and keeps the design's pupil between pictur
 """
 
 import time
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from raycrafter.core import eyepiece_sky, jupiter, newtonian
 from raycrafter.core.eyepiece_view import NO_EYEPIECE_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seeing import EYE_INTEGRATION_S
+from raycrafter.gui import eyepiece_view_panel
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_view_panel import screen_image
@@ -175,8 +177,17 @@ def test_without_seeing_there_is_nothing_to_animate(window):
     assert panel.frame == 0
 
 
+class _StoppedClock(datetime):
+    """The time does not go on: the test must not fail when a minute ends while it runs."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 27, 10, 11, 30, tzinfo=tz)
+
+
 def test_jupiter_is_shown_now_with_the_time_in_the_corner(window, monkeypatch):
     panel = window.eyepiece_view_panel
+    monkeypatch.setattr(eyepiece_view_panel, "datetime", _StoppedClock)
     fresh = jupiter.RedSpotTrack(200.0, jupiter.STORED_RED_SPOT.on, 0.05, "a test")
     monkeypatch.setattr(jupiter, "_red_spot_track", jupiter.STORED_RED_SPOT)  # put back after
     asked = []

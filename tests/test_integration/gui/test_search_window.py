@@ -6,15 +6,27 @@ import pytest
 from PyQt6.QtCore import QEvent, QRectF, Qt
 from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QAbstractButton
+from PyQt6.QtWidgets import QAbstractButton, QPushButton
 
 from raycrafter.core import collection_adapter, tube_lens_adapter
 from raycrafter.core import search_forms as forms
+from raycrafter.core.collection_scene import ANY_CUBE
+from raycrafter.core.scan_relay_form import scan_and_tube_form
+from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
 from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
+from raycrafter.core.state import OpticalState
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
-from raycrafter.gui.search_list import DOT, bold_font, fitted, small_font, two_lines
+from raycrafter.gui.search_list import (
+    DOT,
+    MOST_COMPARED,
+    bold_font,
+    compared_names,
+    fitted,
+    small_font,
+    two_lines,
+)
 from raycrafter.gui.search_pages import ChoosePage, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.search_values import ValuesPage
@@ -385,6 +397,7 @@ def test_the_strehl_ratio_at_each_angle_is_in_view_and_gets_finer(opened):
     head, *rows = table_of(view)
     assert head == ["Angle", "In the image", "Design", "In practice"]
     assert not view.state.text()
+    assert "worst angle of each build" in view.worst.text() and view.worst.isVisible()
     best = searches[forms.TUBE_LENS].report.designs[0]
     assert rows[0][2] == f"{best.places[0][1]:.2f}" and rows[-1][2] == f"{best.places[-1][1]:.2f}"
     for row, colour in zip((rows[0], rows[2], rows[4]), RAY_COLOURS, strict=True):
@@ -522,6 +535,23 @@ def test_the_words_beside_the_boxes_are_whole_or_in_the_tooltip(opened, applicat
             assert hint.text() == row.words or hint.toolTip() == row.words
 
 
+def test_the_line_about_the_number_of_lenses_stands_under_it_and_follows_it(opened, application):
+    window, searches = opened
+    for key in searches:
+        window.choose(key)
+        application.processEvents()
+        row = window.values_page.rows.get("lenses")
+        if row is None:  # the search for a better lens keeps their number
+            continue
+        rows = window.search.form.rows
+        (box,) = next(each for each in rows if each.key == "lenses").boxes
+        before = row.hint.text()
+        assert row.hint.y() > row.height() / 3
+        other = next(count for count, _name in box.choices if count != box.start)
+        window.values_page.set_values({"most_lenses": other})
+        assert row.hint.text() != before
+
+
 def test_what_is_wrong_is_said_whole_beside_the_button_that_does_nothing(opened):
     window, _searches = opened
     window.choose(forms.TUBE_LENS)
@@ -567,10 +597,158 @@ def test_a_planes_name_keeps_clear_of_the_lens_beside_it(application, width_px, 
     view.show_sketch(form.sketch(form.starting_values()))
     drawn = []
     words = view._words
-    view._words = lambda painter, x, y, text, colour: (
-        drawn.append(text),
-        words(painter, x, y, text, colour),
-    )
+
+    def seen(painter, x, y, text, *rest):
+        drawn.append(text)
+        return words(painter, x, y, text, *rest)
+
+    view._words = seen
     view.grab()
     name = "objective rear\nfocal plane" if on_two_lines else "objective rear focal plane"
     assert name in drawn
+
+
+@pytest.mark.parametrize("make_form", [forms.scan_lens_form, scan_and_tube_form])
+def test_the_scan_angle_box_shows_its_sign_and_takes_a_plain_number(application, make_form):
+    page = ValuesPage(make_form())
+    row = page.rows["angle"]
+    assert row.name.text() == "Scan angle"
+    box = row.boxes[-1].widget  # of the relay, behind the choice of how the angle is given
+    assert box.text() == "\u00b1 13.0\u00b0"
+    box.selectAll()
+    QTest.keyClicks(box, "11")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert box.text() == "\u00b1 11.0\u00b0" and page.values()["angle_deg"] == 11.0
+    page.deleteLater()
+
+
+# ------------------------------------------------------------------ ticks and Compare (#593)
+
+
+def compared_page(window, key=forms.TUBE_LENS):
+    """The compare page after a search of that key, and its list."""
+    search_to_the_end(window, key)
+    return window.compare_page, window.compare_page.designs
+
+
+def click(box) -> None:
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton, pos=box.rect().center())
+
+
+def test_designs_are_ticked_without_being_selected_and_compare_needs_two(opened):
+    window, _searches = opened
+    page, designs = compared_page(window)
+    keys = [design.key for design in designs.report.everything]
+    assert set(designs.tick_boxes) == set(keys)  # bought ones and the others too
+    assert not page.compare_button.isEnabled() and "two" in page.compare_button.toolTip()
+    chosen = designs.chosen_key
+    click(designs.tick_boxes[keys[2]])
+    assert designs.ticked_keys == [keys[2]] and designs.chosen_key == chosen
+    assert not page.compare_button.isEnabled()
+    click(designs.tick_boxes[keys[1]])
+    assert designs.ticked_keys == [keys[1], keys[2]]  # in the order of the list
+    assert page.compare_button.isEnabled()
+    designs.choose(keys[3])  # another row: the ticks stay
+    assert designs.ticked_keys == [keys[1], keys[2]]
+    box = designs.tick_boxes[keys[1]]
+    assert box.accessibleName() == f"Compare {designs.report.find(keys[1]).name}"
+
+
+def test_space_ticks_the_selected_design(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    first = designs.chosen_key
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert designs.ticked_keys == [first]
+    QTest.keyClick(designs, Qt.Key.Key_Down)
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert len(designs.ticked_keys) == 2
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert designs.ticked_keys == [first]
+
+
+def test_no_more_can_be_ticked_than_the_page_takes(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    keys = [design.key for design in designs.report.everything]
+    for key in keys[:MOST_COMPARED]:
+        click(designs.tick_boxes[key])
+    other = designs.tick_boxes[keys[MOST_COMPARED]]
+    assert not other.isEnabled() and str(MOST_COMPARED) in other.toolTip()
+    chosen = designs.chosen_key
+    click(other)  # greyed: nothing happens, and the row is not selected either
+    assert len(designs.ticked_keys) == MOST_COMPARED and designs.chosen_key == chosen
+    designs.choose(keys[MOST_COMPARED])
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    assert len(designs.ticked_keys) == MOST_COMPARED
+    assert str(MOST_COMPARED) in window.message.text()
+    click(designs.tick_boxes[keys[0]])
+    assert other.isEnabled()
+
+
+def test_ticks_go_when_a_new_search_starts(opened):
+    window, _searches = opened
+    _page, designs = compared_page(window)
+    QTest.keyClick(designs, Qt.Key.Key_Space)
+    window.show_page(window.choose_page)
+    window.show_running()  # back to the same results
+    assert len(designs.ticked_keys) == 1
+    window.show_page(window.values_page)
+    window.start()
+    window.finish_now()
+    assert designs.ticked_keys == []
+
+
+def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeypatch):
+    window, _searches = opened
+    page, designs = compared_page(window)
+    keys = [design.key for design in designs.report.everything]
+    benches = {key: OpticalState() for key in keys}
+    window.search.design = benches.__getitem__
+    asked = []
+    monkeypatch.setattr(window.comparison, "open", asked.append)
+    for key in (keys[-1], keys[0]):
+        click(designs.tick_boxes[key])
+    geometry = designs.geometry()
+    page.compare_button.click()
+    (compared,) = asked
+    assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
+    first = designs.report.find(keys[0])
+    assert compared[0].figures.practice == first.value  # in practice, as the list has it
+    assert compared[0].figures.low == first.low and compared[0].figures.length_mm > 0
+    assert compared[0].name == designs.report.find(keys[0]).name
+    assert compared[1].note == designs.report.find(keys[-1]).title
+    window.comparison.stage.emit("Building the comparison of 2 designs\u2026", "Building\u2026")
+    assert page.compare_button.text() == "Building\u2026" and not page.compare_button.isEnabled()
+    assert "2 designs" in window.message.text() and designs.geometry() == geometry
+    window.comparison.stage.emit("Shown", None)
+    assert page.compare_button.text() == "Compare" and page.compare_button.isEnabled()
+
+
+def test_designs_with_the_same_parts_have_names_of_their_own():
+    report = example_report(forms.TUBE_LENS)
+    first = report.designs[0]
+    twin = dataclasses.replace(first, key="twin")
+    report = dataclasses.replace(report, designs=(first, twin))
+    (name, _note), (other, _other_note) = compared_names(report, [first.key, "twin"])
+    assert name == first.name and other == f"{first.name} (2)"
+
+
+def test_the_form_lowers_the_number_of_lenses_that_would_take_hours(opened):
+    """Every pair of cubes: at most three lenses, and the user's own number again after that."""
+    window, _searches = opened
+    window.choose(forms.ONTO_DETECTOR)
+    page = window.values_page
+    lenses = page.rows["lenses"].boxes[0]
+    four, five = lenses.widget.findChildren(QPushButton)[2:]
+    assert page.values()["most_lenses"] == 4 and four.isEnabled()
+    page.set_values({"cubes": 2, "cube": ANY_CUBE})
+    assert page.values()["most_lenses"] == 3 and page.is_ready
+    assert not four.isEnabled() and not five.isEnabled() and "takes hours" in four.toolTip()
+    assert page.rows["lenses"].words.startswith("At most 3 with every pair of cubes")
+    page.set_values({"cube": USUAL_CUBE})  # chosen again
+    assert page.values()["most_lenses"] == 4 and four.isEnabled() and not four.toolTip()
+    page.set_values({"cube": ANY_CUBE})
+    lenses.widget.findChildren(QPushButton)[0].click()  # the user's own choice stays
+    page.set_values({"cubes": 1})
+    assert page.values()["most_lenses"] == 2

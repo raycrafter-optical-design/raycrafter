@@ -16,14 +16,16 @@ from functools import lru_cache
 
 import numpy as np
 
+from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.cage_cubes import build as build_cube
+from raycrafter.core.collection_bench_form import Bench, is_phantom, source_of, with_bench
+from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
     CollectionSearchResult,
     FoundDesign,
     design_state,
     finish,
-    placing_lines,
 )
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
@@ -38,6 +40,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
+from raycrafter.core.collection_words import placing_lines
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
@@ -67,6 +70,7 @@ from raycrafter.core.search_forms import (
 )
 from raycrafter.core.search_report import (
     FOUND,
+    LIGHT_IN_A_MOUNT,
     SIMPLE,
     Fact,
     Measure,
@@ -77,8 +81,10 @@ from raycrafter.core.search_report import (
 )
 from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
 from raycrafter.core.state import OpticalState, detector_from_dict
+from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
 from raycrafter.optomech import load_part
 
+USUAL_BEAM_MM = 20.0  # behind an objective, for the drawing where the bench does not say
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
 USUAL_CAGE = "30 mm cage"
@@ -100,17 +106,19 @@ SHARES = {
     2: (0.12, 0.53, 0.08, 0.23, 0.04),
     3: (0.02, 0.10, 0.75, 0.10, 0.03),
     4: (0.01, 0.0, 0.89, 0.08, 0.02),
+    5: (0.01, 0.0, 0.92, 0.05, 0.02),
 }
 # With no cube between two lenses nearly every pair could be the best, so none is ruled out early
-SHARES_OF_TWO_WITHOUT_CUBES = (0.03, 0.10, 0.80, 0.05, 0.02)
+SHARES_OF_TWO_WITHOUT_CUBES = (0.07, 0.14, 0.68, 0.09, 0.02)
 # How the engine's notes on a lens read here
 GLASS_NOTE = re.compile(r"^(.+): no absorption data for .+; taken as clear$")
 BENCH_NOTE = "The bench warns: "
 ELEMENT = re.compile(r"\belement (\d+)\b")  # as the bench counts, which has the cubes among them
 
 
-def joined_form() -> SearchForm:
-    """The form, with only the rows the search takes."""
+def joined_form(now: Bench | None = None) -> SearchForm:
+    """The form, with only the rows the search takes. ``now`` gives the user's bench as it is by
+    then: with it the form also offers the light of the tissue phantom that is there."""
     form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
     form = with_follower(form, "longest", usual_length_mm)
     # Without the row that asks what the light comes from
@@ -137,13 +145,16 @@ def joined_form() -> SearchForm:
             words["longest"] = f"from guide to detector; {cubes} {ends} mm of it"
         return words
 
-    return replace(
+    of_guide = replace(
         form,
         hints=hints,
         sentence="Collects light from a light guide, through cage cubes.",
         rows=tuple(replace(row, name=names.get(row.key, row.name)) for row in form.rows),
         problem=problem,
     )
+    if now is None:
+        return of_guide
+    return replace(with_bench(of_guide, now), sketch=lambda values: sketch_of(values, now()))
 
 
 def detector_of(values: Values) -> DetectorChoice:
@@ -159,19 +170,21 @@ def _part(scene: CollectionScene) -> DetectorPart:
     return part
 
 
-def scene_of(values: Values) -> CollectionScene:
-    """What the form asks for."""
+def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionScene:
+    """What the form asks for; ``source`` is the bench's light where it asks for that."""
     scene = recipe_a(
         guide_diameter_mm=values["source_mm"],
         numerical_aperture=values["aperture"],
         cubes=values["cubes"],
         lenses=values["most_lenses"],
         cube=values["cube"],
-        wavelengths_nm=wavelengths_of(values),
+        source=source,
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
     )
+    if source is None:  # a phantom's light has a colour of its own
+        scene = replace(scene, wavelengths_nm=wavelengths_of(values))
     return replace(scene, detector=detector_of(values))
 
 
@@ -214,9 +227,18 @@ def least_length_mm(values: Values) -> float:
     return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
 
 
-def sketch_of(values: Values) -> Sketch:
+def _beam_mm(bench: OpticalState | None) -> float:
+    """How wide the light is behind the objective of a bench, for the drawing."""
+    index = None if bench is None else back_aperture_index(bench)
+    if bench is None or index is None:
+        return USUAL_BEAM_MM
+    return 2.0 * (clear_radius_mm(bench.elements[index]) or 0.5 * USUAL_BEAM_MM)
+
+
+def sketch_of(values: Values, bench: OpticalState | None = None) -> Sketch:
     """The drawing beside the form, from the scene that the search is given: every place for a lens,
-    every cube and the detector's housing, in the order the light meets them."""
+    every cube and the detector's housing, in the order the light meets them. ``bench``: whose
+    objective the light comes from, if the form asks for that."""
     scene = _sizes_of(values)
     way: list[SketchCube | None] = []
     for part in scene.parts:
@@ -232,14 +254,16 @@ def sketch_of(values: Values) -> Sketch:
     assert width_mm is not None
     cubes = [part for part in scene.parts if isinstance(part, CageCube)]
     cage = load_part(_drawn_cube(cubes[0])).cage if cubes else USUAL_CAGE
+    from_objective = is_phantom(values)
     return onto_detector(
-        scene.source.diameter_mm,
-        scene.source.numerical_aperture,
+        _beam_mm(bench) if from_objective else values["source_mm"],
+        values["aperture"],
         way,
         0.5 * CAGE_LENS_MM[cage],
         width_mm,
         housing_profile_mm(housed),
-        ("light guide", housed.part_number),
+        ("objective" if from_objective else "light guide", housed.part_number),
+        is_parallel=from_objective,
     )
 
 
@@ -249,7 +273,10 @@ def _drawn_cube(cube: CageCube) -> str:
 
 
 def ceiling(values: Values) -> float | None:
-    """The most of the light (0 to 1) that any lenses could bring to the detector."""
+    """The most of the light (0 to 1) that any lenses could bring to the detector; None behind an
+    objective, where the search itself has to count it."""
+    if is_phantom(values):
+        return None
     return _ceiling(
         values["source_mm"],
         values["aperture"],
@@ -326,22 +353,28 @@ class _Progress:
             high=None,
             drawing=drawing_of(design_state(prepared, chosen, gaps)),
         )
-        self.teller.measure = _measure(100.0, None)
+        self.teller.measure = _measure(100.0, None, prepared.scene)
 
 
-def run(values: Values, news: News, stop: Stop) -> SearchResult:
-    """Search with the values of the form (see ``search_adapter``).
+def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = None) -> SearchResult:
+    """Search with the values of the form (see ``search_adapter``), and with the ``bench`` whose
+    phantom the light comes from, if the form asks for that.
 
     Raises
     ------
     ValueError
         If the values make no sense together, with the reason.
     """
-    scene = scene_of(values)
+    if is_phantom(values) and bench is None:
+        raise ValueError("The light of a tissue phantom needs the bench it is on")
+    source = source_of(values, bench) if is_phantom(values) and bench is not None else None
+    scene = scene_of(values, source)
     check_scene(scene)
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))  # the window needs one too
     progress = _Progress(scene, news)
     form = onto_detector_form(ceiling, sketch_of)
+    if bench is not None and source is not None:
+        form = with_bench(form, lambda: bench)
     asked = form.asked({**form.starting_values(), **values})
     try:
         outcome = search_collection(
@@ -382,15 +415,22 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
     figures = [100.0 * design.score_range[0] for design in result.designs]
     report = SearchReport(
         asked=asked,
-        measure=_measure(min(figures), 100.0 * result.ceiling),
+        measure=_measure(min(figures), 100.0 * result.ceiling, result.scene),
         designs=tuple(found),
         beside=beside,
-        range_words="Depending on the coatings",
-        order_words=(
-            "Equally good designs are in order of how much they forgive a lens off its place."
-            if has_ties
-            else ""
+        lens_counts=lens_counts_shown(result.by_lens_count, found, list(beside)),
+        summary=result.lens_count_advice
+        and result.lens_count_advice + why_not_the_first(result, found),
+        range_words=(
+            "Depending on the coatings, and on chance"
+            if result.scene.from_objective
+            else "Depending on the coatings"
         ),
+        order_words=(
+            "Shares of the light that the objective collects. " * result.scene.from_objective
+            + "Equally good designs are in order of how much they forgive a lens off its place."
+            * has_ties
+        ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
         stopped=result.outcome.stopped,
@@ -398,12 +438,13 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
     return SearchResult(report, benches)
 
 
-def _measure(lowest: float, ceiling_percent: float | None) -> Measure:
+def _measure(lowest: float, ceiling_percent: float | None, scene: CollectionScene) -> Measure:
     """The share of the light that lands, in per cent."""
+    whose = "the light that the objective collects" if scene.from_objective else "the guide's light"
     return Measure(
-        name="Light on the detector, in a mount",
+        name=LIGHT_IN_A_MOUNT,
         explanation=(
-            "Share of the guide's light, less what glass and coatings lose; light outside a lens's "
+            f"Share of {whose}, less what glass and coatings lose; light outside a lens's "
             "stated clear aperture is not counted, as a mount may block it. Every lens is taken as "
             "perfectly centred"
         ),
@@ -462,12 +503,34 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
             f"{100.0 * design.score / result.ceiling:.0f} %",
             f"at best {100.0 * result.ceiling:.0f} % can land",
         ),
-        Fact("Length", f"{design.length_mm:.0f} mm", "guide to detector"),
+        Fact("Length", f"{design.length_mm:.0f} mm", f"{result.scene.source_name} to detector"),
     ]
+    if math.isfinite(design.centre_score):
+        facts[:0] = [
+            Fact("Centre of the field", f"{100.0 * design.centre_score:.0f} %"),
+            Fact(
+                "Edge of the field",
+                f"{100.0 * design.edge_score:.0f} %",
+                "of what the objective collects from there",
+            ),
+        ]
+        if math.isfinite(design.checked_error):
+            facts[2] = Fact(
+                facts[2].name,
+                f"{100.0 * whole:.1f} \u00b1 {100.0 * design.checked_error:.1f} %",
+                "by chance, with other photons; with mounts that block no light",
+            )
     if design.cubes:
         facts.append(Fact("Cage cube", ", ".join(design.cubes), "the first turns the light"))
     first, *between, last = design.gaps_mm
-    facts.append(Fact("Guide to first lens", f"{first:.1f} mm"))
+    source = result.scene.source
+    facts.append(
+        Fact(
+            f"{result.scene.source_name.capitalize()} to first lens",
+            f"{first:.1f} mm",
+            f"from its {starts_at(source)}" if isinstance(source, PhantomSource) else "",
+        )
+    )
     facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
     spacers = (design.scene or result.scene).spacers
     for number, cubes in enumerate(spacers, start=1):
@@ -532,15 +595,26 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
     best = 100.0 * max((design.ranking for design in result.designs), default=0.0)
     if result.complete and left <= best + HARDLY_MORE_PERCENT:
+        looked_at = ""
+        if outcome.looked_up:
+            looked_at = (
+                f", {outcome.looked_up:,} only at a few, as they were far behind there (a rule of "
+                "thumb: one of them may still belong here)"
+            )
         compared = "less than the best here" if left <= best else "hardly more than the best here"
         lines.append(
-            f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps; each of the "
+            f"All {outcome.combinations:,} pairs: {outcome.tried:,} at many gaps{looked_at}; each of the "
             f"others can bring at most {left:.0f} %, {compared}."
         )
     else:
         lines.append(result.statement)
     if result.designs:
-        lines.append("The designs here were checked with RayCrafter's full calculation.")
+        lines.append(
+            "The designs here were checked on the bench, with other photons and more of them. Designs "
+            "closer than their statistical errors are about the same."
+            if scene.from_objective
+            else "The designs here were checked with RayCrafter's full calculation."
+        )
     return tuple(lines)
 
 
@@ -566,7 +640,7 @@ def _no_lens(asked: str, scene: CollectionScene) -> SearchReport:
         advice.append(("makers", "Take the lenses of both makers."))
     return SearchReport(
         asked,
-        _measure(100.0, None),
+        _measure(100.0, None, scene),
         (),
         why_nothing=(
             f"No lens of {' or '.join(scene.suppliers or ())} fits here and is made for "
@@ -579,7 +653,7 @@ def _no_lens(asked: str, scene: CollectionScene) -> SearchReport:
 def _nothing(asked: str, result: CollectionSearchResult) -> SearchReport:
     """The report when there is no design: why, and which values would help."""
     stopped = result.outcome.stopped
-    nothing = SearchReport(asked, _measure(100.0, None), (), stopped=stopped)
+    nothing = SearchReport(asked, _measure(100.0, None, result.scene), (), stopped=stopped)
     if stopped:
         return replace(nothing, why_nothing="You ended the search before it had found a design.")
     longest_mm = result.scene.longest_mm

@@ -38,6 +38,7 @@ from raycrafter.core import analysis, focusing, star_field, wavefront
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.cylinders import CYLINDER_REASON, NOT_FOR_CYLINDERS, has_cylinders
+from raycrafter.core.emitter_points import NA_WITHOUT_OBJECTIVE
 from raycrafter.core.eyepiece_view import eyepiece_view_reason
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
@@ -62,6 +63,7 @@ AFOCAL_PHANTOM_REASON = f"No image to judge: an {AFOCAL_PHANTOM}"
 # The analyses (plot names) that judge an image, so mean nothing for an afocal phantom design.
 NOT_FOR_AFOCAL_PHANTOM = (
     "spot_diagram",
+    "field_curvature",
     "through_focus",
     "mtf",
     "ray_fan",
@@ -273,7 +275,9 @@ def is_afocal_phantom(state: OpticalState, collimated: bool | None = None) -> bo
     """True if the design images a tissue phantom whose light it can follow, with a collimated
     output and a detector to see the light on: it has no image to judge (#335, #348); the
     report shows the phantom's light instead. ``collimated`` is whether the output is
-    (``collimation.compute_collimation``), if the caller knows; else it is traced.
+    (``collimation.compute_collimation``), if the caller knows; else it is traced. The output is
+    that of the emitter's unscattered rays or of the tissue's top: an objective focused on the
+    top is meant for collimated light, however deep the emitter is.
 
     A phantom whose light cannot be followed (``phantom_unavailable_reason``) leaves the
     ballistic analyses in, as the report then shows nothing else.
@@ -284,7 +288,13 @@ def is_afocal_phantom(state: OpticalState, collimated: bool | None = None) -> bo
         return False
     if collimated is None:
         collimated = compute_collimation(state).is_collimated
-    return collimated
+    if collimated:
+        return True
+    tissue_top = ObjectPoint(
+        numerical_aperture=NA_WITHOUT_OBJECTIVE, wavelength_nm=state.selected_field.wavelength_nm
+    )
+    from_top = replace(state, fields=[tissue_top], selected_field_index=0)
+    return compute_collimation(from_top).is_collimated
 
 
 def afocal_phantom_reason(state: OpticalState, kind: str, collimated: bool | None = None) -> str:

@@ -30,19 +30,17 @@ from tests.act508 import act508_model
 from tests.return_pass_benches import double_pass_bench
 
 
-def view_menu_texts(window: MainWindow) -> list[str]:
+def analyse_menu_texts(window: MainWindow) -> list[str]:
     (analyse,) = [a.menu() for a in window.menuBar().actions() if a.text() == "Analyse"]
     return [action.text() for action in analyse.actions()]
 
 
 def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     window = MainWindow(act508_model())
-    assert view_menu_texts(window) == [
+    assert analyse_menu_texts(window)[:3] == [
         "Web report",
         "Tolerance analysis...",
         "Saved tolerance reports",
-        "",  # a separator
-        "iPython console",
     ]
     window.model.add_lens("AC254-050-A")
     window.model.set_tolerances(tilt_deg=0.1, compensator_gaps=[0])

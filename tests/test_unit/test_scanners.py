@@ -308,7 +308,7 @@ def test_the_drawings_show_each_scanners_swing(tmp_path):
 
     figure = Figure()
     axes = figure.add_subplot()
-    draw_fold_mirror(axes, mirror, (-20.0, 20.0))
+    draw_fold_mirror(axes, mirror)
     assert len(axes.lines) == 3  # the face, then its two ends faint
     assert {line.get_alpha() for line in axes.lines[1:]} == {0.45}
 

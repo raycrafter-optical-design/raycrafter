@@ -84,6 +84,7 @@ class _BoxWidget:
         self.box = box
         self.is_typed = False  # by the user: it then follows no other value (``Box.follows``)
         self.is_ours = True  # while the program changes it
+        self.lowered_from: Any = None  # the user's choice while it cannot be used (``Box.refused``)
         self.words: QLabel | None = None  # those in front of it
         self.widget: QWidget
         self.value: Callable[[], Any]
@@ -91,6 +92,7 @@ class _BoxWidget:
         if box.kind == NUMBER:
             number = number_box(NUMBER_WIDTH_PX, box.limits, box.decimals, box.unit)
             number.setSpecialValueText(box.empty)
+            number.setPrefix(box.sign)
             number.setKeyboardTracking(True)  # the drawing follows the typing
             number.valueChanged.connect(self._typed)  # before the form asks what follows what
             number.valueChanged.connect(changed)
@@ -133,6 +135,26 @@ class _BoxWidget:
             return False
         self.is_ours = True
         self.set_value(value)
+        self.is_ours = False
+        return True
+
+    def leave_refused(self, values: dict[str, Any]) -> bool:
+        """Grey the choices that the others rule out, with the reason, and leave one of them for
+        the next one down; take it again once it can be used. True if the value changed."""
+        if self.box.refused is None:
+            return False
+        refused = self.box.refused(values)
+        choices = [value for value, _name in self.box.choices]
+        for value, button in zip(choices, self.widget.findChildren(QPushButton), strict=True):
+            button.setEnabled(value not in refused)
+            button.setToolTip(refused.get(value, ""))
+        wanted = self.value() if self.lowered_from is None else self.lowered_from
+        usable = [value for value in choices[: choices.index(wanted) + 1] if value not in refused]
+        self.lowered_from = None if wanted not in refused else wanted
+        if not usable or usable[-1] == self.value():
+            return False
+        self.is_ours = True
+        self.set_value(usable[-1])
         self.is_ours = False
         return True
 
@@ -188,7 +210,14 @@ class _BoxWidget:
             button.setAutoDefault(False)
             group.addButton(button, number)
             row.addWidget(button)
-        group.idToggled.connect(lambda _number, is_on: changed() if is_on else None)
+
+        def toggled(_number: int, is_on: bool) -> None:
+            if is_on:
+                if not self.is_ours:  # the user's own choice, which nothing takes back
+                    self.lowered_from = None
+                changed()
+
+        group.idToggled.connect(toggled)
         values = [value for value, _name in choices]
         self.widget = holder
         self.value = lambda: values[group.checkedId()]
@@ -220,9 +249,12 @@ class _RowWidget(QWidget):
         self.hint.setObjectName("hintLabel")
         self.hint.setWordWrap(True)
         self.words, self.is_problem = "", False  # of the hint, and whether they say what is wrong
-        self.setFixedHeight(ROW_HEIGHT_PX)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self.setFixedHeight(ROW_HEIGHT_PX * (2 if row.words_below else 1))
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        layout = QHBoxLayout()
+        whole.addLayout(layout)
         layout.setSpacing(8)
         for box in self.boxes:
             if box.box.kind == HOUSING:
@@ -234,7 +266,14 @@ class _RowWidget(QWidget):
             layout.addWidget(box.widget)
             if box.box.kind == TEXT and box.box.unit:
                 layout.addWidget(QLabel(box.box.unit))
-        layout.addWidget(self.hint, 1)
+        if row.words_below:
+            layout.addStretch(1)
+            self.name.setFixedHeight(ROW_HEIGHT_PX)
+            self.hint.setFixedHeight(ROW_HEIGHT_PX)
+            self.hint.setAlignment(Qt.AlignmentFlag.AlignTop)
+            whole.addWidget(self.hint)
+        else:
+            layout.addWidget(self.hint, 1)
         self._switched(row.switch is not False)
 
     def _show_housing(self, box: _BoxWidget) -> None:
@@ -393,7 +432,10 @@ class ValuesPage(QWidget):
     def _add_row(self, row: Row) -> None:
         widget = _RowWidget(row, self._changed)
         line = self.grid.rowCount()
-        self.grid.addWidget(widget.name, line, 0)
+        top = Qt.AlignmentFlag.AlignTop
+        self.grid.addWidget(
+            widget.name, line, 0, top if widget.row.words_below else Qt.AlignmentFlag(0)
+        )
         self.grid.addWidget(widget, line, 1)
         self.rows[row.key] = widget
 
@@ -434,6 +476,10 @@ class ValuesPage(QWidget):
         name = next((row.name for row in self.form.every_row if row.key == key), "")
         return f"{name}: {why}." if key else ""
 
+    def look_again(self) -> None:
+        """Bring the words up to date with the bench, which may have changed meanwhile."""
+        self._changed()
+
     def _changed(self) -> None:
         """Bring the drawing and all the words up to date with the values."""
         if not hasattr(self, "sketch"):  # the first boxes are still being filled in
@@ -441,7 +487,9 @@ class ValuesPage(QWidget):
         values = self.values()
         for row in self.rows.values():
             for box in row.boxes:
-                if box.follow(values):  # which brings everything up to date itself
+                if box.follow(values) or box.leave_refused(
+                    values
+                ):  # which brings everything up to date itself
                     return
             for box in row.boxes:
                 box.show_if_needed(values)

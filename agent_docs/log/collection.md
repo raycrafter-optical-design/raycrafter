@@ -63,3 +63,46 @@ N: a kept part's faces share one value: Thorlabs' pages give some aspheres one f
 D: `any_placing` (on in `recipe_a` for 3 and 4 lenses) tries the lenses at every place among the cubes; `c.collection_growth` builds designs up from the best with fewer lenses. Up to 4 lenses. Three keep the table sift of the old order, which the growth starts from. Two are searched as before, bit for bit.
 W: three lenses stood 2 + 1, and behind a DFM1/M cube no catalogue lens alone can bring more than 65 % of the default guide's light onto a PDA45 (its bound; 93 % with another lens beside it), so more lenses in front could not help. 1 + 2 gives 70 % against 63 %, 2 + 2 76 %. Five lenses (2 + 3): 77 %, three times as long, no clear gain. The same search with twice the width (`WIDTH` 14) ended between 0.6 points lower and 0.2 higher: that is about how repeatable it is.
 N: tried and changed: leaving a placing after its first growth, unsettled, dropped good ones (29 % grew to 59 %); growing only from the lens's own distance to the guide missed a basin (PMT5101/M 93.4 against 95.2 %). Growing three lenses with a cube between each two only from pairs missed the lens between the cubes: PMT5101/M behind two DFM1/M got 86 %, and 91 % once that order also begins from the table sift, which costs a few minutes more.
+
+### 261227 Two lenses and no cube: far-behind pairs are passed over after a look (#593)
+D: after the 20,000 likeliest, a pair whose starts give less than `LEAST_LOOK` = 0.2 of the tenth best (64 rays) is not searched. Only with no cube between the lenses. `complete` stays true, and every text says that this is no bound.
+W: searched in full, 20 scenes (guides of 1 to 5 mm and NA 0.1 to 0.9, detectors of 1 to 20 mm, 20 and 40 mm of clearance, short, narrow, wide and long-focus lenses, an own housing): the pairs of the ten best gave 0.46 of their final share or more in the look, those of the thirty best that go to the last tuning 0.12 or more (a 1 mm detector), else 0.30. The first choice, a third, had been set on 0.7, and left a margin of 1.4. 0.2 costs about a minute more.
+N: the number of threads once changed which pairs were dropped and the random starts. Tried and dropped: a least gain for each move of the gap search (a small guide's gaps climb a plateau for 300 traces a pair): it lost up to 3 points on single pairs for 15 % of the time.
+
+### 261227 Two lenses behind a small guide: the search ends once nothing better is possible (#593)
+D: a pair is tried only if its bound is more than `HARDLY_BETTER` (0.2 points) above the tenth best; the batch of the very highest bounds goes first; a pair that brings `ALL_THROUGH` of what its glass and coatings let through is not started again from other gaps.
+W: behind a 2 mm guide of NA 0.3 thousands of pairs bring all but the coatings' losses: 98.01 % at best with Thorlabs' lenses, and 21,000 bounds equal the tenth best to 0.01 points. Every one was searched, for 345 s (the form said 2 minutes), with 170 to 320 designs traced for each. Now 22 s, with both makers 39 s, and behind a cube 34 s in place of 236 s. Where not quite all of the light gets through (4 mm, NA 0.3: 97.8 %) it still takes 2.5 minutes, and with a cube and both makers too (the form says 1).
+
+### 261227 With a phantom, the emitter alone sets the object points
+D: `follow_emitter` makes them: on the axis and at the emitter's edge in y, NA 0.1, on the source plane (not at the emitter's depth); editing fields is refused; removing the phantom brings the old points back (this session only). Default emitter: disc, 500 um radius, 5 um thick, 100 um deep.
+D: files: the emitter is always written out (0.1.8 reads None as its own default); None read with a phantom = 0.1.8's default, kept as an explicit emitter, so the phantom's results stay (`settle_opened_phantom`). Saved points that differ are replaced, with a note.
+W: the operator: the drawn rays must be the light the phantom describes; points left over from "object points" (2 mm off axis on a 9 mm objective) were meaningless.
+
+### 261227 Up to five lenses onto a detector; "at most" as in the other searches (#593)
+D: five lenses are grown as four are, but also begun from the first two lenses of one good design with four and the last two of
+another, with every lens tried between them (`_join_halves`), in the order of promise; 3 designs of a pool are grown and settled, not 6; an
+order 7 points behind with four gets no fifth.
+W: 5 mm guide of NA 0.59, two cubes, two to five lenses, per cent on the detector: PDA45 with DFM1/M 48 60 70 75; PDA45 with DFM2 62 74 80 79; PMT5101/M
+with DFM1/M 54 82 90 95. The best has 2 + 1 + 2 lenses about the cubes each time. Without the narrowing 43 min and 74.9 %, with it 31 min and 74.5 %.
+D: what a further lens must add is 3 points of light (`WORTH_A_LENS`), and more than the search's own error, taken as 1 point for each
+(`SEARCH_ERROR`): two such errors, at 1.96, are 2.8 points. W: a lens is an extra part to buy, hold and clean; the same scene searched
+in two ways ends up to a point apart. N: with four lenses one scene ended 2 points apart (90 and 92), so near 3 points the advice can be wrong.
+D: the designs with fewer lenses come from the pools that growth makes anyway, so they cost seconds.
+D: the form starts with four lenses, not three. W: the fourth brought 6 to 10 points in each of the four scenes measured (one cube and two), the fifth 5, 5, 0
+and 0; the search takes 9 minutes with one cube, not 4, and shows the best with two and three too.
+
+### 261227 The emitter's unscattered rays start in the tissue and fill the objective
+D: supersedes "NA 0.1, on the source plane" of the entry above. The points are at the middle of the emitter's thickness and refracted at the tissue's top; their cones fill the objective (stated NA, else what the back aperture, stop or first lens lets through on the axis). They follow every edit. No control. "Unscattered rays" are these, "photons" the Monte Carlo's, which did not change.
+W: the operator: unscattered light fills the objective and uses its full NA. The refraction is done in the launch, as the photons' is, not by a surface: exact, and no module that counts surfaces had to change. Rejected: an apparent depth in the immersion alone (misses the spherical aberration: 0.20 waves RMS at NA 1, 0.1 mm, 1.36 under water).
+W: cones about the axis, even in the sine, for an objective: it is telecentric towards the sample, and this fills its back aperture evenly. Towards the first lens, a point 0.5 mm off axis 2 mm from an objective would miss a side of it. Aiming at the back aperture (`fill_stop_at`) would do too, but costs more on each redraw and must find a chief ray.
+D: an afocal phantom design is still judged by light from the tissue's top as well (`availability.is_afocal_phantom`): the depth of the emitter must not switch its page.
+N: an objective placed at focus on the tissue's top now shows the default emitter, 0.1 mm deeper, out of focus. That is what the photons already did.
+D (review): "Put source on focus" puts the emitter on F, at the smallest spot of its refracted cone, not at its paraxial depth. W: autofocus takes the smallest spot; the two agree to 0.02 mm at 20x, NA 1, 0.1 mm of 1.36 under water, where the paraxial depth is 0.45 mm off (1.3 um in the tissue).
+D (review): the rays are aimed at the first lens that is not a window, and the ZMX file's stop is there. W: a coverslip is 5 um above the source plane, so the emitter's edge aimed at its middle set off almost sideways, and none got through.
+D (review): the gap optimiser is repeated until the cone agrees with the gap; letting the cone follow every trial was rejected: the smallest spot is then at the longest gap, with next to no light.
+
+### 261228 A tissue phantom behind an objective as the source of the detector search (#593)
+D: the photons at the objective's back stand in place of the guide's rays; one set for searching and ranking, another for the figure given, a third on the bench. W: 12.5 mm, NA 0.8 water objective, 1 mm field, 600 um deep in LS100, DFM1/M, 4 lenses: PMT5101/M 87 % (at best 96), PDA45 79 % (87); two cubes 86 and 78 %; without scattering 98 % everywhere, with two lenses. Search and bench within 0.3 points.
+D: the bound from the last lens takes the light in the fullest cells of size x NA (`most_light_in`), as this light is densest in the middle; where in doubt it is too high. No design of eight searches came above it.
+N: `phantom_objective_rays` hands the photons out with the least scattered first. A list cut short made every share 2 points too high; the check on the bench showed it. Permute before cutting.
+D: the bench is asked, not copied, by the form; what stands behind the objective is dropped. Rejected: a source of stored rays in the scene (hundreds of kB for each job and project).

@@ -124,6 +124,20 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   through `rebuild_requested`; custom focal length and barrel stay in the dialog ("Inputs…").
   Tool `ADD_CAGE_CUBE` ("C") opens the optomech drawer (`g.optomech_browser`, see optomech).
   Tests: `test_instrument_previews`.
+- `published_instrument_dialog.PublishedInstrumentDialog`: the window for a kind with a `publication` (its
+  `validation`: the evaluation design whose page is linked, "Checked against Zemax"): title,
+  introduction, paper and link, licence if any, OK and Cancel; as high as its text needs. Instruments lists
+  these kinds last, below a divider (`InstrumentActions.introduce`); their inputs are only on the
+  context bar. Tests: gui `test_published_instrument_dialog`.
+- `instrument_chooser.InstrumentChooser` (#605): the list of a kind with `presets`, with a sketch, key numbers, the paper
+  and its check; fixed size, nothing moves with the choice. `InstrumentActions.choose`, `choose_another` ("Systems…").
+- `instrument_panel.InstrumentPanel` (`MW.instrument_panel`, in `MW.instrument_drawer`, #605): for a kind with an
+  `explorer`: a slider and box per input, readings (`ReadingRow`, room for the widest value so nothing jitters), the
+  verdict, and the curve (a `PhantomJob`: threaded, stale ones dropped). `_tell` 15 ms after a change ->
+  `InstrumentActions.change_from_panel` (rebuild, one undo step per gesture). The curve before a new gesture is kept,
+  dashed; `swept_input` moves the point only. An undo or an agent's edit leaves it open (`InstrumentActions.keeping_panel`). A refusal stands until the next change. The drawer leaves the plots uncovered
+  (`CatalogueDrawer(leaves_plots=...)`), and a docked 3D view stands beside it (`DockedViews.make_room`).
+  Tests: gui `test_remote_focusing_panel`.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -360,7 +374,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
   points, or `switch_off` (clear) + beams/points; the list and settings are hidden meanwhile (`list_panel`, and the values page the settings are on; the
   controls need the panel's height). `FieldEditor.follow_phantom` (slow path) follows a script's change. Preset, the
-  phantom's values, the emitter's
+  phantom's values, the line on the unscattered rays (`rays_label`), the emitter's
   (one size row: radius or x × y); 0 in a length's box = none (inf). Values always shown as the model has them
   (`show_value` widens a box's range and decimals for a script's value; never clamps). Edits only through OM `set_tissue_phantom`
   `clear_tissue_phantom` `set_emitter` (the agent tools' calls); `changed(undo key)` -> `MW.request_update`;
@@ -421,7 +435,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
   scripting.md); `AgentLink` wires it. A report reopened from the submenu (`reopen`) takes its
   place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
-- `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Edit > Optimise several gaps…
+- `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Analyse > Optimise several gaps…
   and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
@@ -433,13 +447,17 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
   not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
-  (`MW.lens_searches`; Edit > Find lenses…) makes it, without a parent so that either window can be in front, with
+  (`MW.lens_searches`; Analyse > Lens optimiser…) makes it, without a parent so that either window can be in front, with
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
-  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`: any
+  Each row of the list has a tick box (`DesignList.tick_boxes`; Space on the selected row; a
+  click does not select it; at most `MOST_COMPARED`, as more columns collide on the page), and
+  "Compare" opens the ticked designs (`SearchWindow.compare_designs`: the states of "Open on the
+  bench", named by `compared_names`) with a `ComparisonOpener`. Ticks go when a search starts.
+  `search_pages` (`ChoosePage`, `RunningPage`, `NothingPage`, `first_page_drawings`), `housing_dialog` (`HousingDialog`: a detector's section and sizes), `search_values` (`ValuesPage`; a row with `words_below` is two rows high, its line under the boxes: any
   `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
-  heading, `heading_of`; `CountStrip`: the best with one lens, two, three), `search_detail` (`DesignPane`, `CloseLook`), both
+  heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
   side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
@@ -500,9 +518,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, ⋯ (rename,
   delete), Compare; Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
   one switches "Lock focus" off if it would move its image plane, and back on at the next it
-  would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
-  `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
-  says Building…/Opening… until the browser shows the page. The context bar's page stack is as
+  would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is opened by a
+  `comparison_opener` `ComparisonOpener` (also the search window's): built in a separate
+  `ReportProcess` from a thread and served by `r.page_server`; `stage` says how far it is, and the
+  button stays pressed and says Building…/Opening… until the browser shows the page. The context bar's page stack is as
   wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar. In a
   narrow window the bar gives way in order (`ContextBar.fit_to_width`, #128): the title is
   elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
@@ -664,7 +683,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   checkable "Aberrations" button shows or hides the aberrations panel (#323, below). The custom
   parts (#368) and the objective (#587) have no context bar page: their controls are in their drawers.
 - `palette_frame` (`PaletteFrame`, `PaletteShadow`): places the palette (not in a toolbar area, which cannot overlap the context bar or footer) and its soft shadow. The window cannot be made too short to show every tool (`shortest_below_bar_px`, the height of `MW.palette_room`; about 580 px with 13 buttons). The palette paints its rounded body and the chosen tool's tile and edge marker itself (`ToolPalette.paintEvent`); the central column keeps `PALETTE_WIDTH_PX` free beside the workspace. The lens and parts drawers (`CatalogueDrawer`) continue it: same colour, rounded right-hand corners (style), and the same shadow (`shadow_picture`, cast evenly above and below too); they overhang the analysis row by `OVERHANG_PX` top and bottom, so their edges miss the bench's and footer's rules.
-- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example submenus of Help (`EXAMPLE_MENUS`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
@@ -747,6 +766,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the ghosts (`Placement.section`); one element alone: `drawn_element` (picking). Every straight design has both
   sections. Folded, `refresh` greys the pill if the other section has a fold out of its plane
   (`folded_refusal`), and shows the other if only that can be drawn, going back on Unfold (`straight_section`).
+  A design opened (New, Open, Import, an example) that scans only in x is first shown in x/z, and the view goes back
+  for the next (`show_opened`, `c.scan_view.opening_section`); no edit, undo or placing turns it.
   Texts that name a direction come from the design's own element, never the drawn one.
   The teaching overlays are y-z only: hidden while x-z is shown. Not saved, not in undo.
 - `current_first_combo`: `CurrentFirstComboBox`, the drop-down (styled list; entries never

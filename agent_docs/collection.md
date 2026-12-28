@@ -3,9 +3,9 @@
 ## Scope
 `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
-`c.collection_triples` `c.collection_growth` `c.collection_results` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
+`c.collection_triples` `c.collection_growth` `c.collection_results` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
-`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture`.
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom`.
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
@@ -71,15 +71,20 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     `RAY_ERROR` 0.005 (1024 rays forwards, 16384 backwards, against 16384 / 65536). First order and sampled, so **not a proof**: the user
     reads "our upper bound", never "proven".
   - `c.collection_search`: `search_collection(scene, progress, stop, threads, time_limit_s)` -> `SearchOutcome`. Two lenses: pairs
-    in `trial_order` (bound, then a designer's liking), dropped once their bound < the tenth best; `complete` when none is left.
+    in `trial_order` (a batch of the very highest bounds, then by bound to a tenth and a designer's liking), dropped once their bound < the tenth best + `HARDLY_BETTER` (0.2 points: behind a small guide thousands of bounds equal the best); `complete` when none is left.
+    With no cube between them (only then) hardly a pair has a low bound (425,000 of 787,000 to search): after `SEARCHED_ALL` pairs one gets a
+    `first_look` (its starts, 64 rays) and is passed over below `LEAST_LOOK` of the tenth best (`looked_up`): 15 minutes became about 5. No bound: the
+    statement, the window and the JSON (`complete_explained`) say that one of these may still belong to the ten. The same result for any number of threads
+    (`BATCH` pairs at a time in all; a pair's random starts are its own, whatever pairs are with it). A pair that brings `ALL_THROUGH` of
+    what its glass lets through is not tried again (a small guide has thousands).
     `Workers` = a pool of threads (NOT processes: those ran a script with no main guard again, and outlived a cancelled job). Three lenses -> `c.collection_triples.search_triples`: outer
     lenses by their bounds (12 x 16; `outer_lenses=`), each last lens a look-up table per wavelength (radius, slope along, slope across), every
     middle lens looked up without losses, the best refined with the true score until the ten best are quiet: never `complete`. It sees only the placing the scene gives.
-  - `c.collection_growth.search_growing` (3 lenses after the sift, whose leaders it starts from, so never worse; 4 lenses alone): a `_Pool` of designs for each
+  - `c.collection_growth.search_growing` (3 lenses after the sift, whose leaders it starts from, so never worse; 4 and 5 lenses alone): a `_Pool` of designs for each
     placing, those with fewer lenses first. A *change* = every catalogue lens looked up in one slot of a design (`_look_up`: 16 choices of the two gaps beside it x 11 detector
     distances, 128 rays, real losses), the best 32 refined roughly, 12 in full. `_grow_into` adds a lens to the `WIDTH` best designs with one fewer that differ in two
     lenses or more, also with the first lens nearer the guide (`NEARER`: another basin, 2 points); `_settle` changes one lens of the best designs until none is left; a placing `HOPELESS`
-    behind another of as many lenses once first settled (width 1) is left. Three lenses with a cube between each two also begin from the table sift (`_sift_into`: 5 points). Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
+    behind another of as many lenses once first settled (width 1) is left. Three lenses with a cube between each two also begin from the table sift (`_sift_into`: 5 points); five with room for 2 + 1 + 2 also from fronts and backs of the best with four (`_join_halves`). Every placing asked for = one `SearchOutcome.prepared` (`collection_problem.placed`: same rows,
     other path), so `Candidate.choice` says cubes AND placing; `SearchOutcome.placings` = the best of each. Stop between pieces of work, a second or less.
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
@@ -87,9 +92,21 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
     overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
-    90 % of their clear aperture and the detector at 80 % of its size, same gaps), `statement` (what was searched and what not; `complete`,
-    `untried_at_most`), `result_to_plain`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
-  - **Another score or source** (recipes B to E): the loop, the dropping, the workers, stop and statement need only a prepared
+    90 % of their clear aperture and the detector at 80 % of its size, same gaps), `c.collection_words` `statement` (what was searched and what not; `complete`,
+    `untried_at_most`), `result_to_plain`. Fewer lenses than asked for: `SearchOutcome.fewer` (the best few of each number, from the parents'
+    pools), tuned and scored as the others, the best of each always listed; `by_lens_count` + `lens_count_advice` by `LIGHT_RULE`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
+  - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm)` ->
+    `PhantomSource` (the bench up to the objective's back, as JSON text, so scenes stay hashable; the emitter a disc as wide as the scanned field;
+    `Bench.phantom_light`; plain data `kind: "phantom"`, which the MCP tool fills from the design). What stands behind the objective is dropped; the objective =
+    the marked back aperture, else a datasheet or ideal objective. `collection_problem.source_rays` hands out rays for either source. Photons:
+    two sets of up to 2^17 at the objective's back (`_photons`), one for searching and ranking (every n-th along a Z-order curve: a third to a half less
+    scatter than at random from 1,000 on, hardly less with 256; `MORE_PHOTONS` 2 x a guide's rays), the other for the figure given (`figure_rays`, all of it: 0.14 points at most) and for the
+    centre (inner quarter of the radius) and edge (outer tenth) of the field. `_check` = `bench_figure` = `compute_scattered_collection`, 2^19 emitted, a third set.
+    *Bound from the last lens*: a guide's light is even over size x NA, this is not (densest in the middle): `most_light_in(size x NA)` = the light in the
+    fullest cells (rings x sines x turns), counted on the photons that fill them, so rather too high; `ceiling` is the same curve at the detector's size x NA.
+    The bound forwards only counts rays; `PHOTON_ERROR` 0.015 in place of `RAY_ERROR`. Starts: `PHANTOM_STARTS` (the light of each angle meets on the
+    detector, or the objective's back imaged there). One wavelength. A datasheet or ideal objective ends at its back aperture (`is_without_glass`), often inside the real housing: form and notes say so. Left out: the objective's own glass losses, light not even about the axis (in the bound only).
+  - **Another score or source** (recipes C to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
     the bound on 2,600 random and 400 leading pairs per kind of scene (nine; `BOUND_CHECKS`: count anew when the score changes), the fast score against `collection` on 30 designs.

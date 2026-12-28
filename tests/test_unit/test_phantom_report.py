@@ -320,7 +320,7 @@ def card_keys(page: str) -> list[str]:
 
 def test_the_afocal_phantom_report_has_the_phantom_cards_and_none_of_the_left_out_ones():
     model = afocal_phantom_model()
-    assert model.compute_collimation().is_collimated
+    assert availability.is_afocal_phantom(model.state)
     page = build_report_html(model)
     keys = card_keys(page)
     for key in ("phantom", "phantom-loss", "phantom-detector", "phantom-angle"):
@@ -358,9 +358,9 @@ def test_a_phantom_whose_light_cannot_be_followed_keeps_the_image_cards_and_tabs
 
     model = afocal_phantom_model()
     state = model.state
+    assert availability.is_afocal_phantom(state)
     state.source_medium = phantom_medium(design_phantom(state)[0])  # tissue, no coverslip
     state.source_gap_tissue = None
-    assert model.compute_collimation().is_collimated
     assert not availability.is_afocal_phantom(state)
     assert "spot" in card_keys(build_report_html(model))
     reasons = availability.unavailable_reasons(state)  # what the window greys

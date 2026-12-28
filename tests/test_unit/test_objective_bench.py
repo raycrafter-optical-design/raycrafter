@@ -2,6 +2,7 @@
 
 import copy
 import json
+import math
 
 import pytest
 
@@ -11,7 +12,11 @@ from raycrafter.core import OpticalModel, analysis, mtf, wavefront_results
 from raycrafter.core.element_drawing import lens_outline, objective_shape
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.objective import AplanaticObjective
-from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
+from raycrafter.core.objective_field_limit import (
+    AutomaticFieldLimit,
+    FieldFalloff,
+    FrontAperture,
+)
 from raycrafter.core.placement import make_objective, make_paraxial_lens
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.seidel import OBJECTIVE_REASON
@@ -187,3 +192,40 @@ def test_an_objective_is_not_replaced_and_its_tolerance_changes_the_focal_length
     changed = perturbed(state, {0: ElementErrors(focal_length_percent=10.0)})
     assert changed.elements[0].objective.focal_length_mm == pytest.approx(9.9)
     assert changed.elements[0].paraxial_focal_length_mm == pytest.approx(9.9)
+
+
+def test_a_new_objective_limits_its_field_and_the_limit_follows_it():
+    tools = DesignTools(OpticalModel())
+    added = tools.add_objective(9.0, 0.7, working_distance_mm=0.6)
+    index = added["new_element_index"]
+    lens = tools.model.state.elements[index]
+    assert lens.objective.field_limit == AutomaticFieldLimit()
+
+    def passes(height_mm: float) -> bool:
+        """Whether any ray along the axis' direction, or the cone's edges, gets through."""
+        objective = tools.model.state.elements[index].objective
+        sine = objective.sin_theta_max * 0.999
+        directions = [[0.0, m, (1 - m**2) ** 0.5] for m in (-sine, 0.0, sine)]
+        starts = [[0.0, height_mm, 0.0]] * 3
+        return objective.trace(starts, directions).inside_field_limit
+
+    assert passes(0.54).all()  # the whole cone from the edge of the estimated field
+    assert not passes(2.0).any()  # nothing from far outside it
+    diameter_mm = lens.objective.applied_field_limit.diameter_mm
+    assert diameter_mm == pytest.approx(2 * (0.6 * math.tan(math.asin(0.7)) + 0.55))
+
+    tools.set_objective(index, focal_length_mm=18.0)
+    applied = tools.model.state.elements[index].objective.applied_field_limit
+    assert applied.diameter_mm == pytest.approx(diameter_mm + 1.1)
+
+
+def test_the_automatic_limit_survives_a_save_and_can_be_left_out():
+    tools = DesignTools(OpticalModel())
+    index = tools.add_objective(9.0, 0.8)["new_element_index"]
+    state = tools.model.state
+    copied = state_from_dict(state_to_dict(state))
+    assert copied.elements[index] == state.elements[index]
+    saved = project_from_dict(json.loads(json.dumps(project_to_dict(state))))
+    assert saved.elements[index].objective.field_limit == AutomaticFieldLimit()
+    index = tools.add_objective(9.0, 0.8, field_limit={"type": "none"})["new_element_index"]
+    assert tools.model.state.elements[index].objective.field_limit is None

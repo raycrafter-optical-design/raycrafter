@@ -8,7 +8,6 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.element_drawing import (
     mirror_outline_mm,
     mirror_size_text,
-    mirror_tag_text,
     mirror_text,
     mirror_turn_text,
     scanner_hover_text,
@@ -93,7 +92,6 @@ def test_turn_directions_are_named_by_where_the_light_goes(turn_deg, text):
 def test_mirror_texts_say_it_is_drawn_unfolded():
     mirror = OpticalModel().make_mirror(50.0, turn_deg=0.0, incidence_deg=30.0)
     assert mirror_text(mirror) == "Fold mirror: 30°, turns light to +x"
-    assert mirror_tag_text(mirror) == "fold, to +x"
     mirror.label = "M1"
     assert mirror_text(mirror).startswith("M1: ")
     sizes = {
@@ -162,12 +160,3 @@ def test_the_field_of_view_fits_its_plot_and_titles_itself_in_one_line():
     assert field_of_view_title(footprint, []) == ""
     # Its size stands beside the plot's name
     assert field_of_view_heading(footprint, rules).endswith(" mm, ±4°")
-
-
-def test_a_scanners_tag_says_how_it_scans_not_fold():
-    model = OpticalModel(empty=True)
-    model.insert_scanner("GVS002", 50.0)
-    fast, slow = model.state.elements
-    assert mirror_tag_text(fast) == "GVS002: scans in x"
-    assert mirror_tag_text(slow).startswith("GVS002: scans in ")
-    assert "fold" not in mirror_tag_text(slow)

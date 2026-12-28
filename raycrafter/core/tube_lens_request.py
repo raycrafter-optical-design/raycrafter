@@ -46,6 +46,9 @@ class LensChoice(Protocol):
     def leave_out(self) -> tuple[str, ...]: ...
 
     @property
+    def any_coating(self) -> bool: ...
+
+    @property
     def designs(self) -> int: ...
 
     @property
@@ -230,8 +233,9 @@ def checked_suppliers(
     return suppliers, preferred if len(suppliers) > 1 else None
 
 
-def checked(request: TubeLensRequest) -> TubeLensRequest:
-    """The request with every value filled in and the wavelengths in order.
+def checked(request: TubeLensRequest, most_possible: int = MOST_LENSES) -> TubeLensRequest:
+    """The request with every value filled in and the wavelengths in order. ``most_possible``: the most
+    lenses that this kind of search takes.
 
     Raises
     ------
@@ -256,9 +260,9 @@ def checked(request: TubeLensRequest) -> TubeLensRequest:
     _positive("largest lens diameter", request.largest_diameter_mm)
     _positive("margin for the preferred supplier", request.preference_margin_percent, True)
     check_numbers(request, MOST_DESIGNS)
-    if not 1 <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:
+    if not 1 <= request.fewest_lenses <= request.most_lenses <= most_possible:
         raise ValueError(
-            f"The numbers of lenses must be from 1 to {MOST_LENSES}, the fewest no more than the most"
+            f"The numbers of lenses must be from 1 to {most_possible}, the fewest no more than the most"
         )
     request = checked_limits(request, wavelengths)
     fewest = fewest_with_space(request, request.fewest_lenses, request.most_lenses)

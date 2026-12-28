@@ -19,7 +19,7 @@ from raycrafter.core.search_sketch import Sketch
 # The kinds of box
 NUMBER = "number"  # a number box
 CHOICE = "choice"  # a drop-down
-JOINED = "joined"  # joined buttons, for two to four short choices
+JOINED = "joined"  # joined buttons, for two to five short choices
 TICK = "tick"  # a tick box with its own text
 HOUSING = "housing"  # a button for the drawing and sizes of the detector chosen in front of it
 TEXT = "text"  # a line of text
@@ -48,6 +48,9 @@ class Box:
         the choice, in the box in front of it, that stands for a detector of the user's own.
     unit : str
         After the number, with its space; for a text box, a label behind it.
+    sign : str
+        In front of a number, in its box, with its space: "\u00b1 " for an angle either side of
+        the axis. The value stays the plain number.
     limits : (float, float)
         Of a number.
     decimals : int
@@ -66,6 +69,10 @@ class Box:
         None: always.
     empty : str
         For a number that need not be given: what stands in the box for its least value, 0.
+    refused : callable or None
+        For a ``JOINED`` box: the choices that cannot be used with the values of the others, each
+        with the reason. They are greyed. If the one chosen becomes one of them, the next one down
+        takes its place, until it can be used again.
     """
 
     key: str
@@ -80,6 +87,11 @@ class Box:
     follows: Callable[[Values], Any] | None = None
     shown: Callable[[Values], bool] | None = None
     empty: str = ""
+    sign: str = ""
+    refused: Callable[[Values], dict[Any, str]] | None = None
+
+
+EITHER_SIDE = "\u00b1 "  # ``Box.sign`` of an angle either side of the axis
 
 
 def number(
@@ -91,9 +103,12 @@ def number(
     text: str = "",
     tip: str = "",
     empty: str = "",
+    sign: str = "",
 ) -> Box:
     """A number box."""
-    return Box(key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty)
+    return Box(
+        key, NUMBER, start, unit, limits, decimals, text=text, tip=tip, empty=empty, sign=sign
+    )
 
 
 # How strictly a search holds to a number
@@ -121,6 +136,8 @@ class Row:
         is shown before the hint. Empty where a box says it: "within" 1 %, "at most" 120 fs.
     shown : callable or None
         As ``Box.shown``, for the whole row.
+    words_below : bool
+        True for words that help to choose: they stand under the boxes, where a sentence has room.
     """
 
     key: str
@@ -130,6 +147,7 @@ class Row:
     switch: bool | None = None
     held: str = ""
     shown: Callable[[Values], bool] | None = None
+    words_below: bool = False
 
 
 def _no_hints(_values: Values) -> dict[str, str]:

@@ -2,6 +2,19 @@
 
 Decisions behind `catalog.md` (format: README "Maintaining these docs").
 
+### 261227 Up to five lenses in the scan lens search; three stay the start (#593)
+D: four and five are grown from the best with one fewer and begun from a diverging lens first and from two equal achromats last
+(`c.scan_lens_growth`), a minute or two each. The mirror starts nearer than the front focal point (`ScanTask.mirror_nearer`, half of what
+the limit on the angle at the image allows), for these only. W: light is narrower then behind a diverging lens; else such designs are
+refused for light at a rim before their gaps are moved. One to three lenses are searched as before.
+W: median Strehl ratio as built, two / three / four / five lenses. The form's start (f = 50, 4 mm, 13 deg, 920-1040): .73 .85 .86 .86. f = 75,
+5.5 mm, 11 deg: at 920 nm .80 .94 .93 .93; 800-1040 nm in one focus, each colour at its own place .71 .83 .89 .88, with any coating four .91,
+five .94; all colours at one place (lateral colour counts) .58 .76 .79 .81.
+So a fourth lens pays over a wide range of colours, seldom else; supersedes "four are not searched".
+D: with four or five allowed the first four of each number are judged as built (`BUILT_OF_EACH_COUNT`). W: one of each was, and the third on
+paper of three lenses is .94 as built, the first .90: the advice compared the wrong ones.
+D: the limits stay: 2.4 to 2.5 f for the length (at 3 f the form's start gives the same designs; good ones for 75 mm are 1.6 to 2.4 f) and coated lenses.
+
 ### 261224 A black-box tube lens goes on the bench flipped
 D: `c.placement.make_lens` sets `flipped` for `l.whitebox.is_usually_flipped` (tube lenses): image side to the
 light. `c.element_drawing.black_box_side_text` never calls a tube lens "reversed".
@@ -355,3 +368,10 @@ D: lenses must pass the whole light at the first lens. W: simple to state; a nar
 and `covered` says so.
 D: its own oriented arrays (`c.oriented_lenses`) on the shared shape table. W: `LensShapeTable.choose` has no "any
 coating", no parts refused by name and not the maker's stated clear aperture; the table and its arrays are used unchanged.
+
+### 261227 The LSM54-1050 as a black box, fitted to 24 degrees
+D: fitted to 24 deg, a 6 mm beam radius and 750-1200 nm, order 8, clipping order 7. Drawn 21.5 mm in half-width, its housing.
+W: Thorlabs' file stops at 14.5 deg, before any light is lost; all of a 6 mm beam passes to about 17 deg, 63 % at 20, 4 % at 24. Light beyond 14.5 deg is noted as extrapolated
+(`BOX_VENDOR_FIELD_DEG`).
+D: a box's caveats go in `whitebox.BOX_NOTES` (the entry's `notes`), not in the stated clear aperture of #145. W: `c.clear_aperture` leaves out black boxes, and the drawing's
+35.4 mm is of one end only. The LSM54-850 has the same optics in Thorlabs' files (Zemax's rays are identical), so the two are listed apart only for their image planes and wavelengths.

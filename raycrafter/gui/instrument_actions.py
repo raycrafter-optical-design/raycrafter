@@ -2,7 +2,9 @@
 
 Instruments > (a kind) opens ``InstrumentDialog`` for its inputs (the refractor's, the
 SCT's and the Hubble's ``TelescopeDialog``, which shows the telescope designed from them), then starts a new design
-holding the instrument (asking about unsaved changes first) and selects it. While one of its
+holding the instrument (asking about unsaved changes first) and selects it. The kinds taken from a
+paper (``InstrumentKind.publication``) come last, below a divider: theirs is
+``PublishedInstrumentDialog``, which says what they are, and they start at their defaults. While one of its
 elements is selected with Move, the context bar shows its inputs (its warnings are above the
 side view, its results in its dialog)
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
@@ -14,7 +16,8 @@ of ``raycrafter.core.instruments``."""
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
@@ -35,8 +38,10 @@ from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_control import EyepieceControl
+from raycrafter.gui.instrument_chooser import InstrumentChooser
 from raycrafter.gui.instrument_settings import box_value, input_box, set_box_value
 from raycrafter.gui.newtonian_preview import NewtonianPreview
+from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
 from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_dialogs import TelescopeDialog
 from raycrafter.gui.telescope_sketch import HUBBLE, REFRACTOR, SCT
@@ -238,17 +243,34 @@ class InstrumentActions:
         self.settings.rebuild_requested.connect(self.rebuild_selected)
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
+        self.settings.systems_requested.connect(self.choose_another)
+        self.panel = window.instrument_panel
+        self.panel.changed.connect(self.change_from_panel)
+        self.panel.systems_requested.connect(self.choose_another)
+        self.panel.closed.connect(self.close_panel)
 
     def build_menu(self, menu: QMenu) -> None:
-        """Fill the Instruments menu: one entry per kind, which asks for its inputs. The 4f
-        relay is left out: files, scripts and agents still have it. So are the kinds placed from
-        a window of their own (``InstrumentKind.in_instruments_menu``: cage cubes)."""
-        for kind in instruments.KINDS.values():
-            if kind is relay_4f.KIND or not kind.in_instruments_menu:
-                continue
-
-            action = menu.addAction(f"{kind.title}…")
-            action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+        """Fill the Instruments menu: one entry per kind, then, below a divider, those taken from a
+        paper (``InstrumentKind.publication``). The 4f relay is left out: files, scripts and agents
+        still have it. So are the kinds placed from a window of their own
+        (``InstrumentKind.in_instruments_menu``: cage cubes)."""
+        kinds = [
+            kind
+            for kind in instruments.KINDS.values()
+            if kind is not relay_4f.KIND and kind.in_instruments_menu
+        ]
+        for kind in kinds:
+            if kind.publication is None and not kind.presets:
+                action = menu.addAction(f"{kind.title}…")
+                action.triggered.connect(lambda _checked=False, kind=kind: self.add(kind))
+        menu.addSeparator()
+        for kind in kinds:
+            if kind.publication is not None:
+                action = menu.addAction(f"{kind.title}…")
+                action.triggered.connect(lambda _checked=False, kind=kind: self.introduce(kind))
+            elif kind.presets:
+                action = menu.addAction(f"{kind.title}…")
+                action.triggered.connect(lambda _checked=False, kind=kind: self.choose(kind))
 
     def _input_dialog(
         self, kind: InstrumentKind, values: Mapping[str, InstrumentInput] | None
@@ -281,13 +303,60 @@ class InstrumentActions:
                 break
             except ValueError as error:
                 self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        self._place(kind, values)
+
+    def introduce(self, kind: InstrumentKind) -> None:
+        """Say what a published instrument is and, on OK, start a new design that holds it at its
+        defaults."""
+        if PublishedInstrumentDialog(self.window, kind).exec() == QDialog.DialogCode.Accepted:
+            self._place(kind, kind.default_inputs())
+
+    def choose(self, kind: InstrumentKind, chosen: int = 0) -> None:
+        """Show the instruments that a kind offers (``InstrumentKind.presets``) and, on OK, put the
+        chosen one on the bench: in place of the selected one if they are of one kind, which undo
+        takes back, else as a new design."""
+        dialog = InstrumentChooser(self.window, kind, chosen)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        preset = dialog.preset
+        new_kind = instruments.kind_of(preset.kind)
+        inputs = {**new_kind.default_inputs(), **preset.inputs}
+        index = self.selected_index()
+        if index is not None:
+            there = instruments.instrument_of(self.window.model.state, index)
+            if there.kind == preset.kind:
+                self.rebuild_selected(inputs)
+                self.show_in_drawer(self.selected_index())
+                return
+        self._place(new_kind, inputs)
+
+    def choose_another(self) -> None:
+        """Show the list that the selected instrument was chosen from, it chosen."""
+        index = self.selected_index()
+        if index is None:
+            return
+        there = instruments.instrument_of(self.window.model.state, index)
+        for kind in instruments.KINDS.values():
+            for number, preset in enumerate(kind.presets):
+                same = all(there.inputs.get(name) == value for name, value in preset.inputs.items())
+                if preset.kind == there.kind and same:
+                    self.choose(kind, number)
+                    return
+
+    def _place(self, kind: InstrumentKind, values: Mapping[str, InstrumentInput]) -> None:
+        """Start a new design that holds an instrument (offering to save the one on the bench) and
+        select it."""
         model = self.window.model
         if not self.window.files.new_design_with(lambda: model.add_instrument(kind.name, values)):
             return
         self.window.tools.choose_tool(Tool.MOVE)
-        self.window.side_view.set_selected_element(0)
+        first = 0 if kind.return_pass is None else kind.return_pass(values)  # the moving mirror
+        self.window.side_view.set_selected_element(first)
         if kind.opens_folded:  # a telescope is less confusing folded (#498)
             self.window.folded.show_folded()
+        if kind.opening_view is not None:
+            self.window.show_opening_view(kind.opening_view)
+        self.show_in_drawer(first)  # which the plots may have covered
 
     def selected_index(self) -> int | None:
         """The selected element's index if it belongs to an instrument, else None."""
@@ -318,7 +387,8 @@ class InstrumentActions:
         return True
 
     def refresh_results(self) -> None:
-        """Show the warnings of every instrument on the bench above the side view
+        """Show the numbers of the instrument in the panel, and the warnings of every instrument on
+        the bench above the side view
         (``side_readouts.InstrumentCaption``); its row only while there is one. Called once
         changes have settled."""
         state = self.window.model.state
@@ -334,6 +404,8 @@ class InstrumentActions:
             if result.warning
         ]
         self.window.side_view.instrument_caption.show(warnings, bool(firsts))
+        if not self.window.instrument_drawer.isHidden():  # after an undo, or a change by a script
+            self._show_in_panel(self.selected_index())
 
     def rebuild_selected(
         self, values: dict[str, InstrumentInput], undo_merge_key: Hashable | None = None
@@ -404,11 +476,70 @@ class InstrumentActions:
         menu.addAction("Detach instrument").triggered.connect(lambda: self.detach(element_index))
         menu.addAction("Remove instrument").triggered.connect(lambda: self.remove(element_index))
 
-    def show_cube_in_drawer(self, element_index: int | None) -> None:
-        """A selected cage cube is changed in the optomech drawer (#450): open it on the cube's
-        inputs; close it when anything else, or nothing, is selected."""
+    def change_from_panel(self, inputs: dict[str, InstrumentInput], name: str) -> None:
+        """The panel changed the selected instrument (#605): rebuild it, or say there why not. The
+        changes of one input in a row are undone together."""
+        index = self.selected_index()
+        if index is None:
+            return
+        try:
+            self.window.model.set_instrument_inputs(index, inputs)
+        except ValueError as error:
+            self.panel.show_refusal(str(error))
+            return
+        self._redraw_with_selected(index, ("instrument input", index, name))
+        self._show_in_panel(self.selected_index())
+
+    def close_panel(self) -> None:
+        """Back to the plots, the instrument still selected."""
+        self.window.show_in_bottom_right(self.window.right_tabs)
+
+    def _show_in_panel(self, index: int | None) -> bool:
+        """Show the instrument of this element in the panel; False if it has none."""
+        state = self.window.model.state
+        instrument_id = None if index is None else instruments.instrument_id(state, index)
+        if index is None or instrument_id is None:
+            return False
+        there = instruments.instrument_of(state, index)
+        kind = instruments.kind_of(there.kind)
+        if kind.explorer is None:
+            return False
+        name = instruments.instrument_name(state, instrument_id)
+        results = kind.results(there.inputs)
+        self.panel.show_instrument(name, kind, there.inputs, results)
+        return True
+
+    @contextmanager
+    def keeping_panel(self) -> Iterator[None]:
+        """Round a redraw of a changed design (an undo, an edit by an agent), which clears the
+        selection: an open panel stays, and shows what is there now, if there still is such an
+        instrument at the place that was selected; else it closes."""
+        shown = self.window.side_view.selected_index
+        if shown is None or self.window.instrument_drawer.isHidden():
+            yield
+            return
+        self.reselecting = True
+        try:
+            yield
+        finally:
+            self.reselecting = False
+        is_there = shown < len(self.window.model.state.elements) and self._show_in_panel(shown)
+        self.window.side_view.set_selected_element(shown if is_there else None)
+        if not is_there:
+            self.show_in_drawer(None)  # nothing was selected already, so nobody was told
+
+    def show_in_drawer(self, element_index: int | None) -> None:
+        """A selected cage cube is changed in the optomech drawer (#450), and an instrument to be
+        played with in its panel (#605): open it on the inputs; close it when anything else, or
+        nothing, is selected."""
         window = self.window
         state = window.model.state
+        if not self.reselecting:
+            if self._show_in_panel(element_index):
+                window.show_in_bottom_right(window.instrument_panel)
+                return
+            if not window.instrument_drawer.isHidden():
+                window.show_in_bottom_right(window.right_tabs)
         cube = (
             None if element_index is None else instruments.single_part_indices(state, element_index)
         )
@@ -433,7 +564,7 @@ class InstrumentActions:
         changed = {name for name in inputs if inputs[name] != before.get(name)}
         key = ("cube thickness", index) if changed == {"dichroic_thickness_mm"} else None
         if not self.rebuild_selected(inputs, key):
-            self.show_cube_in_drawer(index)
+            self.show_in_drawer(index)
 
     def _redraw_with_selected(
         self, element_index: int, undo_merge_key: Hashable | None = None

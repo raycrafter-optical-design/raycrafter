@@ -88,5 +88,6 @@ def _fields_made_elsewhere(state: OpticalState) -> bool:
     return (
         state.has_finite_object
         or state.light_guide is not None
+        or state.tissue_phantom is not None
         or any(light.scan_angles_deg for light in state.fields)
     )

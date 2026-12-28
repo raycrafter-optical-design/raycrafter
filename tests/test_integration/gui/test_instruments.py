@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QDialog, QMessageBox
 from raycrafter.core import newtonian, relay_4f, user_parts
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.folded_drawing import folded_drawing
-from raycrafter.core.instruments import instrument_id, instrument_results
+from raycrafter.core.instruments import KINDS, instrument_id, instrument_results
 from raycrafter.core.model import OpticalModel
 from raycrafter.gui import file_actions
 from raycrafter.gui.bench_viewer import assembly_text
@@ -17,6 +17,7 @@ from raycrafter.gui.docked_views import DockedView
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
 from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
@@ -62,6 +63,121 @@ def test_the_menu_has_no_4f_relay(application):
     )
     texts = [action.text() for action in menu.actions()]
     assert "Newtonian telescope…" in texts and "4f relay…" not in texts
+    window.close()
+
+
+def instruments_menu(window: MainWindow):
+    """The Instruments menu of the window."""
+    return next(
+        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
+    )
+
+
+def test_the_instruments_from_papers_come_last_below_a_divider(application):
+    window = MainWindow(act508_model())
+    entries = [
+        "divider" if action.isSeparator() else action.text()
+        for action in instruments_menu(window).actions()
+    ]
+    published = [f"{kind.title}…" for kind in KINDS.values() if kind.publication or kind.presets]
+    assert "Parabolic scan engine…" in published
+    assert entries.count("divider") == 1
+    assert entries[entries.index("divider") + 1 :] == published
+    window.close()
+
+
+@pytest.mark.parametrize("answer", [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected])
+def test_the_parabolic_scan_engine_is_introduced_and_placed_on_ok_only(
+    application, monkeypatch, answer
+):
+    shown = []
+
+    def answered(dialog):
+        shown.append(dialog.kind.title)
+        return answer
+
+    monkeypatch.setattr(PublishedInstrumentDialog, "exec", answered)
+    window = MainWindow(act508_model())
+    window.resize(NARROW_SCREEN_PX, 800)
+    window.show()
+    before = window.model.state
+    next(
+        action
+        for action in instruments_menu(window).actions()
+        if action.text() == "Parabolic scan engine…"
+    ).trigger()
+
+    assert shown == ["Parabolic scan engine"]
+    state = window.model.state
+    if answer == QDialog.DialogCode.Rejected:
+        assert state is before and not state.instruments
+        window.close()
+        return
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert len(state.elements) == 5 and len(state.fields) == 25
+    assert window.docked.shown is DockedView.VIEW_3D
+    assert window.is_in_front(window.footprint_diagram_panel)
+    assert "Image" in window.footprint_diagram_panel.surface_box.currentText()
+    settings = window.context_bar.instrument_settings
+    title = settings.title_label
+    assert title.fontMetrics().horizontalAdvance(title.text()) <= title.width()
+    assert list(settings.boxes) == ["scan_deg"]
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    settings.boxes["scan_deg"].setValue(4.0)
+    settings.rebuild_button.click()
+    (instrument,) = window.model.state.instruments.values()
+    assert instrument.inputs == {"scan_deg": 4.0}
+    assert max(light.scan_angles_deg[0] for light in window.model.state.fields) == 4.0
+    window.close()
+
+
+def test_the_diesel2p_is_introduced_with_its_licence_and_placed(application, monkeypatch):
+    shown = []
+
+    def accepted(dialog):
+        shown.append(dialog.licence_label.text())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PublishedInstrumentDialog, "exec", accepted)
+    window = MainWindow(OpticalModel(empty=True))
+    menu = instruments_menu(window)
+    entries = [action.text() for action in menu.actions()]
+    assert entries[-4:] == [
+        "Parabolic scan engine…",
+        "Diesel2p…",
+        "Twinkle…",
+        "Remote focusing…",
+    ]
+    menu.actions()[-3].trigger()
+    window.recompute_and_redraw()
+
+    assert "CC BY 4.0" in shown[0] and "creativecommons.org/licenses/by/4.0" in shown[0]
+    model = window.model
+    assert len(model.state.elements) == 22
+    settings = window.context_bar.instrument_settings
+    settings.boxes["field_mm"].setValue(1.0)
+    settings.rebuild_button.click()
+    assert next(iter(model.state.instruments.values())).inputs == {"field_mm": 1.0}
+    assert model.state.image_z - model.state.elements[-1].back_z == pytest.approx(0.5)
+    window.close()
+
+
+def test_twinkle_opens_in_3d_with_its_scan_on_the_sample(application, monkeypatch):
+    monkeypatch.setattr(
+        PublishedInstrumentDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted
+    )
+    window = MainWindow(OpticalModel(empty=True))
+    instruments_menu(window).actions()[-2].trigger()
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert len(state.elements) == 13 and len(state.fields) == 25
+    settings = window.context_bar.instrument_settings
+    assert list(settings.boxes) == ["scan_deg", "beam_mm", "scanner_gap_mm"]
+    assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+    settings.boxes["beam_mm"].setValue(2.4)
+    settings.rebuild_button.click()
+    assert {light.diameter_mm for light in window.model.state.fields} == {2.4}
     window.close()
 
 

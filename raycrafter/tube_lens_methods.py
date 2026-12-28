@@ -70,8 +70,8 @@ class TubeLensMethods:
     ) -> TubeLensResult:
         """Find a tube lens made of 1 to 3 catalogue lenses that is better than one achromat.
 
-        It takes 5 to 15 minutes, most of it the builds of the tolerance analysis for each design,
-        and about 2 with ``as_built=False``. The bench is neither used nor changed.
+        It takes 1 to 11 minutes, most of it the builds of the tolerance analysis for each design,
+        and less with ``as_built=False``. The bench is neither used nor changed.
 
         Parameters
         ----------
@@ -105,7 +105,8 @@ class TubeLensMethods:
             Of the lenses. By default every lens wide enough for the whole light at the first
             lens, up to 2.2 times that width.
         any_coating : bool
-            False: only parts sold with a coating made for all the wavelengths.
+            False: only parts sold with a coating made for all the wavelengths. True: any part,
+            which takes up to 15 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional
@@ -216,6 +217,10 @@ class TubeLensMethods:
     ) -> dict:
         """Put a design that ``find_tube_lens`` or ``find_collection_lenses`` found on
         the bench, in place of what is there, as ``load_project`` does. Returns the design.
+
+        A scan lens, alone or with its tube lens, has its scan mirror on the bench, at the middle
+        wavelength; the same with fixed beams at every angle and wavelength, as judged, is a named
+        design beside it (``choose_design``).
 
         A design that has not been saved (``FoundDesign.save_project``) has no project file on
         the bench either. In a connected window it has one, in a temporary folder: save it

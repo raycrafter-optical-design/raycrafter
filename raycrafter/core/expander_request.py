@@ -49,14 +49,14 @@ class ExpanderRequest(SearchLimits):
     Attributes
     ----------
     beam_in_mm : float
-        The width of the parallel beam in front: of an evenly lit beam its whole diameter, of a
+        The diameter of the parallel beam in front: of an evenly lit beam its whole diameter, of a
         Gaussian laser beam the diameter at 1/e^2 of the middle's brightness.
     wavelengths_nm : tuple of float
         One or more; the middle one is the reference.
     beam_out_mm : float or None
-        The width behind. Give this or ``ratio``.
+        The beam diameter behind. Give this or ``ratio``.
     ratio : float or None
-        The width behind over the width in front: 3 for a 3x expander, 0.5 for a reducer.
+        The beam diameter behind over that in front: 3 for a 3x expander, 0.5 for a reducer.
     longest_mm : float or None
         The greatest length from the first glass to the last. None: 200 mm, or 20 times the
         wider beam if that is more.
@@ -134,8 +134,8 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
         With the reason, if a value makes no sense.
     """
     for name, value in (
-        ("width of the beam in front", request.beam_in_mm),
-        ("width of the beam behind", request.beam_out_mm),
+        ("beam diameter in front", request.beam_in_mm),
+        ("beam diameter behind", request.beam_out_mm),
         ("ratio", request.ratio),
         ("greatest length", request.longest_mm),
         ("smallest lens diameter", request.smallest_diameter_mm),
@@ -144,7 +144,7 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
         if value is not None and not (math.isfinite(value) and value > 0.0):
             raise ValueError(f"The {name} must be more than 0")
     if request.beam_out_mm is None and request.ratio is None:
-        raise ValueError("Give the width of the beam behind (beam_out_mm), or the ratio")
+        raise ValueError("Give the beam diameter behind (beam_out_mm), or the ratio")
     ratio = request.ratio
     if ratio is None:
         assert request.beam_out_mm is not None
@@ -153,7 +153,7 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
     if request.beam_out_mm is not None and abs(beam_out_mm / request.beam_out_mm - 1.0) > 1e-3:
         raise ValueError(
             f"A beam of {request.beam_in_mm:g} mm made {ratio:g} times as wide is {beam_out_mm:g} mm "
-            f"wide, not {request.beam_out_mm:g} mm: give the width behind or the ratio, not both"
+            f"wide, not {request.beam_out_mm:g} mm: give the diameter behind or the ratio, not both"
         )
     if not 1.0 / LARGEST_RATIO <= ratio <= LARGEST_RATIO:
         raise ValueError(f"The ratio must be from 1/{LARGEST_RATIO:g} to {LARGEST_RATIO:g}")

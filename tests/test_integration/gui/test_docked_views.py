@@ -261,6 +261,7 @@ def test_a_new_design_gets_the_opening_3d_view_wherever_the_camera_was_left(appl
     assert not view.fit_on_resize
 
     window.files.new_from_example(next(iter(EXAMPLES)))  # ...then opens another
+    window.docked.show_view(DockedView.VIEW_3D)  # that example shows the plots
     window.update_slow_plots()  # where the 3D view gets its new scene
     application.processEvents()
     assert view.gl_view.opts["distance"] > 1.0  # fitted again to the new design

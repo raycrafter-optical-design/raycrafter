@@ -33,6 +33,7 @@ def field_properties(light: AnyField) -> dict:
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
             "scan_angles_deg": list(light.scan_angles_deg),
+            "depth_in_tissue_mm": 0.0 if light.in_tissue is None else light.in_tissue.depth_mm,
         }
     properties = {
         "kind": "beam",

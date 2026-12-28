@@ -61,12 +61,14 @@ def test_a_job_finds_a_design_that_load_project_opens(server, tmp_path):
     assert design["lenses"] == 2 and design["field"].startswith("The field is")
     assert result["achromat_pair"]["scan"]["evenness"] < 0.9
     opened = call(server, "load_project", {"file_path": design["project_file"]})
-    assert len(opened["elements"]) == 2
+    assert len(opened["elements"]) == 3  # the scan mirror too
+    fixed = call(server, "choose_design", {"name": design["bench_designs"][1]})
+    assert len(fixed["elements"]) == 2
 
 
 def test_what_cannot_be_done_is_refused_at_once(server):
-    with pytest.raises(ToolError, match="from 2 to 3"):
-        call(server, "start_scan_lens_search", {**ASKED, "most_lenses": 4})
+    with pytest.raises(ToolError, match="from 2 to 5"):
+        call(server, "start_scan_lens_search", {**ASKED, "most_lenses": 6})
     with pytest.raises(ToolError, match="No scanner"):
         call(server, "start_scan_lens_search", {**ASKED, "scanner": "none such"})
     with pytest.raises(ToolError, match="no scan lens search job .nothing."):

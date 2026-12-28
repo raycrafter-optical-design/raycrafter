@@ -1034,8 +1034,12 @@ def _notes(result: CollectionResult, state: OpticalState) -> list[str]:
             f"fitted to ({100.0 * outside:.1f}% as much as is collected): it is counted as not "
             "collected, as the fit cannot say what the lens does with it"
         )
-    notes.append(
-        "No scattering (set a tissue phantom to include it), and no "
-        "light reflected back into the path"
-    )
+    if state.tissue_phantom is None:
+        scattering = "No scattering (set a tissue phantom to include it)"
+    else:
+        scattering = (
+            "No scattering, and light from the top of the tissue, not from the emitter in it (the "
+            "tissue phantom's own analyses have both)"
+        )
+    notes.append(f"{scattering}, and no light reflected back into the path")
     return notes

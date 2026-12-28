@@ -88,7 +88,12 @@ from raycrafter.core.searched_design import (
     refocus,
 )
 from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
-from raycrafter.core.tube_lens_request import LensChoice, TubeLensRequest, checked
+from raycrafter.core.tube_lens_request import (
+    MOST_LENSES,
+    LensChoice,
+    TubeLensRequest,
+    checked,
+)
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -128,6 +133,7 @@ CLEAR_SHARE_NEEDED = 0.995  # of the light's width at the first lens: allows for
 # analysis, so that its ranking has something to choose from
 MEASURED_PER_DESIGN = 2.4
 EXTRA_AS_BUILT = 2
+COATED_JUDGED = 2  # with any coating: designs whose lenses all have one for the wavelengths
 OTHERS_AS_BUILT = 4  # with a preferred supplier: designs with another's lens, beside its own
 BEST_OF_EACH_COUNT = 2  # designs of each number of lenses that are always checked
 # The single achromat to beat may be this far from the focal length (the catalogue's 200 mm
@@ -269,11 +275,17 @@ class _Candidate:
     any_coating_notes: list[str]
 
     @property
+    def all_coated(self) -> bool:
+        """True if every lens has a coating made for the wavelengths."""
+        return not self.any_coating_notes
+
+    @property
     def glasses(self) -> list[tuple]:
         return [glass_key(shape) for shape in self.shapes]
 
 
 _AnyCandidate = TypeVar("_AnyCandidate", bound=_Candidate)  # a scan lens's has more to it
+_AnyDesign = TypeVar("_AnyDesign", bound=_Candidate | FoundDesign)
 
 
 def _candidates(found: Found, lenses: SearchLenses, request: LensChoice) -> list[_Candidate]:
@@ -362,13 +374,27 @@ def _designs_to_build(
     not ``_promise_measured``."""
     most = request.designs + EXTRA_AS_BUILT
     preferred = request.preferred_supplier
+    by_promise = promise or _promise_measured
     if preferred is None:
-        return _first_with_each_count(designs, most)
+        chosen = _first_with_each_count(designs, most)
+        more = with_coated(chosen, designs, request)
+        return chosen if len(more) == len(chosen) else sorted(more, key=by_promise)
     own = [design for design in designs if _wholly_of(design.parts, preferred)]
     others = [design for design in designs if not _wholly_of(design.parts, preferred)]
     chosen = _first_with_each_count(own, most)
     chosen += _first_with_each_count(others, max(OTHERS_AS_BUILT, most - len(chosen)))
-    return sorted(chosen, key=promise or _promise_measured)
+    return sorted(with_coated(chosen, designs, request), key=by_promise)
+
+
+def with_coated(
+    chosen: list[_AnyDesign], everyone: Sequence[_AnyDesign], request: LensChoice
+) -> list[_AnyDesign]:
+    """The chosen designs and, with any coating allowed, the first ``COATED_JUDGED`` of everyone's
+    whose lenses all have a coating for the wavelengths: the result says what the others gain."""
+    if not request.any_coating:
+        return chosen
+    coated = [design for design in everyone if design.all_coated][:COATED_JUDGED]
+    return chosen + [design for design in coated if design not in chosen]
 
 
 def _name(parts: list[PlacedPart]) -> str:
@@ -417,6 +443,7 @@ def _measured(
         measures=measures,
         notes=[*candidate.any_coating_notes, *_notes_on(candidate, measures, request)],
         space_and_pulse=space_and_pulse(state, request),
+        all_coated=candidate.all_coated,
         state=state,
     )
 
@@ -856,6 +883,7 @@ def find_tube_lenses(
     if preferred is not None:  # the preferred supplier's own best must be among them
         own = [c for c in candidates if _wholly_of(c.parts, preferred)]
         shortlist += [c for c in _truly_different(own, request.designs) if c not in shortlist]
+    shortlist = with_coated(shortlist, sorted(candidates, key=_promise), request)
     shortlist.sort(key=_promise)
     if stopped:
         shortlist = shortlist[: request.designs]
@@ -1000,5 +1028,11 @@ def find_tube_lenses(
         stopped=stopped,
         seconds=time.monotonic() - started,
     )
-    compare_lens_counts(result, judged, [(achromat, "the best single achromat")], counts)
+    compare_lens_counts(
+        result,
+        judged,
+        [(achromat, "the best single achromat")],
+        counts,
+        most_possible=MOST_LENSES,
+    )
     return result

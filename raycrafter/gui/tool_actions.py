@@ -306,6 +306,9 @@ class ToolActions:
         element_index = side_view.selected_index
         if element_index is None or focal_length_mm == 0.0:
             return  # a focal length of 0 is not a lens: the lens keeps its last one
+        element = self.window.model.state.elements[element_index]
+        if isinstance(element, PlacedLens) and element.sine_condition and focal_length_mm < 0.0:
+            return  # nor is a negative one an objective
         self.window.model.set_paraxial_lens(element_index, focal_length_mm, diameter_mm)
         # A run of small steps (a slider drag) is one undo step.
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
@@ -342,7 +345,7 @@ class ToolActions:
         if element is not None:  # one thing is selected at a time
             self.window.side_view.media.set_selected_gap(None)
             self.window.side_view.image_surface.set_selected(False)
-        self.window.instruments.show_cube_in_drawer(element_index)
+        self.window.instruments.show_in_drawer(element_index)
         self.objectives.follow_selection()
         if self.window.instruments.show_for(element_index):  # its inputs, not its elements'
             return
@@ -372,7 +375,9 @@ class ToolActions:
             self.bar.show_empty_page()  # its settings are in its drawer
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
-            self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
+            self.bar.set_paraxial_values_mm(
+                element.paraxial_focal_length_mm, diameter_mm, element.sine_condition
+            )
             self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
         elif isinstance(element, PlacedLens) and (
             element.is_cylindrical or element.rectangle_mm is not None

@@ -1,4 +1,4 @@
-"""Three and four lenses in the light collection search (#593): the placings of the lenses among
+"""Three to five lenses in the light collection search (#593): the placings of the lenses among
 the cubes, and the designs grown from those with fewer lenses. Only a few lenses of the catalogue are
 tried and the designs are tuned with few rays, so that these take seconds."""
 
@@ -143,10 +143,10 @@ def test_a_scene_written_by_hand_keeps_its_order_and_kept_lenses_keep_theirs():
     assert {less.slots for less, _slot in with_one_less(mixed)} == {(kept, FEW), (FEW, FEW)}
 
 
-def test_four_lenses_are_served_and_five_are_refused():
-    check_scene(small_scene(4))
-    with pytest.raises(ValueError, match="five are too many"):
-        check_scene(small_scene(5))
+def test_five_lenses_are_served_and_six_are_refused():
+    check_scene(small_scene(5))
+    with pytest.raises(ValueError, match="six are too many"):
+        check_scene(small_scene(6))
 
 
 # --- looking lenses up ---

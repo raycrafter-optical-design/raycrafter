@@ -5,7 +5,8 @@ all at one scale and starting at one line, its parts, and the report's one figur
 scale with the range it is likely to be in. Where that is what tolerancing suggests in practice, the
 figures of the design itself stand before it, as rings on the scale. Designs that cannot be told
 apart stand together under one heading and have no numbers, so that no order is pretended. What they
-are compared with comes last.
+are compared with comes last. Each row has a tick box, for the designs to be compared on the
+comparison page (``DesignList.ticked_keys``, ``compared_names``).
 ``CountStrip`` above it gives the best with one lens, two, three and bought whole, on the same
 scale.
 """
@@ -20,6 +21,7 @@ from PyQt6.QtGui import (
     QEnterEvent,
     QFont,
     QFontMetrics,
+    QKeyEvent,
     QPainter,
     QPaintEvent,
     QPen,
@@ -27,6 +29,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractButton,
+    QCheckBox,
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
@@ -38,6 +41,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.search_report import (
+    LIGHT_IN_A_MOUNT,
     Measure,
     ReportedDesign,
     SearchReport,
@@ -45,7 +49,8 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import common_scale, drawing_extent, paint_design
-from raycrafter.gui.style import colour_with_alpha, serif_family
+from raycrafter.gui.style import check_box, colour_with_alpha, serif_family
+from raycrafter.report.comparison_metrics import SearchFigures
 
 HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
@@ -66,6 +71,10 @@ CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are clo
 CLOSE_IF_SURE = 0.1  # of the best figure, where the figures have no range
 CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
 NOT_JUDGED = "Not judged: the search was ended first"
+TICK_PX = 22  # the column of the tick boxes, at the left of each row
+MOST_COMPARED = 4  # the comparison page reads well with so many columns: more, and labels collide
+TICK_TIP = "Compare this design (Space)"
+FULL_TIP = f"At most {MOST_COMPARED} designs are compared: untick one first"
 
 
 def small_font(font: QFont) -> QFont:
@@ -92,7 +101,8 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     swapped = design.swapped
     if swapped is not None:
         turned = " (turned round)" if swapped.turned else ""
-        words = (design.title, swapped.what, "" if design.title else swapped.maker)
+        # The warning before the rest, as the last words go where there is no room (``fitted``)
+        words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
         return swapped.part_number + turned, DOT.join(word for word in words if word)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
@@ -101,7 +111,12 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
     if rest:
         second = [f"+ {' + '.join(rest)}", length]
     else:
-        second = [design.title or count, length, "" if design.title else design.makers]
+        second = [
+            design.title or count,
+            f"or {design.also}" if design.also else "",
+            length,
+            "" if design.title else design.makers,
+        ]
     return " + ".join(first), DOT.join(word for word in second if word)
 
 
@@ -111,6 +126,58 @@ def fitted(words: str, width_px: float, metrics: QFontMetrics) -> str:
     while DOT in words and metrics.horizontalAdvance(words) > width_px:
         words = words.rpartition(DOT)[0]
     return metrics.elidedText(words, Qt.TextElideMode.ElideRight, int(width_px))
+
+
+def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str]]:
+    """The name and the note of each of these designs on the comparison page: its part numbers as
+    the list has them, and what it is or how long. No two names are alike."""
+    named: list[tuple[str, str]] = []
+    taken: set[str] = set()
+    for key in keys:
+        design = report.find(key)
+        assert design is not None
+        if design.swapped is not None:
+            turned = " (turned round)" if design.swapped.turned else ""
+            name = design.swapped.part_number + turned
+        else:
+            name = design.name
+        length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
+        count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
+        also = f"or {design.also}" if design.also else ""
+        what = [design.title, also, design.doubt] if design.title else [count, length]
+        note = DOT.join(word for word in what if word)
+        # The page tells designs apart by name in its overlaid plots
+        number, unique = 1, name
+        while unique in taken:
+            number += 1
+            unique = f"{name} ({number})"
+        taken.add(unique)
+        named.append((unique, note))
+    return named
+
+
+def compared_figures(report: SearchReport, key: str, colour_count: int) -> SearchFigures:
+    """What the search knows of a design for the comparison page: the figures that its row and
+    card show. ``colour_count`` is how many wavelengths the search judged it at."""
+    design = report.find(key)
+    assert design is not None
+    facts = {fact.name: fact.value for fact in design.facts}
+    measure = report.measure
+    practice = measure.in_practice and measure.name == "Strehl ratio"
+
+    def number(name: str, unit: str) -> float | None:
+        words = facts.get(name)
+        return None if words is None else float(words.removesuffix(unit))
+
+    return SearchFigures(
+        practice=design.value if practice else None,
+        low=design.low if practice else None,
+        high=design.high if practice else None,
+        length_mm=number("Length", " mm"),
+        telecentric_deg=number("Telecentric to within", "\u00b0"),
+        colour_count=colour_count,
+        light_percent=design.value if measure.name == LIGHT_IN_A_MOUNT else None,
+    )
 
 
 def heading_of(design: ReportedDesign, report: SearchReport) -> str:
@@ -224,6 +291,14 @@ class _Rows(QStyledItemDelegate):
         super().__init__(designs)
         self.designs = designs
 
+    def updateEditorGeometry(
+        self, editor: QWidget | None, option: QStyleOptionViewItem, index: QModelIndex
+    ) -> None:
+        """A row's tick box stands in the column at its left, and covers no more of the row."""
+        if editor is not None:
+            row = option.rect
+            editor.setGeometry(row.left() + 6, row.top(), TICK_PX - 4, row.height())
+
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         """A heading's height, or a design's."""
         height = self.designs.row_height if index.data(KEY_ROLE) else HEADING_PX
@@ -321,6 +396,10 @@ class DesignList(QListWidget):
         The key of the design now selected.
     design_opened(str)
         One was double-clicked, or Enter was pressed on it.
+    ticks_changed()
+        A design was ticked or unticked.
+    tick_refused(str)
+        Space was pressed where no more can be ticked; the reason.
     laid_out()
         The columns may have moved.
     """
@@ -328,10 +407,15 @@ class DesignList(QListWidget):
     laid_out = pyqtSignal()
     design_chosen = pyqtSignal(str)
     design_opened = pyqtSignal(str)
+    ticks_changed = pyqtSignal()
+    tick_refused = pyqtSignal(str)
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("designList")
+        self.tick_boxes: dict[str, QCheckBox] = {}  # by design
+        # What is ticked in each report that was shown, so that it is there on coming back
+        self._ticks: dict[int, tuple[SearchReport, set[str]]] = {}
         self.report: SearchReport | None = None
         self.row_height = SHORTEST_ROW_PX
         self.pixels_per_mm = 1.0
@@ -345,9 +429,13 @@ class DesignList(QListWidget):
         self.currentItemChanged.connect(self._current_changed)
         self.itemActivated.connect(self._activated)
 
-    def columns(self, row: QRectF) -> _Columns:
-        """Where the columns of this row are."""
-        return _Columns(row, self.widest_px, self.value_px, self._has_two_figures)
+    def columns(self, row: QRectF, widest_px: float | None = None) -> _Columns:
+        """Where the columns of this row are, right of its tick box. ``widest_px`` is that of the
+        drawings, if not the list's own."""
+        widest = self.widest_px if widest_px is None else widest_px
+        return _Columns(
+            row.adjusted(TICK_PX, 0, 0, 0), widest, self.value_px, self._has_two_figures
+        )
 
     @property
     def _has_two_figures(self) -> bool:
@@ -369,6 +457,8 @@ class DesignList(QListWidget):
     def show_report(self, report: SearchReport) -> None:
         """List this report's designs, and select the first."""
         self.report = report
+        self._ticks.setdefault(id(report), (report, set()))
+        self.tick_boxes = {}
         self.clear()
         heading = ""
         for design in report.everything:
@@ -389,12 +479,78 @@ class DesignList(QListWidget):
                     if words
                 ),
             )
-            item.setToolTip(f"{design.name}\n{design.makers}")
+            also = f"or {design.also}: the same optics" if design.also else ""
+            lines = (design.name, also, design.makers, design.doubt, design.warning)
+            item.setToolTip("\n".join(line for line in lines if line))
             self.addItem(item)
+            self._add_tick_box(item, design)
+        self._show_ticks()
         self._fit()
         if report.designs:
             self.choose(report.designs[0].key)
             self.scrollToTop()
+
+    def _add_tick_box(self, item: QListWidgetItem, design: ReportedDesign) -> None:
+        box = check_box("")
+        box.setAccessibleName(f"Compare {design.name}")
+        # A click on it must not select the row, also while it is greyed; the keyboard stays with
+        # the list, where Space ticks the selected row.
+        box.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
+        box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        box.setChecked(design.key in self._ticked)
+        box.toggled.connect(lambda ticked, key=design.key: self._tick(key, ticked))
+        self.tick_boxes[design.key] = box
+        self.setItemWidget(item, box)
+
+    @property
+    def _ticked(self) -> set[str]:
+        return self._ticks[id(self.report)][1] if self.report is not None else set()
+
+    @property
+    def ticked_keys(self) -> list[str]:
+        """The designs that are ticked, in the order of the list."""
+        if self.report is None:
+            return []
+        return [design.key for design in self.report.everything if design.key in self._ticked]
+
+    def clear_ticks(self) -> None:
+        """Untick every design of every report: a new search starts."""
+        for _report, ticked in self._ticks.values():
+            ticked.clear()
+        self._ticks = {key: each for key, each in self._ticks.items() if each[0] is self.report}
+        for box in self.tick_boxes.values():
+            box.setChecked(False)
+        self._show_ticks()
+        self.ticks_changed.emit()
+
+    def _tick(self, key: str, ticked: bool) -> None:
+        if ticked:
+            self._ticked.add(key)
+        else:
+            self._ticked.discard(key)
+        self._show_ticks()
+        self.ticks_changed.emit()
+
+    def _show_ticks(self) -> None:
+        """Grey the boxes that cannot be ticked, as many being as the page takes."""
+        ticked = self._ticked
+        for key, box in self.tick_boxes.items():
+            available = key in ticked or len(ticked) < MOST_COMPARED
+            box.setEnabled(available)
+            box.setToolTip(TICK_TIP if available else FULL_TIP)
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        """Space ticks the selected design, or unticks it."""
+        if event is None or event.key() != Qt.Key.Key_Space:
+            super().keyPressEvent(event)
+            return
+        box = self.tick_boxes.get(self.chosen_key)
+        if box is None:
+            return
+        if box.isEnabled():
+            box.toggle()
+        else:
+            self.tick_refused.emit(FULL_TIP)
 
     def _add_heading(self, text: str) -> None:
         heading = QListWidgetItem(text)
@@ -434,24 +590,19 @@ class DesignList(QListWidget):
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2
         extents = [drawing_extent(design.drawing) for design in designs]
-        two = self._has_two_figures
         for self.is_brief in (False, True):  # in few words only where there is little room
             self.value_px = self._longest_figures_px()
             row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
-            if _Columns(row, math.inf, self.value_px, two).text.width() >= SHORT_TEXT_PX:
+            if self.columns(row, math.inf).text.width() >= SHORT_TEXT_PX:
                 break
-        width = _Columns(
-            QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX), math.inf, self.value_px, two
-        ).drawing.width()
+        width = self.columns(row, math.inf).drawing.width()
         widest = max(right - left for left, right, _bottom, _top in extents)
         tallest = max(top - bottom for _left, _right, bottom, top in extents)
         wanted = max(room // len(designs), SHORTEST_ROW_PX)
         if tallest > 0.5 * widest:
             wanted = max(wanted, int(width * tallest / widest) + 8)
         self.row_height = min(wanted, TALLEST_ROW_PX)
-        columns = _Columns(
-            QRectF(0, 0, viewport.width(), self.row_height), math.inf, self.value_px, two
-        )
+        columns = self.columns(QRectF(0, 0, viewport.width(), self.row_height), math.inf)
         self.pixels_per_mm = common_scale(
             extents, columns.drawing.width(), columns.drawing.height()
         )
@@ -528,13 +679,23 @@ class ScaleHeading(QWidget):
             right -= width + 26
 
 
+def _width(painter: QPainter, text: str) -> int:
+    return painter.fontMetrics().horizontalAdvance(text)
+
+
 class _Tile(QAbstractButton):
     """One number of lenses: the best design with it, on the scale, and how good it is in a word."""
 
     def __init__(
-        self, name: str, measure: Measure, design: ReportedDesign | None, words: str
+        self,
+        name: str,
+        measure: Measure,
+        design: ReportedDesign | None,
+        words: str,
+        has_two_figures: bool = False,
     ) -> None:
         super().__init__()
+        self.is_tall = measure.in_practice or has_two_figures  # the figures under the name
         self.name, self.measure, self.design, self.words = name, measure, design, words
         self.setText(name)
         self.setCheckable(design is not None)
@@ -542,9 +703,10 @@ class _Tile(QAbstractButton):
         figures = "" if design is None else design_figures(measure, design)
         practice = "" if design is None else practice_words(measure, design)
         self.setAccessibleName(", ".join(each for each in (name, figures, practice) if each))
-        self.setToolTip("\n".join(each for each in (design.name if design else "", words) if each))
+        lines = (design.name, words, design.doubt) if design else ("", words)
+        self.setToolTip("\n".join(each for each in lines if each))
         self.setMinimumWidth(150)
-        self.setFixedHeight(76 if measure.in_practice else 58)
+        self.setFixedHeight(76 if self.is_tall else 58)
 
     def enterEvent(self, event: QEnterEvent | None) -> None:
         """Show that it can be clicked."""
@@ -580,19 +742,32 @@ class _Tile(QAbstractButton):
         painter.setPen(QColor(palette.TEXT if self.isEnabled() else palette.TEXT_DISABLED))
         left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        while serif.pixelSize() > 11 and _width(painter, self.name) > top.width():
+            serif.setPixelSize(
+                serif.pixelSize() - 1
+            )  # with five numbers of lenses the tiles are narrow
+            painter.setFont(serif)
         painter.drawText(top, left, self.name)
         if self.design is None:
             painter.setFont(small_font(self.font()))
-            painter.drawText(foot, left, self.words)
+            room = int(foot.width())
+            words = painter.fontMetrics().elidedText(self.words, Qt.TextElideMode.ElideRight, room)
+            painter.drawText(foot, left, words)
             painter.end()
             return
         painter.setFont(bold_font(self.font()))
         value = design_figures(self.measure, self.design, brief=True)
-        if self.measure.in_practice:
+        if self.is_tall:
+            if _width(painter, value) > top.width():
+                value = value.replace(" middle", "").replace(
+                    " edge", ""
+                )  # as in the list, in order
             painter.drawText(top.translated(0, 21), left, value)
-            word = practice_words(self.measure, self.design, brief=True)
         else:
             painter.drawText(top, right, value)
+        if self.measure.in_practice:
+            word = practice_words(self.measure, self.design, brief=True)
+        else:
             word = self.measure.word(self.design.value)
         painter.setFont(small_font(self.font()))
         painter.setPen(QColor(palette.TEXT_SECONDARY))
@@ -621,6 +796,7 @@ class CountStrip(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.tiles: dict[str, _Tile] = {}
+        self.has_two_figures = False  # "0.89 middle · 0.85 edge": no room beside a name
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(8)
@@ -632,6 +808,7 @@ class CountStrip(QWidget):
             if widget is not None:
                 widget.deleteLater()
         self.tiles = {}
+        self.has_two_figures = any(each.places for each in report.everything)
         for count in report.lens_counts:
             name = f"{count.lenses} lens{'' if count.lenses == 1 else 'es'}"
             self._add(name, report.measure, report.find(count.key), count.words)
@@ -642,7 +819,7 @@ class CountStrip(QWidget):
                 self._add(design.title, report.measure, design, "")
 
     def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:
-        tile = _Tile(name, measure, design, words)
+        tile = _Tile(name, measure, design, words, self.has_two_figures)
         self.row.addWidget(tile, 1)
         if design is not None:
             key = design.key

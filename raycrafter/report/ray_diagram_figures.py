@@ -6,6 +6,8 @@ from the same geometry (``raycrafter.core.plot_geometry``). Split from ``figures
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
@@ -33,7 +35,6 @@ from raycrafter.core.element_drawing import (
     medium_regions,
     mirror_outline_mm,
     mirror_swing_outlines_mm,
-    mirror_tag_text,
     objective_shape,
     obstruction_lines_mm,
     principal_plane_half_height_mm,
@@ -47,6 +48,7 @@ from raycrafter.core.image_surface import (
     image_profile,
     image_shape,
 )
+from raycrafter.core.mirror_tags import mirror_tags
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
@@ -55,7 +57,9 @@ from raycrafter.core.plot_geometry import (
     overlay_plane_labels,
     ray_polylines,
 )
+from raycrafter.core.scanned_light import drawn_light
 from raycrafter.core.scattered_paths import ScatteredPaths
+from raycrafter.core.section_view import Y_SECTION, drawn_paths, drawn_state
 from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
@@ -68,6 +72,7 @@ from raycrafter.core.stop import stop_index
 from raycrafter.report import linking
 from raycrafter.report.cube_ways_figure import draw_cube_ways
 from raycrafter.report.figures import new_axes
+from raycrafter.report.tag_placement import place_tag
 
 
 def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
@@ -203,51 +208,62 @@ def draw_box_shell(axes, shell: BoxShell, blades) -> None:
     axes.plot(*shell.silhouette, color=palette.TOOL_INK, linewidth=1.1, zorder=4)
 
 
-def draw_fold_mirror(
-    axes,
-    mirror: PlacedMirror,
-    y_range: tuple[float, float],
-    hole_mm: float = 0.0,
-    sends_back: bool = False,
-) -> None:
-    """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
-    is drawn straight past it (as the window's side view does); a scanning mirror's face also
-    faint at the ends of its scan."""
-    colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
+def mirror_colour(mirror: PlacedMirror) -> str:
+    """The colour a mirror and its tag are drawn in."""
+    return palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
+
+
+FACE_ALPHA = 0.16  # of a mirror's face seen face on
+MIRROR_SIZES_PT, MIRROR_LINES_PT = (10.0, 40.0), (1.5, 2.4)  # a small one has a thinner line
+
+
+def draw_fold_mirror(axes, mirror: PlacedMirror, hole_mm: float = 0.0) -> None:
+    """A fold mirror: its tilted face at true angle and size, washed in where it is seen face on;
+    a scanning mirror's face also faint at the ends of its scan. Its tag: ``draw_mirror_tags``."""
+    colour = mirror_colour(mirror)
     outline_z, outline_y = mirror_outline_mm(mirror, hole_mm)
-    axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
+    corners = axes.transData.transform(np.column_stack([outline_z, outline_y]).astype(float))
+    size_pt = float(np.nanmax(np.ptp(corners, axis=0))) * 72.0 / axes.figure.dpi
+    width_pt = float(np.interp(size_pt, MIRROR_SIZES_PT, MIRROR_LINES_PT))
+    axes.plot(
+        outline_z, outline_y, color=colour, linewidth=width_pt, zorder=4, solid_capstyle="butt"
+    )
+    is_closed = mirror.is_off_axis or not mirror.is_curved
+    if is_closed and np.isfinite(outline_z).all():
+        axes.fill(outline_z, outline_y, color=colour, alpha=FACE_ALPHA, linewidth=0, zorder=2)
     for swing_z, swing_y in mirror_swing_outlines_mm(mirror):  # a scanning mirror's swing
         axes.plot(
             swing_z,
             swing_y,
             color=colour,
-            linewidth=1.4,
+            linewidth=0.6 * width_pt,
             alpha=palette.FAINT_MIRROR_ALPHA,
             zorder=4,
         )
-    # The second mirror of a close-coupled pair is a few mm behind the first: its tag goes
-    # below its face, so that the two do not overlap.
-    below = (
-        mirror.scan is not None
-        and mirror.scan.part is not None
-        and mirror.scan.part.mirror_index == 1
-    )
-    tag_y = (
-        max(float(np.nanmin(outline_y)) - 1.0, y_range[0] * 0.95)
-        if below
-        else min(float(np.nanmax(outline_y)) + 1.0, y_range[1] * 0.95)
-    )
-    axes.text(
-        mirror.z,
-        tag_y,
-        "return mirror" if sends_back else mirror_tag_text(mirror),
-        color="white",
-        fontsize=9.0,
-        ha="center",
-        va="top" if below else "bottom",
-        zorder=6,
-        bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
-    )
+
+
+def draw_mirror_tags(
+    axes, state: OpticalState, section: str = Y_SECTION, turns_shown: bool = False
+) -> None:
+    """The tags of the mirrors (``mirror_tags``), each clear of the other tags, the light and the
+    lenses (``tag_placement``). Everything else must be drawn already."""
+    drawn = drawn_state(state, section)
+    axis_lines = tuple(line for line in axes.lines if line.get_gid() == OPTICAL_AXIS_ID)
+    for tag in mirror_tags(state, section, turns_shown):
+        parts = [drawn.elements[index] for index in tag.indices]
+        mirrors = [each for each in parts if isinstance(each, PlacedMirror)]  # all of them
+        heights = np.concatenate(
+            [mirror_outline_mm(each, hole_radius_mm(drawn, each))[1] for each in mirrors]
+        )
+        with linking.tagged(axes, f"element-{tag.indices[0]}"):
+            place_tag(
+                axes,
+                tag.text,
+                float(np.mean([each.z for each in mirrors])),
+                (float(np.nanmin(heights)), float(np.nanmax(heights))),
+                mirror_colour(mirrors[0]),
+                axis_lines,
+            )
 
 
 def draw_obstruction(axes, state: OpticalState, element: PlacedObstruction) -> None:
@@ -308,17 +324,16 @@ def draw_element(
     axes,
     element,
     open_diameter_mm: float,
-    y_range: tuple[float, float],
     hole_mm: float = 0.0,
-    sends_back: bool = False,
+    stamps: bool = True,
 ) -> None:
     """One lens, aperture or mirror of the side view (an obstruction: ``draw_obstruction``).
-    ``sends_back`` marks the mirror that sends the light back through the lenses (#588)."""
+    Without ``stamps`` no name is written across a black box."""
     if isinstance(element, PlacedAperture):
         draw_aperture(axes, element, open_diameter_mm)
         return
     if isinstance(element, PlacedMirror):
-        draw_fold_mirror(axes, element, y_range, hole_mm, sends_back)
+        draw_fold_mirror(axes, element, hole_mm)
         return
     colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
     if element.is_ideal_thin_lens:
@@ -337,7 +352,8 @@ def draw_element(
                 axes.plot(line_z, line_y, color=palette.TOOL_INK, linewidth=1.0, zorder=4)
             return
         draw_box_shell(axes, shell, shapes.blades)  # its stop's blades
-        stamp_black_box(axes, element, palette.TOOL_INK)
+        if stamps:
+            stamp_black_box(axes, element, palette.TOOL_INK)
         return
     for body_z, body_y in shapes.bodies:
         axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
@@ -347,7 +363,8 @@ def draw_element(
         axes.plot(line_z, line_y, color=colour, linewidth=OPENING_LINE_WIDTH_PX, zorder=4)
     for line_z, line_y in shapes.faint_lines:  # a tilted plate's far rims (#425)
         axes.plot(line_z, line_y, color=colour, linewidth=1.0, alpha=0.45, linestyle="--", zorder=4)
-    stamp_black_box(axes, element, colour)
+    if stamps:
+        stamp_black_box(axes, element, colour)
 
 
 FIT_ROOM_FRACTION = 0.08  # of the drawn length, past the image plane, in a fitted view
@@ -503,6 +520,9 @@ def to_true_shape(
     )
 
 
+OPTICAL_AXIS_ID = "optical-axis"
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -510,39 +530,89 @@ def draw_ray_diagram(
     ranges: tuple[tuple[float, float], tuple[float, float]] | None = None,
     scattered: ScatteredPaths | None = None,
     collimated: bool = False,
+    section: str = Y_SECTION,
+    size: tuple[float, float] | None = None,
+    margins: dict[str, float] | None = None,
+    stamps: bool = True,
 ) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
     plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
     ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``).
     ``scattered`` (a tissue phantom's light, ``core.scattered_paths``) is drawn under the rays.
-    ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``)."""
+    ``collimated``: the output is parallel, so the view stops behind the last lens (``fitted_z_range``).
+    ``section``: the section drawn (``section_view``); the x-z one needs a trace with a fan along
+    x. The teaching overlays are y-z only. A bench that scans: ``scan_figure``.
+    ``size`` (inches) and ``margins`` (shares of it) replace the wide figure's (the comparison
+    page); without ``stamps`` no black box has its name across it."""
     figure_height = FIGURE_HEIGHT_IN
+    drawn = drawn_state(state, section)
     if ranges is None:
-        z_range, y_range = axis_ranges(state, reach_y=reach_mm(state))
-        z_range = fitted_z_range(state, z_range, collimated)
+        z_range, y_range = axis_ranges(drawn, reach_y=reach_mm(drawn))
+        z_range = fitted_z_range(drawn, z_range, collimated)
         if any(box_shell(lens) is not None for lens in state.lenses):
             z_range, y_range, figure_height = to_true_shape(z_range, y_range)
     else:
         z_range, y_range = ranges
     bottom_in, top_in = MARGIN_BOTTOM_IN, MARGIN_TOP_IN
-    margins = dict(
+    margins = margins or dict(
         left=MARGIN_LEFT,
         right=MARGIN_RIGHT,
         top=1.0 - top_in / figure_height,
         bottom=bottom_in / figure_height,
     )
-    figure, axes = new_axes((FIGURE_WIDTH_IN, figure_height), margins, "z (mm)", "y (mm)")
+    size = size or (FIGURE_WIDTH_IN, figure_height)
+    figure, axes = new_axes(size, margins, "z (mm)", f"{section} (mm)")
     axes.set_xlim(*z_range)
     axes.set_ylim(*y_range)
-    draw_phantom(axes, state, y_range)
     if scattered is not None:
         draw_scattered_light(axes, scattered)
-    axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
+    colours = field_colours(state)
+    draw_bench(axes, state, fast_trace, colours, range(len(colours)), section, annotations, stamps)
+    draw_mirror_tags(axes, state, section)
+    return figure
+
+
+def draw_bench(
+    axes,
+    state: OpticalState,
+    fast_trace: FastTrace,
+    colours: Sequence[str],
+    field_numbers: Iterable[int],
+    section: str = Y_SECTION,
+    annotations: Annotations | None = None,
+    stamps: bool = True,
+) -> None:
+    """Everything of a side view but the mirrors' tags, on axes whose limits are set.
+
+    Parameters
+    ----------
+    axes : matplotlib.axes.Axes
+        Where to draw.
+    state : OpticalState
+        The design, not turned for the section.
+    fast_trace : FastTrace
+        Its rays, with a fan along the section's axis.
+    colours : sequence of str
+        The colour of each field.
+    field_numbers : iterable of int
+        Each field's number in the design, which links its rays to the rest of a report.
+    section : str
+        The section drawn (``section_view``).
+    annotations : Annotations, optional
+        The teaching overlays (y-z section only).
+    stamps : bool
+        False to write no name across a black box.
+    """
+    field_paths = drawn_paths(drawn_light(state, fast_trace.paths, section), section)
+    state = drawn_state(state, section)
+    y_range = axes.get_ylim()
+    draw_phantom(axes, state, y_range)
+    axes.axhline(
+        0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1, gid=OPTICAL_AXIS_ID
+    )
 
     ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA
-    for field_index, (paths, field_colour) in enumerate(
-        zip(fast_trace.paths, field_colours(state))
-    ):
+    for field_index, paths, field_colour in zip(field_numbers, field_paths, colours):
         for ray_z, ray_y in ray_polylines(paths):
             axes.plot(
                 ray_z,
@@ -553,7 +623,7 @@ def draw_ray_diagram(
                 alpha=ray_alpha,
                 gid=f"field-{field_index}",
             )
-    draw_cube_ways(axes, state, fast_trace.paths, ray_alpha)
+    draw_cube_ways(axes, state, field_paths, ray_alpha, colours)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
     for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
@@ -573,11 +643,8 @@ def draw_ray_diagram(
                 axes,
                 element,
                 fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
-                y_range,
                 hole_radius_mm(state, element) if isinstance(element, PlacedMirror) else 0.0,
-                sends_back=any(
-                    rule.mirror_id == element.element_id for rule in state.return_passes
-                ),
+                stamps,
             )
 
     stop = stop_index(state)
@@ -638,7 +705,6 @@ def draw_ray_diagram(
         zorder=6,
         bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
     )
-    return figure
 
 
 def draw_annotations(

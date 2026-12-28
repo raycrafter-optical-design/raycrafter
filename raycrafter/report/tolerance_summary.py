@@ -47,7 +47,7 @@ BOTH_AXES_WORDS = {
     "wedge_x_deg": "wedge",
 }
 END_OF_RANGE = (
-    f"the end of the range it may be set in ({GAP_SEARCH_SPAN_MM:g} mm either way, at least "
+    f"the end of the range it may be set in (±{GAP_SEARCH_SPAN_MM:g} mm, at least "
     f"{MIN_COMPENSATOR_GAP_MM:g} mm from touching)"
 )
 # How often a report that is still filling in reloads itself (ms). The script keeps the
@@ -60,7 +60,7 @@ LIVE_END = "<!--/live-->"
 def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str]:
     """The finding in one sentence, and what to read it against, in plain text.
 
-    The finding comes first, e.g. "9 in 10 real builds will have a Strehl ratio of at least
+    The finding comes first, e.g. "9 builds in 10 should have a Strehl ratio of at least
     0.86 everywhere in the ±5° field". The second part gives the perfect design's ratio and
     the diffraction limit, then the assumptions: e.g. "The perfect design: 0.95;
     diffraction-limited: 0.8. Assumes lenses held to ±150 µm (Thorlabs parts) and the detector refocused after
@@ -78,7 +78,7 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
             "no builds were simulated)"
         )
     else:
-        finding = f"9 in 10 real builds will have a Strehl ratio of at least {strehl} {field}"
+        finding = f"9 builds in 10 should have a Strehl ratio of at least {strehl} {field}"
         monte_carlo = result.monte_carlo
         if monte_carlo is not None and not monte_carlo.is_complete:
             finding += f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"

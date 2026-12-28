@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_emitter_points` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
@@ -21,7 +21,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (so `Bench()`, the MCP headless model and a fresh app launch too; one ACT508-200-A, three 25 mm beams,
   image plane in focus). `OM.__init__` reads it with `read_project` (`DEFAULT_DESIGN_FILE`, ~1 ms; re-save
   it when the format changes): untitled, counts as saved. `OpticalModel(empty=True)`, `Bench(empty=True)`, File > New
-  and Help > Examples are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
+  and Help's example submenus are the empty bench / examples. A catalogue without `DEFAULT_LENS_PART` starts
   empty. `MW()` with no model opens it as saved (no autofocus); `MW(model)` autofocuses unless
   `focus_on_start=False`. Tests that need the old single lens at z = 100 use `tests/act508.py`.
 - `c.zmx_insert` (#479): File > Insert custom optics, `Bench.insert_from_file`, MCP `insert_from_file`.
@@ -47,7 +47,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   Holds `imported_from` (the embedded ZMX + bench as imported), the EP (`evaluation_plane_separate`,
   `evaluation_z_mm`, `_read_evaluation_plane`, #245), `tolerances` (`c.tolerance_set`, by element
   index as ids are not saved; null = the defaults, #252), `colour_rule_automatic` (#284),
-  `tissue_phantom`/`emitter` (null for none / the default) and `source_medium_before_phantom`
+  `tissue_phantom`/`emitter` (null for none; with a phantom the emitter is always written out) and `source_medium_before_phantom`
   (`c.phantom_settings`, 2p_tissue_phantom #13), `light_guide` (checked by `fields_match_guide`,
   #330) with its `light_before` (`_read_light_before`), the detector's `acceptance_na` and
   `acceptance_half_angle_deg` (null for any angle; the second is in `ADDED_DETECTOR_KEYS`, added at
@@ -503,6 +503,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   is still refused.
 - An `obstruction` element in a project file: `OBSTRUCTION_KEYS` (shape, sizes, centre, vanes); no
   format bump (a new element type).
+- `c.zmx_emitter_points`: `put_object_in_tissue`, a phantom's unscattered rays in the file: the object at the emitter's depth in a model glass of the tissue's index, a flat surface
+  at the SP (none where the SP gap has that index), `FTYP`'s telecentric flag for cones about the axis. Opened again: an aperture holding the immersion, no phantom, and the importer's telecentric warning.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   labels (not mirrors'), open apertures, locks, tolerances, rays per fld, dropped sides (#518);
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208); beams pivoting

@@ -145,13 +145,15 @@ _fits_lock = threading.Lock()  # the window's exact-spot pass traces on a thread
 def ideal_lens_surfaces(state: OpticalState) -> list[tuple[int, float]]:
     """(surface number, focal length in mm) of every ideal lens of the design. A datasheet
     objective (#355) is not one: its own interaction model gives its rays the path of a
-    perfect objective (``objective_optiland``), which this would replace with Optiland's."""
+    perfect objective (``objective_optiland``), which this would replace with Optiland's. Nor is
+    an ideal lens that obeys the sine condition (``sine_lens``)."""
     return [
         (state.surface_range(index)[0], element.paraxial_focal_length_mm)
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedLens)
         and element.paraxial_focal_length_mm is not None
         and element.objective is None
+        and not element.sine_condition
     ]
 
 

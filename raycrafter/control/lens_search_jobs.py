@@ -22,9 +22,12 @@ from raycrafter.core import (
     expander_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.collection_bench_form import is_phantom
 from raycrafter.core.design_fingerprint import design_fingerprint
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_curve import finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
@@ -150,7 +153,7 @@ class WorkerRun:
         if status["state"] != "done":
             raise RuntimeError(status.get("error") or CANCELLED)
         result = self.jobs.result(self.job_id)
-        self.search.take_designs(result["benches"], self.values)
+        self.search.take_designs(result["benches"], self.values, result["versions"])
         return report_from_plain(result["report"])
 
 
@@ -183,7 +186,10 @@ class WorkerSearch:
 
     def __init__(self, form: SearchForm, jobs: LensSearchJobs) -> None:
         self.form, self.jobs = form, jobs
-        self.benches: dict[str, dict] = {}  # of the last report, by design: ``state_to_dict`` data
+        # Of the last report, by design, as ``state_to_dict`` data: what the search judged, and
+        # what goes on the user's bench where that is another (``core.found_on_bench``)
+        self.benches: dict[str, dict] = {}
+        self.kept: dict[str, list[dict]] = {}
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """Start to search with these values of the form.
@@ -195,10 +201,15 @@ class WorkerSearch:
         """
         return WorkerRun(self, self.jobs.start(self.form.key, values), values)
 
-    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+    def take_designs(
+        self,
+        benches: dict[str, dict],
+        values: Mapping[str, Any],
+        versions: dict[str, list[dict]] | None = None,
+    ) -> None:
         """Keep the designs of a search that has ended, in place of the last one's; ``values`` are
         those it was started with."""
-        self.benches = benches
+        self.benches, self.kept = benches, versions or {}
 
     def curve(self, design: ReportedDesign) -> WorkerCurve:
         """Start to work out what lies between the points of a design's curve.
@@ -215,7 +226,16 @@ class WorkerSearch:
 
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
-        return state_from_dict(self.benches[key])
+        versions = self.kept.get(key)
+        return state_from_dict(versions[0]["state"] if versions else self.benches[key])
+
+    def versions(self, key: str) -> list[NamedDesign]:
+        """That design's versions, the one to open first, named after the design too; empty if it
+        has only the one."""
+        return [
+            NamedDesign(f"{v['name']} ({key})", v["note"], state_from_dict(v["state"]))
+            for v in self.kept.get(key, [])
+        ]
 
 
 class BetterLensSearch(WorkerSearch):
@@ -251,10 +271,15 @@ class BetterLensSearch(WorkerSearch):
         job_id = self.jobs.start(self.form.key, values, state_to_dict(bench))
         return WorkerRun(self, job_id, values)
 
-    def take_designs(self, benches: dict[str, dict], values: Mapping[str, Any]) -> None:
+    def take_designs(
+        self,
+        benches: dict[str, dict],
+        values: Mapping[str, Any],
+        versions: dict[str, list[dict]] | None = None,
+    ) -> None:
         """As ``WorkerSearch.take_designs``, and which lens they are about: another search may be
         started and cancelled before one of them is opened."""
-        super().take_designs(benches, values)
+        super().take_designs(benches, values, versions)
         self.swapped = values["lens"]
 
     def design(self, key: str) -> OpticalState:
@@ -271,7 +296,30 @@ class BetterLensSearch(WorkerSearch):
         return lens_swap_adapter.swapped_bench(self.now(), known, found, self.swapped)
 
 
-def joined_searches(jobs: LensSearchJobs) -> list[WorkerSearch]:
-    """Every search that can be used in the window, in the order of its first page."""
-    adapters = (tube_lens_adapter, scan_lens_adapter, expander_adapter, collection_adapter)
-    return [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]
+class DetectorSearch(WorkerSearch):
+    """The search for the lenses that bring light onto a detector: from a light guide, or from the
+    tissue phantom and the objective on the bench, which ``now`` gives as it is by then."""
+
+    def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
+        super().__init__(collection_adapter.joined_form(now), jobs)
+        self.now = now
+
+    def start(self, values: Mapping[str, Any]) -> WorkerRun:
+        """As ``WorkerSearch.start``."""
+        if not is_phantom(values):
+            return super().start(values)
+        job_id = self.jobs.start(self.form.key, values, state_to_dict(self.now()))
+        return WorkerRun(self, job_id, values)
+
+
+def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> list[WorkerSearch]:
+    """Every search that can be used in the window, in the order of its first page. ``now`` gives
+    the bench as it is by then."""
+    adapters = (
+        tube_lens_adapter,
+        scan_lens_adapter,
+        scan_relay_adapter,
+        expander_adapter,
+    )
+    searches = [WorkerSearch(adapter.joined_form(), jobs) for adapter in adapters]
+    return [*searches, DetectorSearch(now, jobs)]

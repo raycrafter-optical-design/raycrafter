@@ -33,6 +33,14 @@ FIRST_GAP_SHARES = (0.0, 0.12, 0.3, 0.6)
 TWIN_CURVATURE = 0.03  # of the lens's steepest curvature
 TWIN_THICKNESS_MM = 1.5
 TWIN_INDEX = 0.02
+# Triples are formed among no more lenses than this, each way round counted, as the time goes with the
+# cube. Measured by the best triples after the swaps, for 75 mm with coatings for the colours (#593):
+# 374 of 585 and 472 of 761 find the same best twenty, 266 and 308 the best five to 0.0001 waves, 154
+# and 169 not the best. With any coating (1319), 593 and 359 differ by 0.0004 waves
+MOST_KINDS = 480
+FINEST_FOR_TRIPLES = (
+    3.0  # times ``TWIN_...``: lenses nearer to one another than this never count apart
+)
 KEPT_PER_PART = 1500
 TRACED_PER_SWAP = 8  # of all lenses tried in one place of one design, those that are traced
 SWAP_POLISH_ROUNDS = 8
@@ -114,6 +122,17 @@ def representatives(lenses: OrientedLenses, looser: float = 1.0) -> np.ndarray:
     """Indices of oriented lenses such that every other is nearly the same as one of them
     (``looser``: as in ``twins_of``)."""
     return np.unique(twins_of(lenses, looser))
+
+
+def few_representatives(
+    lenses: OrientedLenses, looser: float = FINEST_FOR_TRIPLES, most: int = MOST_KINDS
+) -> np.ndarray:
+    """``representatives``, with ``looser`` raised until there are no more than ``most``."""
+    pool = representatives(lenses, looser)
+    while len(pool) > most:
+        looser += 1.0
+        pool = representatives(lenses, looser)
+    return pool
 
 
 def _best_sums(
@@ -239,6 +258,21 @@ class BestSums:
         if not parts:
             return
         combination, gaps_mm, score = (np.concatenate(part) for part in zip(*parts, strict=True))
+        self._keep(combination, gaps_mm, score)
+
+    def add_combinations(
+        self, task: ScanTask, combination: np.ndarray, gaps_mm: np.ndarray
+    ) -> None:
+        """The same for whole combinations whose gaps are all set already."""
+        self.looked_at += len(combination)
+        rows = np.where(task.allowed(combination, gaps_mm))[0]
+        if len(rows):
+            combination, gaps_mm = combination[rows], gaps_mm[rows]
+            sums = task.sums(combination, gaps_mm)
+            score = np.where(sums.rim_use < RIM_USE_BY_SUMS, sums.merit, NOT_ALLOWED)
+            self._keep(combination, gaps_mm, score)
+
+    def _keep(self, combination: np.ndarray, gaps_mm: np.ndarray, score: np.ndarray) -> None:
         self.allowed += len(score)
         order = np.argsort(score, kind="stable")[:KEPT_PER_PART]
         self._parts.append((combination[order], gaps_mm[order], score[order]))
@@ -255,7 +289,7 @@ class BestSums:
         order = np.argsort(score, kind="stable")[:count]
         order = order[score[order] < NOT_ALLOWED]
         self.traced += len(order)
-        return _traced(task, combination[order], gaps_mm[order])
+        return traced_designs(task, combination[order], gaps_mm[order])
 
 
 def all_triples(
@@ -264,7 +298,7 @@ def all_triples(
     """Every triple of ``pool`` (indices of oriented lenses), the first gap on a grid and the
     second set by the focal length: the third-order sums of all that can be a scan lens to
     first order, then real rays through the ``traced`` best."""
-    task = _with_gaps_to_move(task)
+    task = with_gaps_to_move(task)
     sums = BestSums()
     for number, first in enumerate(pool):
         if stop():
@@ -275,14 +309,14 @@ def all_triples(
     return sums.through_the_best(task, traced, 3), sums
 
 
-def _with_gaps_to_move(task: ScanTask) -> ScanTask:
+def with_gaps_to_move(task: ScanTask) -> ScanTask:
     """The task for judging combinations whose gaps are still to be moved: a focal length a
     little off, on a coarse grid of gaps, is not held against them, as moving the gaps mends it.
     (Else the best triple found for 50 mm drops out, for the 0.6 % it is off on the grid.)"""
     return replace(task, focal_length_waves=0.0)
 
 
-def _traced(task: ScanTask, combination: np.ndarray, gaps_mm: np.ndarray) -> Designs:
+def traced_designs(task: ScanTask, combination: np.ndarray, gaps_mm: np.ndarray) -> Designs:
     """These combinations with the mirror at their front focal point, by real rays."""
     mirror = task.pupil_distances(combination, gaps_mm)
     _, merit = task.trace_at(combination, gaps_mm, mirror)
@@ -299,7 +333,7 @@ def polished(task: ScanTask, designs: Designs, rounds: int, stop: Stop) -> Desig
     return Designs(designs.combination, gaps_mm, mirror, merit).best(len(designs))
 
 
-def _in_one_place(
+def in_one_place(
     task: ScanTask,
     combination: np.ndarray,
     gaps_mm: np.ndarray,
@@ -345,7 +379,7 @@ def improved_by_swaps(
     have not been looked at yet have each lens replaced by every one of ``pool``. Returns all
     designs found, best first, and how many combinations were put through the sums."""
     every = designs.best(len(designs))
-    to_move = _with_gaps_to_move(task)
+    to_move = with_gaps_to_move(task)
     expanded: set[tuple[int, ...]] = set()
     looked_at = 0
     lens_count = designs.combination.shape[1]
@@ -362,11 +396,11 @@ def improved_by_swaps(
         expanded.update(tuple(row) for row in now.combination)
         new = no_designs(lens_count)
         for place in range(lens_count):
-            chosen, gaps_mm = _in_one_place(
+            chosen, gaps_mm = in_one_place(
                 to_move, now.combination, now.gaps_mm, place, pool, TRACED_PER_SWAP
             )
             looked_at += len(now) * len(pool)
-            new = new.joined(_traced(to_move, chosen, gaps_mm))
+            new = new.joined(traced_designs(to_move, chosen, gaps_mm))
         known = {tuple(row) for row in every.combination}
         fresh = [row for row in range(len(new)) if tuple(new.combination[row]) not in known]
         new = new.take(np.array(fresh, dtype=int)).best(2 * beam)

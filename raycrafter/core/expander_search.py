@@ -44,6 +44,7 @@ from raycrafter.core.expander_measures import (
 from raycrafter.core.expander_request import (
     FOCUS_ALLOWED,
     FOCUS_ONLY,
+    MOST_LENSES,
     NO_FOCUS,
     ExpanderRequest,
     checked_expander,
@@ -111,6 +112,7 @@ from raycrafter.core.tube_lens_search import (
     _truly_different,
     _wholly_of,
     refuse_unknown_parts,
+    with_coated,
 )
 from raycrafter.core.tube_lens_search import (
     _candidates as _found_candidates,
@@ -375,6 +377,7 @@ def _measured(
         measures=measures,
         notes=notes,
         space_and_pulse=space_and_pulse(state, request),
+        all_coated=candidate.all_coated,
         state=state,
         expander=expander,
     )
@@ -524,6 +527,7 @@ def _shortlist(
     preferred = request.preferred_supplier
     if preferred is not None:
         add([c for c in candidates if _wholly_of(c.parts, preferred)], request.designs)
+    shortlist = with_coated(shortlist, candidates, request)
     shortlist.sort(key=lambda candidate: candidate.promise)
     return shortlist[: request.designs] if stopped else shortlist
 
@@ -788,6 +792,11 @@ def find_beam_expanders(
         simple_pair=simple,
     )
     compare_lens_counts(
-        result, judged, [(simple, "the best two simple lenses")], counts, {1: ONE_LENS_WORDS}
+        result,
+        judged,
+        [(simple, "the best two simple lenses")],
+        counts,
+        {1: ONE_LENS_WORDS},
+        most_possible=MOST_LENSES,
     )
     return result

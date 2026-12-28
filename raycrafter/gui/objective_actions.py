@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core import instruments
 from raycrafter.core.objective import AplanaticObjective
+from raycrafter.core.objective_field_limit import AutomaticFieldLimit
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.tool_palette import Tool
 
@@ -38,7 +39,9 @@ class ObjectiveActions:
         self.window = tools.window
         self.panel = self.window.objective_panel
         # The next objective to be placed: at first a 20x, NA 0.8 one of a 180 mm tube lens.
-        self.next_objective = AplanaticObjective(9.0, 0.8, working_distance_mm=0.6)
+        self.next_objective = AplanaticObjective(
+            9.0, 0.8, working_distance_mm=0.6, field_limit=AutomaticFieldLimit()
+        )
         self.selected_id: str | None = None  # the ``element_id`` of the one the drawer changes
         self.reselecting = False  # True while a redraw clears the selection to make it again
         self.panel.objective_changed.connect(self.on_objective_changed)

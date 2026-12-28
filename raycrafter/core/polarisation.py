@@ -524,6 +524,33 @@ def share_spectrum(
     return share
 
 
+def share_at(
+    state: OpticalState, wavelength_nm: float, element_index: int | None, behind: bool = False
+) -> float:
+    """The share of the light that polarisers and beam splitter cubes leave at a plane (0 to 1).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    wavelength_nm : float
+        The light's wavelength.
+    element_index : int or None
+        The element the plane is a surface of, or None for the end of the design.
+    behind : bool
+        The light behind that element, not in front of it.
+    """
+    share = 1.0
+    for step in compute_polarisation(state, wavelength_nm).steps:
+        if element_index is not None and (
+            step.element_index > element_index
+            or (step.element_index == element_index and not behind)
+        ):
+            break
+        share = step.share
+    return share
+
+
 def jones_at_the_end(state: OpticalState, wavelength_nm: float) -> np.ndarray:
     """The light at the end of the design, as a Jones vector in each of two columns that do not
     interfere (module docstring), together of power 1: shape (2, 2). As the source's where the

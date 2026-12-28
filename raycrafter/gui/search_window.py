@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from PyQt6.QtCore import QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent, QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
 from PyQt6.QtWidgets import (
     QDialog,
@@ -35,12 +35,20 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
+from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.search_curve import CurveAsker
 from raycrafter.gui.search_detail import CloseLook, DesignPane, words_label
-from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
+from raycrafter.gui.search_list import (
+    CountStrip,
+    DesignList,
+    ScaleHeading,
+    compared_figures,
+    compared_names,
+)
 from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage, time_left_text
 from raycrafter.gui.search_values import FOLD_ICON_PX, ValuesPage, fold_icon
 from raycrafter.gui.style import section_label
+from raycrafter.report.comparison import ComparedDesign
 
 STEPS = ("What to build", "Values", "Search", "Compare")
 CHOOSE, VALUES, SEARCH, COMPARE = range(4)
@@ -49,6 +57,9 @@ SMALLEST_SIZE = QSize(1040, 640)
 ENDED_EARLY = "You ended the search early: there may be better designs."
 TITLE_BAR_PX = 32  # room for it, where the system draws one
 POLL_MS = 200
+COMPARE_BUTTON_PX = 120  # wide enough for what it says meanwhile, so that nothing moves
+COMPARE_TIP = "Show the ticked designs side by side in the web browser"
+TOO_FEW_TIP = "Tick two designs or more to compare them"
 CHOOSE_TITLE = "What would you like to build?"
 OPENED = "Opened on the bench. Undo there takes it back."
 ALL_SEARCHES = "All searches"
@@ -182,6 +193,7 @@ class ComparePage(QWidget):
 
     look_closer = pyqtSignal()
     open_wanted = pyqtSignal()
+    compare_wanted = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -192,12 +204,21 @@ class ComparePage(QWidget):
         self.heading = ScaleHeading(self.designs)
         self.order_words = words_label("hintLabel")
         self.pane = DesignPane()
+        self.compare_button = QPushButton("Compare")
+        self.compare_button.setAutoDefault(False)
+        self.compare_button.setFixedWidth(COMPARE_BUTTON_PX)
+        self.comparing = ""  # what the button says while a comparison is on its way
+
+        under = QHBoxLayout()
+        under.setSpacing(10)
+        under.addWidget(self.order_words, 1)
+        under.addWidget(self.compare_button, 0, Qt.AlignmentFlag.AlignTop)
 
         left = QVBoxLayout()
         left.setSpacing(3)
         left.addWidget(self.heading)
         left.addWidget(self.designs, 1)
-        left.addWidget(self.order_words)
+        left.addLayout(under)
         body = QHBoxLayout()
         body.setSpacing(16)
         body.addLayout(left, 12)
@@ -214,6 +235,20 @@ class ComparePage(QWidget):
         self.designs.design_opened.connect(lambda _key: self.look_closer.emit())
         self.pane.look_closer.connect(self.look_closer)
         self.pane.open_wanted.connect(self.open_wanted)
+        self.compare_button.clicked.connect(self.compare_wanted)
+        self.designs.ticks_changed.connect(self._show_compare_button)
+        self._show_compare_button()
+
+    def set_comparing(self, button_text: str | None) -> None:
+        """Say on the button how far the comparison is; None once it is over."""
+        self.comparing = button_text or ""
+        self._show_compare_button()
+
+    def _show_compare_button(self) -> None:
+        enough = len(self.designs.ticked_keys) >= 2
+        self.compare_button.setText(self.comparing or "Compare")
+        self.compare_button.setEnabled(enough and not self.comparing)
+        self.compare_button.setToolTip(COMPARE_TIP if enough else TOO_FEW_TIP)
 
     def show_report(self, report: SearchReport) -> None:
         """Compare the designs of this report."""
@@ -233,6 +268,7 @@ class ComparePage(QWidget):
             " ".join(words for words in (early, mark, report.order_words) if words)
         )
         self.designs.show_report(report)
+        self._show_compare_button()
 
     def _show_design(self, key: str) -> None:
         design = self.report.find(key) if self.report is not None else None
@@ -254,15 +290,16 @@ class SearchWindow(QDialog):
 
     Signals
     -------
-    design_opened(object)
-        The ``OpticalState`` of a design to be opened on the bench.
+    design_opened(object, object)
+        The ``OpticalState`` of a design to be opened on the bench, and the versions to keep of it
+        (a list of ``NamedDesign``, the opened one first; empty if there is only the one).
     search_ended()
         A search has its result, or has failed; not sent when it was cancelled.
     closed()
         The window was closed; a search under way goes on.
     """
 
-    design_opened = pyqtSignal(object)
+    design_opened = pyqtSignal(object, object)
     search_ended = pyqtSignal()
     closed = pyqtSignal()
 
@@ -273,7 +310,7 @@ class SearchWindow(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Find lenses")
+        self.setWindowTitle("Lens optimiser")
         self.searches = {search.form.key: search for search in searches}
         self.search: Search | None = None
         self.running: RunningSearch | None = None
@@ -288,7 +325,9 @@ class SearchWindow(QDialog):
         self.poll_timer.setInterval(POLL_MS)
         self.poll_timer.timeout.connect(self.poll)
         self.curves = CurveAsker(self)
+        self.comparison = ComparisonOpener(self)
         self._build_widgets(drawings)
+        self.comparison.stage.connect(self._comparison_stage)
         self.curves.ready.connect(lambda _key: self._show_curve())
         self.compare_page.designs.design_chosen.connect(lambda _key: self._design_chosen())
         self.setMinimumSize(SMALLEST_SIZE)
@@ -378,6 +417,8 @@ class SearchWindow(QDialog):
         self.nothing_page.change_wanted.connect(self.change_value)
         self.compare_page.look_closer.connect(self.look_closer)
         self.compare_page.open_wanted.connect(self.open_design)
+        self.compare_page.compare_wanted.connect(self.compare_designs)
+        self.compare_page.designs.tick_refused.connect(self.message.setText)
         self.close_page.step.connect(self._step_design)
         self.back_button.clicked.connect(self.go_back)
         self.main_button.clicked.connect(self._main_button)
@@ -609,6 +650,7 @@ class SearchWindow(QDialog):
         self.running_search, self.is_finishing = self.search, False
         self.running_asked = self.search.form.asked(values)
         self.ended_unseen = self.failure = ""
+        self.compare_page.designs.clear_ticks()
         self.show_page(self.running_page)
         self.poll()
         self.poll_timer.start()
@@ -691,7 +733,8 @@ class SearchWindow(QDialog):
             self.show_page(self.close_page)
 
     def _design_chosen(self) -> None:
-        self.message.setText("")  # it was about the design before
+        if not self.comparison.running:
+            self.message.setText("")  # it was about the design before
         self._show_curve()
 
     def _show_curve(self) -> None:
@@ -721,12 +764,40 @@ class SearchWindow(QDialog):
         key = self.compare_page.designs.chosen_key
         if self.search is not None and key:
             try:
-                design = self.search.design(key)
+                design, versions = self.search.design(key), self.search.versions(key)
             except ValueError as problem:  # it was made for a bench that is no longer there
                 self.message.setText(str(problem))
                 return
-            self.message.setText(OPENED)  # before it is handed over: that may be refused
-            self.design_opened.emit(design)
+            note = versions[0].note if versions else ""
+            # Before it is handed over: that may be refused
+            self.message.setText(f"{OPENED} {note}".strip())
+            self.design_opened.emit(design, versions)
+
+    def compare_designs(self) -> None:
+        """Show the ticked designs side by side on the comparison page, in the web browser. The
+        bench is not touched: each design is made as "Open on the bench" would make it."""
+        keys = self.compare_page.designs.ticked_keys
+        if self.search is None or self.report is None or len(keys) < 2:
+            return
+        try:
+            states = [self.search.design(key) for key in keys]
+            versions = [self.search.versions(key) for key in keys]
+        except ValueError as problem:  # it was made for a bench that is no longer there
+            self.message.setText(str(problem))
+            return
+        names = compared_names(self.report, keys)
+        compared = []
+        for key, (name, note), state, others in zip(keys, names, states, versions):
+            # The bench with a scan mirror has one colour; the version beside it has them all
+            benches = [state, *(each.state for each in others)]
+            colours = len({light.wavelength_nm for each in benches for light in each.fields})
+            figures = compared_figures(self.report, key, colours)
+            compared.append(ComparedDesign(name, note, state, figures))
+        self.comparison.open(compared)
+
+    def _comparison_stage(self, message: str, button_text: str | None) -> None:
+        self.compare_page.set_comparing(button_text)
+        self.message.setText(message)
 
     def _show_searched(self, is_open: bool) -> None:
         self.searched_button.setIcon(fold_icon(is_open))
@@ -743,6 +814,17 @@ class SearchWindow(QDialog):
         self.searched_panel.setGeometry(20, foot - height, width, height)
 
     # ------------------------------------------------------------------ Qt
+
+    def changeEvent(self, event: QEvent | None) -> None:
+        """The user comes back to the window, maybe from the bench: a form may ask for what is there."""
+        super().changeEvent(event)
+        if (
+            event is not None
+            and event.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and self.values_page is not None
+        ):
+            self.values_page.look_again()
 
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """Keep the panel above its button."""

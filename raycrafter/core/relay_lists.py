@@ -41,6 +41,7 @@ from raycrafter.core.relay_task import Relays, RelayTask, polish
 from raycrafter.core.scan_lens_combinations import (
     Designs,
     all_triples,
+    few_representatives,
     polished,
     representatives,
 )
@@ -63,6 +64,11 @@ MIRROR_SHIFTS = (-0.15, -0.07, 0.0, 0.07, 0.15, 0.22, 0.3)
 # and 221 (6 times) only the next, in a quarter of the time
 FINER_FOR_TRIPLES = 3.0
 LOOSER_FOR_TRIPLES = 6.0
+# Pairs are each traced with the mirror at every place, so that their number tells as well. With coatings
+# for the colours there are fewer kinds than this; with any coating the swaps, among all kinds, find
+# what a coarser choice misses
+MOST_IN_PAIRS = 600
+MOST_ELSEWHERE = 300  # at the others, no more than this with any coating
 TRIPLES_TRACED = 20_000
 LIST_LENGTH = 8000  # of tube lenses that are joined
 RELAYS_TRACED = 4000  # whole, of those that two lists make with the mirror at one place
@@ -94,8 +100,8 @@ class RelayCoverage:
     ----------
     focal_mm : list of float
         Of the scan lens, that were gone through.
-    ways, ways_for_triples, ways_elsewhere : int
-        Different lenses, each way round, in pairs, in triples at the longest focal length, and in
+    ways, ways_in_pairs, ways_for_triples, ways_elsewhere : int
+        Different lenses, each way round, of all, in pairs, in triples at the longest focal length, and in
         triples at the others.
     triples, tube_triples : int
         Triples with the focal length and the room, as scan lens and as tube lens.
@@ -110,6 +116,7 @@ class RelayCoverage:
 
     focal_mm: list[float] = field(default_factory=list)
     ways: int = 0
+    ways_in_pairs: int = 0
     ways_for_triples: int = 0
     ways_elsewhere: int = 0
     triples: int = 0
@@ -258,16 +265,16 @@ def part_lists(
     focal_mm: float,
     is_tube: bool,
     counts: set[int],
-    pools: tuple[np.ndarray, np.ndarray],
+    pools: tuple[np.ndarray, np.ndarray, np.ndarray],
     progress: Progress,
     stop: Stop,
 ) -> PartLists:
     """Lists of scan lenses or tube lenses with each of ``counts`` lenses: every one of one or two,
     and of three the best by themselves. To these come the best by themselves with their gaps
     moved and each lens exchanged for every other: a triple that is only good at gaps between
-    those that were tried is found like this. ``pools``: the lenses for one and two, and for
-    three."""
-    pool, of_triples = pools
+    those that were tried is found like this. ``pools``: the lenses for one and for exchanging, for
+    two, and for three."""
+    pool, of_pairs, of_triples = pools
     wide_limits = part_task(task, focal_mm, is_tube, alone=False)
     own_limits = part_task(task, focal_mm, is_tube, alone=True)
     lists = PartLists([], [])
@@ -284,7 +291,7 @@ def part_lists(
             lists.groups.append(singles(task, pool, is_tube, focal_mm))
             continue
         if count == 2:
-            group = pairs(task, pool, is_tube, focal_mm)
+            group = pairs(task, of_pairs, is_tube, focal_mm)
             designs = _pairs_alone(task, wide_limits, group, is_tube)
         else:
             designs, sums = all_triples(wide_limits, of_triples, TRIPLES_TRACED, progress, stop)
@@ -401,16 +408,25 @@ def _gone_on_from(
 
 
 def searched_relays(
-    task: RelayTask, counts: list[tuple[int, int]], progress: Progress, stop: Stop
+    task: RelayTask,
+    counts: list[tuple[int, int]],
+    progress: Progress,
+    stop: Stop,
+    on_found: Callable[[Relays], None] | None = None,
 ) -> SearchedRelays:
     """The best relays with each of ``counts``: (lenses in the scan lens, in the tube lens)
-    (module docstring)."""
+    (module docstring). ``on_found`` is called with those of each step that may be the best so
+    far."""
     pool = representatives(task.lenses)
-    finer = representatives(task.lenses, FINER_FOR_TRIPLES)
-    looser = representatives(task.lenses, LOOSER_FOR_TRIPLES)
+    of_pairs = few_representatives(task.lenses, 1.0, MOST_IN_PAIRS)
+    finer = few_representatives(task.lenses, FINER_FOR_TRIPLES)
+    looser = few_representatives(task.lenses, LOOSER_FOR_TRIPLES, MOST_ELSEWHERE)
     wide = _wide_enough(task, pool)
     coverage = RelayCoverage(
-        ways=len(pool), ways_for_triples=len(finer), ways_elsewhere=len(looser)
+        ways=len(pool),
+        ways_in_pairs=len(of_pairs),
+        ways_for_triples=len(finer),
+        ways_elsewhere=len(looser),
     )
     focals = focal_grid(*task.scan_focal_mm)[::-1]  # the longest is mostly the best
     scan_counts = {scan for scan, _ in counts}
@@ -432,20 +448,22 @@ def searched_relays(
 
         of_triples = finer if number == 0 else looser
         scans = part_lists(
-            task, focal_mm, False, scan_counts, (pool, of_triples), tell(0.0, 0.2), stop
+            task, focal_mm, False, scan_counts, (pool, of_pairs, of_triples), tell(0.0, 0.2), stop
         )
         tubes = part_lists(
             task,
             focal_mm,
             True,
             tube_counts,
-            (wide, _wide_enough(task, of_triples)),
+            (wide, _wide_enough(task, of_pairs), _wide_enough(task, of_triples)),
             tell(0.2, 0.3),
             stop,
         )
         coverage.triples += scans.triples
         coverage.tube_triples += tubes.triples
         together = found_apart(task, scans.alone, tubes.alone, focal_mm)
+        if together is not None and on_found is not None:
+            on_found(together)  # minutes before the first of those chosen together
         found = _joined_at(
             task, scans.groups, tubes.groups, focal_mm, coverage, tell(0.3, 0.6), stop
         )
@@ -454,10 +472,15 @@ def searched_relays(
             key = (together.scan_count, together.tube_count)
             together = polish(task, together, POLISH_ROUNDS, stop)  # by the limits that hold
             found[key] = found[key].joined(together) if key in found else together
+        if on_found is not None:
+            for relays in found.values():
+                on_found(relays)
         # Each focal length by itself: together, the best of one crowd out what would become better
         here = _gone_on_from(task, found, counts, (pool, wide), to_beat, tell(0.6, 1.0), stop)
         for key, relays in here.items():
             results[key] = results[key].joined(relays) if key in results else relays
+            if on_found is not None:
+                on_found(relays)
         coverage.focal_mm.append(focal_mm)
     coverage.finished = not stop()
     best = {key: results[key].best(BEST_LENGTH) for key in sorted(counts) if key in results}

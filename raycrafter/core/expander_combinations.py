@@ -15,7 +15,7 @@ import numpy as np
 
 from raycrafter.core.expander_task import NO_RESULT, ExpanderTask
 from raycrafter.core.lens_search import Coverage
-from raycrafter.core.scan_lens_combinations import representatives
+from raycrafter.core.scan_lens_combinations import few_representatives
 
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
@@ -27,7 +27,7 @@ SWAP_BEAM, SWAP_SWEEPS, KEPT_PER_SWAP = 120, 4, 6
 RATIO_CORRECTIONS = 2  # each leaves about a hundredth of the error of the ratio
 # With a coating asked for there are some 600 that differ; with any coating three times as many,
 # and the time goes with the cube
-MOST_WAYS_FOR_TRIPLES = 900
+MOST_WAYS_FOR_TRIPLES = 700
 KEPT = 3000  # combinations of one number of lenses that go on
 
 
@@ -194,23 +194,12 @@ def _triples_behind(
     return combination, gaps_mm
 
 
-def _pool_for_triples(task: ExpanderTask) -> np.ndarray:
-    """The lenses (each way round) that triples are formed among: those that truly differ, or of
-    very many ``MOST_WAYS_FOR_TRIPLES``, spread evenly over their focal lengths."""
-    pool = representatives(task.lenses)
-    if len(pool) <= MOST_WAYS_FOR_TRIPLES:
-        return pool
-    by_power = pool[np.argsort(task.lenses.power[pool, task.reference], kind="stable")]
-    chosen = np.linspace(0, len(pool) - 1, MOST_WAYS_FOR_TRIPLES).round().astype(int)
-    return np.sort(by_power[chosen])
-
-
 def all_triples(
     task: ExpanderTask, coverage: Coverage, progress: Progress, stop: Stop
 ) -> tuple[Expanders, int]:
     """Every triple of the lenses that truly differ, then swaps among all. Also how many ways
     round the triples were formed among."""
-    pool = _pool_for_triples(task)
+    pool = few_representatives(task.lenses, 1.0, MOST_WAYS_FOR_TRIPLES)
     clear_mm = task.lenses.clear_radius[pool]
     parts = []
     coverage.combinations = len(pool) ** 3

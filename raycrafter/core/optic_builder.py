@@ -91,6 +91,7 @@ from raycrafter.core.prescription import (
     model_glass_offset,
 )
 from raycrafter.core.scanner_optiland import give_scanning_mirror
+from raycrafter.core.sine_lens import give_sine_condition
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -257,7 +258,7 @@ def build_optic_for_beam(
         gives the same, turned about the axis).
     beam_diameter_mm : float, optional
         Use this entrance pupil diameter instead of the beam's (the MTF uses the part of the
-        beam that gets through; see ``analysis.transmitted_beam_diameter``).
+        beam that gets through; see ``transmitted_beam.transmitted_beam_diameter``).
     field_angles_x : list of float, optional
         The fields' angles in x, one for each of ``field_angles``; by default all 0.
 
@@ -324,6 +325,14 @@ def build_optic_for_object(
         field_heights_mm = [float(np.hypot(point.height_x_mm, point.height_y_mm))]
     optic = Optic()
     object_distance = max(state.first_surface_z() - state.source_z, 0.0)
+    if point.in_tissue is not None:
+        # The paraxial object is where the point looks to be from above the tissue. The rays
+        # themselves are launched where they cross the source plane (``field_launch``).
+        above = state.medium_at_source()
+        index_above = (
+            1.0 if above == "air" else float(np.ravel(glass(above).n(point.wavelength_um))[0])
+        )
+        object_distance += point.in_tissue.apparent_depth_mm(index_above)
     optic.surfaces.add(
         index=0, radius=np.inf, thickness=object_distance, **_material(state.medium_at_source())
     )
@@ -352,8 +361,12 @@ def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> No
 def unfilled_stop_element(state: OpticalState) -> AnyElement | None:
     """The element whose front surface carries Optiland's stop while the fields fill no stop: the
     first lens, else the first element with a surface. An obstruction is never the stop (#374),
-    nor a cage cube's section (#450), unless nothing else has a surface. None if no element has
-    a surface."""
+    nor a cage cube's section (#450), unless nothing else has a surface. For a tissue phantom's
+    unscattered rays it is the first lens that is not a window, which they are aimed at. None if no
+    element has a surface."""
+    aimed_at = state.first_lens_behind_windows() if state.has_points_in_tissue else None
+    if aimed_at is not None:
+        return aimed_at
     surfaced = [element for element in state.elements if element.surface_count]
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
     if first_lens is not None:
@@ -527,7 +540,16 @@ def _add_element_and_image_surfaces(
                 aperture=radial_aperture(element.semi_aperture),
                 **medium,
             )
-            if element.aberrations is not None:  # a paraxial lens with aberrations (#323)
+            if element.sine_condition:
+                assert (
+                    element.paraxial_focal_length_mm is not None
+                )  # an ideal lens that stands for an objective (#593)
+                give_sine_condition(
+                    optic.surfaces.surfaces[surface_index],
+                    element.paraxial_focal_length_mm,
+                    both_ways=element.both_ways,
+                )
+            elif element.aberrations is not None:  # a paraxial lens with aberrations (#323)
                 give_aberrations(optic.surfaces.surfaces[surface_index], element)
             surface_index += 1
             continue

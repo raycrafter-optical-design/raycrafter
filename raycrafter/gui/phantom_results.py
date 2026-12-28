@@ -66,6 +66,7 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
         return UNAVAILABLE
     depth = result.depths[0]
     share = share_text(depth.last_share)  # no error bar: too much detail for the footer
+    share = "100%" if share == "100.0%" else share  # a full footer has no room to spare
     text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
     return text if full else f"{text} (refining…)"
 

@@ -160,20 +160,17 @@ class ToleranceDialog(QDialog):
         self.mount_support.setObjectName("hintLabel")
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
-        self.decentre.setToolTip(
-            "The most each lens may sit off the axis in its holder, either way"
-        )
+        self.decentre.setToolTip("The most each lens may sit off the axis in its holder")
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
         self.tilt.setToolTip(
-            "The most each lens may be tipped in its holder, either way, in arcminutes (1′ = "
-            "1/60 of a degree)"
+            "The most each lens may be tipped in its holder, in arcminutes (1′ = 1/60 of a degree)"
         )
         self.gap = number_box(BOX_WIDTH_PX, (0.0, 10.0), 3, " mm")
         self.gap.setValue(tolerances.gap_mm)
         self.gap.setToolTip(
-            "The most each spacing between lenses may differ from the design, either way "
-            "(spacer tubes, retaining rings). In a cage, allow about ±0.5 mm along the rods"
+            "The most each spacing may be longer or shorter than designed (spacer tubes, "
+            "retaining rings). In a cage, allow about ±0.5 mm along the rods"
         )
         self._show_matching_mount()
         self.mount.currentIndexChanged.connect(self._fill_in_mount)
@@ -190,12 +187,12 @@ class ToleranceDialog(QDialog):
         self.source_gap = number_box(BOX_WIDTH_PX, (0.0, 50.0), 2, " mm")
         self.source_gap.setValue(tolerances.source_gap_mm)
         for box, name, tip in (
-            (self.source_decentre, "decentre_mm", "How far it may be off the axis, either way"),
-            (self.source_tilt, "tilt_deg", "How far it may be turned, either way, in arcminutes"),
+            (self.source_decentre, "decentre_mm", "How far it may be off the axis"),
+            (self.source_tilt, "tilt_deg", "How far it may be turned, in arcminutes"),
             (
                 self.source_gap,
                 "gap_mm",
-                "How far its distance to the first lens may be off, either way",
+                "How much too long or short its distance to the first lens may be",
             ),
         ):
             explained = meaning.basis[name]
@@ -208,7 +205,7 @@ class ToleranceDialog(QDialog):
             self.return_mirror_tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
             self.return_mirror_tilt.setValue(mirror.tilt_deg * 60.0)
             self.return_mirror_tilt.setToolTip(
-                "How far the mirror that sends the light back may be turned, either way, in "
+                "How far the mirror that sends the light back may be turned, in "
                 f"arcminutes ({mirror.basis['tilt_deg']})"
             )
         self.shim = drop_down(SHIM_WIDTH_PX)

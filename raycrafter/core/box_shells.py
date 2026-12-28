@@ -55,17 +55,21 @@ _COUSA_JOINT_MM = 49.4
 # from the thread is the box's output end; the optical body is then exactly the STEP body (with
 # the LSM04-BB's thread, without the others'). Colours from the maker's photographs.
 _LSM54_850 = (
-    Section(0.0, 3.6, 12.5, 12.5, "knurl"),  # thread
-    Section(3.6, 4.4, 11.7, 11.7),
-    Section(4.4, 7.2, 15.0, 15.0),
-    Section(7.2, 17.2, 15.0, 20.5),
-    Section(17.2, 33.0, 20.5, 20.5),
-    Section(33.0, 34.0, 20.5, 21.5),
-    Section(34.0, 37.0, 21.5, 21.5),
-    Section(37.0, 46.0, 21.5, 21.5, band=True),  # the red ring with the name on it
-    Section(46.0, 51.7, 21.5, 21.5),
-    Section(51.7, 52.7, 21.5, 20.6),
+    Section(0.0, 3.9, 12.5, 12.5, "knurl"),  # thread
+    Section(3.9, 4.7, 11.7, 11.7),
+    Section(4.7, 7.5, 15.0, 15.0),
+    Section(7.5, 17.0, 15.0, 20.5),
+    Section(17.0, 33.2, 20.5, 20.5),
+    Section(33.2, 34.2, 20.5, 21.5),
+    Section(34.2, 37.7, 21.5, 21.5),
+    Section(37.7, 47.7, 21.5, 21.5, band=True),  # the red ring with the name on it
+    Section(47.7, 51.7, 21.5, 21.5),
+    Section(51.7, 52.7, 21.5, 20.5),
 )
+
+# Its STEP file gives the same housing as the LSM54-850's. Parallel light enters at the thread, in
+# the drawing and in both of the maker's Zemax files.
+_LSM54_1050 = _LSM54_850
 
 _LSM04_BB = (
     Section(0.0, 4.5, 12.5, 12.5, "knurl"),
@@ -108,6 +112,7 @@ _FTH100_1064 = (
 _SHELLS = {
     "Pacific Optica Cousa": (_COUSA, "blue"),
     "Thorlabs LSM54-850": (_LSM54_850, "silver"),
+    "Thorlabs LSM54-1050": (_LSM54_1050, "silver"),
     "Thorlabs LSM04-BB": (_LSM04_BB, "silver"),
     "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
     "Thorlabs TL200-2P2": (_TL200_2P2, "graphite"),

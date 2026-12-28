@@ -1,5 +1,7 @@
-"""Edit > Find lenses (#593): the search window joined to the main one, with example searches in
+"""Analyse > Lens optimiser (#593): the search window joined to the main one, with example searches in
 place of the real ones, whose designs are benches of ideal lenses."""
+
+import copy
 
 import pytest
 from PyQt6.QtCore import QEvent
@@ -7,8 +9,9 @@ from PyQt6.QtCore import QEvent
 from raycrafter.control import lens_search_jobs
 from raycrafter.core import search_forms as forms
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.placement import make_paraxial_lens
-from raycrafter.core.state import OpticalState
+from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.placement import make_ideal_objective, make_paraxial_lens
+from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.gui import search_actions
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.main_window import MainWindow
@@ -45,7 +48,7 @@ def opened(application, monkeypatch):
     for search in searches:
         search.design = lambda _key: FOUND
     monkeypatch.setattr(lens_search_jobs, "LensSearchJobs", FakeJobs)
-    monkeypatch.setattr(lens_search_jobs, "joined_searches", lambda _jobs: searches)
+    monkeypatch.setattr(lens_search_jobs, "joined_searches", lambda _jobs, _bench: searches)
     model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(50.0, 100.0))
     window = MainWindow(model, focus_on_start=False)
@@ -68,6 +71,21 @@ def search_and_open(window, search_window) -> None:
 
 def places(model) -> list[float]:
     return [element.z for element in model.state.elements]
+
+
+def test_the_two_optimisers_stand_together_in_the_analyse_menu(opened):
+    window, search_window, _search = opened
+    menus = {action.text(): action.menu() for action in window.menuBar().actions()}
+    analyse = menus["Analyse"].actions()
+    place = analyse.index(window.find_lenses_action)
+    assert analyse[place + 1] is window.optimise_gaps_action
+    assert window.find_lenses_action.text() == "Lens optimiser\u2026"
+    assert search_window.windowTitle() == "Lens optimiser"
+    edit = next(menu for title, menu in menus.items() if title.startswith("Edit"))
+    assert window.find_lenses_action not in edit.actions()
+    assert window.optimise_gaps_action not in edit.actions()
+    # Neither is ever greyed, as before.
+    assert window.find_lenses_action.isEnabled() and window.optimise_gaps_action.isEnabled()
 
 
 def test_a_design_found_is_opened_as_one_undo_step(opened):
@@ -219,3 +237,65 @@ def test_a_better_lens_search_under_way_is_shown_rather_than_a_second_form(opene
     )
     assert search_window.running_search is better and search_window.running is not None
     assert "still going on" in search_window.message.text()
+
+
+def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opened, monkeypatch):
+    window, search_window, _search = opened
+    model = window.model
+    model.add_named_design("mine")
+    model.state.elements[0].z = 120.0
+    window.request_update()
+    window.finish_pending_redraw()
+    asked = []
+    monkeypatch.setattr(search_window.comparison, "open", asked.append)
+    bench = state_to_dict(model.state)
+    kept = copy.deepcopy(model.named_designs)
+    history = copy.deepcopy(model.history)
+    search_window.choose(forms.TUBE_LENS)
+    search_window.start()
+    search_window.finish_now()
+    designs = search_window.compare_page.designs
+    for design in designs.report.everything[:2]:
+        designs.tick_boxes[design.key].click()
+    search_window.compare_page.compare_button.click()
+    window.finish_pending_redraw()
+    (compared,) = asked
+    assert [each.state for each in compared] == [FOUND, FOUND]
+    assert state_to_dict(model.state) == bench and model.named_designs == kept
+    assert (model.history.can_undo, model.history.can_redo) == (history.can_undo, history.can_redo)
+    assert model.undo() and places(model) == [100.0]  # the change before it, not a comparison
+
+
+def test_the_version_with_the_scanner_is_opened_and_the_other_kept_beside_it(opened):
+    window, search_window, search = opened
+    model = window.model
+    fixed = copy.deepcopy(FOUND)
+    fixed.image_z = 126.0
+    note = "One colour at a time."
+    pair = [NamedDesign("With it (found 1)", note, FOUND), NamedDesign("Fixed", "", fixed)]
+    search.versions = lambda _key: copy.deepcopy(pair)
+    search_and_open(window, search_window)
+    assert note in search_window.message.text() and note in window.statusBar().currentMessage()
+    assert model.current_design() == "With it (found 1)" and model.state.image_z == 125.0
+    assert [each.name for each in model.named_designs] == ["With it (found 1)", "Fixed"]
+    window.undo_action.trigger()  # one step
+    window.finish_pending_redraw()
+    assert places(model) == [100.0] and model.current_design() is None
+    search_and_open(window, search_window)  # again: they are in the list already
+    assert len(model.named_designs) == 2
+    window.design_bar.choose("Fixed")
+    assert model.state.image_z == 126.0
+
+
+def test_the_bar_says_what_an_ideal_objective_is(opened):
+    window, _search_window, _search = opened
+    bar = window.context_bar
+    window.side_view.set_selected_element(0)
+    assert bar.sine_words.isHidden() and bar.sign_button.isEnabled()
+    window.model.insert_element(make_ideal_objective(15.0, 150.0, 20.0))
+    window.request_update()
+    window.finish_pending_redraw()
+    window.side_view.set_selected_element(1)
+    assert not bar.sine_words.isHidden() and not bar.sign_button.isEnabled()
+    window.side_view.set_selected_element(0)
+    assert bar.sine_words.isHidden() and bar.sign_button.isEnabled()

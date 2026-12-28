@@ -15,6 +15,7 @@ from raycrafter.core.fast_trace import Traced
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mounting_loss import mounting_loss_waves
+from raycrafter.core.scan_lens_combinations import few_representatives, representatives
 from raycrafter.core.scan_lens_measures import scan_measures
 from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.scan_lens_result import bought_sentence, poor_sentence
@@ -37,6 +38,14 @@ def task_and_lenses():
     request = checked_scan(ASKED)
     lenses = scan_lens_search._lenses_for(request, LensShapeTable(small_scan_catalog()))
     return scan_lens_search._task(request, lenses.oriented), lenses
+
+
+def test_triples_are_formed_among_no_more_kinds_than_wanted(task_and_lenses):
+    lenses = task_and_lenses[0].lenses
+    kinds = representatives(lenses)
+    np.testing.assert_array_equal(few_representatives(lenses, 1.0, len(kinds)), kinds)
+    fewer = few_representatives(lenses, 1.0, len(kinds) - 1)
+    assert 0 < len(fewer) < len(kinds)
 
 
 def test_the_field_is_even_and_better_than_one_achromat_or_a_pair(result):
@@ -79,6 +88,18 @@ def test_a_bought_lens_may_have_its_mirror_moved_as_the_designs_may(result):
     assert any("beyond the vendor file's" in note for note in bought.notes)
 
 
+def test_two_lenses_with_the_same_optics_are_one_to_buy(result):
+    """The LSM54-850 and the LSM54-1050 differ in their coatings: not two rows of one figure."""
+    request = checked_scan(ASKED)
+    bought, others, _ = scan_lens_search._lenses_to_buy(request, small_scan_catalog())
+    (both,) = [each for each in (bought, *others) if "LSM54" in each.name]
+    middle_nm = 0.5 * (min(request.wavelengths_nm) + max(request.wavelengths_nm))
+    shown, other = ("LSM54-850", "LSM54-1050") if middle_nm < 950 else ("LSM54-1050", "LSM54-850")
+    assert both.parts[0].part_number == f"Thorlabs {shown}"
+    assert both.same_optics == f"Thorlabs {other}" and other in both.name
+    assert "same optics" in both.notes[0]
+
+
 def test_a_bought_lens_asked_to_go_too_far_is_shown_at_its_own_angle_too(result):
     """The SL50-2P2 is made for 11.5 degrees: it is better there, and passes all the light."""
     bought = result.bought_lens
@@ -90,15 +111,16 @@ def test_a_bought_lens_asked_to_go_too_far_is_shown_at_its_own_angle_too(result)
 
 
 def test_the_other_scan_lenses_to_buy_are_shown_at_their_own_focal_length(result):
-    """The LSM54-850 beats every design found at 50 mm: the user must see it."""
+    """The LSM54 beats every design found at 50 mm: the user must see it."""
     (other,) = result.others_to_buy
-    assert other.name == "Thorlabs LSM54-850" and min(other.measures.strehl) > 0.95
+    assert other.name == "Thorlabs LSM54-1050 or Thorlabs LSM54-850"
+    assert min(other.measures.strehl) > 0.95
     assert other.measures.focal_length_mm == pytest.approx(53.9, abs=0.1)
     assert other.pupil_distance_mm == pytest.approx(17.8, abs=0.1)  # its maker's: no better place
     assert any("nearer than the 18 mm of room" in note for note in other.notes)
     assert "LSM54-850" in result.table()
     sentence = result.covered[-1]
-    assert "is not as good as the bought Thorlabs LSM54-850" in sentence
+    assert "is not as good as the bought Thorlabs LSM54-1050" in sentence
     assert "8 % longer: larger spots, an easier task" in sentence
     assert "17.8 mm in front of it, nearer than the 18 mm of room" in sentence
 
@@ -324,4 +346,4 @@ def test_bench_finds_and_opens_a_design_ranked_as_built():
     assert 0.3 < design.measures.as_built.median_strehl <= min(design.measures.strehl) + 0.02
     assert result.achromat_pair.measures.as_built is not None
     assert "Ranked by the median Strehl ratio of 20 builds" in " ".join(result.covered)
-    assert len(bench.open_found_design(design)["elements"]) == 2
+    assert len(bench.open_found_design(design)["elements"]) == 3  # with its mirror

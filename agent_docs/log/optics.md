@@ -521,3 +521,11 @@ D: redraws start aiming from the last one; 0.3 s after the last edit a thread ai
 W: where two rays cross the stop at one place, the one found depends on the start, so an edited design could differ from the same design opened afresh: seldom, unless almost none of the beam gets through (then in about 1 case in 8).
 Rejected: aiming afresh in each redraw (slow); telling the two rays apart by the sign of the slopes' determinant: the same for both. Left: which of the two is found is still not chosen by any rule, so
 the settled number is repeatable but, with under a tenth of the beam through, may be 10 % or more from a dense trace.
+
+### 261227 A new datasheet objective has an automatic field limit
+D: `AutomaticFieldLimit`, a front aperture at the working distance of radius on-axis cone + 0.061 f (field number 22, tube 180 mm), worked out at use, so it follows f, NA and WD until the user sets a limit. Saved benches unchanged.
+W: with none, a point 2 mm off axis was imaged by an f 9 mm, NA 0.7 objective. The window's first-offered aperture (cone only) cut every off-axis point. An estimate: wide-field objectives need it widened. Against stated field numbers (22 mm): Olympus 20x/1.0 0.55 mm (same), Nikon 16x/0.8 0.76 for 0.69, 25x/1.1 0.49 for 0.44: 11 % wide, as Nikon's tube is 200 mm.
+
+### 261227 The Cousa's best collar setting on the galvo pair is real (#599)
+D: `best_setting` is left as it is; each bench has its own value in the tests. 0.5 mm glass: 5.750 mm, 0.096 waves on the 3 x 3 galvo scan; 5.769 mm, 0.066 with three beams tilted at one point. On axis both 5.757 mm, 0.003. The rest of the RMS: the corners (3 x 3 from one point: 0.091). The rest of the gap: the mirrors stand 4.9 mm either side of the scan lens's focus (5.81 and 5.72 mm for x and y alone), and the Gaussian is not cut at 5 mm.
+W: with a 5 mm edge in front, each mirror's beam gives the tilted beam's setting to 0.003 mm and 0.0005 waves; mirrors 3 x larger, 17 to 65 rays, and a weighted fit of our own change nothing. No fault in `best_setting`, the weights or the cut pupil.

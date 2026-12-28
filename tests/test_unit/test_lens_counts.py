@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+from raycrafter.core.collection_results import LIGHT_RULE
 from raycrafter.core.lens_counts import lens_count_advice, lens_count_table, quality_by_lens_count
 
 
@@ -31,6 +32,17 @@ def test_a_lens_that_adds_little_is_not_worth_it():
     assert "A second lens is needed: 0.45 → 0.90 as built." in text
     assert "A third lens gains 0.03 (0.90 → 0.93 as built): not worth it." in text
     assert text.endswith("Take two lenses: a+b.")
+
+
+def test_a_gain_that_rounds_to_the_limit_is_said_to_be_under_it():
+    text = advice(design("a", 0.850), design("a+b", 0.897))
+    assert "A second lens gains just under 0.05 (0.85 → 0.90 as built): not worth it." in text
+
+
+def test_the_gain_said_is_that_between_the_two_numbers_written():
+    """0.854 and 0.866 differ by 0.012, but are written 0.85 and 0.87."""
+    text = advice(design("a", 0.854), design("a+b", 0.866))
+    assert "A second lens gains 0.02 (0.85 → 0.87 as built): not worth it." in text
 
 
 def test_a_third_lens_is_compared_with_what_was_chosen_before():
@@ -81,3 +93,50 @@ def test_without_builds_they_are_compared_on_paper():
     text = advice(design("a+b", 0.80, built=False), design("a+b+c", 0.95, built=False))
     assert "0.81 → 0.96 on paper" in text and "as built" not in text
     assert lens_count_advice([]) == ""
+
+
+def test_a_search_ended_early_does_not_say_that_there_is_no_design():
+    rows = quality_by_lens_count([design("a+b", 0.9)], [], [2, 3], ended=True)
+    assert "ended before" in rows[2].note and "none was found" not in rows[2].note
+
+
+def onto_detector(share: float, *lenses: str):
+    return SimpleNamespace(
+        lenses=lenses,
+        name=" + ".join(lenses),
+        score=share,
+        ranking=share,
+        suppliers=("V",) * len(lenses),
+        length_mm=100.0,
+    )
+
+
+def light_advice(*shares: float, most: int = 5) -> str:
+    designs = [onto_detector(each, *"abcde"[: 2 + n]) for n, each in enumerate(shares)]
+    counts = range(2, 2 + len(shares))
+    rows = quality_by_lens_count(designs, [], counts, counts=counts, rule=LIGHT_RULE)
+    return lens_count_advice(rows, LIGHT_RULE, most)
+
+
+def test_onto_a_detector_a_lens_is_judged_by_points_of_light():
+    text = light_advice(0.60, 0.70, 0.71)
+    assert "A third lens is worth it: 60 \u2192 70 %." in text
+    assert "A fourth lens gives about the same (70 \u2192 71 %): not worth it." in text
+    assert text.endswith("Take three lenses: a + b + c.")
+    assert "gains just under 3 points" in light_advice(0.600, 0.628)
+
+
+def test_a_gain_that_two_searches_may_differ_by_is_about_the_same():
+    """Two searches of one scene with four lenses gave 92 and 90 %; a Strehl ratio moves less."""
+    for other in (0.90, 0.92, 0.94):
+        assert "A third lens gives about the same" in light_advice(0.92, other)
+    assert "gains just under 3 points" in light_advice(0.90, 0.926)
+    assert "gains nothing" in light_advice(0.92, 0.89)
+    text = advice(design("a", 0.847), design("a+b", 0.857))
+    assert "A second lens gives about the same (0.85 \u2192 0.86 as built): not worth it." in text
+
+
+def test_a_further_lens_is_suggested_only_if_the_last_was_worth_it_and_more_are_possible():
+    assert "allow 4" in light_advice(0.60, 0.70)
+    assert "allow" not in light_advice(0.60, 0.61)
+    assert "allow" not in light_advice(0.60, 0.70, most=3)

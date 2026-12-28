@@ -1,4 +1,4 @@
-"""The example designs (Help > Examples): each is built, and does what its name says."""
+"""The example designs (Help's example submenus): each is built, and does what its name says."""
 
 from dataclasses import replace
 
@@ -7,7 +7,8 @@ import pytest
 from optiland.samples.objectives import CookeTriplet, ReverseTelephoto
 
 from raycrafter import palette
-from raycrafter.core import analysis, examples
+from raycrafter.core import analysis, examples, polarisation_plates
+from raycrafter.core.alignment_card import card_planes, compute_alignment_card
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.model import OpticalModel
@@ -98,10 +99,17 @@ def scaled_reverse_telephoto():
     return optic
 
 
+def scaled_cooke_triplet():
+    """Optiland's Cooke triplet, scaled as the example is."""
+    optic = CookeTriplet()
+    optic.updater.scale_system(examples.COOKE_TRIPLET_SCALE)
+    return optic
+
+
 @pytest.mark.parametrize(
     "build, optiland_sample",
     [
-        (examples.cooke_triplet, CookeTriplet),
+        (examples.cooke_triplet, scaled_cooke_triplet),
         (examples.reverse_telephoto, scaled_reverse_telephoto),
     ],
 )
@@ -118,15 +126,15 @@ def test_the_optiland_samples_image_as_in_optiland(build, optiland_sample):
         assert rays_through(state, number) == rays_through(state, 0)
 
 
-def test_the_cooke_triplet_is_the_50_mm_f5_lens_of_optiland():
+def test_the_cooke_triplet_is_optilands_f5_lens_doubled():
     state = examples.cooke_triplet()
     assert [lens.part_number for lens in state.lenses] == [
         f"Cooke triplet lens {number}" for number in (1, 2, 3)
     ]
     assert state.lenses[1].is_stop
     assert [light.angle_deg for light in state.fields[:3]] == [0.0, 14.0, 20.0]
-    assert {light.diameter_mm for light in state.fields} == {10.0}
-    assert state.image_z - state.last_back_z() == pytest.approx(42.20778)
+    assert {light.diameter_mm for light in state.fields} == {20.0}
+    assert state.image_z - state.last_back_z() == pytest.approx(2 * 42.20778)
 
 
 def test_the_reverse_telephoto_is_scaled_to_50_mm():
@@ -136,3 +144,23 @@ def test_the_reverse_telephoto_is_scaled_to_50_mm():
         50.0, rel=1e-5
     )  # glass data differ a little
     assert state.image_z - state.lenses[0].z == pytest.approx(5.20936147 * 50.0 / 2.00524, rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("plate_deg", "share"), [(90.0, 0.95), (67.5, 0.4775), (45.0, 0.005), (0.0, 0.95)]
+)
+def test_turning_the_plate_sets_the_power_on_the_card(plate_deg, share):
+    """Half-wave plate and polarising cube: the light on the card follows Malus's law at twice the
+    plate's angle, between what the cube passes of p (95 %) and of s light (0.5 %)."""
+    state = examples.laser_power_control()
+    polarisation_plates.set_plate(state, 0, axis_deg=plate_deg)
+    card = compute_alignment_card(state)
+    assert card.light_share == pytest.approx(share, abs=1e-6)
+    assert card.lights[0].share == card.light_share
+    # In front of the cube the plate has taken nothing
+    in_front = next(
+        plane
+        for plane in card_planes(state)
+        if plane.key.endswith(":0") and plane.key.startswith(str(state.elements[1].element_id))
+    )
+    assert compute_alignment_card(state, in_front).light_share == pytest.approx(1.0)

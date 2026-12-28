@@ -112,6 +112,7 @@ from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLe
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_cylinders import check_writable, take_out_turns, write_rectangles
+from raycrafter.core.zmx_emitter_points import put_object_in_tissue
 from raycrafter.core.zmx_errors import read_zmx_text
 from raycrafter.core.zmx_export_fields import (
     exported_heights,
@@ -251,6 +252,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     source_gap_mm = source_plane_surface_gap_mm(straight)
     if source_gap_mm is not None:
         lines = put_source_plane_surface(lines, source_gap_mm)
+    lines = put_object_in_tissue(lines, straight)
     lines = insert_folds(lines, state)  # it renumbers the surfaces
     lines = write_plate_tilts(lines, state)  # breaks round each tilted plate; renumbers too
     lines = separate_spiders(lines)  # a second surface for a spider beside a body

@@ -34,6 +34,7 @@ class ScanRelayMethods:
         objective_focal_mm: float | None = None,
         objective_na: float | None = None,
         objective_angle_deg: float | None = None,
+        next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
@@ -74,8 +75,8 @@ class ScanRelayMethods:
         What one lens does wrong the other can undo, so only the light that arrives at the
         objective is judged, and the result says what that gains at most over a scan lens and a
         tube lens found apart, each by a quicker search than ``find_scan_lens`` and
-        ``find_tube_lens``. It takes 20 to 35 minutes, nearly all of it the search: ``as_built=False``
-        saves a few. The bench is neither used nor changed.
+        ``find_tube_lens``. It takes 20 to 40 minutes, up to 70 with ``any_coating``, nearly all of it
+        the search: ``as_built=False`` saves a few. The bench is neither used nor changed.
 
         Parameters
         ----------
@@ -85,6 +86,11 @@ class ScanRelayMethods:
         objective_angle_deg : float, optional
             The largest angle to the axis at which the objective takes light: half its field
             number over the focal length of its maker's tube lens. A scan beyond it is refused.
+        next_mirror : str, optional
+            To image the scanner onto the next scanning mirror and not into an objective, as a
+            resonant scanner onto a galvo: its part number (``list_scanners()``), or "plain" for
+            any other. ``back_aperture_mm`` is then the beam's width on it, and ``free_space_mm``
+            the room in front of its middle (18 mm if left out).
         scanner : str or None
             Of ``list_scanners()``, for its largest scan angle. None: give ``field_deg``.
         field_deg : float, optional
@@ -101,7 +107,8 @@ class ScanRelayMethods:
             True if they are used at the same time, so that lateral colour counts.
         scan_focal_mm, tube_focal_mm : float or (float, float), optional
             The ranges of the two focal lengths. By default a scan lens of 40 to 60 mm, less where
-            the tube lens would be longer than 250 mm.
+            the tube lens would be longer than 250 mm; onto a next mirror 60 to 100 mm, less where
+            ``longest_mm`` is too short for that.
         least_mirror_room_mm, most_mirror_distance_mm : float
             From the middle of the mirror to the nearest glass (check that the scanner has room),
             and to the first lens (1.6 x the scan lens's focal length).
@@ -130,7 +137,7 @@ class ScanRelayMethods:
             searched and what was not. To print: ``table()`` (scan lens / tube lens),
             ``lens_count_table()``, ``adjustments_table()``. ``open_found_design`` puts one on the
             bench: the source plane is the middle of the scan mirror, and an ideal lens stands at
-            the back aperture for the objective.
+            the back aperture for the objective, or the next mirror stands there, at rest.
 
         Raises
         ------
@@ -145,12 +152,19 @@ class ScanRelayMethods:
         >>> result = bench.find_scan_relay(back_aperture_mm=20.0)  # doctest: +SKIP
         >>> print(result.table())  # doctest: +SKIP
         >>> _ = bench.open_found_design(result.designs[0])  # doctest: +SKIP
+
+        A resonant scanner onto a galvo, 1 : 1:
+
+        >>> result = bench.find_scan_relay(  # doctest: +SKIP
+        ...     back_aperture_mm=4.0, beam_diameter_mm=4.0, next_mirror="GVS001", most_lenses=4
+        ... )
         """
         request = RelayRequest(
             back_aperture_mm=back_aperture_mm,
             objective_focal_mm=objective_focal_mm,
             objective_na=objective_na,
             objective_angle_deg=objective_angle_deg,
+            next_mirror=next_mirror,
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,

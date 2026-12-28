@@ -107,7 +107,10 @@
 
     // Legend entries: the labelled series, then the labelled reference lines.
     entries() {
-      const items = this.spec.series.filter(s => s.label).map(s => ({ ...s, kind: 'series' }));
+      // A curve drawn in parts (partly dashed) has one entry, which hides them all
+      const items = this.spec.series
+        .filter((s, i, all) => s.label && all.findIndex(o => o.label === s.label) === i)
+        .map(s => ({ ...s, kind: 'series' }));
       for (const r of this.spec.references.filter(r => r.label)) items.push({ ...r, kind: 'reference' });
       return items;
     }

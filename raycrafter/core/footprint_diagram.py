@@ -140,6 +140,13 @@ class FootprintDiagramResult:
         """The wavelengths traced, shortest first."""
         return sorted({each.wavelength_nm for each in self.footprints})
 
+    @property
+    def has_beam_without_rim(self) -> bool:
+        """True if a beam reaches the surface with its whole rim cut off on the way (a Gaussian one
+        that overfills an objective): a plot of the rims alone would leave it out, so all the beams
+        are then drawn filled."""
+        return any(not each.on_rim.any() for each in self.footprints)
+
     def _all(self, positions: str) -> np.ndarray:
         arrays = [getattr(each, positions) for each in self.footprints]
         return np.concatenate(arrays) if arrays else np.empty(0)

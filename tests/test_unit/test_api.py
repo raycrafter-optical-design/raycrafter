@@ -388,8 +388,8 @@ def test_the_phantom_gives_the_fields_its_wavelength_without_warning():
 def test_a_connected_bench_sets_the_windows_phantom(window):
     window_model, endpoint_path = window
     bench = Bench.connect(endpoint_path)
-    with pytest.warns(UserWarning):  # beams in the window: no object to emit
-        bench.set_tissue_phantom("NON_SCATTERING")
+    bench.set_tissue_phantom("NON_SCATTERING")  # the beams become the emitter's points
+    assert window_model.state.has_finite_object
     assert window_model.state.tissue_phantom.name == "Non-scattering"
     assert math.isinf(bench.tissue_phantom.scattering_length_um)  # crosses the link
     bench.clear_tissue_phantom()

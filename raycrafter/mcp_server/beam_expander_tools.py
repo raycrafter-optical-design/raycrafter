@@ -55,7 +55,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a beam expander or reducer made of 2 or 3 catalogue lenses (Thorlabs, Edmund
-        Optics): parallel light in, parallel light out. Runs in the background, about a minute; returns
+        Optics): parallel light in, parallel light out. Runs in the background, 1 to 4 minutes; returns
         a job_id at once. It does not use or change the design on the bench.
 
         Needed: beam_in_mm (an evenly lit beam's diameter; a Gaussian's at 1/e^2), and
@@ -71,7 +71,8 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         clear over this many times the light on it. suppliers both; preferred_supplier: a design
         with another supplier's lens is listed only if better than the preferred one's best by
         more than preference_margin_percent (5) of the Strehl ratio; any_coating false: only
-        parts sold with a coating made for all the wavelengths; leave_out: part numbers not to
+        parts sold with a coating made for all the wavelengths (true: any part;
+        other_coatings says what they gain); leave_out: part numbers not to
         use; designs: how many to return (10). as_built false skips the simulated builds: a
         quick look, ranked on paper only.
         adjustments false skips what to make adjustable in each design (a minute in all).

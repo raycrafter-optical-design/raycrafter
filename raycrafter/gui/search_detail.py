@@ -36,7 +36,7 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
-from raycrafter.gui.search_curve import CurveView
+from raycrafter.gui.search_curve import CurveView, worst_words
 from raycrafter.gui.search_list import DOT
 from raycrafter.gui.style import section_label, serif_family
 
@@ -191,7 +191,7 @@ class DesignPane(QFrame):
 
     def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
         """Show this design of the report."""
-        self.title.setText(design.name if not design.title else f"{design.title}: {design.name}")
+        self.title.setText(design.heading)
         self.picture.show_design(design.drawing)
         self.verdict.setText(verdict_words(report, design))
         self.facts.show_facts(design.facts[:FACTS_BESIDE])
@@ -219,7 +219,8 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
         (f"<br><b>{escape(word)}</b>" if practice else f": <b>{escape(word)}</b>") if word else ""
     )
     if design.low is not None and design.high is not None and report.range_words:
-        limits = f"{measure.text(design.low)} to {measure.text(design.high)}"
+        low, high = measure.text(design.low), measure.text(design.high)
+        limits = f"{low} to {high}" if low != high else f"{low} in every case"
         text += (
             f'<br><span style="color: {palette.TEXT_SECONDARY};">'
             f"{escape(report.range_words)}: {limits}</span>"
@@ -331,13 +332,14 @@ class CloseLook(QWidget):
 
     def show_design(self, report: SearchReport, design: ReportedDesign) -> None:
         """Show everything there is to know of this design."""
-        name = design.name if not design.title else f"{design.title}: {design.name}"
+        name = design.heading
         self.title.setText(name)
         self.title.setToolTip(name)
+        worst = "" if design.curve is None else worst_words(design.curve)
         self.verdict.setText(
             verdict_words(report, design)
             + f'<br><span style="color: {palette.TEXT_MUTED}; font-size: 11px;">'
-            f"{escape(report.measure.explanation)}</span>"
+            f"{escape(' '.join(filter(None, (report.measure.explanation, worst))))}</span>"
         )
         self.picture.show_design(design.drawing, design.lengths)
         self._show_parts(design)

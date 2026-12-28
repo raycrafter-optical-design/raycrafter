@@ -479,6 +479,12 @@ def coverslip_element(state: OpticalState) -> int | None:
     return windows[0] if _is_coverslip(state, windows) else None
 
 
+def tissue_top_z(state: OpticalState) -> float:
+    """z of the tissue's top (mm): the coverslip's front, or with none the source plane."""
+    index = coverslip_element(state)
+    return state.source_z if index is None else state.elements[index].z
+
+
 def _flat_layers(
     state: OpticalState, optic: Optic, wavelength_nm: float, first: int, top_z: float
 ) -> tuple[tuple[float, float], ...]:

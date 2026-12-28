@@ -9,15 +9,14 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.found_on_bench import BenchObjective
 from raycrafter.core.relay_lists import MIRROR_SHIFTS, RelayCoverage
 from raycrafter.core.relay_measures import RelayMeasures
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.scan_lens_result import written_beside
-from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import (
     FoundDesign,
     TubeLensResult,
@@ -27,6 +26,8 @@ from raycrafter.core.tube_lens_result import (
 
 FOUND_APART = "found apart"
 BETWEEN_PARTS = " / "  # in a relay's name, between its scan lens and its tube lens
+WANDER_ROUNDING_PERCENT = 0.2  # more than asked that RayCrafter's own numbers may give
+NEAR_THE_LIMIT = 0.85  # from this share of the limit on wander, a design says that it is on it
 
 
 @dataclass
@@ -44,28 +45,18 @@ class RelayDesign(FoundDesign):
         What RayCrafter's analyses say of it as a relay.
     mounting_loss_waves : float or None
         As ``ScanDesign.mounting_loss_waves``.
-    scanner : str
-        The scanner's part number; empty if none was named.
-    with_scanner : OpticalState or None
-        The same relay with that scanner on the bench, at one wavelength. A saved project has it
-        beside the design, as the named design "With the <scanner>".
+    objective : BenchObjective or None
+        The objective it has on the bench; None while the search runs, and with a ``next_mirror``.
+    next_mirror : str or None
+        ``RelayRequest.next_mirror``.
     """
 
     scan_count: int = 1
     objective_distance_mm: float = 0.0
     relay: RelayMeasures | None = None
     mounting_loss_waves: float | None = None
-    scanner: str = ""
-    with_scanner: OpticalState | None = field(default=None, repr=False)
-
-    def _named_designs(self) -> list[NamedDesign]:
-        if self.with_scanner is None:
-            return []
-        note = (
-            "The scanner itself at the scan mirror's place, at one wavelength at a time. The project's "
-            "own design has the beams at every wavelength, from the middle of the mirror"
-        )
-        return [NamedDesign(f"With the {self.scanner}", note, self.with_scanner)]
+    objective: BenchObjective | None = None
+    next_mirror: str | None = None
 
     @property
     def scan_lens(self) -> str:
@@ -85,13 +76,19 @@ class RelayDesign(FoundDesign):
         """What the light is like at the back aperture, in words."""
         relay, strehl = self.relay, self.measures.strehl
         assert relay is not None
+        at, over = "back aperture", "aperture"
+        if self.next_mirror is not None:
+            at = over = "next mirror"
+            over = "beam's width"
         text = (
-            f"At the back aperture the light gives a Strehl ratio of {strehl[0]:.2f} on the axis, "
+            f"At the {at} the light gives a Strehl ratio of {strehl[0]:.2f} on the axis, "
             f"{strehl[1]:.2f} at half and {strehl[-1]:.2f} at full scan, all angles and colours in "
             f"one focus. The beam is {relay.beam_mm:.1f} mm wide ({relay.magnification:.2f} x) and "
             f"moves by {relay.wander_mm:.2f} mm over the scan ({100.0 * relay.wander_share:.1f} % of "
-            f"the aperture), which costs {100.0 * (1.0 - relay.edge_share):.1f} % of the light"
+            f"the {over})"
         )
+        if self.next_mirror is None:  # a mirror wider than the beam cuts nothing off
+            text += f", which costs {100.0 * (1.0 - relay.edge_share):.1f} % of the light"
         if relay.lateral_colour_airy > 1.0:
             text += (
                 f". The colours land {relay.lateral_colour_airy:.1f} Airy radii apart at full scan: "
@@ -113,7 +110,12 @@ class RelayDesign(FoundDesign):
             "objective_distance_mm": self.objective_distance_mm,
             "relay": self.relay.to_plain(),
             "light": self.light_sentence(),
-            "design_with_scanner": f"With the {self.scanner}" if self.with_scanner else "",
+            "next_mirror": self.next_mirror,
+            "bench_objective": self.objective
+            and {
+                **asdict(self.objective),
+                "why": self.objective.words,
+            },
         }
 
 
@@ -224,14 +226,16 @@ def gain_sentence(
         gain = best.score[1] - apart.score[1]
     else:
         gain = min(best.measures.strehl) - min(apart.measures.strehl)
+    # What is said is the difference of the two Strehl ratios as ``numbers`` writes them
+    said_gain = _as_written(best, judged) - _as_written(apart, judged)
     if are_tied(best, apart) or abs(gain) < 0.02:
         start = "SEARCHING FOR BOTH TOGETHER GAINS NOTHING THAT CAN BE TOLD"
     elif gain < 0.0:
         start = "SEARCHING FOR BOTH TOGETHER FOUND NOTHING BETTER"
     elif gain < 0.05:
-        start = f"Searching for both together gains little (at most about {gain:.2f})"
+        start = f"Searching for both together gains little (at most about {said_gain:.2f})"
     else:
-        start = f"Searching for both together gains at most about {gain:.2f}"
+        start = f"Searching for both together gains at most about {said_gain:.2f}"
     text = (
         f"{start}: the first design is {verdict} the best scan lens and the best tube lens found "
         f"apart and put together ({apart.name}): {numbers}, with {best.lens_count} lenses against "
@@ -252,6 +256,13 @@ def gain_sentence(
     return text + "."
 
 
+def _as_written(design: FoundDesign, judged: bool) -> float:
+    """The design's Strehl ratio as a comparison writes it: as built if both are ``judged``."""
+    built = design.measures.as_built
+    figure = built.median_strehl if judged and built is not None else min(design.measures.strehl)
+    return round(figure, 2)
+
+
 def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> str:
     """How the first design compares with a pair of lenses to buy, in words. ``limits``: those
     asked for that the pair does not keep (``search_limits.compared_notes``)."""
@@ -267,13 +278,15 @@ def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> s
             ", which for the bought pair leaves out what it loses in its own making (not known; the "
             f"design loses {loss:.2f})"
         )
+    whole = "the back aperture's diameter" if best.next_mirror is None else "the width asked for"
     if abs(theirs.magnification / ours.magnification - 1.0) > 0.02:
         text += (
             f". It magnifies {theirs.magnification:.2f} x, so its beam fills "
-            f"{100.0 * theirs.fills:.0f} % of the back aperture's diameter, not "
+            f"{100.0 * theirs.fills:.0f} % of {whole}, not "
             f"{100.0 * ours.fills:.0f} %"
         )
-    text += f". Its beam moves by {100.0 * theirs.wander_share:.1f} % of the aperture over the scan"
+    of_what = "the aperture" if best.next_mirror is None else "its width"
+    text += f". Its beam moves by {100.0 * theirs.wander_share:.1f} % of {of_what} over the scan"
     through = bought.measures.light_through
     if through < 0.999:
         text += f", and at full scan it passes {100.0 * through:.0f} % of the light"
@@ -285,9 +298,11 @@ def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> s
 def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, int]]) -> list[str]:
     """What was searched, and what was not."""
     grid = ", ".join(f"{focal:.1f}" for focal in sorted(coverage.focal_mm))
+    fewer = coverage.ways_in_pairs < coverage.ways
+    of_pairs = f" of {coverage.ways_in_pairs} ways round" if fewer else ""
     said = [
         f"The lists were made at a scan lens of {grid} mm (the tube lens in step), and the best then "
-        "moved freely over the whole range. Scan lenses: every pair"
+        f"moved freely over the whole range. Scan lenses: every pair{of_pairs}"
         + (
             f", and every triple of {coverage.ways_for_triples} ways round that stand for all "
             f"{coverage.ways}"
@@ -299,7 +314,7 @@ def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, in
             + f" ({coverage.triples:,} have the focal length and the room), of which "
             "those best by themselves were kept"
             if coverage.triples
-            else f" of {coverage.ways} ways round"
+            else ("" if fewer else f" of {coverage.ways} ways round")
         )
         + ". Tube lenses, of those wide enough: every single lens and every pair"
         + (
@@ -315,9 +330,9 @@ def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, in
         + ", ".join(f"{scan} + {tube}" for scan, tube in counts)
         + " lenses.)",
         "Found apart: at each of those focal lengths, the best few scan lenses and the best few tube "
-        "lenses, each judged by itself, were put together in every pair with the mirror and the "
-        "objective moved to where they work best. The best of these pairs is shown, even if its beam "
-        "moves by up to 5 % of the back aperture.",
+        "lenses, each judged by itself, were put together in every pair, with the scan "
+        "mirror and the place that the light is brought to moved to where they work best. The best of "
+        "these pairs is shown, even if its beam moves by up to 5 % there.",
         "NOT SEARCHED: three lenses that are poor by themselves but would suit the other part are "
         "found only by exchanging lenses in a relay, or by adding one to its tube lens. More than "
         "three lenses in either were not tried. A better relay may have been missed.",
@@ -325,6 +340,46 @@ def relay_coverage_sentences(coverage: RelayCoverage, counts: list[tuple[int, in
     if not coverage.finished:
         said.append("The search was STOPPED before these were finished.")
     return said
+
+
+def _measured_by(request: RelayRequest) -> str:
+    """What the beam's movement is given as a share of, in words."""
+    return "the back aperture" if request.next_mirror is None else "its width on the next mirror"
+
+
+def on_the_wander_limit(relay: RelayMeasures, request: RelayRequest) -> list[str]:
+    """Says so if the beam moves about as far as it may, as then the limit decided the design."""
+    moves_percent, most_percent = 100.0 * relay.wander_share, request.wander_limit_percent
+    if not NEAR_THE_LIMIT * most_percent <= moves_percent <= most_percent + WANDER_ROUNDING_PERCENT:
+        return []
+    return [
+        f"The beam moves by {moves_percent:.1f} % of {_measured_by(request)} over the scan, about "
+        f"as far as the limit of {most_percent:g} % lets it: a lower limit gives another design, a higher one "
+        "may give a sharper one"
+    ]
+
+
+def over_the_wander_limit(relay: RelayMeasures, request: RelayRequest) -> list[str]:
+    if 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
+        return []
+    return [
+        f"The beam moves by {100.0 * relay.wander_share:.1f} % of {_measured_by(request)} over the "
+        f"scan, more than the {request.wander_limit_percent:g} % asked for"
+    ]
+
+
+def where_it_stands(request: RelayRequest) -> str:
+    """Where the objective or the next mirror is, and how still the beam is there, in words."""
+    limit = f"{request.wander_limit_percent:g} %"
+    if request.next_mirror is None:
+        return (
+            "The objective is taken as perfect, and stands where the beam moves least: within "
+            f"{limit} of its back aperture over the scan."
+        )
+    return (
+        f"The next mirror stands where the beam moves least: within {limit} of the beam's width there "
+        "over the scan. The light is judged as if a perfect lens focused it from there."
+    )
 
 
 def no_relay(
@@ -347,8 +402,8 @@ def no_relay(
         f"NO DESIGN: no scan lens of {request.scan_focal_mm[0]:g} to {request.scan_focal_mm[1]:g} "
         f"mm and tube lens of {request.tube_focal_mm[0]:g} to {request.tube_focal_mm[1]:g} mm could "
         f"be {what} within {request.longest_mm:.0f} mm, with {request.least_mirror_room_mm:g} mm for "
-        f"the scanner and {request.free_space_mm:g} mm in front of the objective, all the light "
-        f"inside the lenses and the beam within {request.wander_limit_percent:g} % on the back "
-        "aperture. Allow more length, less room, wider lenses, longer focal lengths or a smaller "
+        f"the scanner and {request.free_space_mm:g} mm in front of {request.goes_to}, all the light "
+        f"inside the lenses and the beam within {request.wander_limit_percent:g} % on "
+        f"{request.arrives_at}. Allow more length, less room, wider lenses, longer focal lengths or a smaller "
         "scan angle." + pulse
     )

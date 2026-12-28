@@ -33,6 +33,8 @@ MAX_INPUTS_ON_BAR = 4
 WIDE_TITLE_WIDTH_PX = 140  # holds "Newtonian telescope"
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
+PANEL_TITLE_WIDTH_PX = 230  # beside one button: "Remote focusing: try it yourself"
+WIDEST_TITLE_WIDTH_PX = 175  # beside a single input there is room for "Parabolic scan engine"
 
 
 def input_box(spec: InputSpec) -> QDoubleSpinBox | CurrentFirstComboBox:
@@ -85,11 +87,14 @@ class InstrumentSettings(QWidget):
         "Inputs…" was pressed (a kind with its inputs in a dialog).
     detach_requested
         Detach was pressed.
+    systems_requested
+        "Systems…" was pressed (an instrument chosen from a list, ``InstrumentKind.presets``).
     """
 
     rebuild_requested = pyqtSignal(dict)
     inputs_requested = pyqtSignal()
     detach_requested = pyqtSignal()
+    systems_requested = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -136,8 +141,15 @@ class InstrumentSettings(QWidget):
         self.inputs_button = None
         self.eyepiece_bar = None
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
+        in_panel = kind.explorer is not None  # its inputs are in ``InstrumentPanel`` (#605)
         if kind.single_part:
             pass  # a cage cube is changed in its drawer (#450), not on the bar
+        elif in_panel:
+            button = QPushButton("Systems…")
+            button.setToolTip("Choose another one")
+            button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+            button.clicked.connect(lambda _checked: self.systems_requested.emit())
+            self.inputs_row.addWidget(button)
         elif self.inputs_in_dialog:
             self.inputs_button = QPushButton("Inputs…")
             self.inputs_button.setToolTip("Change its inputs")
@@ -154,10 +166,14 @@ class InstrumentSettings(QWidget):
                 self.boxes[spec.name] = box
                 self.inputs_row.addWidget(group(f"{spec.label} =", box))
         # The dialog's OK rebuilds; a cage cube is rebuilt by each change in its drawer.
-        self.rebuild_button.setVisible(not (self.inputs_in_dialog or kind.single_part))
-        self.title_label.setFixedWidth(
-            WIDE_TITLE_WIDTH_PX if self.inputs_in_dialog else TITLE_WIDTH_PX
-        )
+        self.rebuild_button.setVisible(not (self.inputs_in_dialog or kind.single_part or in_panel))
+        if in_panel:
+            title_width_px = PANEL_TITLE_WIDTH_PX
+        elif self.inputs_in_dialog:
+            title_width_px = WIDE_TITLE_WIDTH_PX
+        else:
+            title_width_px = WIDEST_TITLE_WIDTH_PX if len(self.boxes) == 1 else TITLE_WIDTH_PX
+        self.title_label.setFixedWidth(title_width_px)
         self.kind_shown = kind.name
 
     def show_instrument(

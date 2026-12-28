@@ -34,7 +34,11 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.objective import AplanaticObjective, FieldLimitType
-from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture
+from raycrafter.core.objective_field_limit import (
+    AutomaticFieldLimit,
+    FieldFalloff,
+    FrontAperture,
+)
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.custom_parts_panel import grid_form
 from raycrafter.gui.drawer_page import DrawerPage
@@ -67,12 +71,16 @@ OTHER_MEDIUM = "Other"
 MEDIUM_MATCH_TOLERANCE = 5e-4
 
 # The field limit's kinds, as the drop-down lists them; each has its page of boxes.
-NO_LIMIT, FRONT_APERTURE, FALLOFF = "none", "front aperture", "fall-off"
+AUTOMATIC, NO_LIMIT, FRONT_APERTURE, FALLOFF = "automatic", "none", "front aperture", "fall-off"
 LIMIT_KINDS = (
+    (AUTOMATIC, "Automatic"),
     (NO_LIMIT, "No field limit"),
     (FRONT_APERTURE, "Front aperture"),
     (FALLOFF, "Fall-off table"),
 )
+# The page of boxes each kind shows: the automatic limit is a front aperture, shown in its
+# boxes, and typing in one makes it the user's own.
+LIMIT_PAGES = {NO_LIMIT: 0, AUTOMATIC: 1, FRONT_APERTURE: 1, FALLOFF: 2}
 SMALLEST_FIELD_MM = 0.1  # of the fall-off suggested
 
 
@@ -120,16 +128,6 @@ def falloff_from_text(text: str) -> FieldFalloff:
     except ValueError as error:  # said of the table, not of the class
         words_for = str(error).replace("FieldFalloff ", "The table's ")
         raise ValueError(words_for.replace("heights_mm", "heights")) from None
-
-
-def suggested_front_aperture(objective: AplanaticObjective) -> FrontAperture:
-    """The front aperture first offered: at the working distance (or half way to the principal
-    sphere's rim), just wide enough for the whole cone from the axis."""
-    distance_mm = objective.working_distance_mm or 0.5 * objective.front_limit_distance_mm
-    distance_mm = max(round(distance_mm, 3), FRONT_APERTURE_RANGE_MM[0])
-    return FrontAperture(
-        (math.floor(200.0 * _cone_radius_mm(objective, distance_mm)) + 1) / 100, distance_mm
-    )
 
 
 def suggested_falloff_text(objective: AplanaticObjective) -> str:
@@ -336,7 +334,7 @@ class ObjectivePanel(DrawerPage):
         falloff_column.addWidget(self.falloff_edit)
 
         self.limit_pages = QStackedWidget()
-        for page in (QWidget(), front_page, falloff_page):  # in the order of ``LIMIT_KINDS``
+        for page in (QWidget(), front_page, falloff_page):  # as ``LIMIT_PAGES`` numbers them
             self.limit_pages.addWidget(page)
         self.limit_pages.setFixedHeight(LIMIT_HEIGHT_PX)
 
@@ -348,7 +346,6 @@ class ObjectivePanel(DrawerPage):
         self.objective = objective
         self.pending = {}
         self.table_error = ""
-        limit = objective.field_limit
         for box, value in (
             (self.focal_length_box, objective.focal_length_mm),
             (self.na_box, objective.numerical_aperture),
@@ -358,15 +355,9 @@ class ObjectivePanel(DrawerPage):
             (self.pupil_distance_box, objective.pupil_distance_mm or 0.0),
         ):
             _set_quietly(box, value)
-        kind = NO_LIMIT
-        if isinstance(limit, FrontAperture):
-            kind = FRONT_APERTURE
-            _set_quietly(self.front_diameter_box, limit.diameter_mm)
-            _set_quietly(self.front_distance_box, limit.distance_mm)
-        elif isinstance(limit, FieldFalloff):
-            kind = FALLOFF
-            self._show_table(falloff_text(limit))
-        self._show_kind(kind)
+        if isinstance(objective.field_limit, FieldFalloff):
+            self._show_table(falloff_text(objective.field_limit))
+        self._show_limit(objective)
         self._show_medium(objective.object_index)
         self._show_as_it_is()
 
@@ -380,11 +371,26 @@ class ObjectivePanel(DrawerPage):
         """Name the medium of this index in the drop-down."""
         self.medium_box.setCurrentIndex(self.medium_box.findText(medium_name(index)))
 
+    def _show_limit(self, objective: AplanaticObjective) -> None:
+        """Show the objective's kind of field limit, and a front aperture's numbers."""
+        limit = objective.field_limit
+        if isinstance(limit, AutomaticFieldLimit):
+            self._show_kind(AUTOMATIC)
+        elif isinstance(limit, FrontAperture):
+            self._show_kind(FRONT_APERTURE)
+        elif isinstance(limit, FieldFalloff):
+            self._show_kind(FALLOFF)
+        else:
+            self._show_kind(NO_LIMIT)
+        applied = objective.applied_field_limit
+        if isinstance(applied, FrontAperture):
+            _set_quietly(self.front_diameter_box, applied.diameter_mm)
+            _set_quietly(self.front_distance_box, applied.distance_mm)
+
     def _show_kind(self, kind: str) -> None:
         """Show this kind of field limit and its page."""
-        row = self.kind_box.findData(kind)
-        self.kind_box.setCurrentIndex(row)
-        self.limit_pages.setCurrentIndex(row)
+        self.kind_box.setCurrentIndex(self.kind_box.findData(kind))
+        self.limit_pages.setCurrentIndex(LIMIT_PAGES[kind])
 
     def _show_table(self, text: str) -> None:
         """Put this text in the fall-off table without applying it."""
@@ -440,6 +446,7 @@ class ObjectivePanel(DrawerPage):
         self.pending = {}
         is_new = changed != self.objective
         self.objective = changed
+        self._show_limit(changed)  # an automatic limit's numbers follow the other values
         self._show_as_it_is()
         if is_new:
             self.objective_changed.emit(changed, names)
@@ -460,7 +467,7 @@ class ObjectivePanel(DrawerPage):
         kind = self.kind_box.currentData()
         limit = self.objective.field_limit
         if kind == FRONT_APERTURE and not isinstance(limit, FrontAperture):
-            offered = suggested_front_aperture(self.objective)
+            offered = self.objective.automatic_front_aperture
             _set_quietly(self.front_diameter_box, offered.diameter_mm)
             _set_quietly(self.front_distance_box, offered.distance_mm)
         elif kind == FALLOFF and not isinstance(limit, FieldFalloff):
@@ -489,6 +496,8 @@ class ObjectivePanel(DrawerPage):
             If the fall-off table is not valid.
         """
         kind = self.kind_box.currentData()
+        if kind == AUTOMATIC:
+            return AutomaticFieldLimit()
         if kind == FRONT_APERTURE:
             return self._front_aperture()
         if kind == FALLOFF:
@@ -501,7 +510,7 @@ class ObjectivePanel(DrawerPage):
         """The front aperture of the two boxes, or with one of its numbers as given. A box only
         rounds what the objective has: the other number is not changed by it."""
         diameter_box, distance_box = self.front_diameter_box, self.front_distance_box
-        held = self.objective.field_limit if self.objective is not None else None
+        held = self.objective.applied_field_limit if self.objective is not None else None
         if isinstance(held, FrontAperture):
             if diameter_mm is None and _shows(diameter_box, held.diameter_mm):
                 diameter_mm = held.diameter_mm

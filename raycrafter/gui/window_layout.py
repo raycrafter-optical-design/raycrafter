@@ -75,6 +75,8 @@ from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_conic as set_image_conic
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
+from raycrafter.gui.instrument_panel import DRAWER_SHARE as INSTRUMENT_DRAWER_SHARE
+from raycrafter.gui.instrument_panel import InstrumentPanel
 from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import CatalogueDrawer, LensBrowser
 from raycrafter.gui.mirror_form import MirrorForm
@@ -285,6 +287,7 @@ class WindowLayout(_MainWindowPart):
         # tool while it is active (see show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
         self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
+        self.instrument_panel = InstrumentPanel()  # an instrument to be played with (#605)
         self.scanner_browser = ScannerBrowser()  # the catalogue scanners (#487)
         # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
         self.singlet_form = SingletForm(
@@ -494,6 +497,13 @@ class WindowLayout(_MainWindowPart):
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
         )
+        self.instrument_drawer = CatalogueDrawer(
+            central,
+            self.mode_buttons,
+            self.instrument_panel,
+            INSTRUMENT_DRAWER_SHARE,
+            leaves_plots=True,
+        )
         self.objective_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.objective_panel, OBJECTIVE_DRAWER_SHARE
         )
@@ -549,8 +559,6 @@ class WindowLayout(_MainWindowPart):
         self.clipboard = ElementClipboard(self)
         self.clipboard.add_menu_actions(edit_menu)
         self.return_pass.add_menu_actions(edit_menu)
-        self.optimise_gaps_action = add_action(edit_menu, GAPS_ENTRY, self.show_gaps_window)
-        self.find_lenses_action = add_action(edit_menu, SEARCH_ENTRY, self.lens_searches.show)
 
         view_menu = menu_bar.addMenu("View")
         self.parts_list_action = add_action(view_menu, PARTS_ENTRY, self.show_parts_window)
@@ -626,7 +634,7 @@ class WindowLayout(_MainWindowPart):
         help_menu.setToolTipsVisible(True)
         comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
         comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
-        self.files.add_examples_menu(help_menu, "Examples")
+        self.files.add_examples_menus(help_menu)
         connect_claude = add_action(help_menu, "Connect to Claude...", self.open_connect_to_claude)
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
         connect_codex = add_action(help_menu, "Connect to Codex...", self.open_connect_to_codex)
@@ -650,8 +658,8 @@ class WindowLayout(_MainWindowPart):
 
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
-        filled each time the menu opens, greyed out while the design has none), and the
-        iPython console."""
+        filled each time the menu opens, greyed out while the design has none), the lens
+        optimiser and the optimiser of several gaps, and the iPython console."""
         menu.setToolTipsVisible(True)
         self.web_report_action = menu.addAction("Web report")
         self.web_report_action.triggered.connect(self.generate_report)
@@ -670,6 +678,11 @@ class WindowLayout(_MainWindowPart):
         menu.aboutToShow.connect(
             lambda: self.tolerancing.fill_saved_reports_menu(self.saved_tolerance_menu)
         )
+        menu.addSeparator()
+        self.find_lenses_action = menu.addAction(SEARCH_ENTRY)
+        self.find_lenses_action.triggered.connect(self.lens_searches.show)
+        self.optimise_gaps_action = menu.addAction(GAPS_ENTRY)
+        self.optimise_gaps_action.triggered.connect(self.show_gaps_window)
         menu.addSeparator()
         self.ipython.add_menu_action(menu)
 

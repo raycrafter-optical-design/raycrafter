@@ -16,7 +16,6 @@ from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
 from raycrafter.core.scanner_parts import passing_beam_mm
 from raycrafter.core.search_limits import BEFORE, checked_place
 from raycrafter.core.tube_lens_request import (
-    MOST_LENSES,
     TubeLensRequest,
     checked,
 )
@@ -27,6 +26,8 @@ from raycrafter.lenscatalog.scanners import (
 )
 
 DEFAULT_SCANNER = "CRS 8 kHz"
+MOST_LENSES = 5
+MOST_LENSES_AT_FIRST = 3  # four and five take longer, and help with wide angles or many colours
 FEWEST_LENSES = 2  # one lens is shown beside the result instead: the achromat to beat
 SCAN_LAWS = (F_THETA, F_TAN_THETA)
 
@@ -62,7 +63,7 @@ class ScanLensRequest(TubeLensRequest):
     least_room_behind_mm : float or None
         None: a quarter of the focal length, and at least 15 mm.
     fewest_lenses, most_lenses : int
-        2 or 3. Why not four: see ``scan_lens_search``.
+        2 to 5. More than three: see ``scan_lens_growth``.
     largest_diameter_mm : float or None
         None: 52 mm (two-inch lenses), or more where the light needs it.
     scanner : str or None
@@ -96,7 +97,7 @@ class ScanLensRequest(TubeLensRequest):
     wavelengths_nm: tuple[float, ...] = (920.0, 980.0, 1040.0)
     colours_together: bool = False
     fewest_lenses: int = FEWEST_LENSES
-    most_lenses: int = MOST_LENSES
+    most_lenses: int = MOST_LENSES_AT_FIRST
     scanner: str | None = DEFAULT_SCANNER
     least_mirror_room_mm: float = 18.0
     most_mirror_distance_mm: float | None = None
@@ -178,7 +179,7 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
         # Wider than the light at the first lens in any case: further back it is wider
         widest = max(WIDEST_LENS_MM, 1.5 * filled.clear_diameter_needed_mm)
         filled = replace(filled, largest_diameter_mm=widest)
-    result = checked(filled)
+    result = checked(filled, MOST_LENSES)
     assert isinstance(result, ScanLensRequest)
     return result
 

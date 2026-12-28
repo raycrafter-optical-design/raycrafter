@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_measures import ScanMeasures
 from raycrafter.core.scan_lens_request import ScanLensRequest
@@ -19,6 +20,7 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     TubeLensResult,
     bought_sentence,
+    pairs_traced,
 )
 
 ACHROMAT_PAIR = "pair of achromats"
@@ -87,7 +89,7 @@ class ScanDesign(FoundDesign):
                 f"the axis, for a depth of focus of {scan.depth_of_focus_mm:.2f} mm each way. "
             )
         return text + (
-            f"The beam reaches the image within {scan.telecentric_deg:.1f} deg of square, and the "
+            f"It is telecentric to within {scan.telecentric_deg:.1f} deg, and the "
             f"spot is within {scan.f_theta_percent:.1f} % of f-theta and "
             f"{scan.f_tan_theta_percent:.1f} % of f-tan-theta."
         )
@@ -191,7 +193,18 @@ def scan_coverage_sentence(coverage: Coverage, shapes: int, tried_among: int) ->
         return (
             f"Two lenses: {coverage.looked_at:,} of {coverage.combinations:,} pairs among {shapes} "
             f"lens shapes (each way round, in either order) were tried: {coverage.allowed:,} have "
-            f"the focal length and the room, and all of those were traced.{stopped}"
+            f"the focal length and the room, {pairs_traced(coverage)}.{stopped}"
+        )
+    if coverage.lens_count > 3:
+        name = COUNT_WORDS[coverage.lens_count].capitalize()
+        return (
+            f"{name}: grown from the best with one fewer, by adding each of {tried_among} "
+            "lenses in each place, and begun from a diverging lens first and from two equal "
+            f"achromats last: {coverage.looked_at:,} trials, {coverage.allowed:,} with the focal "
+            f"length and the room, ranked by their third-order aberrations. {coverage.traced:,} "
+            f"were traced and the best {coverage.refined:,} had their gaps and mirror moved; then "
+            "in the best of them each lens was exchanged for every other. Not every combination "
+            f"can be tried: a better set may have been missed.{stopped}"
         )
     return (
         f"Three lenses: of the {coverage.lenses} ways round, {tried_among} differ enough to matter "

@@ -414,7 +414,10 @@ def opd_fan_title(result: OpdFanResult) -> str:
     name = field_name(result.field_index)
     if not finite:
         return f"{name}: no light"
-    return f"{name}: P-V {max(finite):.3g} λ"
+    largest = max(finite)
+    # 5460, not 5.46e+03, whose width would widen the window
+    text = f"{largest:.3g}" if largest < 1000.0 else f"{largest:.0f}"
+    return f"{name}: P-V {text} λ"
 
 
 class OpdFanPanel(QWidget):

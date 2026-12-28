@@ -403,6 +403,12 @@ class ContextBar(QToolBar):
         self.aberrations_button.setFixedHeight(BOX_HEIGHT_PX)
         self.aberrations_button.setCheckable(True)
         layout.addWidget(self.aberrations_button)
+        # Last in the row, so that it moves nothing when it comes and goes
+        self.sine_words = QLabel("Ideal objective: f \u00d7 sin(angle)")
+        self.sine_words.setObjectName("hintLabel")
+        self.sine_words.setToolTip("Where light lands: as behind a real objective")
+        self.sine_words.setVisible(False)
+        layout.addWidget(self.sine_words)
         return layout
 
     def _change_focal_length_sign(self) -> None:
@@ -538,8 +544,13 @@ class ContextBar(QToolBar):
         """The paraxial focal length and diameter shown, in mm (a focal length of 0 is no lens)."""
         return self.focal_length.value(), self.diameter.value()
 
-    def set_paraxial_values_mm(self, focal_length_mm: float, diameter_mm: float) -> None:
-        """Show a focal length and diameter, without emitting ``paraxial_changed``."""
+    def set_paraxial_values_mm(
+        self, focal_length_mm: float, diameter_mm: float, sine_condition: bool = False
+    ) -> None:
+        """Show a focal length and diameter, without emitting ``paraxial_changed``.
+        ``sine_condition``: it is an ideal objective, whose focal length is positive."""
+        self.sine_words.setVisible(sine_condition)
+        self.sign_button.setEnabled(not sine_condition)
         self.focal_length.set_value(focal_length_mm)
         self.diameter.set_value(diameter_mm)
 

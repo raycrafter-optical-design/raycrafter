@@ -9,6 +9,7 @@ so far. A line with a bench under ``curve_of`` is answered with the points of it
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TextIO
@@ -18,26 +19,40 @@ from raycrafter.core import (
     expander_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     tube_lens_adapter,
 )
 from raycrafter.core.search_curve import strehl_by_angle
-from raycrafter.core.search_forms import BETTER_LENS, EXPANDER, ONTO_DETECTOR, SCAN_LENS, TUBE_LENS
+from raycrafter.core.search_forms import (
+    BETTER_LENS,
+    EXPANDER,
+    ONTO_DETECTOR,
+    SCAN_AND_TUBE,
+    SCAN_LENS,
+    TUBE_LENS,
+)
 from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
+    SearchResult,
     progress_to_plain,
     report_to_plain,
 )
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
-RUN = {
+RUN: dict[str, Callable[..., SearchResult]] = {
     TUBE_LENS: tube_lens_adapter.run,
     SCAN_LENS: scan_lens_adapter.run,
+    SCAN_AND_TUBE: scan_relay_adapter.run,
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
-RUN_ON_BENCH = {BETTER_LENS: lens_swap_adapter.run}  # these begin with the design on the bench
+# These begin with the design on the bench: that onto a detector only if its light comes from there
+RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {
+    BETTER_LENS: lens_swap_adapter.run,
+    ONTO_DETECTOR: collection_adapter.run,
+}
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
@@ -56,14 +71,19 @@ def _answer(request: dict, replies: TextIO) -> dict:
 
     try:
         key, values, stop = request["search"], request["values"], Path(request["stop_file"]).exists
-        if key in RUN_ON_BENCH:
+        if "bench" in request:
             result = RUN_ON_BENCH[key](values, news, stop, state_from_dict(request["bench"]))
         else:
             result = RUN[key](values, news, stop)
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
     benches = {key: state_to_dict(state) for key, state in result.benches.items()}
-    return {"result": {"report": report_to_plain(result.report), "benches": benches}}
+    versions = {
+        key: [{"name": v.name, "note": v.note, "state": state_to_dict(v.state)} for v in each]
+        for key, each in result.on_bench.items()
+    }
+    report = report_to_plain(result.report)
+    return {"result": {"report": report, "benches": benches, "versions": versions}}
 
 
 def _answer_curve(request: dict) -> dict:

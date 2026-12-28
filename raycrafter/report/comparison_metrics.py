@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import html
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from raycrafter.core import availability
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.search_report import LIGHT_IN_A_MOUNT
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
@@ -35,8 +36,47 @@ LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, 
 GUIDE_LIGHT_DELIVERED = "Light delivered (of all the guide sends)"  # with a light guide (#540)
 TRANSMISSION = "Glass and coating transmission (central ray)"
 STREHL = "Worst Strehl ratio over the field"
+LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design's table calls it
+# What a search worked out and a design brings with it (``comparison.SearchFigures``)
+PRACTICE = "Strehl ratio in practice"
+LENGTH = "Length"
+TELECENTRIC = "Telecentric to within"
+WHOLE_GLASS_NOTE = (
+    f"{LIGHT_COLLECTED} is the bench's figure and counts light through the whole of each lens. The "
+    "search ranks by the light in a mount, which may block what lies outside a lens's stated clear "
+    "aperture, so the order of the two can differ."
+)
+# Not rows: the range of eight builds in ten, behind the figure in practice
+PRACTICE_LOW, PRACTICE_HIGH = "Strehl in practice, low", "Strehl in practice, high"
 # Not a row: in a design's numbers if its transmission leaves out a microscope objective (#527).
 OBJECTIVE_LEFT_OUT = "Objective not counted in the transmission"
+OF_ALL_THE_GUIDE_SENDS = "Light collected, of all the guide sends"  # not a row either (#540)
+
+
+@dataclass(frozen=True)
+class SearchFigures:
+    """What a search worked out for a design and the page shows: the figures that the search
+    window's list and card give. None where it has none.
+
+    Attributes
+    ----------
+    practice, low, high : float or None
+        The Strehl ratio that tolerancing suggests in practice and the range of eight builds in
+        ten, at the worst place and the worst of all the search's colours.
+    length_mm, telecentric_deg : float or None
+    colour_count : int
+        How many wavelengths the search judged.
+    light_percent : float or None
+        Of lenses onto a detector, the light that the search ranks by (``LIGHT_IN_A_MOUNT``).
+    """
+
+    practice: float | None = None
+    low: float | None = None
+    high: float | None = None
+    length_mm: float | None = None
+    telecentric_deg: float | None = None
+    colour_count: int = 0
+    light_percent: float | None = None
 
 
 @dataclass(frozen=True)
@@ -49,26 +89,57 @@ class Metric:
 
 @dataclass(frozen=True)
 class MetricRow:
-    """A row of the table: its name, unit, the way that is better (or None) and decimals."""
+    """A row of the table: its name, unit, the way that is better (or None) and decimals.
+
+    ``as_shown``: values that read alike are alike, for the best mark and the differences (the
+    search's figures, which the window shows to the same decimals).
+    """
 
     name: str
     unit: str
     better: str | None
     decimals: int
+    as_shown: bool = False
 
 
 ROWS = (
+    MetricRow(LIGHT_IN_A_MOUNT, "%", HIGHER, 0, as_shown=True),
+    MetricRow(LIGHT_COLLECTED, "%", HIGHER, 1),
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
     MetricRow("f-number", "", None, 2),
     MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow(STREHL, "", HIGHER, 3),
+    MetricRow(PRACTICE, "", HIGHER, 2, as_shown=True),
+    MetricRow(LENGTH, "mm", None, 0, as_shown=True),
+    MetricRow(TELECENTRIC, "\u00b0", LOWER, 1, as_shown=True),
     MetricRow(LIGHT_DELIVERED, "%", HIGHER, 1),
     MetricRow(GUIDE_LIGHT_DELIVERED, "%", HIGHER, 1),
     MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
 NAMES = [row.name for row in ROWS]
+
+
+def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
+    """Put what a search knows of a design among its numbers for the summary table."""
+    pairs = (
+        (PRACTICE, found.practice),
+        (LENGTH, found.length_mm),
+        (TELECENTRIC, found.telecentric_deg),
+        (LIGHT_IN_A_MOUNT, found.light_percent),
+    )
+    metrics.update({name: value for name, value in pairs if value is not None})
+    if found.practice is not None and found.low is not None and found.high is not None:
+        metrics[PRACTICE_LOW], metrics[PRACTICE_HIGH] = found.low, found.high
+
+
+def is_detector_design(state: OpticalState) -> bool:
+    """True if the design is there to bring light onto a detector, not to make an image: the
+    light of a guide or of tissue, and a detector. A spot radius says nothing of it."""
+    return state.detector is not None and (
+        state.light_guide is not None or state.tissue_phantom is not None
+    )
 
 
 def design_metrics(state: OpticalState) -> dict[str, float]:
@@ -91,13 +162,17 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     collection = model.compute_collection()
     if not collection.unavailable_reason:
         name = GUIDE_LIGHT_DELIVERED if collection.is_of_all_light else LIGHT_DELIVERED
+        if is_detector_design(state):
+            name = LIGHT_COLLECTED
+            if collection.is_of_all_light:
+                values[OF_ALL_THE_GUIDE_SENDS] = 1.0
         values[name] = 100.0 * collection.delivered
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
-    if spot.has_light and not collimation.is_collimated:
+    if spot.has_light and not collimation.is_collimated and not is_detector_design(state):
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
@@ -139,9 +214,10 @@ def delta_text(row: MetricRow, value: float, reference: float) -> str:
     return text
 
 
-def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str:
+def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: str = "") -> str:
     """The summary: a row for each number some design has, a column for each design (the first
-    is the reference the others' differences are from), the best of a row marked."""
+    is the reference the others' differences are from), the best of a row marked. ``note`` is
+    said under the table."""
     heads = "".join(f"<th>{html.escape(name)}</th>" for name in names)
     rows = []
     for row in ROWS:
@@ -152,8 +228,14 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str
         about_zero = {
             index for index, value in enumerate(values) if row.name == STREHL and value == 0.0
         }
+        # One best for the light: the one that the search ranks by (the other counts all the glass)
+        ranked_by_search = any(LIGHT_IN_A_MOUNT in each for each in metrics)
+        better = None if row.name == LIGHT_COLLECTED and ranked_by_search else row.better
+        if row.as_shown:
+            values = [None if value is None else round(value, row.decimals) for value in values]
         best = best_columns(
-            row, [None if index in about_zero else value for index, value in enumerate(values)]
+            replace(row, better=better),
+            [None if index in about_zero else value for index, value in enumerate(values)],
         )
         cells = []
         for index, value in enumerate(values):
@@ -163,7 +245,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str
             if index in about_zero:
                 cells.append(f"<td><b>{html.escape(worst_strehl_text(value))}</b></td>")
                 continue
-            number = f"{value:.{row.decimals}f}" + (f" {row.unit}" if row.unit else "")
+            unit = f" {row.unit}" if row.unit not in ("", "\u00b0") else row.unit
+            number = f"{value:.{row.decimals}f}{unit}"
             delta = ""
             first = values[0]
             if index > 0 and first is not None and 0 not in about_zero:
@@ -173,16 +256,33 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]]) -> str
                 if index in best
                 else ""
             )
+            if row.name == PRACTICE and PRACTICE_LOW in metrics[index]:
+                low, high = metrics[index][PRACTICE_LOW], metrics[index][PRACTICE_HIGH]
+                delta = (
+                    f'<span class="delta">eight builds in ten: {low:.2f} to {high:.2f}</span>'
+                    + delta
+                )
             if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
                 delta += " <small>objective not counted</small>"
+            if row.name == LIGHT_COLLECTED and OF_ALL_THE_GUIDE_SENDS in metrics[index]:
+                delta += " <small>of all the guide sends</small>"
             cls = ' class="best"' if index in best else ""
             cells.append(f"<td{cls}><b>{html.escape(number)}</b>{mark}{delta}</td>")
-        direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(row.better or "", "")
+        direction = {LOWER: "lower is better", HIGHER: "higher is better"}.get(better or "", "")
         hint = f" <small>{direction}</small>" if direction else ""
         rows.append(f"<tr><th>{html.escape(row.name)}{hint}</th>{''.join(cells)}</tr>")
+    said = (
+        "Differences are from the first design. Best is marked only where one direction is better"
+    )
+    if any("RMS spot radius (worst field)" in each for each in metrics):
+        said += "; the spot is for the selected field"
+    notes = f'<p class="summary-note">{said}.</p>'
+    if any(LIGHT_IN_A_MOUNT in each for each in metrics):
+        notes += f'<p class="summary-note">{WHOLE_GLASS_NOTE}</p>'
+    if note:
+        notes += f'<p class="summary-note">{html.escape(note)}</p>'
     return (
         '<div class="table-scroll"><table class="data summary">'
         f"<thead><tr><th></th>{heads}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
-        '<p class="summary-note">Differences are from the first design. Best is marked only where one '
-        "direction is better; the spot is for the selected field.</p>"
+        f"{notes}"
     )

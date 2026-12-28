@@ -92,6 +92,11 @@ ADDED_GLASS_LENS_KEYS: dict[str, object] = {
     "coating": None,
 }
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
+# Written, as true, only for an ideal lens that obeys the sine condition (#593): a RayCrafter before
+# it opens every other design, and refuses this one, whose light it would trace wrongly.
+SINE_CONDITION_KEY = "sine_condition"
+# Beside it, as true, only for one that does so for light from either side (#605).
+BOTH_WAYS_KEY = "both_ways"
 
 
 # A paraxial lens with aberrations (#323) also has "aberrations", an object with these keys.
@@ -111,6 +116,7 @@ OBJECTIVE_VALUE_KEYS = [
     "field_limit",
 ]
 FIELD_LIMIT_KEYS = {
+    "Automatic": ["type"],
     "FrontAperture": ["type", "diameter_mm", "distance_mm"],
     "FieldFalloff": ["type", "heights_mm", "shares"],
 }
@@ -416,6 +422,10 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
                 "w220_um": lens.aberrations.w220_um,
                 "w311_um": lens.aberrations.w311_um,
             }
+        if lens.sine_condition:
+            data[SINE_CONDITION_KEY] = True
+            if lens.both_ways:
+                data[BOTH_WAYS_KEY] = True
         return data
     if lens.outside_diameter_mm is not None:
         part[OUTSIDE_SIZE_KEY] = lens.outside_diameter_mm
@@ -475,6 +485,10 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         data = {**ADDED_FOLD_MIRROR_KEYS, **data}
     elif element_type == "lens":
         data = {**ADDED_GLASS_LENS_KEYS, **data}
+    elif element_type == "paraxial" and SINE_CONDITION_KEY in data:
+        expected_keys = [*expected_keys, SINE_CONDITION_KEY]
+        if BOTH_WAYS_KEY in data:
+            expected_keys.append(BOTH_WAYS_KEY)
     elif element_type == "window":
         data = {**ADDED_WINDOW_KEYS, **data}
     elif element_type == "beam_splitter_cube":
@@ -802,6 +816,9 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
         lens.paraxial_focal_length_mm = focal_length_mm
         if lens_type == "aberrated_paraxial":
             lens.aberrations = _aberrations_from_dict(data["aberrations"], where)
+        if SINE_CONDITION_KEY in data:
+            lens.sine_condition = read_boolean(data[SINE_CONDITION_KEY], f"{where} sine_condition")
+            lens.both_ways = read_boolean(data.get(BOTH_WAYS_KEY, False), f"{where} both_ways")
     else:
         surfaces = [
             _surface_from_dict(surface, f"{where} surface {number}")

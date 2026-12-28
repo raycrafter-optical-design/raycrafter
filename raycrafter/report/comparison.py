@@ -20,11 +20,12 @@ It has no Qt code.
 from __future__ import annotations
 
 import html
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability, polarisation
@@ -32,7 +33,7 @@ from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
-from raycrafter.core.focal_rays import compute_focal_rays
+from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.light_on_target import (
     compute_light_on_target,
@@ -47,18 +48,22 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     magnification_text,
 )
+from raycrafter.core.scan_view import swept_sections
+from raycrafter.core.section_view import X_SECTION, Y_SECTION
 from raycrafter.core.spots import SpotResult, airy_ring
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report import (
     comparison_charts,
     comparison_metrics,
+    comparison_rays,
     figures,
     report_page,
     report_sections,
 )
 from raycrafter.report.charts import chart_html
 from raycrafter.report.collection_report import headline_text
+from raycrafter.report.comparison_metrics import SearchFigures
 
 # The plots compared, in order, with their row titles. Through-focus and RMS against field angle
 # are in the overlay (``comparison_charts``) instead.
@@ -83,6 +88,8 @@ SVG_POINTS_PER_INCH = 72
 # Height over width of the figures that are not drawn at the report's shape: the rays at focus
 # are a full-width strip there, and the MTF's near-square plot filled the screen (Rob 261214).
 FIGURE_ASPECTS = {"focal_rays": 0.6, "mtf": 0.65 * 4.4 / 4.6}
+# What the rays at focus say under them: shorter than the report's, to fit a column
+FOCUS_X_LABEL = "from image plane (mm)"
 # The ray diagram's rays (1.3 pt in the report) are thinner here, as the figure is drawn about
 # half as wide, which makes every line look twice as thick.
 RAY_LINE_WIDTH = 0.6
@@ -113,7 +120,15 @@ PAGE_STYLE = """
   text-align: center; color: var(--accent); transition: transform .15s ease; }
 .compare tbody.folded .row-toggle::before { transform: rotate(-90deg); }
 .compare tbody.folded tr.row-cells { display: none; }
+.compare .stacked-name { margin: 0; font-size: 13px; font-weight: 620; }
+.compare .row-note { margin: 0 0 6px; font-size: 12.5px; font-weight: 400; color: var(--page-muted);
+  display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+.compare .key { display: inline-flex; align-items: center; gap: 6px; }
+.compare .key i { display: inline-block; width: 18px; border-top: 2px solid; }
+.compare tbody.folded .row-note { display: none; }
 .compare td.missing { color: var(--muted); font-size: 13px; background: none; border-style: dashed; }
+.chart-notes { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.chart-notes p { margin: 2px 0; }
 table.summary { margin-top: 0; font-size: 14px; background: var(--card); border-radius: 12px; }
 table.summary th, table.summary td { padding: 8px 14px; border-bottom: 1px solid var(--faint); color: var(--text); }
 table.summary thead th { color: var(--text); font-size: 15px; }
@@ -141,18 +156,24 @@ table.summary small { color: var(--muted); font-weight: 400; }
 
 @dataclass
 class ComparedDesign:
-    """One column of the page: a design's name, note and bench."""
+    """One column of the page: a design's name, note and bench, and what a search knows of it."""
 
     name: str
     note: str
     state: OpticalState
+    figures: SearchFigures | None = None
 
 
 def comparison_request(designs: list[ComparedDesign]) -> dict:
     """The designs as data that can be sent to the report's worker process."""
     return {
         "comparison": [
-            {"name": each.name, "note": each.note, "state": state_to_dict(each.state)}
+            {
+                "name": each.name,
+                "note": each.note,
+                "state": state_to_dict(each.state),
+                "figures": each.figures and asdict(each.figures),
+            }
             for each in designs
         ]
     }
@@ -161,7 +182,12 @@ def comparison_request(designs: list[ComparedDesign]) -> dict:
 def build_comparison_from_data(data: dict) -> str:
     """The page for ``comparison_request`` data."""
     designs = [
-        ComparedDesign(each["name"], each["note"], state_from_dict(each["state"]))
+        ComparedDesign(
+            each["name"],
+            each["note"],
+            state_from_dict(each["state"]),
+            each["figures"] and SearchFigures(**each["figures"]),
+        )
         for each in data["comparison"]
     ]
     return build_comparison_html(designs)
@@ -192,7 +218,13 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     collection = compute_collection(state)
     if not collection.unavailable_reason:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
-        rows[label] = headline_text(collection)
+        if comparison_metrics.is_detector_design(state):
+            # What such a design is for comes first; a spot radius says nothing of it
+            rows.pop("Spot radius (selected field)")
+            label = comparison_metrics.LIGHT_COLLECTED
+            rows = {label: headline_text(collection), **rows}
+        else:
+            rows[label] = headline_text(collection)
     if says_something(state):  # the same for beams (#592)
         light = compute_light_on_target(state)
         rows[title_text(light)] = readout_text(light).removeprefix(title_text(light)).strip()
@@ -207,6 +239,21 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows
+
+
+def _colour_note(designs: list[ComparedDesign]) -> str:
+    """That the figure in practice covers every colour, where a bench has one of them only (a
+    scan mirror takes one wavelength at a time); "" otherwise."""
+    for each in designs:
+        if each.figures is None or each.figures.practice is None:
+            continue
+        shown = sorted({light.wavelength_nm for light in each.state.fields})
+        if len(shown) == 1 and each.figures.colour_count > 1:
+            return (
+                f"{comparison_metrics.PRACTICE} is for the worst of all colours; the other "
+                f"figures are for the wavelength shown, {shown[0]:g} nm."
+            )
+    return ""
 
 
 def _focal_length_number(focal_length_mm: float) -> str:
@@ -250,13 +297,29 @@ def _plot_cell(figure: Figure, title: str, design_name: str) -> str:
     )
 
 
-def _row_html(title: str, column_count: int, cells: str) -> str:
+def _stacked_cells(row: list[Figure], title: str, names: list[str], drawn: list[bool]) -> str:
+    """A row's plots one under the other, each across the page and headed by its design."""
+    cells = []
+    for figure, has_plot, name in zip(row, drawn, names):
+        inside = figures.figure_to_inline_svg(figure) if has_plot else "Nothing to show"
+        cells.append(
+            f'<td class="plot" colspan="{len(row)}" data-plot="{html.escape(title)}" '
+            f'data-design="{html.escape(name)}"><p class="stacked-name">{html.escape(name)}</p>'
+            f"{inside}</td>"
+        )
+    return '</tr><tr class="row-cells">'.join(cells)
+
+
+def _row_html(title: str, column_count: int, cells: str, note: str = "") -> str:
     """One row of the table: its title on a line of its own, a button that folds the row away
-    (``assets/compare.js``), then its cells."""
+    (``assets/compare.js``), what is said once for the whole row (``note``, as HTML), then its
+    cells."""
+    if note:
+        note = f'<div class="row-note">{note}</div>'
     return (
         '<tbody class="row-group"><tr class="row-head">'
         f'<th colspan="{column_count}"><button type="button" class="row-toggle" '
-        f'aria-expanded="true">{html.escape(title)}</button></th></tr>'
+        f'aria-expanded="true">{html.escape(title)}</button>{note}</th></tr>'
         f'<tr class="row-cells">{cells}</tr></tbody>'
     )
 
@@ -299,10 +362,13 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
         z_range = (
             (min(each[0] for each in ranges), max(each[1] for each in ranges)) if ranges else None
         )
-        return [
-            figures.draw_focal_rays(result, figures.focus_label(state, result), z_range)
+        drawn = [
+            figures.draw_focal_rays(result, _focus_title(state, result), z_range, legend=False)
             for state, result in zip(states, results)
         ]
+        for figure in drawn:  # "distance from image plane (mm)" is wider than a column
+            figure.axes[0].set_xlabel(FOCUS_X_LABEL)
+        return drawn
     if kind == "field_curvature":
         curvatures = [compute_field_curvature(state) for state in states]
         shifts = [
@@ -317,7 +383,72 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             )
             for state, curvature in zip(states, curvatures)
         ]
-    return [figures.draw_named_plot(state, kind) for state in states]
+    choices = figures.PlotChoices(section=_compared_section(states))
+    return [figures.draw_named_plot(state, kind, choices=choices) for state in states]
+
+
+def _focus_key(states: list[OpticalState]) -> str:
+    """The legend of the rays at focus, once for the row: each wavelength in its colour, as the
+    designs have them, and what the lines across stand for."""
+    found: dict[tuple[float, str], None] = {}
+    for state in states:
+        result = compute_focal_rays(state, largest_angle_field_index(state))
+        if not result.unavailable_reason:
+            for rays, colour in zip(result.wavelengths, result.colours):
+                found[(rays.wavelength_nm, colour)] = None
+    keys = [
+        f'<span class="key"><i style="border-color: {colour}"></i>{wavelength_nm:g} nm</span>'
+        for wavelength_nm, colour in sorted(found)
+    ]
+    keys.append(
+        "<span>Green upright line: the image plane. Dashed: the best focus of each colour.</span>"
+    )
+    return "".join(keys)
+
+
+def _take_footnotes(row: list[Figure]) -> str:
+    """Take the footnotes off a row's figures, which have no room for them at a column's width,
+    and give them as the row's note, each once."""
+    notes: dict[str, None] = {}
+    for figure in row:
+        for text in list(figure.texts):
+            if text.get_position()[1] < 0.5:  # not a caption at the top
+                notes[text.get_text()] = None
+                text.remove()
+    return "".join(f"<span>{html.escape(note)}</span>" for note in notes)
+
+
+def _focus_title(state: OpticalState, result: FocalRaysResult) -> str:
+    """What the rays at focus are of. A beam that a scanning mirror turns is named by its scan
+    angle: its own angle, which ``focus_label`` gives, is that before the mirror."""
+    angles = state.fields[result.field_index].scan_angles_deg
+    if angles:
+        return f"scan angle {max(angles, key=abs):+.1f} deg"
+    return figures.focus_label(state, result)
+
+
+def _field_curvature_key(row: list[Figure]) -> str:
+    """Take the legends off the field curvature plots, where they lie on the curves, and give
+    one for the row."""
+    keys: dict[str, str] = {}
+    for figure in row:
+        legend = figure.axes[0].get_legend() if figure.axes else None
+        if legend is None:
+            continue
+        for line, text in zip(legend.get_lines(), legend.get_texts()):
+            keys[text.get_text()] = to_hex(line.get_color())
+        legend.remove()
+    return "".join(
+        f'<span class="key"><i style="border-color: {colour}"></i>{html.escape(name)}</span>'
+        for name, colour in keys.items()
+    )
+
+
+def _compared_section(states: list[OpticalState]) -> str:
+    """The section every design's ray diagram is drawn in, as the row shares its axes: from above
+    if some scan in x and none in y, else from the side."""
+    swept = {section for state in states for section in swept_sections(state)}
+    return X_SECTION if swept == {X_SECTION} else Y_SECTION
 
 
 def figure_width_inches(design_count: int) -> float:
@@ -352,6 +483,14 @@ def _has_data(axes: Axes) -> bool:
     return any(len(collection.get_offsets()) for collection in axes.collections)
 
 
+def _chart_notes(notes: list[str]) -> str:
+    """What is said under an overlay: why parts of its curves are dashed."""
+    if not notes:
+        return ""
+    said = "".join(f"<p>{html.escape(note)}</p>" for note in notes)
+    return f'<div class="chart-notes"><p>Dashed:</p>{said}</div>'
+
+
 def build_comparison_html(designs: list[ComparedDesign]) -> str:
     """The whole page: a column for each design.
 
@@ -372,28 +511,51 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
     rows = [_readouts_row(summaries)]
     width_inches = figure_width_inches(count)
     for kind, title in COMPARED_PLOTS:
-        row = _row_figures(states, kind)
+        note, stacked = "", False
+        if kind == "ray_diagram":
+            row, note, stacked = comparison_rays.ray_diagram_row(
+                states, _compared_section(states), width_inches, figure_width_inches(1)
+            )
+            note = html.escape(note)
+        else:
+            row = _row_figures(states, kind)
         drawn = [bool(figure.axes) and _has_data(figure.axes[0]) for figure in row]
         if not any(drawn):
             continue  # no design has this plot: no row
-        for figure in row:
-            fit_to_column(figure, width_inches, FIGURE_ASPECTS.get(kind))
-            if kind == "ray_diagram":
+        if kind == "ray_diagram":  # drawn at the column's width and to one scale already
+            for figure in row:
                 thin_rays(figure)
-        share_axis_limits(row)
-        cells = "".join(
-            _plot_cell(figure, title, each.name) if has_plot else _missing_cell(figure)
-            for figure, has_plot, each in zip(row, drawn, designs)
-        )
-        rows.append(_row_html(title, count, cells))
+        else:
+            note = _take_footnotes(row)
+            if kind == "focal_rays":
+                note = _focus_key(states) + note
+            elif kind == "field_curvature":
+                note = _field_curvature_key(row) + note
+            elif kind == "ray_fan":
+                for figure in row:  # "image plane error (µm)" is higher than the plot
+                    figure.axes[0].set_ylabel("error (µm)")
+            for figure in row:
+                fit_to_column(figure, width_inches, FIGURE_ASPECTS.get(kind))
+            share_axis_limits(row)
+        if stacked:
+            cells = _stacked_cells(row, title, [each.name for each in designs], drawn)
+        else:
+            cells = "".join(
+                _plot_cell(figure, title, each.name) if has_plot else _missing_cell(figure)
+                for figure, has_plot, each in zip(row, drawn, designs)
+            )
+        rows.append(_row_html(title, count, cells, note))
 
     names = [each.name for each in designs]
     metrics = [comparison_metrics.design_metrics(each.state) for each in designs]
+    for found, each in zip(metrics, designs):
+        if each.figures is not None:
+            comparison_metrics.add_search_figures(found, each.figures)
     overlays = "".join(
         f'<div class="card span-3"><div class="card-head"><div><h2>{html.escape(title)}</h2>'
         f'<p class="sub">Every design on one pair of axes</p></div></div>'
-        f"{chart_html(chart)}</div>"
-        for title, chart in comparison_charts.overlay_charts(names, states)
+        f"{chart_html(chart)}{_chart_notes(notes)}</div>"
+        for title, chart, notes in comparison_charts.overlay_charts(names, states)
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     sections = (
@@ -401,7 +563,7 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
             "summary",
             "Summary",
             f"{count} designs",
-            comparison_metrics.summary_table_html(names, metrics),
+            comparison_metrics.summary_table_html(names, metrics, _colour_note(designs)),
         )
         + (
             report_sections.part_html(

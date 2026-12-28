@@ -21,13 +21,14 @@ import copy
 import types
 import typing
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Any, Protocol
 
 import numpy as np
 
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.state import OpticalState
 
@@ -207,6 +208,9 @@ class Curve:
         Said at that line.
     can_be_finer : bool
         True if there is more between the points: ``Search.curve`` works it out.
+    has_places : bool
+        False if an angle has no place in an image, as where the light leaves parallel for an
+        objective, for which an ideal lens stands on the bench.
     """
 
     across: str
@@ -215,6 +219,12 @@ class Curve:
     good: float
     good_words: str
     can_be_finer: bool = False
+    has_places: bool = True
+
+
+# The measure of the search for lenses onto a detector: light outside a lens's stated clear aperture
+# does not count. The bench counts what gets through the whole glass (``core.collection``).
+LIGHT_IN_A_MOUNT = "Light on the detector, in a mount"
 
 
 @dataclass(frozen=True)
@@ -255,8 +265,15 @@ class ReportedDesign:
         What to know before building it.
     title : str
         For a design beside the list, what it is: "Best single lens". Empty for one found.
+    also : str
+        Another lens to buy that this design stands for, as the two have the same optics.
+    doubt : str
+        Why its figures are not to be relied on as the others' are, in a few words: "beyond the
+        maker's data (11.5\u00b0)". Empty if they are.
     curve : Curve or None
         None if the search has no such figure.
+    warning : str
+        What must be seen in the list already, in a few words: "light lost in the lens 33.0 %".
     """
 
     key: str
@@ -274,8 +291,11 @@ class ReportedDesign:
     lengths: tuple[Length, ...] = ()
     notes: tuple[str, ...] = ()
     title: str = ""
+    also: str = ""
+    doubt: str = ""
     places: tuple[tuple[str, float], ...] = ()
     curve: Curve | None = None
+    warning: str = ""
 
     @property
     def lens_count(self) -> int:
@@ -286,6 +306,12 @@ class ReportedDesign:
     def name(self) -> str:
         """Its part numbers, front to back."""
         return " + ".join(part.part_number for part in self.parts)
+
+    @property
+    def heading(self) -> str:
+        """What it is, its part numbers, and the lens it stands for too."""
+        named = f"{self.name}, or {self.also}" if self.also else self.name
+        return f"{self.title}: {named}" if self.title else named
 
     @property
     def swapped(self) -> Part | None:
@@ -411,10 +437,13 @@ class SearchProgress:
 @dataclass(frozen=True)
 class SearchResult:
     """What a search hands back when it ends: the report to show, and each of its designs, by its
-    key, as a bench to open."""
+    key, as a bench: as the search judged it (``benches``) and, where that is not what is opened,
+    as the versions that go on the user's bench, first the one that is shown (``on_bench``,
+    ``found_on_bench``)."""
 
     report: SearchReport
     benches: dict[str, OpticalState]
+    on_bench: dict[str, list[NamedDesign]] = field(default_factory=dict)
 
 
 class RunningSearch(Protocol):
@@ -474,6 +503,11 @@ class Search(Protocol):
         """The design of that key in the last report, as a bench to open."""
         ...
 
+    def versions(self, key: str) -> list[NamedDesign]:
+        """That design's versions to keep beside each other, the one to open first; empty if it
+        has only the one."""
+        ...
+
 
 def design_figures(measure: Measure, design: ReportedDesign, brief: bool = False) -> str:
     """The figures of the design itself, each with its place: "0.97 middle \u00b7 0.85 edge"; its
@@ -488,14 +522,16 @@ def design_figures(measure: Measure, design: ReportedDesign, brief: bool = False
 
 def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False) -> str:
     """What the tolerancing suggests, in the words used everywhere; empty for another measure. With
-    ``brief``, for a narrow place where the whole sentence stands beside it."""
+    ``brief``, for a narrow place where the whole sentence stands beside it; a figure in doubt
+    (``ReportedDesign.doubt``) then has a question mark."""
     if not measure.in_practice:
         return ""
     if design.value is None:
-        return "not toleranced"
+        return f"not toleranced, {design.doubt}" if design.doubt and not brief else "not toleranced"
     if brief:
-        return f"in practice {measure.text(design.value)}"
-    return f"tolerancing suggests {measure.text(design.value)} in practice"
+        return f"in practice {measure.text(design.value)}" + ("?" if design.doubt else "")
+    said = f"tolerancing suggests {measure.text(design.value)} in practice"
+    return f"{said}, {design.doubt}" if design.doubt else said
 
 
 def length_words(length_mm: float) -> str:

@@ -1,0 +1,339 @@
+"""The light collection search from a tissue phantom behind an objective (#593, recipe B): the
+photons as a source, how closely their light is packed, the bounds, a search checked by the bench's
+own analysis, the form, and its use from scripts and by agents.
+
+The lenses and the photons are few, so that the tests take seconds."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core import (
+    collection_adapter,
+    collection_bench_form,
+    collection_bounds,
+    collection_phantom,
+    collection_problem,
+    collection_results,
+    collection_search,
+)
+from raycrafter.core.collection_phantom import CENTRE, EDGE, phantom_source, source_problem
+from raycrafter.core.collection_scene import (
+    LensSlot,
+    ceiling,
+    check_scene,
+    recipe_a,
+    scene_from_plain,
+    scene_to_plain,
+)
+from raycrafter.core.collection_search import search_collection
+from raycrafter.core.collection_trace import scores
+from raycrafter.core.state import OpticalState, state_to_dict
+from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
+
+FEW = LensSlot(focal_length_range_mm=(15.0, 21.0), diameter_range_mm=(24.0, 25.6))
+
+
+def fewer_photons(patch) -> None:
+    patch.setattr(collection_phantom, "HALF_THE_PHOTONS", 2**15)
+    patch.setattr(collection_phantom, "FEWEST_PHOTONS", 2**11)
+    patch.setattr(collection_phantom, "PHOTONS_A_RUN", 2**16)
+    patch.setattr(collection_phantom, "CHECK_PHOTONS", 2**17)
+    for name, value in (
+        ("FIRST_TUNING_RAYS", 256),
+        ("TUNING_RAYS", 1024),
+        ("LEADER_STARTS", 8),
+        ("LEADER_REFINED", 2),
+        ("FIRST_TRY_STARTS", 8),
+        ("FIRST_TRY_REFINED", 2),
+    ):
+        patch.setattr(collection_results, name, value)
+    patch.setattr(collection_bounds, "FORWARD_RAYS", 512)
+    patch.setattr(collection_bounds, "BACKWARD_RAYS", 2048)
+    patch.setattr(collection_search, "LEADERS_KEPT", 12)
+
+
+@pytest.fixture(autouse=True)
+def few_photons(monkeypatch):
+    fewer_photons(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def bench() -> Bench:
+    made = Bench(empty=True)
+    made.set_finite_object(True)
+    made.set_field_wavelengths([520.0])
+    made.set_source_medium("WATER")
+    made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    made.set_emitter(depth_um=300.0)
+    return made
+
+
+@pytest.fixture(scope="module")
+def light(bench):
+    with pytest.MonkeyPatch.context() as patch:
+        fewer_photons(patch)
+        source = bench.phantom_light(field_width_mm=0.8)
+        collection_phantom.phantom_rays(source, 64, 0)
+        yield source
+
+
+def small_scene(light, **settings):
+    scene = recipe_a(cubes=1, cube="C4W", suppliers=("Thorlabs",), source=light, **settings)
+    return replace(
+        scene, parts=tuple(FEW if isinstance(each, LensSlot) else each for each in scene.parts)
+    )
+
+
+@pytest.fixture(scope="module")
+def found(light):
+    with pytest.MonkeyPatch.context() as patch:
+        fewer_photons(patch)
+        yield collection_results.finish(search_collection(small_scene(light)))
+
+
+# --- the source ---
+
+
+def test_a_bench_without_phantom_or_objective_says_what_to_do(bench):
+    assert "no tissue phantom" in source_problem(OpticalState())
+    unmarked = bench._state()
+    unmarked = replace(unmarked, elements=[])
+    assert "No objective is marked" in source_problem(unmarked)
+    assert source_problem(bench._state()) == ""
+    with pytest.raises(ValueError, match="does not fit"):
+        bench.phantom_light(field_width_mm=500.0)
+    with pytest.raises(ValueError, match="wider than 0"):
+        bench.phantom_light(field_width_mm=0.0)
+
+
+def test_what_stands_behind_the_objective_does_not_matter_and_the_bench_stays(light):
+    other = Bench(empty=True)
+    other.set_finite_object(True)
+    other.set_field_wavelengths([520.0])
+    other.set_source_medium("WATER")
+    other.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    other.set_tissue_phantom("ZINTER_2011_LS100")
+    other.set_emitter(depth_um=300.0)
+    other.add_lens("AC254-050-A")
+    before = state_to_dict(other._state())
+    source = other.phantom_light(field_width_mm=0.8)
+    assert state_to_dict(other._state()) == before
+    mine, theirs = collection_phantom.bench_of(source), collection_phantom.bench_of(light)
+    assert len(mine.elements) == len(theirs.elements) == 1
+    assert mine.emitter == theirs.emitter and mine.emitter.radius_um == pytest.approx(400.0)
+
+
+def test_the_photons_are_even_and_those_of_the_figure_are_others(light):
+    everyone = collection_phantom._photons(light.bench, collection_phantom.SEARCH_SEED).start
+    wide = np.hypot(*everyone[:2])
+    inside = np.quantile(wide, 0.5)
+    shares = [
+        np.mean(np.hypot(*collection_phantom.phantom_rays(light, 1024, seed).start[:2]) < inside)
+        for seed in range(24)
+    ]
+    assert np.std(shares) < 0.85 * np.sqrt(0.25 / 1024)  # taken at random they scatter by that much
+    figure = collection_phantom.figure_rays(light)
+    assert not np.isin(figure.start[0], everyone[0]).any()
+    assert figure.weight.sum() == pytest.approx(1.0)
+    parts = [collection_phantom.figure_rays(light, part).weight.size for part in (CENTRE, EDGE)]
+    of_all = np.array(parts) / figure.weight.size  # by area: 1/16, and 1 - 0.81
+    assert of_all == pytest.approx([0.0625, 0.19], abs=0.02)
+
+
+def test_the_photons_spread_as_the_benchs_own_do(light):
+    """The bench hands them out with the least scattered first: a list cut short is too narrow."""
+    state = collection_phantom.bench_of(light)
+    phantom, emitter = collection_phantom.design_phantom(state)
+    (whole,) = collection_phantom.phantom_objective_rays(state, phantom, emitter, 2**17, 1, 77)
+    rays = {name: np.asarray(whole.leaving.rays[name], float) for name in "xyzLMN"}
+    far = collection_phantom.start_z_mm(state) + 60.0 - rays["z"]
+    theirs = np.hypot(
+        rays["x"] + far * rays["L"] / rays["N"], rays["y"] + far * rays["M"] / rays["N"]
+    )
+    x, y, slope_x, slope_y, along = collection_phantom.figure_rays(light).start
+    ours = np.hypot(x + 60.0 * slope_x / along, y + 60.0 * slope_y / along)
+    for within_mm in (8.0, 12.0, 20.0):
+        assert np.mean(ours < within_mm) == pytest.approx(np.mean(theirs < within_mm), abs=0.012)
+
+
+def test_the_light_is_packed_closest_first(light):
+    sizes = np.linspace(0.0, 400.0, 200)
+    most = collection_phantom.most_light_in(light, sizes)
+    assert most[0] == 0.0 and most[-1] == pytest.approx(1.0)
+    assert (np.diff(most) >= 0.0).all() and (np.diff(most, 2) <= 1e-9).all()
+    # No detector sees more than that much: here one of 5 mm behind nothing, over every angle
+    rays = collection_phantom.figure_rays(light)
+    lands = np.hypot(rays.start[0], rays.start[1]) < 2.5
+    assert lands.mean() < collection_phantom.most_light_in(light, 2.5**2)
+
+
+# --- the scene and the engine ---
+
+
+def test_a_scene_with_a_phantom_goes_through_plain_data(light):
+    scene = small_scene(light)
+    check_scene(scene)
+    assert scene.wavelengths_nm == (520.0,) and scene.source_name == "objective"
+    assert scene_from_plain(scene_to_plain(scene)) == scene
+    with pytest.raises(ValueError, match="one wavelength, its own: 520 nm"):
+        check_scene(replace(scene, wavelengths_nm=(555.0,)))
+
+
+def test_room_is_kept_free_behind_the_objective(light):
+    prepared = collection_problem.prepare(small_scene(replace(light, room_mm=30.0)))
+    chosen = np.array([[prepared.slot_rows[0][0], prepared.slot_rows[1][0]]])
+    starts, _least, _most = collection_problem.pair_starts(prepared, chosen, 4, 0)
+    assert (starts[..., 0] >= 30.0).all()
+
+
+def test_no_design_beats_its_bound(light):
+    prepared = collection_problem.prepare(small_scene(light))
+    first, last = prepared.slot_rows
+    limits = []
+    for rows, is_last in ((first, False), (last, True)):
+        look = collection_bounds.first_look(prepared, rows, is_last)
+        limits.append(
+            collection_bounds.slot_bounds(prepared, rows, is_last, look, float(look.max()))
+        )
+    bound = collection_bounds.pair_bounds(prepared, *limits)
+    pairs = np.array([[one, other] for one in range(len(first)) for other in range(len(last))])
+    chosen = np.array([[first[one], last[other]] for one, other in pairs])
+    _score, gaps, _ = collection_problem.evaluate(
+        prepared, chosen, collection_problem.pair_starts(prepared, chosen, 4, 0)
+    )
+    rays = collection_phantom.figure_rays(light)
+    score = scores(prepared.lenses, prepared.path, rays, chosen, gaps, 0)
+    assert score.max() > 0.2
+    assert (score <= bound[pairs[:, 0], pairs[:, 1]] + 1e-9).all()
+
+
+# --- the result ---
+
+
+def test_the_bench_agrees_with_the_search_from_other_photons(found):
+    best = found.designs[0]
+    assert best.score > 0.2 and best.score <= found.ceiling
+    allowed = 4.0 * np.hypot(best.score_error, best.checked_error)
+    assert 0.0 < allowed < 0.02
+    assert best.checked == pytest.approx(best.whole_glass_score, abs=allowed)
+    assert 0.0 < best.edge_score <= best.centre_score + 0.05
+
+
+def test_the_design_stands_behind_the_users_own_objective_and_phantom(found, light):
+    state = found.designs[0].state
+    theirs = collection_phantom.bench_of(light)
+    assert state.elements[0] == theirs.elements[0]
+    assert state.tissue_phantom == theirs.tissue_phantom and state.light_guide is None
+    assert state.detector is not None
+    gap = state.elements[1].z - collection_phantom.start_z_mm(state)
+    assert gap == pytest.approx(found.designs[0].gaps_mm[0])
+
+
+def test_what_is_said_is_of_the_objectives_light(found):
+    plain = collection_results.result_to_plain(found)
+    assert plain["designs"][0]["delivered_from_field_edge"] is not None
+    assert "light that leaves the objective" in " ".join(plain["notes"])
+    shown = collection_adapter.report_of("asked", found).report
+    said = repr(shown)
+    assert "guide" not in said.replace("guided", "")
+    assert shown.order_words.startswith("Shares of the light that the objective collects.")
+    names = [fact.name for fact in shown.designs[0].facts]
+    assert names[:2] == ["Centre of the field", "Edge of the field"]
+    assert "\u00b1" in shown.designs[0].facts[2].value  # its statistical error
+
+
+def test_designs_closer_than_their_errors_are_about_the_same(found):
+    one = found.designs[0]
+    other = replace(one, ranking=one.ranking - 0.02)
+    assert not collection_results.are_tied(one, other)
+    unsure = [replace(each, score_error=0.02) for each in (one, other)]
+    assert collection_results.are_tied(*unsure)
+
+
+# --- the form and the agents ---
+
+
+def test_the_form_asks_for_the_bench_only_when_it_needs_it(bench):
+    now = [OpticalState()]
+    form = collection_adapter.joined_form(lambda: now[0])
+    values = form.starting_values()
+    assert form.problem(values) == ("", "")
+    from_phantom = {**values, "source": collection_bench_form.PHANTOM}
+    row, why = form.problem(from_phantom)
+    assert row == "source" and "no tissue phantom" in why
+    now[0] = bench._state()
+    assert form.problem(from_phantom) == ("", "")
+    shown = {row.key for row in form.every_row if row.shown is None or row.shown(from_phantom)}
+    assert {"field_mm", "behind_mm"} <= shown and not {"source_mm", "colours"} & shown
+    said = " ".join(
+        [form.asked(from_phantom), *form.hints(from_phantom).values()]
+        + [" ".join(line) for line in form.outlook(from_phantom)]
+    )
+    assert "guide" not in said and "520 nm" in said
+    form.sketch(from_phantom)
+    two = form.outlook({**from_phantom, "most_lenses": 2})
+    assert "It takes about 6 minutes" in [heading for heading, _ in two]
+
+
+def test_an_agents_scene_gets_the_designs_phantom(bench):
+    asked = []
+
+    class Jobs:
+        def start(self, scene, threads, time_limit_s):
+            asked.append(scene)
+            return "1"
+
+        def status(self, job_id):
+            return {"job_id": job_id}
+
+    start = collection_search_job_tools(
+        Jobs(), lambda: (state_to_dict(bench._state()), "headless")
+    )[0]
+    scene = {
+        "source": {"kind": "phantom", "field_width_mm": 0.8},
+        "parts": [{"kind": "lens"}, {"kind": "lens"}],
+        "detector": {"part_number": "PDA45"},
+    }
+    start(scene)
+    made = scene_from_plain(asked[0])
+    assert made.source == phantom_source(bench._state(), 0.8)
+    with pytest.raises(ValueError, match="no width"):
+        start({**scene, "source": {"kind": "phantom", "width": 1}})
+
+
+def test_the_ceiling_is_that_of_the_packed_light(light):
+    scene = small_scene(light)
+    small = replace(scene, detector=replace(scene.detector, part_number=None, size_mm=0.5))
+    assert ceiling(small) < ceiling(scene) <= 1.0
+
+
+def test_it_says_that_the_objectives_housing_is_not_known(bench, light):
+    """A datasheet objective ends at its back aperture, here 29 mm from the tissue: inside the
+    housing of a real one."""
+    form = collection_adapter.joined_form(bench._state)
+    values = {**form.starting_values(), "source": collection_bench_form.PHANTOM}
+
+    def said_of(values) -> str:
+        return " ".join(" ".join(line) for line in form.outlook(values))
+
+    assert "back aperture, 29 mm from the tissue" in said_of(values)
+    assert "housing" not in said_of({**values, "behind_mm": 46.0})
+    assert collection_phantom.starts_at(light) == "back aperture"
+
+
+def test_an_emitter_as_small_as_the_lasers_focus_is_not_the_scanned_field():
+    made = Bench(empty=True)
+    made.set_finite_object(True)
+    made.set_field_wavelengths([520.0])
+    made.set_source_medium("WATER")
+    made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    form = collection_adapter.joined_form(made._state)
+    (field,) = next(row for row in form.rows if row.key == collection_bench_form.FIELD).boxes
+    for radius_um, width_mm in ((0.5, collection_bench_form.USUAL_FIELD_MM), (400.0, 0.8)):
+        made.set_emitter(shape="disc", radius_um=radius_um)
+        assert field.follows(form.starting_values()) == width_mm

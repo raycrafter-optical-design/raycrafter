@@ -63,13 +63,13 @@ class BeamExpanderMethods:
     ) -> BeamExpanderResult:
         """Find a beam expander (or reducer) made of two or three catalogue lenses.
 
-        The light that comes in is parallel and leaves parallel. It takes about a minute, less with
+        The light that comes in is parallel and leaves parallel. It takes 1 to 4 minutes, less with
         ``as_built=False``. The bench is neither used nor changed.
 
         Parameters
         ----------
         beam_in_mm : float
-            The width of the beam in front: an evenly lit beam's diameter, a Gaussian beam's at
+            The beam diameter in front: an evenly lit beam's diameter, a Gaussian beam's at
             1/e^2.
         beam_out_mm, ratio : float, optional
             The width behind, or how many times that in front it is. Give one. Under the width in
@@ -103,7 +103,8 @@ class BeamExpanderMethods:
             Of the lenses. By default up to twice the clear width that the wider beam needs, and
             one-inch lenses in any case.
         any_coating : bool
-            False: only parts sold with a coating made for all the wavelengths.
+            False: only parts sold with a coating made for all the wavelengths. True: any part,
+            which takes up to 5 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional

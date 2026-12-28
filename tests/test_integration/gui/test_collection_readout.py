@@ -173,5 +173,5 @@ def test_the_same_bench_gives_the_same_share_of_a_guides_light_everywhere(applic
     assert collection_report.collection_tile(model.compute_collection())[0] == shown
     assert percent_text(bench._tools.get_light_delivered()["delivered"]) == shown
     metrics = comparison_metrics.design_metrics(model.state)
-    assert percent_text(metrics[comparison_metrics.GUIDE_LIGHT_DELIVERED] / 100.0) == shown
+    assert percent_text(metrics[comparison_metrics.LIGHT_COLLECTED] / 100.0) == shown
     window.close()

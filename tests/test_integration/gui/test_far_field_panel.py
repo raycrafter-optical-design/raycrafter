@@ -31,7 +31,8 @@ def test_parallel_light_is_drawn_against_the_angle_and_an_image_in_micrometres(a
     tabs = window.tabs_holding(panel)
     assert tabs.isTabEnabled(tabs.indexOf(panel))
     assert [name.toPlainText() for name in panel.axis_names] == ["x angle (µrad)", "y angle (µrad)"]
-    assert picture_lines(panel) == [FAR_FIELD_LINE]
+    # The beam expander's laser is Gaussian, so its circle is not the plain Airy circle.
+    assert picture_lines(panel) == [f"{FAR_FIELD_LINE}\nEquivalent Airy circle"]
     title = panel.plot_widget.getPlotItem().titleLabel.text
     assert "refocused)" in title
     assert "Airy angle" in panel.toolTip() and "far field" in panel.toolTip()

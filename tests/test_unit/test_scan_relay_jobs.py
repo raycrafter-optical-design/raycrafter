@@ -93,9 +93,13 @@ def test_the_worker_saves_a_design_with_its_scanner(tmp_path, server):
     assert design["lenses"] == 4 and design["scan_lens_count"] == 2
     assert design["light"].startswith("At the back aperture")
     opened = call(server, "load_project", {"file_path": design["project_file"]})
-    assert len(opened["elements"]) == 5
-    named = call(server, "list_designs", {})
-    assert "With the CRS 8 kHz" in json.dumps(named)
-    scanned = call(server, "choose_design", {"name": design["design_with_scanner"]})
-    assert len(scanned["elements"]) == 6
+    # The scanner first: at one wavelength, five angles; the fixed beams beside it
+    assert len(opened["elements"]) == 6 and len(opened["fields"]) == 5
+    assert opened["elements"][-1]["sine_condition"]
+    named = json.dumps(call(server, "list_designs", {}))
+    assert all(name in named for name in design["bench_designs"])
+    assert design["bench_designs"][0].startswith("CRS 8 kHz")
+    assert design["bench_objective"]["focal_length_mm"] == 15.0
+    fixed = call(server, "choose_design", {"name": design["bench_designs"][1]})
+    assert len(fixed["elements"]) == 5 and len(fixed["fields"]) == 9
     assert callable(scan_relay_worker.serve)
