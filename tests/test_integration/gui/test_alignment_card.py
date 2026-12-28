@@ -189,6 +189,7 @@ def test_the_card_has_no_text_but_its_ring_numbers(window):
 
 def test_the_laser_power_example_opens_with_its_plate_ready_to_turn(application):
     window = MainWindow()
+    window.resize(1280, 800)  # in a narrow one the bar puts its settings away
     window.show()
     window.tools.choose_tool(Tool.ADD_PARAXIAL_LENS)  # whatever was in use before
     window.files.new_from_example("Laser power control, half-wave plate and cube")
