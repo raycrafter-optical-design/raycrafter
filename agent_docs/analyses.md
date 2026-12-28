@@ -436,7 +436,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
   `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
-  `formula_range_notes`). Absorption data are used only near their
+  `formula_range_notes`; `extrapolated_index_warnings`: the same at the design's own wavelengths, among the
+  bench's warnings: status line, `DesignSummary`, report). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
   `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
   `absorption_data` (water's k from Hale, `c.materials.absorption_source`). `CentralRayPath.black_boxes`

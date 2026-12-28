@@ -16,7 +16,9 @@ data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd dPgF ...`
 wavelengths) is within a few 1e-5 to 1e-4. The file says so (``zmx_left_out``), and the
 surface's comment names the material (``MATERIAL_MARKER``) so that the import reads it back as
 water, not as a model glass that looks like it. A custom medium is already a model glass. A
-catalogue glass keeps its name, and ``zmx_export.glass_catalogues`` lists its catalogue. A
+catalogue glass keeps its name, and ``zmx_export.glass_catalogues`` lists its catalogue; but
+one used at a wavelength where Zemax refuses it is written, marked and read back as a medium of
+our own is (``zmx_glass_range``, ``index_fit_for``). A
 window is two flat
 surfaces like any lens; its material is one the vendors' Zemax files name too (the catalogues
 that hold it are listed in ``window_catalogues``), or a model glass. The glass written on the
@@ -63,10 +65,13 @@ from __future__ import annotations
 import functools
 import math
 import warnings
+from collections.abc import Iterable
 
 import numpy as np
+from optiland.materials import Material
 from optiland.optic import Optic
 
+from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.materials import (
     AIR,
     DIAMOND,
@@ -81,6 +86,7 @@ from raycrafter.core.optic_builder import _medium_behind, glass
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.windows import make_window
+from raycrafter.core.zmx_glass_range import refused_wavelengths_um, zemax_range_um
 from raycrafter.core.zmx_import_lenses import DEFAULT_SEMI_APERTURE_MM, lens_semi_aperture
 from raycrafter.core.zmx_import_surfaces import ClearAperture, MediumFace, SurfaceExtras
 from raycrafter.lenscatalog.catalog import UNCOATED
@@ -173,36 +179,56 @@ def medium_surface_numbers(state: OpticalState, source_medium: str | None = None
 
 def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
     """The index, Abbe number (at the d line) and dPgF of each surface's glass that is written as
-    a model glass although it is not one in Optiland: the media of RayCrafter's own data and the
-    window materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS``. By the number of the surface it follows.
+    a model glass although it is not one in Optiland: the media of RayCrafter's own data, the
+    window materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS`` and the catalogue glasses Zemax would
+    refuse at one of the design's wavelengths. By the number of the surface it follows.
 
     The three numbers are the model glass nearest the material's own index over the design's
-    wavelengths (``model_glass_for``), so that Zemax's index is RayCrafter's there (#241).
-
-    ``optic_builder.glass`` gives every system the same material object for a name, so a surface
-    is matched to its name by identity.
+    wavelengths (``model_glass_for``, ``index_fit_for``), so that Zemax's index is RayCrafter's
+    there (#241).
     """
-    names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
-    by_identity = {id(glass(name)): name for name in names}
-    wavelengths_um = [float(wavelength) for wavelength in optic.wavelengths.get_wavelengths()]
-    found: dict[int, tuple[float, float, float]] = {}
-    for number, surface in enumerate(optic.surfaces.surfaces):
-        name = by_identity.get(id(surface.material_post))
-        if name is not None:
-            found[number] = model_glass_for(name, wavelengths_um)
-    return found
+    wavelengths_um = _wavelengths_um(optic)
+    return {
+        number: index_fit_for(name, wavelengths_um)
+        if named_material(name) is None
+        else model_glass_for(name, wavelengths_um)
+        for number, name in named_materials(optic).items()
+    }
 
 
 def named_materials(optic: Optic) -> dict[int, str]:
     """The name of each surface's material that ``named_model_glasses`` writes as a model glass,
-    by the number of the surface it follows."""
+    by the number of the surface it follows.
+
+    ``optic_builder.glass`` gives every system the same material object for a name, so a surface
+    is matched to a material of our own by identity. A catalogue's glass holds its name.
+    """
     names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
     by_identity = {id(glass(name)): name for name in names}
-    return {
-        number: name
-        for number, surface in enumerate(optic.surfaces.surfaces)
-        if (name := by_identity.get(id(surface.material_post))) is not None
-    }
+    wavelengths_um = _wavelengths_um(optic)
+    found: dict[int, str] = {}
+    for number, surface in enumerate(optic.surfaces.surfaces):
+        material = surface.material_post
+        if id(material) in by_identity:
+            found[number] = by_identity[id(material)]
+        elif isinstance(material, Material) and written_as_index(material.name, wavelengths_um):
+            found[number] = material.name
+    return found
+
+
+def _wavelengths_um(optic: Optic) -> list[float]:
+    return [float(wavelength) for wavelength in optic.wavelengths.get_wavelengths()]
+
+
+def written_as_index(material: str, wavelengths_um: list[float]) -> bool:
+    """True for a catalogue glass that Zemax would refuse at one of the wavelengths (um,
+    ``zmx_glass_range``), if RayCrafter has an index for it at all of them: carried far enough,
+    some infrared formulas give none, and such a glass keeps its name."""
+    if named_material(material) is not None or not refused_wavelengths_um(material, wavelengths_um):
+        return False
+    return _has_index(material, wavelengths_um) and _is_a_glass(
+        index_fit_for(material, wavelengths_um)
+    )
 
 
 def _is_a_glass(numbers: tuple[float, float, float]) -> bool:
@@ -211,13 +237,25 @@ def _is_a_glass(numbers: tuple[float, float, float]) -> bool:
     return all(math.isfinite(x) for x in numbers) and index_d > 1.0 and abbe_d > 0.0
 
 
-def _fit_at(material: str, wavelengths_um: list[float], weight: float):
+_F_TO_C_UM = (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0)
+
+
+def _fit_at(
+    material: str,
+    wavelengths_um: list[float],
+    weight: float,
+    grid_um: tuple[float, float] = _F_TO_C_UM,
+):
     return fit_model_glass(
-        lambda wavelength: glass(material).n(wavelength),
-        wavelengths_um,
-        (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
-        weight,
+        lambda wavelength: glass(material).n(wavelength), wavelengths_um, grid_um, weight
     )
+
+
+def _has_index(material: str, wavelengths_um: Iterable[float]) -> bool:
+    """True if the material's formula gives a number at every one of the wavelengths (um)."""
+    with np.errstate(invalid="ignore"):
+        index = glass(material).n(np.asarray(sorted(wavelengths_um), dtype=float))
+    return bool(np.all(np.isfinite(np.asarray(index, dtype=float))))
 
 
 def model_glass_miss(
@@ -281,6 +319,63 @@ def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, 
     return numbers
 
 
+def index_fit_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
+    """The (nd, Vd, dPgF) of the model glass written for a catalogue glass outside its formula's
+    limits: the one nearest its index at the wavelengths (um) themselves.
+
+    Unlike ``model_glass_for`` it need not be like the glass from F to C, as the file is right only
+    at the design's wavelengths anyway: of the same weights, the first that keeps
+    ``INDEX_PROMISE`` is used, else the nearest. Up to three wavelengths are then exact for all but
+    a few glasses; for more, optical glasses are followed to 1e-5 to 3e-4, and
+    ``glasses_written_as_index`` tells the user by how much.
+    """
+    # Some infrared formulas give no number in the visible: those are fitted over their own limits.
+    grid_um = _F_TO_C_UM
+    if not _has_index(material, np.linspace(*_F_TO_C_UM, 31)):
+        grid_um = zemax_range_um(material) or _F_TO_C_UM
+    nearest, least_miss = (math.nan, math.nan, math.nan), math.inf
+    for weight in (FIT_WEIGHT, *REFIT_WEIGHTS):
+        numbers = _fit_at(material, wavelengths_um, weight, grid_um)
+        if not _is_a_glass(numbers):
+            continue
+        miss = model_glass_miss(material, numbers, wavelengths_um)
+        if miss < least_miss:
+            nearest = (float(numbers[0]), float(numbers[1]), float(numbers[2]))
+            least_miss = miss
+        if miss <= INDEX_PROMISE:
+            break
+    return nearest
+
+
+def glasses_written_as_index(state: OpticalState) -> list[str]:
+    """For each catalogue glass of the bench that a ZMX file holds only as an index, what to tell
+    the user: which glass, and why."""
+    wavelengths_um = sorted({light.wavelength_nm / 1000.0 for light in state.fields})
+    in_lenses = [
+        surface.material_after
+        for lens in state.lenses
+        if not lens.is_paraxial
+        for surface in lens.surfaces_in_use()
+    ]
+    media = [state.source_medium, *(element.medium_after for element in state.elements)]
+    told = []
+    for material in dict.fromkeys([*in_lenses, *media]):
+        if not written_as_index(material, wavelengths_um):
+            continue
+        low_um, high_um = zemax_range_um(material) or (0.0, math.inf)  # (it has limits: refused)
+        refused = ", ".join(
+            f"{value * 1000.0:g}" for value in refused_wavelengths_um(material, wavelengths_um)
+        )
+        miss = model_glass_miss(material, index_fit_for(material, wavelengths_um), wavelengths_um)
+        told.append(
+            f"the glass {material} by name: Zemax refuses it at {refused} nm (its formula is for "
+            f"{low_um * 1000.0:.0f} to {high_um * 1000.0:.0f} nm), so it is written as a model glass "
+            "with RayCrafter's index at the design's wavelengths"
+            + (f" (to {miss:.0e})" if miss > INDEX_PROMISE else "")
+        )
+    return told
+
+
 def window_catalogues(state: OpticalState) -> list[str]:
     """The Zemax glass catalogues the bench's windows need, each once, in bench order."""
     names: list[str] = []
@@ -331,9 +426,18 @@ def _built_in_numbers() -> dict[str, tuple[float, float]]:
 
 def named_material(name: str) -> str | None:
     """``name`` if it is a material ``named_model_glasses`` writes as a model glass (the media of
-    RayCrafter's own data and ``WINDOW_MATERIALS_AS_MODEL_GLASS``), else None. What the marker
-    ``zmx_import_surfaces.MATERIAL_MARKER`` may name."""
+    RayCrafter's own data and ``WINDOW_MATERIALS_AS_MODEL_GLASS``) at any wavelength, else None."""
     return name if name in (*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS) else None
+
+
+def marked_material(name: str) -> str | None:
+    """The material a file's comment names behind ``zmx_import_surfaces.MATERIAL_MARKER``: one of
+    ``named_material``, or a catalogue glass (one written as its index); None if neither."""
+    own = named_material(name)
+    if own is not None or not name:
+        return own
+    entry = find_glass(name)
+    return None if entry is None else entry.name
 
 
 def medium_for_glass(glass_name: str) -> str | None:

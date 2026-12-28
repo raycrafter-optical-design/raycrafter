@@ -9,7 +9,7 @@ import json
 from html import escape
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QEnterEvent, QFont, QKeyEvent, QPainter, QPaintEvent, QPen
 from PyQt6.QtWidgets import (
     QAbstractButton,
@@ -66,7 +66,10 @@ def first_page_drawings() -> dict[str, tuple[FoldedDrawing, int | None]]:
 
 
 class ChoiceCard(QAbstractButton):
-    """One search to choose: its drawing, its name and what it does."""
+    """One search to choose: its drawing, its name and what it does.
+
+    The card that Enter would choose is lit, and the pointer takes that with it: never two at once.
+    """
 
     def __init__(self, form: SearchForm, drawing: FoldedDrawing | None, chosen: int | None) -> None:
         super().__init__()
@@ -79,14 +82,18 @@ class ChoiceCard(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def enterEvent(self, event: QEnterEvent | None) -> None:
-        """Show that it can be clicked."""
+        """The pointer moves the keyboard's place here, from the card or button that had it."""
         super().enterEvent(event)
-        self.update()
+        before = self._focused()
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        for widget in (before, self):  # a window in the background tells neither
+            if widget is not None:
+                widget.update()
 
-    def leaveEvent(self, event: QEvent | None) -> None:
-        """As before the pointer came."""
-        super().leaveEvent(event)
-        self.update()
+    def _focused(self) -> QWidget | None:
+        """What has the keyboard's place in this window, also while another window is in front."""
+        window = self.window()
+        return None if window is None else window.focusWidget()
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
         """Enter chooses, as the space bar does."""
@@ -101,7 +108,7 @@ class ChoiceCard(QAbstractButton):
         """A sheet of paper with the drawing above the words."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        lit = self.underMouse() or self.hasFocus()
+        lit = self._focused() is self
         painter.setBrush(QColor(palette.MEDALLION if lit else palette.PAPER))
         painter.setPen(QPen(QColor(palette.ACCENT if lit else palette.BORDER), 1.6 if lit else 1.0))
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
