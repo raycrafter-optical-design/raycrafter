@@ -18,7 +18,6 @@ shows and sets a ``LensAberrations``.
 from __future__ import annotations
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -41,6 +40,7 @@ from raycrafter.core.aberrated_lens import (
 )
 from raycrafter.core.state import DEFAULT_WAVELENGTH_NM, LensAberrations
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, GROUP_GAP_PX, SLIM_PROPERTY, number_box
+from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.scaled_slider import CentredSlider
 from raycrafter.gui.style import check_box
 from raycrafter.gui.tool_icons import close_icon
@@ -357,36 +357,3 @@ class AberrationPanel(QFrame):
             return
         petzval = waves(petzval_um(aberrations), self.wavelength_nm)
         self.petzval_label.setText(f"{petzval:.2f} λ")
-
-
-class ElidedLabel(QLabel):
-    """A one-line label that shortens its text with "…" when it has too little room, so a long
-    name or note never widens the panel or runs past its edge. Shortened, its tooltip is its
-    whole text."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.full_text = ""
-        self.label_tooltip = ""  # the tooltip while the text is whole
-        self.setMinimumWidth(1)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-
-    def set_full_text(self, text: str) -> None:
-        """Show ``text``, shortened to fit."""
-        self.full_text = text
-        self._show_elided()
-
-    def setToolTip(self, text: str) -> None:  # noqa: N802 (Qt's name)
-        self.label_tooltip = text
-        self._show_elided()
-
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
-        super().resizeEvent(event)
-        self._show_elided()
-
-    def _show_elided(self) -> None:
-        metrics = self.fontMetrics()
-        shown = metrics.elidedText(self.full_text, Qt.TextElideMode.ElideRight, self.width())
-        if shown != self.text():
-            self.setText(shown)
-        super().setToolTip(self.label_tooltip if shown == self.full_text else self.full_text)

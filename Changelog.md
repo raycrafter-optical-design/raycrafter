@@ -75,6 +75,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **No number loses its first digits.** In a narrow window "Ø 2.5 mm" over the card read "5 mm". A plot's reading is now shown whole or left out (hover for it), and drop-downs and titles that are too narrow end in "…", never in part of a number.
 - **The OPD fan of a perfect wavefront** is a flat line with P-V 0 λ, not rounding noise that fills the plot.
 - **The Cooke triplet and the reverse telephoto from *Help > Examples*** are no longer titled "imported from tmpXXXX.zmx, modified".
 - **The tolerance report of a design that is blurred before any build error** says so first, and that it cannot tell which errors matter. It read "Must do: nothing".

@@ -16,12 +16,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QPushButton, QWidget
 
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, drop_down, group, number_box, page_row
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.eyepiece_control import EyepieceBar
 
 NUMBER_BOX_WIDTH_PX = 106  # holds "10000.0 mm", with room for Linux's wider serif
@@ -30,7 +31,7 @@ CHOICE_BOX_MARGIN_PX = 40  # a drop-down's arrow and margins, beside its text
 # A kind with more inputs than this has them in a dialog, as the bar has no room for them at
 # 1150 px.
 MAX_INPUTS_ON_BAR = 4
-WIDE_TITLE_WIDTH_PX = 140  # holds "Newtonian telescope"
+WIDE_TITLE_WIDTH_PX = 190  # holds "Schmidt-Cassegrain telescope" in Windows' wider serif
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
 PANEL_TITLE_WIDTH_PX = 230  # beside one button: "Remote focusing: try it yourself"
@@ -99,7 +100,7 @@ class InstrumentSettings(QWidget):
     def __init__(self) -> None:
         super().__init__()
         layout = page_row(self)
-        self.title_label = QLabel()
+        self.title_label = ElidedLabel()
         self.title_label.setFixedWidth(TITLE_WIDTH_PX)
         layout.addWidget(self.title_label)
 
@@ -185,7 +186,7 @@ class InstrumentSettings(QWidget):
         """Show an instrument's name and inputs, without emitting a signal."""
         if kind.name != self.kind_shown:
             self._make_boxes(kind)
-        self.title_label.setText(name)
+        self.title_label.set_full_text(name)
         self.title_label.setToolTip(kind.title)
         self.detach_button.setVisible(not kind.single_part)  # a cage cube is one part
         for input_name, box in self.boxes.items():
