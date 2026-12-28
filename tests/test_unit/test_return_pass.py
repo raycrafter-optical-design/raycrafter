@@ -39,6 +39,14 @@ def refused(tools, message: str, tool_name: str, *args, **kwargs) -> None:
 # ----------------------------------------------------------------------- sending it back
 
 
+def test_the_gaps_that_repeat_the_way_there_are_those_with_a_return_element_behind():
+    places = return_pass.layout(double_pass_bench().model.state)
+    assert places is not None
+    repeats = [index for index in range(-1, BEHIND + 1) if places.repeats_a_gap(index)]
+    assert repeats == [MIRROR, SECOND_AGAIN]  # not behind the last return element
+    assert [places.first_pass_gap(index) for index in repeats] == [SECOND, FIRST]
+
+
 def test_the_light_goes_back_to_the_first_lens_behind_the_last_fold():
     tools = tools_for_empty_bench()
     tools.add_lens("AC254-050-A")

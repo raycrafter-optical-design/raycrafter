@@ -95,10 +95,15 @@ class ReturnPassLayout:
         pass, any other's is itself."""
         return self.twin(index) if self.is_return(index) else index
 
+    def repeats_a_gap(self, index: int) -> bool:
+        """True if the gap behind this element is one of the first pass, met again: the element
+        behind it is a return element."""
+        return self.is_return(index + 1)
+
     def first_pass_gap(self, index: int) -> int:
-        """The gap to edit for the gap behind this element: one between the mirror and the last
-        return element is a gap of the first pass."""
-        return 2 * self.mirror - index - 1 if self.mirror <= index < self.last else index
+        """The gap to edit for the gap behind this element: one that repeats a gap of the first
+        pass (``repeats_a_gap``) is that gap."""
+        return 2 * self.mirror - index - 1 if self.repeats_a_gap(index) else index
 
 
 def layout(state: OpticalState) -> ReturnPassLayout | None:

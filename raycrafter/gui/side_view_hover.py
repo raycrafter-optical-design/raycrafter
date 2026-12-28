@@ -185,6 +185,7 @@ class SideViewHover(_SideViewPart):
         self.selected_index = element_index
         if len(self.element_graphics) == len(self.model.state.elements):
             self.refresh_element_colours()
+        self.gap_dimensions.place()  # a label left out for room shows beside what is selected
         self.element_selected.emit(element_index)
 
     def set_hovered_element(self, element_index: int | None) -> None:
@@ -386,6 +387,7 @@ class SideViewHover(_SideViewPart):
             return
 
         view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
+        self.gap_dimensions.set_pointer(scene_position)  # may show a label left out for room
         gap = self.gap_dimensions.gap_at(scene_position)
         self.detector.set_hovered(gap is None and self.detector.is_at(view_point))
         hovered_index = (

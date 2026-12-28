@@ -605,7 +605,12 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
   beside another, with a dotted leader back to its gap (`place_labels`, #303). They keep clear of
-  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). Tab / Shift+Tab in
+  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). No gap that repeats one of
+  the way there is dimensioned (`c.return_pass.ReturnPassLayout.repeats_a_gap`). Gaps inside an
+  assembly without a warning (`may_hide`) get the lowest row only, longest first
+  (`fit_in_lowest_row`; `KEEP_HIDDEN_PX` against flicker); those left out (`crowded_out`, still in
+  `gaps`, label invisible) show above the rest while hovered (`set_pointer`) or a neighbour is
+  selected (`place_above`). Tab / Shift+Tab in
   the box accept it and open the next / previous typeable gap's box along the axis, none past the
   ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
 - `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same
