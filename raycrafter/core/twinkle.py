@@ -36,9 +36,10 @@ mirror is first is not stated; it is the smaller, so it cannot be behind a movin
 
 **Mirrors** are the parts list's: elliptical, elliptical and, in the middle, 3 inch round.
 
-**The beam** is 4.39 mm wide, the file's entrance pupil, here the 1/e^2 width of a Gaussian beam. The
-file also has a 2 mm aperture in front of the scanner, noted "MEASURED: ~2.0mm beam". The width is an
-input because the size of the spot turns on it (``test_twinkle``).
+**The beam** is Gaussian and 2.4 mm wide (1/e^2): that gives the two-photon spot the paper measured
+(``test_twinkle``). The paper does not state its width, and the sources disagree: the NA of 0.7 the paper
+expects needs about 4.4 mm, which is also the file's entrance pupil (4.39 mm), but the file has a 2 mm
+aperture in front of the scanner too, noted "MEASURED: ~2.0mm beam". So the width is an input.
 
 Not on the bench: the windows of the scanner box, the objective's mount, the collection path, and what
 is in front of the scanners. This module has no Qt code; its kind is ``KIND``.
@@ -78,7 +79,8 @@ from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.scanners import find_scanner
 
 WAVELENGTH_NM = 920.0
-BEAM_DIAMETER_MM = 4.39
+BEAM_DIAMETER_MM = 2.4  # gives the spot the paper measured
+PAPER_NA_BEAM_DIAMETER_MM = 4.39  # gives about the NA the paper expects
 SCAN_DEG = 8.0  # each way, of the light: a field 1.3 mm across its diagonal, as the paper's
 MAX_SCAN_DEG = 13.0  # the resonant scanner's own limit
 ANGLE_COUNT = 5
@@ -121,7 +123,7 @@ MAGNIFICATION = 3.824  # beam at the back aperture over beam at the scanners; th
 OBJECTIVE_FOCAL_LENGTH_MM = 12.53
 BACK_APERTURE_MM = 20.0
 BARREL_PER_DEG2 = 2.7e-4  # how much nearer the axis the focus is, per degree squared of scan
-FOCUS_BEHIND_OBJECTIVE_MM = 3.0186  # where the wavefront is best on the axis, 920 nm
+FOCUS_BEHIND_OBJECTIVE_MM = 3.0198  # where the wavefront is best on the axis, 920 nm
 SOURCE_GAP_MM = 60.0  # the light is seen arriving at the scanners
 
 LICENCE = "CC BY 4.0"
