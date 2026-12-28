@@ -78,8 +78,12 @@ def main() -> None:
 
     progress = StartupProgress(raycrafter.__version__)
     progress.message("Starting RayCrafter: loading the GUI toolkit (Qt)...")
+    from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
 
+    # Else moving the 3D view to a window of its own would lose its OpenGL buffers and shaders
+    # (gui.docked_views). Must be set before the application is made.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)  # Qt ignores the options it does not know, e.g. --no-agent-link
     app.setApplicationName("RayCrafter")
     from raycrafter.gui.app_icon import make_app_icon

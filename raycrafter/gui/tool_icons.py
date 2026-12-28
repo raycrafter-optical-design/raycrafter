@@ -750,6 +750,34 @@ def close_icon(size_px: int = 14) -> QIcon:
     return _cross_icon(palette.TEXT_SECONDARY, size_px)
 
 
+def detach_icon(size_px: int = 14) -> QIcon:
+    """An arrow leaving a box: put a view in a window of its own."""
+    return _window_arrow_icon(((7, 7), (12, 2)), ((8, 2), (12, 2), (12, 6)), size_px)
+
+
+def attach_icon(size_px: int = 14) -> QIcon:
+    """An arrow coming into a box: put a view back."""
+    return _window_arrow_icon(((12, 2), (7, 7)), ((7, 3), (7, 7), (11, 7)), size_px)
+
+
+def _window_arrow_icon(
+    shaft: tuple[_Point, _Point], head: tuple[_Point, _Point, _Point], size_px: int
+) -> QIcon:
+    """A box open at its top right corner with an arrow there, in ink on a 14-unit square."""
+    pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
+    pixmap.setDevicePixelRatio(MEDALLION_OVERSAMPLING)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size_px / 14, size_px / 14)
+    painter.setPen(_pen(palette.TEXT, 1.4))
+    painter.drawPolyline(_points((5.5, 4), (2, 4), (2, 12), (10, 12), (10, 8.5)))
+    _line(painter, *shaft)
+    painter.drawPolyline(_points(*head))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def _cross_icon(colour: str, size_px: int) -> QIcon:
     """A plain cross of ``colour`` (grey while disabled)."""
     icon = QIcon()

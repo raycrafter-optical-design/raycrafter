@@ -183,6 +183,10 @@ QPushButton#modeButton[position="alone"] { border-left-width: 1px; border-radius
 QPushButton#modeButton[docked="true"], QPushButton#modeButton[docked="true"]:hover {
     color: $view_button_ink; }
 QPushButton#modeButton[docked="true"]:checked { background: $view_button_ink; color: $paper; }
+/* The 3D view's own buttons: shaped as Bench and 3D, uncoloured. */
+QPushButton#modeButton[plain="true"] { background: $paper; color: $text; }
+QPushButton#modeButton[plain="true"]:hover { background: $accent_tint; }
+QPushButton#modeButton[icononly="true"] { padding: 0px; }
 QFrame#lessonBar { background: $accent_tint; border: 1px solid $accent; border-radius: 6px; }
 QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: $accent_dark; }
 QPushButton#switchToLessonButton { background: $accent; color: $paper;

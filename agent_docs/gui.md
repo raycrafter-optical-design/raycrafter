@@ -688,7 +688,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example submenus of Help (`EXAMPLE_MENUS`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
-  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked or detached; its buttons are
+  `bar_controls.rounded_button` with property `plain` (shaped as Bench and 3D, uncoloured).
 - `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
@@ -703,6 +704,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
   on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown
   (`refresh_3d`); the 3D view (OpenGL) made on first show. Remembered (`SHOWN_KEY`).
+  Detach (the view's top right button) moves the same `View3D` into `View3DWindow` (non-modal
+  QDialog, own undo keys): `detached` is True and `shown` is not VIEW_3D, so `covers` is False
+  while `refresh_3d` goes on. Close or Escape there attaches; 3D raises the window;
+  `close_view_window` when MW closes. Not remembered. The GL items survive the move only with
+  `AA_ShareOpenGLContexts`, set in `gui.app` before the application is made.
 - `bench_viewer`: `BenchViewer`, docked (`docked_views`); its tree keeps Delete/Backspace from
   `MW`'s delete-under-pointer shortcut (`eventFilter`, ShortcutOverride). List of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
