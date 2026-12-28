@@ -222,7 +222,12 @@ def other_coatings_sentence(judged: Sequence[FoundDesign]) -> str:
     how = "as built" if one.score[0] else "on paper"
     figures = f"Strehl ratio {other.score[1]:.2f} {how}, {one.score[1]:.2f} without them"
     if gain >= SEARCHES_DIFFER:
-        said = f"Lenses without a coating for these colours gain {gain:.2f} here: {figures}"
+        # The coated designs that this search came upon are not the best there are: for a scan and tube
+        # lens together 0.64, where a search among coated lenses alone finds 0.85
+        said = (
+            f"Lenses without a coating for these colours gain at most {gain:.2f} here: {figures}, "
+            "and a search with coatings for the colours alone may find better"
+        )
     else:
         said = (
             f"Lenses without a coating for these colours gain nothing to speak of here: {figures}"

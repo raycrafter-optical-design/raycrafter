@@ -97,7 +97,8 @@ def judged(median: float, all_coated: bool, through: float) -> SimpleNamespace:
 def test_it_says_what_lenses_with_another_coating_gain():
     coated, other = judged(0.88, True, 0.97), judged(0.92, False, 0.71)
     said = other_coatings_sentence([other, coated, judged(0.7, True, 0.5)])
-    assert "gain 0.04 here: Strehl ratio 0.92 as built, 0.88 without them" in said
+    assert "gain at most 0.04 here: Strehl ratio 0.92 as built, 0.88 without them" in said
+    assert "a search with coatings for the colours alone may find better" in said
     assert "71 % of the light through instead of 97 %" in said
     assert "nothing to speak of" in other_coatings_sentence([judged(0.88, False, 0.7), coated])
     assert other_coatings_sentence([coated]) == other_coatings_sentence([other]) == ""
