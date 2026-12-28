@@ -119,6 +119,7 @@ from raycrafter.core.tube_lens_search import (
     as_built_wavelengths,
     refuse_unknown_parts,
     rms_error_waves,
+    with_coated,
 )
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
@@ -292,6 +293,7 @@ def _measured(
             *(_on_the_wander_limit(relay, request) if kind == FOUND else []),
         ],
         space_and_pulse=space_and_pulse(without_objective(state), request),
+        all_coated=candidate.all_coated,
         state=state,
         scan_count=candidate.scan_count,
         objective_distance_mm=candidate.objective_mm,
@@ -372,7 +374,7 @@ def _shortlist(candidates: list[_RelayCandidate], request: RelayRequest) -> list
     if request.preferred_supplier is not None:
         own = [each for each in candidates if _wholly_of(each.parts, request.preferred_supplier)]
         chosen += [each for each in _truly_different(own, request.designs) if each not in chosen]
-    return sorted(chosen, key=lambda each: each.merit_waves)
+    return sorted(with_coated(chosen, candidates, request), key=lambda each: each.merit_waves)
 
 
 def _to_build(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesign]:
@@ -388,7 +390,7 @@ def _to_build(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDe
     if preferred is not None:
         own = [each for each in designs if _wholly_of(each.parts, preferred)][: request.designs]
         chosen += [each for each in own if each not in chosen]
-    return chosen
+    return with_coated(chosen, designs, request)
 
 
 # ------------------------------------------------------------------ to buy

@@ -139,6 +139,7 @@ from raycrafter.core.tube_lens_search import (
     as_built_wavelengths,
     refuse_unknown_parts,
     rms_error_waves,
+    with_coated,
 )
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
@@ -319,6 +320,7 @@ def _measured(
             *_room_note(candidate, request),
         ],
         space_and_pulse=space_and_pulse(state, request),
+        all_coated=candidate.all_coated,
         state=state,
         scan=scan_measures(state, light, measures, catalog),
     )
@@ -727,6 +729,7 @@ def _shortlist(
     if preferred is not None:  # the preferred supplier's own best must be among them
         own = [each for each in candidates if _wholly_of(each.parts, preferred)]
         chosen += [each for each in _truly_different(own, request.designs) if each not in chosen]
+    chosen = with_coated(chosen, candidates, request)
     chosen.sort(key=_promise)
     return chosen[: request.designs] if stopped else chosen
 

@@ -7,7 +7,8 @@ nothing of RayCrafter's bench: the recipe turns what it finds into designs and c
 **What is searched** (measured for tube lenses, #593):
 
 - one lens: every lens of the focal length is traced;
-- two lenses: every pair in every orientation, their gap set by the focal length, is traced;
+- two lenses: every pair in every orientation, their gap set by the focal length, has its third-order
+  aberrations summed; the best ``TRACED_PAIRS`` sums are traced;
 - three lenses: every triple in every orientation, the first gap on a grid
   (``SearchTask.first_gap_shares``) and the second set by the focal length, has its third-order
   aberrations summed; the best ``TRACED_TRIPLES`` sums are traced.
@@ -43,6 +44,11 @@ from raycrafter.core.search_limits import TaskLimits, each_place
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
 
+# The best third-order sums of pairs that are traced. Measured by tracing every pair (#593): of the 400
+# scan lenses that go on, the deepest stood at place PLACE among the sums, those of the ten best at DEEP
+TRACED_PAIRS = 10_000
+# Pairs are ranked with light a little further over a rim than triples: they are few
+RIM_USE_OF_PAIRS = 1.2
 TRACED_TRIPLES = 20_000  # the best third-order sums that are traced
 # How many of the best go on, by number of lenses (0: all): of triples, to have the first gap
 # moved. A pair's one gap is set by the focal length already.
@@ -434,10 +440,11 @@ def _all_single(task: SearchTask, coverage: Coverage) -> _Candidates:
 
 
 def _all_pairs(task: SearchTask, coverage: Coverage, progress: Progress, stop: Stop) -> _Candidates:
-    """Every pair, its gap set by the focal length; the allowed ones traced."""
+    """Every pair, its gap set by the focal length: the third-order sums of the allowed ones, then
+    real rays through the best."""
     count = len(task.lenses)
     everyone = np.arange(count)
-    found = _Candidates()
+    by_sums = _Candidates()
     block = max(1, ROWS_AT_A_TIME // max(count, 1))
     for start in range(0, count, block):
         if stop():
@@ -449,10 +456,22 @@ def _all_pairs(task: SearchTask, coverage: Coverage, progress: Progress, stop: S
         coverage.looked_at += len(combination)
         coverage.allowed += int(allowed.sum())
         combination, gaps_mm = combination[allowed], gaps_mm[allowed]
-        _, merit = task.trace(combination, gaps_mm)
-        coverage.traced += len(combination)
-        found.add(combination, gaps_mm, merit)
-        progress(min(1.0, (start + block) / count), "Two lenses: tracing every pair")
+        sums = task.sums(combination, gaps_mm)
+        coverage.summed += len(combination)
+        score = np.where(sums.rim_use < RIM_USE_OF_PAIRS, sums.merit, NOT_ALLOWED)
+        by_sums.add(combination, gaps_mm, score)
+        by_sums = by_sums.only_best(TRACED_PAIRS)
+        progress(
+            0.5 * min(1.0, (start + block) / count), "Two lenses: third-order sums of every pair"
+        )
+    progress(0.5, "Two lenses: tracing the best sums")
+    combination, gaps_mm, score = by_sums.best(TRACED_PAIRS, 2)
+    usable = score < NOT_ALLOWED
+    combination, gaps_mm = combination[usable], gaps_mm[usable]
+    _, merit = task.trace(combination, gaps_mm)
+    coverage.traced = len(combination)
+    found = _Candidates()
+    found.add(combination, gaps_mm, merit)
     return found
 
 

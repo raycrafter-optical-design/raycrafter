@@ -46,6 +46,9 @@ class LensChoice(Protocol):
     def leave_out(self) -> tuple[str, ...]: ...
 
     @property
+    def any_coating(self) -> bool: ...
+
+    @property
     def designs(self) -> int: ...
 
     @property

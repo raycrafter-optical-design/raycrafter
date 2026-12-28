@@ -406,7 +406,8 @@ class Reporter:
             beside=tuple(others),
             lens_counts=lens_counts_shown(result.by_lens_count, found, others),
             summary=self._lens_count_words(result.lens_count_advice, built)
-            + why_not_the_first(result, found),
+            + why_not_the_first(result, found)
+            + (f" {in_plain_units(result.other_coatings)}" if result.other_coatings else ""),
             range_words="Eight builds in ten",
             order_words=self._order_words(built, has_ties),
             searched=self.searched(result, built, threes),

@@ -112,6 +112,7 @@ from raycrafter.core.tube_lens_search import (
     _truly_different,
     _wholly_of,
     refuse_unknown_parts,
+    with_coated,
 )
 from raycrafter.core.tube_lens_search import (
     _candidates as _found_candidates,
@@ -376,6 +377,7 @@ def _measured(
         measures=measures,
         notes=notes,
         space_and_pulse=space_and_pulse(state, request),
+        all_coated=candidate.all_coated,
         state=state,
         expander=expander,
     )
@@ -525,6 +527,7 @@ def _shortlist(
     preferred = request.preferred_supplier
     if preferred is not None:
         add([c for c in candidates if _wholly_of(c.parts, preferred)], request.designs)
+    shortlist = with_coated(shortlist, candidates, request)
     shortlist.sort(key=lambda candidate: candidate.promise)
     return shortlist[: request.designs] if stopped else shortlist
 

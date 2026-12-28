@@ -89,6 +89,8 @@ class FoundDesign:
     on_bench : list of NamedDesign
         The design as it goes on the bench, where that is not simply ``state``: the first is what
         is opened, the others are kept beside it (``found_on_bench``).
+    all_coated : bool
+        False if a lens of it has no coating made for the wavelengths.
     """
 
     kind: str
@@ -111,6 +113,7 @@ class FoundDesign:
     good_pupil_range_mm: tuple[float, float] | None = None
     same_optics: str = ""
     on_bench: list[NamedDesign] = field(default_factory=list, repr=False)
+    all_coated: bool = True
 
     @property
     def lens_count(self) -> int:
@@ -195,6 +198,9 @@ class TubeLensResult:
         The best design judged with one, two and three lenses, and which were not searched.
     lens_count_advice : str
         Whether another lens is worth it, in plain words.
+    other_coatings : str
+        In a search with any coating: what lenses without a coating for the wavelengths gain over
+        the best design that has none of them; empty if that is not known.
     """
 
     request: SearchLimits
@@ -208,6 +214,7 @@ class TubeLensResult:
     seconds: float
     by_lens_count: list[LensCountQuality] = field(default_factory=list)
     lens_count_advice: str = ""
+    other_coatings: str = ""
 
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
@@ -220,6 +227,7 @@ class TubeLensResult:
             "coverage": [asdict(each) for each in self.coverage],
             "by_lens_count": [each.to_plain() for each in self.by_lens_count],
             "lens_count_advice": self.lens_count_advice,
+            "other_coatings": self.other_coatings,
             "covered": self.covered,
             "stopped": self.stopped,
             "seconds": round(self.seconds, 1),

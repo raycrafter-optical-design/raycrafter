@@ -18,7 +18,12 @@ from raycrafter.core.adjustments import (
     Stop,
     beside_as_built,
 )
-from raycrafter.core.lens_counts import LENS_COUNTS, lens_count_advice, quality_by_lens_count
+from raycrafter.core.lens_counts import (
+    LENS_COUNTS,
+    SEARCHES_DIFFER,
+    lens_count_advice,
+    quality_by_lens_count,
+)
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
@@ -197,6 +202,38 @@ def advise_designs(
     return False
 
 
+def _light_through(design: FoundDesign) -> float | None:
+    """The share of the light that glass and coatings let through, at the worst colour."""
+    known = [share for share in design.measures.transmission if share is not None]
+    return min(known) if known and len(known) == len(design.measures.transmission) else None
+
+
+def other_coatings_sentence(judged: Sequence[FoundDesign]) -> str:
+    """What lenses without a coating for the wavelengths gain, from the designs of one search with
+    any coating (``COATED_JUDGED`` of its designs without such lenses are judged in any case)."""
+    coated = [design for design in judged if design.all_coated]
+    others = [design for design in judged if not design.all_coated]
+    if not coated or not others:
+        return ""
+    one, other = (max(some, key=lambda design: design.score) for some in (coated, others))
+    if one.score[0] != other.score[0]:  # one was judged as built, the other was not
+        return ""
+    gain = other.score[1] - one.score[1]
+    how = "as built" if one.score[0] else "on paper"
+    figures = f"Strehl ratio {other.score[1]:.2f} {how}, {one.score[1]:.2f} without them"
+    if gain >= SEARCHES_DIFFER:
+        said = f"Lenses without a coating for these colours gain {gain:.2f} here: {figures}"
+    else:
+        said = f"Lenses without a coating for these colours gain nothing to speak of here: {figures}"
+    through, coated_through = _light_through(other), _light_through(one)
+    if through is not None and coated_through is not None:
+        said += (
+            f". They let {100.0 * through:.0f} % of the light through instead of "
+            f"{100.0 * coated_through:.0f} %"
+        )
+    return f"{said}."
+
+
 def compare_lens_counts(
     result: TubeLensResult,
     judged: Sequence[FoundDesign],
@@ -206,7 +243,8 @@ def compare_lens_counts(
     counts: Sequence[int] = LENS_COUNTS,
     most_possible: int | None = None,
 ) -> None:
-    """Fill in a result's best design with each number of lenses, and the advice.
+    """Fill in a result's best design with each number of lenses, the advice, and what lenses
+    without a coating for the wavelengths gain.
 
     Parameters
     ----------
@@ -221,6 +259,9 @@ def compare_lens_counts(
     """
     if not judged:
         return
+    result.other_coatings = other_coatings_sentence(judged)
+    if result.other_coatings:
+        result.covered.append(result.other_coatings)
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
         judged, known, searched, impossible, result.designs, counts, result.stopped
