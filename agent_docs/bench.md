@@ -549,7 +549,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
   `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
   for the objective, and no places "in the image"). Beside the designs: `apart` and the first pair to buy, with how much of
-  the back aperture it fills. Tests `test_scan_relay_adapter`.
+  the back aperture it fills. *The light goes to: the next mirror* (`goes_to`, `onto_mirror`) asks for the beam's width there and
+  hides the objective's rows; no text may then speak of an objective (a test looks). Tests `test_scan_relay_adapter`.
 - The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
   menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench;
   its rows for free space (`SPACE_PLACES`) and pulses go to the request as in the other forms (`request_limits`).

@@ -234,6 +234,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     lens): curves and measures use that. Relay: `with_real_objective` = `c.sine_lens` of `objective_for` (given, else 15 mm, else the shortest
     for NA 0.95), focused again. A thin ideal lens there flatters (0.02 to 0.12 at f = 15 to 10 mm). The bench's tolerance set has every
     colour, and the scan-to-tube gap as compensator. Window: `SearchResult.on_bench` -> `WorkerSearch.versions` -> `OpticalModel.open_versions`.
+  - Onto a NEXT SCAN MIRROR in place of an objective: `RelayRequest.next_mirror` (None, `PLAIN` or a scanner's part number;
+    `back_aperture_mm` is then the beam's width on it, `NEXT_MIRROR_SPACE_MM` the room). The search is the same: only the words
+    (`arrives_at`) and the bench differ: `put_between_mirrors`, no ideal lens; the scanner stands still (`angle_count=1`), for a
+    catalogue scanner cannot be told not to scan and owns the fields.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`);
     `c.relay_search` `find_scan_relays`: which relays are built in full comes from `_expected_error` (`c.build_model`);
     `on_better` first while the lists are made (`_EarlyBest`).

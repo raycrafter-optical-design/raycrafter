@@ -30,7 +30,7 @@ from raycrafter.core import focusing
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
 from raycrafter.core.build_model import imaging_model
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.found_on_bench import objective_for, put_on_bench
+from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.mounting_loss import mounting_loss_waves
@@ -38,7 +38,6 @@ from raycrafter.core.oriented_lenses import SearchLenses
 from raycrafter.core.relay_lists import SearchedRelays, searched_relays
 from raycrafter.core.relay_measures import (
     PERFECT_OBJECTIVE_F_NUMBER,
-    RelayMeasures,
     beam_wander,
     build_relay,
     focus_relay,
@@ -50,6 +49,7 @@ from raycrafter.core.relay_request import (
     FEWEST_OF_SCAN_LENS,
     MOST_LENSES,
     MOST_OF_EACH,
+    PLAIN,
     RelayRequest,
     checked_relay,
     objective_sentences,
@@ -58,12 +58,16 @@ from raycrafter.core.relay_request import (
 from raycrafter.core.relay_result import (
     BETWEEN_PARTS,
     FOUND_APART,
+    WANDER_ROUNDING_PERCENT,
     RelayDesign,
     RelayResult,
     gain_sentence,
     no_relay,
+    on_the_wander_limit,
+    over_the_wander_limit,
     pair_sentence,
     relay_coverage_sentences,
+    where_it_stands,
 )
 from raycrafter.core.relay_task import Relays, RelayTask
 from raycrafter.core.scan_lens_combinations import twins_of
@@ -136,8 +140,6 @@ EXTRA_AS_BUILT = 0
 MODEL_BUILDS = 300
 COMPARED_BUILDS = 20  # of each pair to buy, as in the scan lens search
 PAIRS_TO_BUY = 3
-WANDER_ROUNDING_PERCENT = 0.2  # more than asked that RayCrafter's own numbers may give
-NEAR_THE_LIMIT = 0.85  # from this share of the limit on wander, a design says that it is on it
 MAGNIFICATION_REACH = 0.3  # a pair to buy magnifies within this of what is asked
 SAME_MAGNIFICATION = 0.02
 COLLIMATING_STEPS = 8
@@ -278,6 +280,7 @@ def _measured(
     )
     return RelayDesign(
         kind=kind,
+        next_mirror=request.next_mirror,
         name=relay_name(candidate.parts, candidate.scan_count),
         parts=candidate.parts,
         part_focal_lengths_mm=candidate.part_focal_lengths_mm,
@@ -290,7 +293,7 @@ def _measured(
         measures=measures,
         notes=[
             *candidate.any_coating_notes,
-            *(_on_the_wander_limit(relay, request) if kind == FOUND else []),
+            *(on_the_wander_limit(relay, request) if kind == FOUND else []),
         ],
         space_and_pulse=space_and_pulse(without_objective(state), request),
         all_coated=candidate.all_coated,
@@ -300,18 +303,6 @@ def _measured(
         relay=relay,
         mounting_loss_waves=candidate.mounting_loss_waves,
     )
-
-
-def _on_the_wander_limit(relay: RelayMeasures, request: RelayRequest) -> list[str]:
-    """Says so if the beam moves about as far as it may, as then the limit decided the design."""
-    moves_percent, most_percent = 100.0 * relay.wander_share, request.wander_limit_percent
-    if not NEAR_THE_LIMIT * most_percent <= moves_percent <= most_percent + WANDER_ROUNDING_PERCENT:
-        return []
-    return [
-        f"The beam moves by {moves_percent:.1f} % of the back aperture over the scan, about as far as "
-        f"the limit of {most_percent:g} % lets it: a lower limit gives another design, a higher one "
-        "may give a sharper one"
-    ]
 
 
 def _why_not(design: RelayDesign, request: RelayRequest) -> str:
@@ -325,16 +316,21 @@ def _why_not(design: RelayDesign, request: RelayRequest) -> str:
     if measures.smallest_air_mm is not None and measures.smallest_air_mm < 0.9:
         return "two lenses come too close"
     if not 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
-        return "the beam wanders too far on the back aperture"
+        return f"the beam wanders too far on {request.arrives_at}"
     return why_over_limits(design.space_and_pulse, request)
 
 
 def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
-    """Give each design its scan mirror and an objective of a real one's size, for the bench."""
+    """Give each design its scan mirror and an objective of a real one's size, or the next mirror,
+    for the bench."""
     light = _light(request)
     assert request.back_aperture_mm is not None
     for design in designs:
         assert design.relay is not None
+        if request.next_mirror is not None:
+            part = None if request.next_mirror == PLAIN else request.next_mirror
+            put_between_mirrors(design, light, request.scanner, part, design.relay.beam_mm)
+            continue
         width_mm = max(request.back_aperture_mm, design.relay.beam_mm)
         design.objective = objective_for(
             width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
@@ -532,7 +528,12 @@ def _pair_to_buy(
         notes.append(
             f"It magnifies {relay.magnification:.2f} x, not {request.magnification:.2f} x: the same "
             f"beam at the mirror arrives {relay.beam_mm:.1f} mm wide and fills "
-            f"{100.0 * relay.fills:.0f} % of the back aperture's diameter"
+            f"{100.0 * relay.fills:.0f} % of "
+            + (
+                "the back aperture's diameter"
+                if request.next_mirror is None
+                else "the width asked for on the next mirror"
+            )
         )
     if measures.light_through < 0.999:
         notes.append(
@@ -721,10 +722,8 @@ def _what_was_searched(request: RelayRequest, lenses: SearchLenses) -> list[str]
         f"The scan lens has {request.scan_focal_mm[0]:.3g} to {request.scan_focal_mm[1]:.3g} mm of "
         f"focal length and the tube lens {request.magnification:.3g} times that "
         f"({request.tube_focal_mm[0]:.3g} to {request.tube_focal_mm[1]:.3g} mm), within 1 %. From "
-        f"the mirror to the back aperture is at most {request.longest_mm:.0f} mm.",
-        "The objective is taken as perfect, and stands where the beam moves least: within "
-        f"{request.wander_limit_percent:g} % of its back aperture over the scan. All angles and "
-        "colours are judged in ONE focus.",
+        f"the mirror to {request.arrives_at} is at most {request.longest_mm:.0f} mm.",
+        where_it_stands(request) + " All angles and colours are judged in ONE focus.",
         *limit_sentences(request),
     ]
 
@@ -781,7 +780,7 @@ def _apart(
     except ValueError as reason:
         return None, f"The best two found apart could not be set up for this light: {reason}"
     assert design.space_and_pulse is not None and design.relay is not None
-    design.notes += _over_the_wander_limit(design.relay, request)
+    design.notes += over_the_wander_limit(design.relay, request)
     design.notes += compared_notes(design.space_and_pulse, request)
     return design, ""
 
@@ -789,17 +788,8 @@ def _apart(
 def _not_kept(design: RelayDesign, request: RelayRequest) -> str:
     """Which of the limits a relay to compare with does not keep, in words."""
     assert design.relay is not None and design.space_and_pulse is not None
-    said = _over_the_wander_limit(design.relay, request)
+    said = over_the_wander_limit(design.relay, request)
     return ". ".join([*said, *compared_notes(design.space_and_pulse, request)])
-
-
-def _over_the_wander_limit(relay: RelayMeasures, request: RelayRequest) -> list[str]:
-    if 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
-        return []
-    return [
-        f"The beam moves by {100.0 * relay.wander_share:.1f} % of the back aperture over the scan, "
-        f"more than the {request.wander_limit_percent:g} % asked for"
-    ]
 
 
 def _listed(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesign]:
@@ -952,8 +942,12 @@ def find_scan_relays(
             f"good from {GOOD_STREHL:g}. " + tolerance_sentence(has_image=False)
         )
         covered.append(
-            "In a relay that spacing is the distance between scan lens and tube lens, or the "
-            "objective's own focus. The objective itself is taken to be on the axis."
+            "In a relay that spacing is the distance between scan lens and tube lens"
+            + (
+                ", or the objective's own focus. The objective itself is taken to be on the axis."
+                if request.next_mirror is None
+                else ". The next mirror itself is taken to be on the axis."
+            )
         )
     if not stopped:
         stopped = advise_designs(

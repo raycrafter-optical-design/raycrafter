@@ -14,7 +14,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core.relay_measures import without_objective
-from raycrafter.core.relay_request import LONGEST_SHARE, RelayRequest, checked_relay
+from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import RelayDesign, RelayResult
 from raycrafter.core.relay_search import (
     ADVICE_SHARE,
@@ -27,6 +27,9 @@ from raycrafter.core.scan_relay_form import (
     RELAY_ROOM,
     WANDER,
     angle_at_mirror_deg,
+    by_objective,
+    light_goes_onto_mm,
+    onto_mirror,
     scan_and_tube_form,
     three_wavelengths,
 )
@@ -40,7 +43,7 @@ from raycrafter.core.search_adapter import (
 )
 from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import PULSE
-from raycrafter.core.search_objective import ANGLE, FIELD, is_from_objective, objective_focal_mm
+from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import BOUGHT, FOUND, SIMPLE, Fact, SearchResult
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
@@ -92,12 +95,16 @@ def joined_form() -> SearchForm:
         usual_mm = _usual_length_mm(values)
         if usual_mm is not None:
             simple_mm = usual_mm / LONGEST_SHARE
-            words["longest"] = f"scanner to objective; two simple lenses take {simple_mm:.0f} mm"
+            goal = "next mirror" if onto_mirror(values) else "objective"
+            words["longest"] = f"scanner to {goal}; two simple lenses take {simple_mm:.0f} mm"
         if values["scanner"]:
             widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
             words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
             if values["beam_mm"] > widest_mm:
                 words["beam"] = "wider than the mirror takes: the rest is lost"
+        if onto_mirror(values) and values["next_mirror"] != PLAIN:
+            widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
+            words["next"] += f"; takes {widest_mm:.1f} mm"
         return words
 
     def problem(values: Values) -> tuple[str, str]:
@@ -105,7 +112,7 @@ def joined_form() -> SearchForm:
             mirrors = find_scanner(values["scanner"]).mirrors
             furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
             if angle_at_mirror_deg(values) > furthest_deg + 1e-6:
-                row = FIELD if is_from_objective(values) else ANGLE
+                row = FIELD if by_objective(values) else ANGLE
                 return row, (
                     f"Needs \u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror; this scanner "
                     f"turns the light at most {furthest_deg:g}\u00b0"
@@ -132,8 +139,9 @@ def request_of(values: Values) -> RelayRequest:
     """What the form asks for."""
     limits = {**request_limits({**values, "free_space": False}), "free_space_mm": values["room_mm"]}
     return RelayRequest(
-        back_aperture_mm=values["back_mm"],
-        objective_focal_mm=objective_focal_mm(values) if is_from_objective(values) else None,
+        back_aperture_mm=light_goes_onto_mm(values),
+        next_mirror=values["next_mirror"] if onto_mirror(values) else None,
+        objective_focal_mm=objective_focal_mm(values) if by_objective(values) else None,
         scanner=values["scanner"] or None,
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
@@ -270,7 +278,8 @@ def _share(design: RelayDesign) -> str:
 
 
 def _fills(design: RelayDesign) -> str:
-    return f"{_share(design)} of the back aperture"
+    whole = "the back aperture" if design.next_mirror is None else "the width asked for"
+    return f"{_share(design)} of {whole}"
 
 
 def _gain_words(result: RelayResult) -> str:
@@ -296,12 +305,20 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
     assert isinstance(design, RelayDesign) and design.relay is not None
     relay = design.relay
     cut = 100.0 * (1.0 - relay.edge_share)
+    goal, plane = request.goes_to.removeprefix("the "), request.arrives_at
     facts = [
         Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
         Fact(
             "Beam moves by",
             f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)",
-            f"on the back aperture, over the scan; costs {cut:.1f} % of the light at most",
+            (
+                f"on {plane}, over the scan"
+                + (
+                    f"; costs {cut:.1f} % of the light at most"
+                    if request.next_mirror is None
+                    else ", in per cent of its width"
+                )
+            ),
         ),
         Fact("Magnification", f"{relay.magnification:.2f}\u00d7", "of the beam diameter"),
         Fact(
@@ -309,10 +326,10 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
             "scan lens and tube lens",
         ),
-        Fact("Length", f"{relay.relay_length_mm:.0f} mm", "scanner to objective"),
+        Fact("Length", f"{relay.relay_length_mm:.0f} mm", f"scanner to {goal}"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact(
-            "Angle at the objective", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
+            f"Angle at the {goal}", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
         ),
         light_lost(design, request.wavelengths_nm),
     ]
@@ -338,9 +355,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
 def _advice(request: RelayRequest) -> list[Advice]:
     """Which rows of the form to change where nothing is found."""
     advice: list[Advice] = [
-        (WANDER, "Let the beam move further on the back aperture."),
+        (WANDER, f"Let the beam move further on {request.arrives_at}."),
         ("longest", "Allow a longer design."),
-        (RELAY_ROOM, "Ask for less room to the objective."),
+        (RELAY_ROOM, f"Ask for less room in front of {request.goes_to}."),
     ]
     if request.gdd_limit_fs2 is not None:
         advice.insert(0, (PULSE, "Allow the pulses to be stretched more."))

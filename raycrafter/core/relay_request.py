@@ -1,7 +1,8 @@
 """What is asked of a search for a scan lens and a tube lens together (#593).
 
-``RelayRequest`` is the form: only the objective must be given, by its back aperture or by its focal
-length and NA. The rest starts at what an 8 kHz resonant scanner with a 4 mm beam needs for
+``RelayRequest`` is the form: only what the light goes to must be given: an objective, by its back
+aperture or by its focal length and NA, or the next scanning mirror (``next_mirror``), by the width
+of the beam on it. The rest starts at what an 8 kHz resonant scanner with a 4 mm beam needs for
 two-photon imaging. ``checked_relay`` refuses what makes no sense and fills in the rest. It has no
 Qt code.
 """
@@ -17,6 +18,7 @@ from raycrafter.core.scan_lens_request import (
     _scanner,
     mirror_reach_mm,
     mirror_sentence,
+    widest_beam_mm,
 )
 from raycrafter.core.search_limits import BEHIND, SearchLimits, check_numbers, checked_limits
 from raycrafter.core.tube_lens_request import (
@@ -33,6 +35,8 @@ DEFAULT_BEAM_MM = 4.0
 SCAN_FOCAL_MM = (40.0, 60.0)  # with no range given; no more than gives the tube lens:
 LONGEST_TUBE_FOCAL_MM = 250.0
 FREE_SPACE_MM = 50.0  # between the tube lens and the objective: a dichroic at 45 deg and its cube
+NEXT_MIRROR_SPACE_MM = 18.0  # the same in front of a next mirror: as much as for the first
+PLAIN = "plain"  # a next mirror that is no scanner of the catalogue
 LONGEST_SHARE = 1.25  # of the length of the relay of two thin lenses, 2 (f scan + f tube)
 MOST_MIRROR_DISTANCE_SHARE = 1.6
 FEWEST_OF_SCAN_LENS, MOST_OF_EACH = 2, 3
@@ -44,12 +48,17 @@ MOST_LENSES = 2 * MOST_OF_EACH
 class RelayRequest(SearchLimits):
     """A scan lens and a tube lens to be found together. The limits on pulse stretching are
     ``SearchLimits``'s; its ``free_space_mm`` is the room between the last glass and the
-    objective's back aperture (None: 50 mm).
+    objective's back aperture (None: 50 mm), or the middle of the next mirror (None: 18 mm).
 
     Attributes
     ----------
     back_aperture_mm : float or None
-        The diameter of the objective's back aperture. None: 2 x focal length x NA.
+        The diameter of the objective's back aperture. None: 2 x focal length x NA. With a
+        ``next_mirror``, the width of the beam wanted on it.
+    next_mirror : str or None
+        The light goes onto another scanning mirror and not into an objective: a scanner's part
+        number, or ``PLAIN`` for any other. The light is judged as before: parallel, sharp and
+        still where the mirror stands. None: into an objective.
     objective_focal_mm, objective_na : float or None
         Used where the back aperture is not given.
     objective_angle_deg : float or None
@@ -91,6 +100,7 @@ class RelayRequest(SearchLimits):
     objective_focal_mm: float | None = None
     objective_na: float | None = None
     objective_angle_deg: float | None = None
+    next_mirror: str | None = None
     scanner: str | None = DEFAULT_SCANNER
     field_deg: float | None = None
     beam_diameter_mm: float | None = None
@@ -116,6 +126,16 @@ class RelayRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 30
     adjustments: bool = True
+
+    @property
+    def goes_to(self) -> str:
+        """What the light goes to, in words."""
+        return "the objective" if self.next_mirror is None else "the next mirror"
+
+    @property
+    def arrives_at(self) -> str:
+        """The plane where it is judged, in words."""
+        return "the back aperture" if self.next_mirror is None else "the next mirror"
 
     @property
     def clear_diameter_needed_mm(self) -> float:
@@ -153,6 +173,11 @@ def _aperture(request: RelayRequest) -> float:
         ("objective's NA", na),
     ):
         _positive(name, value)
+    if request.next_mirror is not None:
+        if any(each is not None for each in (focal, na, request.objective_angle_deg)):
+            raise ValueError("Give an objective or the next mirror (next_mirror), not both")
+        if request.back_aperture_mm is None:
+            raise ValueError("Give the width of the beam on the next mirror (back_aperture_mm)")
     if request.back_aperture_mm is not None:
         return float(request.back_aperture_mm)
     if focal is None or na is None:
@@ -195,6 +220,8 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
         With the reason, if a value makes no sense.
     """
     aperture_mm = _aperture(request)
+    if request.next_mirror not in (None, PLAIN):
+        _scanner(str(request.next_mirror))  # refuses one that the catalogue does not have
     field_deg = request.field_deg
     if request.scanner is not None:
         largest = max(each.max_optical_angle_deg for each in _scanner(request.scanner).mirrors)
@@ -225,8 +252,8 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
     if magnification < 1.0:
         raise ValueError(
             f"The beam would get narrower ({beam_mm:g} mm at the mirror, "
-            f"{magnification * beam_mm:g} mm at the objective): this search is for relays that "
-            "widen it or keep its width"
+            f"{magnification * beam_mm:g} mm at {request.goes_to.removeprefix('the ')}): this search is for "
+            "relays that widen it or keep its width"
         )
     wavelengths = checked_wavelengths(request.wavelengths_nm)
     suppliers, preferred = checked_suppliers(request.suppliers, request.preferred_supplier)
@@ -237,7 +264,8 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
             f"to {MOST_LENSES}, the fewest no more than the most"
         )
     low, high = _scan_range(request, magnification)
-    free_mm = FREE_SPACE_MM if request.free_space_mm is None else request.free_space_mm
+    usual_free_mm = FREE_SPACE_MM if request.next_mirror is None else NEXT_MIRROR_SPACE_MM
+    free_mm = usual_free_mm if request.free_space_mm is None else request.free_space_mm
     furthest = request.most_mirror_distance_mm
     if furthest is None:
         furthest = max(MOST_MIRROR_DISTANCE_SHARE * high, request.least_mirror_room_mm)
@@ -280,8 +308,31 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
     return replace(filled, largest_diameter_mm=float(widest))
 
 
+def _next_mirror_sentences(request: RelayRequest) -> list[str]:
+    """What the light at the next mirror is, and what of it is the user's to check."""
+    assert request.beam_diameter_mm is not None and request.magnification is not None
+    beam_mm = request.magnification * request.beam_diameter_mm
+    said = [
+        f"The {request.beam_diameter_mm:g} mm beam arrives {beam_mm:.3g} mm wide on the next mirror, "
+        f"at up to {request.angle_at_objective_deg:.2f} deg to the axis.",
+        f"CHECK THE ROOM FOR THE NEXT MIRROR: at least {request.free_space_mm:g} mm were left from "
+        "the last glass to its middle (free_space_mm).",
+    ]
+    if request.next_mirror != PLAIN:
+        assert request.next_mirror is not None
+        widest_mm = widest_beam_mm(_scanner(request.next_mirror), 0.0)
+        said[0] += (
+            f" The {request.next_mirror}, at 45 deg to the beam and at rest, takes {widest_mm:.1f} mm"
+            + (": THE BEAM IS WIDER, and light is lost there." if beam_mm > widest_mm else ".")
+        )
+    return said
+
+
 def objective_sentences(request: RelayRequest) -> list[str]:
-    """What the light at the objective is, and what of it is the user's to check."""
+    """What the light at the objective or the next mirror is, and what of it is the user's to
+    check."""
+    if request.next_mirror is not None:
+        return _next_mirror_sentences(request)
     assert request.back_aperture_mm is not None and request.magnification is not None
     assert request.beam_diameter_mm is not None
     beam_mm = request.magnification * request.beam_diameter_mm

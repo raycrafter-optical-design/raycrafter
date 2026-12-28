@@ -50,6 +50,22 @@ def test_the_drawing_shows_the_objective_of_the_bench():
     assert name == "objective, f = 15.8 mm" and "the shortest for it in air" in words
 
 
+def test_the_form_for_a_next_mirror_says_nothing_of_an_objective():
+    form = adapter.joined_form()
+    values = values_with(goes_to="mirror", next_mirror="GVS001", room_mm=18.0, longest=400.0)
+    request = adapter.request_of(values)
+    assert (request.back_aperture_mm, request.next_mirror, request.field_deg) == (4.0, "GVS001", 13)
+    assert request.objective_focal_mm is None and form.problem(values) == ("", "")
+    drawn = form.sketch(values)
+    assert not drawn.names and drawn.planes[1].name == "next mirror"
+    shown = [row for row in form.every_row if row.shown is None or row.shown(values)]
+    hints = form.hints(values)
+    said = [hints.get(row.key, row.hint) for row in shown]
+    said += [form.asked(values), form.folded(values), str(form.outlook(values))]
+    assert "objective" not in " ".join(said) and "back aperture" not in " ".join(said)
+    assert not {"objective", "field", "back"} & {row.key for row in shown}
+
+
 @pytest.mark.parametrize(
     ("changes", "row"),
     [

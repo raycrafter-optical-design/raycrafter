@@ -34,6 +34,7 @@ class ScanRelayMethods:
         objective_focal_mm: float | None = None,
         objective_na: float | None = None,
         objective_angle_deg: float | None = None,
+        next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
@@ -85,6 +86,11 @@ class ScanRelayMethods:
         objective_angle_deg : float, optional
             The largest angle to the axis at which the objective takes light: half its field
             number over the focal length of its maker's tube lens. A scan beyond it is refused.
+        next_mirror : str, optional
+            To image the scanner onto the next scanning mirror and not into an objective, as a
+            resonant scanner onto a galvo: its part number (``list_scanners()``), or "plain" for
+            any other. ``back_aperture_mm`` is then the beam's width on it, and ``free_space_mm``
+            the room in front of its middle (18 mm if left out).
         scanner : str or None
             Of ``list_scanners()``, for its largest scan angle. None: give ``field_deg``.
         field_deg : float, optional
@@ -130,7 +136,7 @@ class ScanRelayMethods:
             searched and what was not. To print: ``table()`` (scan lens / tube lens),
             ``lens_count_table()``, ``adjustments_table()``. ``open_found_design`` puts one on the
             bench: the source plane is the middle of the scan mirror, and an ideal lens stands at
-            the back aperture for the objective.
+            the back aperture for the objective, or the next mirror stands there, at rest.
 
         Raises
         ------
@@ -145,12 +151,19 @@ class ScanRelayMethods:
         >>> result = bench.find_scan_relay(back_aperture_mm=20.0)  # doctest: +SKIP
         >>> print(result.table())  # doctest: +SKIP
         >>> _ = bench.open_found_design(result.designs[0])  # doctest: +SKIP
+
+        A resonant scanner onto a galvo, 1 : 1:
+
+        >>> result = bench.find_scan_relay(  # doctest: +SKIP
+        ...     back_aperture_mm=4.0, beam_diameter_mm=4.0, next_mirror="GVS001", most_lenses=4
+        ... )
         """
         request = RelayRequest(
             back_aperture_mm=back_aperture_mm,
             objective_focal_mm=objective_focal_mm,
             objective_na=objective_na,
             objective_angle_deg=objective_angle_deg,
+            next_mirror=next_mirror,
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,

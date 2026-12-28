@@ -312,9 +312,11 @@ def scan_and_tube(
     tube_f_mm: float,
     lenses: int,
     objective_mm: float | None = None,
+    next_mirror: str = "",
 ) -> Sketch:
     """A scan lens and a tube lens that image the scanner onto the objective's back aperture, and
-    behind it the light's way to the sample if the objective's focal length is given."""
+    behind it the light's way to the sample if the objective's focal length is given; or onto a next
+    mirror of that name."""
     slope = math.tan(math.radians(angle_deg))
     tube_z = 2.0 * scan_f_mm + tube_f_mm
     end_z = tube_z + tube_f_mm
@@ -335,7 +337,9 @@ def scan_and_tube(
         ],
         planes=[
             SketchPlane(0.0, 0.8 * beam_mm, MIRROR, "scanner"),
-            SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, REAR_FOCAL_PLANE),
+            SketchPlane(end_z, 0.8 * beam_out_mm, MIRROR, next_mirror)
+            if next_mirror
+            else SketchPlane(end_z, 0.55 * beam_out_mm, PUPIL, REAR_FOCAL_PLANE),
         ],
         names=names,
         spans=[SketchSpan(0.0, end_z, f"about {end_z:.0f} mm")],

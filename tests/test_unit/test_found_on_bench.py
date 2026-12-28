@@ -8,14 +8,17 @@ import numpy as np
 import pytest
 
 from raycrafter.core import project_file
+from raycrafter.core.analysis import trace_spot
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.focusing import is_collimated
 from raycrafter.core.found_on_bench import (
     ASSUMED,
     GIVEN,
     SHORTEST,
     objective_for,
     plain_mirror_mm,
+    put_between_mirrors,
     put_on_bench,
     with_real_objective,
 )
@@ -217,3 +220,22 @@ def test_editing_an_ideal_objective_and_what_it_cannot_do():
     assert any("sine condition" in each for each in left_out_of_zmx(model.state))
     model.set_lens_aberrations(0, LensAberrations())
     assert not model.state.elements[0].sine_condition
+
+
+@pytest.mark.parametrize("next_scanner, name", [(None, "Next scan mirror"), ("GVS001", "GVS001")])
+def test_onto_a_next_mirror_there_is_no_objective_and_the_light_leaves_parallel(
+    judged, next_scanner, name
+):
+    state, light = judged
+    found = FoundDesign.__new__(FoundDesign)
+    found.state, found.notes, found.on_bench = state, [], []
+    put_between_mirrors(found, light, "CRS 8 kHz", next_scanner, 16.0)
+    assert not found.notes
+    scanning, fixed = (each.state for each in found.on_bench)
+    for bench in (scanning, fixed):
+        last = bench.elements[-1]
+        assert name in last.name and last.z == pytest.approx(state.elements[-1].z)
+        assert not any(getattr(each, "is_paraxial", False) for each in bench.elements)
+        assert not any(each.is_back_aperture for each in bench.elements)
+        assert is_collimated(trace_spot(bench))
+    assert len(scanning.fields) == 5  # the first mirror alone turns the beams

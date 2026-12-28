@@ -30,6 +30,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective_focal_mm: float | None = None,
         objective_na: float | None = None,
         objective_angle_deg: float | None = None,
+        next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
@@ -68,7 +69,10 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         20 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
         job_id at once. It does not use or change the design on the bench.
 
-        Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na. Check
+        Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na; or, to
+        image the scanner onto the next scanning mirror (a resonant scanner onto a galvo),
+        next_mirror (a part number of list_scanners, or "plain") with back_aperture_mm the beam's
+        width on it (free_space_mm is then 18, the room for that mirror, to ask for too). Check
         with the user: scanner (a part number of list_scanners, for its largest scan angle; null:
         give field_deg, half the optical scan angle peak to peak); beam_diameter_mm at the scan
         mirror (4); magnification, the beam at the back aperture over that at the mirror (by
@@ -99,6 +103,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             objective_focal_mm=objective_focal_mm,
             objective_na=objective_na,
             objective_angle_deg=objective_angle_deg,
+            next_mirror=next_mirror,
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
@@ -163,7 +168,9 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         the user's to check first, then what was searched and what was not. project_file: open it
         with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle
         wavelength (set_field_wavelengths shows another), and the last element is an ideal objective
-        (bench_objective: its focal length and why that; field_mm, the scan at the sample).
+        (bench_objective: its focal length and why that; field_mm, the scan at the sample). With
+        next_mirror, that mirror stands there at rest, no objective, and the light leaves parallel:
+        "back aperture" and "objective" in the names of the results then mean that mirror.
         bench_designs names its versions, that one first; choose_design(the second) has fixed beams
         at every angle and wavelength, as judged. An error says so if the job is still running,
         failed or was cancelled.
