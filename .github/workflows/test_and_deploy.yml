@@ -14,6 +14,10 @@ on:
       - '*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      python-version:
+        description: Python version to test with
+        default: "3.12"
 
 # A newer push to the same branch or PR cancels the run still going for the older one.
 # Release (tag) runs are never cancelled.
@@ -37,7 +41,8 @@ jobs:
       matrix:
         # Early development: one Python version on Linux only. The wider matrix (all supported
         # Python versions, macOS and Windows) comes back before the first non-preview release.
-        python-version: ["3.12"]
+        # A run by hand can name another version.
+        python-version: ["${{ inputs.python-version || '3.12' }}"]
         os: [ubuntu-latest]
         # The suite in parts, side by side (tests/ci_plugin.py): quicker, and one machine alone ran
         # out of memory. Together they are every test.
