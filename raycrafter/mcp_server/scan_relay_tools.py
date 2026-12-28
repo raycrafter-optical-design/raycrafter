@@ -86,8 +86,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective, e.g. for a dichroic (free_space_mm, 50).
 
         Optional: scan_focal_mm and tube_focal_mm, each [least, greatest] (40 to 60 mm for the
-        scan lens, less where the tube lens would be over 250 mm); longest_mm from the mirror to
-        the back aperture; wander_limit_percent (3), how far the beam may move on the back
+        scan lens, onto a next mirror 60 to 100 mm, less where the tube lens would be over 250 mm);
+        longest_mm from the mirror to the back aperture; wander_limit_percent (3), how far the beam may move on the back
         aperture; fewest_lenses and most_lenses (4, 6) of the two together, 3 to 6; pulse
         stretching as in start_scan_lens_search (largest_gdd_fs2, or pulse_fs with
         longest_pulse_fs); suppliers, preferred_supplier, lens diameters, any_coating, leave_out,

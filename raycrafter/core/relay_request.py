@@ -34,6 +34,8 @@ from raycrafter.core.tube_lens_request import (
 DEFAULT_BEAM_MM = 4.0
 SCAN_FOCAL_MM = (40.0, 60.0)  # with no range given; no more than gives the tube lens:
 LONGEST_TUBE_FOCAL_MM = 250.0
+# Onto a next mirror, where the tube lens is about as long as the scan lens: longer is sharper there
+SCAN_FOCAL_ONTO_MIRROR_MM = (60.0, 100.0)
 FREE_SPACE_MM = 50.0  # between the tube lens and the objective: a dichroic at 45 deg and its cube
 NEXT_MIRROR_SPACE_MM = 18.0  # the same in front of a next mirror: as much as for the first
 PLAIN = "plain"  # a next mirror that is no scanner of the catalogue
@@ -77,7 +79,8 @@ class RelayRequest(SearchLimits):
         the scan lens's. None: what makes the beam fill the back aperture.
     scan_focal_mm, tube_focal_mm : (float, float) or None
         The ranges of the two focal lengths; where both are given, both are kept. None: a scan lens of
-        40 to 60 mm, less where the tube lens would be longer than 250 mm.
+        40 to 60 mm, less where the tube lens would be longer than 250 mm; onto a next mirror 60 to
+        100 mm, less where ``longest_mm`` is too short for that.
     colours_together : bool
         As in ``ScanLensRequest``. One focus serves all wavelengths either way.
     least_mirror_room_mm : float
@@ -188,9 +191,21 @@ def _aperture(request: RelayRequest) -> float:
     return 2.0 * focal * na
 
 
+def _usual_scan_range(request: RelayRequest, magnification: float) -> tuple[float, float]:
+    """The scan lens's focal lengths if no range is given: longer ones onto a next mirror, as far as
+    the greatest length allows."""
+    if request.next_mirror is None:
+        return SCAN_FOCAL_MM
+    low, high = SCAN_FOCAL_ONTO_MIRROR_MM
+    if request.longest_mm is not None:
+        by_length = 1.1 * request.longest_mm / (2.0 * (1.0 + magnification))
+        high = min(high, by_length)
+    return min(low, 0.6 * high), high
+
+
 def _scan_range(request: RelayRequest, magnification: float) -> tuple[float, float]:
     """The scan lens's focal lengths that both ranges allow."""
-    low, high = SCAN_FOCAL_MM
+    low, high = _usual_scan_range(request, magnification)
     if request.scan_focal_mm is not None:
         low, high = _checked_range("focal length of the scan lens", request.scan_focal_mm)
     if request.tube_focal_mm is not None:

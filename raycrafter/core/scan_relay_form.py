@@ -181,8 +181,11 @@ def scan_and_tube_form(longest_mm: Callable[[Values], float | None] | None = Non
         ratio = widened(values)
         # Drawn longer where the room asked for in front or behind needs it: the scanner and the
         # objective are in the outer focal planes of the two
+        middle_mm = 80.0 if onto_mirror(values) else 50.0  # of what the search looks through
+        if onto_mirror(values):
+            middle_mm = min(middle_mm, values["longest"] / (2.2 * (1.0 + ratio)))
         scan_f_mm = max(
-            min(50.0, 250.0 / ratio), values["to_lens_mm"], 1.1 * values["room_mm"] / ratio
+            min(middle_mm, 250.0 / ratio), values["to_lens_mm"], 1.1 * values["room_mm"] / ratio
         )
         drawn = scan_and_tube(
             values["beam_mm"],

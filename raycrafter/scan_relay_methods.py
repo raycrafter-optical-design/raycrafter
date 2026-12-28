@@ -107,7 +107,8 @@ class ScanRelayMethods:
             True if they are used at the same time, so that lateral colour counts.
         scan_focal_mm, tube_focal_mm : float or (float, float), optional
             The ranges of the two focal lengths. By default a scan lens of 40 to 60 mm, less where
-            the tube lens would be longer than 250 mm.
+            the tube lens would be longer than 250 mm; onto a next mirror 60 to 100 mm, less where
+            ``longest_mm`` is too short for that.
         least_mirror_room_mm, most_mirror_distance_mm : float
             From the middle of the mirror to the nearest glass (check that the scanner has room),
             and to the first lens (1.6 x the scan lens's focal length).

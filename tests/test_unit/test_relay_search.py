@@ -342,6 +342,10 @@ def test_the_numbers_of_lenses():
 def test_a_next_mirror_is_asked_for_by_the_beam_on_it():
     filled = checked_relay(RelayRequest(back_aperture_mm=5.0, next_mirror="GVS001"))
     assert filled.magnification == 1.25 and filled.free_space_mm == 18.0
+    # Longer focal lengths than in front of an objective, unless there is no room for them
+    assert filled.scan_focal_mm == (60.0, 100.0)
+    short = checked_relay(RelayRequest(back_aperture_mm=4.0, next_mirror="plain", longest_mm=200))
+    assert short.scan_focal_mm == pytest.approx((33.0, 55.0))
     assert "objective" not in " ".join(objective_sentences(filled)).lower()
     for changed, why in (
         ({"objective_na": 0.8}, "not both"),
