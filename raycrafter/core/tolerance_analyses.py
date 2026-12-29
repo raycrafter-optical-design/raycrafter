@@ -2,9 +2,11 @@
 
 Each build is evaluated by ``tolerancing.evaluate_build`` (its criterion: the worst Strehl
 ratio over a grid of fields, with the image plane refocused and any chosen gaps shimmed). The
-errors come from the design's tolerance set (``tolerances.lens_tolerances``), one ``ErrorTerm``
-for each error a lens can have: decentre and tilt in x and in y, the gap behind it, focal
-length, centre thickness and wedge in x and in y. The source (the scanner, input beam or
+errors come from the design's tolerance set, one ``ErrorTerm`` for each error a part can have
+(``tolerance_terms``). A lens: decentre and tilt in x and in y, the gap behind it, focal
+length, centre thickness and wedge in x and in y. A mirror (#613): decentre in x, in y and along
+the axis, tilt, its turn about the axis, the gap behind it, and a curved one's focal length. The
+source (the scanner, input beam or
 object, #254) has its own: decentre and tilt in x and y and its distance to the first lens
 (``tolerances.source_tolerances``), under ``perturbation.SOURCE_INDEX``; name a term's
 element with ``ToleranceResult.name_of``, which knows it.
@@ -26,6 +28,9 @@ element with ``ToleranceResult.name_of``, which knows it.
   adjusted (none inside an assembly) is tried as a shim against the two focal-length errors that
   cost most with refocus alone; the one that keeps the worst of those builds best is used, if it
   gains at least ``AUTO_PICK_GAIN``.
+
+``ToleranceResult.checked_parts`` says of every part on the bench what was tried on it, and what was
+taken as perfect (``tolerance_coverage``, #614).
 
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
@@ -50,28 +55,22 @@ import numpy as np
 
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
-from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
-from raycrafter.core.return_pass import layout, return_of
+from raycrafter.core.return_pass import layout
 from raycrafter.core.state import (
     BeamField,
     OpticalState,
-    PlacedLens,
     is_beam_splitter_cube,
     is_fold_mirror,
 )
+from raycrafter.core.tolerance_coverage import CheckedPart, checked_parts
 from raycrafter.core.tolerance_set import (
-    ERRORS_OF_TOLERANCE,
     SOURCE_KIND,
-    SOURCE_TOLERANCE_OF,
-    TOLERANCE_NAMES,
 )
+from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
-    lens_tolerances,
-    return_mirror_tolerances,
     source_name,
-    source_tolerances,
     tolerance_set_summary,
     with_tolerances,
 )
@@ -110,7 +109,7 @@ STOP_FILLED_DECENTRE_NOTE = (
     "nothing"
 )
 CUBE_NOTE = (
-    "Beam splitter cubes are taken as perfectly made and placed, as fold mirrors are: only the "
+    "Beam splitter cubes are taken as perfectly made and placed: only the "
     "gaps beside them have errors"
 )
 UNCONVERGED_NOTE = (
@@ -123,48 +122,7 @@ TWIN_OF = {
     "tilt_y_deg": "tilt_x_deg",
     "wedge_y_deg": "wedge_x_deg",
 }
-# How each error is named in words.
-ERROR_WORDS = {
-    "decentre_x_mm": "decentre x",
-    "decentre_y_mm": "decentre y",
-    "tilt_x_deg": "tilt x",
-    "tilt_y_deg": "tilt y",
-    "wedge_x_deg": "wedge x",
-    "wedge_y_deg": "wedge y",
-    "focal_length_percent": "focal length",
-    "centre_thickness_mm": "centre thickness",
-    "gap_mm": "gap behind",
-    "turn_deg": "turn",
-}
-# The source's (#254), where they differ: its gap behind is its distance to the first lens.
-SOURCE_ERROR_WORDS = {**ERROR_WORDS, "gap_mm": "distance to the first lens"}
-
 Progress = Callable[[float, str], None]
-
-
-@dataclass(frozen=True)
-class ErrorTerm:
-    """One error of one lens, or of the source (``element_index`` is then
-    ``perturbation.SOURCE_INDEX``, -1), and its tolerance (± ``tolerance``, in the error's
-    unit)."""
-
-    element_index: int
-    error: str  # a name of ``perturbation.ERROR_KINDS``
-    tolerance: float
-    name: str  # e.g. "AC300-100-B: decentre x"
-
-    def errors(self, value: float) -> dict[int, ElementErrors]:
-        """The build errors with this error at ``value`` and every other at 0."""
-        return {self.element_index: ElementErrors(**{self.error: value})}
-
-    def to_dict(self) -> dict:
-        """The term in plain numbers."""
-        return {
-            "element": self.element_index,
-            "error": self.error,
-            "tolerance": self.tolerance,
-            "name": self.name,
-        }
 
 
 @dataclass
@@ -341,6 +299,13 @@ class ToleranceResult:
     # z of the design's evaluation plane (mm) while it is separate: the plane every build is
     # judged at and refocused (not the image plane); None while builds are judged at the image.
     evaluation_z_mm: float | None = None
+    # Every part on the bench with what was tried on it, and what was taken as perfect (#614)
+    checked_parts: list[CheckedPart] = field(default_factory=list)
+
+    @property
+    def unchecked_optics(self) -> list[CheckedPart]:
+        """The lenses and mirrors that were taken as perfect: the result says nothing of them."""
+        return [part for part in self.checked_parts if part.is_unchecked_optic]
 
     def name_of(self, element_index: int) -> str:
         """The name of a lens, or of the source for ``perturbation.SOURCE_INDEX`` (never look
@@ -373,6 +338,7 @@ class ToleranceResult:
                 "from_field": self.grid.field_index,
             },
             "tolerance_set": self.tolerance_set,
+            "checked_parts": [part.to_dict() for part in self.checked_parts],
             "compensator_gaps": [
                 {"element": index, "name": self.gap_name(index), "design_length_mm": length_mm}
                 for index, length_mm in zip(self.compensator_gaps, self.gap_lengths_mm, strict=True)
@@ -387,61 +353,6 @@ class ToleranceResult:
             "seconds": self.seconds,
             "notes": list(self.notes),
         }
-
-
-def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
-    """Every error of every lens with a tolerance above 0 among the included kinds. The gaps
-    that are shimmed (``compensator_gaps``) and the gap to the image plane have no error. The
-    source's errors come first, if its kind is included (``tolerances.source_tolerances``). The
-    mirror that sends the light back (#588) has its tilt (``return_mirror_tolerances``)."""
-    included = state.tolerances.included_tolerances
-    terms = []
-    if SOURCE_KIND in included:
-        source = source_name(state)
-        tolerances = source_tolerances(state)
-        for name in SOURCE_TOLERANCE_OF:
-            tolerance = getattr(tolerances, name)
-            if tolerance > 0.0:
-                terms += [
-                    ErrorTerm(
-                        SOURCE_INDEX, error, tolerance, f"{source}: {SOURCE_ERROR_WORDS[error]}"
-                    )
-                    for error in ERRORS_OF_TOLERANCE[name]
-                ]
-    places, mirror = layout(state), return_mirror_tolerances(state)
-    for index, element in enumerate(state.elements):
-        if places is not None and mirror is not None and index == places.mirror:
-            tolerances = mirror
-        elif isinstance(element, PlacedLens):
-            tolerances = lens_tolerances(state, index)
-        else:
-            continue
-        for name in TOLERANCE_NAMES:
-            tolerance = getattr(tolerances, name)
-            if name not in included or not tolerance > 0.0:
-                continue
-            if name == "gap_mm" and (index in compensator_gaps or _inside_one_part(state, index)):
-                continue
-            for error in ERRORS_OF_TOLERANCE[name]:
-                name_of_lens = build_name(state, index)
-                terms.append(
-                    ErrorTerm(index, error, tolerance, f"{name_of_lens}: {ERROR_WORDS[error]}")
-                )
-    return terms
-
-
-def build_name(state: OpticalState, index: int) -> str:
-    """What an element is called in the analysis: one met again on the way back of a return pass
-    (#588) says so, as it is the same part as one in front."""
-    name = state.elements[index].name
-    return name if return_of(state, index) is None else f"{name} (way back)"
-
-
-def _inside_one_part(state: OpticalState, element_index: int) -> bool:
-    """True if the gap behind this element lies inside a part that is made in one piece (a cage
-    cube, #450): it neither varies from build to build nor can be shimmed."""
-    members = single_part_indices(state, element_index)
-    return members is not None and element_index != members[-1]
 
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
@@ -654,6 +565,7 @@ def run_tolerance_analysis(
             notes=[*notes, UNCONVERGED_NOTE.format(count=count, total=total)] if count else notes,
             source_name=source_name(state),
             evaluation_z_mm=evaluation_z_mm,
+            checked_parts=checked_parts(state, terms, gaps),
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:

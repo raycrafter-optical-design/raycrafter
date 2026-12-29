@@ -19,11 +19,11 @@ from raycrafter.core.state import ObjectPoint
 from raycrafter.core.tolerance_analyses import (
     OBJECT_TILT_NOTE,
     STOP_FILLED_DECENTRE_NOTE,
-    error_terms,
     evaluate_errors,
     is_round,
     run_tolerance_analysis,
 )
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.core.tolerancing import GRID_POINTS, LINE_POINTS, evaluate_build, field_grid
 from raycrafter.report.tolerance_figures import draw_ranked

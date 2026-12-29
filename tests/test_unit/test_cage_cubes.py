@@ -33,7 +33,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.windows import DICHROIC_COATING, coating_of
 from raycrafter.core.zmx_import_media import SOURCE_PLANE_NUDGE_MM
 from raycrafter.core.zmx_left_out import left_out_of_zmx

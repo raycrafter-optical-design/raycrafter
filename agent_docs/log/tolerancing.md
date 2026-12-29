@@ -64,3 +64,15 @@ W: adding the tilt to the field's x and y angles was out by about tilt x tan(x) 
 D: `run_tolerance_analysis(builds_only=True)`: the same builds (a test compares them) without sensitivity, holder spec
 and the builds with refocus alone. W: a search ranks some 15 designs by their builds and has no use for the rest. N: many analyses in one process need `gc.collect()` between trials
 (`c.searched_design.as_built`): Optiland's optics are freed by the cyclic collector only, and came to 3 GB.
+
+### 261229 Mirrors and scanners are toleranced as lenses are (#613)
+D: every mirror (fold, scanning, curved, OAP) gets decentre in x, y and z, tilt, turn about the axis and gap,
+from the set's mounting values (turn = tilt), marked "assumed"; +-1 % focal length if curved. It moves as one
+body about where the axis meets it; axis and other parts stay put. Not tied to #523 (displaced parts on the bench).
+W: they were silently perfect: the parabolic scan engine looked very tolerant, while 10' of either parabola
+costs 0.2 to 0.4 of the Strehl ratio. Rob asked for the same for folds and scanners.
+
+### 261229 The tolerance report shows what was checked (#614)
+D: its first picture has arrows for each error tried and a cross on an optic taken as perfect; a table has a
+row for every part; a warning on top names the unchecked ones.
+W: Rob found #613 only from experience; a report must show a beginner what it did not try.

@@ -131,6 +131,11 @@ header h1.finding { margin: 6px 0 8px; font-size: clamp(22px, 2.6vw, 30px); line
 .kpi.hero .v { font-size: 40px; } .kpi.hero .l { color: var(--hero-text); }
 .live-banner { margin: 0 0 18px; padding: 10px 16px; border-radius: 10px; background: var(--warn-bg);
   border: 1px solid var(--warn-line); font-size: 14px; }
+.live-banner.not-checked { font-weight: 650; border-color: var(--red); }
+/* What was checked (#614): a tick for each error tried, and the parts taken as perfect. */
+table.checked-table td { vertical-align: top; }
+table.checked-table td.untried, table.checked-table tr.unchecked td:first-child { color: var(--red); font-weight: 600; }
+table.checked-table td span { white-space: normal; }
 .live-banner.stopped { background: var(--faint); border-color: var(--line-strong); }
 ul.footnotes { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--muted); }
 ul.footnotes sup, td sup { margin-left: 1px; }

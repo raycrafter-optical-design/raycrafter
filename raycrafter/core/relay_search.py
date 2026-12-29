@@ -101,7 +101,7 @@ from raycrafter.core.searched_design import (
     AsBuilt,
     Stopped,
 )
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerancing import field_grid
 from raycrafter.core.tube_lens_result import (
     BOUGHT,

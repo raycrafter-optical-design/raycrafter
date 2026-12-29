@@ -11,8 +11,9 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import load_project, project_to_dict, save_project
-from raycrafter.core.tolerance_analyses import error_terms, is_round, run_tolerance_analysis
+from raycrafter.core.tolerance_analyses import is_round, run_tolerance_analysis
 from raycrafter.core.tolerance_set import DEFAULT_TURN_DEG
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import (
     ROUND_TURN_BASIS,
     lens_tolerances,

@@ -19,7 +19,8 @@ from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.state import OpticalState
-from raycrafter.core.tolerance_analyses import error_terms, evaluate_errors, run_tolerance_analysis
+from raycrafter.core.tolerance_analyses import evaluate_errors, run_tolerance_analysis
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import (
     lens_tolerances,
     return_mirror_tolerances,
@@ -178,11 +179,11 @@ def test_the_parts_met_again_stay_where_they_are():
     assert return_pass.difference(build) is None
 
 
-def test_another_flat_mirror_takes_no_tilt():
+def test_a_flat_mirror_that_sends_nothing_back_is_tilted_the_same():
     tools = double_pass_bench()
     tools.release_return_pass()
     build = perturbed(tools.model.state, {MIRROR: ElementErrors(tilt_x_deg=0.5)})
-    assert not getattr(build, "misalignments", {})
+    assert list(build.misalignments) == [tools.model.state.elements[MIRROR].element_id]
 
 
 # ------------------------------------------------------------------------------ the tolerance
@@ -219,13 +220,15 @@ def test_it_is_edited_as_the_designs_or_as_the_mirrors():
     assert mirror_terms(tools.model.state) == []
 
 
-def test_a_design_without_a_return_pass_has_none():
+def test_without_a_return_pass_the_mirror_has_the_tolerances_of_any_other():
     tools = double_pass_bench()
     tools.release_return_pass()
     assert "return_mirror" not in tools.get_tolerances()
-    assert mirror_terms(tools.model.state) == []
-    with pytest.raises(ValueError, match="not a lens"):
-        tools.set_element_tolerances(MIRROR, tilt_deg=0.1)
+    errors = [error for error, _tolerance in mirror_terms(tools.model.state)]
+    moved = ["decentre_x_mm", "decentre_y_mm", "decentre_z_mm", "tilt_x_deg", "tilt_y_deg"]
+    assert sorted(errors) == sorted([*moved, "gap_mm"])  # square to the axis: no turn
+    tools.set_element_tolerances(MIRROR, tilt_deg=0.1)
+    assert ("tilt_x_deg", 0.1) in mirror_terms(tools.model.state)
 
 
 def test_it_is_saved_only_with_a_return_pass_or_when_it_is_not_the_default(tmp_path):

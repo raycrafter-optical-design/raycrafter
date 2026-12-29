@@ -6,8 +6,9 @@ Light a mirror sends straight back (``return_pass``) meets the same lenses again
 
 Which signs: x and y are the same directions in space on both passes and only the axis is reversed.
 So a decentre and a turn about the axis are the same on both; a tilt about x or y has the opposite
-sign; and the wedge, which turns the back surface, turns the surface the light now meets first,
-with the opposite sign. A longer focal length or a thicker glass is the same lens again.
+sign, and so has a displacement along the axis; and the wedge, which turns the back surface, turns
+the surface the light now meets first, with the opposite sign. A longer focal length or a thicker
+glass is the same lens again. A fold mirror met twice is ``mirror_errors.met_from_behind``.
 
 Lengths: a longer gap or a thicker lens on the first pass moves the mirror, so the light passes
 the change twice. What stands behind the return pass keeps its distance from where the two passes
@@ -23,8 +24,10 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from raycrafter.core import mirror_errors
+from raycrafter.core.mirror_errors import MirrorMisalignment
 from raycrafter.core.return_pass import ends_at_a_cube, layout, mirrored
-from raycrafter.core.state import AnyElement, OpticalState
+from raycrafter.core.state import AnyElement, OpticalState, PlacedMirror
 
 if TYPE_CHECKING:
     from raycrafter.core.perturbation import ElementErrors, Misalignment
@@ -58,7 +61,7 @@ def misplaced_error(state: OpticalState, errors: Mapping[int, ElementErrors]) ->
 def way_back(
     state: OpticalState,
     built: list[AnyElement],
-    misalignments: dict[str, Misalignment],
+    misalignments: dict[str, Misalignment | MirrorMisalignment],
 ) -> list[AnyElement]:
     """The return elements of a build, in order.
 
@@ -83,7 +86,11 @@ def way_back(
         twin.medium_after = designed.medium_after
         twin.locked_to_next = designed.locked_to_next
         misalignment = misalignments.get(part.element_id)
-        if misalignment is not None:
+        if isinstance(misalignment, MirrorMisalignment):
+            assert isinstance(part, PlacedMirror)
+            again = mirror_errors.met_from_behind(misalignment, part)
+            misalignments[twin.element_id] = again
+        elif misalignment is not None:
             misalignments[twin.element_id] = met_from_behind(misalignment)
         made.append(twin)
     return made
@@ -93,6 +100,7 @@ def met_from_behind(misalignment: Misalignment) -> Misalignment:
     """How a misaligned lens stands for light that comes back through it (module docstring)."""
     return replace(
         misalignment,
+        decentre_z_mm=-misalignment.decentre_z_mm,
         tilt_x_deg=-misalignment.tilt_x_deg,
         tilt_y_deg=-misalignment.tilt_y_deg,
         wedge_x_deg=-misalignment.wedge_x_deg,

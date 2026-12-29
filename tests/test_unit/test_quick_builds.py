@@ -10,7 +10,8 @@ from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.quick_builds import Builds, _with_gap_set, simulated_builds, strehl_of_build
 from raycrafter.core.searched_design import _as_built_of
-from raycrafter.core.tolerance_analyses import error_terms, run_tolerance_analysis
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import with_tolerances
 from raycrafter.core.tolerancing import (
     MIN_COMPENSATOR_GAP_MM,

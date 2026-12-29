@@ -13,7 +13,7 @@ axis (in x and in y, within ``CENTRING_SPAN_MM``) is tried alone, and the best k
 centring that is hardly better (``GAP_PREFERENCE``): a sliding tube is simpler than an x-y mount.
 
 **The same builds for every choice.** All are compared on the same ``BUILDS`` random builds, with the
-design's default tolerances (``tolerance_analyses.error_terms``), so a difference is that of the
+design's default tolerances (``tolerance_terms.error_terms``), so a difference is that of the
 adjustment and not of luck. They are worked out with ``build_model``; the first ``CHECKED_BUILDS``, set
 as the model says, are then traced (``quick_builds``), before and after,
 and how far the two differ is part of ``Adjustment.gain_error``.
@@ -46,7 +46,7 @@ from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.quick_builds import errors_of, strehl_of_build
 from raycrafter.core.searched_design import Stopped, _plain
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
