@@ -4,18 +4,28 @@ A page opened from a file cannot say whether the browser has shown it. Served fr
 ``PageServer`` instead, at an address with a random token (so that other web pages cannot
 read it), it can: the server sees the browser fetch it, and a small script in the page asks
 for ``shown`` once the browser has drawn it. The comparison of named designs uses it, so that
-the window can say when the page is up (``raycrafter.gui.design_bar``). It has no Qt code.
+the window can say when the page is up (``raycrafter.gui.design_bar``).
+
+The served page has a Save button, which gives the page as one file that needs no server
+(``assets/save_copy.js``). It has no Qt code.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from secrets import token_urlsafe
 from urllib.parse import urlsplit
 
-from raycrafter.report.live_server import LOCAL_ADDRESS, _send
+from raycrafter.report.live_server import (
+    LOCAL_ADDRESS,
+    _send,
+    download_name,
+    with_save_button,
+)
+from raycrafter.report.viewer_3d import read_asset
 
 # Added to the page: once the browser has drawn it, tell the server.
 SHOWN_SCRIPT = (
@@ -39,7 +49,11 @@ class PageServer:
     def __init__(
         self, page: str, on_fetched: Callable[[], None], on_shown: Callable[[], None]
     ) -> None:
-        self.page = page.replace("</body>", f"{SHOWN_SCRIPT}</body>", 1)
+        self.saved_copy = page  # without the button and the scripts that need the server
+        before, end_of_body, after = with_save_button(page).rpartition("</body>")
+        name = download_name(page, datetime.now())
+        save_script = f'<script data-name="{name}">{read_asset("save_copy.js")}</script>'
+        self.page = f"{before}{SHOWN_SCRIPT}{save_script}{end_of_body}{after}"
         self.token = token_urlsafe(16)
         self._callbacks = {"fetched": on_fetched, "shown": on_shown}
         self._called: set[str] = set()
@@ -84,6 +98,8 @@ class PageServer:
             if method == "GET" and path == f"/{self.token}/":
                 _send(request, "text/html", self.page)
                 self._happened("fetched")
+            elif method == "GET" and path == f"/{self.token}/copy":
+                _send(request, "text/html", self.saved_copy)
             elif method == "POST" and path == f"/{self.token}/shown":
                 _send(request, "text/plain", "ok")
                 self._happened("shown")
