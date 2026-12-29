@@ -366,7 +366,7 @@ def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_eve
     search_to_the_end(window, forms.TUBE_LENS)
     report = window.report
     best = report.designs[0]
-    practice = f"olerancing suggests {best.value:.2f} in practice"
+    practice = f"{best.value:.2f} in practice"
     places = [f"{value:.2f} {where}" for where, value in best.places]
     assert [where for where, _value in best.places] == ["middle", "edge"]
     row = window.compare_page.designs.item(1)
@@ -377,7 +377,7 @@ def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_eve
     texts.append(window.close_page.verdict.text())
     for text in texts:
         assert text.index(places[0]) < text.index(places[1]) < text.index(practice)
-    assert "In order of what tolerancing suggests" in window.compare_page.order_words.text()
+    assert "In order of the Strehl ratio in practice" in window.compare_page.order_words.text()
 
 
 def test_every_page_leads_back_to_all_searches_and_a_search_goes_on(opened):
@@ -558,7 +558,7 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
         for design in window.report.everything:
             figures = design_figures(measure, design, brief=True)
             assert bold.horizontalAdvance(figures) <= columns.value.width()
-            practice = practice_words(measure, design, designs.is_brief)
+            practice = practice_words(measure, design, brief=True)
             assert small.horizontalAdvance(practice) <= columns.value.width()
         assert columns.text.width() > 70.0
 
@@ -870,7 +870,8 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
     page, designs = compared_page(window)
     keys = [design.key for design in designs.report.everything]
     benches = {key: OpticalState() for key in keys}
-    window.search.design = benches.__getitem__
+    judged = {key: OpticalState() for key in keys}
+    window.search.design, window.search.judged = benches.__getitem__, judged.__getitem__
     asked = []
     monkeypatch.setattr(window.comparison, "open", lambda *given: asked.append(given))
     for key in (keys[-1], keys[0]):
@@ -879,6 +880,7 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
     page.compare_button.click()
     ((compared, searched_for, scene),) = asked
     assert searched_for == "Tube lens" and scene is None  # only a collection path has one
+    assert compared[0].judged is judged[keys[0]]  # not the bench to open, which is another
     assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
     first = designs.report.find(keys[0])
     assert compared[0].figures.practice == first.value  # in practice, as the list has it

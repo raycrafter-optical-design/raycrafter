@@ -81,7 +81,7 @@ STAGE_NAMES = {
     FIVES: "Add a fifth lens",
     CHECK: "Check the best in full",
     BUILD: "Tolerancing the best designs",
-    ADJUST: "Find what to make adjustable",
+    ADJUST: "Looking for compensators",
 }
 # What the engines are doing with groups of three, and how the window says it
 DOING_THREES = (
@@ -374,7 +374,7 @@ class Reporter:
                 set_to = float(np.median(as_built.each_with_source_set))
                 facts.append(
                     Fact(
-                        "With the scanner set",
+                        "With the scanner adjusted",
                         f"{set_to:.2f}",
                         f"in practice, once the scanner is within {SET_TO_MM:g} mm of its place",
                     )
@@ -525,7 +525,7 @@ class Reporter:
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
-        by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
+        by = "the Strehl ratio in practice" if built else "the Strehl ratio of the design"
         said = f"In order of {by}, {self.judged_at}."
         if has_ties:
             said += " Equally good: too close to tell apart, so choose by size or lens count."
@@ -535,7 +535,7 @@ class Reporter:
         """The engine's advice on the number of lenses, saying once which figure it is."""
         if not advice:
             return ""
-        which = "What tolerancing suggests in practice" if built else "Strehl ratios of the designs"
+        which = "Strehl ratios in practice" if built else "Strehl ratios of the designs"
         for words in (" as built", " on paper"):
             advice = advice.replace(words, "")
         return f"{which}, {self.judged_at}. {advice}"
@@ -688,8 +688,7 @@ def _adjustments(
         if number:
             before = "With the one before"
         gain = (
-            f"{before}, tolerancing suggests {each.strehl_before:.2f} in practice; "
-            f"with this too, {each.strehl_with:.2f}"
+            f"{before}, {each.strehl_before:.2f} in practice; with this too, {each.strehl_with:.2f}"
         )
         gain += "." if each.is_sure else ", though that is not sure."
         if as_built is not None:
@@ -740,7 +739,7 @@ def _advice(
         only = "With only the focus set" if focus_moves else "With only the light set parallel"
         said.append(
             f"The {as_built.median_strehl:.2f} above is with the {ORDINALS[set_gap - 1]} gap set too. "
-            f"{only}, tolerancing suggests {advice.strehl_focus_only:.2f}."
+            f"{only}, {advice.strehl_focus_only:.2f} in practice."
         )
     if advice.builds == advice.checked_builds:
         said.append(f"This is known only roughly, from {advice.builds} builds.")

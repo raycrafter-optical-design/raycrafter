@@ -104,7 +104,7 @@ DOING = (
     ("adding", "adding up the errors of both"),
     ("moving", "setting the gaps of the best"),
     ("exchanging", "changing one lens at a time in the best"),
-    ("", "each part by itself"),
+    ("", "optimising each element"),
 )
 SET_PARALLEL = "the distance between scan lens and tube lens"
 

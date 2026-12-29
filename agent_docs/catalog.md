@@ -507,7 +507,8 @@ In `log/catalog.md`: read it only before changing or reversing a decision; add n
   `worst_strehls`; an expander by `expander_measures.strehl_of_build`). `curve` follows only the part and
   direction that `costs` found the worst: all of them took minutes for a relay.
 - `c.image_scene.ImageScene`: what the page needs of the form. `ComparedDesign.judged` is the design as the search
-  judged it. NOT the bench: with a scan mirror on the bench, "the source" is the laser before the mirror, and moving
+  judged it (`Search.judged`, never one of `versions`: with the real objective, 2 % of the tube lens's focal length
+  seemed to cost 0.20, not 0.02). NOT the bench: with a scan mirror on the bench, "the source" is the laser before the mirror, and moving
   it says nothing of the scanner's place.
 - The Strehl ratio of a relay RISES with the scanner off centre: the ideal lens cuts the beam. The page gives the light
   lost instead (`relay_measures.share_inside`).

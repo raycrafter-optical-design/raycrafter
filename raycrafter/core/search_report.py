@@ -594,6 +594,10 @@ class Search(Protocol):
         """The design of that key in the last report, as a bench to open."""
         ...
 
+    def judged(self, key: str) -> OpticalState:
+        """That design as the search judged it, where the bench to open is another."""
+        ...
+
     def versions(self, key: str) -> list[NamedDesign]:
         """That design's versions to keep beside each other, the one to open first; empty if it
         has only the one."""
@@ -639,8 +643,8 @@ def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False
     if design.value is None:
         return f"not toleranced, {design.doubt}" if design.doubt and not brief else "not toleranced"
     if brief:
-        return f"in practice {measure.text(design.value)}" + ("?" if design.doubt else "")
-    said = f"tolerancing suggests {measure.text(design.value)} in practice"
+        return f"{measure.text(design.value)} in practice" + ("?" if design.doubt else "")
+    said = f"{measure.text(design.value)} in practice"
     return f"{said}, {design.doubt}" if design.doubt else said
 
 
@@ -781,6 +785,14 @@ def _to_plain(value: Any) -> Any:
     return value.item() if isinstance(value, np.generic) else value
 
 
+# How results saved until December 2026 say it, and how it is said now
+OLD_WORDS = (
+    ("what tolerancing suggests in practice", "the Strehl ratio in practice"),
+    ("What tolerancing suggests in practice", "Strehl ratios in practice"),
+    ("tolerancing suggests ", ""),
+)
+
+
 def _from_plain(kind: Any, plain: Any) -> Any:
     """Plain data as the type that a dataclass's annotation asks for."""
     if plain is None:
@@ -800,4 +812,7 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         if len(arguments) == 2 and arguments[1] is Ellipsis:
             return tuple(_from_plain(arguments[0], item) for item in plain)
         return tuple(_from_plain(each, item) for each, item in zip(arguments, plain, strict=True))
+    if isinstance(plain, str):
+        for old, new in OLD_WORDS:
+            plain = plain.replace(old, new)
     return plain

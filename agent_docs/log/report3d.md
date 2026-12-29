@@ -168,3 +168,4 @@ W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax com
 ### 261216 File sizes after the obstruction (#374)
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
 261229 D: one page a kind of search, leading with builds; imaging plots stay side by side at the end (#622, Rob).
+261229 D: "Perfect alignment" for "as designed", "Scanner position adjusted" (Rob).

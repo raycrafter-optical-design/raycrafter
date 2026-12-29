@@ -37,6 +37,7 @@ from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from raycrafter.report.charts import DASHED, MARKERS, Chart, Reference, Series, chart_html
 from raycrafter.report.comparison_metrics import SearchFigures
 from raycrafter.report.comparison_parts import (
+    PERFECT,
     STREHLS,
     Lane,
     Lettered,
@@ -49,13 +50,17 @@ from raycrafter.report.comparison_parts import (
 
 ALIKE = 0.025  # Strehl ratios closer than this are called equally good
 WORTH_SAYING = 0.03
-SHARP = 0.8  # the usual limit for an image as good as diffraction allows
+SHARP = 0.8  # or more is diffraction limited
 LIGHT_LOSS = 0.05
 LOSS = 0.05  # what a part off its place may cost in "to lose at most"
 SCAN_POINTS = 9  # of the footprints
 MOST_THREADS = 3
 CURVES = ("source", "source_along", "lens", "lens_along")  # of ``KINDS``: those with a chart
 CURVE_REACH, LEAST_REACH = 2.0, 0.2  # how far it goes: this many times the limit, or this (mm)
+BETTER_THAN_PERFECT = (
+    " Some builds do better than that: an error can happen to cancel some of a design\u2019s own aberration, or "
+    "let a rim cut off the light that is aberrated the most."
+)
 LEAST_LIGHT = 0.01  # a smaller share of the light lost is not worth a word
 LEAST_LOSS = 0.005  # a smaller one is not told from none
 FULL_BAR = 0.02  # the Strehl ratio lost that a whole bar stands for, at least
@@ -269,14 +274,14 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
     sharp = [each for each in designs if round(each.reach, 2) >= SHARP]  # as it is read
     if not sharp:
         lines.append(
-            f"None of them reaches {SHARP:g}, the usual limit for as sharp as diffraction allows, in nine "
+            f"None of them is <b>diffraction limited</b> (a Strehl ratio of {SHARP:g} or more) in nine "
             "builds of ten."
         )
     elif len(sharp) < len(designs):
-        verb = "reach" if len(sharp) > 1 else "reaches"
+        verb = "are" if len(sharp) > 1 else "is"
         lines.append(
-            f"Only {listed([each.badge for each in sharp])} {verb} {SHARP:g}, the usual limit for as "
-            "sharp as diffraction allows."
+            f"Only {listed([each.badge for each in sharp])} {verb} <b>diffraction limited</b> (a Strehl ratio "
+            f"of {SHARP:g} or more) in nine builds of ten."
         )
     minds = [
         f"{each.badge} {_cost_words(each.costs[0], scene)} (\u2212{max(each.costs[0].lost, 0.0):.2f})"
@@ -288,17 +293,19 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
     if minds:
         lines.append(f"The one error that costs the most: {'; '.join(minds)}.")
     lines += filter(None, [_light_line(designs, scene)])
-    reaches = [(each, each.reach_set) for each in designs]
-    if all(reach is not None for _each, reach in reaches):
-        found = [f"{_strehl(reach or 0.0)} for {each.badge}" for each, reach in reaches]
-        gains = max((reach or 0.0) - each.reach for each, reach in reaches)
-        if gains >= WORTH_SAYING:
+    if all(each.reach_set is not None for each in designs):
+        gaining = [each for each in designs if (each.reach_set or 0.0) - each.reach >= WORTH_SAYING]
+        found = [
+            f"{_strehl(each.reach_set or 0.0)} for {each.badge} (from {_strehl(each.reach)})"
+            for each in gaining
+        ]
+        if gaining:
             lines.append(
-                f"<b>Mount the scanner so that it can be moved.</b> Set to its place, nine builds in ten "
-                f"reach {listed(found)}."
+                f"<b>Mount the scanner so that it can be moved.</b> With its position adjusted, nine builds "
+                f"in ten reach {listed(found)}."
             )
         else:
-            lines.append("Setting the scanner to its place more closely gains little sharpness.")
+            lines.append("Adjusting the scanner's position gains little sharpness.")
     return lines
 
 
@@ -339,14 +346,16 @@ def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             )
         ]
         if each.reach_set is not None:
-            lanes.append(Lane("Scanner set to its place", each.figures.builds_set, each.reach_set))
+            lanes.append(Lane("Scanner position adjusted", each.figures.builds_set, each.reach_set))
         designed = each.designed if each.designed is not None else each.middle
         strips.append(Strip(each, designed, tuple(lanes)))
     again = "the space between the lenses" if scene.is_parallel else "the focus"
-    note = f"Each dot is one simulated build, with {again} set anew. As designed: with every part in its place."
+    note = f"Each dot is one simulated build, with {again} set anew. {PERFECT}"
+    if any(max(each.figures.builds) > (each.designed or math.inf) for each in designs):
+        note += BETTER_THAN_PERFECT
     if any(each.figures.builds_set for each in designs):
         note += (
-            " \u201cScanner set to its place\u201d: the same builds with the scanner moved to within 0.1 mm of "
+            " \u201cScanner position adjusted\u201d: the same builds with the scanner moved to within 0.1 mm of "
             "where it belongs, across and along the axis."
         )
     label = f"Strehl ratio of {len(designs[0].figures.builds)} simulated builds of each design"
@@ -397,7 +406,7 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
     if all(each.reach_set is not None for each in designs):
         rows.append(
             _row(
-                "\u2026 with the scanner set to its place",
+                "\u2026 with the scanner position adjusted",
                 "",
                 [_strehl(each.reach_set or 0.0) for each in designs],
             )
@@ -412,15 +421,15 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
     if any(each.designed is not None for each in designs):
         rows.append(
             _row(
-                "As designed",
-                "every part in its place",
+                "Perfect alignment",
+                "every part exactly in its place",
                 ["\u2013" if each.designed is None else _strehl(each.designed) for each in designs],
             )
         )
     rows.append(
         _row(
             f"Builds of {SHARP:g} or more",
-            "as sharp as diffraction allows",
+            "diffraction limited",
             [
                 f"{100.0 * np.mean(np.array(each.figures.builds) >= SHARP):.0f}\u00a0%"
                 for each in designs
@@ -464,7 +473,9 @@ def field_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             [Reference(SHARP, False, palette.TEXT_SECONDARY, DASHED, 1.5, "diffraction limit")],
             name="strehl_over_field",
         )
-        cards.append(_field_card("Sharpness", "As designed, at one focus for all", chart))
+        cards.append(
+            _field_card("Sharpness", "With perfect alignment, at one focus for all", chart)
+        )
     curved = [each for each in designs if each.curvature is not None]
     if curved:
         shifts = {
@@ -621,7 +632,9 @@ def _colours_card(designs: Sequence[ImagingDesign]) -> str:
         [Reference(SHARP, False, palette.TEXT_SECONDARY, DASHED, 1.5, "diffraction limit")],
         name="strehl_by_colour",
     )
-    return _field_card("Sharpness in each colour", "As designed, at one spacing for all", chart)
+    return _field_card(
+        "Sharpness in each colour", "With perfect alignment, at one spacing for all", chart
+    )
 
 
 def _mix(share: float) -> str:
@@ -927,7 +940,9 @@ def sections(
     over = field_charts(designs, scene)
     beams = footprints(designs, scene)
     if beams:
-        beams = card(f"The beam on the {scene.goes_onto}", "Over the scan, as designed", beams)
+        beams = card(
+            f"The beam on the {scene.goes_onto}", "Over the scan, with perfect alignment", beams
+        )
     if over or beams:
         title = "Over the scan" if scene.is_scanned else "Over the field"
         if scene.is_parallel:

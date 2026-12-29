@@ -75,7 +75,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         other_coatings says what they gain); leave_out: part numbers not to
         use; designs: how many to return (10). as_built false skips the simulated builds: a
         quick look, ranked on paper only.
-        adjustments false skips what to make adjustable in each design (a minute in all).
+        adjustments false skips looking for compensators in each design (a minute in all).
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "between" any
@@ -154,7 +154,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_between_mm,
         the empty length of each gap from glass to glass.
 
-        adjustments (of every design; null if not worked out): what to make adjustable when it is
+        adjustments (of every design; null if not worked out): the compensators, what to adjust when it is
         built. advice: sentences to pass on. strehl_focus_only: the median as built with nothing
         set but the gap that makes the light parallel (focus_what, focus_travel_mm, focus_precision_mm).
         needed: what is worth adjusting too, the most useful first, each with what, kind ("gap"

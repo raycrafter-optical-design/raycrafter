@@ -48,7 +48,7 @@ ALL_FORMS = [
     forms.expander_form(),
     scan_and_tube_form(),
     scan_and_tube_form(to_mirror=True),
-    forms.onto_detector_form(lambda _values: 0.5, sketch_of),
+    forms.onto_detector_form(sketch_of),
     collimator_form(),
     imaging_form(),
     better_lens_form(

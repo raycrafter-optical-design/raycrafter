@@ -64,7 +64,7 @@ def imaging_lens_job_tools(jobs: ImagingLensJobs) -> list[Callable]:
         length that stays empty between two of the lenses, glass to glass. Pulse stretching:
         largest_gdd_fs2, or pulse_fs with longest_pulse_fs (FWHM in front and behind), at
         pulse_wavelength_nm (the middle one). as_built false skips the tolerance analysis of each
-        design and adjustments false what to make adjustable: quicker, ranked on paper only.
+        design and adjustments false the search for compensators: quicker, ranked on paper only.
         designs: how many to return.
 
         Then imaging_lens_search_status(job_id) now and then, and imaging_lens_search_result(job_id) once it is

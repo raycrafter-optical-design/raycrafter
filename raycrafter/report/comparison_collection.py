@@ -61,6 +61,7 @@ from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedMirror
 from raycrafter.lenscatalog.catalog import UNCOATED
 from raycrafter.report.charts import DASHED, MARKERS, Chart, Reference, Series, chart_html
 from raycrafter.report.comparison_parts import (
+    PERFECT,
     SHARES,
     Lane,
     Lettered,
@@ -199,7 +200,7 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
     if hidden:
         many = len(hidden) > 1
         lines.append(
-            f"With every part in its place {listed([each.badge for each in hidden])} "
+            f"With perfect alignment {listed([each.badge for each in hidden])} "
             f"{'look' if many else 'looks'} as good "
             f"({listed([_percent(each.builds.designed) for each in hidden])}, and {best.badge} "
             f"{_percent(best.builds.designed)}), but {'lose' if many else 'loses'} more when a part is "
@@ -249,7 +250,7 @@ def builds_picture(designs: Sequence[CollectionDesign]) -> str:
         strips,
         SHARES,
         f"Light on the detector in {BUILDS} simulated builds of each design",
-        "Each dot is one simulated build. As designed: with every part in its place. "
+        f"Each dot is one simulated build. {PERFECT} "
         f"\u201cAdjusting detector x/y/z\u201d: the same builds with the detector moved, by up to {TRAVEL_MM:g} mm "
         "along x, y and z, to where most light lands.",
     )
@@ -282,8 +283,8 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
             [_percent(each.builds.adjusted_at_least) for each in designs],
         ),
         row(
-            "As designed",
-            "every part in its place",
+            "Perfect alignment",
+            "every part exactly in its place",
             [_percent(each.builds.designed, 1) for each in designs],
         ),
         row(

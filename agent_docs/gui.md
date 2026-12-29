@@ -896,5 +896,5 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 In `log/gui.md`: read it only before changing or reversing a decision; add new entries there.
 
 - `g.result_files`: the *Save* button of the results (file, ticked benches, all benches; #620). In the list a design's builds
-  are bars (`search_list._paint_builds`): for light the line is what nine in ten reach; for a Strehl ratio the middle build,
-  which is what the list is ranked by.
+  are bars (`search_list._paint_builds`), with a dashed line for perfect alignment (Rob: no other line). Figures are said in few
+  words there: a long one takes its room from the drawings and the bars.

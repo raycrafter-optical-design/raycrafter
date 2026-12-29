@@ -12,7 +12,12 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import collection_adapter
-from raycrafter.core.collection_scene import detector_array, scene_from_plain, scene_to_plain
+from raycrafter.core.collection_scene import (
+    ceiling,
+    detector_array,
+    scene_from_plain,
+    scene_to_plain,
+)
 from raycrafter.core.detector import changed_detector, set_detector
 from raycrafter.core.detector_parts import (
     check_housing,
@@ -119,8 +124,8 @@ def test_the_search_is_given_ones_own_and_takes_it_as_the_makers():
     assert scene_from_plain(json.loads(json.dumps(scene_to_plain(scene)))) == scene
     assert len({scene, own, named}) == 3  # the search keeps scenes in a set
     assert form.problem(changed) == ("", "") and "own detector" in form.asked(changed)
-    assert collection_adapter.ceiling(changed) < collection_adapter.ceiling(
-        {**changed, "own": own_plain(NAMED)}
+    assert ceiling(collection_adapter.scene_of(changed)) < ceiling(
+        collection_adapter.scene_of({**changed, "own": own_plain(NAMED)})
     )
 
 

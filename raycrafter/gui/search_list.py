@@ -4,10 +4,10 @@
 all at one scale and starting at one line, its parts, and the report's one figure, as a dot on a
 scale with the range it is likely to be in. Where that is what tolerancing suggests in practice, the
 figures of the design itself stand before it, as rings on the scale. Where the simulated builds of the
-designs were kept, they are a small histogram there: how easy each design is to build. Designs that cannot be told
-apart stand together under one heading and have no numbers, so that no order is pretended. What they
-are compared with comes last. Each row has a tick box, for the designs to be compared on the
-comparison page (``DesignList.ticked_keys``, ``compared_names``).
+designs were kept, they are a small histogram there instead, with a dashed line for perfect alignment.
+Designs that cannot be told apart stand together under one heading and have no numbers, so that no
+order is pretended. What they are compared with comes last. Each row has a tick box, for the
+designs to be compared on the comparison page (``DesignList.ticked_keys``, ``compared_names``).
 ``CountStrip`` above it gives the best with one lens, two, three and bought whole, on the same
 scale.
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 
+import numpy as np
 from PyQt6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
@@ -69,8 +70,9 @@ VALUE_PX = 64  # the least room for the figures, right of their scale
 RING_PX = 3.4
 BUILD_BAR_PX = 3.0  # about how wide a bar of the simulated builds is
 RING_KEY, DOT_KEY = "design", "in practice"
+PERFECT_KEY, BUILDS_KEY = "perfect alignment", "simulated builds"
 KEY_ROLE = Qt.ItemDataRole.UserRole
-DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.30, 0.24  # narrow, or with two figures beside it
+DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.36, 0.24
 NARROW_PX = 560
 SHORTEST_DRAWING_PX = 90
 DOT = " \u00b7 "
@@ -235,7 +237,8 @@ def paint_scale(
     """A design's figure as a dot on the measure's scale, in the bar of its likely range. One off
     the scale's end is shown by an arrow there. ``shows_builds``: its simulated builds, where there are
     any, stand on the scale as a histogram instead."""
-    shows_builds = shows_builds and bool(design.builds) and design.value is not None
+    is_built = bool(design.builds) and design.value is not None
+    shows_builds = shows_builds and is_built
     middle = box.center().y()
     span = measure.highest - measure.lowest
 
@@ -254,7 +257,7 @@ def paint_scale(
         painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
     colour = palette.ACCENT if strong else palette.TEXT_MUTED
     value = design.value
-    if measure.in_practice:
+    if measure.in_practice and not is_built:
         painter.setPen(QPen(QColor(colour), 1.3))
         painter.setBrush(QColor(palette.PAPER))
         for _where, figure in design.places:
@@ -280,28 +283,19 @@ def paint_scale(
         return
     if shows_builds:
         _paint_builds(painter, box, across, design, colour)
-        if measure.in_practice:  # the figure is the middle build's; the rings are the design's own
-            for _where, figure in design.places:
-                if measure.lowest <= figure <= measure.highest:
-                    painter.drawEllipse(QPointF(across(figure), line_y), RING_PX, RING_PX)
         painter.restore()
         return
-    if design.in_builds is None and design.low is not None and design.high is not None:
+    if is_built:  # their spread, in words' height, and the same dashed line
+        low, high = (across(each) for each in np.percentile(design.builds, (10.0, 90.0)))
+        painter.setBrush(colour_with_alpha(colour, 120))
+        painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
+        _paint_perfect(painter, box, across, design)
+        painter.restore()
+        return
+    if design.low is not None and design.high is not None:
         painter.setBrush(colour_with_alpha(colour, 85))
         low, high = across(design.low), across(design.high)
         painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
-    built = design.in_builds
-    if built is not None:  # a bar from the design's own figure to what nine builds in ten reach
-        painter.setBrush(colour_with_alpha(colour, 85))
-        low, high = sorted((across(built), across(value)))
-        painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
-        painter.setPen(QPen(QColor(palette.TEXT), 1.8))  # as beside the histograms of the list
-        painter.drawLine(QPointF(across(built), middle - 6), QPointF(across(built), middle + 6))
-        painter.setPen(QPen(QColor(palette.TEXT), 1.5))
-        painter.setBrush(QColor(palette.PAPER))
-        painter.drawEllipse(QPointF(across(value), middle), RING_PX, RING_PX)
-        painter.restore()
-        return
     painter.setBrush(QColor(colour))
     painter.drawEllipse(QPointF(across(value), middle), 4.2, 4.2)
     painter.restore()
@@ -319,9 +313,9 @@ def _paint_builds(
     design: ReportedDesign,
     colour: str,
 ) -> None:
-    """How many of a design's simulated builds reach what: a small histogram on the measure's scale. As
-    on the comparison page, a ring stands for the design itself and an upright line for what nine builds
-    in ten reach. The narrower the hill and the nearer to the ring, the easier the design is to build."""
+    """How many of a design's simulated builds reach what: a small histogram on the measure's scale, where
+    a dashed line stands for perfect alignment. The narrower the hill and the nearer to the line, the easier the
+    design is to build."""
     assert design.value is not None
     line_y = _build_line_y(box)
     count = max(int(box.width() / BUILD_BAR_PX), 1)
@@ -338,16 +332,24 @@ def _paint_builds(
             painter.drawRect(
                 QRectF(box.left() + number * width, line_y - tall, max(width - 1.0, 1.0), tall)
             )
-    # A search by images gives the middle build; one for light the design's own figure, and nine in ten
-    marked = design.value if design.in_builds is None else design.in_builds
-    if marked is not None:
-        x = across(marked)
-        painter.setPen(QPen(QColor(palette.TEXT), 1.8))
-        painter.drawLine(QPointF(x, box.top()), QPointF(x, line_y + RING_PX))
-    painter.setPen(QPen(QColor(palette.TEXT), 1.5))
-    painter.setBrush(QColor(palette.PAPER))
-    if design.in_builds is not None:
-        painter.drawEllipse(QPointF(across(design.value), line_y), RING_PX, RING_PX)
+    _paint_perfect(painter, box, across, design)
+
+
+def _perfect_figure(design: ReportedDesign) -> float | None:
+    """What a design is worth with perfect alignment: where it is judged at several places, at the worst, as
+    its builds are."""
+    return min((figure for _where, figure in design.places), default=design.value)
+
+
+def _paint_perfect(
+    painter: QPainter, box: QRectF, across: Callable[[float], float], design: ReportedDesign
+) -> None:
+    """The design with perfect alignment, as a dashed line."""
+    perfect = _perfect_figure(design)
+    if perfect is not None:
+        x = across(perfect)
+        painter.setPen(QPen(QColor(palette.TEXT_SECONDARY), 1.3, Qt.PenStyle.DashLine))
+        painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
 
 
 class _Columns:
@@ -365,10 +367,16 @@ class _Columns:
     ) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
-        share = DRAWING_SHARE_NARROW if is_narrow or two_figures else DRAWING_SHARE
+        share = DRAWING_SHARE_NARROW if is_narrow else DRAWING_SHARE
         drawing = min(share * inside.width(), widest_px)
         scale = (
-            0.12 if two_figures and not shows_builds else 0.16 if is_narrow else 0.20
+            (0.18 if is_narrow else 0.24)
+            if shows_builds
+            else 0.12
+            if two_figures
+            else 0.16
+            if is_narrow
+            else 0.20
         ) * inside.width()
         value = value_px
         # In a wide font the scale and then the drawing give way to the part numbers
@@ -476,7 +484,7 @@ class _Rows(QStyledItemDelegate):
             shows_builds=True,
         )
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        practice = practice_words(report.measure, design, self.designs.is_brief)
+        practice = practice_words(report.measure, design, brief=True)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         if practice:
             under = QRectF(columns.value.left(), below.top(), columns.value.width(), 17)
@@ -526,7 +534,6 @@ class DesignList(QListWidget):
         self.pixels_per_mm = 1.0
         self.widest_px = math.inf  # of the drawings, at that scale
         self.value_px = float(VALUE_PX)  # of the longest figures
-        self.is_brief = False  # what tolerancing suggests is said in few words
         self.setItemDelegate(_Rows(self))
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -566,7 +573,7 @@ class DesignList(QListWidget):
         widths = [float(VALUE_PX)]
         for design in self.report.everything:
             widths.append(bold.horizontalAdvance(design_figures(measure, design, brief=True)))
-            words = practice_words(measure, design, self.is_brief)
+            words = practice_words(measure, design, brief=True)
             widths.append(small.horizontalAdvance(words))
         return max(widths) + 2.0
 
@@ -717,11 +724,8 @@ class DesignList(QListWidget):
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2
         extents = [drawing_extent(design.drawing) for design in designs]
-        for self.is_brief in (False, True):  # in few words only where there is little room
-            self.value_px = self._longest_figures_px()
-            row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
-            if self.columns(row, math.inf).text.width() >= SHORT_TEXT_PX:
-                break
+        self.value_px = self._longest_figures_px()
+        row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
         width = self.columns(row, math.inf).drawing.width()
         widest = max(right - left for left, right, _bottom, _top in extents)
         tallest = max(top - bottom for _left, _right, bottom, top in extents)
@@ -787,10 +791,10 @@ class ScaleHeading(QWidget):
         middle = Qt.AlignmentFlag.AlignVCenter
         painter.drawText(ends, Qt.AlignmentFlag.AlignLeft | middle, measure.text(measure.lowest))
         painter.drawText(ends, Qt.AlignmentFlag.AlignRight | middle, measure.text(measure.highest))
-        if measure.in_practice:
-            self._paint_key(painter, columns.value.right(), ends.center().y())
-        elif self.designs.shows_builds:
+        if self.designs.shows_builds:
             self._paint_builds_key(painter, columns.scale.left() - 26, ends.center().y())
+        elif measure.in_practice:
+            self._paint_key(painter, columns.value.right(), ends.center().y())
         painter.end()
 
     def _paint_key(self, painter: QPainter, right: float, middle: float) -> None:
@@ -808,24 +812,21 @@ class ScaleHeading(QWidget):
             right -= width + 26
 
     def _paint_builds_key(self, painter: QPainter, right: float, middle: float) -> None:
-        """What the ring and the upright line beside the bars of the builds are, ending at ``right``."""
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        reached = "9 builds in 10 reach this"
-        if self.designs.report is not None and self.designs.report.measure.in_practice:
-            reached = "the middle build"
-        for words, is_ring in ((reached, False), ("as designed", True)):
+        """What the bars and the dashed line are, ending at ``right``."""
+        for words, is_line in ((BUILDS_KEY, False), (PERFECT_KEY, True)):
             width = _width(painter, words)
             painter.setPen(QColor(palette.TEXT_MUTED))
             box = QRectF(right - width, middle - 8, width + 1, 16)
             painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, words)
             x = right - width - 9
-            painter.setPen(QPen(QColor(palette.TEXT), 1.5))
-            painter.setBrush(QColor(palette.PAPER))
-            if is_ring:
-                painter.drawEllipse(QPointF(x, middle), RING_PX, RING_PX)
+            if is_line:
+                painter.setPen(QPen(QColor(palette.TEXT_SECONDARY), 1.3, Qt.PenStyle.DashLine))
+                painter.drawLine(QPointF(x, middle - 7), QPointF(x, middle + 7))
             else:
-                painter.drawLine(QPointF(x, middle - 6), QPointF(x, middle + 6))
-            right -= width + 26
+                bar = colour_with_alpha(palette.ACCENT, 120)
+                for number, tall in enumerate((5.0, 11.0, 7.0)):
+                    painter.fillRect(QRectF(x - 6 + 4 * number, middle + 6 - tall, 3, tall), bar)
+            right -= width + 28
 
 
 def _width(painter: QPainter, text: str) -> int:

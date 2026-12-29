@@ -146,7 +146,7 @@ class ScanLensMethods:
             The builds of each design's Monte Carlo; a design clearly behind the best after 20
             gets no more.
         adjustments : bool
-            False to skip what to make adjustable in each design (some 5 s each). It needs
+            False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
         save_folder : str or Path, optional
             Where to save every design as a project (``ScanLensResult.save_projects``).

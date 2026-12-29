@@ -7,7 +7,6 @@ tissue phantom on the bench. ``run`` is the search from the values of either to 
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -58,7 +57,6 @@ from raycrafter.core.collection_scene import (
     into_guide,
     recipe_a,
 )
-from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
 from raycrafter.core.collection_words import free_words, placing_lines
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
@@ -162,7 +160,7 @@ def joined_form() -> SearchForm:
 
 
 def _form_without_builds() -> SearchForm:
-    form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
+    form = without_rows(onto_detector_form(sketch_of), *NOT_TAKEN)
     form = with_follower(form, "longest", usual_length_mm)
 
     def problem(values: Values) -> tuple[str, str]:
@@ -218,7 +216,7 @@ def joined_into_guide_form(now: Bench) -> SearchForm:
 @lru_cache(maxsize=1)
 def _guide_values() -> dict[str, float]:
     """What the form for a guide starts with in the rows that only a guide has."""
-    start = onto_detector_form(ceiling, sketch_of).starting_values()
+    start = onto_detector_form(sketch_of).starting_values()
     return {key: start[key] for key in ("source_mm", "aperture", FROM_NM, TO_NM)}
 
 
@@ -414,25 +412,6 @@ def into_guide_sketch(values: Values, bench: OpticalState) -> Sketch:
 def _drawn_cube(cube: CageCube) -> str:
     """The part whose size a cube is drawn with: any one of the usual cage where all are tried."""
     return USUAL_CUBE if cube.part == ANY_CUBE else cube.part
-
-
-def ceiling(values: Values) -> float | None:
-    """The most of the light (0 to 1) that any lenses could bring to the detector; None behind an
-    objective, where the search itself has to count it."""
-    if is_phantom(values):
-        return None
-    return _ceiling(
-        values["source_mm"],
-        values["aperture"],
-        json.dumps({key: values[key] for key in ("detector", OWN_DETECTOR)}),
-    )
-
-
-@lru_cache(maxsize=64)  # it is asked for at each letter that is typed
-def _ceiling(source_mm: float, aperture: float, detector: str) -> float:
-    """``ceiling``, with the values of the detector as JSON, which the cache can tell apart."""
-    scene = recipe_a(source_mm, aperture, cubes=0)
-    return ceiling_of(replace(scene, detector=detector_of(json.loads(detector))))
 
 
 # ------------------------------------------------------------------- the progress

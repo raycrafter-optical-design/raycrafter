@@ -168,8 +168,8 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     )
     figures = " \u00b7 ".join(f"{value:.2f} {where}" for where, value in best.places)
     assert design_figures(measure, best) == figures
-    assert practice_words(measure, best) == f"tolerancing suggests {best.value:.2f} in practice"
-    assert report.order_words.startswith("In order of what tolerancing suggests in practice")
+    assert practice_words(measure, best) == f"{best.value:.2f} in practice"
+    assert report.order_words.startswith("In order of the Strehl ratio in practice")
     assert "Tolerancing the best designs" in told[-1].stages
     assert "built" not in report.summary and "worst place" in report.summary
     assert best.tie_group == 1 and best.low <= best.value <= best.high
@@ -502,8 +502,7 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
     advice = adjustments.beside_as_built(advice, 0.79, 0.7, built.adjusted_gap)
     (told,) = strehl_adapter._adjustments(advice, built, True, set_gap)
     assert told.gain == (
-        f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
-        + said
+        f"With only the focus set, {before} in practice; with this too, {after}." + said
     )
     if before != 0.78:  # the sentence for scripts is written again with the numbers
         assert f"{before} \u2192 {after}" in advice.advice

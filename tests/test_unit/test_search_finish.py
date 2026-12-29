@@ -71,7 +71,7 @@ def test_it_can_be_left_out_and_needs_builds():
     assert "not worked out" in without.adjustments_table()
     on_paper = find_tube_lenses(replace(TUBE, as_built=False), small_catalog())
     assert on_paper.designs[0].adjustments is None
-    assert "it needs the quality as built" in " ".join(on_paper.covered)
+    assert "that needs the quality as built" in " ".join(on_paper.covered)
     assert "on paper" in on_paper.lens_count_advice
 
 

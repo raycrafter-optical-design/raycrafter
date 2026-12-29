@@ -999,7 +999,8 @@ class SearchWindow(QDialog):
             benches = [state, *(each.state for each in others)]
             colours = {light.wavelength_nm for each in benches for light in each.fields}
             figures = compared_figures(report, key, sorted(colours))
-            judged = max(benches, key=lambda bench: len({f.wavelength_nm for f in bench.fields}))
+            # Not the bench to open: a real objective behind a relay takes up its errors differently
+            judged = search.judged(key)
             compared.append(ComparedDesign(name, note, state, figures, judged))
         asked = self.result.asked
         key = self.search.form.key

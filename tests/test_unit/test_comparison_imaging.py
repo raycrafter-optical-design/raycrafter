@@ -85,6 +85,21 @@ def test_a_search_without_builds_says_so_and_a_collimator_has_no_plots_of_an_ima
     assert "No builds were simulated" not in page([replace(bare, figures=None)], None)
 
 
+def test_builds_better_than_perfect_alignment_are_explained_and_only_gains_are_advised():
+    lucky, worse = (*BUILDS, 1.0), tuple(0.9 * each for each in BUILDS)
+    said = page(
+        [
+            design("one", "AC254-100-A", lucky, worse),
+            design("two", "LA1509-A", BUILDS, tuple(each + 0.09 for each in BUILDS)),
+        ],
+        SCENE,
+    )
+    assert "Perfect alignment: every part exactly in its place" in said
+    assert "Some builds do better than that" in said and "Scanner position adjusted" in said
+    advice = said[said.index("Mount the scanner so that it can be moved") :].split("</p>")[0]
+    assert ">B</span>" in advice and ">A</span>" not in advice
+
+
 def test_light_missing_the_back_aperture_is_said_of_a_relay():
     figures = SearchFigures(builds=BUILDS)
     made = comparison_imaging.ImagingDesign("one", "", "A", "#123456", None, figures, None)

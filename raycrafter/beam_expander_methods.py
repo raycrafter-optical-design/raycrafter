@@ -127,7 +127,7 @@ class BeamExpanderMethods:
         as_built_builds : int
             How many builds of each design; one clearly behind the best after 20 gets no more.
         adjustments : bool
-            False to skip what to make adjustable in each design (some 5 s each). It needs
+            False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
         save_folder : str or Path, optional
             Where to save every design as a project (``BeamExpanderResult.save_projects``).

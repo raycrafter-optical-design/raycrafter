@@ -64,7 +64,7 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
         length that stays empty between two of the lenses, glass to glass. Pulse stretching:
         largest_gdd_fs2, or pulse_fs with longest_pulse_fs (FWHM in front and behind), at
         pulse_wavelength_nm (the middle one). as_built false skips the tolerance analysis of each
-        design and adjustments false what to make adjustable: quicker, ranked on paper only.
+        design and adjustments false the search for compensators: quicker, ranked on paper only.
 
         Then collimator_search_status(job_id) now and then, and collimator_search_result(job_id) once it is
         done. finish_collimator_search(job_id) ends it early with the best so far;

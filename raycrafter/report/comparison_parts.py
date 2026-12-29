@@ -16,7 +16,7 @@ STYLE = """
 header { margin-bottom: 26px; }
 .verdict { font-size: 17px; line-height: 1.6; }
 .verdict p { margin: 0 0 8px; max-width: 64em; } .verdict p:last-child { margin: 0; }
-.verdict .badge { margin-right: 0; vertical-align: -4px; }
+.verdict .badge { margin-right: 0; vertical-align: 1px; }
 .badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
   border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-right: 7px; flex: none; }
 .compare + .stack { margin-top: 20px; }
@@ -50,6 +50,9 @@ header { margin-bottom: 26px; }
 @media (max-width: 960px) { .fate-row { grid-template-columns: 1fr; gap: 4px; }
   .maps, .parts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 """
+
+
+PERFECT = "Perfect alignment: every part exactly in its place and as its maker specifies."
 
 
 @dataclass(frozen=True)
@@ -149,10 +152,10 @@ class Strip:
 
 def _symbols_key(right: float, reached: str) -> str:
     """What the ring and the bar are, at the top right of ``builds_strips``."""
-    bar_x, ring_x = right - 172.0, right - 310.0
+    bar_x, ring_x = right - 172.0, right - 326.0
     return (
         f'<g fill="{palette.TEXT}"><circle cx="{ring_x}" cy="14" r="6" fill="{palette.PAPER}" '
-        f'stroke="{palette.TEXT}" stroke-width="2"/><text x="{ring_x + 13}" y="18.5">as designed</text>'
+        f'stroke="{palette.TEXT}" stroke-width="2"/><text x="{ring_x + 13}" y="18.5">perfect alignment</text>'
         f'<line x1="{bar_x}" x2="{bar_x}" y1="3" y2="25" stroke="{palette.TEXT}" stroke-width="3"/>'
         f'<text x="{bar_x + 10}" y="18.5">{html.escape(reached)}</text></g>'
     )
@@ -224,7 +227,7 @@ def builds_strips(strips: Sequence[Strip], scale: Scale, label: str, note: str) 
             )
         x = across(each.designed)
         drawn.append(
-            f"<g><title>{letter} as designed: {scale.text(each.designed)}</title>"
+            f"<g><title>{letter}, perfect alignment: {scale.text(each.designed)}</title>"
             f'<circle cx="{x:.1f}" cy="{first_y:.1f}" r="6" fill="{palette.PAPER}" '
             f'stroke="{palette.TEXT}" stroke-width="2"/></g>'
         )
