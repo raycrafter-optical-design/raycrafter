@@ -476,7 +476,7 @@ class _Progress:
             value=100.0 * candidate.score,
             low=None,
             high=None,
-            drawing=drawing_of(design_state(prepared, chosen, gaps)),
+            drawing=drawing_of(design_state(prepared, chosen, gaps), straight=True),
         )
         self.teller.measure = _measure(100.0, None, prepared.scene)
 
@@ -629,7 +629,7 @@ def reported(
         value=100.0 * design.score,
         low=100.0 * low,
         high=100.0 * high,
-        drawing=drawing_of(design.state),
+        drawing=drawing_of(design.state, straight=True),
         tie_group=group,
         facts=_facts(design, scene, ceiling),
         adjustments_known=False,

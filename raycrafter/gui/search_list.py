@@ -348,7 +348,7 @@ def _paint_perfect(
     perfect = _perfect_figure(design)
     if perfect is not None:
         x = across(perfect)
-        painter.setPen(QPen(QColor(palette.TEXT_SECONDARY), 1.3, Qt.PenStyle.DashLine))
+        painter.setPen(QPen(QColor(palette.TEXT_MUTED), 1.0, Qt.PenStyle.DashLine))
         painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
 
 
@@ -820,7 +820,7 @@ class ScaleHeading(QWidget):
             painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, words)
             x = right - width - 9
             if is_line:
-                painter.setPen(QPen(QColor(palette.TEXT_SECONDARY), 1.3, Qt.PenStyle.DashLine))
+                painter.setPen(QPen(QColor(palette.TEXT_MUTED), 1.0, Qt.PenStyle.DashLine))
                 painter.drawLine(QPointF(x, middle - 7), QPointF(x, middle + 7))
             else:
                 bar = colour_with_alpha(palette.ACCENT, 120)

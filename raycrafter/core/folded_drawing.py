@@ -30,7 +30,7 @@ from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
-from raycrafter.core.cage_cube_drawing import folded_section_cut
+from raycrafter.core.cage_cube_drawing import folded_section_cut, section_cut
 from raycrafter.core.detector_parts import housing_lines
 from raycrafter.core.element_drawing import (
     BoxStamp,
@@ -147,6 +147,7 @@ def folded_drawing(
     state: OpticalState,
     field_paths: list[RayPaths],
     aperture_open_diameters_mm: dict[int, float] | None = None,
+    straight: bool = False,
 ) -> FoldedDrawing:
     """The folded side view of a design.
 
@@ -158,15 +159,19 @@ def folded_drawing(
         The side view's rays of each field (``FastTrace.paths``), in path coordinates.
     aperture_open_diameters_mm : dict of int to float, optional
         ``FastTrace.aperture_open_diameters_mm``: the size each open aperture is drawn with.
+    straight : bool
+        True to draw the path unfolded, as the straight side view does: every leg along one line.
 
     Returns
     -------
     FoldedDrawing
         With ``in_side_plane`` False, and nothing drawn, if a fold leaves the side view's plane.
     """
-    if not fold_path.is_in_side_plane(state):
+    if not straight and not fold_path.is_in_side_plane(state):
         return FoldedDrawing(in_side_plane=False)
     legs_list = fold_path.legs(state)
+    if straight:  # every leg lies on the first, which is the path itself
+        legs_list = [legs_list[0]] * len(legs_list)
     last_leg = len(legs_list) - 1
     open_diameters_mm = aperture_open_diameters_mm or {}
 
@@ -177,8 +182,8 @@ def folded_drawing(
             mirrors_before += fold_path.folds_path(element)
             continue
         if isinstance(element, PlacedCubeSection):
-            # The real cut, not unfolded, drawn once on the front section (#450).
-            cut = folded_section_cut(element)
+            # Folded, the real cut, not unfolded; drawn once on the front section (#450).
+            cut = section_cut(element) if straight else folded_section_cut(element)
             drawn = ElementDrawing(
                 index,
                 "cube",
@@ -208,12 +213,15 @@ def folded_drawing(
         drawn.blades = [_placed(legs_list, piece, leg) for piece in drawn.blades]
         if drawn.stamp is not None and straight_body is not None:
             drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
-        if isinstance(element, PlacedMirror):
+        if isinstance(element, PlacedMirror) and not straight:
             drawn.back = _back_of_mirror(legs_list, mirrors_before, element)
         elements.append(drawn)
         mirrors_before += fold_path.folds_path(element)
 
-    rays = [_ray_polylines(rays_in_space(state, legs_list, paths)) for paths in field_paths]
+    rays = [
+        _ray_polylines(paths if straight else rays_in_space(state, legs_list, paths))
+        for paths in field_paths
+    ]
 
     axis_end_z = max(state.image_z, state.last_back_z())
     axis_z = [AXIS_START_Z, *(fold.z for fold in fold_path.folds(state)), axis_end_z]

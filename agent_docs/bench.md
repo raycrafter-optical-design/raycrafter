@@ -525,7 +525,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
   `cancel`, `report`; `design(key)` -> the `OS` to open; `curve(design)` -> `RunningCurve`) and hands back a `SearchReport`: one `Measure`, about ten
   `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
-  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
+  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`straight=True`, the searches for light: unfolded; `drawn_straight` redraws old saved ones; `c.folded_drawing`, turned so that the light ends to the
   right); `report_to_plain` for another process or a file. `ReportedDesign.curve` (`Curve`): the measure against the angle
   or the wavelength, for the figure beside a design: what the search knows, with the builds at each place
   (`AsBuilt.by_place`); `c.search_curve` works out the angles between with `compute_wavefront_vs_field`, in the worker,

@@ -32,16 +32,23 @@ from raycrafter.core.saved_searches import (
     save_search,
     saved_searches,
 )
-from raycrafter.core.search_forms import BETTER_LENS
+from raycrafter.core.search_forms import (
+    BETTER_LENS,
+    ONTO_DETECTOR,
+    PHANTOM_INTO_GUIDE,
+    PHANTOM_PATH,
+)
 from raycrafter.core.search_report import (
     RunningSearch,
     Search,
     SearchReport,
+    drawn_straight,
     report_from_plain,
     report_to_plain,
 )
 from raycrafter.core.state import OpticalState, PlacedLens, state_from_dict, state_to_dict
 
+FOR_LIGHT = (ONTO_DETECTOR, PHANTOM_PATH, PHANTOM_INTO_GUIDE)
 LENS_GONE = "Its lens is not on the bench"
 
 
@@ -202,7 +209,10 @@ class PastSearches:
             asked = AskedSearch(
                 saved.values, saved.asked, saved.said, saved.question, result["bench"], saved.lens
             )
-            return RecalledSearch(saved, asked, report_from_plain(result["report"]), found)
+            report = report_from_plain(result["report"])
+            if saved.search in FOR_LIGHT:
+                report = drawn_straight(report, found.design)
+            return RecalledSearch(saved, asked, report, found)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError) as problem:
             # Another version may have written what this one does not know
             raise ValueError(CANNOT_BE_READ) from problem

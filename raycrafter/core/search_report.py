@@ -20,7 +20,7 @@ from __future__ import annotations
 import copy
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Any, Protocol
 
@@ -656,7 +656,10 @@ def length_words(length_mm: float) -> str:
 
 
 def drawing_of(
-    state: OpticalState, wavelength_nm: float | None = None, with_image: bool = True
+    state: OpticalState,
+    wavelength_nm: float | None = None,
+    with_image: bool = True,
+    straight: bool = False,
 ) -> FoldedDrawing:
     """A design's drawing: the parts true to scale and a few rays of each field. A bent path is
     turned so that its last leg runs to the right, as drawings are wider than high.
@@ -669,6 +672,8 @@ def drawing_of(
         Draw only the beams of this wavelength, where those of the others lie over them.
     with_image : bool
         False to leave out the image plane, for a design whose light ends parallel.
+    straight : bool
+        True to draw the path unfolded: it takes far less height in a list.
     """
     drawn = copy.deepcopy(state)
     if wavelength_nm is not None:
@@ -677,11 +682,15 @@ def drawing_of(
             drawn.fields = kept
             drawn.selected_field_index = 0
     trace = trace_fast(drawn, ray_count=DRAWING_RAYS, exact_lit_pupil=False)
-    if not fold_path.is_in_side_plane(drawn):  # as a pair of scan mirrors: folded flat instead
+    if not straight and not fold_path.is_in_side_plane(
+        drawn
+    ):  # as a pair of scan mirrors: folded flat instead
         mirrors = [each for each in drawn.elements if isinstance(each, PlacedMirror)]
         for number, mirror in enumerate(mirrors):
             mirror.turn_deg = UP_DEG if number % 2 == 0 else -UP_DEG
-    drawing = folded_drawing(drawn, trace.paths, trace.aperture_open_diameters_mm)
+    drawing = folded_drawing(
+        drawn, trace.paths, trace.aperture_open_diameters_mm, straight=straight
+    )
     # Where parallel light starts says nothing; a guide or an object is drawn as wide as it shines
     starts = np.array([[ray[0][0], ray[1][0]] for rays in drawing.rays for ray in rays])
     source = (
@@ -691,6 +700,31 @@ def drawing_of(
     )
     drawing = levelled(replace(drawing, source=source if drawn.has_finite_object else []))
     return drawing if with_image else replace(drawing, image=None)
+
+
+def is_bent(drawing: FoldedDrawing) -> bool:
+    """True if the axis of a drawing turns anywhere."""
+    if drawing.axis is None:
+        return False
+    along, up = drawing.axis
+    return bool(np.ptp(up) > 1e-6 or np.any(np.diff(along) < 0.0))
+
+
+def drawn_straight(report: SearchReport, bench_of: Callable[[str], OpticalState]) -> SearchReport:
+    """A saved report with its bent drawings made again straight, from the benches of its designs:
+    until December 2026 the searches for light saved them folded."""
+
+    def redrawn(design: ReportedDesign) -> ReportedDesign:
+        if design.drawing is None or not is_bent(design.drawing):
+            return design
+        return replace(design, drawing=drawing_of(bench_of(design.key), straight=True))
+
+    changed: dict[str, Any] = {}
+    for each in fields(report):
+        value = getattr(report, each.name)
+        if isinstance(value, tuple) and value and isinstance(value[0], ReportedDesign):
+            changed[each.name] = tuple(redrawn(design) for design in value)
+    return replace(report, **changed)
 
 
 def levelled(drawing: FoldedDrawing) -> FoldedDrawing:
