@@ -57,7 +57,7 @@ LESS_WORK = (
     (collection_growth, "MOST_TRIALS", 150),
     (collection_results, "FIRST_TUNING_RAYS", 256),
     (collection_results, "TUNING_RAYS", 512),
-    (collection_results, "SCORING_RAYS", 4096),
+    (collection_problem, "SCORING_RAYS", 4096),
     (collection_results, "TUNED_FULLY", 3),
     (collection_results, "FIRST_TRY_STARTS", 8),
 )

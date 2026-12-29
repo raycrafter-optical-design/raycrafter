@@ -17,7 +17,7 @@ from raycrafter.core.collection_build_errors import (
 )
 from raycrafter.core.collection_builds import BuildablePath, one_at_a_time, simulated
 from raycrafter.core.own_design_adapter import judge
-from raycrafter.core.own_design_phantom import phantom_path_judged
+from raycrafter.core.own_design_phantom import path_judged
 from raycrafter.core.search_forms import PHANTOM_PATH
 from raycrafter.core.state import state_to_dict
 from raycrafter.report.comparison import (
@@ -75,9 +75,9 @@ def test_an_own_path_is_built_with_the_limits_asked_for(setting):
 
 
 def _path(state, values) -> BuildablePath:
-    scene = collection_adapter.phantom_scene(values, state_to_dict(state))
-    own = phantom_path_judged(state, scene)
-    return BuildablePath(own.state, scene.source, scene.detector)
+    scene = collection_adapter.asked_scene(PHANTOM_PATH, values, state_to_dict(state))
+    own = path_judged(state, scene)
+    return BuildablePath(own.state, scene)
 
 
 def test_builds_repeat_and_grow_worse_with_the_errors(setting):
@@ -104,8 +104,8 @@ def test_one_error_at_a_time_and_where_the_light_goes(setting):
 def test_the_page_is_about_light_and_its_limits_and_not_about_images(setting, monkeypatch):
     monkeypatch.setattr(collection_builds, "BUILDS", 20)
     state, values = setting
-    scene = collection_adapter.phantom_scene(values, state_to_dict(state))
-    path = phantom_path_judged(state, scene).state
+    scene = collection_adapter.asked_scene(PHANTOM_PATH, values, state_to_dict(state))
+    path = path_judged(state, scene).state
     designs = [ComparedDesign("first", "", path), ComparedDesign("second", "", path)]
     asked = json.loads(json.dumps(comparison_request(designs, PHANTOM_PATH, scene)))
     page = build_comparison_from_data(asked)

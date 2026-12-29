@@ -99,9 +99,10 @@ def collection_search_job_tools(
         "behind cubes" (the last). Not offered: a limit on pulse stretching, which does not matter for
         collected light.
 
-        Behind a phantom's objective each design is also built many times with random errors. Optional:
+        Each design is also built many times with random errors (each part off its place). Optional:
         build_errors {"objective_mm": 1, "lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10,
-        "focal_percent": 1, "detector_mm": 0.5, "detector_along_mm": 0.5}: how far each may be off.
+        "focal_percent": 1, "detector_mm": 0.5, "detector_along_mm": 0.5}: how far each may be off
+        (objective_mm: the guide's end where the light comes from one, 0.5 if left out).
 
         A scene that cannot be served is refused with the reason. Then
         collection_search_status(job_id) now and then, and collection_search_result(job_id) once
@@ -123,7 +124,7 @@ def collection_search_job_tools(
         statement: what was searched and what was not; pass it on as it is. ceiling: the most
         any lenses could deliver (size x NA through the detector's housing). designs: about
         ten, best first, each with rank (designs with the same rank are a tie: present them as
-        equal, and let nine_builds_in_ten_reach or room_for_error, length or lenses to buy decide), parts (vendor,
+        equal, and let nine_builds_in_ten_reach, length or lenses to buy decide), parts (vendor,
         part_number, reversed: turned round from the catalogue's orientation), cubes,
         parts_in_order (where each lens and cube stands), gaps_mm
         (gaps_explained), length_mm, delivered_in_mount (the share of all the guide's light on
@@ -133,7 +134,8 @@ def collection_search_job_tools(
         an angle), delivered_through_whole_glass (the same if light may use each lens out to its
         edge: what get_light_delivered gives on the opened design, or get_scattered_collection behind a
         phantom), checked_by_collection (the
-        full calculation through the whole glass), room_for_error (room_for_error_explained), notes and project_file:
+        full calculation through the whole glass), nine_builds_in_ten_reach (builds_explained): what the design delivers
+        once built, from simulated builds; give it beside the design's own figure, notes and project_file:
         load_project(project_file) puts it on the bench as an ordinary design. first_try: what
         a person would try first, for comparison (one of designs, if the search lists the same
         lenses). Behind a phantom's objective each design also has
@@ -141,9 +143,7 @@ def collection_search_job_tools(
         rim of the scanned field, and delivered_in_mount_error, the statistical error, as the light is
         counted on photons; into_first_lens is the share that gets into the first lens at all, and
         by_first_lens_size compares the best design with each size of first lens (first_lens_advice:
-        which is worth it; pass it on). There nine_builds_in_ten_reach (builds_explained) stands in
-        place of room_for_error: what the design delivers once built, from simulated builds; give it beside
-        the design's own figure. checked_error is that of the bench's own figure. by_lens_count: the best
+        which is worth it; pass it on). checked_error is that of the bench's own figure. by_lens_count: the best
         design with each number of lenses from two up (position: its place in designs), and
         lens_count_advice: how many are worth it, a further lens having to add 3 points of light;
         pass it on. best_of_each_order (three lenses and more): the best share found for each

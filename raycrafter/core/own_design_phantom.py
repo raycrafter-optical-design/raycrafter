@@ -1,10 +1,10 @@
-"""A bench of the user's own, with a tissue phantom and an objective, beside the collection paths that a
-search found (#609).
+"""A bench of the user's own beside the collection paths that a search found (#609): one with a tissue
+phantom and an objective, or with a light guide.
 
 The search's designs are chains of catalogue lenses. The user's need not be: there may be windows,
 irises, mirrors, custom or ideal lenses, and any number of them. So nothing is rebuilt here. The
-photons that score the designs found (``collection_phantom.figure_rays``) are sent through the bench
-itself, from the back of its objective on (``collection._behind_objective``), with each photon's
+rays that score the designs found (``collection_photons.Light``) are sent through the bench
+itself, from the back of its objective or the end of its guide on, with each ray's
 losses in glass and coatings. What is counted is as for the designs found:
 
 - **in a mount**: catalogue lenses pass light inside their clear aperture only. Other parts pass what
@@ -20,7 +20,6 @@ It has no Qt code.
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import replace
 
 from raycrafter.core import cage_cubes
@@ -36,17 +35,19 @@ from raycrafter.core.collection_phantom import (
     start_z_mm,
 )
 from raycrafter.core.collection_phantom import _objective_index as known_objective
-from raycrafter.core.collection_photons import Traced, narrowed
+from raycrafter.core.collection_photons import Light, Traced, narrowed
 from raycrafter.core.collection_results import (
     FoundDesign,
     _check,
     build,
     place_detector,
+    place_guide,
 )
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
     CollectionScene,
+    GuideSource,
     LensSlot,
     detector_array,
 )
@@ -59,6 +60,7 @@ from raycrafter.core.phantom_settings import design_phantom, set_emitter
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
 from raycrafter.core.state import (
     AnyElement,
+    ObjectPoint,
     OpticalState,
     PlacedCubeSection,
     PlacedLens,
@@ -77,43 +79,62 @@ def has_phantom_path(bench: OpticalState) -> bool:
     )
 
 
-def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
-    """A bench measured as the designs of a search for a phantom's collection path.
+def has_guide_path(bench: OpticalState) -> bool:
+    """True for a bench whose light starts at a light guide's end, in front of all that is on it."""
+    return (
+        bench.light_guide is not None
+        and bool(bench.elements)
+        and isinstance(bench.fields[0], ObjectPoint)
+        and bench.source_z < bench.elements[0].z
+    )
+
+
+def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
+    """A bench measured as the designs of a search for a collection path.
 
     Parameters
     ----------
     bench : OpticalState
         It is not changed.
     scene : CollectionScene
-        What the search was asked for; its source is a ``PhantomSource``.
+        What the search was asked for. The bench has light of the same kind (``has_phantom_path``,
+        ``has_guide_path``).
 
     Raises
     ------
     ValueError
-        If no light of a phantom gets anywhere on this bench, with the reason in words for the user.
+        If no light gets anywhere on this bench, with the reason in words for the user.
     """
     source = scene.source
-    assert isinstance(source, PhantomSource)
     state, its_window = without_window(copy.deepcopy(bench), scene.detector.part)
-    last = _objective_end(state, bench_of(source))
-    if back_aperture_index(state) is None:
-        set_back_aperture(state, last)
+    if isinstance(source, PhantomSource):
+        last = _objective_end(state, bench_of(source))
+        if back_aperture_index(state) is None:
+            set_back_aperture(state, last)
+    else:
+        last = -1
     behind = state.elements[last + 1 :]
     lenses = [each for each in behind if isinstance(each, PlacedLens) and not is_window(each)]
     if not lenses:
         raise ValueError(NO_LENS)
-    set_emitter(state, "disc", radius_um=0.5 * source.field_width_mm * UM_PER_MM)
-    phantom, _emitter = design_phantom(state)
-    reason = phantom_unavailable_reason(state, phantom)
-    if reason:
-        raise ValueError(reason)
-
-    notes = _light_notes(state, last, source) + _window_notes(its_window, scene.detector.part)
+    if isinstance(source, PhantomSource):
+        set_emitter(state, "disc", radius_um=0.5 * source.field_width_mm * UM_PER_MM)
+        phantom, _emitter = design_phantom(state)
+        reason = phantom_unavailable_reason(state, phantom)
+        if reason:
+            raise ValueError(reason)
+        notes = _light_notes(state, last, source)
+    else:
+        notes = _guide_notes(state, source)
+        place_guide(state, source, scene.wavelengths_nm, float(state.source_z))
+    notes += _window_notes(its_window, scene.detector.part)
     detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)
     had_detector = state.detector is not None
     state.detector, state.image_semi_aperture_mm = None, None
-    first_z, end_z = start_z_mm(state), float(state.elements[-1].back_z)
-    mounted = Traced.of(narrowed(state, last, in_mount=True), last, source, first_z)
+    light = Light.of(scene, last)
+    first_z = start_z_mm(state) if scene.from_objective else float(state.source_z)
+    end_z = float(state.elements[-1].back_z)
+    mounted = Traced.of(narrowed(state, last, in_mount=True), light, first_z)
     if not mounted.is_known:
         notes.append(f"The losses in its glass and coatings are not known ({mounted.reason})")
     if not had_detector:
@@ -132,7 +153,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
             f"front of its active area, and only {state.image_z - end_z:.1f} mm are free there: it does "
             "not fit as it is"
         )
-    whole = Traced.of(narrowed(state, last), last, source, first_z)
+    whole = Traced.of(narrowed(state, last), light, first_z)
 
     cubes = _cubes_of(state, behind)
     length_mm = float(state.image_z - first_z)
@@ -158,17 +179,19 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
             mounted.score(detector, off_mm, LEAST),
         ),
         ranking=score,
-        room_for_error=math.nan,  # its builds are simulated, as those of the designs found
         # For the distances: what stands between the lenses is in them
         scene=replace(scene, parts=(LensSlot(),) * len(lenses)),
         notes=list(dict.fromkeys(notes)),
         state=state,
         whole_glass_score=whole.score(detector),
-        centre_score=mounted.score(detector, off_mm, among=figure_rays_from(source, CENTRE)),
-        edge_score=mounted.score(detector, off_mm, among=figure_rays_from(source, EDGE)),
-        into_first_lens=mounted.share_past(state.elements.index(lenses[0])),
-        score_error=share_error(score, figure_rays(source)),
     )
+    if isinstance(source, PhantomSource):
+        design.centre_score, design.edge_score = (
+            mounted.score(detector, off_mm, among=figure_rays_from(source, place))
+            for place in (CENTRE, EDGE)
+        )
+        design.into_first_lens = mounted.share_past(state.elements.index(lenses[0]))
+        design.score_error = share_error(score, figure_rays(source))
     _check(design)
     build(design, scene, BUILD_THREADS)
     return design
@@ -216,6 +239,21 @@ def _light_notes(state: OpticalState, last: int, source: PhantomSource) -> list[
     ]
 
 
+def _guide_notes(state: OpticalState, source: GuideSource) -> list[str]:
+    """What to say where the guide on its own bench is not that of the search."""
+    guide = state.light_guide
+    assert guide is not None
+    own, asked = (
+        (float(each.diameter_mm), float(each.numerical_aperture)) for each in (guide, source)
+    )
+    if own == asked:
+        return []
+    return [
+        f"Its guide is {own[0]:g} mm wide with an NA of {own[1]:g}: its lenses are judged in the light of "
+        f"the search's, {asked[0]:g} mm and {asked[1]:g}"
+    ]
+
+
 def _window_notes(window: PlacedLens | None, part: DetectorPart | None) -> list[str]:
     """That a window in front of the user's detector is taken as the search's detector's own, where
     the two differ."""
@@ -259,15 +297,17 @@ def _asked_for(
     """Where the bench is not what the search was asked for."""
     notes = []
     source = scene.source
-    assert isinstance(source, PhantomSource)
-    behind = state.elements[last + 1 :]
-    first = next(each for each in behind if isinstance(each, PlacedLens) and not is_window(each))
-    first_mm, asked_mm = float(first.z - start_z_mm(state)), source.to_first_lens_mm
-    if asked_mm is not None and abs(first_mm - asked_mm) > LONGER_MM:
-        notes.append(
-            f"The first lens stands {first_mm:.0f} mm behind the objective, as on its bench, not the "
-            f"{asked_mm:g} mm asked for"
+    if isinstance(source, PhantomSource):
+        behind = state.elements[last + 1 :]
+        first = next(
+            each for each in behind if isinstance(each, PlacedLens) and not is_window(each)
         )
+        first_mm, asked_mm = float(first.z - start_z_mm(state)), source.to_first_lens_mm
+        if asked_mm is not None and abs(first_mm - asked_mm) > LONGER_MM:
+            notes.append(
+                f"The first lens stands {first_mm:.0f} mm behind the objective, as on its bench, not the "
+                f"{asked_mm:g} mm asked for"
+            )
     if scene.longest_mm is not None and length_mm > scene.longest_mm + LONGER_MM:
         notes.append(
             f"It is {length_mm:.0f} mm long, more than the {scene.longest_mm:g} mm asked for"

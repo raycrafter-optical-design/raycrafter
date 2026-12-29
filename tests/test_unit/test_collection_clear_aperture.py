@@ -34,12 +34,12 @@ def fewer_rays(monkeypatch):
     for name, count in {
         "FIRST_TUNING_RAYS": 256,
         "TUNING_RAYS": 512,
-        "SCORING_RAYS": 4096,
         "TUNED_FULLY": 6,
         "LEADER_STARTS": 2,
         "LEADER_REFINED": 1,
     }.items():
         monkeypatch.setattr(collection_results, name, count)
+    monkeypatch.setattr(collection_problem, "SCORING_RAYS", 4096)
 
 
 @pytest.mark.parametrize(

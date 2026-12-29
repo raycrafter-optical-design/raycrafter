@@ -91,8 +91,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     on 16384 with the 3 coating variants (in a mount: `score`, `score_range`, JSON `delivered_in_mount`; then through the whole glass: `whole_glass_score`, `delivered_through_whole_glass`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three; one of `designs` if the search lists the same lenses, with the better gaps: `first_try_is_listed`), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
-    overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
-    90 % of their clear aperture and the detector at 80 % of its size, same gaps), `c.collection_words` `statement` (what was searched and what not; `complete`,
+    overlapping coating ranges are NOT a tie; a tie is ordered by `FoundDesign.forgives`: what nine
+    of ten simulated builds reach, `c.collection_builds`, for a guide's light too), `c.collection_words` `statement` (what was searched and what not; `complete`,
     `untried_at_most`), `result_to_plain`. Fewer lenses than asked for: `SearchOutcome.fewer` (the best few of each number, from the parents'
     pools), tuned and scored as the others, the best of each always listed; `by_lens_count` + `lens_count_advice` by `LIGHT_RULE`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
   - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm, to_first_lens_mm)` ->

@@ -608,7 +608,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   versions for the bench). Only the focus is set, or the one gap for parallel light, a relay's only if > 1.5 mm off. Scan lens = the
   lenses in front of the last focus between them. `c.own_design_collected`: `collection_judged` (`own_lenses(with_cubes=True)`; without a
   detector the last gap is set), `swap_judged` (whole bench in the light of the bench the search began with).
-  `c.own_design_phantom` `phantom_path_judged`: a bench with a phantom and an objective, in the phantom searches. Nothing is rebuilt or refused for
+  `c.own_design_phantom` `path_judged`: a bench with a phantom and an objective, in the phantom searches. Nothing is rebuilt or refused for
   how it is made: the search's `figure_rays` go through the bench itself (`collection._behind_objective`), in clear apertures, on the search's detector
   (where most light arrives if the bench has none; a housing that does not fit is said). Tests in `test_collection_phantom`.
   `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.

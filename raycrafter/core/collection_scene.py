@@ -28,7 +28,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
-from raycrafter.core.collection_build_errors import BuildErrors, errors_problem
+from raycrafter.core.collection_build_errors import GUIDE_ERRORS, BuildErrors, errors_problem
 from raycrafter.core.collection_phantom import PhantomSource, most_light_in, wavelength_nm
 from raycrafter.core.collection_trace import PASSES_AT, RIMS_AT, WINDOW_AT
 from raycrafter.core.detector_parts import (
@@ -753,6 +753,8 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
         rest["build_errors"] = made(BuildErrors, rest["build_errors"], "The build errors")
     source = plain["source"]
     kind = source.get("kind", GUIDE) if isinstance(source, dict) else GUIDE
+    if kind == GUIDE:
+        rest.setdefault("build_errors", GUIDE_ERRORS)
     if kind not in (GUIDE, PHANTOM):
         raise ValueError(f"A source's kind is {GUIDE} or {PHANTOM}, not {kind!r}")
     if isinstance(source, dict):
@@ -794,7 +796,9 @@ def recipe_a(
     (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``, ``free_space_mm``).
     """
     settings = {"any_placing": lenses > 2, **settings}
-    if source is not None:
+    if source is None:
+        settings.setdefault("build_errors", GUIDE_ERRORS)
+    else:
         settings.setdefault("wavelengths_nm", (wavelength_nm(source),))
     cube_parts = [CageCube(cube, REFLECTED), CageCube(cube, STRAIGHT)][:cubes]
     parts: list = [LensSlot()]

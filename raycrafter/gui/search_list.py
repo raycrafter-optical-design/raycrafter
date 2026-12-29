@@ -3,7 +3,8 @@
 ``DesignList`` shows a ``core.search_report.SearchReport``: each design has a row with its drawing,
 all at one scale and starting at one line, its parts, and the report's one figure, as a dot on a
 scale with the range it is likely to be in. Where that is what tolerancing suggests in practice, the
-figures of the design itself stand before it, as rings on the scale. Designs that cannot be told
+figures of the design itself stand before it, as rings on the scale. Where the simulated builds of the
+designs were kept, they are a small histogram there: how easy each design is to build. Designs that cannot be told
 apart stand together under one heading and have no numbers, so that no order is pretended. What they
 are compared with comes last. Each row has a tick box, for the designs to be compared on the
 comparison page (``DesignList.ticked_keys``, ``compared_names``).
@@ -14,6 +15,7 @@ scale.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 from PyQt6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -65,6 +67,7 @@ TINY_SCALE_PX, TINY_DRAWING_PX = 30, 42  # where the part numbers would have too
 BETWEEN_COLUMNS_PX = 38  # the gaps between the four columns of a row
 VALUE_PX = 64  # the least room for the figures, right of their scale
 RING_PX = 3.4
+BUILD_BAR_PX = 3.0  # about how wide a bar of the simulated builds is
 RING_KEY, DOT_KEY = "design", "in practice"
 KEY_ROLE = Qt.ItemDataRole.UserRole
 DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.30, 0.24  # narrow, or with two figures beside it
@@ -212,10 +215,17 @@ def heading_of(design: ReportedDesign, report: SearchReport) -> str:
 
 
 def paint_scale(
-    painter: QPainter, box: QRectF, measure: Measure, design: ReportedDesign, strong: bool = True
+    painter: QPainter,
+    box: QRectF,
+    measure: Measure,
+    design: ReportedDesign,
+    strong: bool = True,
+    shows_builds: bool = False,
 ) -> None:
     """A design's figure as a dot on the measure's scale, in the bar of its likely range. One off
-    the scale's end is shown by an arrow there."""
+    the scale's end is shown by an arrow there. ``shows_builds``: its simulated builds, where there are
+    any, stand on the scale as a histogram instead."""
+    shows_builds = shows_builds and bool(design.builds) and design.value is not None
     middle = box.center().y()
     span = measure.highest - measure.lowest
 
@@ -226,7 +236,8 @@ def paint_scale(
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(palette.FAINT), 1.0))
-    painter.drawLine(QPointF(box.left(), middle), QPointF(box.right(), middle))
+    line_y = _build_line_y(box) if shows_builds else middle
+    painter.drawLine(QPointF(box.left(), line_y), QPointF(box.right(), line_y))
     if measure.mark is not None:
         painter.setPen(QPen(QColor(palette.IMAGE), 1.2, Qt.PenStyle.DotLine))
         x = across(measure.mark)
@@ -257,6 +268,10 @@ def paint_scale(
         )
         painter.restore()
         return
+    if shows_builds:
+        _paint_builds(painter, box, across, design, colour)
+        painter.restore()
+        return
     if design.in_builds is None and design.low is not None and design.high is not None:
         painter.setBrush(colour_with_alpha(colour, 85))
         low, high = across(design.low), across(design.high)
@@ -266,13 +281,56 @@ def paint_scale(
         painter.setBrush(colour_with_alpha(colour, 85))
         low, high = sorted((across(built), across(value)))
         painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
-        painter.setPen(QPen(QColor(colour), 1.3))
+        painter.setPen(QPen(QColor(palette.TEXT), 1.8))  # as beside the histograms of the list
+        painter.drawLine(QPointF(across(built), middle - 6), QPointF(across(built), middle + 6))
+        painter.setPen(QPen(QColor(palette.TEXT), 1.5))
         painter.setBrush(QColor(palette.PAPER))
-        painter.drawEllipse(QPointF(across(built), middle), RING_PX, RING_PX)
-        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(across(value), middle), RING_PX, RING_PX)
+        painter.restore()
+        return
     painter.setBrush(QColor(colour))
     painter.drawEllipse(QPointF(across(value), middle), 4.2, 4.2)
     painter.restore()
+
+
+def _build_line_y(box: QRectF) -> float:
+    """The line that the bars of ``_paint_builds`` stand on."""
+    return box.bottom() - RING_PX - 1.0
+
+
+def _paint_builds(
+    painter: QPainter,
+    box: QRectF,
+    across: Callable[[float], float],
+    design: ReportedDesign,
+    colour: str,
+) -> None:
+    """How many of a design's simulated builds reach what: a small histogram on the measure's scale. As
+    on the comparison page, a ring stands for the design itself and an upright line for what nine builds
+    in ten reach. The narrower the hill and the nearer to the ring, the easier the design is to build."""
+    assert design.value is not None
+    line_y = _build_line_y(box)
+    count = max(int(box.width() / BUILD_BAR_PX), 1)
+    width = box.width() / count
+    heights = [0] * count
+    for each in design.builds:
+        heights[min(int((across(each) - box.left()) / width), count - 1)] += 1
+    room = line_y - box.top()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(colour_with_alpha(colour, 120))
+    for number, height in enumerate(heights):
+        if height:
+            tall = max(room * height / max(heights), 1.0)
+            painter.drawRect(
+                QRectF(box.left() + number * width, line_y - tall, max(width - 1.0, 1.0), tall)
+            )
+    if design.in_builds is not None:
+        x = across(design.in_builds)
+        painter.setPen(QPen(QColor(palette.TEXT), 1.8))
+        painter.drawLine(QPointF(x, box.top()), QPointF(x, line_y + RING_PX))
+    painter.setPen(QPen(QColor(palette.TEXT), 1.5))
+    painter.setBrush(QColor(palette.PAPER))
+    painter.drawEllipse(QPointF(across(design.value), line_y), RING_PX, RING_PX)
 
 
 class _Columns:
@@ -286,12 +344,15 @@ class _Columns:
         widest_px: float = math.inf,
         value_px: float = VALUE_PX,
         two_figures: bool = False,
+        shows_builds: bool = False,
     ) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
         share = DRAWING_SHARE_NARROW if is_narrow or two_figures else DRAWING_SHARE
         drawing = min(share * inside.width(), widest_px)
-        scale = (0.12 if two_figures else 0.16 if is_narrow else 0.20) * inside.width()
+        scale = (
+            0.12 if two_figures and not shows_builds else 0.16 if is_narrow else 0.20
+        ) * inside.width()
         value = value_px
         # In a wide font the scale and then the drawing give way to the part numbers
         rest = inside.width() - value - BETWEEN_COLUMNS_PX
@@ -395,6 +456,7 @@ class _Rows(QStyledItemDelegate):
             report.measure,
             design,
             bool(design.tie_group),
+            shows_builds=True,
         )
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         practice = practice_words(report.measure, design, self.designs.is_brief)
@@ -460,8 +522,17 @@ class DesignList(QListWidget):
         drawings, if not the list's own."""
         widest = self.widest_px if widest_px is None else widest_px
         return _Columns(
-            row.adjusted(TICK_PX, 0, 0, 0), widest, self.value_px, self._has_two_figures
+            row.adjusted(TICK_PX, 0, 0, 0),
+            widest,
+            self.value_px,
+            self._has_two_figures,
+            self.shows_builds,
         )
+
+    @property
+    def shows_builds(self) -> bool:
+        """True if the simulated builds of some design are drawn."""
+        return self.report is not None and any(each.builds for each in self.report.everything)
 
     @property
     def _has_two_figures(self) -> bool:
@@ -701,6 +772,8 @@ class ScaleHeading(QWidget):
         painter.drawText(ends, Qt.AlignmentFlag.AlignRight | middle, measure.text(measure.highest))
         if measure.in_practice:
             self._paint_key(painter, columns.value.right(), ends.center().y())
+        elif self.designs.shows_builds:
+            self._paint_builds_key(painter, columns.scale.left() - 26, ends.center().y())
         painter.end()
 
     def _paint_key(self, painter: QPainter, right: float, middle: float) -> None:
@@ -715,6 +788,23 @@ class ScaleHeading(QWidget):
             painter.setPen(QPen(QColor(palette.ACCENT), 1.3))
             painter.setBrush(QColor(palette.PAPER if is_ring else palette.ACCENT))
             painter.drawEllipse(QPointF(right - width - 9, middle), RING_PX, RING_PX)
+            right -= width + 26
+
+    def _paint_builds_key(self, painter: QPainter, right: float, middle: float) -> None:
+        """What the ring and the upright line beside the bars of the builds are, ending at ``right``."""
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for words, is_ring in (("9 builds in 10 reach this", False), ("as designed", True)):
+            width = _width(painter, words)
+            painter.setPen(QColor(palette.TEXT_MUTED))
+            box = QRectF(right - width, middle - 8, width + 1, 16)
+            painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, words)
+            x = right - width - 9
+            painter.setPen(QPen(QColor(palette.TEXT), 1.5))
+            painter.setBrush(QColor(palette.PAPER))
+            if is_ring:
+                painter.drawEllipse(QPointF(x, middle), RING_PX, RING_PX)
+            else:
+                painter.drawLine(QPointF(x, middle - 6), QPointF(x, middle + 6))
             right -= width + 26
 
 

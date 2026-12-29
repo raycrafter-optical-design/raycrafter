@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.search_report import SearchReport
 from raycrafter.gui.own_designs import JudgingLine, OwnDesignButton
+from raycrafter.gui.result_files import SaveButton
 from raycrafter.gui.search_detail import DesignPane, words_label
 from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
 
@@ -82,6 +83,8 @@ class ComparePage(QWidget):
         self.compare_button.setFixedWidth(COMPARE_BUTTON_PX)
         self.own_button = OwnDesignButton()
         self.judging_line = JudgingLine()
+        self.save_button = SaveButton()
+        self.save_button.setFixedWidth(COMPARE_BUTTON_PX)
         self.comparing = ""  # what the button says while a comparison is on its way
 
         under = QHBoxLayout()
@@ -98,6 +101,7 @@ class ComparePage(QWidget):
         own.setSpacing(10)
         own.addWidget(self.own_button)
         own.addWidget(self.judging_line, 1)
+        own.addWidget(self.save_button)
         left.addLayout(own)
         body = QHBoxLayout()
         body.setSpacing(16)
@@ -129,6 +133,7 @@ class ComparePage(QWidget):
         self.compare_button.setText(self.comparing or "Compare")
         self.compare_button.setEnabled(enough and not self.comparing)
         self.compare_button.setToolTip(COMPARE_TIP if enough else TOO_FEW_TIP)
+        self.save_button.ticked.setEnabled(bool(self.designs.ticked_keys))
 
     def show_report(self, report: SearchReport) -> None:
         """Compare the designs of this report."""

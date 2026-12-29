@@ -441,3 +441,54 @@ def test_what_was_found_in_words():
     assert found_words(saved()) == "It found 10 designs. The best: Strehl ratio 0.93."
     assert found_words(saved(designs=1)) == "It found 1 design: Strehl ratio 0.93."
     assert "no design" in found_words(saved(designs=0, best="", measure=""))
+
+
+# ------------------------------------------------------------------- files of the user's (#620)
+
+
+def test_a_file_of_the_users_brings_back_the_same(private_saved_searches, tmp_path):
+    target = tmp_path / "mine.raysearch"
+    first = saved("mine", saved_at=1000.0)
+    saved_searches.export_search(first, {"designs": [1, 2]}, target)
+    brought = saved_searches.import_search(target)
+    assert dataclasses.replace(brought, file=None) == first
+    assert brought.file.parent == private_saved_searches
+    assert read_result(brought) == {"designs": [1, 2]}
+    assert saved_searches.import_search(target).file == brought.file  # it is not kept twice
+    assert len(saved_searches.saved_searches()) == 1
+    target.unlink()
+    assert read_result(brought) == {"designs": [1, 2]}
+
+
+def test_an_old_file_that_is_opened_is_not_the_next_to_go(private_saved_searches, tmp_path):
+    target = tmp_path / "old.raysearch"
+    saved_searches.export_search(saved("old", saved_at=1000.0), {}, target)
+    for number in range(MOST_KEPT):
+        save_search(saved(str(number)), {})
+    saved_searches.import_search(target)
+    listed = saved_searches.saved_searches()
+    assert len(listed) == MOST_KEPT and listed[0].question == "old"
+
+
+@pytest.mark.parametrize(
+    "packed",
+    [
+        b"nothing",
+        gzip.compress(b"{}\n{}"),
+        gzip.compress(b"[1]"),
+        gzip.compress(b'{"format": 1, "search": "tube lens"}\n{}'),
+    ],
+)
+def test_a_file_of_another_kind_is_refused(private_saved_searches, tmp_path, packed):
+    wrong = tmp_path / "wrong.raysearch"
+    wrong.write_bytes(packed)
+    with pytest.raises(ValueError, match="not a file of search results"):
+        saved_searches.import_search(wrong)
+    assert not saved_searches.saved_searches()
+
+
+def test_a_file_from_a_later_format_is_refused_as_such(private_saved_searches, tmp_path):
+    later = tmp_path / "later.raysearch"
+    later.write_bytes(gzip.compress(b'{"format": 99}\n{}'))
+    with pytest.raises(ValueError, match="Another version"):
+        saved_searches.import_search(later)

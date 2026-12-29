@@ -534,7 +534,7 @@ def _chart_notes(notes: list[str]) -> str:
 def _collection_page(
     designs: list[ComparedDesign], searched_for: str, scene: CollectionScene
 ) -> str:
-    """The page for paths that bring a phantom's light to a detector (``comparison_collection``)."""
+    """The page for paths that bring light to a detector (``comparison_collection``)."""
     states = [each.state for each in designs]
     studied = comparison_collection.study(
         [(each.name, each.note) for each in designs], states, scene
@@ -545,11 +545,16 @@ def _collection_page(
         _compared_section(states),
         figure_width_inches(count),
         figure_width_inches(1),
-        [phantom_report.scattered_light_paths(state) for state in states],
+        [phantom_report.scattered_light_paths(state) for state in states]
+        if scene.from_objective
+        else None,
     )
     for figure in row:
         thin_rays(figure)
-    note = " ".join(filter(None, (note, "The band and the faint lines are the scattered light.")))
+    if scene.from_objective:
+        note = " ".join(
+            filter(None, (note, "The band and the faint lines are the scattered light."))
+        )
     title = "Ray diagrams"
     names = [f"{each.letter}: {each.name}" for each in studied]
     if stacked:
@@ -578,7 +583,7 @@ def _collection_page(
         explanation_json="{}",
         scene_scripts="",
         scripts=("charts.js", "compare.js"),
-        footer=f"{html.escape(comparison_collection.FOOTER)} Keys: j and k between sections, / to jump.",
+        footer=f"{html.escape(comparison_collection.footer(scene))} Keys: j and k between sections, / to jump.",
     )
 
 
@@ -593,7 +598,7 @@ def build_comparison_html(
     searched_for : str
         For designs of the lens optimiser, the name of the search, as its window has it.
     scene : CollectionScene, optional
-        For those of a search for a phantom's collection path, what was asked for: they get a page
+        For those of a search for a collection path, what was asked for: they get a page
         of their own (``comparison_collection``).
 
     Raises
@@ -603,7 +608,7 @@ def build_comparison_html(
     """
     if not designs:
         raise ValueError("There are no designs to compare")
-    if scene is not None and scene.from_objective:
+    if scene is not None:
         return _collection_page(designs, searched_for, scene)
     count = len(designs)
     states = [each.state for each in designs]

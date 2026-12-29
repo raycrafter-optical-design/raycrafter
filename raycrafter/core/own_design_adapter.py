@@ -42,7 +42,7 @@ from raycrafter.core.own_design_judged import (
     scan_lens_judged,
     tube_lens_judged,
 )
-from raycrafter.core.own_design_phantom import has_phantom_path, phantom_path_judged
+from raycrafter.core.own_design_phantom import has_guide_path, has_phantom_path, path_judged
 from raycrafter.core.relay_request import checked_relay
 from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.search_form import Values
@@ -222,8 +222,9 @@ def _judge_collection(values: Values, bench: OpticalState, start: OpticalState |
             raise ValueError("The bench that this search began with is not known")
         source = source_of(values, start)
     scene = collection_adapter.scene_of(values, source)
-    if source is not None and has_phantom_path(bench):  # however it is built
-        design = phantom_path_judged(bench, scene)
+    has_path = has_guide_path if source is None else has_phantom_path
+    if has_path(bench):  # however it is built
+        design = path_judged(bench, scene)
     else:
         design = collection_judged(own_lenses(bench, True), scene, values.get(TO_LENS, 0.0))
     assert design.state is not None

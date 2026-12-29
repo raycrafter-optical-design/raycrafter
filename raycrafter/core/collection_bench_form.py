@@ -89,12 +89,12 @@ INTO_GUIDE_MINUTES = {ONE_LENS: "about a minute", PAIR: "1 to 3 minutes"}
 Bench = Callable[[], OpticalState]
 
 
-def _limit(key: str, text: str = "") -> Box:
+def _limit(key: str, text: str = "", start: BuildErrors = _START) -> Box:
     """The box for one limit of the simulated builds (``collection_build_errors``)."""
     kind = KIND[key]
     return number(
         VALUE_PREFIX + key,
-        getattr(_START, key),
+        getattr(start, key),
         kind.unit,
         (0.0, kind.most),
         kind.decimals,
@@ -104,11 +104,18 @@ def _limit(key: str, text: str = "") -> Box:
     )
 
 
-def build_rows(target: str = "Detector") -> tuple[Row, ...]:
-    """How far each part may be off its place in the simulated builds. ``target``: what the light goes
-    to, as its row is called."""
+def build_rows(
+    target: str = "Detector", source: str = "Objective", start: BuildErrors = _START
+) -> tuple[Row, ...]:
+    """How far each part may be off its place in the simulated builds, with the values to start with.
+    ``target`` and ``source``: what the light goes to and comes from, as their rows are called."""
     return (
-        Row("build_objective", "Objective off by", (_limit("objective_mm"),), "across the axis"),
+        Row(
+            "build_objective",
+            f"{source} off by",
+            (_limit("objective_mm", start=start),),
+            "across the axis",
+        ),
         Row(
             "build_lenses",
             "Lenses off by",

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from raycrafter.control.lens_search_jobs import BetterLensSearch, LensSearchJobs
 from raycrafter.core.better_lens_form import LENS, LONGEST, TIMES
-from raycrafter.core.build_fingerprint import made_with_now
+from raycrafter.core.build_fingerprint import MadeWith, made_with_now
 from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.past_search_words import best_of, said_values
 from raycrafter.core.saved_searches import (
@@ -22,6 +23,8 @@ from raycrafter.core.saved_searches import (
     SaidValue,
     SavedSearch,
     clear_searches,
+    export_search,
+    import_search,
     question_of,
     read_result,
     remove_search,
@@ -123,25 +126,41 @@ class PastSearches:
         found anything is not kept: None, as where it could not be written."""
         if report.stopped and not report.designs:
             return None
-        form = run.search.form
-        measure, best = best_of(report)
-        saved = SavedSearch(
-            search=form.key,
-            name=form.name,
-            question=asked.question,
-            values=asked.values,
-            asked=asked.line,
-            said=asked.said,
-            made_with=run.made_with or made_with_now(),
-            is_stopped=report.stopped,
-            designs=len(report.designs),
-            measure=measure,
-            best=best,
-            lens=asked.lens,
-        )
+        saved = _saved_of(asked, run.search, report, run.made_with)
         kept = save_search(saved, _result_of(asked, run.search, report))
         self.refresh()
         return kept
+
+    def export(
+        self,
+        saved: SavedSearch | None,
+        asked: AskedSearch,
+        search: Search,
+        report: SearchReport,
+        target: Path,
+    ) -> None:
+        """Write a result as it is now to a file of the user's; ``saved`` is what it was kept as, None
+        if it could not be kept.
+
+        Raises
+        ------
+        OSError
+            If it cannot be written.
+        """
+        head = saved or _saved_of(asked, search, report, None)
+        export_search(head, _result_of(asked, search, report), target)
+
+    def bring_in(self, source: Path) -> SavedSearch:
+        """Read such a file, and list it with the past searches.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be read, in words for the user.
+        """
+        saved = import_search(source)
+        self.refresh()
+        return saved
 
     def keep_again(
         self, saved: SavedSearch, asked: AskedSearch, search: Search, report: SearchReport
@@ -258,6 +277,26 @@ class PastSearches:
         cleared = clear_searches()
         self.refresh()
         return cleared
+
+
+def _saved_of(
+    asked: AskedSearch, search: Search, report: SearchReport, made_with: MadeWith | None
+) -> SavedSearch:
+    measure, best = best_of(report)
+    return SavedSearch(
+        search=search.form.key,
+        name=search.form.name,
+        question=asked.question,
+        values=asked.values,
+        asked=asked.line,
+        said=asked.said,
+        made_with=made_with or made_with_now(),
+        is_stopped=report.stopped,
+        designs=len(report.designs),
+        measure=measure,
+        best=best,
+        lens=asked.lens,
+    )
 
 
 def _result_of(asked: AskedSearch, search: Search, report: SearchReport) -> dict[str, Any]:

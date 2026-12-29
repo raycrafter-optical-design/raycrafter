@@ -286,6 +286,9 @@ class ReportedDesign:
         What must be seen in the list already, in a few words: "light lost in the lens 33.0 %".
     in_builds : float or None
         What nine of ten simulated builds reach, where ``value`` is the design's own figure.
+    builds : tuple of float
+        What each simulated build reaches, with nothing adjusted once it is built; empty if they were not
+        kept.
     """
 
     key: str
@@ -309,6 +312,7 @@ class ReportedDesign:
     curve: Curve | None = None
     warning: str = ""
     in_builds: float | None = None
+    builds: tuple[float, ...] = ()
 
     @property
     def lens_count(self) -> int:

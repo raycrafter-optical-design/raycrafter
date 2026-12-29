@@ -19,7 +19,7 @@ import numpy as np
 from raycrafter.core import cage_cubes, focusing
 from raycrafter.core.collection_phantom import PhantomSource, start_z_mm
 from raycrafter.core.collection_problem import Prepared, least_gaps, prepare
-from raycrafter.core.collection_results import FoundDesign, _check, scored_designs
+from raycrafter.core.collection_results import FoundDesign, _check, build, scored_designs
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
@@ -115,6 +115,7 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
         notes.append(IDEAL_BEHIND)
     design.notes = [*own.notes, *notes, *design.notes]
     _check(design)
+    build(design, scene)
     return design
 
 

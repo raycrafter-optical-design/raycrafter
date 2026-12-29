@@ -1,35 +1,102 @@
-"""The photons that a phantom's objective collects, sent through a whole bench behind it (#609).
+"""The light that a search for a collection path is about, sent through a whole bench (#609).
 
-``Traced.of`` sends the photons that score the designs of a search (``collection_phantom.figure_rays``)
-from the back of the objective through any bench, whatever stands on it, with each photon's own losses
-(``collection._behind_objective``). It says where each is on the image plane and what stopped the
-others. ``narrowed`` gives the bench with its lenses in mounts. Used for a design of the user's own
-(``own_design_phantom``), for simulated builds (``collection_builds``) and for the page that compares
-designs. It has no Qt code.
+``Traced.of`` sends the rays that score the designs of a search (``Light``: the photons that a
+phantom's objective collects, or a light guide's rays) from where they start through any bench,
+whatever stands on it, with each one's own losses (``collection._behind_objective``). It says where
+each is on the image plane and what stopped the others. ``narrowed`` gives the bench with its lenses
+in mounts. Used for a design of the user's own (``own_design_phantom``), for simulated builds
+(``collection_builds``) and for the page that compares designs. It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 import numpy as np
 
 from raycrafter.core import collection
 from raycrafter.core.clear_aperture import clear_diameter_in_mount
-from raycrafter.core.collection_phantom import PhantomSource, bench_of, figure_rays
+from raycrafter.core.collection_problem import scoring_rays
+from raycrafter.core.collection_scene import CollectionScene
 from raycrafter.core.collection_trace import light_landed
-from raycrafter.core.face_reflection import ASSUMED
+from raycrafter.core.face_reflection import ASSUMED, VARIANTS
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.ray_losses import design_losses
-from raycrafter.core.scattered_flux import central_shares
+from raycrafter.core.scattered_flux import CentralShares, central_shares
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog.vendors import load_catalog
 
 # How far the detector may stand behind the last part where the bench has none, and how finely
 MOST_TO_DETECTOR_MM, DETECTOR_STEPS_MM = 200.0, (4.0, 0.5, 0.1)
+
+
+@dataclass(frozen=True)
+class Light:
+    """The rays that score a search's designs, where they set out.
+
+    Attributes
+    ----------
+    start : ndarray
+        As ``collection_trace.Rays.start``: (5, rays).
+    colour : ndarray
+        Each ray's place in ``wavelengths_nm``.
+    wavelengths_nm : tuple of float
+    last : int
+        The place of the last element that they have passed: the objective's; -1 for a light guide.
+    """
+
+    start: np.ndarray
+    colour: np.ndarray
+    wavelengths_nm: tuple[float, ...]
+    last: int
+
+    @classmethod
+    def of(cls, scene: CollectionScene, last: int) -> Light:
+        """That of a search's scene, from the element at ``last`` on."""
+        rays = scoring_rays(scene)
+        return cls(rays.start, np.asarray(rays.colour), tuple(scene.wavelengths_nm), last)
+
+    def two_colours(self) -> Light:
+        """The rays of two colours, a quarter of the way in from either end; all of them if there are no
+        more than two."""
+        count = len(self.wavelengths_nm)
+        if count <= 2:
+            return self
+        kept = sorted({round(0.25 * (count - 1)), round(0.75 * (count - 1))})
+        mine = np.isin(self.colour, kept)
+        return replace(
+            self,
+            start=self.start[:, mine],
+            colour=np.searchsorted(kept, self.colour[mine]),
+            wavelengths_nm=tuple(self.wavelengths_nm[each] for each in kept),
+        )
+
+    def fewer(self, every: int) -> Light:
+        """Each so-many-th ray of every colour."""
+        if every == 1:
+            return self
+        kept = np.sort(
+            np.concatenate(
+                [
+                    np.flatnonzero(self.colour == colour)[::every]
+                    for colour in range(len(self.wavelengths_nm))
+                ]
+            )
+        )
+        return replace(self, start=self.start[:, kept], colour=self.colour[kept])
+
+
+Central = tuple[CentralShares | None, str]  # as ``scattered_flux.central_shares`` gives
+
+
+def central_losses(state: OpticalState, light: Light) -> dict[float, Central]:
+    """By wavelength, what glass and coatings take of the light's central ray. A build with parts a little
+    off their places has those of the design."""
+    uncounted = range(light.last + 1)
+    return {nm: central_shares(state, nm, uncounted) for nm in light.wavelengths_nm}
 
 
 @dataclass(frozen=True)
@@ -58,49 +125,63 @@ class Traced:
     def of(
         cls,
         state: OpticalState,
-        last: int,
-        source: PhantomSource,
+        light: Light,
         start_z: float,
-        every: int = 1,
         off_mm: tuple[float, float] = (0.0, 0.0),
+        central: Mapping[float, Central] | None = None,
     ) -> Traced:
-        """The search's photons sent on through ``state`` from the back of its objective, at ``last``.
-
-        ``every``: only each so-many-th of them. ``off_mm``: the light leaves this far off the axis in
-        x and in y, as where the objective and the field it scans stand beside it."""
-        phantom, _emitter = design_phantom(bench_of(source))
-        nm = float(phantom.wavelength_nm)
-        start = figure_rays(source).start[:, ::every].copy()
-        start[0] += off_mm[0]
-        start[1] += off_mm[1]
-        count = start.shape[1]
-        ones = np.ones(count)
-        values = dict(zip("xyLMN", start), z=start_z * ones, i=ones, w=nm / 1000.0 * ones)
-        leaving = collection._ObjectiveRays(
-            np.empty(0), np.empty(0), values, np.ones(count, dtype=bool), np.zeros(count)
-        )
-        uncounted = range(last + 1)
-        central, reason = central_shares(state, nm, uncounted)
-        losses = None if central is None else design_losses(state, nm, leave_out=uncounted)
+        """The light sent through ``state`` from ``start_z``. ``off_mm``: it sets out this far off the
+        axis in x and in y, as where the objective and the field it scans, or the guide, stand beside
+        it. ``central``: ``central_losses`` of these colours, if they are known already."""
+        if central is None:
+            central = central_losses(state, light)
+        count, elements, last = light.start.shape[1], len(state.elements), light.last
+        x, y, slope_x, slope_y = np.zeros((4, count))
+        weight, stopped_at = np.zeros((VARIANTS, count)), np.full(count, elements)
+        reason = ""
         labelled = replace(
             state,
             elements=[replace(each, label=str(at)) for at, each in enumerate(state.elements)],
         )
-        traced = collection._behind_objective(labelled, build_optic(state), leaving, losses)
-        assert traced.at_image is not None and traced.reached_image is not None
-        x, y, L, M, N = traced.at_image  # noqa: N806
-        elements = len(state.elements)
-        stopped_at = np.full(count, elements)
-        for place in np.unique(traced.lost_at.astype(str)):
-            number = place.split(" ")[0]
-            if number.isdigit():
-                stopped_at[traced.lost_at == place] = int(number)
-        passed = np.ones((3, count)) if traced.passed is None else traced.passed
-        rest = 1.0 if central is None else central.up_to(elements)
-        arrived = traced.reached_image & np.isfinite(x) & np.isfinite(y) & (N > 0.0)
-        x, y, L, M, N = (np.where(arrived, each, 1.0) for each in (x, y, L, M, N))  # noqa: N806
-        weight = np.ascontiguousarray(np.where(arrived, passed * rest, 0.0))
-        return cls(x, y, L / N, M / N, weight, stopped_at, reason)
+        optic = build_optic(state)
+        uncounted = range(last + 1)
+        for colour, nm in enumerate(light.wavelengths_nm):
+            mine = np.flatnonzero(light.colour == colour)
+            if not len(mine):
+                continue
+            start = light.start[:, mine].copy()
+            start[0] += off_mm[0]
+            start[1] += off_mm[1]
+            ones = np.ones(len(mine))
+            values = dict(zip("xyLMN", start), z=start_z * ones, i=ones, w=nm / 1000.0 * ones)
+            leaving = collection._ObjectiveRays(
+                np.empty(0),
+                np.empty(0),
+                values,
+                np.ones(len(mine), dtype=bool),
+                np.zeros(len(mine)),
+            )
+            along, why = central[nm]
+            losses = None if along is None else design_losses(state, nm, leave_out=uncounted)
+            traced = collection._behind_objective(
+                labelled, optic, leaving, losses, first=1 if last < 0 else None
+            )
+            assert traced.at_image is not None and traced.reached_image is not None
+            at_x, at_y, L, M, N = traced.at_image  # noqa: N806
+            for place in np.unique(traced.lost_at.astype(str)):
+                number = place.split(" ")[0]
+                if number.isdigit():
+                    stopped_at[mine[traced.lost_at == place]] = int(number)
+            passed = np.ones((VARIANTS, len(mine))) if traced.passed is None else traced.passed
+            rest = 1.0 if along is None else along.up_to(elements)
+            arrived = traced.reached_image & np.isfinite(at_x) & np.isfinite(at_y) & (N > 0.0)
+            at_x, at_y, L, M, N = (  # noqa: N806
+                np.where(arrived, each, 1.0) for each in (at_x, at_y, L, M, N)
+            )
+            x[mine], y[mine], slope_x[mine], slope_y[mine] = at_x, at_y, L / N, M / N
+            weight[:, mine] = np.where(arrived, passed * rest, 0.0)
+            reason = reason or why
+        return cls(x, y, slope_x, slope_y, weight, stopped_at, reason)
 
     def score(
         self,

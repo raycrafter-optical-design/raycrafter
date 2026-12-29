@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter.core.collection_adapter import phantom_scene
+from raycrafter.core.collection_adapter import asked_scene
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
@@ -42,6 +42,13 @@ from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.own_designs import AddedDesign, BenchSource, OwnDesigns, join_own_designs
 from raycrafter.gui.past_searches_page import PastSearchesPage
+from raycrafter.gui.result_files import (
+    ask_for_folder,
+    ask_what_to_open,
+    ask_where_to_save,
+    day,
+    export_benches,
+)
 from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.search_compare import ComparePage, SearchedPanel
 from raycrafter.gui.search_curve import CurveAsker
@@ -318,6 +325,9 @@ class SearchWindow(QDialog):
         self.past_page.change_wanted.connect(self.change_saved)
         self.past_page.remove_wanted.connect(self.remove_saved)
         self.past_page.clear_wanted.connect(self.clear_saved)
+        self.past_page.open_wanted.connect(self.open_results)
+        self.compare_page.save_button.results_wanted.connect(self.save_results)
+        self.compare_page.save_button.benches_wanted.connect(self.export_benches)
         self.nothing_page.change_wanted.connect(self.change_value)
         self.nothing_page.beside_wanted.connect(lambda: self.show_page(self.compare_page))
         self.compare_page.look_closer.connect(self.look_closer)
@@ -656,7 +666,6 @@ class SearchWindow(QDialog):
 
     def _show_past_button(self) -> None:
         has_some = self.past is not None and bool(self.past.listed)
-        self.past_button.setEnabled(has_some)
         self.past_button.setToolTip("" if has_some else NONE_SAVED)
 
     def _saved_words(self) -> str:
@@ -756,6 +765,57 @@ class SearchWindow(QDialog):
             cleared = self.past.clear()
             self._list_past()
             self.message.setText("" if cleared else NOT_REMOVED)
+
+    # ------------------------------------------------------------------ files of the user's
+
+    def save_results(self) -> None:
+        """Write the result that shows to a file that the user names."""
+        result = self.result
+        if self.past is None or result is None or result.asked is None:
+            return
+        when = result.ended_at if result.saved is None else result.saved.saved_at
+        path = ask_where_to_save(self, result.search.form.name, when)
+        if path is None:
+            return
+        try:
+            self.past.export(result.file, result.asked, result.search, result.report, path)
+        except (OSError, ValueError, TypeError) as problem:
+            self.message.setText(f"The results were not saved: {problem}")
+            return
+        self.message.setText(f"Saved as {path.name}")
+
+    def open_results(self) -> None:
+        """Show the results in a file that the user chooses; they are then among the past searches."""
+        path = None if self.past is None else ask_what_to_open(self)
+        if self.past is None or path is None:
+            return
+        try:
+            saved = self.past.bring_in(path)
+        except ValueError as problem:
+            self.message.setText(str(problem))
+            return
+        self._list_past()
+        self.show_saved(saved)
+
+    def export_benches(self, only_ticked: bool) -> None:
+        """Write the benches of the designs, or of those ticked, to a new folder."""
+        result = self.result
+        if result is None:
+            return
+        listed = [design.key for design in result.report.everything]
+        ticked = self.compare_page.designs.ticked_keys
+        keys = [key for key in listed if key in ticked] if only_ticked else listed
+        folder = ask_for_folder(self) if keys else None
+        if folder is None:
+            return
+        name = f"{result.search.form.name} {day(result.ended_at if result.saved is None else result.saved.saved_at)}"
+        try:
+            place = export_benches(result.search, result.report, keys, folder, name)
+        except (OSError, ValueError) as problem:
+            self.message.setText(f"The benches were not all saved: {problem}")
+            return
+        count = f"{len(keys)} bench{'' if len(keys) == 1 else 'es'}"
+        self.message.setText(f"Saved {count} in the folder \u201c{place.name}\u201d")
 
     # ------------------------------------------------------------------ the search
 
@@ -939,7 +999,9 @@ class SearchWindow(QDialog):
             figures = compared_figures(report, key, colours)
             compared.append(ComparedDesign(name, note, state, figures))
         asked = self.result.asked
-        scene = None if asked is None else phantom_scene(asked.values, asked.bench)
+        scene = (
+            None if asked is None else asked_scene(self.search.form.key, asked.values, asked.bench)
+        )
         self.comparison.open(compared, self.search.form.name, scene)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:

@@ -155,12 +155,10 @@ def study(
     names: Sequence[tuple[str, str]], states: Sequence[OpticalState], scene: CollectionScene
 ) -> list[CollectionDesign]:
     """Work out everything that the page says of these designs; ``names``: name and note of each."""
-    source = scene.source
-    assert isinstance(source, PhantomSource)
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))
     studied = []
     for number, ((name, note), state) in enumerate(zip(names, states, strict=True)):
-        path = BuildablePath(state, source, scene.detector)
+        path = BuildablePath(state, scene)
         curves = {}
         for kind, _title, reach, both_ways in CURVES:
             reach = max(reach, 1.25 * getattr(scene.build_errors, kind))
@@ -384,7 +382,6 @@ def _table(designs: Sequence[CollectionDesign], rows: Sequence[str], first: str 
 def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -> str:
     """The figures behind the picture, those that matter most first."""
     source = scene.source
-    assert isinstance(source, PhantomSource)
 
     def row(name: str, hint: str, values: Sequence[str], kind: str = "") -> str:
         cells = "".join(f"<td>{value}</td>" for value in values)
@@ -392,6 +389,7 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
         return f'<tr class="{kind}"><th>{html.escape(name)}{small}</th>{cells}</tr>'
 
     def from_place(each: CollectionDesign, place: str) -> str:
+        assert isinstance(source, PhantomSource)
         among = figure_rays_from(source, place)
         return _percent(each.path.whole.score(each.path.detector, among=among))
 
@@ -419,17 +417,21 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
             "strong",
         ),
         row(
-            "\u2026 from the centre and from the edge of the field",
-            "of what the objective collects from there",
-            [f"{from_place(each, CENTRE)} and {from_place(each, EDGE)}" for each in designs],
-        ),
-        row(
             "Length",
-            "objective to detector",
+            f"{scene.source_name} to detector",
             [f"{each.path.state.image_z - each.path.start_z:.0f} mm" for each in designs],
         ),
         row("Lenses", "", [str(len(each.path.lenses)) for each in designs]),
     ]
+    if scene.from_objective:  # a guide has no scanned field
+        rows.insert(
+            4,
+            row(
+                "\u2026 from the centre and from the edge of the field",
+                "of what the objective collects from there",
+                [f"{from_place(each, CENTRE)} and {from_place(each, EDGE)}" for each in designs],
+            ),
+        )
     return _table(designs, rows, "Share of the light, with transmission losses")
 
 
@@ -466,11 +468,13 @@ def costs_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -> 
             )
         kind = KIND[key]
         limit = kind.text(getattr(scene.build_errors, key))
-        rows.append(f"<tr><th>{kind.name}<small>{limit}</small></th>{''.join(cells)}</tr>")
+        rows.append(
+            f"<tr><th>{kind.name_for(scene.source_name)}<small>{limit}</small></th>{''.join(cells)}</tr>"
+        )
     return _table(designs, rows, "Light lost") + (
-        '<p class="said">Per cent of all the light that leaves the objective: \u22122\u00a0% takes 89\u00a0% on the '
-        "detector to 87\u00a0%. Each error alone, at the end of its limit and in the worse direction, with all "
-        "else in its place. Of several lenses, the one that minds it most is given. In the simulated "
+        f'<p class="said">Per cent of all the light that leaves the {scene.source_name}: \u22122\u00a0% takes '
+        "89\u00a0% on the detector to 87\u00a0%. Each error alone, at the end of its limit and in the worse direction, "
+        "with all else in its place. Of several lenses, the one that minds it most is given. In the simulated "
         "builds every part has all of its errors at once, each drawn evenly within its limit; those "
         "across the axis and the tilts in x and in y each.</p>"
     )
@@ -491,6 +495,7 @@ def curve_charts(designs: Sequence[CollectionDesign], scene: CollectionScene) ->
     y_range = 10.0 * math.floor(min(found) / 10.0), min(100.0, max(found) + 2.0)
     cards = []
     for kind, title, _reach, both_ways in CURVES:
+        title = title.replace("Objective", scene.source_name.capitalize())
         limit = getattr(scene.build_errors, kind)
         at = designs[0].curves[kind][0]
         series = [
@@ -509,7 +514,7 @@ def curve_charts(designs: Sequence[CollectionDesign], scene: CollectionScene) ->
             for number, end in enumerate(ends)
         ]
         chart = Chart(
-            "off its place (mm); below 0 is towards the objective"
+            f"off its place (mm); below 0 is towards the {scene.source_name}"
             if both_ways
             else "off centre (mm)",
             "light on the detector (%)",
@@ -628,7 +633,7 @@ def landing_maps(designs: Sequence[CollectionDesign]) -> str:
 
 
 def parts_of(path: BuildablePath) -> list[tuple[str, str, float]]:
-    """Every part behind the objective in order: what it is, its maker, and the air in front of it (mm);
+    """Every part behind the objective or the guide in order: what it is, its maker, and the air in front of it (mm);
     the detector last. A cage cube is one part, with the mirror in it."""
     state = path.state
     found: list[tuple[str, str, float]] = []
@@ -664,7 +669,7 @@ def _housing_words(path: BuildablePath) -> str:
     )
 
 
-def parts_tables(designs: Sequence[CollectionDesign]) -> str:
+def parts_tables(designs: Sequence[CollectionDesign], source_name: str) -> str:
     """The parts of each design with the air in front of each, side by side."""
     tables = []
     for each in designs:
@@ -681,7 +686,7 @@ def parts_tables(designs: Sequence[CollectionDesign]) -> str:
         f'<div class="parts" style="grid-template-columns:repeat({columns},minmax(0,1fr))">'
         f"{''.join(tables)}</div>"
         '<p class="said">Along the axis, from the last surface of the part before; for the first part, '
-        "from the back of the objective.</p>"
+        f"from the {'back of the objective' if source_name == 'objective' else 'end of the guide'}.</p>"
     )
 
 
@@ -701,16 +706,25 @@ def _window_words(scene: CollectionScene) -> str:
 def subject_line(scene: CollectionScene) -> str:
     """What the light is and where it goes, in a sentence or two."""
     source = scene.source
-    assert isinstance(source, PhantomSource)
-    phantom, emitter = design_phantom(bench_of(source))
     detector = scene.detector.part_number or (
         "a detector of your own" if scene.detector.numerical_aperture is None else "a light guide"
     )
+    if isinstance(source, PhantomSource):
+        phantom, emitter = design_phantom(bench_of(source))
+        light = (
+            f"Light of {phantom.wavelength_nm:g} nm from {emitter.depth_um:g} \u00b5m deep in tissue, "
+            f"over a field {source.field_width_mm:g} mm wide"
+        )
+    else:
+        colours = [f"{each:g}" for each in scene.wavelengths_nm]
+        light = (
+            f"Light of {_listed(colours)} nm from a guide {source.diameter_mm:g} mm wide with an NA of "
+            f"{source.numerical_aperture:g}"
+        )
     return (
-        f"Light of {phantom.wavelength_nm:g} nm from {emitter.depth_um:g} \u00b5m deep in tissue, over a "
-        f"field {source.field_width_mm:g} mm wide, onto {detector}{_window_words(scene)}. Every share is of the "
-        "light that leaves the objective, with the transmission losses (reflection and absorption in "
-        "glass and coatings) behind it taken off."
+        f"{light}, onto {detector}{_window_words(scene)}. Every share is of the light that leaves the "
+        f"{scene.source_name}, with the transmission losses (reflection and absorption in glass and "
+        "coatings) behind it taken off."
     )
 
 
@@ -752,7 +766,7 @@ def sections(
             stack(
                 _card(
                     "The errors assumed, and what each costs",
-                    f"Limits: {errors_in_words(scene.build_errors)}",
+                    f"Limits: {errors_in_words(scene.build_errors, source=scene.source_name)}",
                     costs_table(designs, scene),
                 ),
                 curve_charts(designs, scene),
@@ -771,13 +785,17 @@ def sections(
             "paths",
             "What there is to build",
             "",
-            ray_diagrams + stack(_card("Parts and distances", "", parts_tables(designs))),
+            ray_diagrams
+            + stack(_card("Parts and distances", "", parts_tables(designs, scene.source_name))),
         ),
     ]
 
 
-FOOTER = (
-    "Not in the simulated builds: windows, irises and the walls of cubes off their places, a tilted "
-    "objective or detector, wedged glass, and dirt. Light outside a lens's stated clear aperture is not "
-    "counted, as a mount may block it. The objective's own losses are left out."
-)
+def footer(scene: CollectionScene) -> str:
+    """What the figures leave out."""
+    own = " The objective's own losses are left out." if scene.from_objective else ""
+    return (
+        "Not in the simulated builds: windows, irises and the walls of cubes off their places, a tilted "
+        f"{scene.source_name} or detector, wedged glass, and dirt. Light outside a lens's stated clear "
+        f"aperture is not counted, as a mount may block it.{own}"
+    )

@@ -14,11 +14,7 @@ with a statement of what the search covered.
   cubes as live instruments, the detector) and has ``collection`` check it: the full
   calculation through the whole glass, which the fast share through the whole glass must agree with;
 - gives **ties** one rank: designs that deliver within ``SAME_SHARE`` of the best of them, with the
-  same assumption about the coatings. Within a tie they are ordered by **room for error**: the share they
-  keep, at the same gaps, if every lens passes light only over ``ROOM_LENS_SHARE`` of its clear
-  aperture and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
-  the last millimetre of a lens or of the detector has little room for a lens off centre or a
-  gap set wrongly. **Behind a phantom's objective** real builds are simulated in place of that
+  same assumption about the coatings. Real builds of each design are simulated
   (``collection_builds``, #609), and ties are ordered by what nine builds in ten reach;
 - adds **the best design with each smaller number of lenses** (``SearchOutcome.fewer``) and says how
   many lenses are worth it (``LIGHT_RULE``, by the rules of ``lens_counts``);
@@ -65,6 +61,7 @@ from raycrafter.core.collection_problem import (
     most_gaps,
     pair_starts,
     random_starts,
+    scoring_rays,
     share_into_first,
     source_rays,
 )
@@ -100,7 +97,6 @@ from raycrafter.core.state import BeamProfile, ObjectPoint, OpticalState, Placed
 from raycrafter.lenscatalog.vendors import load_catalog
 
 FIRST_TUNING_RAYS, TUNING_RAYS, TUNING_SEED = 1024, 4096, 8
-SCORING_RAYS, SCORING_SEED = 16384, 51
 TUNED_FULLY = 14  # the best after the first stage of the tuning go through the others
 # The stages of the last tuning: the detector's edge ever sharper (``collection_trace.refine``);
 # the first with ``FIRST_TUNING_RAYS``, the others with ``TUNING_RAYS``
@@ -109,8 +105,6 @@ TUNING: tuple[dict[str, Any], ...] = (
     {"soft_mm": 0.05, "step_mm": 0.2, "stop_mm": 0.02},
     {"soft_mm": 0.02, "step_mm": 0.3, "stop_mm": 0.01},
 )
-ROOM_LENS_SHARE = 0.9
-ROOM_DETECTOR_SHARE = 0.8
 WORTH_A_LENS = 0.03  # what a further lens must add to the light on the detector
 SEARCHES_DIFFER = 0.02  # the same scene with four lenses gave 92 % once and 90 % another time
 SEARCH_ERROR = 0.01  # how far the best design found may be below the best there is, typically
@@ -159,10 +153,8 @@ class FoundDesign:
         opened design shows this one.
     ranking : float
         The score less the margins of suppliers who are not the preferred one.
-    room_for_error : float
-        See the module docstring; NaN behind an objective.
     builds : Builds or None
-        Behind an objective: the simulated builds. None for a guide, or if they could not be made.
+        The simulated builds; None if they could not be made.
     rank : int
         Its place in the result, from 1. Designs too close to call share one (``in_order``); 0
         for the person's first try, if it is not among them.
@@ -198,7 +190,6 @@ class FoundDesign:
     score: float
     score_range: tuple[float, float]
     ranking: float
-    room_for_error: float
     rank: int = 0
     scene: CollectionScene | None = field(default=None, repr=False)
     checked: float = float("nan")
@@ -216,9 +207,9 @@ class FoundDesign:
 
     @property
     def forgives(self) -> float:
-        """What equally good designs are ordered by: what nine builds in ten reach, or else the room for
-        error."""
-        return self.room_for_error if self.builds is None else self.builds.at_least
+        """What equally good designs are ordered by: what nine builds in ten reach; 0 where no builds
+        were simulated."""
+        return 0.0 if self.builds is None else self.builds.at_least
 
     @property
     def parts_in_order(self) -> tuple[str, ...]:
@@ -594,13 +585,6 @@ def _tuning_task(
     return score, gaps
 
 
-def _scoring_rays(scene: CollectionScene) -> Rays:
-    """The rays of the figure that is given for a design, which the search did not use."""
-    if isinstance(scene.source, PhantomSource):
-        return figure_rays(scene.source)
-    return source_rays(scene.source, len(scene.wavelengths_nm), SCORING_RAYS, SCORING_SEED)
-
-
 def _shares_by_place(
     prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray
 ) -> dict[str, np.ndarray]:
@@ -645,25 +629,13 @@ def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> 
     """These designs scored as they are: rows of ``prepared`` (designs, slots) and gaps (designs,
     2 x slots)."""
     scene = prepared.scene
-    rays = _scoring_rays(scene)
+    rays = scoring_rays(scene)
     places = _shares_by_place(prepared, chosen, gaps)
     by_variant = [
         scores(prepared.lenses, prepared.path, rays, chosen, gaps, variant)
         for variant in (ASSUMED, LEAST, MOST)
     ]
-    narrowed = prepared.lenses._replace(
-        semi_diameter_mm=ROOM_LENS_SHARE * prepared.lenses.semi_diameter_mm
-    )
-    detector = prepared.path.detector.copy()
-    detector[:2] *= ROOM_DETECTOR_SHARE
     whole_glass = scores(prepared.whole_glass, prepared.path, rays, chosen, gaps, ASSUMED)
-    room = (
-        np.full(len(chosen), np.nan)  # its builds are simulated instead
-        if scene.from_objective
-        else scores(
-            narrowed, prepared.path._replace(detector=detector), rays, chosen, gaps, ASSUMED
-        )
-    )
     into_first = share_into_first(prepared, chosen, gaps, rays) if places else None
     lengths = prepared.length_of(chosen, gaps)
     cubes = tuple(part.part for part in scene.parts if isinstance(part, CageCube))
@@ -699,7 +671,6 @@ def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> 
                 score=score,
                 score_range=(float(by_variant[2][number]), float(by_variant[1][number])),
                 ranking=score - float(prepared.penalty[lenses].sum()),
-                room_for_error=float(room[number]),
                 notes=list(dict.fromkeys(notes)),
                 state=design_state(prepared, lenses, gaps[number]),
                 whole_glass_score=float(whole_glass[number]),
@@ -758,16 +729,21 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
                 z_mm += part.gap_after_mm
     state.image_z = z_mm + float(gaps[-1])
     if isinstance(scene.source, GuideSource):
-        state.fields = [ObjectPoint(wavelength_nm=each) for each in scene.wavelengths_nm]
-        state.selected_field_index = 0
-        light_guide.set_light_guide(
-            state, scene.source.diameter_mm, scene.source.numerical_aperture
-        )
-        state.beam_profile = BeamProfile.UNIFORM
-        state.source_z = SOURCE_Z_MM
+        place_guide(state, scene.source, scene.wavelengths_nm, SOURCE_Z_MM)
     place_detector(state, scene.detector)
     add_window(state, scene.detector.part)
     return state
+
+
+def place_guide(
+    state: OpticalState, source: GuideSource, wavelengths_nm: Sequence[float], z_mm: float
+) -> None:
+    """Put a scene's light guide on the bench, its end at ``z_mm``."""
+    state.fields = [ObjectPoint(wavelength_nm=each) for each in wavelengths_nm]
+    state.selected_field_index = 0
+    light_guide.set_light_guide(state, source.diameter_mm, source.numerical_aperture)
+    state.beam_profile = BeamProfile.UNIFORM
+    state.source_z = z_mm
 
 
 def place_detector(state: OpticalState, detector: DetectorChoice) -> None:
@@ -820,11 +796,9 @@ def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
 
 
 def build(design: FoundDesign, scene: CollectionScene, threads: int = 1) -> None:
-    """Simulate the builds of a design behind a phantom's objective; nothing for a guide's light."""
-    if not isinstance(scene.source, PhantomSource):
-        return
+    """Simulate the builds of a design."""
     assert design.state is not None
-    path = BuildablePath(design.state, scene.source, scene.detector)
+    path = BuildablePath(design.state, scene)
     try:
         design.builds = simulated(path, scene.build_errors, threads=threads)
     except ValueError as reason:  # some part of the user's own cannot have such an error
@@ -834,7 +808,8 @@ def build(design: FoundDesign, scene: CollectionScene, threads: int = 1) -> None
 def in_order(designs: list[FoundDesign]) -> list[FoundDesign]:
     """The designs best first, with their ranks: those tied with the best of a group get its
     number, and the count goes on behind them (1, 1, 1, 4). Within a tie they are ordered by
-    room for error."""
+    what nine
+    builds in ten reach."""
     left = sorted(designs, key=lambda design: -design.ranking)
     ordered: list[FoundDesign] = []
     while left:
@@ -967,7 +942,7 @@ def design_to_plain(design: FoundDesign) -> dict:
         "delivered_through_whole_glass": number(design.whole_glass_score),
         "ranking": number(design.ranking),
         **(
-            {"room_for_error": number(design.room_for_error)}
+            {}
             if design.builds is None
             else {
                 "nine_builds_in_ten_reach": number(design.builds.at_least),
@@ -1034,25 +1009,10 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
             f"{result.scene.source_name} to lens 1, "
             "lens 1 to the cubes, the cubes to lens 2, ..., last lens to the detector's active area"
         ),
-        **(
-            {
-                "builds_explained": (
-                    f"{BUILDS} builds of each design are simulated, each part off its place by up to: "
-                    f"{errors_in_words(result.scene.build_errors, 'detector')}. "
-                    "nine_builds_in_ten_reach: the share delivered in a mount, as placed; "
-                    "nine_in_ten_with_detector_set: once the detector is slid along x, y and z for "
-                    "most light"
-                )
-            }
-            if result.scene.from_objective
-            else {"room_for_error_explained": _room_words()}
+        "builds_explained": (
+            f"{BUILDS} builds of each design are simulated, each part off its place by up to: "
+            f"{errors_in_words(result.scene.build_errors, 'detector', result.scene.source_name)}. "
+            "nine_builds_in_ten_reach: the share delivered in a mount, as placed; "
+            "nine_in_ten_with_detector_set: once the detector is slid along x, y and z for most light"
         ),
     }
-
-
-def _room_words() -> str:
-    return (
-        f"the share delivered in a mount at the same gaps if each lens passes light over only "
-        f"{100 * ROOM_LENS_SHARE:.0f} % of its clear aperture and the detector is "
-        f"{100 * ROOM_DETECTOR_SHARE:.0f} % of its size"
-    )

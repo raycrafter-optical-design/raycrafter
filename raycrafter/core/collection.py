@@ -613,11 +613,13 @@ def _behind_objective(
     optic: Optic,
     leaving: _ObjectiveRays,
     of_rays: DesignLosses | None = None,
+    first: int | None = None,
 ) -> _Traced:
     """Trace the rays leaving the objective on to the target (``optic`` is ``state``'s
     system); say which are delivered and where the others the objective let through are
     lost. With ``of_rays`` (the design's losses that count, ``ray_losses``), also the share of
-    each ray that they left, the objective's (``_ObjectiveRays.losses``) among them."""
+    each ray that they left, the objective's (``_ObjectiveRays.losses``) among them.
+    ``first``: the number of the first surface they meet, if it is not the one behind the objective."""
     shift_mm = local_z(state, optic, 0.0)
     values = dict(leaving.rays, z=leaving.rays["z"] + shift_mm)
     rays = RealRays(
@@ -635,7 +637,7 @@ def _behind_objective(
     lost_at = np.full(leaving.collected.shape, "", dtype=object)
     going = leaving.collected.copy()
     losses = RayLosses(DesignLosses() if of_rays is None else of_rays, lost_at.size)
-    behind = objective_last_surface(state) + 1
+    behind = objective_last_surface(state) + 1 if first is None else first
     for number, _surface in losses.trace_in_turn(surfaces, rays, first=behind):
         still = going & _going(rays)
         is_image = number == len(surfaces) - 1

@@ -6,15 +6,17 @@ each drawn evenly within plus or minus its limit:
 
 - **the objective** off the axis, in x and in y. The field that the laser scans goes with it, as the
   laser comes to a focus on the objective's own axis, so the light leaves at the same angles beside the
-  place it should;
+  place it should. Where the light comes from **a light guide**, its end is off the axis in its place;
 - **each lens** off the axis in x and y, tilted about x and y, and moved along the axis on its own;
   its focal length longer or shorter;
 - **each mirror**, those in cage cubes too, tilted as a lens is;
 - **the detector** off the axis in x and y, and along the axis.
 
-The photons that score the design (``collection_photons.Traced``) are sent through each build, every
+The rays that score the design (``collection_photons.Light``) are sent through each build, every
 ``EVERY``-th of them. The same photons through the design as drawn say how much that build *loses*,
 which is taken off the design's own score: so the chance in a smaller number of photons falls out.
+Of several colours two stand for all in the builds, as each colour is traced apart: what nine builds in
+ten reach came out within 0.3 points of that with five (three designs, 261229).
 Designs are compared fairly, as lens 1 of each has the same errors in the same build (``_draws``).
 
 Each build counts twice: **as placed**, and with the detector then **set for most light**: slid by
@@ -40,15 +42,9 @@ from functools import cached_property
 import numpy as np
 
 from raycrafter.core.collection_build_errors import BuildErrors
-from raycrafter.core.collection_phantom import (
-    PhantomSource,
-    _objective_index,
-    figure_rays,
-    start_z_mm,
-    wavelength_nm,
-)
-from raycrafter.core.collection_photons import Traced, narrowed
-from raycrafter.core.collection_scene import DetectorChoice, detector_array
+from raycrafter.core.collection_phantom import _objective_index, start_z_mm
+from raycrafter.core.collection_photons import Central, Light, Traced, central_losses, narrowed
+from raycrafter.core.collection_scene import CollectionScene, detector_array
 from raycrafter.core.collection_trace import _on_detector
 from raycrafter.core.detector_window import without_window
 from raycrafter.core.face_reflection import ASSUMED
@@ -121,16 +117,14 @@ class Fate:
 
 
 class BuildablePath:
-    """A design behind a phantom's objective, to be built with errors.
+    """A design behind a phantom's objective or a light guide, to be built with errors.
 
     Parameters
     ----------
     state : OpticalState
         With its objective marked, as every design of a search for a phantom is. It is not changed.
-    source : PhantomSource
-        The light of the search.
-    detector : DetectorChoice
-        The search's.
+    scene : CollectionScene
+        What the search was asked for: its light and its detector.
     photons : int
         About how many go through each build.
     """
@@ -138,21 +132,23 @@ class BuildablePath:
     def __init__(
         self,
         state: OpticalState,
-        source: PhantomSource,
-        detector: DetectorChoice,
+        scene: CollectionScene,
         photons: int = PHOTONS,
     ) -> None:
-        last = _objective_index(state)
+        detector = scene.detector
+        self.source_name = scene.source_name
+        last = _objective_index(state) if scene.from_objective else -1
         assert last is not None
         state, _window = without_window(state, detector.part)  # it is in ``self.detector``
-        self.last, self.source = last, source
+        self.last, self.light = last, Light.of(scene, last)
         self.has_window = detector.part is not None and detector.part.window is not None
-        self.detector, depth_mm = detector_array(detector, (wavelength_nm(source),))
+        self.detector, depth_mm = detector_array(detector, scene.wavelengths_nm)
         bare = copy.copy(state)
         bare.detector, bare.image_semi_aperture_mm = None, None
         self.state = narrowed(bare, last, in_mount=True)
-        self.start_z = start_z_mm(state)
-        self.every = max(1, figure_rays(source).start.shape[1] // photons)
+        self.start_z = start_z_mm(state) if scene.from_objective else float(state.source_z)
+        few = self.light.two_colours()
+        self.few_light = few.fewer(max(1, few.start.shape[1] // photons))
         self.lenses: list[int] = []
         self.mirrors: list[int] = []
         for place, each in enumerate(state.elements):
@@ -167,12 +163,16 @@ class BuildablePath:
     @cached_property
     def whole(self) -> Traced:
         """All of the photons through the design as drawn."""
-        return Traced.of(self.state, self.last, self.source, self.start_z)
+        return Traced.of(self.state, self.light, self.start_z)
 
     @cached_property
     def designed(self) -> float:
         """The design's own score."""
         return self.whole.score(self.detector)
+
+    @cached_property
+    def _central(self) -> dict[float, Central]:
+        return central_losses(self.state, self.few_light)
 
     @cached_property
     def _few(self) -> Traced:
@@ -182,9 +182,10 @@ class BuildablePath:
     def traced(
         self, errors: dict[int, ElementErrors], off_mm: tuple[float, float] = (0.0, 0.0)
     ) -> Traced:
-        """The builds' photons through a build with these errors, its objective ``off_mm``."""
+        """The builds' photons through a build with these errors, its objective or guide
+        ``off_mm``."""
         built = perturbed(self.state, errors) if errors else self.state
-        return Traced.of(built, self.last, self.source, self.start_z, self.every, off_mm)
+        return Traced.of(built, self.few_light, self.start_z, off_mm, self._central)
 
     def share(
         self,
@@ -320,7 +321,10 @@ def one_at_a_time(path: BuildablePath, errors: BuildErrors) -> list[Loss]:
     def add(part: str, number: str, kind: str, shares: list[float]) -> None:
         losses.append(Loss(part, number, kind, path.designed - min(shares)))
 
-    for kind, name in (("objective_mm", "Objective"), ("detector_mm", "Detector")):
+    for kind, name in (
+        ("objective_mm", path.source_name.capitalize()),
+        ("detector_mm", "Detector"),
+    ):
         limit = getattr(errors, kind)
         add(name, "", kind, [_moved(path, kind, limit * x, limit * y) for x, y in _ACROSS])
     along = errors.detector_along_mm
@@ -384,7 +388,7 @@ LANDS, LOST_IN_GLASS, MISSES, CUT, BESIDE = "lands", "glass", "misses", "cut", "
 
 
 def where_light_goes(path: BuildablePath) -> list[Fate]:
-    """All of the light that the objective collects, by where it ends; the shares add up to 1. A
+    """All of the light that leaves the objective or the guide, by where it ends; the shares add up to 1. A
     photon that something stops counts there, whatever glass had taken of it by then."""
     whole, count = path.whole, len(path.whole.x)
     arrives = whole.stopped_at >= len(path.state.elements)

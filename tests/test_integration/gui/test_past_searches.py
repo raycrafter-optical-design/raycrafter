@@ -10,11 +10,13 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QMessageBox
 
+from raycrafter import Bench
 from raycrafter.control import past_searches
 from raycrafter.control.past_searches import LENS_GONE, PastSearches
 from raycrafter.core import search_forms as forms
 from raycrafter.core.build_fingerprint import MadeWith, made_with_now
 from raycrafter.core.design_fingerprint import plain_values
+from raycrafter.core.project_file import read_project
 from raycrafter.core.saved_searches import (
     CATALOGUE_CHANGED,
     OLDER_VERSION,
@@ -22,6 +24,7 @@ from raycrafter.core.saved_searches import (
     saved_searches,
 )
 from raycrafter.core.search_report import report_to_plain
+from raycrafter.gui import search_window
 from raycrafter.gui.search_window import (
     NONE_SAVED,
     SEARCH,
@@ -173,7 +176,9 @@ def test_the_saved_result_can_be_seen_while_another_search_runs(make_window):
 
 def test_without_any_the_button_says_why(make_window):
     window, _searches = make_window()
-    assert not window.past_button.isEnabled() and window.past_button.toolTip() == NONE_SAVED
+    assert window.past_button.toolTip() == NONE_SAVED
+    window.past_button.click()  # results in a file can be opened there all the same
+    assert window.page is window.past_page and window.past_page.open_button.isEnabled()
     run(window, TUBE)
     window.show_page(window.choose_page)
     assert window.past_button.isEnabled() and window.past_button.toolTip() == ""
@@ -327,7 +332,7 @@ def test_the_cross_removes_a_row_and_clear_all_asks_once(make_window, monkeypatc
     assert len(asked) == 2 and not window.past_page.rows and not saved_searches()
     assert window.past_page.none_left.isVisible() and not window.past_page.clear_button.isEnabled()
     window.go_back()
-    assert window.page is window.choose_page and not window.past_button.isEnabled()
+    assert window.page is window.choose_page
 
 
 def test_one_that_went_away_meanwhile_is_said_not_to_be_readable(make_window):
@@ -373,3 +378,51 @@ def test_a_full_list_opens_fast(make_window):
     window.show_past()
     assert len(window.past_page.rows) == 50
     assert time.perf_counter() - started < 1.5  # about 0.1 s on a laptop
+
+
+# ------------------------------------------------------------------- files of the user's (#620)
+
+
+def test_results_are_saved_to_a_file_and_opened_again(make_window, monkeypatch, tmp_path):
+    target = tmp_path / "mine.raysearch"
+    monkeypatch.setattr(search_window, "ask_where_to_save", lambda *_args: target)
+    monkeypatch.setattr(search_window, "ask_what_to_open", lambda _parent: target)
+    window, _searches = make_window()
+    run(window, TUBE)
+    before = report_to_plain(window.report)
+    window.compare_page.save_button.whole.trigger()
+    assert window.message.text() == "Saved as mine.raysearch"
+    window.past.clear()
+
+    window.show_past()
+    window.past_page.open_button.click()
+    assert window.page is window.compare_page and window.search.form.key == TUBE
+    assert report_to_plain(window.report) == before
+    assert [each.search for each in window.past.listed] == [TUBE]
+
+    target.write_text("something else")
+    window.show_past()
+    window.past_page.open_button.click()
+    assert window.page is window.past_page
+    assert window.message.text().startswith("This is not a file of search results")
+
+
+def test_the_benches_go_to_a_new_folder(make_window, monkeypatch, tmp_path):
+    chosen = tmp_path / "chosen"
+    chosen.mkdir()
+    monkeypatch.setattr(search_window, "ask_for_folder", lambda _parent: chosen)
+    window, _searches = make_window()
+    run(window, TUBE)
+    bench = Bench().state
+    window.result.search.design = lambda _key: bench
+    window.compare_page.save_button.every.trigger()
+    window.compare_page.save_button.every.trigger()  # nothing is written over
+    folders = sorted(chosen.iterdir())
+    count = len(window.report.everything)
+    assert len(folders) == 2 and all(len(list(each.iterdir())) == count for each in folders)
+    first = sorted(folders[0].iterdir())[0]
+    assert first.name.startswith("01 ") and read_project(first).state is not None
+    assert f"Saved {count} benches" in window.message.text()
+
+    page = window.compare_page
+    assert page.save_button.ticked.isEnabled() == bool(page.designs.ticked_keys)

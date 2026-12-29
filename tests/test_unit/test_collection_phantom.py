@@ -34,7 +34,7 @@ from raycrafter.core.collection_trace import scores
 from raycrafter.core.own_design import own_lenses
 from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.own_design_collected import collection_judged
-from raycrafter.core.own_design_phantom import phantom_path_judged
+from raycrafter.core.own_design_phantom import path_judged
 from raycrafter.core.search_forms import PHANTOM_PATH
 from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
@@ -416,7 +416,7 @@ def test_a_design_found_is_judged_the_same_as_the_users_own(found, light):
 def test_a_whole_bench_with_a_phantom_gets_the_figures_of_the_design_found(found, light):
     best = found.designs[0]
     before = state_to_dict(best.state)
-    own = phantom_path_judged(best.state, small_scene(light))
+    own = path_judged(best.state, small_scene(light))
     assert state_to_dict(best.state) == before
     for name in ("score", "whole_glass_score", "centre_score", "edge_score", "into_first_lens"):
         assert getattr(own, name) == pytest.approx(getattr(best, name), abs=3e-3), name
@@ -430,7 +430,7 @@ def test_a_whole_bench_with_a_phantom_gets_the_figures_of_the_design_found(found
     without = copy.deepcopy(best.state)
     without.detector = None
     without.image_z += 20.0
-    set_anew = phantom_path_judged(without, small_scene(light))
+    set_anew = path_judged(without, small_scene(light))
     assert set_anew.score >= best.score - 3e-3
     assert "no detector on its bench" in set_anew.notes[0]
 

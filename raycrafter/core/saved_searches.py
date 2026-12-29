@@ -11,6 +11,9 @@ A saved search may stand in for a new one only if a new one would find the same:
 (``question_of``) put to the same program with the same catalogue (``build_fingerprint``), and not ended early
 (``SavedSearch.answers``).
 
+The user can save one elsewhere, as a file of the same kind (``export_search``), and have it read back in,
+on another computer too (``import_search``): it is then one of the past searches again.
+
 This is a convenience, never a reason to stop a search: a file that cannot be read is passed over, and a
 result that cannot be written is not kept; both are logged. It has no Qt code.
 """
@@ -45,12 +48,17 @@ SAVED_SEARCHES_VARIABLE = "RAYCRAFTER_SAVED_SEARCHES"
 MOST_KEPT = 50
 FILE_FORMAT = 1  # of the file: raise it when what is written changes so that it is read otherwise
 ENDING = ".json.gz"
+EXPORT_ENDING = ".raysearch"  # the same file, where the user saves one
 UNFINISHED = ".unfinished"  # a file while it is written
 FORGOTTEN_AFTER_S = 3600.0  # such a file that is older was left by a program that was killed
 STOPPED_EARLY = "stopped early"
 OLDER_VERSION = "older version of RayCrafter"
 NEWER_VERSION = "newer version of RayCrafter"
 CATALOGUE_CHANGED = "catalogue has changed"
+NO_RESULTS_FILE = "This is not a file of search results, or it is damaged."
+FROM_ANOTHER_VERSION = (
+    "Another version of RayCrafter saved this file, in a way that this one cannot read."
+)
 CANNOT_BE_READ = "This result cannot be read any more."
 UNREADABLE = (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError)
 
@@ -219,9 +227,7 @@ def save_search(saved: SavedSearch, result: Mapping[str, Any]) -> SavedSearch | 
         if (each.question, each.made_with) == (saved.question, saved.made_with)
         and (each.is_stopped or not saved.is_stopped)  # one ended early replaces no whole one
     ]
-    when = datetime.fromtimestamp(saved.saved_at, timezone.utc)
-    # The names in order are the searches in order. The end keeps two windows from taking one name
-    name = f"{when:%Y%m%dT%H%M%S_%f}-{uuid.uuid4().hex[:8]}{ENDING}"
+    name = _file_name(saved.saved_at)
     try:
         folder = saved_searches_folder()
         folder.mkdir(parents=True, exist_ok=True)
@@ -250,12 +256,76 @@ def rewrite_search(saved: SavedSearch, result: Mapping[str, Any]) -> bool:
     return True
 
 
+def export_search(saved: SavedSearch, result: Mapping[str, Any], target: Path) -> None:
+    """Write a search to a file of the user's.
+
+    Raises
+    ------
+    OSError
+        If it cannot be written.
+    """
+    _write(target, saved, result)
+    umask = os.umask(0)  # to read it is to set it
+    os.umask(umask)
+    target.chmod(
+        0o666 & ~umask
+    )  # a temporary file is its owner's alone, and this one is to be shared
+
+
+def import_search(source: Path) -> SavedSearch:
+    """Read a file that ``export_search`` wrote, and keep it with the past searches, as the newest, so that
+    it is not the next to be dropped. One that is kept already, unchanged, is not kept twice.
+
+    Raises
+    ------
+    ValueError
+        If it is no such file, or cannot be kept; in words for the user.
+    """
+    try:
+        packed = source.read_bytes()
+        head = json.loads(gzip.decompress(packed).split(b"\n", 1)[0])
+    except UNREADABLE as problem:
+        raise ValueError(NO_RESULTS_FILE) from problem
+    if isinstance(head, dict) and head.get("format") not in (None, FILE_FORMAT):
+        raise ValueError(FROM_ANOTHER_VERSION)
+    try:
+        saved = _saved_from(head, source)
+        read_result(saved)
+    except (*UNREADABLE, AttributeError) as problem:
+        raise ValueError(NO_RESULTS_FILE) from problem
+    for path in _files():
+        try:
+            if path.stat().st_size == len(packed) and path.read_bytes() == packed:
+                return replace(saved, file=path)
+        except OSError:
+            continue  # another window removed it
+    try:
+        folder = saved_searches_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / _file_name(time.time())
+        _write_bytes(target, packed)
+    except OSError as problem:
+        raise ValueError(f"The results could not be kept: {problem}") from problem
+    for old in _files()[MOST_KEPT:]:
+        _remove_file(old)
+    return replace(saved, file=target)
+
+
+def _file_name(when_s: float) -> str:
+    """The names in order are the searches in order. The end keeps two windows from taking one name."""
+    when = datetime.fromtimestamp(when_s, timezone.utc)
+    return f"{when:%Y%m%dT%H%M%S_%f}-{uuid.uuid4().hex[:8]}{ENDING}"
+
+
 def _write(target: Path, saved: SavedSearch, result: Mapping[str, Any]) -> None:
-    """Write to a file beside it first, so that nobody ever sees half of one."""
     head = asdict(saved)
     del head["file"]
     lines = [json.dumps({"format": FILE_FORMAT, **head}), json.dumps(result)]
-    packed = gzip.compress("\n".join(lines).encode(), compresslevel=6)
+    _write_bytes(target, gzip.compress("\n".join(lines).encode(), compresslevel=6))
+
+
+def _write_bytes(target: Path, packed: bytes) -> None:
+    """Write to a file beside it first, so that nobody ever sees half of one."""
     handle, unfinished = tempfile.mkstemp(suffix=UNFINISHED, dir=target.parent)
     try:
         with os.fdopen(handle, "wb") as file:

@@ -30,7 +30,7 @@ from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
 from raycrafter.core.clear_aperture import USUAL_CLEAR_SHARE, clear_diameter_in_mount
-from raycrafter.core.collection_phantom import PhantomSource, phantom_rays, width_mm
+from raycrafter.core.collection_phantom import PhantomSource, figure_rays, phantom_rays, width_mm
 from raycrafter.core.collection_scene import (
     CageCube,
     CollectionScene,
@@ -67,6 +67,7 @@ from raycrafter.core.state import PlacedCubeSection
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
 from raycrafter.lenscatalog.vendors import load_catalog
 
+SCORING_RAYS, SCORING_SEED = 16384, 51  # of the figure given for a design
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
 LOOK_RAYS = 64  # for ``first_look``
@@ -234,6 +235,13 @@ def source_rays(
     if isinstance(source, PhantomSource):
         return phantom_rays(source, MORE_PHOTONS * count, seed)
     return guide_rays(source, wavelength_count, count, seed)
+
+
+def scoring_rays(scene: CollectionScene) -> Rays:
+    """The rays of the figure that is given for a design, which the search did not use."""
+    if isinstance(scene.source, PhantomSource):
+        return figure_rays(scene.source)
+    return source_rays(scene.source, len(scene.wavelengths_nm), SCORING_RAYS, SCORING_SEED)
 
 
 def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
