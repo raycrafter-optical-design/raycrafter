@@ -131,6 +131,17 @@ def test_the_designs_found_are_the_same_with_and_without_it(result, monkeypatch)
     assert json.dumps(ours) == json.dumps(theirs)
 
 
+def test_a_symmetric_best_design_has_no_second_entry(result, monkeypatch):
+    """The table's best design is no mirror pair, so it has the entry; were it one, it had not."""
+    assert not result.designs[0].is_mirror_pair and result.symmetric is not None
+    monkeypatch.setattr(
+        relay_search, "is_mirror_pair", lambda _task, relays: np.ones(len(relays.merit), dtype=bool)
+    )
+    found = find_scan_relays(ASKED, small_relay_catalog())
+    assert found.designs[0].is_mirror_pair and found.symmetric is None
+    assert found.symmetry.startswith("The best design is symmetric itself")
+
+
 def test_what_symmetry_costs_is_said(result):
     first = result.designs[0]
     parts = [replace(first.parts[0], part_number=name) for name in ("A", "B", "C", "A")]
