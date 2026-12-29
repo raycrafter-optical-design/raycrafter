@@ -8,9 +8,10 @@ is listed in ``optiland_fix.md``.
 Zemax gives every field the same object and entrance pupil, so those come from the selected
 field. Every field's angle and wavelength is written (each once), with the selected field's
 wavelength as the primary one. Which side of the axis a field is on is written only where the
-bench is not the same on both sides (``zmx_export_fields``, #518). Field offsets are not
-exported. A finite object is written as one: object distance, object-space NA and object heights
-(each point's distance from the axis, on a bench that is round about it).
+bench is not the same on both sides (``zmx_export_fields``, #518). Field offsets are exported
+only where they have every beam cross the axis at one place (a pivot, below). A finite object is
+written as one: object distance, object-space NA and object heights (each point's distance from the
+axis, on a bench that is round about it).
 
 A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
 the source plane, so when that is in front of the first surface (or on it, when the first
@@ -24,7 +25,8 @@ theirs (#553).
 Beams imported to pivot in the pupil of a stop on an off-axis parabola keep it: the stop goes
 on the mirror's surface instead (``zmx_off_axis_mirror.stop_on_the_face``, #406). Beams that pivot
 anywhere else, all at one place (a stop inside a lens imported with ray aiming off, a mirror
-moved off its pivot, #433), get a virtual stop there: a flat surface in air at the pivot, as
+moved off its pivot, #433, or offsets that aim them at a stop they do not fill), get a virtual
+stop there: a flat surface in air at the pivot, as
 surface 1, and a thickness back from it to the source plane, negative when the pivot is behind
 it (``virtual_stop_pivot_z``, ``put_stop_at_pivot``), so later surfaces are numbered two higher.
 Zemax's paraxial entrance pupil is then the pivot, as nothing is in front of the stop. Other
@@ -78,8 +80,10 @@ before anything is written, so there is never a partial file.
 
 from __future__ import annotations
 
+import math
 import tempfile
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -91,6 +95,7 @@ from optiland.optic import Optic
 from raycrafter.core import cage_cubes, field_launch, scanners
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.fields import pivoted
 from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
@@ -153,6 +158,9 @@ from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
 SAME_PIVOT_MM = 1e-6  # two pivots (or a pivot and the source plane) this close are one place
+# Beams with an offset that cross the axis further than this from the source plane are (nearly)
+# parallel to it: no place to put a stop.
+FURTHEST_PIVOT_MM = 10_000.0
 
 
 def save_zmx(state: OpticalState, file_path: str) -> None:
@@ -431,7 +439,7 @@ def _stop_fits_behind_front_surfaces(state: OpticalState) -> bool:
 def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> float | None:
     """Where (bench z, mm) the file gets a virtual stop, as surface 1, or None (#433).
 
-    That is where every beam pivots (``BeamField.pivot_z_mm``), when they all pivot at one
+    That is where every beam pivots (``_common_pivot_z``), when they all pivot at one
     place other than the source plane, are collimated (the file has one object, at infinity),
     fill no stop, and are not given the stop on an off-axis parabola's face instead
     (``stop_on_mirror``, #406). Nothing is in front of the stop, so Zemax's paraxial entrance
@@ -440,22 +448,46 @@ def virtual_stop_pivot_z(state: OpticalState, stop_on_mirror: bool = False) -> f
     selected = state.selected_field
     if stop_on_mirror or not isinstance(selected, BeamField) or filled_stop(state) is not None:
         return None
-    if selected.pivot_z_mm is None or selected.vergence_dioptres != 0.0:
+    if selected.vergence_dioptres != 0.0:
         return None
     # Fold mirrors are not in the system written (``without_fold_mirrors``).
     if not any(element.surface_count for element in without_fold_mirrors(state).elements):
         return None
-    pivot_z = selected.pivot_z_mm
-    if abs(pivot_z - state.source_z) <= SAME_PIVOT_MM:
+    pivot_z = _common_pivot_z(state)
+    if pivot_z is None or abs(pivot_z - state.source_z) <= SAME_PIVOT_MM:
         return None  # the stop at the source plane is there already
-    if all(
-        isinstance(light, BeamField)
-        and light.pivot_z_mm is not None
-        and abs(light.pivot_z_mm - pivot_z) <= SAME_PIVOT_MM
-        for light in state.fields
-    ):
-        return pivot_z
-    return None
+    return pivot_z
+
+
+def _common_pivot_z(state: OpticalState) -> float | None:
+    """The one place (z, mm) where the central ray of every beam crosses the axis, or None: the
+    beams' ``pivot_z_mm``, and for beams without one where their offset has them cross (offsets
+    typed so that they meet in a stop they do not fill). A beam along the axis crosses anywhere."""
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    pivots = [beam.pivot_z_mm for beam in beams if beam.pivot_z_mm is not None]
+    if not pivots:
+        steepest = max(beams, key=lambda beam: beam.angle_to_axis_deg)
+        slope_x, slope_y = (
+            math.tan(math.radians(angle)) for angle in (steepest.angle_x_deg, steepest.angle_deg)
+        )
+        squared = slope_x**2 + slope_y**2
+        if squared == 0.0:
+            return None
+        along = steepest.offset_x_mm * slope_x + steepest.offset_mm * slope_y
+        if abs(along) > FURTHEST_PIVOT_MM * squared:
+            return None
+        pivots = [state.source_z - along / squared]
+    pivot_z = pivots[0]
+    for beam in beams:
+        if beam.pivot_z_mm is not None:
+            if abs(beam.pivot_z_mm - pivot_z) > SAME_PIVOT_MM:
+                return None
+            continue
+        there = pivoted(state, replace(beam, pivot_z_mm=pivot_z))
+        apart = (beam.offset_x_mm - there.offset_x_mm, beam.offset_mm - there.offset_mm)
+        if max(map(abs, apart)) > SAME_PIVOT_MM:
+            return None
+    return pivot_z
 
 
 def file_pivot_z_mm(state: OpticalState) -> float | None:

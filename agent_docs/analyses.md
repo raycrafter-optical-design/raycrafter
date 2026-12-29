@@ -410,8 +410,8 @@ choose, as Zemax's plot, else -1 to 1) and
   cut. Gaussian: the 1/e^2 diameter, not the edge of the drawn rays (1.5 x that when scanned),
   or to the hard edge where it is cut closer in; `width_is` says which (`EDGE`,
   `GAUSSIAN_WIDTH`, `PARTLY_CUT`, `CUT_EDGE`). Shown by a ring of unweighted rays at the 1/e^2 radius in the
-  one trace. Rays only: not a waist's width near a focus. `launched_diameter_mm`: the whole beam as
-  launched (`c.gap_trials`, whose rays nothing cuts). `BeamCrossingResult.beam_diameter_mm` keeps the
+  one trace. Rays only: not a waist's width near a focus. `BeamWidening`: the same ratio for rays that
+  `c.gap_trials` traces; both take `design_check.field_nearest_axis` (scanned: the beam turned least). `BeamCrossingResult.beam_diameter_mm` keeps the
   same rule by `light_fill_factor`. Not beam widths, so rays' edges: footprint ranges (as Zemax),
   the f-number's "beam clipped to".
   With a cylinder (#365): `x_section`, `y_section` (`SectionBeam`: output/input width along x or y,

@@ -11,6 +11,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
@@ -269,14 +270,14 @@ def _pivots_off_the_written_pupil(state: OpticalState) -> bool:
 
 def _has_own_offset(state: OpticalState, beam: BeamField) -> bool:
     """True if a beam is offset other than by its pivot (``fields.pivoted``), which the file
-    keeps where it keeps the pivot (``_pivots_off_the_written_pupil`` says when not)."""
-    expected_y = expected_x = 0.0
-    if beam.pivot_z_mm is not None:
-        expected = pivoted(state, beam)
-        expected_y, expected_x = expected.offset_mm, expected.offset_x_mm
+    keeps where it keeps the pivot (``_pivots_off_the_written_pupil`` says when not); for a beam
+    without one, other than by where the file's beams pivot."""
+    if beam.pivot_z_mm is None:
+        beam = replace(beam, pivot_z_mm=file_pivot_z_mm(state))
+    expected = pivoted(state, beam)
     return (
-        abs(beam.offset_mm - expected_y) > _SAME_PLACE_MM
-        or abs(beam.offset_x_mm - expected_x) > _SAME_PLACE_MM
+        abs(beam.offset_mm - expected.offset_mm) > _SAME_PLACE_MM
+        or abs(beam.offset_x_mm - expected.offset_x_mm) > _SAME_PLACE_MM
     )
 
 

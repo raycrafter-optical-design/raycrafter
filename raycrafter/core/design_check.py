@@ -268,11 +268,15 @@ def total_length_mm(state: OpticalState, request: DesignRequest) -> float:
 
 
 def field_nearest_axis(state: OpticalState) -> int:
-    """The field whose magnification counts: the first of those nearest the axis."""
+    """The field whose magnification counts: the first of those nearest the axis, with scanning
+    mirrors the one they turn least."""
     if state.has_finite_object:
         return 0  # the paraxial magnification is that of them all
     angles = [
-        field.angle_to_axis_deg if isinstance(field, BeamField) else 0.0 for field in state.fields
+        math.hypot(field.angle_to_axis_deg, *field.scan_angles_deg)
+        if isinstance(field, BeamField)
+        else 0.0
+        for field in state.fields
     ]
     return int(np.argmin(angles))
 

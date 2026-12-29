@@ -967,6 +967,49 @@ def test_beams_that_pivot_off_the_source_plane_keep_their_pivot(
         assert float(optic.surfaces.y[-1][0]) == pytest.approx(ours_mm, abs=1e-6)
 
 
+def test_offsets_that_aim_the_beams_at_one_place_are_kept(tmp_path):
+    """Beams with a typed offset and no pivot, aimed at a stop that they do not fill: the file had
+    them all cross at the source plane, on other parts of the lenses. In x too, and with a beam
+    along the axis."""
+    state = _pivoting_act508(40.0, 6.0).state
+    state.fields[1].angle_x_deg = -1.5
+    state.fields = [
+        dataclasses.replace(pivoted(state, beam), pivot_z_mm=None, diameter_mm=5.0)
+        for beam in state.fields
+    ]
+    assert virtual_stop_pivot_z(state) == pytest.approx(state.first_surface_z() + 6.0)
+    assert not any("offset" in part for part in left_out_of_zmx(state))
+
+    path = tmp_path / "offsets.zmx"
+    save_zmx(state, str(path))
+    back = load_zmx(str(path), OpticalModel(empty=True).catalog).state
+    read_by_tilt = {round(read.angle_deg, 6): read for read in back.fields}
+    for beam in state.fields:
+        read = read_by_tilt[round(beam.angle_deg, 6)]
+        assert read.offset_mm == pytest.approx(beam.offset_mm, abs=1e-6)
+        assert abs(read.offset_x_mm) == pytest.approx(abs(beam.offset_x_mm), abs=1e-6)
+        assert _chief_ray_image_y_mm(back, read) == pytest.approx(
+            _chief_ray_image_y_mm(state, beam), abs=1e-6
+        )
+
+
+@pytest.mark.parametrize("change", ["another place", "along the axis", "nearly parallel"])
+def test_offsets_that_meet_nowhere_are_still_left_out(change):
+    """One stop cannot aim them: the stop stays at the source plane, and Save ZMX says so."""
+    state = _pivoting_act508(40.0, 6.0).state
+    state.fields = [
+        dataclasses.replace(pivoted(state, beam), pivot_z_mm=None) for beam in state.fields
+    ]
+    if change == "another place":
+        state.fields[1].offset_mm += 0.1
+    elif change == "along the axis":
+        state.fields[0].offset_mm = 1.0
+    else:
+        state.fields = [dataclasses.replace(state.fields[0], angle_deg=0.001, offset_mm=3.0)]
+    assert virtual_stop_pivot_z(state) is None
+    assert any("offset" in part for part in left_out_of_zmx(state))
+
+
 def test_an_imported_pupil_inside_the_lens_survives_a_round_trip(tmp_path):
     """US08964096-2's beams pivot in its paraxial pupil, 29.6 mm inside the lens (#224): saved
     and read back, they pivot there again and their chief rays meet the image as before."""

@@ -196,7 +196,10 @@ def test_the_na_shown_is_that_of_the_light_traced():
     state = placed().state
     state.selected_field_index = field_at(state, 0.0, 0.0)
     (wave,) = wavefront.trace_wavefronts(state, [state.selected_field], 33)
-    values = {r.name: r.value for r in instruments.instrument_results(state, 0)}
+    results = instruments.instrument_results(state, 0)
+    values = {result.name: result.value for result in results}
+    # Of the beam's faint edge; Twinkle and remote focusing give theirs at 1/e^2, and say so
+    assert "NA (edge) = 0.523" in [result.text() for result in results]
     assert values["numerical_aperture"] == pytest.approx(wave.numerical_aperture, abs=0.001)
 
 
