@@ -61,6 +61,7 @@ MARGIN_PX = 10
 LEAST_TEXT_PX = 110  # for the part numbers
 SHORT_TEXT_PX = 90  # with less than this, the figures are said in fewer words
 SHORTEST_SCALE_PX, LEAST_DRAWING_PX = 44, 60
+TINY_SCALE_PX, TINY_DRAWING_PX = 30, 42  # where the part numbers would have too little room even so
 BETWEEN_COLUMNS_PX = 38  # the gaps between the four columns of a row
 VALUE_PX = 64  # the least room for the figures, right of their scale
 RING_PX = 3.4
@@ -284,11 +285,15 @@ class _Columns:
         scale = (0.12 if two_figures else 0.16 if is_narrow else 0.20) * inside.width()
         value = value_px
         # In a wide font the scale and then the drawing give way to the part numbers
-        missing = LEAST_TEXT_PX - (inside.width() - drawing - scale - value - BETWEEN_COLUMNS_PX)
-        for_scale = min(max(missing, 0.0), max(scale - SHORTEST_SCALE_PX, 0.0))
-        scale -= for_scale
-        for_drawing = max(missing, 0.0) - for_scale
-        drawing = max(drawing - for_drawing, min(drawing, LEAST_DRAWING_PX))
+        rest = inside.width() - value - BETWEEN_COLUMNS_PX
+        for text_px, scale_px, drawing_px in (
+            (LEAST_TEXT_PX, SHORTEST_SCALE_PX, LEAST_DRAWING_PX),
+            (SHORT_TEXT_PX, TINY_SCALE_PX, TINY_DRAWING_PX),
+        ):
+            missing = max(text_px - (rest - drawing - scale), 0.0)
+            for_scale = min(missing, max(scale - scale_px, 0.0))
+            scale -= for_scale
+            drawing = max(drawing - (missing - for_scale), min(drawing, drawing_px))
         self.drawing = QRectF(inside.left(), row.top() + 4, drawing, row.height() - 8)
         self.value = QRectF(inside.right() - value, row.top(), value, row.height())
         self.scale = QRectF(self.value.left() - scale - 10, row.top(), scale, row.height())

@@ -278,11 +278,14 @@ def _following(row: Row, follows: Callable[[Values], float]) -> Row:
 def _imaging_minutes(values: Values) -> str:
     if values["most_lenses"] < 2:
         return "under a minute"
+    if values["most_lenses"] > 2:
+        return "3 to 5 minutes"
     return "2 to 4 minutes" if values["any_coating"] else "1 to 2 minutes"
 
 
 def _imaging_sketch(values: Values) -> Sketch:
-    """One lens, or two with parallel light between them, that image the object upside down."""
+    """One lens, or two with parallel light between them, that image the object upside down. Of three,
+    two stand together where the light is steepest."""
     times, free_mm = values[MAGNIFICATION], values["free_mm"] if values[FREE_SPACE] else 0.0
     two = values["most_lenses"] > 1
     between = max(1.15 * free_mm, 0.1 * values["longest"]) if two else 0.0
@@ -293,6 +296,13 @@ def _imaging_sketch(values: Values) -> Sketch:
         lenses = [(object_mm, object_mm), (object_mm + between, image_mm)]
     else:
         lenses = [(object_mm, object_mm * image_mm / (object_mm + image_mm))]
+    if values["most_lenses"] > 2:
+        at = 0 if times >= 1.0 else 1
+        z, focal = lenses[at]
+        step = 0.04 * values["longest"]
+        half = step / 2.0
+        # Two alike with this step between them have the focal length, to within what a sketch shows
+        lenses[at : at + 1] = [(z - half, 2.0 * focal - half), (z + half, 2.0 * focal - half)]
     image_z = lenses[-1][0] + image_mm
     slope = math.tan(math.asin(values[NA]))
     high = 0.5 * values[OBJECT_MM]
@@ -321,7 +331,7 @@ def _imaging_sketch(values: Values) -> Sketch:
 
 
 def imaging_form() -> SearchForm:
-    """One or two lenses that image an object at a magnification."""
+    """One to three lenses that image an object at a magnification."""
 
     def hints(values: Values) -> dict[str, str]:
         times = values[MAGNIFICATION]
@@ -333,7 +343,11 @@ def imaging_form() -> SearchForm:
             OBJECT_NA: f"takes in light up to {half_deg:.0f}\u00b0 from the axis",
             MAGNIFICATION: f"NA {values[NA] / times:.2g} at the image, which is upside down",
             "lenses": lens_number_words(
-                values, 2, "", "One lens has little to correct its errors with.", _imaging_minutes
+                values,
+                2,
+                "A third lens helps a wide object at a high NA.",
+                "One lens has little to correct its errors with.",
+                _imaging_minutes,
             ),
         }
 
@@ -356,7 +370,7 @@ def imaging_form() -> SearchForm:
             (
                 f"The finest detail is about {spot_um:.2g} \u00b5m",
                 "On the object, by the NA alone and with perfect lenses. A wide object at a high NA is "
-                "hard for two lenses: ask for no more of either than you need.",
+                "hard for so few lenses: ask for no more of either than you need.",
             ),
             (
                 "The light goes through the middle of the first lens",
@@ -369,7 +383,7 @@ def imaging_form() -> SearchForm:
     return SearchForm(
         IMAGING,
         "Image an object at a magnification",
-        "With one or two lenses, upside down.",
+        "With one to three lenses, upside down.",
         rows=(
             Row(
                 OBJECT,
@@ -390,7 +404,7 @@ def imaging_form() -> SearchForm:
                 held=EXACTLY,
             ),
             colours_row(VISIBLE_NM),
-            lenses_row(2, 2),
+            lenses_row(3, 2),
         ),
         more=(
             makers_row(),

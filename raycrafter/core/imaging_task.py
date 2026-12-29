@@ -8,14 +8,15 @@ that image, to first order. So a gap is free, and is searched:
 - one lens: every lens is traced at the distance it needs;
 - two lenses: every pair, either way round, with its gap at each of ``GAP_SHARES`` of the greatest length,
   has its third-order aberrations summed; the best ``TRACED`` are traced with real rays, and the gap
-  of the best ``REFINED`` is then moved with real rays.
+  of the best ``REFINED`` is then moved with real rays;
+- three lenses: grown from the best pairs (``imaging_triples``).
 
 It has no Qt code.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -24,16 +25,11 @@ from raycrafter.core.lens_search import (
     NOT_ALLOWED,
     RIM_USE_BY_SUMS,
     Coverage,
-    Found,
     Progress,
     SearchTask,
     Stop,
-    _all_single,
     _Candidates,
-    _each_once,
-    _merged,
 )
-from raycrafter.core.search_limits import each_place
 
 # Where the gap starts, as shares of the greatest length (0: as close as allowed)
 GAP_SHARES = (0.0, 0.04, 0.12, 0.25, 0.4)
@@ -54,10 +50,13 @@ class ImagingTask(SearchTask):
     magnification : float
         Without its sign: the image is upside down.
     least_room_object_mm : float
+    pairs : list of _Candidates
+        The best pairs, once they were searched without any limit: three lenses begin with them.
     """
 
     magnification: float = 1.0
     least_room_object_mm: float = 0.0
+    pairs: list[_Candidates] = field(default_factory=list)
 
     def distances(
         self, combination: np.ndarray, gaps_mm: np.ndarray
@@ -162,8 +161,8 @@ def _all_pairs(
 def refined(
     task: ImagingTask, combination: np.ndarray, gaps_mm: np.ndarray, stop: Stop
 ) -> np.ndarray:
-    """The gap [n, 1] of each pair moved for the best merit by real rays: steps that help grow, and
-    others shrink. One that is not allowed is never taken."""
+    """The gaps [n, k - 1] of each combination moved, one at a time, for the best merit by real rays:
+    steps that help grow, and others shrink. Gaps that are not allowed are never taken."""
 
     def cost(gaps: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         allowed, gaps = task.complete(combination, gaps)
@@ -177,37 +176,14 @@ def refined(
     for _round in range(REFINE_ROUNDS):
         if stop():
             break
-        helped = np.zeros(len(merit), dtype=bool)
-        for sign in (1.0, -1.0):
-            tried, trial = cost(gaps_mm + sign * steps)
-            better = tried < merit - 1e-7
-            merit[better], gaps_mm[better] = tried[better], trial[better]
-            helped |= better
-        steps = np.where(helped[:, None], steps * 1.3, steps * 0.45)
+        for column in range(gaps_mm.shape[1]):
+            helped = np.zeros(len(merit), dtype=bool)
+            for sign in (1.0, -1.0):
+                moved = gaps_mm.copy()
+                moved[:, column] += sign * steps[:, column]
+                tried, trial = cost(moved)
+                better = tried < merit - 1e-7
+                merit[better], gaps_mm[better] = tried[better], trial[better]
+                helped |= better
+            steps[:, column] *= np.where(helped, 1.3, 0.45)
     return gaps_mm
-
-
-def search_imaging(
-    task: ImagingTask, lens_count: int, progress: Progress, stop: Stop
-) -> tuple[Found, Coverage]:
-    """The best combinations of one or two lenses for a task, as ``lens_search.search``."""
-    parts = []
-    for one in each_place(task, lens_count):
-        assert isinstance(one, ImagingTask)
-        count = len(one.lenses)
-        coverage = Coverage(lens_count, count, count**lens_count)
-        if lens_count == 1:
-            candidates = _all_single(one, coverage)
-            combination, gaps_mm, _score = candidates.best(count, 1)
-        else:
-            candidates = _all_pairs(one, coverage, progress, stop)
-            combination, gaps_mm, score = candidates.best(REFINED, 2)
-            usable = score < NOT_ALLOWED
-            combination, gaps_mm = combination[usable], gaps_mm[usable]
-            progress(0.8, "Two lenses: moving the gaps of the best")
-            gaps_mm = refined(one, combination, gaps_mm, stop)
-            coverage.refined = len(combination)
-        traced, merit = one.trace(combination, gaps_mm)
-        parts.append((_each_once(one, combination, gaps_mm, merit, traced), coverage))
-    progress(1.0, "Two lenses: done" if lens_count > 1 else "One lens: done")
-    return _merged(parts)

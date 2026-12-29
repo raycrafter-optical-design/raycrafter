@@ -1,6 +1,7 @@
 """The searches for light from a finite distance (#618): lenses that collimate a source, and lenses that
 image an object. Checked against the lens equation and against RayCrafter's own analyses."""
 
+import itertools
 import json
 import math
 from dataclasses import replace
@@ -9,7 +10,14 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import collimator_adapter, fast_trace, imaging_adapter, imaging_search
+from raycrafter.core import (
+    collimator_adapter,
+    fast_trace,
+    imaging_adapter,
+    imaging_search,
+    imaging_task,
+    lens_search,
+)
 from raycrafter.core.adjustments import CENTRING, GAP, Adjustment, AdjustmentAdvice, travel_words
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
@@ -19,7 +27,7 @@ from raycrafter.core.imaging_search import (
     imaging_light,
     with_object_points,
 )
-from raycrafter.core.lens_shapes import lens_shape_table
+from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.oriented_lenses import lenses_for_search
 from raycrafter.core.own_design import IDEAL_BEHIND, own_lenses
@@ -36,8 +44,10 @@ from raycrafter.core.source_forms import (
     is_wide,
 )
 from raycrafter.core.tube_lens_request import checked
+from raycrafter.core.tube_lens_search import _lenses_for
 from raycrafter.core.turned_design import adjustments_turned
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_lens_table import NEAR_INFRARED_NM, small_catalog
 
@@ -133,7 +143,7 @@ def test_one_lens_at_1_to_1_stands_two_focal_lengths_from_object_and_image():
 
 def test_a_second_lens_is_no_worse_and_the_numbers_of_lenses_are_compared(imaged):
     rows = {row.lenses: row for row in imaged.by_lens_count}
-    assert set(rows) == {1, 2}
+    assert {count for count, row in rows.items() if row.searched} == {1, 2}
     assert imaged.lens_count_advice
     assert any("have the magnification" in line for line in imaged.covered)
 
@@ -158,7 +168,7 @@ def test_a_point_is_imaged_on_the_axis_alone():
         ({"numerical_aperture": 0.5, "magnification": 0.4}, "above 1"),
         ({"magnification": -1.0}, "magnification"),
         ({"longest_mm": 15.0}, "room"),
-        ({"most_lenses": 3}, "from 1 to 2"),
+        ({"most_lenses": 4}, "from 1 to 3"),
         ({"free_space_mm": 20.0, "most_lenses": 1}, "at least 2"),
         ({"free_space_mm": 20.0, "free_space_at": "before"}, "between the lenses"),
         ({"object_mm": -1.0}, "width of the object"),
@@ -388,7 +398,7 @@ def test_the_best_single_lens_is_listed_whatever_the_others(imaged):
     pairs = [replace(single, name=f"two {n}", parts=[*single.parts] * 2) for n in range(3)]
     kept = imaging_search._first_with_each_count([*pairs, single], 2, fewest=1)
     assert [each.name for each in kept] == ["two 0", "one"]
-    for row in imaged.by_lens_count:
+    for row in imaged.by_lens_count[:2]:
         assert row.position, "the best with each number of lenses is in the list"
 
 
@@ -426,3 +436,68 @@ def test_an_ideal_lens_behind_is_left_out_and_said():
     request = checked(collimator_adapter.request_of(collimator_values()))
     for judged in (imaging_judged(own, imaging), collimator_judged(own, request)):
         assert IDEAL_BEHIND in judged.notes
+
+
+# ------------------------------------------------------------- three imaging lenses
+
+
+def test_three_lenses_grown_from_pairs_are_as_good_as_the_best_of_every_triple():
+    """Every triple of a small table, at every pair of starting gaps, against the grown ones."""
+    parts = (
+        "AC254-050-A", "AC254-075-A", "AC254-100-A", "AC254-150-A", "LA1608-A", "LA1509-A",
+        "LB1676-A", "LC1715-A", "LE1234-A", "LA1433-A",
+    )  # fmt: skip
+    request = checked_imaging(
+        ImagingRequest(5.0, 0.1, 1.0, VISIBLE_NM, longest_mm=250.0, most_lenses=3)
+    )
+    catalog = load_catalog()
+    table = LensShapeTable(LensCatalog([catalog.find(part) for part in parts]))
+    lenses = _lenses_for(request, table).oriented
+    task = imaging_search.imaging_task(request, lenses)
+
+    def no_news(_fraction, _text):
+        pass
+
+    pair, _ = imaging_search.search_imaging(task, 2, no_news, bool)
+    grown, coverage = imaging_search.search_imaging(task, 3, no_news, bool)
+    assert coverage.finished and coverage.traced
+    assert grown.combination.shape[1] == 3 and grown.merit[0] < pair.merit[0]
+
+    count = len(lenses)
+    every = np.stack(np.meshgrid(*[np.arange(count)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    grid_mm = np.asarray(imaging_task.GAP_SHARES) * request.longest_mm
+    found = lens_search._Candidates()
+    for gaps in itertools.product(grid_mm, grid_mm):
+        allowed, gaps_mm = task.complete(every, np.tile(gaps, (len(every), 1)))
+        sums = task.sums(every[allowed], gaps_mm[allowed])
+        score = np.where(sums.rim_use < lens_search.RIM_USE_BY_SUMS, sums.merit, 99.0)
+        found.add(every[allowed], gaps_mm[allowed], score)
+    combination, gaps_mm, _score = found.best(6000, 3)
+    _, merit = task.trace(combination, gaps_mm)
+    best = np.argsort(merit)[:400]
+    gaps_mm = imaging_task.refined(task, combination[best], gaps_mm[best], bool)
+    _, merit = task.trace(combination[best], gaps_mm)
+    assert grown.merit[0] <= 1.02 * merit.min()
+
+
+def test_three_imaging_lenses_on_the_bench_and_with_a_space_kept_free():
+    asked = replace(ASKED, most_lenses=3, fewest_lenses=3, designs=2)
+    for space_mm in (None, 40.0):
+        found = find_imaging_lenses(replace(asked, free_space_mm=space_mm), small_catalog())
+        assert found.designs and all(each.lens_count == 3 for each in found.designs)
+        for design in found.designs:
+            whole_mm = design.pupil_distance_mm + design.measures.length_mm
+            assert whole_mm <= ASKED.longest_mm + 1.0
+            times = imaging_adapter.edge_magnification(design.state, checked_imaging(asked))
+            assert times == pytest.approx(1.0, abs=0.02)
+            if space_mm:
+                assert max(design.space_and_pulse.free_between_mm) >= space_mm - 1e-3
+
+
+def test_the_free_lengths_of_a_collimator_are_counted_from_the_source():
+    found = collimator_adapter.find_turned(
+        collimator_values(), {"as_built": False}, (300.0, 5.0), small_catalog()
+    )
+    design = found.designs[0]
+    assert design.pupil_distance_mm == pytest.approx(design.measures.room_behind_mm)
+    assert design.space_and_pulse.free_before_mm == pytest.approx(design.pupil_distance_mm, abs=6.0)

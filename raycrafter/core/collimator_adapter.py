@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any
 
 from raycrafter.core.adjustments import beside_as_built
+from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.lens_counts import (
     LENS_COUNTS,
     CountRule,
@@ -34,6 +35,7 @@ from raycrafter.core.light_guide import DIAMETER_RANGE_MM
 from raycrafter.core.search_adapter import News, Stop, air_lengths, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import COLOURS, FOCAL_WITHIN
+from raycrafter.core.search_limits import BETWEEN, SearchLimits
 from raycrafter.core.search_report import (
     SIMPLE,
     Curve,
@@ -75,7 +77,13 @@ from raycrafter.core.strehl_adapter import (
     with_engine_check,
 )
 from raycrafter.core.tube_lens_adapter import SINGLE_KEY, THREES_WORDS
-from raycrafter.core.tube_lens_request import MOST_DESIGNS, TubeLensRequest, checked
+from raycrafter.core.tube_lens_request import (
+    MOST_DESIGNS,
+    TubeLensRequest,
+    as_list,
+    checked,
+    checked_wavelengths,
+)
 from raycrafter.core.tube_lens_result import TIE_WORDS, FoundDesign, TubeLensResult
 from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
 from raycrafter.core.turned_design import adjustments_turned, collimating
@@ -326,6 +334,14 @@ def turned(design: FoundDesign) -> FoundDesign:
     as_built = design.measures.as_built
     if as_built is not None and as_built.adjusted_gap is not None:
         as_built = replace(as_built, adjusted_gap=count - as_built.adjusted_gap)
+    space = design.space_and_pulse
+    if space is not None:
+        space = replace(
+            space,
+            free_before_mm=space.free_behind_mm,
+            free_between_mm=space.free_between_mm[::-1],
+            free_behind_mm=space.free_before_mm,
+        )
     if advice is not None:
         advice = adjustments_turned(advice, count)
         if as_built is not None:  # says again how the listed figure differs, with the turned gap
@@ -339,6 +355,7 @@ def turned(design: FoundDesign) -> FoundDesign:
         part_focal_lengths_mm=design.part_focal_lengths_mm[::-1],
         coatings=design.coatings[::-1],
         gaps_mm=design.gaps_mm[::-1],
+        space_and_pulse=space,
         adjustments=advice,
         measures=replace(design.measures, as_built=as_built),
     )
@@ -387,6 +404,31 @@ def find(
     return _by_share(result, values[SOURCE_MM]) if is_wide(values) else result
 
 
+def _complete(
+    values: Values, changes: dict[str, Any], lengths_mm: tuple[float | None, float | None]
+) -> tuple[Values, TubeLensRequest]:
+    """The values with the lengths filled in, and the request for a lens that focuses. See
+    ``find_turned``."""
+    if not 0.0 < values[NA] <= MOST_NA:
+        raise ValueError(f"The NA of the source must be above 0 and at most {MOST_NA:g}")
+    if not values["beam_mm"] > 0.0 or not values[SOURCE_MM] >= 0.0:
+        raise ValueError("The beam must be wider than 0, and the source not less than 0")
+    least_mm, most_mm = DIAMETER_RANGE_MM
+    if values[SOURCE_MM] and not least_mm <= values[SOURCE_MM] <= most_mm:
+        raise ValueError(
+            f"The source must be {least_mm:g} to {most_mm:g} mm wide, or 0 for a point"
+        )
+    focal_mm = focal_length_mm(values)
+    longest_mm, room_mm = lengths_mm
+    values = {
+        **values,
+        "longest": LONGEST_SHARE * focal_mm if longest_mm is None else longest_mm,
+        "room_mm": ROOM_SHARE * focal_mm if room_mm is None else room_mm,
+    }
+    request = replace(request_of(values), **changes)
+    return values, request
+
+
 def find_turned(
     values: Values,
     changes: dict[str, Any],
@@ -406,23 +448,7 @@ def find_turned(
     lengths_mm : (float or None, float or None)
         The greatest length and the least room at the source; None for the form's own.
     """
-    if not 0.0 < values[NA] <= MOST_NA:
-        raise ValueError(f"The NA of the source must be above 0 and at most {MOST_NA:g}")
-    if not values["beam_mm"] > 0.0 or not values[SOURCE_MM] >= 0.0:
-        raise ValueError("The beam must be wider than 0, and the source not less than 0")
-    least_mm, most_mm = DIAMETER_RANGE_MM
-    if values[SOURCE_MM] and not least_mm <= values[SOURCE_MM] <= most_mm:
-        raise ValueError(
-            f"The source must be {least_mm:g} to {most_mm:g} mm wide, or 0 for a point"
-        )
-    focal_mm = focal_length_mm(values)
-    longest_mm, room_mm = lengths_mm
-    values = {
-        **values,
-        "longest": LONGEST_SHARE * focal_mm if longest_mm is None else longest_mm,
-        "room_mm": ROOM_SHARE * focal_mm if room_mm is None else room_mm,
-    }
-    request = replace(request_of(values), **changes)
+    values, request = _complete(values, changes, lengths_mm)
     result = find_tube_lenses(request, catalog, progress, stop)
     if is_wide(values):
         result = _by_share(result, values[SOURCE_MM])
@@ -431,7 +457,9 @@ def find_turned(
         if design is None or design.state is None:
             return design
         bench = collimating(design.state, values[SOURCE_MM], values[NA], request.wavelengths_nm)
-        design = replace(turned(design), state=bench)
+        design = replace(
+            turned(design), state=bench, pupil_distance_mm=design.measures.room_behind_mm
+        )
         if is_wide(values):
             share = 100.0 * parallel_share(design, values[SOURCE_MM])
             said = f"{share:.1f} % of the spread of its beam is that of the source itself"
@@ -446,6 +474,56 @@ def find_turned(
         bought_lens=None,
         **_advice_turned(result),
     )
+
+
+def _as_values(
+    request: CollimatorRequest,
+) -> tuple[Values, dict[str, Any], tuple[float | None, float | None]]:
+    """A script's request as ``find_turned`` wants it."""
+    wavelengths = checked_wavelengths(request.wavelengths_nm)
+    if request.free_space_mm is not None and request.free_space_at != BETWEEN:
+        raise ValueError(
+            "A space can be kept free between the lenses; at the source ask for room there"
+        )
+    values = {
+        **collimator_form().starting_values(),
+        NA: request.numerical_aperture,
+        SOURCE_MM: request.source_mm,
+        "beam_mm": request.beam_diameter_mm,
+        "from_nm": wavelengths[0],
+        "to_nm": wavelengths[-1],
+        "most_lenses": request.most_lenses,
+        "any_coating": request.any_coating,
+    }
+    changes = {
+        "wavelengths_nm": wavelengths,
+        "focal_tolerance_percent": request.beam_tolerance_percent,
+        "fewest_lenses": request.fewest_lenses,
+        "suppliers": tuple(as_list(request.suppliers)),
+        "preferred_supplier": request.preferred_supplier,
+        "leave_out": tuple(as_list(request.leave_out)),
+        **{each.name: getattr(request, each.name) for each in fields(SearchLimits)},
+    }
+    if not request.as_built:
+        changes["as_built"] = False
+    if not request.adjustments:
+        changes["adjustments"] = False
+    return values, changes, (request.longest_mm, request.least_room_at_source_mm)
+
+
+def check_collimator(request: CollimatorRequest) -> None:
+    """Raise ValueError, with the reason, if the request makes no sense."""
+    checked(_complete(*_as_values(request))[1])
+
+
+def find_collimators(
+    request: CollimatorRequest, catalog: Any = None, progress: Any = None, stop: Any = None
+) -> TubeLensResult:
+    """The search for scripts and agents: each design as it stands on the bench, with the source. Its
+    ``pupil_distance_mm`` is the distance from the source to its first lens. See
+    ``tube_lens_search.find_tube_lenses`` for the rest."""
+    result = find_turned(*_as_values(request), catalog, progress, stop)
+    return replace(result, request=request)
 
 
 def run(values: Values, news: News, stop: Stop) -> SearchResult:

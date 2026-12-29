@@ -31,6 +31,7 @@ from raycrafter.core.strehl_adapter import (
     CHECK,
     FEW,
     READ,
+    THREES,
     Advice,
     Reporter,
     Steps,
@@ -41,7 +42,13 @@ from raycrafter.core.strehl_adapter import (
 )
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
-TIMES = {READ: 5.0, FEW: 25.0, CHECK: 6.0, BUILD: 40.0, ADJUST: 20.0}
+TIMES = {READ: 5.0, FEW: 25.0, THREES: 50.0, CHECK: 6.0, BUILD: 40.0, ADJUST: 20.0}
+
+
+THREES_WORDS = (
+    "Groups of three: a third lens added in every place of the best pairs, then each lens exchanged "
+    "for every other"
+)
 
 
 def joined_form() -> SearchForm:
@@ -135,8 +142,10 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         return reporter.nothing(asked, why, advice, None, engine_words=[str(reason)])
     if not result.designs:
         why, advice = _why_nothing(request, result)
-        return reporter.nothing(asked, why, advice, result, engine_words=result.covered)
-    return reporter.report(asked, result, [], "")
+        return reporter.nothing(
+            asked, why, advice, result, THREES_WORDS, engine_words=result.covered
+        )
+    return reporter.report(asked, result, [], THREES_WORDS)
 
 
 def _why_nothing(
@@ -165,8 +174,8 @@ def _why_nothing(
             (ROOM_OBJECT, "Ask for less room at the object."),
             (ROOM_IMAGE, "Ask for less room at the image."),
         ]
-    if request.most_lenses < 2:
-        advice.append(("lenses", "Allow two lenses."))
+    if request.most_lenses < 3:
+        advice.append(("lenses", "Allow more lenses."))
     if not request.any_coating:
         advice.append(("coating", "Allow any coating: each lens may then lose more light."))
         if len(request.wavelengths_nm) > 1:

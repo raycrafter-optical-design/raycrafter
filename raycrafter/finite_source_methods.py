@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from raycrafter.core.collimator_adapter import find_collimators
+from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.imaging_search import find_imaging_lenses
 from raycrafter.core.tube_lens_request import SUPPLIERS, as_list
@@ -89,35 +91,19 @@ class FiniteSourceMethods:
         >>> result = bench.find_collimator(0.13, 10.0, [1040.0])  # doctest: +SKIP
         >>> _ = bench.open_found_design(result.designs[0])  # doctest: +SKIP
         """
-        # Not at the top: the form of the window's search has the rules for what is not given
-        from raycrafter.core import collimator_adapter as adapter
-        from raycrafter.core.source_forms import NA, SOURCE_MM, collimator_form
-
-        wavelengths = tuple(sorted(float(each) for each in as_list(wavelengths_nm)))
-        if not wavelengths:
-            raise ValueError("Give at least one wavelength")
-        values = {
-            **collimator_form().starting_values(),
-            NA: numerical_aperture,
-            SOURCE_MM: source_mm,
-            "beam_mm": beam_diameter_mm,
-            "from_nm": wavelengths[0],
-            "to_nm": wavelengths[-1],
-            "most_lenses": most_lenses,
-            "any_coating": any_coating,
-        }
-        return adapter.find_turned(
-            values,
-            {
-                "wavelengths_nm": wavelengths,
-                "focal_tolerance_percent": beam_tolerance_percent,
-                "suppliers": tuple(as_list(suppliers)),
-            },
-            (longest_mm, least_room_at_source_mm),
-            self._catalog,
-            progress,
-            stop,
+        request = CollimatorRequest(
+            numerical_aperture=numerical_aperture,
+            beam_diameter_mm=beam_diameter_mm,
+            wavelengths_nm=tuple(as_list(wavelengths_nm)),
+            source_mm=source_mm,
+            beam_tolerance_percent=beam_tolerance_percent,
+            most_lenses=most_lenses,
+            longest_mm=longest_mm,
+            least_room_at_source_mm=least_room_at_source_mm,
+            suppliers=tuple(as_list(suppliers)),
+            any_coating=any_coating,
         )
+        return find_collimators(request, self._catalog, progress, stop)
 
     def find_imaging_lenses(
         self,
@@ -142,7 +128,7 @@ class FiniteSourceMethods:
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
     ) -> TubeLensResult:
-        """Find one or two catalogue lenses that image an object, upside down, at a magnification.
+        """Find one to three catalogue lenses that image an object, upside down, at a magnification.
 
         It takes one to four minutes.
 
@@ -162,9 +148,9 @@ class FiniteSourceMethods:
         least_room_object_mm, least_room_image_mm : float
             From the object to the first glass, and from the last glass to the image.
         fewest_lenses, most_lenses : int
-            1 or 2.
+            1 to 3; with three it takes about twice as long.
         free_space_mm : float, optional
-            A length kept free between the two lenses.
+            A length kept free between two of the lenses.
         suppliers, preferred_supplier, any_coating, leave_out, largest_gdd_fs2, designs, as_built, \
 adjustments, progress, stop
             As for ``find_tube_lens``.

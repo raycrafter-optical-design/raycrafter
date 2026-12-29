@@ -23,14 +23,14 @@ from raycrafter.core.tube_lens_request import (
     checked_wavelengths,
 )
 
-MOST_LENSES = 2
+MOST_LENSES = 3
 MOST_NA = 0.6
 MOST_MAGNIFICATION = 100.0
 
 
 @dataclass(frozen=True)
 class ImagingRequest(SearchLimits):
-    """One or two lenses that image an object, upside down, at a magnification. The limits it can have
+    """One to three lenses that image an object, upside down, at a magnification. The limits it can have
     too are ``SearchLimits``'s; a space can be kept free between the lenses.
 
     Attributes
@@ -48,7 +48,7 @@ class ImagingRequest(SearchLimits):
     least_room_object_mm, least_room_image_mm : float
         The least distance from the object to the first glass, and from the last glass to the image.
     fewest_lenses, most_lenses : int
-        1 or 2.
+        1 to 3.
     suppliers, preferred_supplier, preference_margin_percent, any_coating, leave_out, designs, as_built,
     as_built_builds, adjustments
         As in ``TubeLensRequest``.
@@ -64,7 +64,7 @@ class ImagingRequest(SearchLimits):
     least_room_object_mm: float = 10.0
     least_room_image_mm: float = 10.0
     fewest_lenses: int = 1
-    most_lenses: int = MOST_LENSES
+    most_lenses: int = 2
     suppliers: tuple[str, ...] = SUPPLIERS
     preferred_supplier: str | None = None
     preference_margin_percent: float = 5.0

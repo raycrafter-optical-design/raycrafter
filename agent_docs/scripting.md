@@ -220,7 +220,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
   `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
   `find_beam_expander`. The tube lens, scan lens, expander and lens swap searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and all but the lens swap `adjustments=False` to leave out what to make adjustable.
-- A source collimated and an object imaged (#618, bench.md): scripts and window only, no MCP tools. `raycrafter.finite_source_methods`
+- A source collimated and an object imaged (#618, bench.md): as the tube lens search: `ct.collimator_jobs` `CollimatorJobs`, `ct.collimator_worker`,
+  `m.collimator_tools` (`COLLIMATOR_TOOL_NAMES`); `ct.imaging_lens_jobs` `ImagingLensJobs`, `ct.imaging_lens_worker`, `m.imaging_lens_tools`
+  (`IMAGING_LENS_TOOL_NAMES`). Tests `test_finite_source_jobs`. `raycrafter.finite_source_methods`
   `find_collimator`, `find_imaging_lenses` -> `TubeLensResult` (run locally); `open_found_design` opens their designs.
 - The light collection search (#593 recipe A, collection.md): `ct.collection_search_jobs` `CollectionSearchJobs` (`start(scene, threads,
   time_limit_s)`, `finish_early`; temporary folder as `TubeLensJobs`, whose `note_times_when_found` and `remove_unless_saved_again` it

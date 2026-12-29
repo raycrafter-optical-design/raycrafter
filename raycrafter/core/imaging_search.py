@@ -1,4 +1,4 @@
-"""The search for one or two catalogue lenses that image an object at a magnification (#618).
+"""The search for one to three catalogue lenses that image an object at a magnification (#618).
 
 As the search for a tube lens (``tube_lens_search``, whose parts it uses), it goes in steps, each
 slower and nearer the truth:
@@ -26,8 +26,22 @@ from dataclasses import replace
 from raycrafter.core.adjustments import AdjustmentAdvice, advice_sentence
 from raycrafter.core.fast_trace import PointLight
 from raycrafter.core.imaging_request import MOST_LENSES, ImagingRequest, checked_imaging
-from raycrafter.core.imaging_task import GAP_SHARES, ImagingTask, search_imaging
-from raycrafter.core.lens_search import Coverage
+from raycrafter.core.imaging_task import (
+    GAP_SHARES,
+    REFINED,
+    ImagingTask,
+    _all_pairs,
+    refined,
+)
+from raycrafter.core.imaging_triples import grown_triples
+from raycrafter.core.lens_search import (
+    NOT_ALLOWED,
+    Coverage,
+    Found,
+    _all_single,
+    _each_once,
+    _merged,
+)
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.search_finish import (
@@ -38,6 +52,7 @@ from raycrafter.core.search_finish import (
     step_shares,
 )
 from raycrafter.core.search_limits import (
+    each_place,
     limit_sentences,
     space_and_pulse,
     task_limits,
@@ -88,8 +103,9 @@ from raycrafter.core.tube_lens_search import (
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
+NAMES = {1: "One lens", 2: "Two lenses", 3: "Three lenses"}  # how progress begins
 CLEARANCE_MM = 1.0  # between two lenses; RayCrafter's check allows a tenth less
-STAGE_WEIGHTS = {1: 0.02, 2: 0.98}
+STAGE_WEIGHTS = {1: 0.02, 2: 0.98, 3: 2.0}
 FIELD_DEG = 1.0  # not used for tracing: above 0 where the object has a width (``reported_fields``)
 
 
@@ -136,6 +152,48 @@ def imaging_task(request: ImagingRequest, lenses: OrientedLenses) -> ImagingTask
         magnification=request.magnification,
         least_room_object_mm=request.least_room_object_mm,
     )
+
+
+def search_imaging(
+    task: ImagingTask, lens_count: int, progress: Progress, stop: Stop
+) -> tuple[Found, Coverage]:
+    """The best combinations of one to three lenses for a task, as ``lens_search.search``."""
+    parts = []
+    for one in each_place(task, lens_count):
+        assert isinstance(one, ImagingTask)
+        count = len(one.lenses)
+        coverage = Coverage(lens_count, count, count**lens_count)
+        if lens_count == 1:
+            candidates = _all_single(one, coverage)
+            combination, gaps_mm, _score = candidates.best(count, 1)
+        elif lens_count == 3:
+            # Without the limits: a pair that breaks one may keep it as a triple
+            if not one.pairs:
+                found = _all_pairs(
+                    replace(one, limits=None),
+                    Coverage(2, count, count**2),
+                    lambda share, _text: progress(0.3 * share, "Three lenses: adding to pairs"),
+                    stop,
+                )
+                one.pairs.append(found)
+            pairs = one.pairs[0]
+            combination, gaps_mm = grown_triples(
+                one, pairs, coverage, lambda share, text: progress(0.3 + 0.7 * share, text), stop
+            )
+        else:
+            candidates = _all_pairs(one, coverage, progress, stop)
+            if one.limits is None:
+                one.pairs.append(candidates)
+            combination, gaps_mm, score = candidates.best(REFINED, 2)
+            usable = score < NOT_ALLOWED
+            combination, gaps_mm = combination[usable], gaps_mm[usable]
+            progress(0.8, "Two lenses: moving the gaps of the best")
+            gaps_mm = refined(one, combination, gaps_mm, stop)
+            coverage.refined = len(combination)
+        traced, merit = one.trace(combination, gaps_mm)
+        parts.append((_each_once(one, combination, gaps_mm, merit, traced), coverage))
+    progress(1.0, f"{NAMES[lens_count]}: done")
+    return _merged(parts)
 
 
 def shares_of(request: ImagingRequest) -> StepShares:
@@ -305,7 +363,18 @@ def find_imaging_lenses(
 
         found, numbers = search_imaging(task, count, tell, stop)
         coverage.append(numbers)
-        covered.append(coverage_sentence(numbers, len(lenses.oriented.shapes), "the magnification"))
+        if count < 3:
+            covered.append(
+                coverage_sentence(numbers, len(lenses.oriented.shapes), "the magnification")
+            )
+        else:
+            covered.append(
+                f"Three lenses: not every group can be tried. A third lens was added in every place of the "
+                f"best pairs, and then each lens of the best groups exchanged for every other: "
+                f"{numbers.looked_at:,} in all, {numbers.traced:,} of them traced"
+                + (". " if numbers.finished else ", until the search was stopped. ")
+                + "A good one may have been missed."
+            )
         if count == 2:
             covered.append(
                 f"Each pair was tried at up to {len(GAP_SHARES)} distances between its lenses, and those "
