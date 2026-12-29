@@ -150,7 +150,7 @@ class FoundDesign:
         See the module docstring.
     rank : int
         Its place in the result, from 1. Designs too close to call share one (``in_order``); 0
-        for the person's first try.
+        for the person's first try, if it is not among them.
     centre_score, edge_score : float
         Behind an objective: ``score`` for the light from the middle of the scanned field alone
         (within ``collection_phantom.CENTRE_WITHIN`` of its radius), and from its edge (beyond
@@ -345,7 +345,7 @@ class CollectionSearchResult:
         About ten, best group first, within a group by room for error.
     first_try : FoundDesign or None
         What a person would try first, for comparison; None if the scene's lenses do not
-        include it.
+        include it. It is one of ``designs`` if the search lists the same lenses.
     first_try_text : str
         What that first try is.
     complete : bool
@@ -380,6 +380,11 @@ class CollectionSearchResult:
     outcome: SearchOutcome
     by_lens_count: list[LensCountLight] = field(default_factory=list)
     lens_count_advice: str = ""
+
+    @property
+    def first_try_is_listed(self) -> bool:
+        """True if the person's first try is one of ``designs``."""
+        return any(design is self.first_try for design in self.designs)
 
 
 def finish(
@@ -420,11 +425,14 @@ def finish(
                 )
             if choice == 0:
                 tried, first_try_text = first_try(workers)
-    fewer = _tuned_fewer(outcome, threads)
-    judged = sorted([*designs, *fewer], key=lambda design: -design.ranking)
+    designs, tried = _first_try_once([*designs, *_tuned_fewer(outcome, threads)], tried)
+    judged = sorted(designs, key=lambda design: -design.ranking)
     designs = _with_each_count(judged)
-    everyone = designs + ([tried] if tried is not None else [])
-    notes = search_notes(outcome, everyone)  # before the check adds what concerns one design only
+    is_listed = any(design is tried for design in designs)
+    everyone = designs + ([] if tried is None or is_listed else [tried])
+    notes = search_notes(outcome, everyone)  # before what concerns one design only is added
+    if tried is not None and is_listed:
+        tried.notes.append("A person would try these lenses first")
     for number, design in enumerate(everyone):
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
@@ -451,6 +459,29 @@ def finish(
             lens_count_advice(rows, LIGHT_RULE, MOST_LENS_SLOTS) if known > 1 else ""
         ),
     )
+
+
+def _first_try_once(
+    designs: list[FoundDesign], tried: FoundDesign | None
+) -> tuple[list[FoundDesign], FoundDesign | None]:
+    """The designs and the person's first try, which are one and the same where the search has found the
+    same lenses in the same order: the better of the two arrangements, so that they are not listed
+    twice with two figures. One that is longer than asked for stays a design of its own."""
+    if tried is None or tried.scene is None:
+        return designs, tried
+    longest_mm = tried.scene.longest_mm
+    if longest_mm is not None and tried.length_mm > longest_mm + 1e-6:
+        return designs, tried
+    for place, design in enumerate(designs):
+        if (design.scene, design.lenses, design.turned) != (
+            tried.scene,
+            tried.lenses,
+            tried.turned,
+        ):
+            continue
+        better = max(design, tried, key=lambda each: each.ranking)
+        return [*designs[:place], better, *designs[place + 1 :]], better
+    return designs, tried
 
 
 def _tuned_fewer(outcome: SearchOutcome, threads: int) -> list[FoundDesign]:
@@ -811,7 +842,7 @@ def save_projects(result: CollectionSearchResult, folder: str | Path) -> list[Pa
     target = Path(folder)
     target.mkdir(parents=True, exist_ok=True)
     named = [(str(place), design) for place, design in enumerate(result.designs, start=1)]
-    if result.first_try is not None:
+    if result.first_try is not None and not result.first_try_is_listed:
         named.append(("first try", result.first_try))
     return [
         design.save_project(target / f"{label} {design.safe_name}{project_file.FILE_EXTENSION}")

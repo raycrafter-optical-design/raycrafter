@@ -402,7 +402,7 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         benches[key] = design.state
     beside: tuple[ReportedDesign, ...] = ()
     first = result.first_try
-    if first is not None:
+    if first is not None and not result.first_try_is_listed:
         assert first.state is not None
         tried = _reported(first, FIRST_TRY_KEY, SIMPLE, 0, result, "A sensible first try")
         longest_mm = result.scene.longest_mm
