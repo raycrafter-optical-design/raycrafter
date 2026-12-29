@@ -415,13 +415,16 @@ class GapDimensions:
                 places[position] = (middles_px[position], 0, False)
         return places
 
-    def set_pointer(self, scene_position: QPointF | None) -> None:
+    def set_pointer(self, scene_position: QPointF | None) -> bool:
         """Show the label left out for room of the gap the pointer is over, if it is over one
-        in the strip where the labels stand (None: the pointer has left)."""
+        in the strip where the labels stand (None: the pointer has left). True if that changed
+        which labels are shown."""
         hovered = None if scene_position is None else self._crowded_gap_at(scene_position)
-        if hovered != self.hovered_gap:
-            self.hovered_gap = hovered
-            self.place()
+        if hovered == self.hovered_gap:
+            return False
+        self.hovered_gap = hovered
+        self.place()
+        return True
 
     def _crowded_gap_at(self, scene_position: QPointF) -> int | None:
         """The element_index of the left-out gap at this point; None if there is none."""

@@ -514,12 +514,6 @@ class ContextBar(QToolBar):
         """Show no settings: for a tool, or a selected thing, that has none."""
         self.pages.setCurrentWidget(self.empty_page.parentWidget())
 
-    def add_page(self, tool: Tool, page: QWidget) -> None:
-        """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""
-        self.pages.addWidget(page)
-        self.page_of_tool[tool] = page
-        self._fit_to_current_page()
-
     def show_page(self, tool: Tool) -> None:
         """Show the settings of a tool (an empty bar for a tool without any)."""
         self.pages.setCurrentWidget(self.page_of_tool.get(tool, self.empty_page.parentWidget()))

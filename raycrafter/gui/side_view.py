@@ -799,7 +799,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             return True
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
             self.set_hovered_element(None)
-            self.gap_dimensions.set_pointer(None)
+            self.point_at_gaps(None)
             self.update_plane_labels_hover(None)
             self.detector.set_hovered(False)
             if self.detector.placing:

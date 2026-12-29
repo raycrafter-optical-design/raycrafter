@@ -44,7 +44,6 @@ from raycrafter.report.figures import (
 )
 
 TITLE = "Tissue phantom light"
-NO_BALLISTIC_NOTE = "Ballistic rays only (no scattering) are drawn in the ray diagram"
 
 
 def phantom_result(state: OpticalState) -> ScatteredCollection | None:

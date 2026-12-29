@@ -255,7 +255,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Light on the detector: `collection_readout` (`CollectionReadout`) says "On the detector 77%" ("At the image" without one) for beams (`c.light_on_target`, `says_something`), "Light delivered" for object points; `refresh` traces (slow path),
   `refresh_polarisation` does not and runs beside the glass readout's. Its breakdown: `LightDeliveredDialog.show_target`. `source_power_row` (`SourcePowerRow`): the power, under the polarisation; 0 = not given. The detector panel's title is of rays alone.
   Light leaving a cube the other way: `cube_ways_marks` (`CubeWaysMarks`, one item in screen pixels on the SV and the folded view; View menu, `CUBE_WAYS_TEXT`, `SHOWN_KEY`) draws `c.cube_ways` (report3d.md) at every redraw;
-  words go where they cover least (`_beside`, `_place_label`) or are left out; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
+  words go where they cover least (`_beside`, `_place_label`) or are left out, gap labels counted: after `gap_dimensions.place` call `cube_ways.place`; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With
@@ -626,8 +626,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   out. True scale (`show_true_scale`, "1:1" pill, View > True scale): z at the scale of y, whole height, kept through zooming, resizing
   and edits (`_at_true_scale` in `_show`), and `is_zoomed`; a mouse wheel alone then scrolls along the axis. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
   `image_max_z`); `shown_z_range`/`shown_y_range` = on screen (`zoom.ranges`, None = whole view). Never set
-  the plot's range yourself: `apply_shown_ranges`. An edit or undo leaves a zoomed view alone; a new, opened
-  or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
+  the plot's range yourself: `apply_shown_ranges`. An edit, an undo or another named design leaves a zoomed view alone,
+  unless nothing of the design is in it any more (`brought_back`); a new, opened or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
   `SV.place_screen_items`, which redraws only (no optics, no model calculation; a test checks it).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
@@ -655,7 +655,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `FieldCurvatureResult.axial_shift_mm`; the report stays from the image plane, SVG export follows
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
-  `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
+  `make_tabs`, `grey_out_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
   `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.
@@ -702,7 +702,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked or detached; its buttons are
-  `bar_controls.rounded_button` with property `plain` (shaped as Bench and 3D, uncoloured).
+  `bar_controls.rounded_button` with property `plain` (shaped as Bench and 3D, uncoloured); the last of them are left out where the view is too narrow (`resizeEvent`).
 - `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is

@@ -272,11 +272,9 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
         hint = f" <small>{direction}</small>" if direction else ""
         rows.append(f"<tr><th>{html.escape(row.name)}{hint}</th>{''.join(cells)}</tr>")
     said = (
-        "Differences are from the first design. Best is marked only where one direction is better"
+        "Differences are from the first design. Best is marked only where one direction is better."
     )
-    if any("RMS spot radius (worst field)" in each for each in metrics):
-        said += "; the spot is for the selected field"
-    notes = f'<p class="summary-note">{said}.</p>'
+    notes = f'<p class="summary-note">{said}</p>'
     if any(LIGHT_IN_A_MOUNT in each for each in metrics):
         notes += f'<p class="summary-note">{WHOLE_GLASS_NOTE}</p>'
     if note:

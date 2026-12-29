@@ -52,6 +52,16 @@ def limited_shift(shown: AxisRange, fitted: AxisRange, shift: float) -> AxisRang
     return new_low, new_low + length
 
 
+def brought_back(shown: AxisRange, fitted: AxisRange) -> AxisRange:
+    """``shown`` as it is if any of ``fitted`` is in it, else moved to the nearer end of that."""
+    length = shown[1] - shown[0]
+    if shown[0] >= fitted[1]:
+        return fitted[1] - length, fitted[1]
+    if shown[1] <= fitted[0]:
+        return fitted[0], fitted[0] + length
+    return shown
+
+
 def zoomed_range(shown: AxisRange, fitted: AxisRange, factor: float, anchor: float) -> AxisRange:
     """``shown`` zoomed in by ``factor`` (below 1: out) with ``anchor`` (mm) kept where it is on
     screen, as far as ``fitted`` allows; ``fitted`` itself once all of it would show."""
@@ -204,9 +214,10 @@ class BenchZoom(QObject):
     def follow_fitted_ranges(self) -> None:
         """The design's own ranges have changed. While zoomed in, what is on screen stays, so
         that an edit does not make the view jump; only an axis of which more is shown than the
-        whole view now has goes back to that."""
+        whole view now has goes back to that. A view that the design is no longer in, as another
+        one is much shorter, moves to the end of it."""
         z_range, y_range = (
-            fitted if shown[1] - shown[0] >= fitted[1] - fitted[0] else shown
+            fitted if shown[1] - shown[0] >= fitted[1] - fitted[0] else brought_back(shown, fitted)
             for shown, fitted in zip(
                 self._shown(), (self.view.fitted_z_range, self.view.fitted_y_range)
             )

@@ -379,6 +379,25 @@ def test_another_design_is_shown_whole_but_an_undo_keeps_the_view(window):
     assert not view.zoom.is_zoomed
 
 
+def test_a_zoomed_view_follows_to_a_design_that_ends_before_it(window):
+    """A design kept with the project was switched to while the end of a longer one was zoomed in
+    on: the bench was empty, with no hint of where the design had gone."""
+    view = window.side_view
+    for name, image_z in (("short", 200.0), ("long", 900.0)):
+        window.model.state.image_z = image_z
+        window.recompute_and_redraw()
+        window.model.add_named_design(name, "")
+    zoom_in(window, 850.0)
+    low, high = view.shown_z_range
+    assert low > 500.0
+    window.design_bar.choose("short")
+    window.finish_pending_redraw()
+    assert view.zoom.is_zoomed
+    assert view.shown_z_range == pytest.approx(
+        (view.fitted_z_range[1] - (high - low), view.fitted_z_range[1])
+    )
+
+
 # ------------------------------------------------------------------------ editing while zoomed
 
 

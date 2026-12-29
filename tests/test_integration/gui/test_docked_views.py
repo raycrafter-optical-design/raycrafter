@@ -3,6 +3,7 @@
 from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtGui import QColor, QKeySequence
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
 from raycrafter.gui.docked_views import SHOWN_KEY, DockedView
@@ -397,3 +398,39 @@ def test_the_detached_view_undoes_the_design(application):
     application.processEvents()
     assert len(window.model.state.fields) == fields
     window.close()
+
+
+def test_escape_attaches_the_view_again_once_its_picture_was_clicked(application):
+    """The picture then has the keys, and pyqtgraph kept every one to itself."""
+    window = detached_window(application)
+    docked, picture = window.docked, window.docked.view_3d.gl_view
+    picture.setFocus()
+    QTest.keyClick(picture, Qt.Key.Key_Escape)
+    application.processEvents()
+    assert not docked.detached and docked.shown is DockedView.VIEW_3D
+    window.close()
+
+
+def test_the_3d_views_buttons_are_whole_or_left_out(application):
+    """Beside an instrument's panel in a window 911 px wide the view had 95 px, and four blank
+    buttons."""
+    from raycrafter.gui.style import style_sheet
+    from raycrafter.gui.view_3d import View3D
+
+    holder = QWidget()  # by itself the view would not get narrower than its buttons
+    holder.setStyleSheet(style_sheet())
+    holder.resize(500, 300)
+    view = View3D(holder)
+    holder.show()
+    buttons, counts = list(view.view_buttons.values()), []
+    for width in (400, 95, 180, 400):
+        view.setGeometry(0, 0, width, 200)
+        application.processEvents()
+        shown = [button for button in buttons if button.isVisible()]
+        assert shown == buttons[: len(shown)]
+        assert all(button.width() >= button.sizeHint().width() for button in shown)
+        assert view.detach_button.isVisible()
+        assert view.detach_button.geometry().right() < width
+        counts.append(len(shown))
+    assert counts[0] == counts[3] == 4 and counts[1] < counts[2] < 4
+    holder.close()
