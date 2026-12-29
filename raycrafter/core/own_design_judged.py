@@ -1,5 +1,5 @@
 """The user's own designs judged as those that the lens searches find (#609): tube lens, scan lens, beam
-expander and relay.
+expander, relay, collimator and imaging lenses.
 
 Each ``..._judged`` takes the lenses of a bench (``own_design.own_lenses``) and a search's request, and
 gives the design that the search itself would have made of these lenses: the same light, the same
@@ -29,6 +29,8 @@ from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
 from raycrafter.core.found_on_bench import parallel_on_the_whole, put_on_bench
+from raycrafter.core.imaging_request import ImagingRequest
+from raycrafter.core.imaging_search import advice_for_object, imaging_light, with_object_points
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.own_design import IDEAL_BEHIND, OwnLenses, has_power, in_light, on_a_bench
 from raycrafter.core.relay_measures import (
@@ -52,6 +54,7 @@ from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.core.tube_lens_search import FOCAL_LENGTH_SHOWN, advice_for_image
+from raycrafter.core.turned_design import mirrored
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -66,7 +69,7 @@ NOT_PARALLEL = "No distance between its lenses makes the light parallel"
 TWO_LENSES = "It takes two lenses or more to do this, and the design has one"
 
 
-# ------------------------------------------------------------------------- the four searches
+# ------------------------------------------------------------------------- the searches
 
 
 def tube_lens_judged(
@@ -83,6 +86,10 @@ def tube_lens_judged(
     assert request.pupil_distance_mm is not None
     catalog = load_catalog() if catalog is None else catalog
     light = tube_lens_search._light(request)
+    if request.fixed_na:
+        focal_mm = _foci(own.elements, float(light.wavelengths_nm[light.reference])).focal_mm
+        if focal_mm > 0.0 and math.isfinite(focal_mm):
+            light = tube_lens_search._light_at(request, focal_mm)
     pupil_mm, notes = _distance_in_front(
         own, request.pupil_distance_mm, "The objective", request.farthest_pupil_distance_mm
     )
@@ -260,6 +267,79 @@ def _nothing_behind(own: OwnLenses) -> list[str]:
     return [IDEAL_BEHIND] if own.ideal_behind else []
 
 
+def collimator_judged(
+    own: OwnLenses, request: TubeLensRequest, catalog: LensCatalog | None = None
+) -> FoundDesign:
+    """These lenses as they collimate a source, turned round: as lenses that focus onto it, which is what
+    the search looks for (``collimator_adapter``). Otherwise as ``tube_lens_judged``."""
+    turned = replace(
+        own,
+        elements=tuple(mirrored(own.elements)),
+        # Where the beam turns is the search's own, and what is behind them is left out
+        mirror_mm=request.pupil_distance_mm,
+        ideal_behind=False,
+    )
+    asked = replace(request, least_room_behind_mm=None)  # said here in the words of a source
+    try:
+        design = tube_lens_judged(turned, asked, catalog)
+    except ValueError as reason:
+        if str(reason) == NO_FOCUS:
+            raise ValueError("They cannot make the light of a source parallel") from reason
+        raise
+    # The focal length is the beam's width over the NA, and what was asked for is the width
+    design.notes = [each for each in design.notes if not each.startswith("Its focal length is")]
+    times = design.measures.focal_length_mm / request.focal_length_mm
+    if abs(times - 1.0) > request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
+        design.notes.append(
+            f"It makes a beam {times * request.beam_diameter_mm:.1f} mm wide, not the "
+            f"{request.beam_diameter_mm:g} mm asked for"
+        )
+    design.notes += _nothing_behind(own)
+    assert request.least_room_behind_mm is not None
+    room_mm = design.measures.room_behind_mm
+    if room_mm < request.least_room_behind_mm - LONGER_MM:
+        design.notes.append(
+            f"The source is {room_mm:.1f} mm from its first lens, less than the "
+            f"{request.least_room_behind_mm:g} mm asked for"
+        )
+    return design
+
+
+def imaging_judged(
+    own: OwnLenses, request: ImagingRequest, catalog: LensCatalog | None = None
+) -> FoundDesign:
+    """These lenses as they image an object at the request's magnification, which sets how far in front
+    of them the object is; ``request`` is from ``checked_imaging``. Otherwise as
+    ``tube_lens_judged``."""
+    catalog = load_catalog() if catalog is None else catalog
+    light = imaging_light(request)
+    foci = _foci(own.elements, float(light.wavelengths_nm[light.reference]))
+    if not (foci.focal_mm > 0.0 and math.isfinite(foci.focal_mm)):
+        raise ValueError("Its lenses make no image: together they do not focus parallel light")
+    object_mm = foci.in_front_mm + foci.focal_mm / request.magnification
+    image_mm = foci.behind_mm + foci.focal_mm * request.magnification
+    if object_mm <= 0.0 or image_mm <= 0.0:
+        raise ValueError(
+            f"At {request.magnification:g} times its object or its image would be inside the lenses"
+        )
+    state = with_object_points(in_light(own, light, object_mm, image_mm), light)
+    refocus(state, light)
+    measures = measure(state, light, catalog)
+    notes = _nothing_behind(own)
+    for what, is_mm, least_mm in (
+        ("object", object_mm, request.least_room_object_mm),
+        ("image", measures.room_behind_mm, request.least_room_image_mm),
+    ):
+        if is_mm < least_mm - LONGER_MM:
+            notes.append(
+                f"At the {what} there are {is_mm:.0f} mm, less than the {least_mm:g} mm asked for"
+            )
+    if object_mm + measures.length_mm > request.longest_mm + LONGER_MM:
+        notes.append(_longer(object_mm + measures.length_mm, request.longest_mm))
+    notes += [*_colour_notes(measures), *_light_notes(measures)]
+    return FoundDesign(**_common(own, state, measures, object_mm, notes, request))
+
+
 # ------------------------------------------------------------------------- as built
 
 
@@ -289,7 +369,8 @@ def finished(
 
     advise: Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
     if spacing is not None:
-        expander_search._add_as_built(design, spacing, request, building, stop, None)
+        if request.as_built:
+            expander_search._add_as_built(design, spacing, request, building, stop, None)
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return expander_advice(
@@ -300,10 +381,13 @@ def finished(
                 stop=stop,
             )
     else:
-        tube_lens_search._add_as_built(design, request, building, stop)
-        advice = (
-            relay_search._advice_for_relay if isinstance(design, RelayDesign) else advice_for_image
-        )
+        if request.as_built:
+            tube_lens_search._add_as_built(design, request, building, stop)
+        advice: Callable[..., AdjustmentAdvice] = advice_for_image
+        if isinstance(design, RelayDesign):
+            advice = relay_search._advice_for_relay
+        elif isinstance(request, ImagingRequest):
+            advice = advice_for_object
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return advice(design, request, tell, stop)
@@ -481,13 +565,17 @@ def _image_notes(measures: DesignMeasures, request: Any) -> list[str]:
             f"Behind its last lens there are {measures.room_behind_mm:.0f} mm, less than the "
             f"{room_mm:.0f} mm asked for"
         )
-    if request.colours_together and measures.lateral_colour_um > measures.airy_radius_um:
-        notes.append(
-            f"The wavelengths land {measures.lateral_colour_um:.1f} um apart at full field, more "
-            f"than the Airy radius ({measures.airy_radius_um:.1f} um): the Strehl ratios, of one "
-            "wavelength at a time, do not show that"
-        )
-    return notes
+    return notes + (_colour_notes(measures) if request.colours_together else [])
+
+
+def _colour_notes(measures: DesignMeasures) -> list[str]:
+    if measures.lateral_colour_um <= measures.airy_radius_um:
+        return []
+    return [
+        f"The wavelengths land {measures.lateral_colour_um:.1f} um apart at full field, more "
+        f"than the Airy radius ({measures.airy_radius_um:.1f} um): the Strehl ratios, of one "
+        "wavelength at a time, do not show that"
+    ]
 
 
 def _longer(length_mm: float, longest_mm: float) -> str:

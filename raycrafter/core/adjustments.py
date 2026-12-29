@@ -553,6 +553,11 @@ def _focus_precision(
     return PRECISIONS_MM[-1]
 
 
+def travel_words(travel_mm: float) -> str:
+    """How far something is moved, to two figures, e.g. "0.15 mm" or "230 mm"."""
+    return f"{float(f'{travel_mm:.2g}'):g} mm"
+
+
 def advice_sentence(advice: AdjustmentAdvice) -> str:
     """The advice in plain words."""
     said = []
@@ -580,7 +585,7 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
         gaps = f"The {' and the '.join(named)} gap{'s' if len(named) > 1 else ''}"
         said.append(f"{gaps} can be {'plain spacers' if len(named) > 1 else 'a plain spacer'}.")
     said.append(
-        f"The focus is always set: {advice.focus_what}, ±{advice.focus_travel_mm:.2g} mm, to "
+        f"The focus is always set: {advice.focus_what}, ±{travel_words(advice.focus_travel_mm)}, to "
         f"{advice.focus_precision_mm:g} mm."
     )
     if advice.builds == advice.checked_builds:

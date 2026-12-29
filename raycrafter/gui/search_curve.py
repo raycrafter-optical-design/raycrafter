@@ -20,7 +20,13 @@ from PyQt6.QtWidgets import QBoxLayout, QGridLayout, QLabel, QSizePolicy, QVBoxL
 
 from raycrafter import palette
 from raycrafter.core.search_curve import ROWS_APART
-from raycrafter.core.search_report import Curve, CurvePoint, ReportedDesign, RunningCurve
+from raycrafter.core.search_report import (
+    ANGLE_UNIT,
+    Curve,
+    CurvePoint,
+    ReportedDesign,
+    RunningCurve,
+)
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.style import colour_with_alpha
 
@@ -30,7 +36,6 @@ DOT_PX = 3.2
 BAR_ALPHA = 70
 WORDS_PX = 14  # the height of the words at the line
 SWATCH = "\u25cf"
-ANGLE_UNIT = "\u00b0"
 NOT_KNOWN = "\u2013"
 ASK_MS = 100
 WORKING = "Working out the angles between\u2026"

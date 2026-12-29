@@ -194,6 +194,9 @@ class CurvePoint:
     place_mm: float | None = None
 
 
+ANGLE_UNIT = "\u00b0"  # of a ``Curve`` against the angle
+
+
 @dataclass(frozen=True)
 class Curve:
     """How the measure changes across what a design must do, for the figure beside it.

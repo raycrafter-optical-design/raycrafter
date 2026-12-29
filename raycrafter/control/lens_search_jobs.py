@@ -20,7 +20,9 @@ from typing import Any
 from raycrafter.control.background_jobs import BackgroundJobs
 from raycrafter.core import (
     collection_adapter,
+    collimator_adapter,
     expander_adapter,
+    imaging_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
     scan_relay_adapter,
@@ -478,4 +480,8 @@ def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> li
     searches = [WorkerSearch(form, jobs) for form in joined]
     of_guide = WorkerSearch(collection_adapter.joined_form(), jobs)
     of_phantom = [PhantomSearch(now, jobs), PhantomSearch(now, jobs, into_guide=True)]
-    return [*searches, *of_phantom, of_guide]
+    of_source = [
+        WorkerSearch(form, jobs)
+        for form in (collimator_adapter.joined_form(), imaging_adapter.joined_form())
+    ]
+    return [*searches, *of_phantom, of_guide, *of_source]

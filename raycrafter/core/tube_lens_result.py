@@ -17,7 +17,7 @@ from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
-from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
+from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart, _plain
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
 from raycrafter.core.tube_lens_request import TubeLensRequest
@@ -219,7 +219,7 @@ class TubeLensResult:
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
         return {
-            "request": asdict(self.request),
+            "request": _plain(asdict(self.request)),
             "designs": [design.to_plain() for design in self.designs],
             "single_achromat": self.single_achromat and self.single_achromat.to_plain(),
             "bought_lens": self.bought_lens and self.bought_lens.to_plain(),
@@ -388,6 +388,9 @@ def give_ranks(designs: list[FoundDesign]) -> None:
             design.rank = leader.rank
 
 
+TIE_WORDS = "Designs with the same rank are too close to say which is better"
+
+
 def tie_sentence(designs: list[FoundDesign]) -> str:
     """What the ranks mean, and how many designs share the first."""
     first = sum(design.rank == 1 for design in designs)
@@ -397,7 +400,7 @@ def tie_sentence(designs: list[FoundDesign]) -> str:
     else:
         start = ""
     return start + (
-        "Designs with the same rank are too close to say which is better: their Strehl ratios "
+        f"{TIE_WORDS}: their Strehl ratios "
         f"differ by less than {SAME_STREHL:g}, or by less than this number of builds can tell."
     )
 
@@ -456,12 +459,12 @@ def pairs_traced(coverage: Coverage) -> str:
     )
 
 
-def coverage_sentence(coverage: Coverage, shapes: int) -> str:
-    """One number of lenses, in words."""
+def coverage_sentence(coverage: Coverage, shapes: int, held: str = "the focal length") -> str:
+    """One number of lenses, in words. ``held`` is what every design must have."""
     if coverage.lens_count == 1:
         return (
             f"One lens: all {coverage.lenses} lenses (each way round) looked at, "
-            f"{coverage.allowed} have the focal length."
+            f"{coverage.allowed} have {held}."
         )
     what = "pairs" if coverage.lens_count == 2 else "triples"
     if coverage.looked_at == coverage.combinations:
@@ -473,8 +476,8 @@ def coverage_sentence(coverage: Coverage, shapes: int) -> str:
         )
     if coverage.lens_count == 2:
         return (
-            f"{start} (each way round, in either order): {coverage.allowed:,} have the focal "
-            "length and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
+            f"{start} (each way round, in either order): {coverage.allowed:,} have {held} "
+            "and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
         )
     if not coverage.allowed:
         return (

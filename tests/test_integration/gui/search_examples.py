@@ -35,6 +35,7 @@ from raycrafter.core.search_report import (
     SearchReport,
     report_from_plain,
 )
+from raycrafter.core.source_forms import collimator_form, imaging_form
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.search_pages import first_page_drawings
 from raycrafter.gui.search_window import SearchWindow
@@ -200,6 +201,8 @@ def example_searches() -> list[ExampleSearch]:
             forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
             example_report(forms.ONTO_DETECTOR),
         ),
+        ExampleSearch(collimator_form(), tube),
+        ExampleSearch(imaging_form(), tube),
         ExampleSearch(
             better_lens_form(
                 lenses,

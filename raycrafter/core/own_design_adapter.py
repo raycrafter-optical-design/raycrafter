@@ -17,7 +17,9 @@ from typing import Any
 from raycrafter.core import (
     collection_adapter,
     collection_scene,
+    collimator_adapter,
     expander_adapter,
+    imaging_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
     scan_relay_adapter,
@@ -26,13 +28,16 @@ from raycrafter.core import (
 from raycrafter.core.adjustments import Progress, Stop
 from raycrafter.core.collection_bench_form import TO_LENS, source_of
 from raycrafter.core.expander_request import checked_expander
+from raycrafter.core.imaging_request import checked_imaging
 from raycrafter.core.lens_swap_request import complete_request
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.own_design import OwnLenses, own_lenses
 from raycrafter.core.own_design_collected import collection_judged, swap_judged
 from raycrafter.core.own_design_judged import (
+    collimator_judged,
     expander_judged,
     finished,
+    imaging_judged,
     relay_judged,
     scan_lens_judged,
     tube_lens_judged,
@@ -53,6 +58,7 @@ from raycrafter.core.search_forms import (
     is_phantom,
 )
 from raycrafter.core.search_report import OWN, ReportedDesign
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING, is_wide
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import Reporter
 from raycrafter.core.tube_lens_request import checked
@@ -159,12 +165,32 @@ def _judge_relay(
     return _finished(relay_judged(own, request), reporter, built, progress, stop)
 
 
+def _judge_collimator(
+    values: Values, own: OwnLenses, built: bool, progress: Progress, stop: Stop
+) -> OwnResult:
+    reporter = collimator_adapter.reporter_of(values)
+    design = collimator_judged(own, reporter.request)
+    judged = _finished(design, reporter, built and not is_wide(values), progress, stop)
+    assert design.state is not None
+    return replace(judged, bench=reporter.bench(design.state))
+
+
+def _judge_imaging(
+    values: Values, own: OwnLenses, built: bool, progress: Progress, stop: Stop
+) -> OwnResult:
+    request = checked_imaging(imaging_adapter.request_of(values))
+    reporter = imaging_adapter.reporter_of(request)
+    return _finished(imaging_judged(own, request), reporter, built, progress, stop)
+
+
 _JUDGES: dict[str, Callable[[Values, OwnLenses, bool, Progress, Stop], OwnResult]] = {
     TUBE_LENS: _judge_tube_lens,
     SCAN_LENS: _judge_scan_lens,
     EXPANDER: _judge_expander,
     SCAN_AND_TUBE: _judge_relay,
     MIRROR_RELAY: _judge_relay,
+    COLLIMATOR: _judge_collimator,
+    IMAGING: _judge_imaging,
 }
 
 

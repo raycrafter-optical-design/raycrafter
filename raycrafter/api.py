@@ -114,6 +114,7 @@ from raycrafter.cylinder_methods import CylinderMethods
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
+from raycrafter.finite_source_methods import FiniteSourceMethods
 from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.gap_search_methods import GapSearchMethods
@@ -501,6 +502,7 @@ class Bench(
     CollectionSearchMethods,
     LensSwapMethods,
     TubeLensMethods,
+    FiniteSourceMethods,
     ScanLensMethods,
     ScanRelayMethods,
     SearchResultsMethods,
