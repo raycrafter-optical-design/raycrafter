@@ -178,7 +178,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle
         wavelength (set_field_wavelengths shows another), and the last element is an ideal objective
         (bench_objective: its focal length and why that; field_mm, the scan at the sample). With
-        next_mirror, that mirror stands there at rest, no objective, and the light leaves parallel:
+        next_mirror, that mirror stands there at rest, and an ideal lens of 50 mm behind it only makes
+        an image of the parallel light that leaves it (delete it for the bench as built):
         "back aperture" and "objective" in the names of the results then mean that mirror.
         bench_designs names its versions, that one first; choose_design(the second) has fixed beams
         at every angle and wavelength, as judged. An error says so if the job is still running,

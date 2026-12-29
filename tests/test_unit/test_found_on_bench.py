@@ -223,7 +223,7 @@ def test_editing_an_ideal_objective_and_what_it_cannot_do():
 
 
 @pytest.mark.parametrize("next_scanner, name", [(None, "Next scan mirror"), ("GVS001", "GVS001")])
-def test_onto_a_next_mirror_there_is_no_objective_and_the_light_leaves_parallel(
+def test_onto_a_next_mirror_an_ideal_lens_makes_an_image_of_the_light_that_leaves_it(
     judged, next_scanner, name
 ):
     state, light = judged
@@ -233,11 +233,20 @@ def test_onto_a_next_mirror_there_is_no_objective_and_the_light_leaves_parallel(
     assert not found.notes
     scanning, fixed = (each.state for each in found.on_bench)
     for bench in (scanning, fixed):
-        last = bench.elements[-1]
-        assert name in last.name and last.z == pytest.approx(state.elements[-1].z)
-        assert not any(getattr(each, "is_paraxial", False) for each in bench.elements)
+        mirror, lens = bench.elements[-2:]
+        assert name in mirror.name and mirror.z == pytest.approx(state.elements[-1].z)
+        # 50 mm behind the mirror, where the beams cross, and the image 50 mm behind that (#610)
+        assert lens.is_paraxial and lens.paraxial_focal_length_mm == 50.0
+        assert lens.z - mirror.z == pytest.approx(50.0)
+        assert bench.image_z - lens.z == pytest.approx(50.0)
         assert not any(each.is_back_aperture for each in bench.elements)
-        assert is_collimated(trace_spot(bench))
+        parallel = replace(bench, elements=bench.elements[:-1])
+        for number in range(len(bench.fields)):  # no beam of the scan is cut off at its rim
+            behind, before = (
+                trace_spot(replace(each, selected_field_index=number)) for each in (bench, parallel)
+            )
+            assert behind.pattern_rays_through == before.pattern_rays_through > 0
+        assert is_collimated(trace_spot(parallel))
     assert len(scanning.fields) == 5  # the first mirror alone turns the beams
     # The next scanner does not bring its own beam: it stays the one asked for
     assert scanning.fields[0].diameter_mm == pytest.approx(2.0 * light.semi_diameter_mm)
