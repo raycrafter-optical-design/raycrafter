@@ -267,9 +267,11 @@ def lens_kind(lens: PlacedLens) -> str:
 
 def vendor_tolerances(lens: PlacedLens) -> VendorTolerances:
     """The manufacturing tolerances its vendor states for a lens of this kind
-    (``TYPICAL_TOLERANCES``, marked assumed, if the vendor is not in ``VENDOR_TOLERANCES``)."""
+    (``TYPICAL_TOLERANCES``, marked assumed, if the vendor is not in ``VENDOR_TOLERANCES``, or for a
+    catalogue wave plate or polariser, which the vendor's figures for lenses do not cover)."""
     kind = lens_kind(lens)
-    by_kind = VENDOR_TOLERANCES.get(lens.vendor or "", TYPICAL_TOLERANCES)
+    vendor = "" if lens.window is not None else lens.vendor or ""
+    by_kind = VENDOR_TOLERANCES.get(vendor, TYPICAL_TOLERANCES)
     return by_kind.get(kind) or by_kind[SINGLET]
 
 

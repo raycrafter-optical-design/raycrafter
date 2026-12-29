@@ -231,7 +231,7 @@ class PolarisationTools:
         (``get_transmission``'s total has both). ``share_left`` goes on along the design;
         ``share_leaving_the_other_way`` leaves a cube where the design has nothing, to
         ``leaves_to`` (light sent back "straight on" through a cube goes back to the source).
-        Together with ``share_absorbed`` (by polarisers) they add up to 1. A state has its
+        Together with ``share_absorbed`` (by polarisers and catalogue cubes) they add up to 1. A state has its
         ``degree`` of polarisation, the ``angle_deg`` of its long axis, its ``axis_ratio`` (0 linear,
         1 circular) and its ``hand``. A mirror's or cube's coating adds a phase between s and p that
         is unknown: each ``..._range`` is the least and the most a share can be for any phase, and

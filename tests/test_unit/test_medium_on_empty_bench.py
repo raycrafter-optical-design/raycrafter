@@ -31,6 +31,8 @@ ADDING_CALLS = [
     ("add_beam_splitter_cube", {}),
     ("add_beam_splitter_cube", {"front_z_mm": 60.0}),
     ("add_polarisation_plate", {"kind": "quarter_wave_plate", "front_z_mm": 60.0}),
+    ("add_polarisation_part", {"part_number": "PBS251"}),
+    ("add_polarisation_part", {"part_number": "VA5-633", "front_z_mm": 60.0}),
     ("add_instrument", {"kind": "relay_4f"}),
     ("add_instrument", {"kind": "relay_4f", "front_z_mm": 60.0}),
     ("add_instrument", {"kind": "hubble"}),  # mirrors only, but with its own air inside

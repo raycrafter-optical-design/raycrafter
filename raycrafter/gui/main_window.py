@@ -253,6 +253,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
         self.instrument_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
+        self.polarisation_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
         self.objective_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
@@ -1028,6 +1029,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.instrument_drawer.set_open(widget is self.instrument_panel)
         self.docked.make_room()
         self.scanner_drawer.set_open(widget is self.scanner_browser)
+        self.polarisation_drawer.set_open(widget is self.polarisation_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.objective_drawer.set_open(widget is self.objective_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
@@ -1037,6 +1039,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.optomech_browser,
             self.instrument_panel,
             self.scanner_browser,
+            self.polarisation_browser,
             self.custom_parts_panel,
             self.objective_panel,
         ):

@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.polarisation_parts import CUBE_SETTINGS
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import AnyElement, PlacedLens, is_beam_splitter_cube
 from raycrafter.gui.cube_settings import cube_settings_of
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.lenscatalog.polarisation_parts import CUBE
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
@@ -40,9 +42,22 @@ class CubeActions:
 
     def start_placement(self) -> None:
         """A ghost of a cube with the context bar's settings follows the pointer."""
-        new_cube = self.window.model.make_cube(**self.next_settings)
-        self.settings.show_cube(new_cube)
-        self.tools._replace_placement([new_cube])
+        wavelengths_nm = [beam.wavelength_nm for beam in self.window.model.state.fields]
+        self.window.polarisation_browser.show_kind(CUBE, wavelengths_nm)
+        elements, assembly_name = self._next_elements(self.next_settings)
+        self.settings.show_cube(elements[-1])
+        self.tools._replace_placement(elements, assembly_name)
+
+    def _next_elements(self, settings: dict, z: float = 0.0) -> tuple[list[PlacedLens], str | None]:
+        """What a click places, and the name of its assembly: the drawer's part, of which only the
+        ways are the bar's (a variable beam splitter is a wave plate and a cube), or a cube with
+        these settings."""
+        model = self.window.model
+        part_number = self.window.polarisation_browser.chosen_part()
+        if part_number is None:
+            return [model.make_cube(**settings, z=z)], None
+        ways = {name: settings[name] for name in CUBE_SETTINGS}
+        return model.make_polarisation_part(part_number, z, **ways)
 
     def show_for(self, element: AnyElement | None) -> bool:
         """Show the page if a cube is selected; False if the element is something else."""
@@ -75,10 +90,10 @@ class CubeActions:
             if index is None:
                 wanted = {**self.next_settings, **changed}
                 ghost = side_view.placement
-                new_cube = model.make_cube(**wanted, z=ghost.elements[0].z if ghost else 0.0)
+                elements, _ = self._next_elements(wanted, ghost.elements[0].z if ghost else 0.0)
                 self.next_settings = wanted  # only now it is known to be valid
                 if ghost is not None:
-                    side_view.update_ghost_elements([new_cube])
+                    side_view.update_ghost_elements([*elements])
             else:
                 model.set_cube(index, **changed)
         except ValueError as error:
@@ -95,5 +110,5 @@ class CubeActions:
         model = self.window.model
         cube = None if index is None else model.state.elements[index]
         if not isinstance(cube, PlacedLens):
-            cube = model.make_cube(**self.next_settings)
+            cube = self._next_elements(self.next_settings)[0][-1]
         self.settings.show_cube(cube)

@@ -12,6 +12,7 @@ from raycrafter.gui.tool_palette import (
     APERTURE_FAMILY,
     PALETTE_WIDTH_PX,
     POLARISATION_FAMILY,
+    TOOL_FAMILIES,
     Tool,
     ToolPalette,
 )
@@ -142,6 +143,20 @@ def test_window_and_immersion_have_their_own_buttons_in_front_of_the_aperture(pa
         Tool.ADD_APERTURE,
     ]
     assert [tool for tool in visible if tool in order] == order
+
+
+@pytest.mark.parametrize("family", TOOL_FAMILIES)
+def test_a_shared_button_stays_in_its_place_whichever_tool_it_shows(palette, family):
+    def place():
+        actions = palette.tool_actions
+        visible = [tool for tool, action in actions.items() if action.isVisible()]
+        return [index for index, tool in enumerate(visible) if tool in family]
+
+    places = []
+    for tool in family:
+        palette.show_in_button(tool)
+        places.append(place())
+    assert len(places[0]) == 1 and places == places[:1] * len(family)
 
 
 def test_the_keys_choose_the_tools_whether_on_a_button_or_in_a_menu(palette):

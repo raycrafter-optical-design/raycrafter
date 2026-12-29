@@ -58,12 +58,23 @@ class PolarisationPlate:
     extinction_ratio : float
         Of a polariser: the light it passes along its axis over what it passes across it.
         Unused by a wave plate.
+    waves : float or None
+        By how many waves in all a wave plate delays its slow axis at its design wavelength, e.g.
+        14.25 of a multi-order quarter-wave plate. None: a half or a quarter.
+    crystal : str
+        The birefringent crystal it is made of (``materials.CRYSTALS``), whose dispersion its
+        retardance follows; empty if unknown, and the retardance goes as 1 / wavelength.
+    achromatic_nm : tuple of float or None
+        The wavelengths (nm) over which an achromatic plate keeps its half or quarter of a wave.
     """
 
     kind: PolarisationPlateKind
     axis_deg: float
     design_wavelength_nm: float
     extinction_ratio: float
+    waves: float | None = None
+    crystal: str = ""
+    achromatic_nm: tuple[float, float] | None = None
 
     def turned_round(self) -> PolarisationPlate:
         """The plate turned round about the vertical (y): its axis is mirrored in x."""

@@ -74,10 +74,12 @@ from optiland.optic import Optic
 from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.materials import (
     AIR,
+    CALCITE_E,
+    CRYSTALS,
     DIAMOND,
     IMMERSION_MEDIA,
+    PLATE_MATERIALS,
     WATER,
-    WINDOW_MATERIALS,
     check_medium,
 )
 from raycrafter.core.media import medium_index
@@ -113,8 +115,11 @@ FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this muc
 ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 
 # Window materials written as a model glass: Zemax's catalogues do not hold them under RayCrafter's
-# name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files).
-WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset({DIAMOND, "BOROFLOAT33"})
+# name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files; one ray's
+# index of a crystal, #592: Zemax's own names for crystals mean both rays).
+WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset(
+    {DIAMOND, "BOROFLOAT33", CALCITE_E, *(ordinary for ordinary, _ in CRYSTALS.values())}
+)
 
 # The Zemax catalogues a file must list for each window material: those the vendors' own files for
 # lenses of it name (GCAT: Thorlabs and Edmund Optics, N-BK7, fused silica, CaF2, B270 and
@@ -529,7 +534,7 @@ def window_from_plate(
     """A window, if the surfaces are just a flat plate of a window material; else None.
 
     It must have two flat faces, a thickness, a glass that is one of
-    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: the
+    ``materials.PLATE_MATERIALS`` or a model glass, and nothing the window would lose: the
     faces must carry nothing RayCrafter cannot import, and their apertures must be centred and
     the same, as a window has one size. For a round window a face may have no aperture in the
     file, and it is then as wide as an imported lens of those surfaces would be
@@ -571,9 +576,9 @@ def window_from_plate(
 
 
 def _window_material(glass_name: str) -> str | None:
-    """The name a window of this glass has (as ``materials.WINDOW_MATERIALS`` spells it, or a
+    """The name a window of this glass has (as ``materials.PLATE_MATERIALS`` spells it, or a
     model glass's own); None if it is not a window material."""
-    for material in WINDOW_MATERIALS:
+    for material in PLATE_MATERIALS:
         if material.name.upper() == glass_name.upper():
             return material.name
     numbers = model_glass_numbers(glass_name)

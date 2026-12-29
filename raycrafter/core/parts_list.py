@@ -49,6 +49,7 @@ from raycrafter.core import (
 from raycrafter.core.beam_splitter_cube import share_text
 from raycrafter.core.element_drawing import mirror_size_text
 from raycrafter.core.materials import material_label
+from raycrafter.core.polarisation_parts import part_of
 from raycrafter.core.prescription import LensSurface, flipped_prescription
 from raycrafter.core.state import (
     Instrument,
@@ -60,6 +61,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.lenscatalog import cousa, scanners, whitebox
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.polarisation_parts import PolarisationPart
 from raycrafter.optomech import load_part
 
 MOUNTS_NOTE = "Mounts, posts and prices are not included."
@@ -331,6 +333,11 @@ def _add_lens(
     """A lens, window, cube or plate: to order if the catalogue has it, else not."""
     if lens.is_paraxial and not lens.is_objective and lens.part_number == "Eye":
         return  # a telescope's picture of the observer's eye
+    part = part_of(lens)
+    if part is not None:
+        if not (lens.cube is None and part.cube is not None and _has_cube_of(state, lens)):
+            _add_polarisation_part(rows, part, index)
+        return  # a variable beam splitter's plate comes with its cube
     entry = None
     if lens.vendor is not None and lens.cube is None and lens.window is None:
         entry = catalog.get(lens.part_number, lens.vendor)
@@ -398,6 +405,16 @@ def _add_lens(
     )
 
 
+def _has_cube_of(state: OpticalState, plate: PlacedLens) -> bool:
+    """True if the cube that comes with a variable beam splitter's plate is on the bench too."""
+    return plate.assembly_id is not None and any(
+        lens.cube is not None
+        and lens.assembly_id == plate.assembly_id
+        and lens.part_number == plate.part_number
+        for lens in state.lenses
+    )
+
+
 def _glass_shape(surfaces: list[LensSurface]) -> tuple:
     """What makes two lenses the same piece of glass: each surface's numbers, without rounding
     noise, and its material."""
@@ -437,6 +454,20 @@ def _add_catalogue_part(rows: _Collector, entry: CatalogEntry, index: int) -> No
         description=_entry_description(entry),
         link=link_for(supplier, shown),
         discontinued=entry.discontinued,
+    )
+
+
+def _add_polarisation_part(rows: _Collector, part: PolarisationPart, index: int) -> None:
+    """A wave plate, polariser or polarising cube (#592)."""
+    rows.add_order(
+        (part.vendor, part.part_number),
+        (index,),
+        supplier=part.vendor,
+        part_number=part.order_text,
+        catalogue_number=part.part_number,
+        description=part.description,
+        link=link_for(part.vendor, part.part_number),
+        discontinued=False,
     )
 
 

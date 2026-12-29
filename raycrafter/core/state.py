@@ -165,8 +165,14 @@ class BeamSplitterCube:
         turns to) straight on and turns s. It loses none: what is not let through is turned.
     turned_share : float
         Of a split: the share of the light turned, 0 to 1.
+    straight_share : float or None
+        Of a split that absorbs light, as a maker's does: the share let straight on. None: all the
+        rest.
     p_transmitted, s_turned : float
         Of a polarising cube: the share of p light let straight on (Tp) and of s light turned (Rs).
+    p_turned, s_transmitted : float or None
+        Of a polarising cube that absorbs light, as one with a wire grid does: the share of p light
+        turned (Rp) and of s light let straight on (Ts). None: all the rest.
     """
 
     turn_deg: float
@@ -177,6 +183,14 @@ class BeamSplitterCube:
     # Typical of a broadband polarising cube, and no vendor's: a user puts in the maker's own
     p_transmitted: float = 0.95
     s_turned: float = 0.995
+    p_turned: float | None = None
+    s_transmitted: float | None = None
+    straight_share: float | None = None
+
+    @property
+    def has_makers_shares(self) -> bool:
+        """Whether both ways are given, as of a catalogue cube, and so may not add up to 1."""
+        return self.s_transmitted is not None or self.straight_share is not None
 
 
 @dataclass
@@ -1110,7 +1124,14 @@ def _element_from_dict(data: dict) -> AnyElement:
         cube = BeamSplitterCube(**{**cube, "kind": CubeKind(cube.get("kind", CubeKind.SPLIT))})
     plate = data.get("polarisation")
     if plate is not None:
-        plate = PolarisationPlate(**{**plate, "kind": PolarisationPlateKind(plate["kind"])})
+        achromatic = plate.get("achromatic_nm")
+        plate = PolarisationPlate(
+            **{
+                **plate,
+                "kind": PolarisationPlateKind(plate["kind"]),
+                "achromatic_nm": None if achromatic is None else tuple(achromatic),
+            }
+        )
     aberrations = data.get("aberrations")
     aberrations = None if aberrations is None else LensAberrations(**aberrations)
     coating = data.get("coating")
