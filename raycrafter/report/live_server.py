@@ -36,9 +36,15 @@ WAIT_S = 25.0  # how long a request for the revision is held while there is noth
 CHECK_S = 0.2  # while holding it, how often to look whether the browser has gone away
 
 SAVE_BUTTON = (
-    '<button type="button" id="save-button" title="Save a copy of this report that works '
+    '<button type="button" id="save-button" title="Save a copy that works '
     'without RayCrafter">Save</button>'
 )
+
+
+def with_save_button(page: str) -> str:
+    """A page with a Save button in its top bar, before Print."""
+    print_button = '<button type="button" id="print-button"'
+    return page.replace(print_button, SAVE_BUTTON + print_button, 1)
 
 
 def live_page(report: str, revision: int) -> str:
@@ -46,12 +52,7 @@ def live_page(report: str, revision: int) -> str:
     a served page up to date. The saved copy (``download``) has neither."""
     script = f'<script data-revision="{revision}">{read_asset("live.js")}</script>'
     before, end_of_body, after = report.rpartition("</body>")
-    before = before.replace(
-        '<button type="button" id="print-button"',
-        SAVE_BUTTON + '<button type="button" id="print-button"',
-        1,
-    )
-    return f"{before}{script}\n{end_of_body}{after}"
+    return f"{with_save_button(before)}{script}\n{end_of_body}{after}"
 
 
 def download_name(report: str, when: datetime) -> str:
