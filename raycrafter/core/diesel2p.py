@@ -165,6 +165,9 @@ KIND = InstrumentKind(
         licence=design.LICENCE,
         licence_url=design.LICENCE_URL,
         validation="from_raycrafter/diesel2p",
-        validation_text="Traced in Zemax and in RayCrafter at nine scan positions.",
+        validation_text=(
+            "This instrument with its Gaussian beam, traced in Zemax and in RayCrafter at nine scan "
+            "positions."
+        ),
     ),
 )

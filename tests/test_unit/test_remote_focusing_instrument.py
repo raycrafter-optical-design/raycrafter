@@ -300,6 +300,21 @@ def test_every_preset_can_be_built_and_says_where_it_comes_from():
         assert preset.publication.url.startswith("https://doi.org/")
 
 
+def test_each_system_links_its_own_comparison_with_zemax():
+    """The system without the telescope has none, and says that the page is of another one."""
+    said = {preset.title: preset.publication for preset in remote.PRESETS}
+    for system, page in (
+        (remote.RUPPRECHT_2, "rupprecht_2x"),
+        (remote.SAME_OBJECTIVE, "same_objective"),
+        (remote.MATCHED_PAIR, "matched_pair"),
+    ):
+        publication = said[remote.SYSTEM_TITLES[system]]
+        assert publication.validation == f"from_raycrafter/remote_focusing_{page}"
+        assert publication.validation_text.startswith("This system, traced in Zemax")
+    simplest = said[remote.SYSTEM_TITLES[remote.RUPPRECHT_1]]
+    assert simplest.validation_text.startswith("Not this system itself")
+
+
 def test_agents_are_given_the_list_and_what_is_said_of_the_result():
     tools = DesignTools(OpticalModel(empty=True))
     kinds = {each["kind"]: each for each in tools.list_instrument_kinds()["kinds"]}

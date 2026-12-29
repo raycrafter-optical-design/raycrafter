@@ -128,12 +128,9 @@ SOURCE_GAP_MM = 60.0  # the light is seen arriving at the scanners
 
 LICENCE = "CC BY 4.0"
 LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/"
-# The page that compares it with Zemax: for now the authors' own file. This instrument's design there
-# will be "from_raycrafter/twinkle"; change it here, with the sentence, once that page exists.
-VALIDATION = "from_zemax/twinkle_excitation"
-VALIDATION_TEXT = (
-    "The authors' own Zemax file, with its ideal objective, traced in Zemax and in RayCrafter."
-)
+# The page that compares it with Zemax
+VALIDATION = "from_raycrafter/twinkle"
+VALIDATION_TEXT = "This instrument, traced in Zemax and in RayCrafter at 25 scan positions."
 
 
 def _scanner_pair(scan_deg: float) -> list[PlacedMirror]:
