@@ -8,15 +8,15 @@ adds no dispersion.
 
 The OAPs are Thorlabs MPD249-P01 (2 in. across), whose focal length, 101.6 mm, is the catalogue's
 nearest to the paper's 100 mm. The scanners are plain mirrors that turn about their own face. The
-light is the paper's: a 5 mm beam at 790 nm, scanned 10 degrees each way (optical; the mirrors turn
-5), every combination of 5 angles of each. The second scanner sends the light on to -y, away from the
-first scanner (to +y the image would fall on it). An ideal lens of f 100 mm stands for the scan lens,
-its front focus on the second scanner, so that every beam meets the image plane, at its back focus,
-square on.
+light is the paper's: a 5 mm beam at 790 nm, taken as Gaussian (1/e^2 width), as a laser's is,
+scanned 10 degrees each way (optical; the mirrors turn 5), every combination of 5 angles of each. The
+second scanner sends the light on to -y, away from the first scanner (to +y the image would fall on
+it). An ideal lens of f 100 mm stands for the scan lens, its front focus on the second scanner, so
+that every beam meets the image plane, at its back focus, square on.
 
 ``examples.parabolic_scan_engine`` has the same mirrors, not as an instrument, with the second
-scanner turned to +y and an aperture in place of the lens (evaluation compares it with Zemax). The
-kind is ``KIND``. This module has no Qt code.
+scanner turned to +y, an evenly lit beam, 7 mm scanners and an aperture in place of the lens
+(evaluation compares it with Zemax). The kind is ``KIND``. This module has no Qt code.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ BEAM_DIAMETER_MM = 5.0
 WAVELENGTH_NM = 790.0
 OAP = "MPD249-P01"  # Thorlabs 90 degree OAP: RFL 101.6 mm, 2 in. across
 PLAIN_MIRROR_MM = 7.0  # plain scanning mirrors: the smallest whole millimetre that clips none
+MIRROR_FOR_GAUSSIAN_MM = 10.0  # the instrument's: they clip nothing of a Gaussian beam's faint edge
 SCAN_DEG = 10.0  # optical, each way: the mirrors turn 5 degrees
 MAX_SCAN_DEG = 12.0  # at 13 the OAPs' rims begin to cut the beam
 SCAN_ANGLE_COUNT = 5
@@ -63,9 +64,9 @@ def make_parabola(z: float, collimates: bool) -> PlacedMirror:
     )
 
 
-def _scanner(z: float, turn_deg: float, scan_deg: float) -> PlacedMirror:
+def _scanner(z: float, turn_deg: float, scan_deg: float, diameter_mm: float) -> PlacedMirror:
     """A plain scanning mirror that turns about its own face."""
-    mirror = fold_mirrors.make_mirror(z, turn_deg=turn_deg, diameter_mm=PLAIN_MIRROR_MM)
+    mirror = fold_mirrors.make_mirror(z, turn_deg=turn_deg, diameter_mm=diameter_mm)
     mirror.scan = scanners.make_scan(
         {"max_angle_deg": scan_deg, "angle_count": SCAN_ANGLE_COUNT, "pivot_depth_mm": 0.0}, None
     )
@@ -73,26 +74,29 @@ def _scanner(z: float, turn_deg: float, scan_deg: float) -> PlacedMirror:
 
 
 def make_mirrors(
-    scan_deg: float = SCAN_DEG, front_z: float = 0.0, last_turn_deg: float = 270.0
+    scan_deg: float = SCAN_DEG,
+    front_z: float = 0.0,
+    last_turn_deg: float = 270.0,
+    scanner_mm: float = PLAIN_MIRROR_MM,
 ) -> list[AnyElement]:
     """The engine's four mirrors, the first scanner at ``front_z``. ``last_turn_deg`` is where the
-    second scanner sends the light: 270 to -y, 90 to +y.
+    second scanner sends the light: 270 to -y, 90 to +y. ``scanner_mm`` is how wide both scanners are.
 
     Scanner, OAP 1, OAP 2 and scanner are 1, 2 and 1 focal lengths apart. The first scans across the
     OAPs' plane (x), the second in it (y).
     """
     focal_length_mm = parabola_focal_length_mm()
     return [
-        _scanner(front_z, 0.0, scan_deg),
+        _scanner(front_z, 0.0, scan_deg, scanner_mm),
         make_parabola(front_z + focal_length_mm, collimates=True),
         make_parabola(front_z + 3.0 * focal_length_mm, collimates=False),
-        _scanner(front_z + 4.0 * focal_length_mm, last_turn_deg, scan_deg),
+        _scanner(front_z + 4.0 * focal_length_mm, last_turn_deg, scan_deg, scanner_mm),
     ]
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
     """The instrument's elements, named by what they are for."""
-    elements = make_mirrors(float(inputs["scan_deg"]))
+    elements = make_mirrors(float(inputs["scan_deg"]), scanner_mm=MIRROR_FOR_GAUSSIAN_MM)
     lens_z = elements[-1].z + SCAN_LENS_FOCAL_LENGTH_MM
     elements.append(
         placement.make_paraxial_lens(SCAN_LENS_FOCAL_LENGTH_MM, lens_z, SCAN_LENS_DIAMETER_MM)
@@ -139,6 +143,7 @@ KIND = InstrumentKind(
         WAVELENGTH_NM,
         scan_pattern=ScanPattern.GRID,
         source_gap_mm=SOURCE_GAP_MM,
+        gaussian=True,
     ),
     opening_view=SCAN_FOOTPRINT_VIEW,
     publication=Publication(

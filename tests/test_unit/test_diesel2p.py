@@ -51,8 +51,9 @@ def test_it_is_placed_with_its_light_and_its_sample():
     assert (names[0], names[7], names[-1]) == ("X galvo", "Y galvo", "Coverslip")
     assert state.elements[-1].medium_after == "SEAWATER"
     assert state.image_z - state.elements[-1].back_z == pytest.approx(0.5)
-    assert {(light.diameter_mm, light.wavelength_nm) for light in state.fields} == {(8.0, 910.0)}
-    assert len(state.fields) == 9 and state.beam_profile == BeamProfile.UNIFORM
+    assert {light.wavelength_nm for light in state.fields} == {910.0}
+    assert [light.diameter_mm for light in state.fields] == pytest.approx([8.0 / 1.5] * 9)
+    assert len(state.fields) == 9 and state.beam_profile == BeamProfile.GAUSSIAN
     assert state.selected_field.scan_angles_deg == (0.0, 0.0)
 
 
@@ -85,13 +86,23 @@ def test_the_image_is_as_sharp_as_the_paper_says_along_both_axes():
     is in the corners of the square."""
     state = placed().state
     angle_deg = diesel2p.galvo_angle_deg(2.5)
-    for x_deg, y_deg, strehl in ((0.0, 0.0, 0.92), (angle_deg, 0.0, 0.88), (0.0, angle_deg, 0.90)):
+    for x_deg, y_deg, strehl in ((0.0, 0.0, 0.93), (angle_deg, 0.0, 0.93), (0.0, angle_deg, 0.95)):
         state.selected_field_index = field_at(state, x_deg, y_deg)
         psf = wavefront_results.compute_psf(state, with_picture=False)
         assert psf.strehl == pytest.approx(strehl, abs=0.02)
         assert psf.fraction_through == pytest.approx(1.0)
     state.selected_field_index = field_at(state, angle_deg, angle_deg)
-    assert wavefront_results.compute_psf(state, with_picture=False).fraction_through < 0.8
+    assert wavefront_results.compute_psf(state, with_picture=False).fraction_through < 0.95
+
+
+def test_the_two_photon_spot_is_near_the_measured_one():
+    """The paper measured about 1 x 8 um (FWHM) with 0.2 um beads; an evenly lit beam gives 0.64 x
+    5.4 um."""
+    model = placed()
+    model.state.selected_field_index = field_at(model.state, 0.0, 0.0)
+    across_x, across_y, along = model.compute_two_photon_spot().width_um
+    assert (across_x, across_y) == pytest.approx((0.80, 0.82), abs=0.02)
+    assert along == pytest.approx(6.25, abs=0.1)
 
 
 def test_the_light_goes_straight_through_the_polarising_cube():
@@ -181,7 +192,7 @@ def test_its_results():
 
 
 def test_the_na_shown_is_that_of_the_light_traced():
-    """The bar gave the paper's 0.54, which a beam wider than the 8 mm placed would make."""
+    """The bar gave the paper's 0.54, which a beam with a wider edge than 8 mm would make."""
     state = placed().state
     state.selected_field_index = field_at(state, 0.0, 0.0)
     (wave,) = wavefront.trace_wavefronts(state, [state.selected_field], 33)
