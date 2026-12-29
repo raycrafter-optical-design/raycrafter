@@ -141,7 +141,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `add_polarisation_part`), `plate_of`, `cube_of`; OM's `set_cube` and `set_polarisation_plate` go through its `set_cube`, `set_plate`: of a part only
   `PLATE_SETTINGS` (axis) or `CUBE_SETTINGS` (side, ways) can be set, the rest raises. A variable beam splitter = plate + cube in an asm, both with its number (the plate has a label), one row in the parts list.
   Project files: `beam_splitter_cube_part`, `polarisation_plate_part` hold the number and those settings; the figures are read from the catalogue again, so never drop a part from it.
-  Extra fields a custom one leaves empty: `PolarisationPlate.waves`, `crystal`, `achromatic_nm`; `BeamSplitterCube.p_turned`, `s_transmitted` (shares need not add up to 1: the rest is lost).
+  Extra fields a custom one leaves empty: `PolarisationPlate.waves`, `crystal`, `achromatic_nm`; `BeamSplitterCube.p_turned`, `s_transmitted`, `straight_share` (of a split; `has_makers_shares`; shares need not add up to 1: the rest is lost).
   Coatings are keys such as "AR 0.25% 627-639 nm" (`c.windows.stated_coating`). Plates: the mount's clear aperture is `semi_aperture`, the glass `outside_diameter_mm`; cubes: `clear_aperture` warns.
   Crystals are one ray's index (`c.materials.CRYSTALS`, `CALCITE_E`): ZMX gets model glasses, as Zemax's names for them mean both rays. Tests: unit `test_polarisation_parts`, gui `test_polarisation_parts_gui`.
 - `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls

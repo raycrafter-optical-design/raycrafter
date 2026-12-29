@@ -1,4 +1,4 @@
-"""Catalogue wave plates, polarisers and polarising cubes on the bench (#592).
+"""Catalogue wave plates, polarisers and beam splitter cubes on the bench (#592).
 
 A part of ``raycrafter.lenscatalog.polarisation_parts`` is placed as the plate or cube it is
 (``polarisation_plates``, ``beam_splitter_cube``) with its maker's figures, and with its vendor and
@@ -134,18 +134,26 @@ def cube_of(part: PolarisationPart, z: float = 0.0, **ways: float | bool) -> Pla
     data = part.cube
     if data is None:
         raise ValueError(f"{part.part_number} is not a beam splitter cube")
+    if data.is_split:
+        shares: dict = {"kind": "split", "turned_share": data.s_turned}
+        rest: dict = {"straight_share": data.p_transmitted}
+    else:
+        shares = {
+            "kind": "polarising",
+            "p_transmitted": data.p_transmitted,
+            "s_turned": data.s_turned,
+        }
+        rest = {"p_turned": data.p_turned, "s_transmitted": data.s_transmitted}
     lens = beam_splitter_cube.make_cube(
         data.size_mm,
         data.material,
         data.coating,
         z=z,
-        kind="polarising",
-        p_transmitted=data.p_transmitted,
-        s_turned=data.s_turned,
+        **shares,  # type: ignore[arg-type]
         **ways,  # type: ignore[arg-type]
     )
     assert lens.cube is not None  # as just made
-    lens.cube = replace(lens.cube, p_turned=data.p_turned, s_transmitted=data.s_transmitted)
+    lens.cube = replace(lens.cube, **rest)
     return _as_part(lens, part)
 
 

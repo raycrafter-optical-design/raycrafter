@@ -1,4 +1,4 @@
-"""The drawer of catalogue wave plates, polarisers and polarising cubes (#592).
+"""The drawer of catalogue wave plates, polarisers and beam splitter cubes (#592).
 
 It slides over Analysis with the Wave plate / polariser and the Beam splitter cube tools, as the
 scanner drawer does. On the left are the parts of the tool's kind, family by family, below "Custom": what
@@ -33,7 +33,7 @@ from raycrafter.lenscatalog.polarisation_parts import (
 )
 
 DRAWER_SHARE = 0.6  # of the analysis width: the list and the specifications
-LIST_WIDTH_PX = 215  # holds "CCM1-PBS25-1064-HP(/M)" with the serif's width
+LIST_WIDTH_PX = 250  # holds the longest heading, "Zero-order quarter-wave plates"
 SPECS_WIDTH_PX = 240
 CUSTOM = "Custom"  # what the row of no part names
 CUSTOM_ROWS = [("Custom", "Its size, glass and what it does are set in the bar above.")]
@@ -87,6 +87,13 @@ def _cube_rows(cube: CubeData) -> list[tuple[str, str]]:
     if cube.clear_mm is not None:
         sizes = " \u00d7 ".join(f"{size:g}" for size in cube.clear_mm)
         rows.append(("Clear", f"{'\u00d8' if len(cube.clear_mm) == 1 else ''}{sizes} mm"))
+    if cube.is_split:
+        return [
+            *rows,
+            ("Straight on", percent(cube.p_transmitted)),
+            ("Turned", percent(cube.s_turned)),
+            ("Coating", escape(cube.coating)),
+        ]
     rows.append(("Straight on", f"p: Tp {percent(cube.p_transmitted)}"))
     if cube.s_transmitted is not None:
         ratio = cube.p_transmitted / cube.s_transmitted

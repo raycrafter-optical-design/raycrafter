@@ -1,4 +1,4 @@
-"""The agent tools for catalogue wave plates, polarisers and polarising cubes (#592).
+"""The agent tools for catalogue wave plates, polarisers and beam splitter cubes (#592).
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits these. The rules are those of
 ``raycrafter.core.polarisation_parts``, and a refused request raises its ``ValueError``.
@@ -56,17 +56,18 @@ class PolarisationPartTools:
         kind: str | None = None,
         limit: int = MAX_PARTS,
     ) -> dict:
-        """Find wave plates, polarisers and polarising beam splitter cubes to buy (Thorlabs), for
+        """Find wave plates, polarisers and beam splitter cubes to buy (Thorlabs), for
         ``add_polarisation_part``. They are not among the lenses of ``search_lenses``.
 
         ``text``: words that must all be in the part number, family or description, e.g. "PBS25",
-        "Glan", "achromatic", "cage", "variable". ``wavelength_nm`` keeps the parts made for that
+        "Glan", "achromatic", "cage", "variable", "50:50". ``wavelength_nm`` keeps the parts made for that
         wavelength. ``kind`` is "half_wave_plate", "quarter_wave_plate", "linear_polariser" or "cube"
         (which includes variable beam splitters: a half-wave plate to turn, in front of a cube).
         Each part has its maker's figures: ``plate`` (``waves``: its whole retardance at the design
         wavelength, so 14.25 is a multi-order plate, which drifts fast with wavelength;
         ``achromatic`` ones keep theirs over ``wavelengths_nm``) and ``cube`` (Tp, Rs and Ts as
-        shares). ``found`` is how many there are, ``parts`` the first ``limit``.
+        shares; ``is_split``: a non-polarising one, which shares p and s alike). ``found`` is how
+        many there are, ``parts`` the first ``limit``.
         """
         if kind is not None and kind not in PART_KINDS:
             raise ValueError(f"{kind!r} is not a kind of part: choose from {', '.join(PART_KINDS)}")
@@ -84,7 +85,7 @@ class PolarisationPartTools:
         turns: bool | None = None,
         turns_back: bool | None = None,
     ) -> dict:
-        """Put a catalogue wave plate, polariser or polarising cube on the bench, with its maker's
+        """Put a catalogue wave plate, polariser or beam splitter cube on the bench, with its maker's
         figures (``search_polarisation_parts``).
 
         ``axis_deg`` (45 by default) is a plate's, as in ``add_polarisation_plate``; ``side_deg``,

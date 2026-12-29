@@ -1,4 +1,4 @@
-"""Make the packaged catalogue of wave plates, polarisers and polarising cubes (#592).
+"""Make the packaged catalogue of wave plates, polarisers and beam splitter cubes (#592).
 
     uv run python scripts/make_polarisation_catalogue.py path/to/folder
 
@@ -16,11 +16,18 @@ How the numbers are used:
   Rs / 20 of the p light (the worse end of its pages' "roughly 20:1 to 100:1"), and the rest is lost too;
   for the laser line cubes this is not stated: the most it can be, all the rest. A wire grid
   absorbs, and the p light it does not pass is taken as absorbed.
+- A non-polarising cube lets through and turns the middle of what its page allows ("47 +- 10%") of
+  any light; what is left is lost. Where the page has two such figures for parts of the wavelengths, the
+  lower. Of the mounted ones no clear aperture is stated: that of the polarising ones in the same mounts.
 - A multi-order quartz plate's page gives its thickness to 0.01 mm: its number of waves is the whole number
   (and quarter or half) nearest to what that thickness of quartz gives. The script stops where the two are
   far apart.
+- The low-order plates' waves are as stated; their thickness agrees to 0.02 waves, but for the two for
+  5300 nm, whose thickness (as stated: 0.30 and 0.61 mm) does not fit their waves.
 - A zero-order quartz plate is two plates with air between, so four coated faces: each of the two
   faces the model has gets the reflectance of two.
+- Of a superachromatic plate (six cemented plates of two crystals) only the housing's thickness is given,
+  5.8 mm, and is taken for the glass's; the reflectance of its coating is assumed.
 - The coatings of single wavelengths are given as good for 1% to each side.
 
 The output is ``raycrafter/lenscatalog/data/polarisation_parts.json.gz``.
@@ -88,7 +95,10 @@ def imperial_numbers(folder: Path, page: str, pattern: str) -> Iterator[tuple[re
 def popup(folder: Path, item: str) -> dict[str, str]:
     """The specifications a page shows for one wave plate."""
     path = folder / "popups" / f"{item}.txt"
-    lines = path.read_text(errors="replace").splitlines()
+    text = path.read_text(errors="replace")
+    for each, plain in (("\u00a0", " "), ("\u2009", " "), ("\u2013", "-"), ("\u2212", "-")):
+        text = text.replace(each, plain)
+    lines = text.splitlines()
     return dict(line.split("\t", 1) for line in lines if line.count("\t") == 1)
 
 
@@ -212,7 +222,7 @@ def cube_parts(folder: Path) -> Iterator[dict]:
         ("16 mm", "CCM5", "20", 12.5),
         ("30 mm", "CCM1", "25", 20.3),
     ):
-        family = f"Cubes in {cage} cage mounts"
+        family = f"Polarising, {cage} cage"
         page_end = f"in-{cage[:2]}-mm-cage-cubes"
         page = f"broadband-polarizing-beamsplitter-cubes-{page_end}"
         for match, metric in imperial_numbers(folder, page, rf"{prefix}-PBS{size}(\d)"):
@@ -227,7 +237,7 @@ def cube_parts(folder: Path) -> Iterator[dict]:
             words = f"Laser line polarising cube in a {cage} cage cube"
             yield part(match, metric, family, words, (line_nm, line_nm), cube)
 
-    family = "Cubes in 30 mm cage mounts"
+    family = "Polarising, 30 mm cage"
     page = "high-power-laser-line-polarizing-beamsplitter-cubes-mounted"
     for match, metric in imperial_numbers(folder, page, r"CCM1-PBS25-(\d+)-HP"):
         cube, range_nm = high_power_cube(25.4, int(match[1]))
@@ -237,6 +247,85 @@ def cube_parts(folder: Path) -> Iterator[dict]:
     for match, metric in imperial_numbers(folder, page, r"CCM1-WPBS254"):
         words = "Wire grid polarising cube in a 30 mm cage cube"
         yield part(match, metric, family, words, (400, 700), wire_grid_cube((22.9,)))
+
+
+# Straight on and turned, by the R:T the page sells it as, of the visible ones and the infrared ones
+SPLITS = {
+    "10:90": ((0.87, 0.07), (0.87, 0.07)),
+    "30:70": ((0.65, 0.26), (0.62, 0.27)),
+    "50:50": ((0.47, 0.47), (0.47, 0.47)),
+    "70:30": ((0.27, 0.60), (0.27, 0.67)),
+    "90:10": ((0.07, 0.87), (0.07, 0.87)),
+}
+SPLIT_CLEAR_MM = {5.0: 3.5, 10.0: 8.0, 12.7: 10.16, 20.0: 16.0, 25.4: 20.3, 50.8: 40.6}
+SPLIT_PAGES = (
+    # Page, its family, size if all are the same, clear diameter of the mount
+    ("non-polarizing-cube-beamsplitters-400---700-nm", "Non-polarising cubes", None, None),
+    ("non-polarizing-cube-beamsplitters-700---1100-nm", "Non-polarising cubes", None, None),
+    ("non-polarizing-cube-beamsplitters-1100---1600-nm", "Non-polarising cubes", None, None),
+    (
+        "non-polarizing-beamsplitter-cubes-in-16-mm-cage-cubes",
+        "Non-polarising, 16 mm cage",
+        20.0,
+        12.5,
+    ),
+    (
+        "non-polarizing-beamsplitter-cubes-in-30-mm-cage-cubes",
+        "Non-polarising, 30 mm cage",
+        25.4,
+        20.3,
+    ),
+)
+
+
+def size_in_mm(text: str) -> float:
+    """E.g. "5 mm", or 1/2 for half an inch."""
+    if text.endswith("mm"):
+        return number_in(text)
+    return {"1/2": 12.7, "1": 25.4, "2": 50.8}[text]
+
+
+def non_polarising_cubes(folder: Path) -> Iterator[dict]:
+    """Every cube that shares light of any polarisation alike. What each is, is read from the line
+    below its number, e.g. "10:90 (R:T) Non-Polarizing Beamsplitter Cube, 400 - 700 nm, 5 mm"."""
+    for page, family, mounted_size_mm, clear_diameter_mm in SPLIT_PAGES:
+        text = (folder / f"{page}.t").read_text(errors="replace")
+        for match, metric in imperial_numbers(folder, page, r"(?:CCM[15]-)?BS\d{3}"):
+            item = match.group()
+            sold_as = re.search(rf"^\[row\] {item} \|\s*\n(.*)$", text, flags=re.MULTILINE)
+            assert sold_as is not None, item
+            words_sold = " ".join(sold_as[1].split())  # some spaces are non-breaking ones
+            ratio = re.search(r"\d\d:\d\d", words_sold)
+            limits = re.search(r"(\d+) - (\d+) nm", words_sold)
+            assert ratio is not None and limits is not None, words_sold
+            range_nm = (int(limits[1]), int(limits[2]))
+            if mounted_size_mm is None:
+                size = re.search(r"nm, (\d+ mm|1/2|1|2)", words_sold)
+                assert size is not None, words_sold
+                size_mm = size_in_mm(size[1])
+                clear_mm: tuple[float, ...] = (SPLIT_CLEAR_MM[size_mm],) * 2
+            else:
+                size_mm, clear_mm = mounted_size_mm, (clear_diameter_mm,)
+            straight, turned = SPLITS[ratio.group()][range_nm != (400, 700)]
+            words = "Non-polarising cube" + ("" if mounted_size_mm is None else " in a cage cube")
+            yield {
+                "part_number": item,
+                "vendor": VENDOR,
+                "family": family,
+                "description": f"{words}, {ratio.group()} (turned:straight), {size_mm:g} mm, "
+                f"{range_nm[0]}-{range_nm[1]} nm",
+                "wavelengths_nm": range_nm,
+                "has_metric": metric,
+                "cube": {
+                    "size_mm": size_mm,
+                    "material": "N-BK7",
+                    "coating": stated_coating_key(0.005, *range_nm),
+                    "p_transmitted": straight,
+                    "s_turned": turned,
+                    "clear_mm": clear_mm,
+                    "is_split": True,
+                },
+            }
 
 
 def variable_beam_splitters(folder: Path) -> Iterator[dict]:
@@ -358,6 +447,7 @@ ACHROMATIC_PLATES = (
     ("mounted-polymer-precision-achromatic-wave-plates", "Achromatic wave plates", r"PA([QH])WP.*"),
     ("mounted-superachromatic-wave-plates", "Superachromatic wave plates", r"SA([QH])WP.*"),
 )
+SUPERACHROMATIC_REFLECTANCE = "1.0%"  # of a face: assumed, as their page states none
 KIND_OF_LETTER = {"H": HALF, "Q": QUARTER}
 MIR_WAVES = {  # of the low-order magnesium fluoride plates, by design wavelength (their page's table)
     HALF: {2500: 1.5, 2713: 1.5, 2940: 1.5, 3500: 1.5, 4000: 1.5, 4500: 1.5, 5300: 0.5},
@@ -365,18 +455,38 @@ MIR_WAVES = {  # of the low-order magnesium fluoride plates, by design wavelengt
 }
 
 
+def spec(specs: dict[str, str], *names: str) -> str:
+    """The first of these specifications a plate has, "" if none. A name may be followed by a
+    footnote's letter or more words ("Reflectancea (in AR Coating Range)")."""
+    return next((specs[key] for name in names for key in specs if key.startswith(name)), "")
+
+
+def millimetres(text: str) -> float:
+    """The length in mm of e.g. "12.7 +0/-0.10 mm" or "1.00 \u00b1 0.008'' (25.4 \u00b1 0.2 mm)"."""
+    tolerance = r"(?:\s*(?:\u00b1\s*[\d.]+|\+[\d.]+\s*/\s*-[\d.]+))?"
+    match = re.search(rf"(\d+(?:\.\d+)?){tolerance}\s*mm", text)
+    if match is None:
+        raise ValueError(f"no length in mm in {text!r}")
+    return float(match[1])
+
+
 def sizes_of(specs: dict[str, str]) -> dict:
-    """The clear aperture, and the diameter and thickness out of the mount, that a page states."""
+    """The clear aperture, and the diameter and thickness out of the mount, that a page states.
+    Where it leaves out the diameter, the clear one; of a superachromatic plate it gives only the
+    housing's thickness."""
+    clear = spec(specs, "Clear Aperture")
     return {
-        "clear_mm": number_in(specs["Clear Aperture"]),
-        "outside_mm": number_in(specs["Unmounted Diameter"]),
-        "thickness_mm": number_in(specs["Unmounted Thickness"]),
+        "clear_mm": millimetres(clear),
+        "outside_mm": millimetres(spec(specs, "Unmounted Diameter") or clear),
+        "thickness_mm": millimetres(
+            spec(specs, "Unmounted Thickness", "Wave Plate Thickness", "Housing Thickness")
+        ),
     }
 
 
 def coated_range_nm(specs: dict[str, str], wavelength_nm: float) -> tuple[float, float]:
     """The wavelengths a plate's coating is for, e.g. "350 - 700 nm"; round its line if one."""
-    numbers = [float(each) for each in re.findall(r"\d+(?:\.\d+)?", specs["AR Coating"])]
+    numbers = [float(each) for each in re.findall(r"\d+(?:\.\d+)?", spec(specs, "AR Coating"))]
     if len(numbers) >= 2:
         return numbers[0], numbers[1]
     return round(0.99 * wavelength_nm, 1), round(1.01 * wavelength_nm, 1)
@@ -384,8 +494,7 @@ def coated_range_nm(specs: dict[str, str], wavelength_nm: float) -> tuple[float,
 
 def reflectance_of(specs: dict[str, str]) -> float:
     """Of one surface, e.g. "<0.25% Per Surface"."""
-    key = next(name for name in specs if name.startswith("Reflectance"))
-    return number_in(specs[key]) / 100.0
+    return number_in(spec(specs, "Reflectance") or SUPERACHROMATIC_REFLECTANCE) / 100.0
 
 
 def wave_plates(folder: Path, partial: bool) -> Iterator[dict]:
@@ -442,12 +551,18 @@ def achromatic_plates(folder: Path, partial: bool) -> Iterator[dict]:
             specs = popup(folder, item) if (folder / "popups" / f"{item}.txt").exists() else {}
             if not specs and partial:
                 continue
-            range_nm, sizes = ranges[item], sizes_of(specs)
+            stated = re.search(
+                r"(\d+) - (\d+) nm", spec(specs, "Design Wavelength Range", "Wavelength Range")
+            )
+            range_nm = ranges[item] if stated is None else (float(stated[1]), float(stated[2]))
+            sizes = sizes_of(specs)
             words = "Superachromatic" if family.startswith("Super") else "Achromatic"
             is_polymer = "ME" in item
             faces = 2 if item.startswith(("AQWP05M-", "AHWP05M-", "AQWP10M-", "AHWP10M-")) else 1
             material = "QUARTZ-O"
-            if is_polymer:
+            if words == "Superachromatic":  # half of its plates; the data of quartz end at 2053 nm
+                material = "MGF2-O"
+            elif is_polymer:
                 material = "N-BK7" if "BK7" in " ".join(specs.values()) else "SILICA"
             coating = stated_coating_key(
                 round(faces * reflectance_of(specs), 6), *coated_range_nm(specs, range_nm[0])
@@ -491,6 +606,7 @@ def main() -> None:
     folder = arguments.folder
     parts = [
         *cube_parts(folder),
+        *non_polarising_cubes(folder),
         *variable_beam_splitters(folder),
         *glan_polarisers(folder),
         *wave_plates(folder, arguments.partial),

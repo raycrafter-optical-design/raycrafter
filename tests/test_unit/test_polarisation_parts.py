@@ -279,3 +279,51 @@ def test_the_range_at_a_makers_cube_leaves_out_what_it_loses(number, ahead, asid
     found_ahead, found_aside = _limits(step, cube)
     assert found_ahead == pytest.approx(ahead, abs=0.01)
     assert found_aside == pytest.approx(aside, abs=0.01)
+
+
+def test_a_non_polarising_cube_shares_any_light_alike_and_loses_some():
+    for angle_deg in (0.0, 90.0):
+        bench = bench_with("CCM1-BS013/M", 633.0, angle_deg)
+        result = compute_polarisation(bench._tools.model.state, 633.0)
+        step = result.steps[-1]
+        assert (step.share, step.leaves) == pytest.approx((0.47, 0.47))
+        assert step.absorbed == pytest.approx(0.06)
+        assert not result.warnings
+
+
+def test_every_split_ratio_is_there_bare_and_mounted():
+    for ratio in ("10:90", "30:70", "50:50", "70:30", "90:10"):
+        parts = search_polarisation_parts(f"non-polarising {ratio}")
+        assert len(parts) == 3 * (6 + 2)  # three ranges; six sizes, two mounts
+        turned, straight = (int(each) / 100.0 for each in ratio.split(":"))
+        for part in parts:
+            assert part.cube.s_turned == pytest.approx(turned, abs=0.11)
+            assert part.cube.p_transmitted == pytest.approx(straight, abs=0.09)
+
+
+def test_a_non_polarising_cube_survives_a_file_and_undo(tmp_path):
+    model = OpticalModel()
+    [index] = model.add_polarisation_part("BS010")
+    model.set_cube(index, turns=True)
+    path = tmp_path / "split.raycrafter"
+    model.save_project(path)
+    opened = OpticalModel()
+    opened.load_project(path)
+    assert opened.state.elements[index].cube == model.state.elements[index].cube
+    assert opened.state.elements[index].cube.straight_share == 0.47
+    assert state_from_dict(state_to_dict(model.state)).elements == model.state.elements
+
+
+def test_the_low_order_plates_waves_are_what_their_thickness_of_crystal_gives():
+    """The maker's waves and thickness, against the published indices of magnesium fluoride."""
+    plates = [
+        part.plate
+        for part in search_polarisation_parts("low-order")
+        if part.plate.design_wavelength_nm != 5300  # the maker's two figures disagree there
+    ]
+    assert len(plates) == 12
+    for plate in plates:
+        nm = plate.design_wavelength_nm
+        indices = [refractive_index(name, nm)[0] for name in ("MGF2-O", "MGF2-E")]
+        waves = (indices[1] - indices[0]) * plate.thickness_mm * 1e6 / nm
+        assert waves == pytest.approx(plate.waves, abs=0.025)

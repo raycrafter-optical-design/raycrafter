@@ -164,6 +164,9 @@ class BeamSplitterCube:
         turns to) straight on and turns s. It loses none: what is not let through is turned.
     turned_share : float
         Of a split: the share of the light turned, 0 to 1.
+    straight_share : float or None
+        Of a split that absorbs light, as a maker's does: the share let straight on. None: all the
+        rest.
     p_transmitted, s_turned : float
         Of a polarising cube: the share of p light let straight on (Tp) and of s light turned (Rs).
     p_turned, s_transmitted : float or None
@@ -181,6 +184,12 @@ class BeamSplitterCube:
     s_turned: float = 0.995
     p_turned: float | None = None
     s_transmitted: float | None = None
+    straight_share: float | None = None
+
+    @property
+    def has_makers_shares(self) -> bool:
+        """Whether both ways are given, as of a catalogue cube, and so may not add up to 1."""
+        return self.s_transmitted is not None or self.straight_share is not None
 
 
 @dataclass

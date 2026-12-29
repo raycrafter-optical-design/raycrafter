@@ -1,4 +1,4 @@
-"""The catalogue of wave plates, polarisers and polarising beam splitter cubes (#592).
+"""The catalogue of wave plates, polarisers and beam splitter cubes (#592).
 
 These are not lenses, and are not in ``LensCatalog``: they are chosen with the tools that place wave
 plates, polarisers and cubes. Each part holds its maker's figures: a plate's (``PlateData``), a
@@ -66,10 +66,10 @@ class PlateData:
 
 @dataclass(frozen=True)
 class CubeData:
-    """What a maker states of a polarising cube: its size, its glass and coating (as in
+    """What a maker states of a beam splitter cube: its size, its glass and coating (as in
     ``WindowSpec``), the shares of p and s light it lets through and turns (``p_turned`` and
     ``s_transmitted`` are None if they are all the rest), and the part of a face light may use:
-    a diameter, or a width and a height."""
+    a diameter, or a width and a height. A non-polarising one (``is_split``) treats p and s alike."""
 
     size_mm: float
     material: str
@@ -79,6 +79,7 @@ class CubeData:
     p_turned: float | None = None
     s_transmitted: float | None = None
     clear_mm: tuple[float, ...] | None = None
+    is_split: bool = False
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ def find_polarisation_part(part_number: str) -> PolarisationPart:
     part = get_polarisation_part(part_number)
     if part is None:
         raise ValueError(
-            f"The catalogue has no wave plate, polariser or polarising cube {part_number!r}"
+            f"The catalogue has no wave plate, polariser or beam splitter cube {part_number!r}"
         )
     return part
 

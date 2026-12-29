@@ -131,6 +131,10 @@ MAKERS_CUBE_NOTE = (
     "{names}: the maker's figures are limits or averages, taken as they are; light they do not "
     "account for is taken as lost"
 )
+MAKERS_SPLIT_NOTE = (
+    "{names}: taken to share s and p light alike; the maker allows the two to differ by 10 points "
+    "or more"
+)
 TILTED_PLATE_NOTE = "Tilted plates are taken to pass s and p alike, though they reflect s more"
 LEAK_NOTE = (
     "{names}: the phase of the little light of the other polarisation it leaks is unknown, so it is "
@@ -372,7 +376,9 @@ def straight_shares(cube: BeamSplitterCube) -> tuple[float, float]:
     """The shares of p light and of s light it lets straight on: all it does not turn, unless it
     absorbs some."""
     if cube.kind == CubeKind.SPLIT:
-        return 1.0 - cube.turned_share, 1.0 - cube.turned_share
+        straight = cube.straight_share
+        straight = 1.0 - cube.turned_share if straight is None else straight
+        return straight, straight
     rest = 1.0 - cube.s_turned
     return cube.p_transmitted, rest if cube.s_transmitted is None else cube.s_transmitted
 
@@ -957,10 +963,12 @@ def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
         if names:
             notes.append(note.format(names=", ".join(dict.fromkeys(names))))
     cubes = [(lens.name, lens.cube) for lens in state.lenses if lens.cube is not None]
-    if any(cube.s_transmitted is None for _, cube in cubes):
+    if any(not cube.has_makers_shares for _, cube in cubes):
         notes.append(CUBE_NOTE)
-    if makers := [name for name, cube in cubes if cube.s_transmitted is not None]:
+    if makers := [name for name, cube in cubes if cube.has_makers_shares]:
         notes.append(MAKERS_CUBE_NOTE.format(names=", ".join(dict.fromkeys(makers))))
+    if splits := [name for name, cube in cubes if cube.straight_share is not None]:
+        notes.append(MAKERS_SPLIT_NOTE.format(names=", ".join(dict.fromkeys(splits))))
     if leaky:
         notes.append(LEAK_NOTE.format(names=", ".join(dict.fromkeys(leaky))))
     typical = [element.name for element in state.elements if _has_typical_shares(element)]
@@ -993,7 +1001,7 @@ def _has_typical_shares(element: AnyElement) -> bool:
     cube = element.cube if isinstance(element, PlacedLens) else None
     return (
         cube is not None
-        and cube.s_transmitted is None  # else its maker's
+        and not cube.has_makers_shares  # else its maker's
         and cube.kind == CubeKind.POLARISING
         and (cube.p_transmitted, cube.s_turned)
         == (BeamSplitterCube.p_transmitted, BeamSplitterCube.s_turned)

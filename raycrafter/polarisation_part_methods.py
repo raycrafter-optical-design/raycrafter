@@ -1,4 +1,4 @@
-"""The ``Bench`` methods for catalogue wave plates, polarisers and polarising cubes (#592).
+"""The ``Bench`` methods for catalogue wave plates, polarisers and beam splitter cubes (#592).
 
 ``Bench`` (``raycrafter.api``) inherits these. The rules are those of
 ``raycrafter.core.polarisation_parts``.
@@ -33,7 +33,7 @@ class PolarisationPartMethods:
     def find_polarisation_parts(
         self, text: str = "", wavelength_nm: float | None = None, kind: str | None = None
     ) -> list[PolarisationPart]:
-        """The catalogue's wave plates, polarisers and polarising cubes that fit.
+        """The catalogue's wave plates, polarisers and beam splitter cubes that fit.
 
         Parameters
         ----------

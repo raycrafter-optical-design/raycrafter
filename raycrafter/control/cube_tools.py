@@ -32,6 +32,7 @@ def cube_properties(element: AnyElement) -> dict | None:
         # Of a catalogue cube; null for all the rest of the light
         "p_turned": element.cube.p_turned,
         "s_transmitted": element.cube.s_transmitted,
+        "straight_share": element.cube.straight_share,
     }
 
 
