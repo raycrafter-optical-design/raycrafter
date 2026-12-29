@@ -6,11 +6,13 @@ judged as built and says how the designs compare. It has no Qt code.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core import focusing
+from raycrafter.core.black_box_notes import past_vendor_field
 from raycrafter.core.relay_measures import (
     PERFECT_OBJECTIVE_F_NUMBER,
     beam_wander,
@@ -21,7 +23,12 @@ from raycrafter.core.relay_measures import (
     without_objective,
 )
 from raycrafter.core.relay_request import RelayRequest, light_of
-from raycrafter.core.relay_result import BETWEEN_PARTS, RelayDesign, relay_name
+from raycrafter.core.relay_result import (
+    BETWEEN_PARTS,
+    RelayDesign,
+    over_the_wander_limit,
+    relay_name,
+)
 from raycrafter.core.scan_lens_measures import field_at_a_glance
 from raycrafter.core.scan_lens_request import less_mirror_room
 from raycrafter.core.scan_lens_search import _covers
@@ -170,12 +177,35 @@ def _pair_to_buy(
         request,
         focal_lengths_mm[1] / focal_lengths_mm[0],
     )
+    where = f"The mirror is {mirror_mm:.1f} mm in front of it; its maker's distance is {makers_mm:.1f} mm"
+    return _as_bought(
+        scan, tube, parts, state, (mirror_mm, gap_mm, objective_mm), where, request, catalog
+    )
+
+
+def _as_bought(
+    scan: CatalogEntry,
+    tube: CatalogEntry,
+    parts: list[PlacedPart],
+    state: OpticalState,
+    distances_mm: tuple[float, float, float],
+    where: str,
+    request: RelayRequest,
+    catalog: LensCatalog,
+) -> RelayDesign:
+    """Two lenses to buy, set up as the bench ``state``, as a design with what there is to know of
+    it. ``distances_mm``: from the mirror to the first, between the two, and from the second to the
+    objective; ``where``: the first note, on where the mirror stands."""
+    assert request.back_aperture_mm is not None and request.magnification is not None
+    light, focal_lengths_mm = (
+        light_of(request),
+        (float(scan.focal_length), float(tube.focal_length)),
+    )
+    mirror_mm, gap_mm, objective_mm = distances_mm
     measures, relay = measure_relay(
         state, light, catalog, request.back_aperture_mm, focal_lengths_mm
     )
-    notes = [
-        f"The mirror is {mirror_mm:.1f} mm in front of it; its maker's distance is {makers_mm:.1f} mm"
-    ]
+    notes = [where]
     notes += dict.fromkeys(each.split(": ", 1)[-1] for each in measures.warnings)
     if abs(relay.magnification / request.magnification - 1.0) > SAME_MAGNIFICATION:
         notes.append(
@@ -192,11 +222,10 @@ def _pair_to_buy(
         notes.append(
             f"Only {100.0 * measures.light_through:.0f} % of the light at full scan gets through it"
         )
-    for each in (scan, tube):
-        if each.vendor == whitebox.VENDOR_NAME:
-            made_for = whitebox.surrogate(each.part_number).vendor_field_deg
-            if each is scan and made_for is not None and light.field_deg > made_for:
-                notes.append(f"{each.part_number} is made for {made_for:g} deg")
+    if scan.vendor == whitebox.VENDOR_NAME:
+        made_for = whitebox.surrogate(scan.part_number).vendor_field_deg
+        if made_for is not None and light.field_deg > made_for:
+            notes.append(f"{scan.part_number} is made for {made_for:g} deg")
     notes.append(
         "As built counts only errors in how each whole lens is mounted. Its maker's own tolerances "
         "and its transmission are not known"
@@ -225,25 +254,38 @@ def _pair_to_buy(
     )
 
 
+def _span(request: RelayRequest) -> str:
+    """The wavelengths, in words."""
+    low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
+    return f"{low:g} nm" if low == high else f"{low:g} to {high:g} nm"
+
+
+def _covering(category: str, request: RelayRequest, catalog: LensCatalog) -> list[CatalogEntry]:
+    """The catalogue's complete lenses of a category that cover the wavelengths."""
+    low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
+    known = [entry for entry in catalog.values() if _covers(entry, low, high)]
+    return [entry for entry in known if entry.category == category]
+
+
+def _scan_lenses(request: RelayRequest, catalog: LensCatalog) -> list[tuple[CatalogEntry, str]]:
+    """The scan lenses that cover the wavelengths, each optics once (``whitebox.one_of_each``)."""
+    middle_nm = 0.5 * (min(request.wavelengths_nm) + max(request.wavelengths_nm))
+    return whitebox.one_of_each(_covering(SCAN_LENSES, request, catalog), middle_nm)
+
+
 def _pairs_to_buy(
     request: RelayRequest, catalog: LensCatalog, stop: Stop
 ) -> tuple[list[RelayDesign], list[str]]:
     """Pairs of the catalogue's scan lenses and tube lenses that cover the wavelengths and magnify
     about as asked, each scan lens once, nearest first; and why any is missing."""
-    low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
-    span = f"{low:g} nm" if low == high else f"{low:g} to {high:g} nm"
-
     magnification = request.magnification
     assert magnification is not None
 
     def off(scan: CatalogEntry, tube: CatalogEntry) -> float:
         return abs(math.log(tube.focal_length / scan.focal_length / magnification))
 
-    known = [entry for entry in catalog.values() if _covers(entry, low, high)]
-    tubes = [entry for entry in known if entry.category == TUBE_LENSES]
-    scans = whitebox.one_of_each(
-        [entry for entry in known if entry.category == SCAN_LENSES], 0.5 * (low + high)
-    )
+    tubes = _covering(TUBE_LENSES, request, catalog)
+    scans = _scan_lenses(request, catalog)
     same_optics = {scan.part_number: same for scan, same in scans if same}
     pairs = [
         min(((scan, tube) for tube in tubes), key=lambda pair: (off(*pair), pair[1].part_number))
@@ -254,7 +296,7 @@ def _pairs_to_buy(
     pairs = [pair for pair in pairs if off(*pair) <= MAGNIFICATION_REACH]
     if not pairs:
         return [], [
-            f"No scan lens and tube lens of the catalogue that cover {span} magnify by about "
+            f"No scan lens and tube lens of the catalogue that cover {_span(request)} magnify by about "
             f"{request.magnification:.3g}"
         ]
     bought: list[RelayDesign] = []
@@ -276,3 +318,98 @@ def _pairs_to_buy(
                 f"{reason}"
             )
     return bought, said
+
+
+def _twice(scan: CatalogEntry, request: RelayRequest, catalog: LensCatalog) -> RelayDesign:
+    """One scan lens to buy, and the same turned round behind it: a relay that keeps the beam's width.
+
+    The two mirrors stand equally far from the glass, where the first is imaged on the second. That is
+    not quite the maker's distance: at full scan the light through two of them crosses the axis a
+    little further out. (For a LSM54-850 at 13 degrees: 19.9 mm, not 17.8. With 17.8 on both sides 18 %
+    of the light is lost.)
+
+    Raises
+    ------
+    ValueError
+        If it cannot be set up for this light.
+    """
+    assert request.back_aperture_mm is not None and request.free_space_mm is not None
+    light, focal_mm = light_of(request), float(scan.focal_length)
+    parts = [
+        PlacedPart(scan.vendor, scan.part_number, turned_round) for turned_round in (False, True)
+    ]
+    makers_mm = whitebox.scan_mirror_distance_mm(scan.part_number) or request.least_mirror_room_mm
+    # The second mirror may have to stand nearer than the room asked for, as the first: it is said
+    near = replace(request, free_space_mm=min(request.free_space_mm, 0.5 * makers_mm))
+    _, gap_mm, behind_mm = _collimated(
+        catalog, parts, 2.0 * focal_mm, makers_mm, near, focal_mm, focal_mm
+    )
+    _, behind_mm = _where_the_beam_stays(catalog, parts, gap_mm, makers_mm, behind_mm, near, 1.0)
+    mirror_mm = 0.5 * (makers_mm + behind_mm)
+    state = build_relay(
+        catalog,
+        parts,
+        [gap_mm],
+        mirror_mm,
+        mirror_mm,
+        light,
+        request.back_aperture_mm,
+        1.0,
+        ideal_lens_label(request.next_mirror),
+    )
+    focus_relay(state, light)
+    where = (
+        f"Each mirror is {mirror_mm:.1f} mm from the glass; the maker's distance for one lens is "
+        f"{makers_mm:.1f} mm"
+    )
+    design = _as_bought(
+        scan, scan, parts, state, (mirror_mm, gap_mm, mirror_mm), where, request, catalog
+    )
+    # Both are past the maker's angle, at more than one of the angles traced: it is said once
+    past = [note for note in design.notes if "beyond the vendor file's" in note]
+    design.notes = [note for note in design.notes if note not in past[1:]]
+    assert design.relay is not None
+    design.notes += over_the_wander_limit(design.relay, request)
+    return design
+
+
+def _worth(design: RelayDesign) -> float:
+    """What two of one scan lens are chosen by: the lowest Strehl ratio of the light that gets
+    through, and stays on the next mirror."""
+    assert design.relay is not None
+    through = design.measures.light_through * design.relay.edge_share
+    return min(design.measures.strehl) * through
+
+
+def caveats_of_twice(design: RelayDesign, request: RelayRequest) -> str:
+    """What must be said wherever the figures of a scan lens bought twice are, in sentences without the
+    last full stop: light beyond its maker's data, too little room for the mirrors, a beam that moves."""
+    assert design.relay is not None and design.state is not None
+    past = past_vendor_field(design.state)
+    said = [] if past is None else [f"These figures are beyond the maker's data ({past[1]:g} deg)"]
+    said += less_mirror_room(design.pupil_distance_mm, request.least_mirror_room_mm)
+    return ". ".join(said + over_the_wander_limit(design.relay, request))
+
+
+def scan_lenses_twice(
+    request: RelayRequest, catalog: LensCatalog, stop: Stop
+) -> tuple[list[RelayDesign], list[str]]:
+    """Each scan lens of the catalogue that covers the wavelengths, bought twice (#608), best first,
+    whatever its focal length, as only the beam's width counts; and why any is missing."""
+    scans = _scan_lenses(request, catalog)
+    if not scans:
+        return [], [f"No scan lens of the catalogue covers {_span(request)}, to be bought twice"]
+    bought, said = [], []
+    for scan, same in scans:
+        if stop():
+            break
+        try:
+            design = _twice(scan, request, catalog)
+        except ValueError as reason:
+            said.append(f"Two {scan.part_number} could not be set up for this light: {reason}")
+            continue
+        if same:
+            design.same_optics = same
+            design.notes.insert(0, same_optics_note(scan.part_number, same))
+        bought.append(design)
+    return sorted(bought, key=_worth, reverse=True), said

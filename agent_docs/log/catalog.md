@@ -281,6 +281,17 @@ were at most 0.0004 waves better, at 4 focal lengths with 25,000 to 38,000 pairs
 D: symmetric means the same part numbers and gaps, not mirrors at the same distance. W: the second stands where the beam moves
 least, a few mm off (spherical aberration of the pupil), and moving it back would only make it worse.
 
+### 261228 Two Plössl pairs, and one bought scan lens twice, to compare a relay with (#608)
+D: of a scan lens bought twice each mirror stands at half the sum of the maker's distance and the place behind the second where the
+beam then moves least (LSM54-850, 4 mm at 13 deg: 19.8 mm). W: with the maker's 17.8 mm on both sides 82 % of the light gets
+through and the beam moves 23 % of its width; at half the sum all of it and 2 %, and there are the 18 mm of room asked for.
+D: the best is chosen by lowest Strehl ratio x light through x light that stays on the next mirror; the others are named in its
+notes. W: the LSM04-BB and the SL50-2P2 have fair Strehl ratios at 13 deg of the light that is left, 78 to 83 %.
+D: the pairs of Plössls are chosen by the ranking's own error on paper, the gap inside a pair fixed. W: it is what one would build
+without a search; found with the gaps free it would be another search.
+D: all that is shown beside a 1:1 relay (#608) adds 14 % to the time of its search (14.0 to 16.0 min on one Mac), a third of it
+the symmetric relays and a third the builds.
+
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
 costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and

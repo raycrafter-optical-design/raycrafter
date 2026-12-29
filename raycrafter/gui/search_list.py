@@ -97,7 +97,8 @@ def bold_font(font: QFont) -> QFont:
 
 def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) -> tuple[str, str]:
     """A design in two lines: its part numbers, over both where they need it, then how long it is.
-    Where one lens was swapped, that one and what it is."""
+    Where one lens was swapped, that one and what it is. What has no tile in the strip above is
+    named here instead."""
     length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
     swapped = design.swapped
     if swapped is not None:
@@ -105,6 +106,8 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
         # The warning before the rest, as the last words go where there is no room (``fitted``)
         words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
         return swapped.part_number + turned, DOT.join(word for word in words if word)
+    if design.key in LIST_ONLY_KEYS:
+        return design.title, " + ".join(part.part_number for part in design.parts)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
         first.append(rest.pop(0))

@@ -135,7 +135,10 @@ class ScanRelayMethods:
             ``light_sentence()``; ``symmetric``, where the beam keeps its width: the best relay whose
             second half is the first turned round, and ``symmetry``, what that costs, in a sentence;
             ``apart``, the best two found apart; ``bought_lens`` and
-            ``others_to_buy``, pairs to buy, each at its own magnification; ``covered``, what was
+            ``others_to_buy``, pairs to buy, each at its own magnification; ``plossls``, the best two
+            Plossl pairs of achromats; ``scan_lens_twice`` and ``other_scan_lenses_twice``, where the
+            beam keeps its width, a scan lens to buy and the same turned round behind it, and
+            ``bought_twice``, how that compares, in a sentence; ``covered``, what was
             searched and what was not. To print: ``table()`` (scan lens / tube lens),
             ``lens_count_table()``, ``adjustments_table()``. ``open_found_design`` puts one on the
             bench: the source plane is the middle of the scan mirror, and an ideal lens stands at

@@ -167,7 +167,11 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         To compare with: symmetric, the best such relay, with fewer different lenses to buy;
         apart; bought_lens and others_to_buy, pairs of a scan lens and a tube lens
         to buy, each at its own magnification (notes say how far the beam then fills the back
-        aperture). ALWAYS show these: one may be better than every design. by_lens_count and
+        aperture); plossls, the best two Plossl pairs of achromats, what one would build without a
+        search; where the beam keeps its width, scan_lens_twice, a scan lens to buy and the same
+        turned round behind it, and other_scan_lenses_twice. ALWAYS show these, with their notes:
+        one may be better than every design. bought_twice: ALWAYS pass this on where it is not empty:
+        whether two bought scan lenses do better, and if their figures are in doubt. by_lens_count and
         lens_count_advice: whether more lenses are worth it. covered: sentences to pass on, what is
         the user's to check first, then what was searched and what was not. project_file: open it
         with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle

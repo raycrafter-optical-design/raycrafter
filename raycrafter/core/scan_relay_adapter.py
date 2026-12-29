@@ -16,7 +16,7 @@ import numpy as np
 
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
-from raycrafter.core.relay_result import RelayDesign, RelayResult
+from raycrafter.core.relay_result import RelayDesign, RelayResult, beats_the_best
 from raycrafter.core.relay_search import (
     ADVICE_SHARE,
     CHECK_SHARE,
@@ -25,8 +25,10 @@ from raycrafter.core.relay_search import (
 )
 from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
+    PLOSSLS_KEY,
     RELAY_ROOM,
     SYMMETRIC_KEY,
+    TWICE_KEY,
     WANDER,
     angle_at_mirror_deg,
     asked_in_words,
@@ -69,8 +71,9 @@ from raycrafter.lenscatalog.scanners import find_scanner
 
 APART_KEY, BOUGHT_KEY = "apart", "bought"
 SEARCH = "search"
-# In seconds, measured in December 2026 (six lenses, 5x)
-TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 189.0, BUILD: 110.0, ADJUST: 166.0}
+# In seconds, measured in December 2026 (six lenses, 5x). The checks and the builds take half as long
+# again at 1:1, where more is shown to compare with: these are between the two
+TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 230.0, BUILD: 150.0, ADJUST: 166.0}
 # How far the engine's bar is within the search, and the share of its time gone by then (measured:
 # the first focal length takes longest, and the lists of single parts more than their share)
 SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
@@ -221,6 +224,8 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
             why = "You ended the search before it had found a design."
         else:
             why = "No scan lens and tube lens of the catalogue do all this together."
+            said = result.bought_twice.replace(" as built", " in practice")
+            why = f"{why} {in_plain_units(said)}".rstrip()
         found = reporter.nothing(asked, why, _advice(request), None)
         return replace(found, report=replace(found.report, stopped=result.stopped))
     return _report(asked, result, reporter)
@@ -249,6 +254,8 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
     bought = result.bought_lens
     if isinstance(bought, RelayDesign):
         beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
+    beside.append(Beside(result.plossls, PLOSSLS_KEY, SIMPLE, "Two Plossl pairs"))
+    beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two bought lenses"))
     others = [
         f"{each.name} (fills {_share(each)}"
         + (
@@ -261,12 +268,19 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
     ]
     found = reporter.report(asked, result, beside, "", [])
     report = found.report
+    first_notes = {}
     if others:
-        said = f"Other pairs to buy: {'; '.join(others)}."
+        first_notes[BOUGHT_KEY] = f"Other pairs to buy: {'; '.join(others)}."
+    if result.other_scan_lenses_twice:
+        named = "; ".join(map(_twice_in_brief, result.other_scan_lenses_twice))
+        first_notes[TWICE_KEY] = f"Others bought twice: {named}."
+    if first_notes:
         report = replace(
             report,
             beside=tuple(
-                replace(each, notes=(said, *each.notes)) if each.key == BOUGHT_KEY else each
+                replace(each, notes=(first_notes[each.key], *each.notes))
+                if each.key in first_notes
+                else each
                 for each in report.beside
             ),
         )
@@ -278,6 +292,7 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
                 filter(
                     None,
                     (
+                        _twice_words(result),
                         _gain_words(result),
                         _symmetry_words(result),
                         _housing_words(reporter.request),
@@ -307,6 +322,28 @@ def _gain_words(result: RelayResult) -> str:
         return ""
     ours, theirs = best.measures.as_built.median_strehl, apart.measures.as_built.median_strehl
     return f"In practice {ours:.2f} chosen together, {theirs:.2f} with each lens chosen alone."
+
+
+def _twice_in_brief(design: RelayDesign) -> str:
+    """One more scan lens bought twice: its name and its figures."""
+    built, through = design.measures.as_built, design.measures.light_through
+    strehl = min(design.measures.strehl) if built is None else built.median_strehl
+    said = [f"{strehl:.2f}" + ("" if built is None else " in practice")]
+    if through < 0.999:
+        said.append(f"{100.0 * through:.0f} % of the light gets through")
+    if design.state and (doubt := doubt_of(design.state)):
+        said.append(doubt)
+    return f"{design.parts[0].part_number}: {', '.join(said)}"
+
+
+def _twice_words(result: RelayResult) -> str:
+    """That two bought scan lenses do better than the best design, first and plainly; else nothing."""
+    best, twice = result.designs[0], result.scan_lens_twice
+    if twice is None or not isinstance(best, RelayDesign) or not beats_the_best(best, twice):
+        return ""
+    said = result.bought_twice.replace(" as built", " in practice").replace(" on paper", "")
+    capitals, rest = said.split(":", 1)
+    return in_plain_units(f"{capitals.capitalize()}:{rest}")
 
 
 def _symmetry_words(result: RelayResult) -> str:

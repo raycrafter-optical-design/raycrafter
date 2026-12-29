@@ -42,6 +42,7 @@ from raycrafter.core.relay_measures import (
     spacing_per_focus,
     without_objective,
 )
+from raycrafter.core.relay_plossl import best_plossls
 from raycrafter.core.relay_request import (
     FEWEST_OF_SCAN_LENS,
     MOST_LENSES,
@@ -55,6 +56,7 @@ from raycrafter.core.relay_request import (
 )
 from raycrafter.core.relay_result import (
     FOUND_APART,
+    PLOSSLS,
     SYMMETRIC,
     WANDER_ROUNDING_PERCENT,
     RelayDesign,
@@ -67,11 +69,17 @@ from raycrafter.core.relay_result import (
     relay_coverage_sentences,
     relay_name,
     symmetry_sentence,
+    twice_sentence,
     where_it_stands,
 )
 from raycrafter.core.relay_symmetric import is_mirror_pair
 from raycrafter.core.relay_task import Relays, RelayTask
-from raycrafter.core.relay_to_buy import SAME_MAGNIFICATION, _pairs_to_buy
+from raycrafter.core.relay_to_buy import (
+    SAME_MAGNIFICATION,
+    _pairs_to_buy,
+    caveats_of_twice,
+    scan_lenses_twice,
+)
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.scan_lens_request import less_mirror_room
 from raycrafter.core.scan_lens_result import poor_sentence
@@ -419,7 +427,9 @@ def _judge_as_built(
 
         found = number < len(designs)
         few = min(request.as_built_builds, COMPARED_BUILDS)
-        asked = replace(request, as_built_builds=few) if design.kind == BOUGHT else request
+        asked = (
+            replace(request, as_built_builds=few) if design.kind in (BOUGHT, PLOSSLS) else request
+        )
         try:
             _add_as_built(design, asked, tell, stop, best if found else None)
         except Stopped:
@@ -558,6 +568,34 @@ def _symmetric(
     return min(designs, key=lambda each: _expected_error(each, request)), ""
 
 
+def _plossls(
+    task: RelayTask, lenses: SearchLenses, request: RelayRequest, catalog: LensCatalog
+) -> tuple[RelayDesign | None, str]:
+    """The best relay of two Plossl pairs as a design, or why there is none."""
+    relays, note = best_plossls(task, lenses)
+    if not len(relays):
+        return None, note
+    (candidate,) = _of_relays(task, relays, lenses, request)
+    try:
+        design = _measured(candidate, request, catalog, PLOSSLS)
+    except ValueError as reason:
+        return None, f"Two Plossl pairs could not be set up for this light: {reason}"
+    assert design.space_and_pulse is not None and design.relay is not None
+    first, second = (candidate.parts[place].part_number for place in (0, 2))
+    which = f"four {first}" if first == second else f"two {first}, then two {second}"
+    design.notes = [
+        f"Two Plossl pairs, each one achromat twice with the crowns facing: {which}",
+        *([note] if note else []),
+        *design.notes,
+        *over_the_wander_limit(design.relay, request),
+        *compared_notes(design.space_and_pulse, request),
+    ]
+    through = design.measures.light_through
+    if through < 0.999:
+        design.notes.append(f"Only {100.0 * through:.0f} % of the light at full scan gets through")
+    return design, ""
+
+
 def _not_kept(design: RelayDesign, request: RelayRequest) -> str:
     """Which of the limits a relay to compare with does not keep, in words."""
     assert design.relay is not None and design.space_and_pulse is not None
@@ -655,7 +693,14 @@ def find_scan_relays(
     if same_width:
         symmetric, why_none = _symmetric(task, searched, lenses, request, catalog, counts)
     bought, notes = _pairs_to_buy(request, catalog, stop)
-    comparison_notes = [note for note in (apart_note, *notes) if note]
+    plossls, plossl_note = None, ""
+    twice: list[RelayDesign] = []
+    if not stop():
+        plossls, plossl_note = _plossls(task, lenses, request, catalog)
+    if same_width:
+        twice, twice_notes = scan_lenses_twice(request, catalog, stop)
+        notes += twice_notes
+    comparison_notes = [note for note in (apart_note, *notes, plossl_note) if note]
     designs, dropped = _checked_designs(
         shortlist, request, catalog, lambda f, text: checking(0.2 + 0.8 * f, text), stop
     )
@@ -671,7 +716,8 @@ def find_scan_relays(
     stopped = stop()
     if request.as_built and not stopped:
         chosen = _to_build(designs, request)
-        compared = [each for each in (symmetric, apart, *bought) if each is not None]
+        others = (symmetric, apart, *bought, plossls, *twice)
+        compared = [each for each in others if each is not None]
         stopped = _judge_as_built(
             chosen,
             compared,
@@ -737,24 +783,34 @@ def find_scan_relays(
             stop,
             has_image=False,
         )
-    if symmetric is not None and symmetric.measures.as_built is None and stopped:
-        symmetric, why_none = None, "Stopped before the best symmetric relay was judged"
+    if stopped and request.as_built:  # one not judged would look as good as those that are
+        if symmetric is not None and symmetric.measures.as_built is None:
+            symmetric, why_none = None, "Stopped before the best symmetric relay was judged"
+        if plossls is not None and plossls.measures.as_built is None:
+            plossls = None
+        twice = [each for each in twice if each.measures.as_built is not None]
     symmetry = ""
     if same_width:
         symmetry = symmetry_sentence(designs[0] if designs else None, symmetric, why_none)
         if designs and designs[0].is_mirror_pair:
             symmetric = None  # it is the first design, or a worse one like it
-    others = [each for each in (symmetric, apart, *bought) if each is not None]
-    _put_on_bench([*designs, *others], request)
+    beside = (symmetric, apart, *bought, plossls, *twice)
+    _put_on_bench([*designs, *(each for each in beside if each is not None)], request)
     as_many, not_kept = None, ""
     if apart is not None:
         not_kept = _not_kept(apart, request)
         as_many = next((each for each in judged if each.lens_count <= apart.lens_count), None)
+    bought_twice = ""
+    if twice:
+        best = designs[0] if designs else None
+        bought_twice = twice_sentence(best, twice[0], caveats_of_twice(twice[0], request))
     if symmetry:
         covered.insert(0, symmetry)
     gain = gain_sentence(designs[0] if designs else None, apart, as_many, not_kept)
     if gain:
         covered.insert(0, gain)
+    if bought_twice:
+        covered.insert(0, bought_twice)
     for each in bought if designs else []:
         assert each.space_and_pulse is not None
         less_room = less_mirror_room(each.pupil_distance_mm, request.least_mirror_room_mm)
@@ -776,6 +832,10 @@ def find_scan_relays(
         gain=gain,
         symmetric=symmetric,
         symmetry=symmetry,
+        plossls=plossls,
+        scan_lens_twice=twice[0] if twice else None,
+        other_scan_lenses_twice=twice[1:],
+        bought_twice=bought_twice,
     )
     totals = sorted({scan + tube for scan, tube in counts})
     compare_lens_counts(result, judged, [], totals, counts=totals, most_possible=MOST_LENSES)

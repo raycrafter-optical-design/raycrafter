@@ -154,8 +154,8 @@ def test_a_search_from_values_to_report(searched):
     first = next(each for each in told if each.best is not None)
     assert first.stage == 1 and first.can_finish  # while the lists are still made
     assert told[-1].best.low is not None  # judged as built
-    apart, bought = report.beside
-    assert (apart.kind, bought.kind) == (SIMPLE, BOUGHT)
+    apart, bought, plossls = report.beside  # at another magnification nothing symmetric
+    assert (apart.kind, bought.kind, plossls.kind) == (SIMPLE, BOUGHT, SIMPLE)
     assert bought.title.startswith("Bought: fills ") and bought.title.endswith("%")
     facts = {fact.name: fact.value for fact in report.designs[0].facts}
     assert facts["Fills"].startswith("100") and "%" in facts["Beam moves by"]

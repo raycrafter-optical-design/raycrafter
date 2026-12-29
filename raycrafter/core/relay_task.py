@@ -297,8 +297,16 @@ class RelayTask:
         if tube.shape[1] == 1:  # its focal length is what it is, so the scan lens follows it
             focal_mm = self.focal_length(tube, in_tube) / self.magnification
         in_scan = self.with_scan_focal_length(scan, in_scan, focal_mm)
-        focal_mm = self.focal_length(scan, in_scan)
+        focal_mm = self.focal_length(scan, in_scan)  # not always the one asked for
         in_tube = self.with_tube_focal_length(tube, in_tube, self.magnification * focal_mm)
+        return self.settled(combination, in_scan, in_tube)
+
+    def settled(self, combination: np.ndarray, in_scan: np.ndarray, in_tube: np.ndarray) -> Settled:
+        """Relays whose gaps inside the scan lens and inside the tube lens are what they are: the
+        distance between the two set for parallel light, and which relays are allowed."""
+        scan_count = in_scan.shape[1] + 1
+        scan, tube = combination[:, :scan_count], combination[:, scan_count:]
+        focal_mm = self.focal_length(scan, in_scan)
         first, second = self.matrix(scan, in_scan), self.matrix(tube, in_tube)
         with np.errstate(all="ignore"):
             behind_scan = -first[:, 0] / first[:, 2]  # from each lens to the image between them
