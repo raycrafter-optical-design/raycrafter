@@ -54,9 +54,11 @@ from raycrafter.core.collection_phantom import (
     figure_rays_from,
 )
 from raycrafter.core.collection_scene import CollectionScene
+from raycrafter.core.collection_trace import _through_window
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedMirror
+from raycrafter.lenscatalog.catalog import UNCOATED
 from raycrafter.report.charts import DASHED, MARKERS, Chart, Reference, Series, chart_html
 
 MOST_THREADS = 4
@@ -276,9 +278,20 @@ def _lead_once_set(designs: Sequence[CollectionDesign], alike: Sequence[Collecti
     return f" <b>Then {_listed([each.badge for each in lead])} {leads}.</b>"
 
 
+def _symbols_key(right: float) -> str:
+    """What the ring and the bar are, at the top right of ``builds_picture``."""
+    bar_x, ring_x = right - 172.0, right - 310.0
+    return (
+        f'<g fill="{palette.TEXT}"><circle cx="{ring_x}" cy="14" r="6" fill="{palette.PAPER}" '
+        f'stroke="{palette.TEXT}" stroke-width="2"/><text x="{ring_x + 13}" y="18.5">as designed</text>'
+        f'<line x1="{bar_x}" x2="{bar_x}" y1="3" y2="25" stroke="{palette.TEXT}" stroke-width="3"/>'
+        f'<text x="{bar_x + 10}" y="18.5">nine builds in ten reach this</text></g>'
+    )
+
+
 def builds_picture(designs: Sequence[CollectionDesign]) -> str:
     """Every simulated build as a dot, two lanes to a design, as SVG."""
-    width, left, right, lane, gap, top = 1120, 210, 24, 32, 22, 24
+    width, left, right, lane, gap, top = 1120, 210, 24, 32, 22, 48
     row = 2 * lane + gap
     height = top + len(designs) * row + 26
     placed = [share for each in designs for share in each.builds.as_placed]
@@ -299,6 +312,7 @@ def builds_picture(designs: Sequence[CollectionDesign]) -> str:
             f'stroke="{palette.TABLE_RULE}"/><text x="{x:.1f}" y="{height - 8}" text-anchor="middle" '
             f'fill="{palette.TEXT_SECONDARY}">{tick:.0f} %</text>'
         )
+    drawn.append(_symbols_key(width - right))
     jitter = np.random.default_rng(1).uniform(-9.0, 9.0, BUILDS)
     for number, each in enumerate(designs):
         first_y = top + number * row + 0.5 * lane
@@ -342,8 +356,7 @@ def builds_picture(designs: Sequence[CollectionDesign]) -> str:
         f'<div class="scroll"><svg viewBox="0 0 {width} {height}" role="img" style="min-width:680px" '
         f'font-size="13" aria-label="Light on the detector in {BUILDS} simulated builds of each design">'
         f"{''.join(drawn)}</svg></div>"
-        '<p class="said">Each dot is one simulated build. Upright bar: nine builds in ten are to the '
-        "right of it. Ring: the design with every part in its place. "
+        '<p class="said">Each dot is one simulated build. As designed: with every part in its place. '
         f"\u201cAdjusting detector x/y/z\u201d: the same builds with the detector moved, by up to {TRAVEL_MM:g} mm "
         "along x, y and z, to where most light lands.</p>"
     )
@@ -400,7 +413,7 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
             [_percent(each.builds.designed, 1) for each in designs],
         ),
         row(
-            "\u2026 without losses in glass and coatings",
+            "\u2026 without transmission losses",
             "what the choice and the places of the lenses decide",
             [_percent(each.without_losses, 1) for each in designs],
             "strong",
@@ -417,7 +430,7 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
         ),
         row("Lenses", "", [str(len(each.path.lenses)) for each in designs]),
     ]
-    return _table(designs, rows, "Share of the light")
+    return _table(designs, rows, "Share of the light, with transmission losses")
 
 
 # ------------------------------------------------------------------ what has to be right
@@ -562,7 +575,13 @@ def landing_maps(designs: Sequence[CollectionDesign]) -> str:
     for each in designs:
         whole = each.path.whole
         weight = whole.weight[ASSUMED]
-        grid = np.histogram2d(whole.x, whole.y, bins=(edges, edges), weights=weight)[0]
+        lands = np.array(
+            [
+                _through_window(each.path.detector, *ray)
+                for ray in zip(whole.x, whole.y, whole.slope_x, whole.slope_y)
+            ]
+        )
+        grid = np.histogram2d(lands[:, 0], lands[:, 1], bins=(edges, edges), weights=weight)[0]
         grids.append(grid / len(whole.x))
     most = max(float(grid.max()) for grid in grids) or 1.0
     size = 240.0
@@ -630,7 +649,8 @@ def parts_of(path: BuildablePath) -> list[tuple[str, str, float]]:
             name = f"{name} (lens {path.lenses.index(place) + 1})"
         found.append((name, getattr(each, "vendor", None) or "", float(each.z - behind_z)))
         behind_z = float(each.back_z)
-    found.append(("Detector", "", float(state.image_z - behind_z)))
+    window = "with its window in front" if path.has_window else ""
+    found.append(("Detector", window, float(state.image_z - behind_z)))
     return found
 
 
@@ -668,6 +688,16 @@ def parts_tables(designs: Sequence[CollectionDesign]) -> str:
 # ------------------------------------------------------------------ the page
 
 
+def _window_words(scene: CollectionScene) -> str:
+    """The detector's own window, which every design has."""
+    part = scene.detector.part
+    if part is None or part.window is None:
+        return ""
+    window = part.window
+    coated = "uncoated" if window.coating == UNCOATED else f"{window.coating} coated"
+    return f" behind its window ({window.material}, {window.thickness_mm:g} mm, {coated})"
+
+
 def subject_line(scene: CollectionScene) -> str:
     """What the light is and where it goes, in a sentence or two."""
     source = scene.source
@@ -678,8 +708,9 @@ def subject_line(scene: CollectionScene) -> str:
     )
     return (
         f"Light of {phantom.wavelength_nm:g} nm from {emitter.depth_um:g} \u00b5m deep in tissue, over a "
-        f"field {source.field_width_mm:g} mm wide, onto {detector}. Every share is of the light that "
-        "leaves the objective."
+        f"field {source.field_width_mm:g} mm wide, onto {detector}{_window_words(scene)}. Every share is of the "
+        "light that leaves the objective, with the transmission losses (reflection and absorption in "
+        "glass and coatings) behind it taken off."
     )
 
 
@@ -708,7 +739,7 @@ def sections(
                 f'<div class="card verdict">{said}</div>',
                 _card(
                     "Light on the detector, once built",
-                    f"{BUILDS} simulated builds of each design",
+                    f"{BUILDS} simulated builds of each design, with transmission losses",
                     builds_picture(designs),
                 ),
                 _card("The figures", "", figures_table(designs, scene)),

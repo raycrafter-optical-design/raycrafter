@@ -126,3 +126,7 @@ additions: focal length 1 %, mirrors tilt 10'. Near-ties are ordered by what nin
 W: room for error (lenses at 90 %, detector at 80 % of its size) had no reason behind its numbers, was said nowhere, and cannot stand for an objective off
 centre or a part off along the axis. N: one path fell from 89 to 78 % as placed and kept 90 % with its detector set, so the page gives both.
 The light guide's search keeps room for error until Rob decides.
+
+### 261229 The PDA45's window counts in every design (Rob)
+D: part of the detector in the searches, A-coated (Rob's choice; the maker states borosilicate, n = 1.52, and no coating). W: a user's path had the window
+and those found had not, so the comparison was unfair. N: bare, the window costs 6 to 7 points of light at these angles, coated about 0.5.

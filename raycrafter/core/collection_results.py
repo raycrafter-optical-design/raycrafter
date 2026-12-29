@@ -92,6 +92,7 @@ from raycrafter.core.collection_sizes import (
 from raycrafter.core.collection_trace import Rays, gap_moves, refine, scores
 from raycrafter.core.collection_words import SAME_SHARE, placing_lines, search_notes, statement
 from raycrafter.core.detector import set_detector
+from raycrafter.core.detector_window import add_window
 from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
 from raycrafter.core.lens_counts import CountRule, lens_count_advice, quality_by_lens_count
 from raycrafter.core.placement import make_lens
@@ -765,6 +766,7 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
         state.beam_profile = BeamProfile.UNIFORM
         state.source_z = SOURCE_Z_MM
     place_detector(state, scene.detector)
+    add_window(state, scene.detector.part)
     return state
 
 

@@ -34,6 +34,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.design_check import DesignCheck, check_design
 from raycrafter.core.design_request import FOCUS
+from raycrafter.core.detector_parts import is_own_window
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.gap_optimisation import COLLIMATE, apply_gap, optimise_gap
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -88,6 +89,8 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
     ValueError
         If they cannot be judged, with the reason in words for the user.
     """
+    if own.elements and is_own_window(own.elements[-1], scene.detector.part, own.bench.image_z):
+        own = replace(own, elements=own.elements[:-1])  # it is part of the detector
     if len(own.lenses) > MOST_LENS_SLOTS:
         raise ValueError(f"It has {len(own.lenses)} lenses, and the search takes {MOST_LENS_SLOTS}")
     parts, gaps_mm = _chain(own)

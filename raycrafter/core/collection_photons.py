@@ -34,7 +34,8 @@ MOST_TO_DETECTOR_MM, DETECTOR_STEPS_MM = 200.0, (4.0, 0.5, 0.1)
 
 @dataclass(frozen=True)
 class Traced:
-    """The photons behind one bench: where each is on the image plane, in air, and what is left of it.
+    """The photons behind one bench: where each is on the image plane, in air (the detector's own
+    window is no part of the bench: ``detector_window``), and what is left of it.
 
     ``weight`` (VARIANTS, photons) is 0 for those that did not get there; ``stopped_at`` the place
     of the element that stopped each, or the number of elements.
@@ -116,6 +117,7 @@ class Traced:
             weight = weight * among
         landed = light_landed(
             detector,
+            variant if self.is_known else -1,
             self.x + off_mm * self.slope_x - across_mm[0],
             self.y + off_mm * self.slope_y - across_mm[1],
             self.slope_x,

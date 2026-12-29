@@ -351,6 +351,8 @@ def _add_lens(
         else:
             ratio = lens.polarisation.extinction_ratio
             reason = f"A polariser (extinction ratio {ratio:g}:1) with no part number."
+    elif detector_parts.is_own_window(lens, detector_parts.part_of(state.detector), state.image_z):
+        reason = "The detector's own window: it comes with the detector."
     elif lens.window is not None:
         coating = windows.coating_of(lens.window)
         coated = "uncoated" if coating is None else f"coated {coating.coating}"

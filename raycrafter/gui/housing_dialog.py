@@ -302,7 +302,10 @@ class HousingDialog(ScrollingDialog):
             for across, start, end in self.openings
             if across.value() > 0.0
         )
-        housing = DetectorHousing(self.depth_box.value(), self.front_box.value(), openings)
+        assert self.first.housing is not None
+        housing = DetectorHousing(
+            self.depth_box.value(), self.front_box.value(), openings, self.first.housing.window
+        )
         ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         assert ok is not None
         try:

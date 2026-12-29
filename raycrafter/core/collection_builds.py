@@ -45,10 +45,12 @@ from raycrafter.core.collection_phantom import (
     _objective_index,
     figure_rays,
     start_z_mm,
+    wavelength_nm,
 )
 from raycrafter.core.collection_photons import Traced, narrowed
 from raycrafter.core.collection_scene import DetectorChoice, detector_array
 from raycrafter.core.collection_trace import _on_detector
+from raycrafter.core.detector_window import without_window
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
@@ -142,8 +144,10 @@ class BuildablePath:
     ) -> None:
         last = _objective_index(state)
         assert last is not None
+        state, _window = without_window(state, detector.part)  # it is in ``self.detector``
         self.last, self.source = last, source
-        self.detector, depth_mm = detector_array(detector)
+        self.has_window = detector.part is not None and detector.part.window is not None
+        self.detector, depth_mm = detector_array(detector, (wavelength_nm(source),))
         bare = copy.copy(state)
         bare.detector, bare.image_semi_aperture_mm = None, None
         self.state = narrowed(bare, last, in_mount=True)
@@ -388,7 +392,7 @@ def where_light_goes(path: BuildablePath) -> list[Fate]:
     first = path.lenses[0]
     beside = whole.stopped_at <= first
     cut = ~arrives & ~beside
-    kept = float(whole.weight[ASSUMED][lands].sum()) / count
+    kept = whole.score(path.detector)
     return [
         Fate(LANDS, "Lands on the detector", kept),
         Fate(LOST_IN_GLASS, "Lost in glass and coatings", float(lands.sum()) / count - kept),
@@ -420,7 +424,7 @@ def _lands(path: BuildablePath) -> np.ndarray:
     for each in np.flatnonzero(there):
         lands[each] = (
             _on_detector(
-                path.detector, 0.0, whole.x[each], whole.y[each],
+                path.detector, -1, 0.0, whole.x[each], whole.y[each],
                 whole.slope_x[each], whole.slope_y[each],
             )
             > 0.5

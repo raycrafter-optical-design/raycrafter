@@ -50,6 +50,8 @@ from raycrafter.core.collection_scene import (
     LensSlot,
     detector_array,
 )
+from raycrafter.core.detector_parts import DetectorPart
+from raycrafter.core.detector_window import add_window, without_window
 from raycrafter.core.face_reflection import LEAST, MOST
 from raycrafter.core.own_design import NO_LENS, is_turned
 from raycrafter.core.own_design_collected import LONGER_MM, cubes_note
@@ -63,6 +65,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tissue_scattering import UM_PER_MM
 from raycrafter.core.windows import is_window
+from raycrafter.lenscatalog.catalog import UNCOATED
 
 BUILD_THREADS = 2  # that the window can spare
 
@@ -91,7 +94,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
     """
     source = scene.source
     assert isinstance(source, PhantomSource)
-    state = copy.deepcopy(bench)
+    state, its_window = without_window(copy.deepcopy(bench), scene.detector.part)
     last = _objective_end(state, bench_of(source))
     if back_aperture_index(state) is None:
         set_back_aperture(state, last)
@@ -105,8 +108,8 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
     if reason:
         raise ValueError(reason)
 
-    notes = _light_notes(state, last, source)
-    detector, depth_mm = detector_array(scene.detector)
+    notes = _light_notes(state, last, source) + _window_notes(its_window, scene.detector.part)
+    detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)
     had_detector = state.detector is not None
     state.detector, state.image_semi_aperture_mm = None, None
     first_z, end_z = start_z_mm(state), float(state.elements[-1].back_z)
@@ -130,11 +133,12 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
             "not fit as it is"
         )
     whole = Traced.of(narrowed(state, last), last, source, first_z)
-    place_detector(state, scene.detector)
 
     cubes = _cubes_of(state, behind)
     length_mm = float(state.image_z - first_z)
     notes += _asked_for(scene, state, last, len(cubes), length_mm, depth_mm)
+    place_detector(state, scene.detector)
+    add_window(state, scene.detector.part)
     gaps = [float(lenses[0].z - first_z)]
     for front, back in zip(lenses, lenses[1:]):
         gaps += [float(back.z - front.back_z), 0.0]
@@ -209,6 +213,22 @@ def _light_notes(state: OpticalState, last: int, source: PhantomSource) -> list[
     return [
         f"It has another objective, {state.elements[last].name}: its lenses are judged in the light of "
         f"the search's, {start.elements[ends].name}"
+    ]
+
+
+def _window_notes(window: PlacedLens | None, part: DetectorPart | None) -> list[str]:
+    """That a window in front of the user's detector is taken as the search's detector's own, where
+    the two differ."""
+    if window is None or part is None or part.window is None:
+        return []
+    spec, own = window.window, part.window
+    assert spec is not None
+    if (spec.material, spec.coating) == (own.material, own.coating):
+        return []
+    coated = "uncoated" if own.coating == UNCOATED else f"coated ({own.coating})"
+    return [
+        f"The window in front of its detector is taken as the {part.part_number}'s own, as for every "
+        f"design: {own.material}, {own.thickness_mm:g} mm, {coated}"
     ]
 
 

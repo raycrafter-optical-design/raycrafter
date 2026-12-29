@@ -36,6 +36,7 @@ from raycrafter.core.state_elements import (  # noqa: F401 (re-exported)
     DetectorShape,
     ElementRef,
     HousingOpening,
+    HousingWindow,
     LensCoating,
     MirrorScan,
     MirrorShape,
@@ -1137,7 +1138,9 @@ def detector_from_dict(data: dict) -> Detector:
     housing = data.get("housing")
     if housing is not None:
         openings = tuple(HousingOpening(**opening) for opening in housing["openings"])
-        housing = DetectorHousing(**{**housing, "openings": openings})
+        window = housing.get("window")
+        window = None if window is None else HousingWindow(**window)
+        housing = DetectorHousing(**{**housing, "openings": openings, "window": window})
     return Detector(**{**data, "shape": DetectorShape(data["shape"]), "housing": housing})
 
 

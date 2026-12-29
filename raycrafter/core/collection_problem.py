@@ -319,7 +319,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     outer_mm = np.array([0.5 * shape.outer_diameter_mm for shape in shapes])
     front_sag = _sag_range(arrays, every, np.zeros_like(count), outer_mm)
     back_sag = _sag_range(arrays, every, count - 1, outer_mm)
-    detector, depth_mm = detector_array(scene.detector)
+    detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)
     # A single lens has nothing behind it, which the trace takes as a spacer with no opening
     spacers = [_spacer_planes(cubes) for cubes in scene.spacers or ((),)]
     front_mm = np.maximum(0.0, -front_sag[0])

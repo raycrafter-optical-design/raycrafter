@@ -109,7 +109,9 @@ def test_the_search_is_given_ones_own_and_takes_it_as_the_makers():
     named = collection_adapter.scene_of(values)
     own = collection_adapter.scene_of({**values, "detector": "own"})  # nothing changed yet
     for ours, theirs in zip(
-        detector_array(own.detector), detector_array(named.detector), strict=True
+        detector_array(own.detector, (520.0,)),
+        detector_array(named.detector, (520.0,)),
+        strict=True,
     ):
         np.testing.assert_array_equal(ours, theirs)
     changed = {**values, "detector": "own", "own": json.loads(json.dumps(own_plain(narrowed(2.0))))}

@@ -35,6 +35,7 @@ def detector_properties(detector: Detector | None) -> dict | None:
             "active_depth_mm": part.active_depth_mm,
             "front_width_mm": part.front_width_mm,
             "openings": [asdict(opening) for opening in part.openings],
+            **({} if part.window is None else {"window": asdict(part.window)}),
         },
         "housing_front_mm": None if part is None else part.active_depth_mm,
         "housing_front_is_known": None if part is None else part.active_depth_is_known,

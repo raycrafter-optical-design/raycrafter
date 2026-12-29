@@ -47,9 +47,12 @@
       ],
       "wavelength_range_nm": [320.0, 900.0],
       "notes": [
-        "No window is in the STEP file, and no acceptance angle was found. Reflection at a window is not counted."
+        "Its window is borosilicate glass of index 1.52 (the maker), taken as N-BK7, 0.8 mm thick as on a user's bench: the maker does not state the thickness. The maker states no coating: Thorlabs' A coating (350 to 700 nm) is ASSUMED. The searches for light on the detector count it.",
+        "No acceptance angle was found."
       ],
+      "window": {"from_mm": 0.36, "thickness_mm": 0.8, "diameter_mm": 10.0, "material": "N-BK7", "coating": "Thorlabs A"},
       "sources": {
+        "window": "glass and index: Thorlabs' manual for PDA43, PDA44 and PDA45, page 9 (https://media.thorlabs.com/globalassets/items/p/pd/pda/pda43/ttn305133-d02.pdf). Place: the front of its 10 mm wide seat in the STEP file. Thickness: a user's design (2026-12-29). Coating: ASSUMED, not in the manual",
         "active area": "Thorlabs' product page: 3 mm x 3 mm (https://www.thorlabs.com/silicon-photomultiplier-sipm-amplified-detectors) (read in a search engine's extract of the page on 2026-12-26: the page itself could not be loaded); the STEP file agrees",
         "wavelength range": "the same extract: 320 to 900 nm",
         "openings and front": "measured in Thorlabs' STEP file TTN305143-E0W (2023-07-19)",

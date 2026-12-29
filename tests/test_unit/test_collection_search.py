@@ -133,7 +133,8 @@ def every_pair(prepared) -> np.ndarray:
 
 def test_the_ceiling_is_size_times_na_through_the_housing():
     assert ceiling(recipe_a(3.0, detector="PMT5101/M")) == 1.0
-    assert ceiling(recipe_a(5.0, detector="PDA45")) == pytest.approx(0.945, abs=0.005)
+    # Its window lets light in at steeper angles: 2.24 mm^2 of size x NA in place of 2.05
+    assert ceiling(recipe_a(5.5, detector="PDA45")) == pytest.approx(0.852, abs=0.005)
     bare = replace(recipe_a(5.0), detector=DetectorChoice(shape="square", size_mm=3.0))
     # 3 x 3 mm at every angle over the guide's pi x 2.5^2 x 0.59^2: more than through a housing
     assert ceiling(bare) == 1.0
