@@ -138,7 +138,7 @@ class ScanLensResult(TubeLensResult):
         glass's dispersion (GDD)."""
         lines = [
             f"{'rank':<18}{'f mm':>6}{'Strehl 0, half, full':>23}{'built':>7}{'curved mm':>11}"
-            f"{'square deg':>12}{'f-theta %':>11}{'mirror mm':>11}{'image mm':>10}{'GDD fs2':>9}  parts"
+            f"{'telec. deg':>12}{'f-theta %':>11}{'mirror mm':>11}{'image mm':>10}{'GDD fs2':>9}  parts"
         ]
         for design in [*self.designs, *self.compared()]:
             measures = design.measures
