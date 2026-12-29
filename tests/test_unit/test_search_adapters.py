@@ -522,8 +522,7 @@ def test_a_gap_that_is_set_in_the_list_but_not_worth_it_is_told():
     )
     *_, told = strehl_adapter._advice(advice, built, "the camera", 1)
     assert told == (
-        "The 0.79 above is with the first gap set too. With only the focus set, tolerancing "
-        "suggests 0.78."
+        "The 0.79 above is with the first gap set too. With only the focus set, 0.78 in practice."
     )
 
 
