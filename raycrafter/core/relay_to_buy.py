@@ -233,6 +233,7 @@ def _as_bought(
     space = space_and_pulse(without_objective(state), request)
     notes += less_mirror_room(mirror_mm, request.least_mirror_room_mm)
     notes += compared_notes(space, request)
+    notes += over_the_wander_limit(relay, request)
     return RelayDesign(
         kind=BOUGHT,
         name=relay_name(parts, 1),
@@ -250,6 +251,7 @@ def _as_bought(
         state=state,
         scan_count=1,
         objective_distance_mm=objective_mm,
+        next_mirror=request.next_mirror,
         relay=relay,
     )
 
@@ -369,8 +371,6 @@ def _twice(scan: CatalogEntry, request: RelayRequest, catalog: LensCatalog) -> R
     # Both are past the maker's angle, at more than one of the angles traced: it is said once
     past = [note for note in design.notes if "beyond the vendor file's" in note]
     design.notes = [note for note in design.notes if note not in past[1:]]
-    assert design.relay is not None
-    design.notes += over_the_wander_limit(design.relay, request)
     return design
 
 
@@ -382,8 +382,8 @@ def _worth(design: RelayDesign) -> float:
     return min(design.measures.strehl) * through
 
 
-def not_kept_by_twice(design: RelayDesign, request: RelayRequest) -> list[str]:
-    """What a scan lens bought twice does not keep of what was asked, which every design found does:
+def not_kept_by_bought(design: RelayDesign, request: RelayRequest) -> list[str]:
+    """What lenses to buy do not keep of what was asked, which every design found does:
     the room for the mirrors, how far the beam may move, and the limits on space and pulses."""
     assert design.relay is not None and design.space_and_pulse is not None
     return [
@@ -399,7 +399,7 @@ def caveats_of_twice(design: RelayDesign, request: RelayRequest) -> str:
     assert design.state is not None
     past = past_vendor_field(design.state)
     said = [] if past is None else [f"These figures are beyond the maker's data ({past[1]:g} deg)"]
-    return ". ".join(said + not_kept_by_twice(design, request))
+    return ". ".join(said + not_kept_by_bought(design, request))
 
 
 def scan_lenses_twice(

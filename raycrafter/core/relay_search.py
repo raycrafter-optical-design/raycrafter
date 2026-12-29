@@ -78,10 +78,10 @@ from raycrafter.core.relay_to_buy import (
     SAME_MAGNIFICATION,
     _pairs_to_buy,
     caveats_of_twice,
+    not_kept_by_bought,
     scan_lenses_twice,
 )
 from raycrafter.core.scan_lens_combinations import twins_of
-from raycrafter.core.scan_lens_request import less_mirror_room
 from raycrafter.core.scan_lens_result import poor_sentence
 from raycrafter.core.search_finish import (
     BestSoFar,
@@ -812,10 +812,9 @@ def find_scan_relays(
     if bought_twice:
         covered.insert(0, bought_twice)
     for each in bought if designs else []:
-        assert each.space_and_pulse is not None
-        less_room = less_mirror_room(each.pupil_distance_mm, request.least_mirror_room_mm)
-        limits = ". ".join([*less_room, *compared_notes(each.space_and_pulse, request)])
-        covered.append(pair_sentence(designs[0], each, limits))
+        covered.append(
+            pair_sentence(designs[0], each, ". ".join(not_kept_by_bought(each, request)))
+        )
     report(1.0, "Done")
     result = RelayResult(
         request=request,
