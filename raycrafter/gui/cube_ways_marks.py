@@ -43,6 +43,7 @@ BACK_PREFIX = "back "  # of the shares on the way back, where both passes are dr
 # touch an element at all costs more than any place that is clear.
 VIEW_COST, LABEL_COST, ELEMENT_COST, LIGHT_COST, ORDER_COST = 50.0, 20.0, 2.0, 1.0, 0.05
 TOUCH_COST = 0.5
+STEPS_ASIDE = (0.5, 1.0, 1.5)  # how far words may stand aside from a stub's end, in their widths
 WORST_COST = 10.0  # a label that would cost more than this is left out
 
 
@@ -369,8 +370,9 @@ def _beside(
     before the other, ``off_px`` being the half width of the light and ``line`` its middle. By the light
     going on (``corner_px`` given, how far the cube's corner is from its middle) they start at the
     cube, or stand outside its corner. By a stub they end at its tip, which ``line`` starts from, or
-    straddle it, or stand beyond it; never further back, where they would seem to belong to the
-    cube."""
+    straddle it, or stand beyond it, or else a little aside (``STEPS_ASIDE``: the lengths of gaps may
+    take the room by a stub that ends low); never further back, where they would seem to belong to
+    the cube."""
     along = (line[1] - line[0]) / max(float(np.linalg.norm(line[1] - line[0])), 1e-9)
     across = np.array([-along[1], along[0]])
     if across @ first_side < 0.0:
@@ -385,6 +387,11 @@ def _beside(
             )
     if corner_px is None:
         middles.append(line[0] - along * (half_along + LABEL_GAP_PX + ARROW_LENGTH_PX))
+        middles += [
+            middles[number] + side * shift * 2.0 * half_across
+            for shift in STEPS_ASIDE
+            for number, side in enumerate((across, -across))
+        ]
     else:
         for side in (across, -across):
             middles.append(line[0] + side * (corner_px + LABEL_GAP_PX + half_across))
