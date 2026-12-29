@@ -80,28 +80,41 @@ def first_sizes(prepared: Prepared) -> np.ndarray:
     return np.array([size_of(prepared.rows[row].diameter_mm) for row in prepared.slot_rows[0]])
 
 
-def size_advice(rows: Sequence[FirstLensSize]) -> str:
-    """Which size of first lens is worth it, in a sentence; empty with fewer than two to compare."""
+def size_advice(rows: Sequence[FirstLensSize], stopped: bool = False) -> str:
+    """Which size of first lens is worth it, in a sentence; empty with fewer than two to compare. A
+    wider one is, if it brings ``WORTH_A_SIZE`` more than the last that was. Of a search that was
+    ``stopped`` it only says that the sizes cannot be compared: some were hardly searched."""
     known = [row for row in rows if row.delivered is not None]
+    if stopped and len(rows) > 1:
+        return "The sizes of the first lens cannot be compared, as the search was ended early."
     if len(known) < 2:
         return ""
 
-    def percent(row: FirstLensSize) -> str:
-        return f"{100.0 * (row.delivered or 0.0):.0f} %"
+    def share(row: FirstLensSize) -> float:
+        return row.delivered or 0.0
 
-    best = max(known, key=lambda row: row.delivered or 0.0)
-    enough = next(
-        row for row in known if (row.delivered or 0.0) >= (best.delivered or 0.0) - WORTH_A_SIZE
-    )
-    if enough is known[0]:
+    def percent(row: FirstLensSize) -> str:
+        return f"{100.0 * share(row):.0f} %"
+
+    best = max(known, key=share)
+    worth = known[:1]
+    for row in known[1:]:
+        if share(row) >= share(worth[-1]) + WORTH_A_SIZE:
+            worth.append(row)
+    enough = worth[-1]
+    if len(worth) == 1:
         return (
             f"A first lens of {enough.size} is enough: it brings {percent(enough)}, "
             f"and no wider one brings more than {percent(best)}."
         )
-    narrower = known[known.index(enough) - 1]
+    most = (
+        ""
+        if percent(best) == percent(enough)
+        else f" The most is {percent(best)}, with one of {best.size}."
+    )
     return (
         f"A first lens of {enough.size} is worth it: it brings {percent(enough)}, "
-        f"one of {narrower.size} {percent(narrower)}."
+        f"one of {worth[-2].size} {percent(worth[-2])}.{most}"
     )
 
 

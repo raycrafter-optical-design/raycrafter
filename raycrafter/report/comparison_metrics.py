@@ -19,7 +19,7 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.search_report import LIGHT_IN_A_MOUNT
+from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
@@ -67,7 +67,9 @@ class SearchFigures:
     colour_count : int
         How many wavelengths the search judged.
     light_percent : float or None
-        Of lenses onto a detector, the light that the search ranks by (``LIGHT_IN_A_MOUNT``).
+        Of lenses onto a detector, the light that the search ranks by.
+    light_name : str
+        What that is called (``search_report.LIGHT_NAMES``).
     """
 
     practice: float | None = None
@@ -77,6 +79,7 @@ class SearchFigures:
     telecentric_deg: float | None = None
     colour_count: int = 0
     light_percent: float | None = None
+    light_name: str = LIGHT_IN_A_MOUNT
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,7 @@ class MetricRow:
 
 ROWS = (
     MetricRow(LIGHT_IN_A_MOUNT, "%", HIGHER, 0, as_shown=True),
+    MetricRow(LIGHT_INTO_THE_GUIDE, "%", HIGHER, 0, as_shown=True),
     MetricRow(LIGHT_COLLECTED, "%", HIGHER, 1),
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
@@ -127,7 +131,7 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
         (PRACTICE, found.practice),
         (LENGTH, found.length_mm),
         (TELECENTRIC, found.telecentric_deg),
-        (LIGHT_IN_A_MOUNT, found.light_percent),
+        (found.light_name, found.light_percent),
     )
     metrics.update({name: value for name, value in pairs if value is not None})
     if found.practice is not None and found.low is not None and found.high is not None:
@@ -229,7 +233,7 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
             index for index, value in enumerate(values) if row.name == STREHL and value == 0.0
         }
         # One best for the light: the one that the search ranks by (the other counts all the glass)
-        ranked_by_search = any(LIGHT_IN_A_MOUNT in each for each in metrics)
+        ranked_by_search = any(name in each for each in metrics for name in LIGHT_NAMES)
         better = None if row.name == LIGHT_COLLECTED and ranked_by_search else row.better
         if row.as_shown:
             values = [None if value is None else round(value, row.decimals) for value in values]
@@ -275,7 +279,7 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
         "Differences are from the first design. Best is marked only where one direction is better."
     )
     notes = f'<p class="summary-note">{said}</p>'
-    if any(LIGHT_IN_A_MOUNT in each for each in metrics):
+    if any(name in each for each in metrics for name in LIGHT_NAMES):
         notes += f'<p class="summary-note">{WHOLE_GLASS_NOTE}</p>'
     if note:
         notes += f'<p class="summary-note">{html.escape(note)}</p>'

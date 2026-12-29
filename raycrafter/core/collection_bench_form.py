@@ -22,6 +22,7 @@ from raycrafter.core.collection_phantom import (
     source_problem,
     start_z_mm,
 )
+from raycrafter.core.collection_scene import DEFAULT_CLEARANCE_MM
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.scattered_collection import tissue_top_z
 from raycrafter.core.search_form import (
@@ -114,6 +115,17 @@ def _housing_words(bench: OpticalState, values: Values) -> list[tuple[str, str]]
     ]
 
 
+def _light_problem(values: Values, bench: OpticalState) -> tuple[str, str] | None:
+    """What is wrong with the field or the distance to the first lens: the row and why."""
+    if values[TO_LENS] <= DEFAULT_CLEARANCE_MM:
+        return TO_LENS, f"Glass is kept {DEFAULT_CLEARANCE_MM:g} mm clear of the objective"
+    try:
+        source_of(values, bench)
+    except ValueError as refused:
+        return TO_LENS if "first lens" in str(refused) else FIELD, str(refused)
+    return None
+
+
 def _light_words(bench: OpticalState) -> list[tuple[str, str]]:
     """What the light is, or what the bench needs first."""
     if source_problem(bench):
@@ -195,11 +207,7 @@ def phantom_form(guide_form: SearchForm, now: Bench) -> SearchForm:
         why = source_problem(bench)
         if why:
             return BENCH, why
-        try:
-            source_of(values, bench)
-        except ValueError as refused:
-            return TO_LENS if "first lens" in str(refused) else FIELD, str(refused)
-        return form.problem(coloured(values))
+        return _light_problem(values, bench) or form.problem(coloured(values))
 
     def hints(values: Values) -> dict[str, str]:
         words = form.hints(coloured(values))
@@ -278,10 +286,9 @@ def into_guide_form(phantom: SearchForm, now: Bench) -> SearchForm:
         why = source_problem(bench)
         if why:
             return BENCH, why
-        try:
-            source_of(values, bench)
-        except ValueError as refused:
-            return TO_LENS if "first lens" in str(refused) else FIELD, str(refused)
+        light = _light_problem(values, bench)
+        if light is not None:
+            return light
         if not (values["thorlabs"] or values["edmund"]):
             return "makers", "Choose at least one maker"
         return "", ""

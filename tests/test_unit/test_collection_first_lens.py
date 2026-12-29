@@ -15,11 +15,13 @@ from raycrafter.core import (
     collection_problem,
     collection_results,
 )
+from raycrafter.core.collection_into_guide import gaps_at_image
 from raycrafter.core.collection_phantom import figure_rays, phantom_source
 from raycrafter.core.collection_scene import (
     LensSlot,
     check_scene,
     focal_length_range_mm,
+    into_guide,
     lens_diameter_range_mm,
     placings,
     recipe_a,
@@ -204,6 +206,80 @@ def test_the_window_compares_the_sizes_and_says_what_is_left_out(pair):
         ((0.8, None), ""),
     ],
 )
-def test_the_advice_on_the_size(shares, says):
+def test_the_advice_on_two_sizes(shares, says):
     rows = [FirstLensSize(size, delivered=share) for size, share in zip(('up to 1"', '2"'), shares)]
     assert size_advice(rows) == says
+
+
+@pytest.mark.parametrize(
+    ("shares", "worth", "also"),
+    [
+        # Each step is small, but the widest brings 4 points more than the last that was worth it
+        ((0.79, 0.822, 0.835, 0.864), '2" is worth it: it brings 86 %, one of 30 mm 82 %.', ""),
+        ((0.75, 0.80, 0.81, 0.82), "30 mm is worth it: it brings 80 %", "82 %, with one of 2"),
+    ],
+)
+def test_the_advice_steps_up_only_for_a_real_gain(shares, worth, also):
+    rows = [FirstLensSize(size, delivered=share) for size, share in zip(SIZE_NAMES, shares)]
+    said = size_advice(rows)
+    assert worth in said and also in said
+    assert "cannot be compared" in size_advice(rows, stopped=True)
+
+
+def test_no_size_does_worse_when_more_lenses_are_allowed(light):
+    """Designs with fewer lenses count for the best of each size: a third lens may bring nothing."""
+    wide = LensSlot(focal_length_range_mm=(55.0, 80.0), diameter_range_mm=(24.0, 50.9))
+    steep = LensSlot(focal_length_range_mm=(15.0, 18.0), diameter_range_mm=(24.0, 25.6))
+
+    def best_of_each(lenses: int) -> dict[str, float]:
+        scene = recipe_a(cubes=1, cube="C4W", lenses=lenses, suppliers=("Thorlabs",), source=light)
+        slots = iter([wide] + [steep] * (lenses - 1))
+        parts = tuple(next(slots) if isinstance(each, LensSlot) else each for each in scene.parts)
+        outcome = search_collection(replace(scene, parts=parts), threads=2)
+        found = collection_results.finish(outcome, check=False, threads=2)
+        return {row.size: row.delivered or 0.0 for row in found.by_first_lens_size}
+
+    two, three = best_of_each(2), best_of_each(3)
+    assert len(two) >= 3 and two.keys() == three.keys()
+    for size, share in two.items():
+        assert three[size] > share - 0.01, size
+
+
+def test_the_gaps_of_a_pair_start_from_the_image_of_the_objectives_back(light):
+    scene = into_guide(light, 5.0, 0.59, images_back=True, suppliers=("Thorlabs",))
+    scene = replace(scene, parts=(WIDE, NARROW))
+    prepared = collection_problem.prepare(scene)
+    first, last = prepared.slot_rows
+    chosen = np.array([[one, other] for one in first for other in last])
+    starts, least, _most = collection_problem.pair_starts(prepared, chosen, 0, 0)
+    seen = 0
+    for apart_mm in collection_problem.IMAGE_STARTS_MM:
+        wanted, fits = gaps_at_image(prepared, chosen, least[:, 1] + apart_mm)
+        for pair_starts, gaps in zip(starts[fits], wanted[fits]):
+            assert np.isclose(pair_starts, gaps, atol=1e-6).all(axis=1).any()
+            seen += 1
+    assert seen
+
+
+def test_a_first_lens_too_near_is_said_on_the_form_and_in_the_result(bench, light):  # noqa: F811
+    for form in (
+        collection_adapter.joined_phantom_form(bench._state),
+        collection_adapter.joined_into_guide_form(bench._state),
+    ):
+        row, why = form.problem({**form.starting_values(), "to_first_lens_mm": 1.0})
+        assert row == "to_first_lens_mm" and "2 mm" in why
+    scene = scene_with(light, 2)
+    said = "No lens can stand 1 mm behind the objective and keep 2 mm clear of it"
+    report = collection_adapter._no_lens("asked", scene, said)
+    assert report.why_nothing == f"{said}." and report.try_instead[0][0] == "to_first_lens_mm"
+    # No row asks for the colour of a phantom's light
+    assert all(
+        row != "colours" for row, _advice in collection_adapter._no_lens("", scene).try_instead
+    )
+
+
+def test_the_window_counts_the_lenses_in_front_of_and_behind_the_first_cube(pair):
+    said = collection_adapter.report_of("asked", pair).report.searched[0]
+    counts = [len(rows) for rows in pair.outcome.prepared[0].slot_rows]
+    assert counts[0] != counts[1]
+    assert f"{counts[0]} lenses" in said and f"{counts[1]} behind it" in said

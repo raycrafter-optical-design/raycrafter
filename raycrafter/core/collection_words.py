@@ -30,6 +30,8 @@ def statement(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> str:
     if not designs:
         longest_mm = outcome.scene.longest_mm
         within = f" within {longest_mm:g} mm" if longest_mm is not None else ""
+        if outcome.scene.images_back and not outcome.tried:
+            return f"Nothing was found: no pair of lenses can image the objective's back{within}."
         if not outcome.tried:
             return "Nothing was found: by our upper bound no pair brings light to the detector."
         return (

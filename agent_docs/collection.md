@@ -110,7 +110,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     `PhantomSource.to_first_lens_mm` = exactly there (`first_reach_mm` 0: least and most of the first gap are one, in starts, bounds, look-ups and tuning alike;
     pairs also start with the objective's back imaged on the detector, `IMAGE_STARTS_MM`); None + `room_mm` = searched, for scripts. A slot in front of the first cube
     `stands_in_the_open`: diameters to `OPEN_LENS_MM` 50.9, focal lengths to 200. So a slot's lenses depend on its place: `Prepared.by_place`, read by `placed`.
-    `c.collection_sizes`: the first lens's sizes (to 1", 30 mm, 1.5", 2"), each with its own best designs (`SearchOutcome.by_size`): pairs are dropped
+    `c.collection_sizes`: the first lens's sizes (to 1", 30 mm, 1.5", 2"), each with its own best designs (`SearchOutcome.by_size`): designs with fewer lenses too (`fewer_by_size`, `_Growth._pool_of_size`); a stopped search gives no advice on size (`size_advice`). Pairs are dropped
     against the best of their size where that is less than the tenth best; more lenses: `_Growth._search_sizes` settles the best placing again for each size.
     The best of each is always listed (`with_each_size`: may make the list longer than ten); `by_first_lens_size` + `first_lens_advice`, `SearchReport.first_sizes` (second row of the
     window's strip). `into_first_lens` = the light inside its clear aperture. The dichroic in that space is not modelled; notes and window say so.

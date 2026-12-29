@@ -396,6 +396,8 @@ DETECTOR_MINUTES = {2: 2.0, 3: 5.0, 4: 9.0, 5: 20.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # No cube between two lenses: hardly a pair can be ruled out; both makers give nine times as many
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
+# Behind an objective, where the first lens may be 2" wide: 303 s and 1233 s
+TWO_WITHOUT_CUBES_BEHIND_AN_OBJECTIVE_MINUTES = {1: 5.0, 2: 20.0}
 # Behind a small guide (2 mm, NA 0.3) or an objective few pairs can be ruled out
 SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
 TWO_BEHIND_AN_OBJECTIVE_MINUTES = 6.0  # one cube; three to five lenses took as long as for a guide
@@ -422,7 +424,12 @@ def _minutes_onto_detector(values: Values) -> str:
     elif lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
         minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
-        minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
+        by_makers = (
+            TWO_WITHOUT_CUBES_BEHIND_AN_OBJECTIVE_MINUTES
+            if is_phantom(values)
+            else TWO_WITHOUT_CUBES_MINUTES
+        )
+        minutes = by_makers[1 + (values["thorlabs"] and values["edmund"])]
     if values["cube"] == ANY_CUBE and cubes:
         if cubes != 1 or lenses not in ANY_CUBE_MINUTES:
             return NOT_TIMED

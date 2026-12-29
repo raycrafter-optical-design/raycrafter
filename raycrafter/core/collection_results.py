@@ -474,7 +474,7 @@ def finish(
             lens_count_advice(rows, LIGHT_RULE, MOST_LENS_SLOTS) if known > 1 else ""
         ),
         by_first_lens_size=sizes,
-        first_lens_advice=size_advice(sizes),
+        first_lens_advice=size_advice(sizes, outcome.stopped),
     )
 
 
@@ -527,9 +527,11 @@ def _first_try_once(
 def _tuned_fewer(outcome: SearchOutcome, threads: int) -> list[FoundDesign]:
     """The best designs with fewer lenses than were asked for, tuned and scored as the others."""
     placed: dict[int, tuple[Prepared, list[Candidate]]] = {}
-    for found in outcome.fewer.values():
+    for found in [*outcome.fewer.values(), *outcome.fewer_by_size.values()]:
         for prepared, candidate in found:
-            placed.setdefault(id(prepared), (prepared, []))[1].append(candidate)
+            mine = placed.setdefault(id(prepared), (prepared, []))[1]
+            if all(candidate.chosen != each.chosen for each in mine):
+                mine.append(candidate)
     designs: list[FoundDesign] = []
     for prepared, mine in placed.values():
         with Workers(prepared, threads) as workers:

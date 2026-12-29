@@ -171,6 +171,8 @@ class SearchOutcome:
     by_size : dict
         Behind an objective: by each size of the first lens (``collection_sizes``) the
         ``KEPT_OF_SIZE`` best designs, by their choice and lenses.
+    fewer_by_size : dict
+        The same of designs with fewer lenses than were asked for, each with the placing it stands in.
     orders_left_out : int
         Five lenses: orders among the cubes that were not tried, as they do much worse with four.
     stopped : bool
@@ -193,6 +195,7 @@ class SearchOutcome:
     placings: list[PlacingFound] = field(default_factory=list)
     fewer: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
     by_size: dict[int, dict[tuple[int, tuple[int, ...]], Candidate]] = field(default_factory=dict)
+    fewer_by_size: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
     orders_left_out: int = 0
 
     @property
@@ -234,6 +237,23 @@ class SearchOutcome:
         known += [(prepared, each) for each in found if each.score > 0.0]
         known.sort(key=lambda each: -each[1].ranking)
         del known[FEWER_KEPT:]
+
+    def add_fewer_by_size(self, prepared: Prepared, found: Sequence[Candidate]) -> None:
+        """Take in the same among the best with their size of first lens, each group of lenses once."""
+        for each in found:
+            if each.score <= 0.0:
+                continue
+            size = size_of(prepared.rows[each.chosen[0]].diameter_mm)
+            known = self.fewer_by_size.setdefault(size, [])
+            known.append((prepared, each))
+            known.sort(key=lambda one: -one[1].ranking)
+            met = set()
+            once = []
+            for placing, one in known:
+                if (id(placing), one.chosen) not in met:
+                    met.add((id(placing), one.chosen))
+                    once.append((placing, one))
+            self.fewer_by_size[size] = once[:KEPT_OF_SIZE]
 
     def add_once(self, found: Sequence[Candidate]) -> None:
         """``add`` for designs that may have been met before: each is kept once, with the better

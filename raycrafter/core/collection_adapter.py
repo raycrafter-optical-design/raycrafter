@@ -458,8 +458,8 @@ def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = Non
         outcome = search_collection(
             scene, progress.search, stop, threads, on_better=progress.better
         )
-    except ValueError:  # it makes sense, but there is no lens to try
-        return SearchResult(_no_lens(asked, scene), {})
+    except ValueError as why:  # it makes sense, but there is no lens to try
+        return SearchResult(_no_lens(asked, scene, str(why)), {})
     return report_of(asked, finish(outcome, progress.finish, threads=threads))
 
 
@@ -699,9 +699,15 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
     outcome, scene = result.outcome, result.scene
     lines = []
     if outcome.prepared:
-        rows = len(outcome.prepared[0].slot_rows[0])
+        slot_rows = outcome.prepared[0].slot_rows
+        first, last = len(slot_rows[0]), len(slot_rows[-1])
         makers = " and ".join(scene.suppliers or ())
-        lines.append(f"{rows:,} lenses of {makers} for each place, each way round counted.")
+        places = (
+            f"{first:,} lenses of {makers} for each place"
+            if first == last
+            else f"{first:,} lenses of {makers} in front of the first cube and {last:,} behind it"
+        )
+        lines.append(f"{places}, each way round counted.")
     if any(isinstance(part, CageCube) for part in scene.parts) and outcome.prepared:
         tried = [_cubes_of(each.scene) for each in outcome.prepared]
         lines.append(f"With {'; '.join(dict.fromkeys(tried))}.")
@@ -756,7 +762,17 @@ def _cubes_of(scene: CollectionScene) -> str:
 def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
     lines = []
     for prepared in result.outcome.prepared[:1]:
-        lines += [f"{count:,} lenses: {why}." for why, count in prepared.left_out[0].items()]
+        places = [("", prepared.left_out[0])]
+        if prepared.left_out[0] != prepared.left_out[-1]:
+            places = [
+                ("In front of the first cube, ", prepared.left_out[0]),
+                ("Behind it, ", prepared.left_out[-1]),
+            ]
+        lines += [
+            f"{where}{count:,} lenses: {why}."
+            for where, left in places
+            for why, count in left.items()
+        ]
     lines.append(
         f"Lens mounts: glass is only kept {result.scene.clearance_mm:g} mm from everything else."
     )
@@ -770,9 +786,17 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _no_lens(asked: str, scene: CollectionScene) -> SearchReport:
-    """The report when there is no lens that can be used."""
-    advice = [(COLOURS, "Ask for other wavelengths, or a shorter range.")]
+def _no_lens(asked: str, scene: CollectionScene, why: str = "") -> SearchReport:
+    """The report when there is no lens that can be used; ``why`` is the engine's reason."""
+    if "behind the objective" in why:
+        nearer = SearchReport(asked, _measure(100.0, None, scene), (), why_nothing=f"{why}.")
+        return replace(nearer, try_instead=((TO_LENS, "Put the first lens further away."),))
+    # A phantom has the one colour of its light, which no row asks for
+    advice = (
+        []
+        if scene.from_objective
+        else [(COLOURS, "Ask for other wavelengths, or a shorter range.")]
+    )
     if len(scene.suppliers or ()) < 2:
         advice.append(("makers", "Take the lenses of both makers."))
     return SearchReport(

@@ -157,3 +157,10 @@ def test_the_form_asks_for_the_guide_and_makes_the_scene(bench):  # noqa: F811
         assert "5 mm guide of NA 0.59" in form.asked(asked)
     assert form.problem({**values, "longest": 70.0})[0] == "longest"
     assert form.problem({**values, "thorlabs": False, "edmund": False})[0] == "makers"
+
+
+def test_a_pair_that_finds_no_room_says_so_without_a_bound(light):
+    result = finish(search_collection(scene_with(light, True, longest_mm=84.0)))
+    assert not result.designs
+    assert "no pair of lenses can image the objective's back" in result.statement
+    assert "bound" not in result.statement

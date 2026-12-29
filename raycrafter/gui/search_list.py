@@ -184,6 +184,7 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
         telecentric_deg=number("Telecentric to within", "\u00b0"),
         colour_count=colour_count,
         light_percent=design.value if measure.name in LIGHT_NAMES else None,
+        light_name=measure.name if measure.name in LIGHT_NAMES else LIGHT_NAMES[0],
     )
 
 
@@ -834,7 +835,8 @@ class CountStrip(QWidget):
                 self._add(design.title, report.measure, design, "")
         for size in report.first_sizes:
             design_of_size = report.find(size.key)
-            words = "" if design_of_size else "none found"
+            none = "ended early" if report.stopped else "none found"
+            words = "" if design_of_size else none
             self._add(f"First lens {size.size}", report.measure, design_of_size, words, True)
 
     def _add(
