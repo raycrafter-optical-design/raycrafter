@@ -117,7 +117,8 @@ def collection_search_job_tools(
         phantom), checked_by_collection (the
         full calculation through the whole glass), room_for_error (room_for_error_explained), notes and project_file:
         load_project(project_file) puts it on the bench as an ordinary design. first_try: what
-        a person would try first, for comparison. Behind a phantom's objective each design also has
+        a person would try first, for comparison (one of designs, if the search lists the same
+        lenses). Behind a phantom's objective each design also has
         delivered_from_field_centre and delivered_from_field_edge, for the light from the middle and the
         rim of the scanned field, and delivered_in_mount_error, the statistical error, as the light is
         counted on photons; checked_error is that of the bench's own figure. by_lens_count: the best

@@ -30,7 +30,7 @@ from raycrafter.core.relay_search import (
     SEARCH_SHARE,
     find_scan_relays,
 )
-from raycrafter.core.relay_to_buy import not_kept_by_twice
+from raycrafter.core.relay_to_buy import not_kept_by_bought
 from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
     PLOSSLS_KEY,
@@ -335,7 +335,7 @@ def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResul
         twice = result.scan_lens_twice
         if twice is not None:
             through = twice.measures.light_through >= ALL_THE_LIGHT
-            does_it = through and not not_kept_by_twice(twice, request)
+            does_it = through and not not_kept_by_bought(twice, request)
             start = (
                 "Two bought scan lenses do"
                 if does_it
@@ -420,7 +420,7 @@ def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> 
     said = ["errors in their own making not counted", doubt]
     if twice.measures.light_through < ALL_THE_LIGHT:
         said.append(f"{100.0 * twice.measures.light_through:.0f} % of the light gets through")
-    if not_kept_by_twice(twice, request):
+    if not_kept_by_bought(twice, request):
         said.append("not all that was asked is kept: see the notes")
     known = "; ".join(filter(None, said))
     name = whitebox.short_name(twice.parts[0].part_number)

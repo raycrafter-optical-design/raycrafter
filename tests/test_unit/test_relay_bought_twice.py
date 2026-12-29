@@ -149,6 +149,16 @@ def test_all_are_in_the_result(result, tmp_path):
     assert [each.flipped for each in bench.elements if each.is_black_box] == [False, True]
 
 
+def test_bought_lenses_onto_a_next_mirror_are_not_described_with_a_back_aperture(result):
+    for design in (result.scan_lens_twice, result.other_scan_lenses_twice[0]):
+        assert design.next_mirror == "plain" == design.to_plain()["next_mirror"]
+        said = design.light_sentence()
+        assert said.startswith("At the next mirror") and "aperture" not in said
+        assert "which costs" not in said  # a mirror wider than the beam cuts nothing off
+        fills = scan_relay_adapter._facts(design, checked_relay(ASKED))[0]
+        assert fills.value.endswith("of the width asked for")
+
+
 def test_two_bought_lenses_that_do_better_come_first(result):
     """On this small table every design is poorer: the first sentence says it, plainly."""
     best, twice = result.designs[0], result.scan_lens_twice
@@ -169,7 +179,7 @@ def test_two_bought_lenses_that_break_a_limit_or_lose_light_are_not_called_bette
     twice, asked = result.scan_lens_twice, checked_relay(ASKED)
     gdd = twice.space_and_pulse.gdd_fs2
     tight = replace(asked, largest_gdd_fs2=0.5 * gdd)
-    assert not relay_to_buy.not_kept_by_twice(twice, asked)
+    assert not relay_to_buy.not_kept_by_bought(twice, asked)
     assert "limits asked for" in relay_to_buy.caveats_of_twice(twice, tight)
     words = scan_relay_adapter._twice_words(replace(result, request=tight))
     assert "do better" in words and "not all that was asked is kept" in words

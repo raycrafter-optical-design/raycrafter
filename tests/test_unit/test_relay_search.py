@@ -234,6 +234,15 @@ def test_pairs_to_buy_are_set_up_for_parallel_light(result):
         assert objective.z - tube.back_z == pytest.approx(each.objective_distance_mm, abs=1e-6)
 
 
+def test_a_pair_to_buy_says_that_its_beam_moves_more_than_asked():
+    request, catalog = checked_relay(ASKED), small_relay_catalog()
+    lenses = [catalog.find(name) for name in ("Thorlabs SL50-2P2", "Thorlabs TL200-2P2")]
+    strict = replace(request, wander_limit_percent=0.02)
+    for asked, times in ((request, 0), (strict, 1)):
+        notes = relay_to_buy._pair_to_buy(*lenses, asked, catalog).notes
+        assert sum("over the scan, more than the" in note for note in notes) == times
+
+
 def test_a_pair_that_needs_no_new_distance_still_has_its_objective_moved():
     """The bench is built with the objective a focal length behind; it must not stay there."""
     request, catalog = checked_relay(ASKED), small_relay_catalog()

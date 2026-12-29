@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 BEFORE, BETWEEN, BEHIND = "before", "between", "behind"
 NAMED_GAP = "gap "
 FEWEST_BUILDS, MOST_BUILDS = 10, 1000  # of a design's tolerance analysis
-MOST_NAMED_GAP = 2  # the searches go up to three lenses
+MOST_NAMED_GAP = 2  # a later gap cannot be named: only a scan lens of four or five lenses has one
 
 GAUSSIAN = 4.0 * math.log(2.0)  # of the pulse length's formula, for full widths at half maximum
 # The image plane is put for the best image over the field after the search, some hundredths of a

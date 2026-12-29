@@ -89,7 +89,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   - `c.collection_results`: `finish(outcome)` -> `CollectionSearchResult`: each leading pair's gaps searched twice more (random starts near and far:
     a pair can have a compact and a spread-out arrangement a point apart), the best 14 re-tuned on 4096 rays (edge ever sharper), scored
     on 16384 with the 3 coating variants (in a mount: `score`, `score_range`, JSON `delivered_in_mount`; then through the whole glass: `whole_glass_score`, `delivered_through_whole_glass`), `first_try` (the same ACL condenser twice, steep sides facing; a
-    biconvex f 25-50 between for three), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
+    biconvex f 25-50 between for three; one of `designs` if the search lists the same lenses, with the better gaps: `first_try_is_listed`), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
     overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
     90 % of their clear aperture and the detector at 80 % of its size, same gaps), `c.collection_words` `statement` (what was searched and what not; `complete`,

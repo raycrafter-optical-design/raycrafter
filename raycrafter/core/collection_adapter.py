@@ -87,6 +87,9 @@ from raycrafter.optomech import load_part
 USUAL_BEAM_MM = 20.0  # behind an objective, for the drawing where the bench does not say
 NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
+# In per cent of the light. The bench's error is the spread of a few runs, which agree by chance now
+# and then: a figure counted on photons is never shown as having none
+LEAST_ERROR_SHOWN = 0.1
 USUAL_CAGE = "30 mm cage"
 ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
 MOST_THREADS = 4
@@ -402,7 +405,7 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         benches[key] = design.state
     beside: tuple[ReportedDesign, ...] = ()
     first = result.first_try
-    if first is not None:
+    if first is not None and not result.first_try_is_listed:
         assert first.state is not None
         tried = _reported(first, FIRST_TRY_KEY, SIMPLE, 0, result, "A sensible first try")
         longest_mm = result.scene.longest_mm
@@ -515,9 +518,10 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
             ),
         ]
         if math.isfinite(design.checked_error):
+            error = max(100.0 * design.checked_error, LEAST_ERROR_SHOWN)
             facts[2] = Fact(
                 facts[2].name,
-                f"{100.0 * whole:.1f} \u00b1 {100.0 * design.checked_error:.1f} %",
+                f"{100.0 * whole:.1f} \u00b1 {error:.1f} %",
                 "by chance, with other photons; with mounts that block no light",
             )
     if design.cubes:
