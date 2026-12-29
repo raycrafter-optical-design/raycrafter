@@ -108,7 +108,7 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     pupil_mm = abs(design.galvo_to_pupil_magnification()) * BEAM_EDGE_MM
     focal_length_mm = design.objective_focal_length_mm()
     return [
-        InstrumentResult("numerical_aperture", "NA", pupil_mm / (2.0 * focal_length_mm)),
+        InstrumentResult("numerical_aperture", "NA (edge)", pupil_mm / (2.0 * focal_length_mm)),
         InstrumentResult("objective_focal_length_mm", "objective f", focal_length_mm, "mm"),
         InstrumentResult("pupil_mm", "pupil", pupil_mm, "mm"),
         InstrumentResult(
