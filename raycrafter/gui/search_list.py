@@ -490,8 +490,8 @@ class DesignList(QListWidget):
             self._add_tick_box(item, design)
         self._show_ticks()
         self._fit()
-        if report.designs:
-            self.choose(report.designs[0].key)
+        if report.everything:
+            self.choose(report.everything[0].key)
             self.scrollToTop()
 
     def _add_tick_box(self, item: QListWidgetItem, design: ReportedDesign) -> None:

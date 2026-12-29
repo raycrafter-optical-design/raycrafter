@@ -291,6 +291,11 @@ D: the pairs of Plössls are chosen by the ranking's own error on paper, the gap
 without a search; found with the gaps free it would be another search.
 D: all that is shown beside a 1:1 relay (#608) adds 14 % to the time of its search (14.0 to 16.0 min on one Mac), a third of it
 the symmetric relays and a third the builds.
+D: the summary over the designs of a relay is short: whether two bought lenses do better, how many lenses to take, what symmetry
+costs. The parts, the figures of each number of lenses and together against alone stand under "What was searched"; the housing
+check is the first note of every design. W: all of it at the top was five lines, and nobody reads those.
+D: with no design found, what there is to compare with is in the report and a click away, unless the search was ended early. W: it
+was worked out anyway, and may be all there is; ended early, the ones judged as built and those not would stand side by side.
 
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build

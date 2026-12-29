@@ -10,10 +10,12 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import numpy as np
 
+from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import RelayDesign, RelayResult, beats_the_best
@@ -49,7 +51,15 @@ from raycrafter.core.search_adapter import (
 from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import PULSE
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
-from raycrafter.core.search_report import BOUGHT, FOUND, SIMPLE, Fact, SearchResult
+from raycrafter.core.search_report import (
+    BOUGHT,
+    FOUND,
+    SIMPLE,
+    Fact,
+    ReportedDesign,
+    SearchReport,
+    SearchResult,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -64,9 +74,11 @@ from raycrafter.core.strehl_adapter import (
     light_lost,
     request_limits,
     which_design,
+    why_not_the_first,
     with_engine_check,
 )
 from raycrafter.core.tube_lens_result import FoundDesign
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.scanners import find_scanner
 
 APART_KEY, BOUGHT_KEY = "apart", "bought"
@@ -220,14 +232,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     except ValueError as reason:  # it makes sense, but there is no lens to try
         return reporter.nothing(asked, in_plain_units(str(reason)), _advice(request), None)
     if not result.designs:
-        if result.stopped:
-            why = "You ended the search before it had found a design."
-        else:
-            why = "No scan lens and tube lens of the catalogue do all this together."
-            said = result.bought_twice.replace(" as built", " in practice")
-            why = f"{why} {in_plain_units(said)}".rstrip()
-        found = reporter.nothing(asked, why, _advice(request), None)
-        return replace(found, report=replace(found.report, stopped=result.stopped))
+        return _nothing(asked, result, reporter)
     return _report(asked, result, reporter)
 
 
@@ -246,7 +251,8 @@ def _bounds() -> dict[str, tuple[float, float]]:
 # -------------------------------------------------------------------------- the report
 
 
-def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
+def _beside(result: RelayResult) -> list[Beside]:
+    """What the designs are compared with, in the order of the list."""
     beside = [
         Beside(result.symmetric, SYMMETRIC_KEY, SIMPLE, "Best symmetric"),
         Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone"),
@@ -256,6 +262,12 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
         beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
     beside.append(Beside(result.plossls, PLOSSLS_KEY, SIMPLE, "Two Plossl pairs"))
     beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two bought lenses"))
+    return beside
+
+
+def _with_notes(report: SearchReport, result: RelayResult, request: RelayRequest) -> SearchReport:
+    """The report with what the user must check in the notes of every design, and the other lenses to
+    buy in those of the one shown."""
     others = [
         f"{each.name} (fills {_share(each)}"
         + (
@@ -266,42 +278,92 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
         + (f", {doubt})" if each.state and (doubt := doubt_of(each.state)) else ")")
         for each in result.others_to_buy
     ]
-    found = reporter.report(asked, result, beside, "", [])
-    report = found.report
     first_notes = {}
     if others:
         first_notes[BOUGHT_KEY] = f"Other pairs to buy: {'; '.join(others)}."
     if result.other_scan_lenses_twice:
         named = "; ".join(map(_twice_in_brief, result.other_scan_lenses_twice))
         first_notes[TWICE_KEY] = f"Others bought twice: {named}."
-    if first_notes:
-        report = replace(
-            report,
-            beside=tuple(
-                replace(each, notes=(first_notes[each.key], *each.notes))
-                if each.key in first_notes
-                else each
-                for each in report.beside
-            ),
-        )
+    housing = _housing_words(request)
+
+    def noted(design: ReportedDesign) -> ReportedDesign:
+        first = (housing, first_notes.get(design.key, ""))
+        return replace(design, notes=(*filter(None, first), *design.notes))
+
+    return replace(
+        report,
+        designs=tuple(map(noted, report.designs)),
+        beside=tuple(map(noted, report.beside)),
+    )
+
+
+def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
+    found = reporter.report(asked, result, _beside(result), "", [])
+    request = reporter.request
+    assert isinstance(request, RelayRequest)
+    report = _with_notes(found.report, result, request)
     return replace(
         found,
         report=replace(
             report,
-            summary=" ".join(
-                filter(
-                    None,
-                    (
-                        _twice_words(result),
-                        _gain_words(result),
-                        _symmetry_words(result),
-                        _housing_words(reporter.request),
-                        report.summary,
-                    ),
-                )
+            summary=_summary(result, report),
+            # The tiles have the figures: what is said of them, and how they compare, stands here
+            searched=(
+                *filter(None, (report.summary.strip(), _gain_words(result))),
+                *map(in_plain_units, _searched(result)),
+                *report.searched,
             ),
-            searched=(*map(in_plain_units, _searched(result)), *report.searched),
         ),
+    )
+
+
+def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
+    """The report when no design does all that was asked: why, what would help, and what there is to
+    compare with all the same."""
+    if result.stopped:
+        why = "You ended the search before it had found a design."
+    else:
+        why = "No scan lens and tube lens of the catalogue do all this together."
+        if result.scan_lens_twice is not None:
+            why += f" {_figures_of_twice(result.scan_lens_twice, 'Two bought scan lenses do')}."
+    request = reporter.request
+    assert isinstance(request, RelayRequest)
+    found = reporter.nothing(asked, why, _advice(request), None)
+    report = replace(found.report, stopped=result.stopped)
+    if result.stopped:  # they were not judged alike
+        return replace(found, report=report)
+    others = reporter.report(asked, result, _beside(result), "", [])
+    shown = _with_notes(others.report, result, request)
+    report = replace(report, beside=shown.beside, measure=shown.measure)
+    return SearchResult(report, others.benches, others.on_bench)
+
+
+def _summary(result: RelayResult, report: SearchReport) -> str:
+    """What to take from it, in two or three short sentences: whether two bought lenses do better,
+    which design to take, and what symmetry costs."""
+    return " ".join(
+        filter(None, (_twice_words(result), _take(result, report), _symmetry_words(result)))
+    )
+
+
+def _take(result: RelayResult, report: SearchReport) -> str:
+    """How many lenses to take, with their figure; why, and which, the tiles and the list say."""
+    advice = result.lens_count_advice
+    chosen = next(
+        (row for row in result.by_lens_count if row.position and advice.endswith(f": {row.name}.")),
+        None,
+    )
+    if chosen is None or not chosen.position:  # it is not in the list
+        return advice[max(advice.rfind("Take "), 0) :]
+    design = report.designs[chosen.position - 1]
+    figure = report.measure.text(design.value) + (
+        " in practice" if report.measure.in_practice else ""
+    )
+    start = "Of the designs found, take" if _twice_words(result) else "Take"
+    said = f"{start} {COUNT_WORDS[chosen.lenses]}: {figure}."
+    more = re.search(r"A further lens may gain more: allow \d+\.", advice)
+    return f"{said}{why_not_the_first(result, list(report.designs))}" + (
+        f" {more.group()}" if more else ""
     )
 
 
@@ -336,14 +398,25 @@ def _twice_in_brief(design: RelayDesign) -> str:
     return f"{design.parts[0].part_number}: {', '.join(said)}"
 
 
+def _figures_of_twice(twice: RelayDesign, start: str) -> str:
+    """Two bought scan lenses and their figure, with what is not known of it."""
+    built = twice.measures.as_built
+    strehl = min(twice.measures.strehl) if built is None else built.median_strehl
+    doubt = doubt_of(twice.state) if twice.state else ""
+    known = "; ".join(filter(None, ("errors in their own making not counted", doubt)))
+    name = whitebox.short_name(twice.parts[0].part_number)
+    figure = f"{strehl:.2f}" + ("" if built is None else " in practice")
+    return f"{start}: two {name} back to back, {figure} ({known})"
+
+
 def _twice_words(result: RelayResult) -> str:
-    """That two bought scan lenses do better than the best design, first and plainly; else nothing."""
+    """That two bought scan lenses do better than the best design, plainly; else nothing."""
     best, twice = result.designs[0], result.scan_lens_twice
     if twice is None or not isinstance(best, RelayDesign) or not beats_the_best(best, twice):
         return ""
-    said = result.bought_twice.replace(" as built", " in practice").replace(" on paper", "")
-    capitals, rest = said.split(":", 1)
-    return in_plain_units(f"{capitals.capitalize()}:{rest}")
+    return (
+        f"{_figures_of_twice(twice, 'Two bought scan lenses do better than every design found')}."
+    )
 
 
 def _symmetry_words(result: RelayResult) -> str:

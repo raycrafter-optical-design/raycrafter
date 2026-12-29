@@ -380,7 +380,9 @@ class Reporter:
         left_out : sequence of str
             What only this search has to say was left out.
         """
-        built = any(design.measures.as_built is not None for design in result.designs)
+        # With no design there may still be something to compare with, which a caller may show
+        judged = result.designs or [each.design for each in beside if each.design is not None]
+        built = any(design.measures.as_built is not None for design in judged)
         groups = tie_groups([design.rank for design in result.designs])
         benches: dict[str, OpticalState] = {}
         on_bench: dict[str, list[NamedDesign]] = {}

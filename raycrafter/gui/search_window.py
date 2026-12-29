@@ -372,6 +372,7 @@ class SearchWindow(QDialog):
         self.past_page.remove_wanted.connect(self.remove_saved)
         self.past_page.clear_wanted.connect(self.clear_saved)
         self.nothing_page.change_wanted.connect(self.change_value)
+        self.nothing_page.beside_wanted.connect(lambda: self.show_page(self.compare_page))
         self.compare_page.look_closer.connect(self.look_closer)
         self.compare_page.open_wanted.connect(self.open_design)
         self.compare_page.compare_wanted.connect(self.compare_designs)
@@ -844,8 +845,9 @@ class SearchWindow(QDialog):
 
     def _show_report(self, report: SearchReport) -> None:
         self.searched_panel.show_report(report)
-        if report.designs:
+        if report.everything:
             self.compare_page.show_report(report)
+        if report.designs:
             self.show_page(self.compare_page)
             return
         form = self.search.form if self.search is not None else None

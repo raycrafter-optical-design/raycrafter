@@ -164,20 +164,51 @@ def test_two_bought_lenses_that_do_better_come_first(result):
     assert twice_sentence(twice, best).startswith("The first design is better than two bought")
 
 
-def test_the_window_has_a_row_for_each_and_no_tile(result):
-    values = scan_relay_adapter.joined_form(True).starting_values()
-    reporter = scan_relay_adapter.Reporter(
+def reporter_of_the_window():
+    return scan_relay_adapter.Reporter(
         checked_relay(ASKED),
         lambda design: scan_relay_adapter._facts(design, checked_relay(ASKED)),
         "",
         shown_as=scan_relay_adapter._up_to_the_objective,
     )
+
+
+def test_the_summary_is_short_and_what_it_leaves_out_is_said_elsewhere(result):
+    report = scan_relay_adapter._report("", result, reporter_of_the_window()).report
+    summary = report.summary
+    assert len(summary) < 420  # three lines of a window 1040 pixels wide
+    order = ["Two bought scan lenses do better", "Of the designs found, take "]
+    assert summary.startswith(order[0]) and order[1] in summary
+    assert "errors in their own making not counted" in summary
+    assert not any(each.part_number in summary for each in report.designs[0].parts)
+    assert result.lens_count_advice.split(": ")[-1] in report.searched[0]  # the parts to take
+    for design in report.everything:  # what the user must check, first
+        assert design.notes[0].startswith("Check that the next mirror's housing fits")
+
+
+def test_with_no_design_the_others_are_shown_all_the_same(result):
+    none = replace(result, designs=[], by_lens_count=[], lens_count_advice="")
+    found = scan_relay_adapter._nothing("", none, reporter_of_the_window())
+    report = found.report
+    assert not report.designs and report.try_instead
+    assert "Two bought scan lenses do: two LSM54" in report.why_nothing
+    assert {PLOSSLS_KEY, TWICE_KEY} <= {each.key for each in report.beside} == set(found.benches)
+    # They were not judged alike when the search was ended
+    ended = scan_relay_adapter._nothing(
+        "", replace(none, stopped=True), reporter_of_the_window()
+    ).report
+    assert not ended.beside and ended.stopped and "ended the search" in ended.why_nothing
+
+
+def test_the_window_has_a_row_for_each_and_no_tile(result):
+    values = scan_relay_adapter.joined_form(True).starting_values()
+    reporter = reporter_of_the_window()
     found = scan_relay_adapter._report(scan_relay_adapter.asked_in_words(values), result, reporter)
     beside = {each.key: each for each in found.report.beside}
     assert (beside[PLOSSLS_KEY].kind, beside[TWICE_KEY].kind) == (SIMPLE, BOUGHT)
     assert {PLOSSLS_KEY, TWICE_KEY} <= set(LIST_ONLY_KEYS)
-    assert "Others bought twice: Thorlabs SL50-2P2" in beside[TWICE_KEY].notes[0]
-    assert "beyond the maker's data (11.5\u00b0)" in beside[TWICE_KEY].notes[0]
+    assert "Others bought twice: Thorlabs SL50-2P2" in beside[TWICE_KEY].notes[1]
+    assert "beyond the maker's data (11.5\u00b0)" in beside[TWICE_KEY].notes[1]
     assert found.report.summary.startswith("Two bought scan lenses do better")
     assert {PLOSSLS_KEY, TWICE_KEY} <= set(found.benches)
     assert beside[PLOSSLS_KEY].title == "Two Plossl pairs"

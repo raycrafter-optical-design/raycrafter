@@ -291,6 +291,21 @@ def test_when_nothing_is_found_each_advice_leads_to_its_value(opened):
     assert window.focusWidget() is not None and window.focusWidget().isVisible()
 
 
+def test_when_nothing_is_found_what_there_is_to_compare_with_is_a_click_away(opened):
+    window, searches = opened
+    nothing, found = example_report(NOTHING), example_report(forms.TUBE_LENS)
+    searches[forms.TUBE_LENS].report = dataclasses.replace(nothing, beside=found.beside)
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert window.page is window.nothing_page
+    window.nothing_page.beside_button.click()
+    assert window.page is window.compare_page
+    assert window.compare_page.designs.chosen_key == found.beside[0].key
+    assert window.compare_page.summary.text() == nothing.why_nothing
+    searches[forms.TUBE_LENS].report = nothing
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert window.nothing_page.beside_button.isHidden()
+
+
 def test_nothing_is_said_of_adjustments_that_were_not_worked_out(opened):
     window, searches = opened
     search = searches[forms.TUBE_LENS]

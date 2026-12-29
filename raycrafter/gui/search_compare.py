@@ -126,8 +126,9 @@ class ComparePage(QWidget):
         """Compare the designs of this report."""
         self.report = report
         self.heading.show_measure(report.measure)
-        self.summary.setText(report.summary)
-        self.summary.setVisible(bool(report.summary))
+        summary = report.summary if report.designs else report.why_nothing
+        self.summary.setText(summary)
+        self.summary.setVisible(bool(summary))
         self.strip.show_report(report)
         measure = report.measure
         mark = (

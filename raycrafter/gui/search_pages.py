@@ -334,9 +334,12 @@ class NothingPage(QWidget):
     -------
     change_wanted(str)
         The key of the row of the form to go to.
+    beside_wanted()
+        Show what the designs would have been compared with.
     """
 
     change_wanted = pyqtSignal(str)
+    beside_wanted = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -360,6 +363,10 @@ class NothingPage(QWidget):
         inside.addSpacing(8)
         inside.addWidget(self.help_title)
         inside.addLayout(self.advice)
+        self.beside_button = QPushButton("Show designs to compare with")
+        self.beside_button.setAutoDefault(False)
+        self.beside_button.clicked.connect(self.beside_wanted)
+        inside.addWidget(self.beside_button, 0, Qt.AlignmentFlag.AlignLeft)
         inside.addSpacing(8)
         inside.addWidget(self.searched)
         layout = QVBoxLayout(self)
@@ -376,6 +383,7 @@ class NothingPage(QWidget):
         self.title.setText(NOTHING_YET if report.stopped else NO_DESIGN)
         self.why.setText(escape(report.why_nothing))
         self.help_title.setVisible(bool(report.try_instead))
+        self.beside_button.setVisible(bool(report.beside))
         self.searched.setText(" ".join(escape(line) for line in report.searched))
         while (item := self.advice.takeAt(0)) is not None:
             widget = item.widget()
