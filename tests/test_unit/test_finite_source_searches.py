@@ -1,6 +1,7 @@
 """The searches for light from a finite distance (#618): lenses that collimate a source, and lenses that
 image an object. Checked against the lens equation and against RayCrafter's own analyses."""
 
+import json
 import math
 from dataclasses import replace
 
@@ -8,7 +9,8 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import collimator_adapter, fast_trace, imaging_adapter
+from raycrafter.core import collimator_adapter, fast_trace, imaging_adapter, imaging_search
+from raycrafter.core.adjustments import CENTRING, GAP, Adjustment, AdjustmentAdvice, travel_words
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.imaging_request import ImagingRequest, checked_imaging
@@ -20,9 +22,10 @@ from raycrafter.core.imaging_search import (
 from raycrafter.core.lens_shapes import lens_shape_table
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.oriented_lenses import lenses_for_search
-from raycrafter.core.own_design import own_lenses
+from raycrafter.core.own_design import IDEAL_BEHIND, own_lenses
 from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.own_design_judged import collimator_judged, imaging_judged
+from raycrafter.core.searched_design import as_built
 from raycrafter.core.source_forms import (
     COLLIMATOR,
     IMAGING,
@@ -33,6 +36,7 @@ from raycrafter.core.source_forms import (
     is_wide,
 )
 from raycrafter.core.tube_lens_request import checked
+from raycrafter.core.turned_design import adjustments_turned
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog.vendors import load_catalog
 from tests.small_lens_table import NEAR_INFRARED_NM, small_catalog
@@ -114,7 +118,8 @@ def test_every_design_has_the_magnification_and_the_room(imaged):
         bench = with_object_points(replace(state), imaging_light(small))
         chief = compute_design_summary(bench).chief_ray_image_mm
         assert bench.fields[-1].height_y_mm == pytest.approx(-0.01)
-        assert chief[-2][1] / 0.01 == pytest.approx(1.0, abs=0.01)
+        # The best focus of a lens with spherical aberration is a little off the paraxial one
+        assert chief[-2][1] / 0.01 == pytest.approx(1.0, abs=0.015)
 
 
 def test_one_lens_at_1_to_1_stands_two_focal_lengths_from_object_and_image():
@@ -315,3 +320,109 @@ def test_the_forms_say_what_cannot_be():
         ({"free_space": True, "most_lenses": 1}, "free_space"),
     ):
         assert form.problem({**start, **changes})[0] == row
+
+
+# ------------------------------------------------- what the review of the searches found
+
+
+def test_lenses_of_another_focal_length_are_judged_at_the_na_of_the_source():
+    values = collimator_values(**{NA: 0.13, "beam_mm": 10.0, "longest": 58.0})
+    long, near = OpticalModel(load_catalog(), empty=True), OpticalModel(load_catalog(), empty=True)
+    long.add_lens("AC254-200-B")  # its beam would be 52 mm wide, twice the lens
+    own = judge(COLLIMATOR, values, long.state)
+    assert "Only" in " ".join(own.design.notes) and "52" in " ".join(own.design.notes)
+    near.add_lens("AC254-050-B")
+    near.flip_lens(0)
+    own = judge(COLLIMATOR, values, near.state)
+    strehl = compute_psf(own.bench, with_picture=False).strehl
+    light = compute_collimation(own.bench)
+    assert light.output_diameter_mm == pytest.approx(2 * 0.13 * 50.0, rel=0.03)
+    assert own.design.places[0][1] == pytest.approx(strehl, abs=0.03)
+
+
+def test_the_advice_is_counted_from_the_source():
+    gap = Adjustment("the first gap", GAP, 1, 1.0, 1.0, 0.1, 0.5, 0.7, 0.6, 0.2, 0.01)
+    lens = replace(gap, what="the centring of lens 1 (A)", kind=CENTRING)
+    advice = AdjustmentAdvice(
+        "", "the distance to the image", 0.3, 0.01, 0.5, 0.4, [gap, lens], [], [2], 0.0, 60, 6, 0.0
+    )
+    turned = adjustments_turned(advice, 3)
+    assert [each.number for each in turned.needed] == [2, 3] and turned.fixed_gaps == [1]
+    assert "the second gap (between lens 2 and lens 3)" in turned.advice
+    assert "centring of lens 3 (A)" in turned.advice and "The first gap can be" in turned.advice
+    assert "moving the source" in turned.advice and "distance to the image" not in turned.advice
+
+
+def test_a_gap_that_is_set_in_each_build_is_said_of_a_collimator_too():
+    model = OpticalModel(small_catalog(), empty=True)
+    model.add_lens("ACT508-400-B")
+    model.add_lens("ACT508-400-B")
+    values = collimator_values(most_lenses=2)
+    reporter = collimator_adapter.reporter_of(values)
+    design = collimator_judged(own_lenses(model.state), reporter.request)
+    built = as_built(design.state, [980.0], 4)
+    design.measures.as_built = replace(built, adjusted_gap=1)
+    shown = reporter.design(design, "", "own", 0, True)
+    assert "the first gap set for the most parallel light" in " ".join(shown.notes)
+
+
+def test_a_large_image_is_focused_by_moving_the_object(imaged):
+    design = imaged.designs[0]
+    plain = AdjustmentAdvice(
+        "", "the distance to the image", 230.0, 1.0, 0.9, 0.8, [], [], [], 0.0, 60, 6, 0.0
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(imaging_search, "advice_for_image", lambda *_others: plain)
+        same = imaging_search.advice_for_object(design, ASKED, print, bool)
+        large = imaging_search.advice_for_object(
+            design, replace(ASKED, magnification=20.0), print, bool
+        )
+    assert same is plain
+    assert large.focus_travel_mm == pytest.approx(230.0 / 400.0)
+    assert "distance to the object, \u00b10.58 mm" in large.advice
+    assert travel_words(230.4) == "230 mm" and travel_words(0.15) == "0.15 mm"
+
+
+def test_the_best_single_lens_is_listed_whatever_the_others(imaged):
+    single = replace(imaged.designs[0], name="one", parts=imaged.designs[0].parts[:1])
+    pairs = [replace(single, name=f"two {n}", parts=[*single.parts] * 2) for n in range(3)]
+    kept = imaging_search._first_with_each_count([*pairs, single], 2, fewest=1)
+    assert [each.name for each in kept] == ["two 0", "one"]
+    for row in imaged.by_lens_count:
+        assert row.position, "the best with each number of lenses is in the list"
+
+
+def test_an_imaging_result_is_valid_json_and_counts_each_pair_once(imaged):
+    json.dumps(imaged.to_plain(), allow_nan=False)
+    for each in imaged.coverage:
+        assert 0 < each.allowed <= each.looked_at
+
+
+def test_a_wide_source_has_no_builds_and_scripts_say_its_share():
+    model = OpticalModel(small_catalog(), empty=True)
+    model.add_lens("ACT508-200-B")
+    values = collimator_values(**{SOURCE_MM: 1.0})
+    own = judge(COLLIMATOR, values, model.state)
+    assert "Builds that are sharp" not in {fact.name for fact in own.design.facts}
+    assert "in practice" not in " ".join(own.design.notes)
+    found = collimator_adapter.find_turned(values, {}, (300.0, 5.0), small_catalog())
+    assert not any("their Strehl ratios differ" in line for line in found.covered)
+    assert "of the spread of its beam" in found.designs[0].notes[-1]
+
+
+def test_a_source_that_is_too_wide_or_too_narrow_is_refused_at_its_own_row():
+    form = collimator_adapter.joined_form()
+    values = {**form.starting_values(), SOURCE_MM: 50.0, NA: 0.6}
+    assert form.problem(values)[0] == "source" and "Too wide" in form.problem(values)[1]
+    with pytest.raises(ValueError, match="0.001 to 50 mm wide"):
+        collimator_adapter.find_turned(
+            collimator_values(**{SOURCE_MM: 0.0005}), {}, (None, None), small_catalog()
+        )
+
+
+def test_an_ideal_lens_behind_is_left_out_and_said():
+    own = replace(own_lenses(two_lenses().state), ideal_behind=True)
+    imaging = checked_imaging(replace(ASKED, wavelengths_nm=VISIBLE_NM))
+    request = checked(collimator_adapter.request_of(collimator_values()))
+    for judged in (imaging_judged(own, imaging), collimator_judged(own, request)):
+        assert IDEAL_BEHIND in judged.notes

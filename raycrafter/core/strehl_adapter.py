@@ -16,7 +16,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.adjustments import (
+    CENTRING,
+    GAP,
+    ORDINALS,
+    AdjustmentAdvice,
+    travel_words,
+)
 from raycrafter.core.black_box_notes import past_vendor_field
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
@@ -252,6 +258,10 @@ class Reporter:
         lens stands for the objective behind it; empty for all others.
     only_place : str
         What the place is called where a design is measured at one only.
+    gap_set_too : bool
+        With ``set_parallel``: True if a build may have a gap set beside it (``AsBuilt.adjusted_gap``).
+    focus_moves : str
+        What is moved to focus an image.
     """
 
     request: Any
@@ -261,6 +271,8 @@ class Reporter:
     shown_as: Callable[[FoundDesign], OpticalState] | None = None
     set_parallel: str = ""
     only_place: str = "middle"
+    gap_set_too: bool = False
+    focus_moves: str = "the camera or image plane"
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
         """The Strehl ratio in practice; the design's own if none was toleranced."""
@@ -304,6 +316,9 @@ class Reporter:
             value, low, high = as_built.median_strehl, as_built.low_strehl, as_built.high_strehl
         wavelengths = self.request.wavelengths_nm
         advice, focuses = design.adjustments, self.has_image and not self.set_parallel
+        set_gap = None  # the one set in each build beside the focus
+        if as_built is not None and (focuses or self.gap_set_too):
+            set_gap = as_built.adjusted_gap
         shown = design.state if self.shown_as is None else self.shown_as(design)
         return ReportedDesign(
             key=key,
@@ -322,9 +337,11 @@ class Reporter:
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice, as_built, focuses),
+            adjustments=() if advice is None else _adjustments(advice, as_built, focuses, set_gap),
             adjustments_known=advice is not None,
-            advice=() if advice is None else _advice(advice, as_built, focuses),
+            advice=()
+            if advice is None
+            else _advice(advice, as_built, self.focus_moves if focuses else "", set_gap),
             lengths=air_lengths(shown, self.has_image),
             notes=self._notes(design),
             title=title,
@@ -352,6 +369,8 @@ class Reporter:
             gap = as_built.adjusted_gap
             if self.set_parallel:
                 said = f"{self.set_parallel} set anew"
+                if self.gap_set_too and gap is not None:
+                    said += f", and the {ORDINALS[gap - 1]} gap set for the most parallel light,"
             elif not self.has_image:
                 said = "the space between the lenses set anew"
             else:
@@ -640,13 +659,12 @@ def _limit_facts(design: FoundDesign, request: SearchLimits) -> tuple[list[Fact]
 
 
 def _adjustments(
-    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool, set_gap: int | None
 ) -> tuple[Adjustment, ...]:
     """What is worth making adjustable beside the focus, and what each wins.
 
     The figure of the list and these differ where the builds of the list had a gap set too
-    (``AsBuilt.adjusted_gap``): it is said which."""
-    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    (``set_gap``): it is said which."""
     has_it = [each.kind == GAP and each.number == set_gap for each in advice.needed]
     made = []
     for number, each in enumerate(advice.needed):
@@ -679,16 +697,19 @@ def _both_ways(kind: str) -> str:
     return ", sideways and up and down" if kind == CENTRING else ""
 
 
-def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool) -> tuple[str, ...]:
-    """The focus, which is always set, and what can be fixed."""
-    if has_image:
-        said = ["The focus is always set, by moving the camera or image plane"]
+def _advice(
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, focus_moves: str, set_gap: int | None
+) -> tuple[str, ...]:
+    """The focus, which is always set by moving ``focus_moves`` (empty: the light is set parallel), and
+    what can be fixed."""
+    if focus_moves:
+        said = [f"The focus is always set, by moving {focus_moves}"]
     else:
         said = [
             f"The light is always set parallel, by {advice.focus_what.split(',')[0].split(' (')[0]}"
         ]
     said[0] += (
-        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
+        f": \u00b1{travel_words(advice.focus_travel_mm)}, to within "
         f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
@@ -699,11 +720,11 @@ def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool)
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
             f"{'plain spacers' if some else 'a plain spacer'}."
         )
-    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
     if as_built is not None and set_gap is not None and not advice.needed:
+        only = "With only the focus set" if focus_moves else "With only the light set parallel"
         said.append(
             f"The {as_built.median_strehl:.2f} above is with the {ORDINALS[set_gap - 1]} gap set too. "
-            f"With only the focus set, tolerancing suggests {advice.strehl_focus_only:.2f}."
+            f"{only}, tolerancing suggests {advice.strehl_focus_only:.2f}."
         )
     if advice.builds == advice.checked_builds:
         said.append(f"This is known only roughly, from {advice.builds} builds.")

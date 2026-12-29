@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from raycrafter.core import light_guide
-from raycrafter.core.adjustments import GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.adjustments import GAP, ORDINALS, AdjustmentAdvice, advice_sentence
 from raycrafter.core.assemblies import turned_round
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import AnyElement, ObjectPoint, OpticalState
@@ -87,10 +87,11 @@ def adjustments_turned(advice: AdjustmentAdvice, lens_count: int) -> AdjustmentA
             number = lens_count + 1 - each.number
             what = each.what.replace(f"lens {each.number}", f"lens {number}", 1)
         needed.append(replace(each, what=what, number=number))
-    return replace(
+    turned = replace(
         advice,
         needed=needed,
         tried=[],
         fixed_gaps=sorted(gap(each) for each in advice.fixed_gaps),
         focus_what="moving the source",
     )
+    return replace(turned, advice=advice_sentence(turned))

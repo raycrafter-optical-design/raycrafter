@@ -500,7 +500,7 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
         300, 6, 0.0,
     )  # fmt: skip
     advice = adjustments.beside_as_built(advice, 0.79, 0.7, built.adjusted_gap)
-    (told,) = strehl_adapter._adjustments(advice, built, has_image=True)
+    (told,) = strehl_adapter._adjustments(advice, built, True, set_gap)
     assert told.gain == (
         f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
         + said
@@ -521,7 +521,7 @@ def test_a_gap_that_is_set_in_the_list_but_not_worth_it_is_told():
     advice = adjustments.AdjustmentAdvice(
         "", "the camera", 1.0, 0.01, 0.78, 0.7, [], [], [1], 0.012, 300, 6, 0.0
     )
-    *_, told = strehl_adapter._advice(advice, built, has_image=True)
+    *_, told = strehl_adapter._advice(advice, built, "the camera", 1)
     assert told == (
         "The 0.79 above is with the first gap set too. With only the focus set, tolerancing "
         "suggests 0.78."

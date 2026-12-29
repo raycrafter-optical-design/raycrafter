@@ -21,7 +21,9 @@ import math
 import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 
+from raycrafter.core.adjustments import AdjustmentAdvice, advice_sentence
 from raycrafter.core.fast_trace import PointLight
 from raycrafter.core.imaging_request import MOST_LENSES, ImagingRequest, checked_imaging
 from raycrafter.core.imaging_task import GAP_SHARES, ImagingTask, search_imaging
@@ -384,7 +386,7 @@ def find_imaging_lenses(
     if preference_note:
         covered.append(preference_note)
     judged = list(designs)
-    designs = _first_with_each_count(designs, request.designs)
+    designs = _first_with_each_count(designs, request.designs, fewest=1)
     give_ranks(designs)
     if len(designs) > 1:
         covered.append(tie_sentence(designs))
@@ -397,7 +399,7 @@ def find_imaging_lenses(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            lambda design, tell, stop: advice_for_object(design, request, tell, stop),
             (request.as_built, request.adjustments),
             covered,
             lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),
@@ -424,6 +426,25 @@ def find_imaging_lenses(
         most_possible=MOST_LENSES,
     )
     return result
+
+
+def advice_for_object(
+    design: FoundDesign, request: ImagingRequest, progress: Progress, stop: Stop
+) -> AdjustmentAdvice:
+    """What to make adjustable. An image larger than its object is focused by moving the object: that
+    takes the magnification squared less travel than moving the image, and keeps the size of
+    the image."""
+    advice = advice_for_image(design, request, progress, stop)
+    if request.magnification <= 1.0:
+        return advice
+    shorter = 1.0 / request.magnification**2
+    advice = replace(
+        advice,
+        focus_what="the distance to the object",
+        focus_travel_mm=shorter * advice.focus_travel_mm,
+        focus_precision_mm=shorter * advice.focus_precision_mm,
+    )
+    return replace(advice, advice=advice_sentence(advice))
 
 
 def _shortlist(

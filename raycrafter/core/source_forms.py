@@ -77,6 +77,7 @@ MOST_NA = 0.6  # spherical lenses do poorly long before
 # diffraction does: what the lenses add is then compared with its width
 WIDE_FROM = 2.0
 LONGEST_SHARE, ROOM_SHARE = 1.5, 0.1  # of the focal length
+MOST_FIELD_DEG = 30.0  # what the search takes, either side of the axis
 ACROSS = (-1.0, -0.5, 0.0, 0.5, 1.0)
 
 
@@ -166,6 +167,8 @@ def collimator_form() -> SearchForm:
         if row:
             return row, why
         focal = focal_length_mm(values)
+        if 0.5 * source_spread_deg(values) > MOST_FIELD_DEG:
+            return SOURCE, f"Too wide for f = {focal:.3g} mm"
         if values["longest"] < 0.5 * focal:
             return "longest", f"Too short for f = {focal:.3g} mm"
         if values["room_mm"] >= values["longest"]:

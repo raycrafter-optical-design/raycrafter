@@ -83,6 +83,7 @@ def reporter_of(request: ImagingRequest) -> ImagingReporter:
         lambda design: _facts(design, request),
         "at the worst place of the image and the worst colour",
         only_place="",  # a point has no middle
+        focus_moves="the object" if request.magnification > 1.0 else "the camera or image plane",
     )
 
 

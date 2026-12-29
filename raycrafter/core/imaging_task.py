@@ -136,7 +136,8 @@ def _all_pairs(
         combination, gap = combination[fits], gap[fits]
         allowed, gaps_mm = task.complete(combination, gap[:, None])
         coverage.looked_at += len(first) // len(grid_mm)
-        coverage.allowed += int(allowed.sum())
+        pair = combination[allowed] @ np.array([count, 1])
+        coverage.allowed += len(np.unique(pair))  # each pair once, whatever its gaps
         combination, gaps_mm = combination[allowed], gaps_mm[allowed]
         if len(combination):
             sums = task.sums(combination, gaps_mm)

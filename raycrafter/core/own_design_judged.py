@@ -30,7 +30,7 @@ from raycrafter.core.fast_trace import Light
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
 from raycrafter.core.found_on_bench import parallel_on_the_whole, put_on_bench
 from raycrafter.core.imaging_request import ImagingRequest
-from raycrafter.core.imaging_search import imaging_light, with_object_points
+from raycrafter.core.imaging_search import advice_for_object, imaging_light, with_object_points
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.own_design import IDEAL_BEHIND, OwnLenses, has_power, in_light, on_a_bench
 from raycrafter.core.relay_measures import (
@@ -86,6 +86,10 @@ def tube_lens_judged(
     assert request.pupil_distance_mm is not None
     catalog = load_catalog() if catalog is None else catalog
     light = tube_lens_search._light(request)
+    if request.fixed_na:
+        focal_mm = _foci(own.elements, float(light.wavelengths_nm[light.reference])).focal_mm
+        if focal_mm > 0.0 and math.isfinite(focal_mm):
+            light = tube_lens_search._light_at(request, focal_mm)
     pupil_mm, notes = _distance_in_front(
         own, request.pupil_distance_mm, "The objective", request.farthest_pupil_distance_mm
     )
@@ -290,6 +294,7 @@ def collimator_judged(
             f"It makes a beam {times * request.beam_diameter_mm:.1f} mm wide, not the "
             f"{request.beam_diameter_mm:g} mm asked for"
         )
+    design.notes += _nothing_behind(own)
     assert request.least_room_behind_mm is not None
     room_mm = design.measures.room_behind_mm
     if room_mm < request.least_room_behind_mm - LONGER_MM:
@@ -320,7 +325,7 @@ def imaging_judged(
     state = with_object_points(in_light(own, light, object_mm, image_mm), light)
     refocus(state, light)
     measures = measure(state, light, catalog)
-    notes = []
+    notes = _nothing_behind(own)
     for what, is_mm, least_mm in (
         ("object", object_mm, request.least_room_object_mm),
         ("image", measures.room_behind_mm, request.least_room_image_mm),
@@ -364,7 +369,8 @@ def finished(
 
     advise: Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
     if spacing is not None:
-        expander_search._add_as_built(design, spacing, request, building, stop, None)
+        if request.as_built:
+            expander_search._add_as_built(design, spacing, request, building, stop, None)
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return expander_advice(
@@ -375,10 +381,13 @@ def finished(
                 stop=stop,
             )
     else:
-        tube_lens_search._add_as_built(design, request, building, stop)
-        advice = (
-            relay_search._advice_for_relay if isinstance(design, RelayDesign) else advice_for_image
-        )
+        if request.as_built:
+            tube_lens_search._add_as_built(design, request, building, stop)
+        advice: Callable[..., AdjustmentAdvice] = advice_for_image
+        if isinstance(design, RelayDesign):
+            advice = relay_search._advice_for_relay
+        elif isinstance(request, ImagingRequest):
+            advice = advice_for_object
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return advice(design, request, tell, stop)

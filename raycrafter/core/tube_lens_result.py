@@ -17,7 +17,7 @@ from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
-from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart
+from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart, _plain
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
 from raycrafter.core.tube_lens_request import TubeLensRequest
@@ -219,7 +219,7 @@ class TubeLensResult:
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
         return {
-            "request": asdict(self.request),
+            "request": _plain(asdict(self.request)),
             "designs": [design.to_plain() for design in self.designs],
             "single_achromat": self.single_achromat and self.single_achromat.to_plain(),
             "bought_lens": self.bought_lens and self.bought_lens.to_plain(),
@@ -388,6 +388,9 @@ def give_ranks(designs: list[FoundDesign]) -> None:
             design.rank = leader.rank
 
 
+TIE_WORDS = "Designs with the same rank are too close to say which is better"
+
+
 def tie_sentence(designs: list[FoundDesign]) -> str:
     """What the ranks mean, and how many designs share the first."""
     first = sum(design.rank == 1 for design in designs)
@@ -397,7 +400,7 @@ def tie_sentence(designs: list[FoundDesign]) -> str:
     else:
         start = ""
     return start + (
-        "Designs with the same rank are too close to say which is better: their Strehl ratios "
+        f"{TIE_WORDS}: their Strehl ratios "
         f"differ by less than {SAME_STREHL:g}, or by less than this number of builds can tell."
     )
 

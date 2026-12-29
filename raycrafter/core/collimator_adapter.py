@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from raycrafter.core.adjustments import beside_as_built
 from raycrafter.core.lens_counts import (
     LENS_COUNTS,
     CountRule,
@@ -29,6 +30,7 @@ from raycrafter.core.lens_counts import (
     lens_count_advice,
     quality_by_lens_count,
 )
+from raycrafter.core.light_guide import DIAMETER_RANGE_MM
 from raycrafter.core.search_adapter import News, Stop, air_lengths, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import COLOURS, FOCAL_WITHIN
@@ -74,7 +76,7 @@ from raycrafter.core.strehl_adapter import (
 )
 from raycrafter.core.tube_lens_adapter import SINGLE_KEY, THREES_WORDS
 from raycrafter.core.tube_lens_request import MOST_DESIGNS, TubeLensRequest, checked
-from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.tube_lens_result import TIE_WORDS, FoundDesign, TubeLensResult
 from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
 from raycrafter.core.turned_design import adjustments_turned, collimating
 
@@ -113,6 +115,7 @@ def request_of(values: Values) -> TubeLensRequest:
         designs=MOST_DESIGNS if wide else LISTED,
         as_built=not wide,
         adjustments=not wide,
+        fixed_na=True,
         **request_limits(values),
     )
 
@@ -183,7 +186,14 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
         judged, beside, list(searched), listed=listed, ended=result.stopped, rule=rule
     )
     advice = lens_count_advice(rows, rule, max(LENS_COUNTS)) if judged else ""
-    return replace(result, designs=listed, by_lens_count=rows, lens_count_advice=advice)
+    covered = [line for line in result.covered if TIE_WORDS not in line]
+    covered.append(
+        "Ranked by how much of the spread of the beam is that of the source itself, from its width. "
+        "The Strehl ratios are for a single point of it, and say little here."
+    )
+    return replace(
+        result, designs=listed, by_lens_count=rows, lens_count_advice=advice, covered=covered
+    )
 
 
 def _percent(share: float) -> str:
@@ -203,6 +213,7 @@ class CollimatorReporter(Reporter):
             "at the worst place of the source and the worst colour",
             set_parallel="the distance to the source",
             only_place="",  # a point has no middle
+            gap_set_too=True,
         )
         # A frozen dataclass
         object.__setattr__(self, "values", values)
@@ -315,6 +326,12 @@ def turned(design: FoundDesign) -> FoundDesign:
     as_built = design.measures.as_built
     if as_built is not None and as_built.adjusted_gap is not None:
         as_built = replace(as_built, adjusted_gap=count - as_built.adjusted_gap)
+    if advice is not None:
+        advice = adjustments_turned(advice, count)
+        if as_built is not None:  # says again how the listed figure differs, with the turned gap
+            advice = beside_as_built(
+                advice, as_built.median_strehl, as_built.low_strehl, as_built.adjusted_gap
+            )
     return replace(
         design,
         name=turned_name(design.name),
@@ -322,7 +339,7 @@ def turned(design: FoundDesign) -> FoundDesign:
         part_focal_lengths_mm=design.part_focal_lengths_mm[::-1],
         coatings=design.coatings[::-1],
         gaps_mm=design.gaps_mm[::-1],
-        adjustments=None if advice is None else adjustments_turned(advice, count),
+        adjustments=advice,
         measures=replace(design.measures, as_built=as_built),
     )
 
@@ -393,6 +410,11 @@ def find_turned(
         raise ValueError(f"The NA of the source must be above 0 and at most {MOST_NA:g}")
     if not values["beam_mm"] > 0.0 or not values[SOURCE_MM] >= 0.0:
         raise ValueError("The beam must be wider than 0, and the source not less than 0")
+    least_mm, most_mm = DIAMETER_RANGE_MM
+    if values[SOURCE_MM] and not least_mm <= values[SOURCE_MM] <= most_mm:
+        raise ValueError(
+            f"The source must be {least_mm:g} to {most_mm:g} mm wide, or 0 for a point"
+        )
     focal_mm = focal_length_mm(values)
     longest_mm, room_mm = lengths_mm
     values = {
@@ -409,7 +431,12 @@ def find_turned(
         if design is None or design.state is None:
             return design
         bench = collimating(design.state, values[SOURCE_MM], values[NA], request.wavelengths_nm)
-        return replace(turned(design), state=bench)
+        design = replace(turned(design), state=bench)
+        if is_wide(values):
+            share = 100.0 * parallel_share(design, values[SOURCE_MM])
+            said = f"{share:.1f} % of the spread of its beam is that of the source itself"
+            design.notes = [*design.notes, said]
+        return design
 
     return replace(
         result,
@@ -417,7 +444,6 @@ def find_turned(
         single_achromat=on_its_bench(result.single_achromat),
         # A tube lens bought whole is nothing to compare a collimator with
         bought_lens=None,
-        covered=[line for line in result.covered if "the bought" not in line],
         **_advice_turned(result),
     )
 

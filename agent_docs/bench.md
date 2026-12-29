@@ -590,10 +590,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   built as a lens that focuses onto the source, since a wavefront error is the same both ways. `turned` turns what is said of a design,
   `c.turned_design` `collimating` its bench, `adjustments_turned` the advice; so whatever counts parts or gaps must go through them. A source wider than
   `is_wide` allows is judged by `parallel_share` (the source's own spread over the whole spread), with no simulated builds. `find_turned`: for scripts.
+  `TubeLensRequest.fixed_na`: the source's NA is what is fixed, so a design (or one's own) of another focal length is measured with its own
+  beam, 2 f NA (`tube_lens_search._light_at`), never the one asked for.
   *Image an object*: `c.imaging_request` (`ImagingRequest`, `checked_imaging`), `c.imaging_task` (`ImagingTask`: for each pair and gap the
   object's distance follows from the magnification; `GAP_SHARES`, `refined`), `c.imaging_search` (`find_imaging_lenses`, `imaging_light`,
   `with_object_points`), `c.imaging_adapter`. Its fast light is `fast_trace.PointLight` (object points in place of angles). The magnification is held to
-  first order; `edge_magnification` is that of the whole object, distorted. At most two lenses. Tests `test_finite_source_searches`.
+  first order; `edge_magnification` is that of the whole object, distorted. Above 1x the focus is set by moving the object (`advice_for_object`). At most two lenses. Tests `test_finite_source_searches`.
 - **The user's own designs beside those found** (#609). `c.own_design`: `own_lenses(bench)` -> `OwnLenses` (the lenses, windows and, asked for,
   cage cubes, where they stand; `mirror_mm`, `onward_mm`: how far scanner, stop or objective stood in front, back aperture or next mirror
   behind; None where the bench does not say, then the form's distance with a note; beams that start on the first lens say nothing);
