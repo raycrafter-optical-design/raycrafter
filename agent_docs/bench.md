@@ -314,7 +314,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
   passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
-  apertures).
+  apertures). `push_image_plane` (side-view drags only; not "Move to", scripts or agents): the last lens
+  pushes the IP ahead, staying max(1 mm, f/10) in front of it, or the gap it had if less.
 - `c.image_gives_way`: "Lock focus" (`OM.focus_is_locked`, set by MW) and moves: `for_edit` is what an edit runs in
   (`keeps_instruments` does it), `gives_way` whether, `out_of_the_way` how. Tests `test_image_gives_way`.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
