@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_BEAM
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
@@ -73,7 +74,7 @@ def request_of(values: Values) -> TubeLensRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_BEAM),
     )
 
 

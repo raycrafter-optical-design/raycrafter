@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import math
 from dataclasses import dataclass, replace
+from typing import Any
 
 from raycrafter.core import availability
 from raycrafter.core.collimation import compute_collimation
@@ -70,6 +71,12 @@ class SearchFigures:
         Of lenses onto a detector, the light that the search ranks by.
     light_name : str
         What that is called (``search_report.LIGHT_NAMES``).
+    builds, builds_set : tuple of float
+        The Strehl ratio of every simulated build, and of the same ones with the scanner set.
+    wavelengths_nm : tuple of float
+        The colours that the search judged.
+    facts : tuple of (str, str, str)
+        What else the search says of the design: a name, the figure, and what it is of.
     """
 
     practice: float | None = None
@@ -80,6 +87,20 @@ class SearchFigures:
     colour_count: int = 0
     light_percent: float | None = None
     light_name: str = LIGHT_IN_A_MOUNT
+    builds: tuple[float, ...] = ()
+    builds_set: tuple[float, ...] = ()
+    wavelengths_nm: tuple[float, ...] = ()
+    facts: tuple[tuple[str, str, str], ...] = ()
+
+
+def figures_from_plain(plain: dict) -> SearchFigures:
+    """The figures that ``dataclasses.asdict`` was given, also once they went through JSON, which has no
+    tuples."""
+    kept: dict[str, Any] = {
+        key: tuple(value) if isinstance(value, list) else value for key, value in plain.items()
+    }
+    kept["facts"] = tuple(tuple(each) for each in plain.get("facts", ()))
+    return SearchFigures(**kept)
 
 
 @dataclass(frozen=True)

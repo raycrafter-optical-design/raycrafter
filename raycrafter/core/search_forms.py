@@ -17,6 +17,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_BEAM, FROM_SCANNER, limit_rows
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
@@ -614,6 +615,7 @@ def tube_lens_form() -> SearchForm:
             ),
             space_row((BEFORE, BETWEEN, BEHIND), 50.0),
             pulse_row(),
+            *limit_rows(FROM_BEAM),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -739,6 +741,7 @@ def scan_lens_form() -> SearchForm:
             longest_row(120.0, "from the first glass to the image"),
             space_row((BEFORE, BETWEEN, BEHIND), 25.0),
             pulse_row(),
+            *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -827,6 +830,7 @@ def expander_form() -> SearchForm:
             coating_row(),
             space_row((BETWEEN,), 30.0),
             pulse_row(),
+            *limit_rows(FROM_BEAM),
         ),
         sketch=sketch,
         asked=lambda values: (

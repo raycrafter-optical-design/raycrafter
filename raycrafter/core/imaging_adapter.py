@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_OBJECT
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.imaging_request import ImagingRequest, checked_imaging
 from raycrafter.core.imaging_search import find_imaging_lenses, imaging_light, shares_of
@@ -72,7 +73,7 @@ def request_of(values: Values) -> ImagingRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_OBJECT),
     )
 
 

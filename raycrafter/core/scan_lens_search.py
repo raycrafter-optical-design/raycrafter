@@ -976,7 +976,7 @@ def find_scan_lenses(
             f"for a design clearly behind the best. A build counts by its worst point of the "
             f"field at its worst wavelength of "
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
-            f"{GOOD_STREHL:g}. " + tolerance_sentence()
+            f"{GOOD_STREHL:g}. " + tolerance_sentence(request.build_limits)
         )
     if not stopped:
         stopped = advise_designs(

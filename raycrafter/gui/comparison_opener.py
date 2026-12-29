@@ -16,6 +16,7 @@ import webbrowser
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from raycrafter.core.collection_scene import CollectionScene
+from raycrafter.core.image_scene import ImageScene
 from raycrafter.report.comparison import ComparedDesign, comparison_request
 from raycrafter.report.comparison_metrics import is_detector_design
 from raycrafter.report.page_server import PageServer
@@ -57,7 +58,7 @@ class ComparisonOpener(QObject):
         self,
         designs: list[ComparedDesign],
         searched_for: str = "",
-        scene: CollectionScene | None = None,
+        scene: CollectionScene | ImageScene | None = None,
     ) -> None:
         """Build the page of these designs, a column each, then open it in the web browser.
         ``searched_for`` is the name of the search that found them, if one did, and ``scene`` what a

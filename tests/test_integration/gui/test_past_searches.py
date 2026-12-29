@@ -10,12 +10,12 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QMessageBox
 
-from raycrafter import Bench
 from raycrafter.control import past_searches
 from raycrafter.control.past_searches import LENS_GONE, PastSearches
 from raycrafter.core import search_forms as forms
 from raycrafter.core.build_fingerprint import MadeWith, made_with_now
 from raycrafter.core.design_fingerprint import plain_values
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import read_project
 from raycrafter.core.saved_searches import (
     CATALOGUE_CHANGED,
@@ -413,7 +413,7 @@ def test_the_benches_go_to_a_new_folder(make_window, monkeypatch, tmp_path):
     monkeypatch.setattr(search_window, "ask_for_folder", lambda _parent: chosen)
     window, _searches = make_window()
     run(window, TUBE)
-    bench = Bench().state
+    bench = OpticalModel(empty=True).state
     window.result.search.design = lambda _key: bench
     window.compare_page.save_button.every.trigger()
     window.compare_page.save_button.every.trigger()  # nothing is written over

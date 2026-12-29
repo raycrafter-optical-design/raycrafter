@@ -10,8 +10,9 @@ Qt code.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from raycrafter.core.build_limits import SCANNER_LIMITS, BuildLimits
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
@@ -105,6 +106,7 @@ class RelayRequest(SearchLimits):
     objective_na: float | None = None
     objective_angle_deg: float | None = None
     next_mirror: str | None = None
+    build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
     field_deg: float | None = None
     beam_diameter_mm: float | None = None

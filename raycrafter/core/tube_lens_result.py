@@ -11,15 +11,15 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core import mount_presets, project_file
+from raycrafter.core import project_file
 from raycrafter.core.adjustments import AdjustmentAdvice
+from raycrafter.core.build_limits import SET_TO_MM, BuildLimits
 from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart, _plain
 from raycrafter.core.state import OpticalState
-from raycrafter.core.tolerance_set import DEFAULT_SOURCE_DECENTRE_MM, DEFAULT_SOURCE_TILT_DEG
 from raycrafter.core.tube_lens_request import TubeLensRequest
 
 FOUND = "found"
@@ -405,18 +405,19 @@ def tie_sentence(designs: list[FoundDesign]) -> str:
     )
 
 
-def tolerance_sentence(has_image: bool = True) -> str:
+def tolerance_sentence(limits: BuildLimits, has_image: bool = True) -> str:
     """The errors that the builds are given, and what is set again in each: the image plane, or
     where there is none (a beam expander) the spacing."""
-    mount = mount_presets.DEFAULT_MOUNT
-    return (
-        f"Each build has random errors: every lens up to {mount.decentre_mm:g} mm off the axis in "
-        f"x and in y, tilted by up to {mount.tilt_deg:.2g} deg, and spaced to {mount.gap_mm:g} mm, "
-        "as in Thorlabs' lens tubes; the makers' tolerances on focal length, thickness and "
-        f"centring; the beam up to {DEFAULT_SOURCE_DECENTRE_MM:g} mm and "
-        f"{DEFAULT_SOURCE_TILT_DEG:.2g} deg off. This takes each lens to be in a mount made for its "
-        "diameter. "
-    ) + (
+    said = (
+        f"Each build has random errors: {limits.words}; and the makers' tolerances on focal length, "
+        "thickness and centring. This takes each lens to be in a mount made for its diameter. "
+    )
+    if limits.can_set_source:
+        said += (
+            "The same builds were made again with the scanner set to within "
+            f"{SET_TO_MM:g} mm of its place (as_built.each_with_source_set). "
+        )
+    return said + (
         "The image plane is refocused in each build, and one gap is set for the best image where "
         "that helps (as_built.adjusted_gap says which)."
         if has_image

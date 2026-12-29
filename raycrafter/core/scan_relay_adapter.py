@@ -16,6 +16,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from raycrafter.core.build_limits import FROM_SCANNER
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
@@ -163,7 +164,10 @@ def _usual_length_mm(values: Values) -> float | None:
 
 def request_of(values: Values) -> RelayRequest:
     """What the form asks for."""
-    limits = {**request_limits({**values, "free_space": False}), "free_space_mm": values["room_mm"]}
+    limits = {
+        **request_limits({**values, "free_space": False}, FROM_SCANNER),
+        "free_space_mm": values["room_mm"],
+    }
     return RelayRequest(
         back_aperture_mm=light_goes_onto_mm(values),
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,

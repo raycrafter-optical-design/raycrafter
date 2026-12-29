@@ -1,0 +1,98 @@
+"""The comparison page of the searches judged by an image (#622)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from raycrafter.core.image_scene import ImageScene, asked_image_scene
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.search_forms import PHANTOM_PATH, SCAN_AND_TUBE, SCAN_LENS, TUBE_LENS
+from raycrafter.core.source_forms import COLLIMATOR
+from raycrafter.report import comparison_imaging
+from raycrafter.report.comparison import (
+    ComparedDesign,
+    build_comparison_from_data,
+    comparison_request,
+)
+from raycrafter.report.comparison_metrics import SearchFigures
+
+SCENE = ImageScene(SCAN_LENS, "f = 100 mm", "lenses \u00b1 0.15 mm off centre", "Scanner")
+BUILDS = (0.7, 0.75, 0.8, 0.85, 0.9)
+
+
+def design(name: str, part: str, builds=BUILDS, builds_set=()) -> ComparedDesign:
+    model = OpticalModel(empty=True)
+    model.add_lens(part, "Thorlabs")
+    model.set_field_values(0, {"diameter_mm": 5.0, "angle_deg": 3.0, "wavelength_nm": 587.6})
+    model.autofocus()
+    figures = SearchFigures(
+        practice=0.8,
+        builds=builds,
+        builds_set=builds_set,
+        wavelengths_nm=(587.6,),
+        facts=(("Length", "107 mm", "first glass to image"),),
+    )
+    return ComparedDesign(name, "", model.state, figures)
+
+
+def page(designs: list[ComparedDesign], scene: ImageScene | None) -> str:
+    return build_comparison_from_data(
+        json.loads(json.dumps(comparison_request(designs, "scan lens", scene)))
+    )
+
+
+@pytest.fixture(scope="module")
+def scan_page() -> str:
+    better = tuple(each + 0.09 for each in BUILDS)
+    return page(
+        [
+            design("one", "AC254-100-A", builds_set=better),
+            design("two", "LA1509-A", tuple(0.5 * each for each in BUILDS), better),
+        ],
+        SCENE,
+    )
+
+
+def test_the_page_leads_with_the_builds_and_the_curves_over_the_scan(scan_page):
+    order = [
+        "the sharpest once built",
+        "Sharpness, once built",
+        "Over the scan",
+        "Field curvature",
+        "Distortion",
+        "Telecentricity",
+        "What has to be right",
+        "Parts and distances",
+    ]
+    start = scan_page.index(order[0])  # the bar above names the sections too
+    places = [scan_page.index(words, start) for words in order]
+    assert places == sorted(places)
+    assert "Mount the scanner so that it can be moved" in scan_page
+    assert scan_page.count('fill-opacity="0.35"') == 4 * len(BUILDS)  # a dot for every build
+    assert "107 mm" in scan_page and "lenses \u00b1 0.15 mm off centre" in scan_page
+
+
+def test_a_search_without_builds_says_so_and_a_collimator_has_no_plots_of_an_image():
+    bare = design("one", "AC254-100-A", builds=())
+    said = page([bare, bare], replace(SCENE, key=COLLIMATOR, source_name="Source"))
+    assert "This search simulates no builds" in said and "Spot diagram" not in said
+    assert "No builds were simulated" in page([bare, bare], SCENE)
+    swapped = replace(bare, figures=SearchFigures(facts=(("Spot radius", "2.1 \u00b5m", ""),)))
+    assert "No builds were simulated" in page([swapped, swapped], None)
+    assert "No builds were simulated" not in page([replace(bare, figures=None)], None)
+
+
+def test_light_missing_the_back_aperture_is_said_of_a_relay():
+    figures = SearchFigures(builds=BUILDS)
+    made = comparison_imaging.ImagingDesign("one", "", "A", "#123456", None, figures, None)
+    assert made.light_kept(1.0, 20.0) is None  # no beam was looked at
+    assert comparison_imaging._light_line([made], replace(SCENE, key=SCAN_AND_TUBE)) == ""
+
+
+def test_only_searches_judged_by_an_image_have_a_scene():
+    assert asked_image_scene(PHANTOM_PATH, {}, "") is None
+    scene = asked_image_scene(TUBE_LENS, {}, "f = 200 mm")
+    assert scene is not None and scene.mapping == "f-tan" and not scene.is_scanned

@@ -34,7 +34,9 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.collection_adapter import asked_scene
+from raycrafter.core.collection_scene import CollectionScene
 from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
@@ -995,13 +997,17 @@ class SearchWindow(QDialog):
         for key, (name, note), state, others in zip(keys, names, states, versions):
             # The bench with a scan mirror has one colour; the version beside it has them all
             benches = [state, *(each.state for each in others)]
-            colours = len({light.wavelength_nm for each in benches for light in each.fields})
-            figures = compared_figures(report, key, colours)
-            compared.append(ComparedDesign(name, note, state, figures))
+            colours = {light.wavelength_nm for each in benches for light in each.fields}
+            figures = compared_figures(report, key, sorted(colours))
+            judged = max(benches, key=lambda bench: len({f.wavelength_nm for f in bench.fields}))
+            compared.append(ComparedDesign(name, note, state, figures, judged))
         asked = self.result.asked
-        scene = (
-            None if asked is None else asked_scene(self.search.form.key, asked.values, asked.bench)
-        )
+        key = self.search.form.key
+        scene: CollectionScene | ImageScene | None = None
+        if asked is not None:
+            scene = asked_scene(key, asked.values, asked.bench) or asked_image_scene(
+                key, asked.values, report.asked
+            )
         self.comparison.open(compared, self.search.form.name, scene)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:

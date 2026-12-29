@@ -15,7 +15,7 @@ scale.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -169,9 +169,11 @@ def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str
     return named
 
 
-def compared_figures(report: SearchReport, key: str, colour_count: int) -> SearchFigures:
+def compared_figures(
+    report: SearchReport, key: str, wavelengths_nm: Sequence[float]
+) -> SearchFigures:
     """What the search knows of a design for the comparison page: the figures that its row and
-    card show. ``colour_count`` is how many wavelengths the search judged it at."""
+    card show. ``wavelengths_nm``: those that the search judged it at."""
     design = report.find(key)
     assert design is not None
     facts = {fact.name: fact.value for fact in design.facts}
@@ -182,15 +184,23 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
         words = facts.get(name)
         return None if words is None else float(words.removesuffix(unit))
 
+    known = [(fact.name, fact.value, fact.detail) for fact in design.facts]
+    if not practice and measure.name not in LIGHT_NAMES and design.value is not None:
+        shown = f"{design.value:.{measure.decimals}f}{measure.unit}"
+        known.insert(0, (measure.name, shown, "what the search ranks by"))
     return SearchFigures(
         practice=design.value if practice else None,
         low=design.low if practice else None,
         high=design.high if practice else None,
         length_mm=number("Length", " mm"),
         telecentric_deg=number("Telecentric to within", "\u00b0"),
-        colour_count=colour_count,
+        colour_count=len(wavelengths_nm),
         light_percent=design.value if measure.name in LIGHT_NAMES else None,
         light_name=measure.name if measure.name in LIGHT_NAMES else LIGHT_NAMES[0],
+        builds=design.builds if practice else (),
+        builds_set=design.builds_set if practice else (),
+        wavelengths_nm=tuple(wavelengths_nm),
+        facts=tuple(known),
     )
 
 
@@ -249,7 +259,7 @@ def paint_scale(
         painter.setBrush(QColor(palette.PAPER))
         for _where, figure in design.places:
             if measure.lowest <= figure <= measure.highest:
-                painter.drawEllipse(QPointF(across(figure), middle), RING_PX, RING_PX)
+                painter.drawEllipse(QPointF(across(figure), line_y), RING_PX, RING_PX)
     if value is None or not math.isfinite(value):
         painter.restore()
         return
@@ -270,6 +280,10 @@ def paint_scale(
         return
     if shows_builds:
         _paint_builds(painter, box, across, design, colour)
+        if measure.in_practice:  # the figure is the middle build's; the rings are the design's own
+            for _where, figure in design.places:
+                if measure.lowest <= figure <= measure.highest:
+                    painter.drawEllipse(QPointF(across(figure), line_y), RING_PX, RING_PX)
         painter.restore()
         return
     if design.in_builds is None and design.low is not None and design.high is not None:
@@ -324,13 +338,16 @@ def _paint_builds(
             painter.drawRect(
                 QRectF(box.left() + number * width, line_y - tall, max(width - 1.0, 1.0), tall)
             )
-    if design.in_builds is not None:
-        x = across(design.in_builds)
+    # A search by images gives the middle build; one for light the design's own figure, and nine in ten
+    marked = design.value if design.in_builds is None else design.in_builds
+    if marked is not None:
+        x = across(marked)
         painter.setPen(QPen(QColor(palette.TEXT), 1.8))
         painter.drawLine(QPointF(x, box.top()), QPointF(x, line_y + RING_PX))
     painter.setPen(QPen(QColor(palette.TEXT), 1.5))
     painter.setBrush(QColor(palette.PAPER))
-    painter.drawEllipse(QPointF(across(design.value), line_y), RING_PX, RING_PX)
+    if design.in_builds is not None:
+        painter.drawEllipse(QPointF(across(design.value), line_y), RING_PX, RING_PX)
 
 
 class _Columns:
@@ -793,7 +810,10 @@ class ScaleHeading(QWidget):
     def _paint_builds_key(self, painter: QPainter, right: float, middle: float) -> None:
         """What the ring and the upright line beside the bars of the builds are, ending at ``right``."""
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for words, is_ring in (("9 builds in 10 reach this", False), ("as designed", True)):
+        reached = "9 builds in 10 reach this"
+        if self.designs.report is not None and self.designs.report.measure.in_practice:
+            reached = "the middle build"
+        for words, is_ring in ((reached, False), ("as designed", True)):
             width = _width(painter, words)
             painter.setPen(QColor(palette.TEXT_MUTED))
             box = QRectF(right - width, middle - 8, width + 1, 16)

@@ -104,12 +104,8 @@ def simulated_builds(
         If the design cannot be toleranced.
     """
     tell(0.0, "The design as built")
-    grid = field_grid(state, wavelengths_nm)
-    terms = error_terms(state, [])
-    adjusted = _picked_gap(state, grid, terms)
-    if adjusted is not None:  # it has no error of its own
-        shimmed = (adjusted, "gap_mm")
-        terms = [term for term in terms if (term.element_index, term.error) != shimmed]
+    grid, terms, adjusted = prepared(state, wavelengths_nm)
+    shimmed = (adjusted or 0, "gap_mm")
     coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
     generator = np.random.default_rng(state.tolerances.seed)
     errors = generator.uniform(-1.0, 1.0, (builds, len(terms)))
@@ -132,6 +128,44 @@ def simulated_builds(
         strehl.append(strehl_of_build(state, grid, errors_of(coordinates, row)))
         if len(strehl) % batch == 0 or len(strehl) == builds:
             yield Builds(grid, np.array(strehl), design_strehl, adjusted)
+
+
+def prepared(
+    state: OpticalState, wavelengths_nm: list[float]
+) -> tuple[FieldGrid, list[ErrorTerm], int | None]:
+    """What the builds of a design need: where they are judged, the errors, and the gap that is set in each
+    build (its element's index; None if only the focus is), which has no error of its own."""
+    grid = field_grid(state, wavelengths_nm)
+    terms = error_terms(state, [])
+    adjusted = _picked_gap(state, grid, terms)
+    if adjusted is not None:
+        shimmed = (adjusted, "gap_mm")
+        terms = [term for term in terms if (term.element_index, term.error) != shimmed]
+    return grid, terms, adjusted
+
+
+def worst_strehls(
+    state: OpticalState,
+    grid: FieldGrid,
+    terms: Sequence[ErrorTerm],
+    adjusted: int | None,
+    errors: np.ndarray,
+) -> np.ndarray:
+    """The lowest Strehl ratio of builds with chosen errors: a row each, in the order of ``terms``. The focus,
+    and the gap ``adjusted``, are set in each as in ``simulated_builds``."""
+    coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
+    if adjusted is not None:
+        try:
+            model = imaging_model(state, grid, terms, [(adjusted, "gap_mm")])
+            errors = _with_gap_set(
+                state, model, adjusted, np.column_stack([errors, np.zeros(len(errors))])
+            )
+            coordinates = model.coordinates
+        except ValueError:  # as there: only the focus is set
+            pass
+    return np.array(
+        [strehl_of_build(state, grid, errors_of(coordinates, row)).min() for row in errors]
+    )
 
 
 def errors_of(coordinates: Coordinates, row: np.ndarray) -> dict[int, ElementErrors]:

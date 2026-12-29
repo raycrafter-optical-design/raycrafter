@@ -104,6 +104,11 @@ class AsBuilt:
         Which, from 1; None if only the image plane was moved.
     by_place : list of AsBuiltAt
         The same builds at each place of the image, or of an expander at each wavelength.
+    each : list of float
+        The worst Strehl ratio of every build.
+    each_with_source_set : list of float
+        The same builds with the scanner set to its place (``build_limits``); empty for a search
+        without one.
     """
 
     median_strehl: float
@@ -117,6 +122,8 @@ class AsBuilt:
     shimmed_gap: bool
     adjusted_gap: int | None = None
     by_place: list[AsBuiltAt] = field(default_factory=list)
+    each: list[float] = field(default_factory=list)
+    each_with_source_set: list[float] = field(default_factory=list)
 
 
 @dataclass
@@ -419,6 +426,7 @@ def _as_built_of(builds: Builds, wavelengths_nm: list[float]) -> AsBuilt:
         shimmed_gap=builds.adjusted_gap is not None,
         adjusted_gap=None if builds.adjusted_gap is None else builds.adjusted_gap + 1,
         by_place=_by_place(builds),
+        each=[float(value) for value in worst],
     )
 
 

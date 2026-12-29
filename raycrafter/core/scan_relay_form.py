@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+from raycrafter.core.build_limits import FROM_SCANNER, limit_rows
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.relay_request import PLAIN
 from raycrafter.core.search_form import (
@@ -368,6 +369,7 @@ def scan_and_tube_form(
                 held=AT_MOST,
             ),
             pulse_row(),
+            *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=asked_in_words,

@@ -478,6 +478,7 @@ def test_an_old_file_that_is_opened_is_not_the_next_to_go(private_saved_searches
         gzip.compress(b"[1]"),
         gzip.compress(b'{"format": 1, "search": "tube lens"}\n{}'),
     ],
+    ids=["not packed", "empty", "a list", "no result"],  # packed, they hold the time they were made
 )
 def test_a_file_of_another_kind_is_refused(private_saved_searches, tmp_path, packed):
     wrong = tmp_path / "wrong.raysearch"

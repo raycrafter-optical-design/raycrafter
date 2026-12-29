@@ -629,3 +629,4 @@ D: (the operator) an instrument from a paper may hold scanners: the parabolic sc
 D: a kind with a `Publication` is placed whole, with the paper's light, after a window that says what it is and links the paper. One input, the scan angle; Detach for anything else.
 W: #453's reasons were three builders beside the hand-built way, and mirrors unlike the real parts. Here the example and the instrument share one builder, and its results show no clip check of their own: the bench's do.
 D: Help's scanning examples keep the version from catalogue parts, renamed to say so. X: both there: the same thing twice.
+261229 D: results as one file + benches as an extra, not benches alone: they lose ranking, builds, settings (#620, Rob agreed).

@@ -885,3 +885,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 
 ## Log
 In `log/bench.md`: read it only before changing or reversing a decision; add new entries there.
+
+- `c.search_coverage.coverage_words(key, values)`: how thorough a search is, first in the form's outlook (#620). Change it
+  with the engine: it is a claim about it. `c.saved_searches.export_search` / `import_search`: a `.raysearch` file is the
+  saved result under another name; an imported one becomes a past search.

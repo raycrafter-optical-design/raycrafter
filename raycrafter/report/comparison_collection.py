@@ -60,6 +60,16 @@ from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedMirror
 from raycrafter.lenscatalog.catalog import UNCOATED
 from raycrafter.report.charts import DASHED, MARKERS, Chart, Reference, Series, chart_html
+from raycrafter.report.comparison_parts import (
+    SHARES,
+    Lane,
+    Lettered,
+    Strip,
+    builds_strips,
+    card,
+    listed,
+    table,
+)
 
 MOST_THREADS = 4
 ALIKE = 0.01  # designs closer than this once built are called equally good: 1 point
@@ -77,68 +87,16 @@ FATE_COLOURS = {LANDS: "#3478a8", LOST_IN_GLASS: "#d08a10", MISSES: "#a83a5e", C
 BESIDE_COLOUR = "#857a68"  # a quiet grey: what no lens behind it can change
 MAP_BINS, MAP_REACH = 44, 1.9  # of the landing maps: tiles across, half widths of the detector
 
-STYLE = """
-header { margin-bottom: 26px; }
-.verdict { font-size: 17px; line-height: 1.6; }
-.verdict p { margin: 0 0 8px; max-width: 64em; } .verdict p:last-child { margin: 0; }
-.verdict .badge { margin-right: 0; vertical-align: -4px; }
-.badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
-  border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; margin-right: 7px; flex: none; }
-.stack { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
-.plain-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-.plain-table th, .plain-table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--faint);
-  text-align: left; vertical-align: top; }
-.plain-table thead th { font-size: 13px; color: var(--text); border-bottom: 1px solid var(--line-strong); }
-.plain-table tbody th { font-weight: 500; color: var(--text-2); }
-.plain-table small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
-.plain-table tr.main td { font-size: 20px; font-weight: 650; }
-.plain-table tr.main th, .plain-table tr.strong th, .plain-table tr.strong td { font-weight: 650; color: var(--text); }
-.head-name { display: flex; align-items: flex-start; overflow-wrap: anywhere; }
-.cost { display: grid; grid-template-columns: 5.2em 1fr; align-items: start; gap: 8px; }
-.cost i { display: block; height: 12px; margin-top: 5px; border-radius: 0 4px 4px 0; min-width: 1px; }
-.fate-row { display: grid; grid-template-columns: 250px 1fr; gap: 14px; align-items: center;
-  margin: 12px 0; font-size: 13px; }
-.fate-bar { display: flex; gap: 2px; height: 28px; }
-.fate-bar span { border-radius: 4px; color: #fff; font-size: 12px; font-weight: 600; line-height: 28px;
-  text-indent: 7px; white-space: nowrap; min-width: 2px; }
-.fate-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
-.fate-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px;
-  vertical-align: -1px; }
-.maps, .parts { display: grid; gap: 20px; align-items: start; }
-.maps figure { margin: 0; } .maps figcaption { font-size: 13px; margin-top: 6px; }
-.card p.said { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
-.rooms { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; margin-top: 8px; }
-.rooms > span { display: inline-flex; align-items: center; }
-.scroll { overflow-x: auto; }
-.parts td:last-child, .parts th:last-child { text-align: right; padding-right: 0; }
-@media (max-width: 960px) { .fate-row { grid-template-columns: 1fr; gap: 4px; }
-  .maps, .parts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
-"""
-
 
 @dataclass(frozen=True)
-class CollectionDesign:
+class CollectionDesign(Lettered):
     """One design with all that the page says of it."""
 
-    name: str
-    note: str
-    letter: str
-    colour: str
     path: BuildablePath
     builds: Builds
     losses: list[Loss]
     fates: list[Fate]
     curves: dict[str, tuple[np.ndarray, np.ndarray]]
-
-    @property
-    def badge(self) -> str:
-        """Its letter in its colour, as HTML."""
-        return f'<span class="badge" style="background:{self.colour}">{self.letter}</span>'
-
-    @property
-    def heading(self) -> str:
-        """Its letter and name, as HTML."""
-        return f'<span class="head-name">{self.badge}<span>{html.escape(self.name)}</span></span>'
 
     @property
     def without_losses(self) -> float:
@@ -190,10 +148,6 @@ def _points(share: float) -> str:
     return _percent(max(share, 0.0), 1)
 
 
-def _listed(words: Sequence[str]) -> str:
-    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
-
-
 # ------------------------------------------------------------------ which one to build
 
 _HOW = {
@@ -224,10 +178,10 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
     against = ""
     if behind:
         reach = [f"{_percent(each.builds.at_least)} for {each.badge}" for each in behind]
-        against = f", against {_listed(reach)}"
+        against = f", against {listed(reach)}"
     if len(alike) > 1:
         lines = [
-            f"{_listed([each.badge for each in alike])} are <b>equally good once built</b>: in nine "
+            f"{listed([each.badge for each in alike])} are <b>equally good once built</b>: in nine "
             f"builds of ten at least {_percent(alike[-1].builds.at_least)} of the light lands on the "
             f"detector{against}."
         ]
@@ -245,9 +199,9 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
     if hidden:
         many = len(hidden) > 1
         lines.append(
-            f"With every part in its place {_listed([each.badge for each in hidden])} "
+            f"With every part in its place {listed([each.badge for each in hidden])} "
             f"{'look' if many else 'looks'} as good "
-            f"({_listed([_percent(each.builds.designed) for each in hidden])}, and {best.badge} "
+            f"({listed([_percent(each.builds.designed) for each in hidden])}, and {best.badge} "
             f"{_percent(best.builds.designed)}), but {'lose' if many else 'loses'} more when a part is "
             "off its place."
         )
@@ -261,7 +215,7 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
         reach = [f"{_percent(each.builds.adjusted_at_least)} for {each.badge}" for each in designs]
         lines.append(
             "<b>If the detector can be adjusted</b> in x, y and z for the most signal, "
-            f"nine builds in ten reach {_listed(reach)}.{_lead_once_set(designs, alike)}"
+            f"nine builds in ten reach {listed(reach)}.{_lead_once_set(designs, alike)}"
         )
     return lines
 
@@ -273,109 +227,31 @@ def _lead_once_set(designs: Sequence[CollectionDesign], alike: Sequence[Collecti
     if any(each in alike for each in lead):
         return ""
     leads = "lead" if len(lead) > 1 else "leads"
-    return f" <b>Then {_listed([each.badge for each in lead])} {leads}.</b>"
-
-
-def _symbols_key(right: float) -> str:
-    """What the ring and the bar are, at the top right of ``builds_picture``."""
-    bar_x, ring_x = right - 172.0, right - 310.0
-    return (
-        f'<g fill="{palette.TEXT}"><circle cx="{ring_x}" cy="14" r="6" fill="{palette.PAPER}" '
-        f'stroke="{palette.TEXT}" stroke-width="2"/><text x="{ring_x + 13}" y="18.5">as designed</text>'
-        f'<line x1="{bar_x}" x2="{bar_x}" y1="3" y2="25" stroke="{palette.TEXT}" stroke-width="3"/>'
-        f'<text x="{bar_x + 10}" y="18.5">nine builds in ten reach this</text></g>'
-    )
+    return f" <b>Then {listed([each.badge for each in lead])} {leads}.</b>"
 
 
 def builds_picture(designs: Sequence[CollectionDesign]) -> str:
     """Every simulated build as a dot, two lanes to a design, as SVG."""
-    width, left, right, lane, gap, top = 1120, 210, 24, 32, 22, 48
-    row = 2 * lane + gap
-    height = top + len(designs) * row + 26
-    placed = [share for each in designs for share in each.builds.as_placed]
-    low = 5.0 * math.floor(20.0 * float(np.quantile(placed, 0.005)))
-    high = min(100.0, 5.0 * math.ceil(20.0 * max(max(each.builds.adjusted) for each in designs)))
-    low = max(0.0, min(low, high - 10.0))
-
-    def across(share: float) -> float:
-        inside = min(max((100.0 * share - low) / (high - low), 0.0), 1.0)
-        return left + inside * (width - left - right)
-
-    step = 5 if high - low <= 45 else 10
-    drawn = []
-    for tick in np.arange(math.ceil(low / step) * step, high + 0.1, step):
-        x = across(tick / 100.0)
-        drawn.append(
-            f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top - 10}" y2="{height - 26}" '
-            f'stroke="{palette.TABLE_RULE}"/><text x="{x:.1f}" y="{height - 8}" text-anchor="middle" '
-            f'fill="{palette.TEXT_SECONDARY}">{tick:.0f} %</text>'
+    strips = [
+        Strip(
+            each,
+            each.builds.designed,
+            (
+                Lane("No adjustment", each.builds.as_placed, each.builds.at_least),
+                Lane(
+                    "Adjusting detector x/y/z", each.builds.adjusted, each.builds.adjusted_at_least
+                ),
+            ),
         )
-    drawn.append(_symbols_key(width - right))
-    jitter = np.random.default_rng(1).uniform(-9.0, 9.0, BUILDS)
-    for number, each in enumerate(designs):
-        first_y = top + number * row + 0.5 * lane
-        drawn.append(
-            f'<circle cx="13" cy="{first_y + 16:.1f}" r="12" fill="{each.colour}"/>'
-            f'<text x="13" y="{first_y + 20.5:.1f}" text-anchor="middle" fill="#fff" '
-            f'font-weight="700">{each.letter}</text>'
-        )
-        lanes = (
-            ("No adjustment", each.builds.as_placed, each.builds.at_least),
-            ("Adjusting detector x/y/z", each.builds.adjusted, each.builds.adjusted_at_least),
-        )
-        for which, (words, shares, reach) in enumerate(lanes):
-            y = first_y + which * lane
-            drawn.append(
-                f'<text x="{left - 16}" y="{y + 4.5:.1f}" text-anchor="end" '
-                f'fill="{palette.TEXT}">{words}</text>'
-            )
-            drawn += [
-                f'<circle cx="{across(share):.1f}" cy="{y + off:.1f}" r="2.6" fill="{each.colour}" '
-                'fill-opacity="0.35"/>'
-                for share, off in zip(shares, jitter, strict=False)
-            ]
-            x = across(reach)
-            title = f"{each.letter}, {words}: nine builds in ten reach {100.0 * reach:.1f} %"
-            ends = f'x1="{x:.1f}" x2="{x:.1f}" y1="{y - 13:.1f}" y2="{y + 13:.1f}"'
-            drawn.append(
-                f'<g><title>{title}</title><line {ends} stroke="{palette.PAPER}" stroke-width="7"/>'
-                f'<line {ends} stroke="{palette.TEXT}" stroke-width="3"/>'
-                f'<text x="{x - 8:.1f}" y="{y + 5:.1f}" text-anchor="end" font-weight="700" '
-                f'font-size="15" fill="{palette.TEXT}" stroke="{palette.PAPER}" stroke-width="5" '
-                f'paint-order="stroke">{100.0 * reach:.0f} %</text></g>'
-            )
-        x = across(each.builds.designed)
-        drawn.append(
-            f"<g><title>{each.letter} as designed: {100.0 * each.builds.designed:.1f} %</title>"
-            f'<circle cx="{x:.1f}" cy="{first_y:.1f}" r="6" fill="{palette.PAPER}" '
-            f'stroke="{palette.TEXT}" stroke-width="2"/></g>'
-        )
-    return (
-        f'<div class="scroll"><svg viewBox="0 0 {width} {height}" role="img" style="min-width:680px" '
-        f'font-size="13" aria-label="Light on the detector in {BUILDS} simulated builds of each design">'
-        f"{''.join(drawn)}</svg></div>"
-        '<p class="said">Each dot is one simulated build. As designed: with every part in its place. '
+        for each in designs
+    ]
+    return builds_strips(
+        strips,
+        SHARES,
+        f"Light on the detector in {BUILDS} simulated builds of each design",
+        "Each dot is one simulated build. As designed: with every part in its place. "
         f"\u201cAdjusting detector x/y/z\u201d: the same builds with the detector moved, by up to {TRAVEL_MM:g} mm "
-        "along x, y and z, to where most light lands.</p>"
-    )
-
-
-def _card(title: str, subtitle: str, body: str, span: str = "") -> str:
-    sub = f'<p class="sub">{html.escape(subtitle)}</p>' if subtitle else ""
-    return (
-        f'<div class="card {span}"><div class="card-head"><div><h2>{html.escape(title)}</h2>{sub}</div>'
-        f"</div>{body}</div>"
-    )
-
-
-def _table(designs: Sequence[CollectionDesign], rows: Sequence[str], first: str = "") -> str:
-    """A table with a column for each design; ``rows`` are HTML."""
-    heads = "".join(f"<th>{each.heading}</th>" for each in designs)
-    column = f'<col style="width:{76 / len(designs):.1f}%">'
-    return (
-        f'<div class="scroll"><table class="plain-table"><colgroup><col>{column * len(designs)}</colgroup>'
-        f"<thead><tr><th>{html.escape(first)}</th>{heads}</tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody></table></div>"
+        "along x, y and z, to where most light lands.",
     )
 
 
@@ -432,7 +308,7 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
                 [f"{from_place(each, CENTRE)} and {from_place(each, EDGE)}" for each in designs],
             ),
         )
-    return _table(designs, rows, "Share of the light, with transmission losses")
+    return table(designs, rows, "Share of the light, with transmission losses")
 
 
 # ------------------------------------------------------------------ what has to be right
@@ -471,7 +347,7 @@ def costs_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -> 
         rows.append(
             f"<tr><th>{kind.name_for(scene.source_name)}<small>{limit}</small></th>{''.join(cells)}</tr>"
         )
-    return _table(designs, rows, "Light lost") + (
+    return table(designs, rows, "Light lost") + (
         f'<p class="said">Per cent of all the light that leaves the {scene.source_name}: \u22122\u00a0% takes '
         "89\u00a0% on the detector to 87\u00a0%. Each error alone, at the end of its limit and in the worse direction, "
         "with all else in its place. Of several lenses, the one that minds it most is given. In the simulated "
@@ -530,7 +406,7 @@ def curve_charts(designs: Sequence[CollectionDesign], scene: CollectionScene) ->
             for each in designs
         )
         most = f'<div class="rooms">To lose at most {100.0 * FEW_POINTS:.0f}\u00a0%: {rooms}</div>'
-        cards.append(_card(title, "", chart_html(chart) + most, "span-3"))
+        cards.append(card(title, "", chart_html(chart) + most, "span-3"))
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
@@ -568,7 +444,7 @@ def fates_picture(designs: Sequence[CollectionDesign]) -> str:
                     most_by = f"<small>most by {html.escape(name)}: {_percent(share, 1)}</small>"
             cells.append(f"<td>{_percent(each.fates[number].share, 1)}{most_by}</td>")
         rows.append(f"<tr><th>{html.escape(fate.what)}</th>{''.join(cells)}</tr>")
-    return f'<div class="fate-key">{key}</div>{"".join(bars)}{_table(designs, rows)}'
+    return f'<div class="fate-key">{key}</div>{"".join(bars)}{table(designs, rows)}'
 
 
 def landing_maps(designs: Sequence[CollectionDesign]) -> str:
@@ -718,7 +594,7 @@ def subject_line(scene: CollectionScene) -> str:
     else:
         colours = [f"{each:g}" for each in scene.wavelengths_nm]
         light = (
-            f"Light of {_listed(colours)} nm from a guide {source.diameter_mm:g} mm wide with an NA of "
+            f"Light of {listed(colours)} nm from a guide {source.diameter_mm:g} mm wide with an NA of "
             f"{source.numerical_aperture:g}"
         )
     return (
@@ -751,12 +627,12 @@ def sections(
             "",
             stack(
                 f'<div class="card verdict">{said}</div>',
-                _card(
+                card(
                     "Light on the detector, once built",
                     f"{BUILDS} simulated builds of each design, with transmission losses",
                     builds_picture(designs),
                 ),
-                _card("The figures", "", figures_table(designs, scene)),
+                card("The figures", "", figures_table(designs, scene)),
             ),
         ),
         (
@@ -764,7 +640,7 @@ def sections(
             "What has to be right",
             "",
             stack(
-                _card(
+                card(
                     "The errors assumed, and what each costs",
                     f"Limits: {errors_in_words(scene.build_errors, source=scene.source_name)}",
                     costs_table(designs, scene),
@@ -777,8 +653,8 @@ def sections(
             "Where the light goes",
             "every part in its place",
             stack(
-                _card("All of the light", "", fates_picture(designs)),
-                _card("On the detector", "", landing_maps(designs)),
+                card("All of the light", "", fates_picture(designs)),
+                card("On the detector", "", landing_maps(designs)),
             ),
         ),
         (
@@ -786,7 +662,7 @@ def sections(
             "What there is to build",
             "",
             ray_diagrams
-            + stack(_card("Parts and distances", "", parts_tables(designs, scene.source_name))),
+            + stack(card("Parts and distances", "", parts_tables(designs, scene.source_name))),
         ),
     ]
 

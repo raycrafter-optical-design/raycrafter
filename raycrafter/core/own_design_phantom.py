@@ -46,6 +46,7 @@ from raycrafter.core.collection_results import (
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
+    CageCube,
     CollectionScene,
     GuideSource,
     LensSlot,
@@ -161,8 +162,16 @@ def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
     place_detector(state, scene.detector)
     add_window(state, scene.detector.part)
     gaps = [float(lenses[0].z - first_z)]
+    parts: list[LensSlot | CageCube] = [LensSlot()]
     for front, back in zip(lenses, lenses[1:]):
-        gaps += [float(back.z - front.back_z), 0.0]
+        between = state.elements[state.elements.index(front) + 1 : state.elements.index(back)]
+        cube = [each for each in between if isinstance(each, PlacedCubeSection)]
+        if cube:
+            gaps += [float(cube[0].z - front.back_z), float(back.z - cube[-1].back_z)]
+            parts.append(CageCube())
+        else:
+            gaps += [float(back.z - front.back_z), 0.0]
+        parts.append(LensSlot())
     gaps.append(float(state.image_z - lenses[-1].back_z))
     names = tuple(each.part_number or each.name for each in lenses)
     score = mounted.score(detector, off_mm)
@@ -180,7 +189,7 @@ def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
         ),
         ranking=score,
         # For the distances: what stands between the lenses is in them
-        scene=replace(scene, parts=(LensSlot(),) * len(lenses)),
+        scene=replace(scene, parts=tuple(parts)),
         notes=list(dict.fromkeys(notes)),
         state=state,
         whole_glass_score=whole.score(detector),

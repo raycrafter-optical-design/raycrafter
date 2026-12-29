@@ -322,3 +322,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 
 ## Log
 In `log/report3d.md`: read it only before changing or reversing a decision; add new entries there.
+
+- `r.comparison_parts`: letters, cards, tables and `builds_strips` (every build a dot), shared by the two pages of
+  the searches, `r.comparison_collection` (light) and `r.comparison_imaging` (image; #622). `r.comparison` picks: a
+  `CollectionScene`, an `ImageScene` with builds (or a collimator), else the plain page.

@@ -130,3 +130,4 @@ The light guide's search keeps room for error until Rob decides.
 ### 261229 The PDA45's window counts in every design (Rob)
 D: part of the detector in the searches, A-coated (Rob's choice; the maker states borosilicate, n = 1.52, and no coating). W: a user's path had the window
 and those found had not, so the comparison was unfair. N: bare, the window costs 6 to 7 points of light at these angles, coated about 0.5.
+261229 N: the PDA45 window bends steep light, so the size x NA ceiling of the fibre form went from 94.5 to 100 %.

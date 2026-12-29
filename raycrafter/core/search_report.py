@@ -289,6 +289,9 @@ class ReportedDesign:
     builds : tuple of float
         What each simulated build reaches, with nothing adjusted once it is built; empty if they were not
         kept.
+    builds_set : tuple of float
+        The same builds with the scanner set to its place (``build_limits``); empty for a search without
+        one.
     """
 
     key: str
@@ -313,6 +316,7 @@ class ReportedDesign:
     warning: str = ""
     in_builds: float | None = None
     builds: tuple[float, ...] = ()
+    builds_set: tuple[float, ...] = ()
 
     @property
     def lens_count(self) -> int:

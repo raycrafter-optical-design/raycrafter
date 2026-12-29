@@ -9,7 +9,9 @@ from raycrafter.core.source_forms import IMAGING
 
 def said(key, **values):
     form = collection_adapter.joined_form().starting_values() if key == ONTO_DETECTOR else {}
-    return " ".join(search_coverage.coverage_words(key, {**form, "cubes": True, "most_lenses": 2, **values}))
+    return " ".join(
+        search_coverage.coverage_words(key, {**form, "cubes": True, "most_lenses": 2, **values})
+    )
 
 
 @pytest.mark.parametrize("key", [PHANTOM_PATH, ONTO_DETECTOR, SCAN_LENS])

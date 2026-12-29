@@ -23,6 +23,7 @@ from dataclasses import fields, replace
 from typing import Any
 
 from raycrafter.core.adjustments import beside_as_built
+from raycrafter.core.build_limits import FROM_SOURCE
 from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.lens_counts import (
     LENS_COUNTS,
@@ -124,7 +125,7 @@ def request_of(values: Values) -> TubeLensRequest:
         as_built=not wide,
         adjustments=not wide,
         fixed_na=True,
-        **request_limits(values),
+        **request_limits(values, FROM_SOURCE),
     )
 
 

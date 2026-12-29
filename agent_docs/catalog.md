@@ -491,3 +491,20 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
 
 ## Log
 In `log/catalog.md`: read it only before changing or reversing a decision; add new entries there.
+
+## Builds of the searches judged by an image (#621, #622)
+
+- `c.build_limits`: `BuildLimits` on every request (`SearchLimits.build_limits`; a dict from `asdict` is taken too).
+  `put_on(OS)` writes them into the design's tolerances, so a later tolerance analysis starts with the same.
+  `limits_of(values, source)` reads the form; results saved before the rows existed keep the old limits
+  (`BEFORE_ROWS`). A scanner: 1 mm, and the builds are made again `with_source_set` (0.1 mm):
+  `AsBuilt.each_with_source_set`, the same random numbers, so build n is the same build.
+- `c.single_errors.SingleErrors`: one error at a time, judged as the builds (`quick_builds.prepared`,
+  `worst_strehls`; an expander by `expander_measures.strehl_of_build`). `curve` follows only the part and
+  direction that `costs` found the worst: all of them took minutes for a relay.
+- `c.image_scene.ImageScene`: what the page needs of the form. `ComparedDesign.judged` is the design as the search
+  judged it. NOT the bench: with a scan mirror on the bench, "the source" is the laser before the mirror, and moving
+  it says nothing of the scanner's place.
+- The Strehl ratio of a relay RISES with the scanner off centre: the ideal lens cuts the beam. The page gives the light
+  lost instead (`relay_measures.share_inside`).
+- Tests: `test_single_errors`, `test_comparison_imaging`.

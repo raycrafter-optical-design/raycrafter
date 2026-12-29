@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from raycrafter.core.adjustments import (
     CENTRING,
     GAP,
@@ -24,10 +26,10 @@ from raycrafter.core.adjustments import (
     travel_words,
 )
 from raycrafter.core.black_box_notes import past_vendor_field
+from raycrafter.core.build_limits import SET_TO_MM, limits_of
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
-from raycrafter.core.mount_presets import DEFAULT_MOUNT
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_adapter import (
     News,
@@ -97,9 +99,13 @@ Advice = tuple[str, str]  # the key of a row of the form, and what to do there
 # --------------------------------------------------------------- what the form asks for
 
 
-def request_limits(values: Values) -> dict[str, Any]:
-    """The two limits of the form, as the fields of a request (``SearchLimits``)."""
+def request_limits(values: Values, source_name: str = "") -> dict[str, Any]:
+    """The two limits of the form, as the fields of a request (``SearchLimits``), and how far the parts may
+    be off in its simulated builds. ``source_name``: what the light comes from (``build_limits``); empty for
+    a search that makes no builds."""
     limits: dict[str, Any] = {}
+    if source_name:
+        limits["build_limits"] = limits_of(values, source_name)
     if values[FREE_SPACE]:
         limits["free_space_mm"] = values["free_mm"]
         limits["free_space_at"] = values.get("free_where", BETWEEN)
@@ -330,6 +336,10 @@ class Reporter:
             value=value,
             low=low,
             high=high,
+            builds=() if as_built is None else tuple(round(each, 3) for each in as_built.each),
+            builds_set=()
+            if as_built is None
+            else tuple(round(each, 3) for each in as_built.each_with_source_set),
             places=self.places(design),
             curve=self.curve(design),
             drawing=drawing_of(
@@ -360,6 +370,15 @@ class Reporter:
             words = f"Strehl ratio {GOOD_STREHL:g} or more"
             name = "Builds that are sharp" if self.has_image else "Builds that are good"
             facts.append(Fact(name, good, words))
+            if as_built.each_with_source_set:
+                set_to = float(np.median(as_built.each_with_source_set))
+                facts.append(
+                    Fact(
+                        "With the scanner set",
+                        f"{set_to:.2f}",
+                        f"in practice, once the scanner is within {SET_TO_MM:g} mm of its place",
+                    )
+                )
         return (*facts, *others)
 
     def _notes(self, design: FoundDesign) -> tuple[str, ...]:
@@ -526,12 +545,9 @@ class Reporter:
         lines = [coverage_words(each, threes) for each in result.coverage]
         lines.append("The best were checked with RayCrafter's own analyses.")
         if built:
-            mount = DEFAULT_MOUNT
             lines.append(
-                f"Tolerancing: up to {self.request.as_built_builds} builds of each, every lens "
-                f"up to {mount.decentre_mm:g} mm off centre, {mount.tilt_deg:.2g}\u00b0 tilted "
-                f"and {mount.gap_mm:g} mm out of place, as in Thorlabs' lens tubes, and with the "
-                "makers' own tolerances."
+                f"Tolerancing: up to {self.request.as_built_builds} builds of each, with errors of up to: "
+                f"{self.request.build_limits.words}; and the makers' own tolerances."
             )
         return tuple(lines)
 

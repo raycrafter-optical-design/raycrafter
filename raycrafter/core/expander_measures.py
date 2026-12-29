@@ -530,6 +530,7 @@ def expander_as_built(
                 AsBuiltAt.of(light.wavelength_nm, by_colour[:, number])
                 for number, light in enumerate(lights)
             ],
+            each=[float(value) for value in values],
         )
 
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often

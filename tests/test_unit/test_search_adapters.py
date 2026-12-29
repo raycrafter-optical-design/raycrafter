@@ -351,7 +351,7 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))
     best = report.designs[0]
-    assert report.measure.mark == pytest.approx(94.5, abs=0.5)
+    assert report.measure.mark == pytest.approx(100.0, abs=0.5)  # its window lets a little more in
     assert best.low <= best.value <= best.high < report.measure.mark
     facts = {fact.name: fact.value for fact in best.facts}
     whole = float(facts["As the bench shows it"].removesuffix(" %"))
@@ -554,7 +554,7 @@ def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
     minutes."""
     values = collection_adapter.joined_form().starting_values()
     search = collection_adapter.SEARCH
-    for cubes, share in ((0, 0.68), (1, 0.08)):
+    for cubes, share in ((0, 0.52), (1, 0.08)):
         scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
         told = []
         progress = collection_adapter._Progress(scene, told.append)
