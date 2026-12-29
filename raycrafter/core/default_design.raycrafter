@@ -136,7 +136,7 @@
   "tolerances": {
     "decentre_mm": 0.15,
     "tilt_deg": 0.16666666666666666,
-    "gap_mm": 0.1,
+    "gap_mm": 0.5,
     "elements": [],
     "compensator_gaps": [],
     "auto_pick_gap": true,

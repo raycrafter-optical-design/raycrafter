@@ -164,9 +164,12 @@ def test_a_search_that_begins_with_the_bench_is_found_only_for_that_bench(progra
     assert program.past.match(better(program), values) is None
 
 
+def search_of(program, key):
+    return next(search for search in program.searches if search.form.key == key)
+
+
 def test_the_bench_counts_for_the_phantom_s_light_and_not_for_a_guide_s(program):
-    phantom, _into_guide, guide = program.searches[-3:]
-    assert (phantom.form.key, guide.form.key) == (forms.PHANTOM_PATH, forms.ONTO_DETECTOR)
+    phantom, guide = (search_of(program, key) for key in (forms.PHANTOM_PATH, forms.ONTO_DETECTOR))
     values = {search: search.form.starting_values() for search in (phantom, guide)}
     assert guide.starting_bench(values[guide]) is None
     assert phantom.starting_bench(values[phantom]) is program.bench
@@ -180,7 +183,7 @@ def test_the_bench_counts_for_the_phantom_s_light_and_not_for_a_guide_s(program)
 
 def test_a_search_from_when_one_form_had_both_sources_opens_at_that_of_its_source(program):
     """Until #616 a drop-down in one form said whether the light was a guide's or the phantom's."""
-    phantom, _into_guide, guide = program.searches[-3:]
+    phantom, guide = (search_of(program, key) for key in (forms.PHANTOM_PATH, forms.ONTO_DETECTOR))
     both = {**guide.form.starting_values(), **phantom.form.starting_values(), "field_mm": 0.6}
     for source, now_in in (("phantom", phantom), ("guide", guide)):
         asked = program.past.asked(guide, {**both, "source": source})

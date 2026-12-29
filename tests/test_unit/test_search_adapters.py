@@ -554,7 +554,7 @@ def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
     minutes."""
     values = collection_adapter.joined_form().starting_values()
     search = collection_adapter.SEARCH
-    for cubes, share in ((0, 0.52), (1, 0.08)):
+    for cubes, share in ((0, 0.52), (1, 0.05)):
         scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
         told = []
         progress = collection_adapter._Progress(scene, told.append)

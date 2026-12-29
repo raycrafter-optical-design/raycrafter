@@ -453,7 +453,7 @@ def test_the_phantoms_light_follows_the_scattering_length(application):
     readout = window.collection_readout
     assert readout.isVisible() and readout.text().startswith("Image plane: ")
     assert "% of collected light" in readout.text()
-    assert readout.text().endswith("excluding transmission losses")
+    assert readout.text().endswith("excl. transmission losses")
     table = editor.results
     ballistic_scattering = float(table.values[0].text().split("%")[0].split()[0])
     assert table.values[1].text().endswith("%")

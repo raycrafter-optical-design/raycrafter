@@ -159,6 +159,10 @@ class ToleranceDialog(ScrollingDialog):
         )
         self.mount_support = QLabel()
         self.mount_support.setObjectName("hintLabel")
+        self.mount_support.ensurePolished()
+        lines = [OWN_VALUES_HINT, *(preset.support_summary for preset in MOUNT_PRESETS.values())]
+        metrics = self.mount_support.fontMetrics()  # room for the longest, so that nothing moves
+        self.mount_support.setMinimumWidth(max(map(metrics.horizontalAdvance, lines)) + 4)
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
         self.decentre.setToolTip("The most each lens or mirror may be out of its place")

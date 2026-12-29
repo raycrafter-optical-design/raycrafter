@@ -334,7 +334,9 @@ def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     strips = []
     for each in designs:
         lanes = [
-            Lane("As placed" if each.figures.builds_set else "", each.figures.builds, each.reach)
+            Lane(
+                "No adjustment" if each.figures.builds_set else "", each.figures.builds, each.reach
+            )
         ]
         if each.reach_set is not None:
             lanes.append(Lane("Scanner set to its place", each.figures.builds_set, each.reach_set))

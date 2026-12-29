@@ -259,7 +259,7 @@ def test_comparing_designs_leaves_the_bench_its_undo_and_its_designs_alone(opene
         designs.tick_boxes[design.key].click()
     search_window.compare_page.compare_button.click()
     window.finish_pending_redraw()
-    ((compared, _searched_for),) = asked
+    ((compared, _searched_for, _scene),) = asked
     assert [each.state for each in compared] == [FOUND, FOUND]
     assert state_to_dict(model.state) == bench and model.named_designs == kept
     assert (model.history.can_undo, model.history.can_redo) == (history.can_undo, history.can_redo)

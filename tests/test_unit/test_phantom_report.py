@@ -429,7 +429,7 @@ def test_each_place_a_phantoms_share_is_shown_says_what_it_is_of_and_whether_it_
     )
     rays_only = percent_text(last.fraction_of_oba)
     assert headline_text(result) == (
-        f"Image plane: {value} of collected light   {rays_only} excluding transmission losses"
+        f"Image plane: {value} of collected light   {rays_only} excl. transmission losses"
     )
     rows = dict(emitted_rows(result))
     emitted = rows[f"Reach the {last.place}, including transmission and reflection losses"]

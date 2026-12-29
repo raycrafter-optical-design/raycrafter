@@ -61,7 +61,7 @@ def last_place_name(depth: DepthCollection) -> str:
 
 
 def headline_text(result: ScatteredCollection, full: bool = True) -> str:
-    """The status bar's line, e.g. "Image plane: 76.0% of collected light   98.0% excluding
+    """The status bar's line, e.g. "Image plane: 76.0% of collected light   98.0% excl.
     transmission losses" (only the second number where the losses are not known); a quick pass's
     line ends "(refining…)"."""
     if result.unavailable_reason or not result.depths:
@@ -77,7 +77,7 @@ def headline_text(result: ScatteredCollection, full: bool = True) -> str:
     place = last_place_name(depth).capitalize()
     text = f"{place}: {short(depth.last_share)} of collected light"
     if math.isfinite(last.with_losses.of_oba):
-        rays_only = f"{short(last.fraction_of_oba)} excluding transmission losses"
+        rays_only = f"{short(last.fraction_of_oba)} excl. transmission losses"
         text = READOUT_SEPARATOR.join((text, rays_only))
     else:
         text += ", excluding transmission losses"
