@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.design_fingerprint import plain_values
 from raycrafter.core.detector_parts import own_plain
 from raycrafter.core.search_form import (
     CHOICE,
@@ -57,6 +58,7 @@ SCROLL_BAR_PX = 12
 WIDEST_FORM_PX = 640
 FORM_WIDTH_PX = 548
 FOLD_ICON_PX = 12
+FILLING_ROUNDS = 4
 
 WRONG_STYLE = f"color: {palette.WARNING_TEXT};"  # of words that say what is wrong
 
@@ -75,6 +77,12 @@ def fold_icon(is_open: bool) -> QIcon:
     painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in corners]))
     painter.end()
     return QIcon(pixmap)
+
+
+def _are_alike(wanted: dict[str, Any], now: dict[str, Any]) -> bool:
+    """True if each of the wanted values is what it is now. A file has lists for the tuples of a
+    detector's sizes."""
+    return all(plain_values(now[key]) == plain_values(value) for key, value in wanted.items())
 
 
 class _BoxWidget:
@@ -121,6 +129,18 @@ class _BoxWidget:
 
     def _typed(self) -> None:
         self.is_typed = self.is_typed or not self.is_ours
+
+    def can_be(self, value: Any) -> bool:
+        """False for a choice that there is none of, as one from another version may be."""
+        choices = [each for each, _name in self.box.choices]
+        return not choices or value in choices
+
+    def settle(self, values: dict[str, Any]) -> None:
+        """After the page was filled in: a value counts as typed if it is not what the others give."""
+        self.lowered_from = None
+        if self.box.follows is not None:
+            given = self.box.follows(values)
+            self.is_typed = self.value() != (self.box.start if given is None else given)
 
     def name_of_choice(self) -> str:
         """What the value of a choice is called."""
@@ -463,6 +483,26 @@ class ValuesPage(QWidget):
         """Set these values; the others stay."""
         for row in self.rows.values():
             row.set_values(values)
+
+    def fill(self, values: dict[str, Any]) -> bool:
+        """Set the form to the values of a search that was run before. One that the form does not
+        have any more is left as it starts. False if any could not be set."""
+        boxes = [box for row in self.rows.values() for box in row.boxes]
+        for box in boxes:
+            if box.box.key in values and not box.can_be(values[box.box.key]):
+                values = {key: value for key, value in values.items() if key != box.box.key}
+        known = self.values().keys()
+        wanted = {key: value for key, value in values.items() if key in known}
+        for _ in range(FILLING_ROUNDS):  # one that is set may move another that follows it
+            self.set_values(wanted)
+            now = self.values()
+            if _are_alike(wanted, now):
+                break
+        for box in boxes:
+            box.settle(now)
+        self._changed()
+        now = self.values()
+        return known == wanted.keys() and _are_alike(wanted, now)
 
     @property
     def is_ready(self) -> bool:

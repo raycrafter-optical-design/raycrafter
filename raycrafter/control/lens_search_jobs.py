@@ -9,6 +9,7 @@ whichever is chosen. The agents' own jobs (``tube_lens_jobs``,
 
 from __future__ import annotations
 
+import copy
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
@@ -25,6 +26,7 @@ from raycrafter.core import (
     scan_relay_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.collection_bench_form import is_phantom
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.named_designs import NamedDesign
@@ -99,7 +101,9 @@ class WorkerRun:
     """A search under way (``search_report.RunningSearch``)."""
 
     def __init__(self, search: WorkerSearch, job_id: str, values: Mapping[str, Any]) -> None:
-        self.search, self.jobs, self.job_id = search, search.jobs, job_id
+        # A copy to have the designs, so that those of the search before stay what they are
+        self.search, self.jobs, self.job_id = copy.copy(search), search.jobs, job_id
+        self.made_with: MadeWith | None = None
         self.values = dict(values)
         # The last news of how far it is and of the best design, and what each was read as
         self._told: dict | None = None
@@ -154,6 +158,7 @@ class WorkerRun:
             raise RuntimeError(status.get("error") or CANCELLED)
         result = self.jobs.result(self.job_id)
         self.search.take_designs(result["benches"], self.values, result["versions"])
+        self.made_with = MadeWith(**result["made_with"]) if "made_with" in result else None
         return report_from_plain(result["report"])
 
 
@@ -190,6 +195,7 @@ class WorkerSearch:
         # what goes on the user's bench where that is another (``core.found_on_bench``)
         self.benches: dict[str, dict] = {}
         self.kept: dict[str, list[dict]] = {}
+        self.bench_then: OpticalState | None = None  # of a saved search: what it started with
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """Start to search with these values of the form.
@@ -207,9 +213,35 @@ class WorkerSearch:
         values: Mapping[str, Any],
         versions: dict[str, list[dict]] | None = None,
     ) -> None:
-        """Keep the designs of a search that has ended, in place of the last one's; ``values`` are
-        those it was started with."""
+        """Keep the designs of a search that has ended; ``values`` are those it was started with."""
         self.benches, self.kept = benches, versions or {}
+
+    def starting_bench(self, _values: Mapping[str, Any]) -> OpticalState | None:
+        """The design on the bench now, if a search with these values begins with it."""
+        return None
+
+    def designs_as_plain(self) -> dict[str, Any]:
+        """The designs as plain data, to be saved; ``with_designs`` takes them."""
+        return {"benches": self.benches, "versions": self.kept}
+
+    def with_designs(
+        self, plain: Mapping[str, Any], values: Mapping[str, Any], bench: OpticalState | None
+    ) -> WorkerSearch:
+        """This search with the designs of one that was saved: ``values`` and the bench are those it
+        was started with.
+
+        Raises
+        ------
+        ValueError, TypeError, KeyError
+            If they cannot be read, as those of another version may be.
+        """
+        found = copy.copy(self)
+        found.bench_then = bench
+        found.take_designs(plain["benches"], values, plain["versions"])
+        for key in found.benches:  # now, rather than when one is opened
+            WorkerSearch.design(found, key)
+            found.versions(key)
+        return found
 
     def curve(self, design: ReportedDesign) -> WorkerCurve:
         """Start to work out what lies between the points of a design's curve.
@@ -263,6 +295,20 @@ class BetterLensSearch(WorkerSearch):
         self.design_asked = design_fingerprint(now())  # what the form was made for
         self.swapped = element_index  # the lens that ``benches`` are about
 
+    def starting_bench(self, _values: Mapping[str, Any]) -> OpticalState | None:
+        """The design on the bench now."""
+        return self.now()
+
+    def _known(self) -> set[str]:
+        """The fingerprints of the bench it was started with, and of each of its designs."""
+        designs = (state_from_dict(bench) for bench in self.benches.values())
+        return {self.design_asked, *map(design_fingerprint, designs)}
+
+    @property
+    def is_bench_changed(self) -> bool:
+        """True if what is on the bench is neither of these."""
+        return design_fingerprint(self.now()) not in self._known()
+
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """As ``WorkerSearch.start``; also ValueError if the bench is no longer the form's."""
         bench = self.now()
@@ -283,17 +329,19 @@ class BetterLensSearch(WorkerSearch):
         self.swapped = values["lens"]
 
     def design(self, key: str) -> OpticalState:
-        """The bench as it is now with the lens of that design, and its gaps.
+        """The bench as it is now with the lens of that design, and its gaps; of a saved search
+        whose bench is no longer there, the bench as it was then.
 
         Raises
         ------
         ValueError
-            If the bench has changed since the search, other than to one of its designs.
+            If the bench has changed since a search that was not saved, other than to one of its
+            designs.
         """
-        found = super().design(key)
-        designs = (state_from_dict(bench) for bench in self.benches.values())
-        known = {self.design_asked, *map(design_fingerprint, designs)}
-        return lens_swap_adapter.swapped_bench(self.now(), known, found, self.swapped)
+        found, now = super().design(key), self.now()
+        if self.bench_then is not None and self.is_bench_changed:
+            now = self.bench_then
+        return lens_swap_adapter.swapped_bench(now, self._known(), found, self.swapped)
 
 
 class DetectorSearch(WorkerSearch):
@@ -303,6 +351,10 @@ class DetectorSearch(WorkerSearch):
     def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
         super().__init__(collection_adapter.joined_form(now), jobs)
         self.now = now
+
+    def starting_bench(self, values: Mapping[str, Any]) -> OpticalState | None:
+        """The design on the bench now, if the light is that of its tissue phantom."""
+        return self.now() if is_phantom(values) else None
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """As ``WorkerSearch.start``."""

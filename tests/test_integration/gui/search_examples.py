@@ -9,6 +9,7 @@ adjustable is partly made up too: the searches do not work it out yet.
 
 from __future__ import annotations
 
+import copy
 import gzip
 import json
 import math
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from raycrafter.control.past_searches import PastSearches
 from raycrafter.core import search_forms as forms
 from raycrafter.core.better_lens_form import better_lens_form
 from raycrafter.core.collection_adapter import sketch_of
@@ -32,6 +34,7 @@ from raycrafter.core.search_report import (
     SearchReport,
     report_from_plain,
 )
+from raycrafter.core.state import OpticalState
 from raycrafter.gui.search_pages import first_page_drawings
 from raycrafter.gui.search_window import SearchWindow
 
@@ -63,6 +66,7 @@ class ExampleRun:
 
     def __init__(self, search: ExampleSearch) -> None:
         self.search = search
+        self.made_with = None  # this very program
         self.fraction = 0.0
         self.ended = ""  # how: "finished early" or "cancelled"
         self.problem = ""  # why it fails, to try that
@@ -151,6 +155,20 @@ class ExampleSearch:
         """None: there is only the one."""
         return []
 
+    def starting_bench(self, _values) -> None:
+        """None: it does not begin with the bench."""
+        return None
+
+    def designs_as_plain(self) -> dict:
+        """No more than whose they are."""
+        return {"of": self.form.key}
+
+    def with_designs(self, plain, _values, _bench) -> ExampleSearch:
+        """A search of its own, as the real ones give."""
+        if plain != {"of": self.form.key}:
+            raise ValueError("these are not its designs")
+        return copy.copy(self)
+
 
 def example_searches() -> list[ExampleSearch]:
     """Every search the window can offer; the tube lens's report where there is no example."""
@@ -185,8 +203,10 @@ def example_searches() -> list[ExampleSearch]:
     ]
 
 
-def example_window() -> tuple[SearchWindow, dict[str, ExampleSearch]]:
-    """The window with the example searches, and those by their forms' keys."""
+def example_window(with_past: bool = False) -> tuple[SearchWindow, dict[str, ExampleSearch]]:
+    """The window with the example searches, and those by their forms' keys; ``with_past`` also with
+    the past searches, which are saved in the folder of the test."""
     searches = example_searches()
-    window = SearchWindow(searches, first_page_drawings())
+    past = PastSearches(searches, OpticalState, None) if with_past else None
+    window = SearchWindow(searches, first_page_drawings(), past=past)
     return window, {search.form.key: search for search in searches}

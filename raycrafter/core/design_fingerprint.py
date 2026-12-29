@@ -3,7 +3,7 @@
 A result that was worked out for a design (the gaps ``gap_search`` found) may be used for it only
 while the fingerprint is the same. Everything in the design's state counts unless it is named here
 or in ``OpticalState.optics_alone``, so whatever is added to a design later counts from the
-start. It has no Qt code.
+start. ``whole_fingerprint`` leaves nothing out. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -43,16 +43,46 @@ def design_fingerprint(state: OpticalState) -> str:
         light_guide=None if guide is None else replace(guide, light_before=None),
     )
     passes = [(places.get(each.mirror_id), each.element_count) for each in state.return_passes]
-    text = json.dumps([_plain(state_to_dict(optics)), passes], sort_keys=True)
+    text = json.dumps([plain_values(state_to_dict(optics)), passes], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def _plain(value: object) -> object:
+def whole_fingerprint(state: OpticalState) -> str:
+    """The fingerprint of everything in a design, as text.
+
+    For a result that may rest on more than the path of the light: the coatings, the tissue phantom,
+    the back aperture, which gaps are locked, names. Only what elements are called inside the program
+    does not count, as they are given new ones each time a design is made or read.
+    """
+    return fingerprint_of_plain(state_to_dict(state))
+
+
+def fingerprint_of_plain(plain: Mapping) -> str:
+    """``whole_fingerprint`` of a design that is plain data already (``state_to_dict``)."""
+    places = {
+        element["element_id"]: f"element {index}" for index, element in enumerate(plain["elements"])
+    }
+    text = json.dumps(plain_values(_placed(plain, places)), sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _placed(value: object, places: Mapping[str, str]) -> object:
+    """A value with each element's id replaced by its place."""
+    if isinstance(value, Mapping):
+        return {
+            places.get(str(key), str(key)): _placed(each, places) for key, each in value.items()
+        }
+    if isinstance(value, Sequence) and not isinstance(value, str):
+        return [_placed(each, places) for each in value]
+    return places.get(value, value) if isinstance(value, str) else value
+
+
+def plain_values(value: object) -> object:
     """A value as JSON has it, its numbers rounded to DIGITS."""
     if isinstance(value, Mapping):
-        return {str(key): _plain(each) for key, each in value.items()}
+        return {str(key): plain_values(each) for key, each in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, str):
-        return [_plain(each) for each in value]
+        return [plain_values(each) for each in value]
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return f"{value + 0.0:.{DIGITS}g}"  # (-0 is 0)
     return value
