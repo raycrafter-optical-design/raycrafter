@@ -78,8 +78,8 @@ from raycrafter.core.materials import (
     CRYSTALS,
     DIAMOND,
     IMMERSION_MEDIA,
+    PLATE_MATERIALS,
     WATER,
-    WINDOW_MATERIALS,
     check_medium,
 )
 from raycrafter.core.media import medium_index
@@ -534,7 +534,7 @@ def window_from_plate(
     """A window, if the surfaces are just a flat plate of a window material; else None.
 
     It must have two flat faces, a thickness, a glass that is one of
-    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: the
+    ``materials.PLATE_MATERIALS`` or a model glass, and nothing the window would lose: the
     faces must carry nothing RayCrafter cannot import, and their apertures must be centred and
     the same, as a window has one size. For a round window a face may have no aperture in the
     file, and it is then as wide as an imported lens of those surfaces would be
@@ -576,9 +576,9 @@ def window_from_plate(
 
 
 def _window_material(glass_name: str) -> str | None:
-    """The name a window of this glass has (as ``materials.WINDOW_MATERIALS`` spells it, or a
+    """The name a window of this glass has (as ``materials.PLATE_MATERIALS`` spells it, or a
     model glass's own); None if it is not a window material."""
-    for material in WINDOW_MATERIALS:
+    for material in PLATE_MATERIALS:
         if material.name.upper() == glass_name.upper():
             return material.name
     numbers = model_glass_numbers(glass_name)

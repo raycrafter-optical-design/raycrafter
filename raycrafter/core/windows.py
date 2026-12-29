@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from raycrafter.core import replacement
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.diode_windows import WINDOW_GLASSES
-from raycrafter.core.materials import WINDOW_MATERIALS, NamedMaterial, material_label
+from raycrafter.core.materials import PLATE_MATERIALS, NamedMaterial, material_label
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -168,9 +168,10 @@ def check_spec(
     spec: WindowSpec,
     diameter_mm: float,
     rectangle_mm: tuple[float, float] | None = None,
-    materials: tuple[NamedMaterial, ...] = WINDOW_MATERIALS,
+    materials: tuple[NamedMaterial, ...] = PLATE_MATERIALS,
 ) -> None:
-    """Refuse a window that cannot be made (``materials``: those offered for this kind of one).
+    """Refuse a window that cannot be made (``materials``: those for this kind of one;
+    the crystals of wave plates are not offered for a window, but one read from a file may have them).
 
     Raises
     ------

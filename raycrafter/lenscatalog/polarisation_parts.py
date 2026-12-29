@@ -181,7 +181,8 @@ def search_polarisation_parts(
     words, wanted_nm = text.casefold().split(), list(wavelengths_nm)
 
     def fits(part: PolarisationPart) -> bool:
-        described = f"{part.order_text} {part.family} {part.description}".casefold()
+        numbers = f"{part.order_text} {part.part_number}{'/M' if part.has_metric else ''}"
+        described = f"{numbers} {part.family} {part.description}".casefold()
         return (
             (kind is None or kind == kind_of(part))
             and all(word in described for word in words)

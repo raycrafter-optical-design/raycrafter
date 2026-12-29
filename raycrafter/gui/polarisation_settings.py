@@ -72,10 +72,6 @@ class PolarisationPlateSettings(QWidget):
         layout.addWidget(group("axis", self.axis_box))
 
         self.wavelength_box = number_box(MADE_FOR_BOX_WIDTH_PX, WAVELENGTH_RANGE_NM, 0, " nm")
-        self.wavelength_box.setToolTip(
-            "Design wavelength of the wave plate, taken as zero-order:\n"
-            "at another wavelength its retardance goes as 1/wavelength"
-        )
         self._report(self.wavelength_box, "design_wavelength_nm")
         self.extinction_box = number_box(MADE_FOR_BOX_WIDTH_PX, EXTINCTION_RANGE, 0, ":1")
         self.extinction_box.setToolTip("Extinction ratio: passed along the axis over across it")
@@ -151,6 +147,12 @@ class PolarisationPlateSettings(QWidget):
             WAVE_PLATE_PAGE if is_wave_plate(plate) else POLARISER_PAGE
         )
         show_value(self.wavelength_box, plate.design_wavelength_nm)
+        self.wavelength_box.setToolTip(
+            "Design wavelength of the wave plate"
+            if plate.crystal or plate.achromatic_nm is not None
+            else "Design wavelength of the wave plate, taken as zero-order:\n"
+            "at another wavelength its retardance goes as 1/wavelength"
+        )
         show_value(self.extinction_box, plate.extinction_ratio)
         show_value(self.diameter_box, 2.0 * lens.semi_aperture)
         show_value(self.thickness_box, spec.thickness_mm)

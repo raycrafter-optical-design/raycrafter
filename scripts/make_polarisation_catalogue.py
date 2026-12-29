@@ -12,8 +12,10 @@ How the numbers are used:
 
 - A limit ("> 95%", "< 0.25%") is taken as the value.
 - A cube lets Tp of the p light and Tp / extinction ratio of the s light through, and turns Rs of the
-  s light. What these leave of the s light is taken as lost. How much p light it turns is not stated: the
-  most it can be, all the rest. A wire grid absorbs, and the p light it does not pass is taken as absorbed.
+  s light. What these leave of the s light is taken as lost. A broadband cube turns
+  Rs / 20 of the p light (the worse end of its pages' "roughly 20:1 to 100:1"), and the rest is lost too;
+  for the laser line cubes this is not stated: the most it can be, all the rest. A wire grid
+  absorbs, and the p light it does not pass is taken as absorbed.
 - A multi-order quartz plate's page gives its thickness to 0.01 mm: its number of waves is the whole number
   (and quarter or half) nearest to what that thickness of quartz gives. The script stops where the two are
   far apart.
@@ -55,6 +57,7 @@ BROADBAND_NM = {
     "4": (1200, 1600),
 }
 CUBE_SIZES_MM = {"05": 5.0, "10": 10.0, "12": 12.7, "20": 20.0, "25": 25.4, "50": 50.8, "51": 50.8}
+BROADBAND_TURNED_EXTINCTION = 20.0  # Rs:Rp, "roughly 20:1 to 100:1, depending on the beamsplitter"
 # Of the 780 nm high power cubes the page says 780 - 808 nm
 HIGH_POWER_NM = {780: (780, 808)}
 
@@ -126,7 +129,8 @@ def broadband_cube(size_mm: float, range_nm: tuple[float, float], item: str) -> 
     p_transmitted, s_turned = (0.85, 0.93) if item == "PBS519" else (0.90, 0.95)
     coating = stated_coating_key(0.005, *range_nm)
     # The page states no clear aperture
-    return cube_record(size_mm, "N-SF1", coating, p_transmitted, s_turned, 1000.0, None)
+    cube = cube_record(size_mm, "N-SF1", coating, p_transmitted, s_turned, 1000.0, None)
+    return {**cube, "p_turned": round(s_turned / BROADBAND_TURNED_EXTINCTION, 7)}
 
 
 def line_cube(size_mm: float, wavelength_nm: float) -> dict:

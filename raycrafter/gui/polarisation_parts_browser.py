@@ -91,7 +91,10 @@ def _cube_rows(cube: CubeData) -> list[tuple[str, str]]:
     if cube.s_transmitted is not None:
         ratio = cube.p_transmitted / cube.s_transmitted
         rows.append(("Extinction", f"Tp:Ts {ratio:,.0f}:1"))
-    rows += [("Turned", f"s: Rs {percent(cube.s_turned)}"), ("Coating", escape(cube.coating))]
+    rows.append(("Turned", f"s: Rs {percent(cube.s_turned)}"))
+    if cube.p_turned:
+        rows.append(("Turned", f"Rs:Rp {cube.s_turned / cube.p_turned:,.0f}:1"))
+    rows += [("Coating", escape(cube.coating))]
     return rows
 
 

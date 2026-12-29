@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from raycrafter import Bench
 from raycrafter.core.clear_aperture import stated_clear_mm
+from raycrafter.core.cube_ways import _limits
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.polarisation import retardance_waves
+from raycrafter.core.polarisation import (
+    compute_polarisation,
+    retardance_waves,
+    straight_shares,
+    turned_shares,
+)
 from raycrafter.core.polarisation_parts import cube_of, make_part, part_of, plate_of
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.state_elements import PolarisationPlate, PolarisationPlateKind
+from raycrafter.core.tolerances import vendor_tolerances
 from raycrafter.core.windows import coating_of, stated_coating
 from raycrafter.lenscatalog.polarisation_parts import (
     PART_KINDS,
@@ -203,10 +211,8 @@ def test_a_crystal_goes_into_a_zmx_file_as_a_glass_of_its_index(tmp_path):
     model.save_zmx(path)
     opened = OpticalModel()
     opened.load_zmx(path)
-    [surface] = [each for each in opened.state.lenses[-1].surfaces if each.material_after != "air"]
-    assert refractive_index(surface.material_after, 633.0)[0] == pytest.approx(
-        refractive_index("CALCITE-E", 633.0)[0], abs=1e-4
-    )
+    plate = opened.state.lenses[-1]
+    assert plate.window is not None and plate.window.material == "CALCITE-E"
 
 
 def test_a_plate_turned_round_is_the_same_part(tmp_path):
@@ -220,3 +226,56 @@ def test_a_plate_turned_round_is_the_same_part(tmp_path):
     opened = OpticalModel()
     opened.load_project(path)
     assert opened.state.elements[index].polarisation == plate.polarisation
+
+
+def test_a_broadband_cube_turns_little_p_light_and_loses_the_rest():
+    """The maker's page: the turned light has an extinction ratio of 20:1 or more."""
+    model = OpticalModel()
+    [index] = model.add_polarisation_part("PBS251")
+    cube = model.state.elements[index].cube
+    p_turned, s_turned = turned_shares(cube)
+    assert s_turned / p_turned == pytest.approx(20.0, rel=1e-3)
+    assert p_turned + straight_shares(cube)[0] < 1.0
+
+
+def test_a_makers_cube_is_not_called_typical():
+    model = OpticalModel()
+    model.add_polarisation_part("CCM1-PBS25-633")
+    notes = " ".join(compute_polarisation(model.state, 633.0).notes)
+    assert "maker's figures" in notes and "typical" not in notes
+
+
+@pytest.mark.parametrize("number", ["PBS25-633", "PBS251", "GL10-A"])
+def test_light_a_part_is_not_made_for_is_warned_about(number):
+    model = OpticalModel()
+    model.add_polarisation_part(number)
+    assert not compute_polarisation(model.state, 633.0).warnings
+    [warning] = compute_polarisation(model.state, 1800.0).warnings
+    assert "is made for" in warning
+
+
+def test_a_metric_number_is_found():
+    [part] = search_polarisation_parts("CCM1-PBS251/M")
+    assert part.part_number == "CCM1-PBS251"
+
+
+def test_the_tolerances_of_a_plate_are_not_the_makers_of_lenses():
+    model = OpticalModel()
+    [index] = model.add_polarisation_part("GT10-A")
+    assert vendor_tolerances(model.state.elements[index]).thickness_basis.startswith("assumed")
+
+
+@pytest.mark.parametrize(
+    ("number", "ahead", "aside"),
+    [("WPBS254-VIS", (0.0, 0.75), (0.0, 0.70)), ("PBS251", (0.0, 0.90), (0.05, 0.95))],
+)
+def test_the_range_at_a_makers_cube_leaves_out_what_it_loses(number, ahead, aside):
+    """Light of which nothing is known but that it is polarised: anything from all p to all s."""
+    model = OpticalModel()
+    [index] = model.add_polarisation_part(number)
+    cube = model.state.elements[index].cube
+    (p_ahead, s_ahead), (p_aside, s_aside) = straight_shares(cube), turned_shares(cube)
+    step = SimpleNamespace(share_range=(s_ahead, p_ahead), leaves_range=(p_aside, s_aside))
+    found_ahead, found_aside = _limits(step, cube)
+    assert found_ahead == pytest.approx(ahead, abs=0.01)
+    assert found_aside == pytest.approx(aside, abs=0.01)

@@ -55,6 +55,12 @@ KINDS = (
 SPLIT_PAGE, POLARISING_PAGE = 0, 1
 WAYS = ((False, "straight", "Straight on"), (True, "turned", "Turned out of a side"))
 
+P_TOOLTIP = "Tp: share of p that goes straight on (p: along the turn, in the plane of the turn)"
+S_TOOLTIP = "Rs: share of s that is turned (s: across the plane of the turn)"
+# Added for a custom cube
+TYPICAL_P = "\n95% is typical, not a maker's value"
+TYPICAL_S = "\n99.5% is typical, not a maker's value"
+
 
 class CubeSettings(QWidget):
     """The settings of one cube.
@@ -88,13 +94,11 @@ class CubeSettings(QWidget):
         self.turned_box = self._share_box("turned_share", "Share of the light that is turned")
         self.p_box = self._share_box(
             "p_transmitted",
-            "Tp: share of p that goes straight on (p: along the turn, in the plane of the turn)\n"
-            "95% is typical, not a maker's value",
+            P_TOOLTIP + TYPICAL_P,
         )
         self.s_box = self._share_box(
             "s_turned",
-            "Rs: share of s that is turned (s: across the plane of the turn)\n"
-            "99.5% is typical, not a maker's value",
+            S_TOOLTIP + TYPICAL_S,
         )
         self.share_slot = QStackedWidget()
         for groups in (
@@ -179,6 +183,8 @@ class CubeSettings(QWidget):
             self.coating_box,
         ):
             control.setEnabled(is_custom)
+        self.p_box.setToolTip(P_TOOLTIP + (TYPICAL_P if is_custom else ""))
+        self.s_box.setToolTip(S_TOOLTIP + (TYPICAL_S if is_custom else ""))
         show_value(self.size_box, cube.thickness)
         self.kind_box.setCurrentIndex(self.kind_box.findData(cube.cube.kind))
         self.share_slot.setCurrentIndex(

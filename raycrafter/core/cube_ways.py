@@ -34,9 +34,11 @@ from raycrafter.core.polarisation import (
     PolarisationStep,
     compute_polarisation,
     percent_of,
+    straight_shares,
+    turned_shares,
 )
 from raycrafter.core.return_pass import return_of
-from raycrafter.core.state import OpticalState, PlacedLens, is_beam_splitter_cube
+from raycrafter.core.state import BeamSplitterCube, OpticalState, PlacedLens, is_beam_splitter_cube
 
 STUB_MM = 15.0  # how far beyond the cube's side the light leaving the other way is drawn
 LEAST_DRAWN = 0.005  # of the light reaching the diagonal: with less, no stub is drawn
@@ -63,7 +65,7 @@ class CubeWays:
         The leg of the folded path behind it.
     ahead, aside : float
         Of the selected field's light that reaches the diagonal, the share that goes on along the
-        design and the share that leaves the other way: together 1.
+        design and the share that leaves the other way: together 1, but for what a maker's cube loses.
     ahead_text, aside_text : str
         Both in whole percent, e.g. "81%", or "about 25%" or "1 to 95%" where a coating's
         unknown phase matters.
@@ -139,15 +141,39 @@ def _ahead_and_aside(step: PolarisationStep) -> tuple[float, float]:
     return step.share / reaching, step.leaves / reaching
 
 
-def _limits(step: PolarisationStep) -> tuple[float, float]:
-    """The least and the most that ``_ahead_and_aside``'s first can be. What reaches the cube may be
-    uncertain too, in step with what leaves it, so these are the widest that the ranges allow."""
+Limits = tuple[float, float]
+
+
+def _limits(step: PolarisationStep, cube: BeamSplitterCube) -> tuple[Limits, Limits]:
+    """The least and the most that each of ``_ahead_and_aside`` can be. What reaches the cube may be
+    uncertain too, in step with what leaves it, so these are the widest that the ranges allow.
+
+    Both shares follow from how much of the light that reaches the cube is p, and that from the ratio
+    of the two: worked out for each end of the ratio's range."""
     assert step.leaves_range is not None
+    straight, turned = straight_shares(cube), turned_shares(cube)
+    (p_ahead, s_ahead), (p_aside, s_aside) = (
+        (turned, straight) if cube.turns else (straight, turned)
+    )
     (least, most), (least_aside, most_aside) = step.share_range, step.leaves_range
-    lowest, highest = least + most_aside, most + least_aside
-    if lowest < NO_LIGHT or highest < NO_LIGHT:
-        return 0.0, 1.0
-    return least / lowest, most / highest
+    ends = []
+    for ahead, aside, p_if_unknown in ((least, most_aside, 0.0), (most, least_aside, 1.0)):
+        slope = aside * (p_ahead - s_ahead) - ahead * (p_aside - s_aside)
+        if ahead + aside < NO_LIGHT or abs(slope) < NO_LIGHT:
+            p_part = p_if_unknown  # no light, or a split, which treats p and s alike
+        else:
+            p_part = min(max((ahead * s_aside - aside * s_ahead) / slope, 0.0), 1.0)
+        ends.append(
+            (
+                s_ahead + p_part * (p_ahead - s_ahead),
+                s_aside + p_part * (p_aside - s_aside),
+            )
+        )
+    (first, first_aside), (last, last_aside) = ends
+    return (
+        (min(first, last), max(first, last)),
+        (min(first_aside, last_aside), max(first_aside, last_aside)),
+    )
 
 
 def cube_ways(state: OpticalState) -> list[CubeWays]:
@@ -170,7 +196,8 @@ def cube_ways(state: OpticalState) -> list[CubeWays]:
         ahead, aside = _ahead_and_aside(step)
         if aside < NO_LIGHT:
             continue
-        low, high = _limits(step)
+        assert isinstance(element, PlacedLens) and element.cube is not None  # it is a cube
+        limits, limits_aside = _limits(step, element.cube)
         found.append(
             CubeWays(
                 element_index=index,
@@ -178,8 +205,8 @@ def cube_ways(state: OpticalState) -> list[CubeWays]:
                 leg=leg,
                 ahead=ahead,
                 aside=aside,
-                ahead_text=way_text(ahead, (low, high)),
-                aside_text=way_text(aside, (1.0 - high, 1.0 - low)),
+                ahead_text=way_text(ahead, limits),
+                aside_text=way_text(aside, limits_aside),
                 field_shares=tuple(
                     _ahead_and_aside(results[light.wavelength_nm][index])[1]
                     for light in state.fields

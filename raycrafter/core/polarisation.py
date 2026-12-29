@@ -75,6 +75,7 @@ from raycrafter.core.beam_splitter_cube import SIDE_NAMES
 from raycrafter.core.fold_path import folds_path
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import CRYSTALS
+from raycrafter.core.polarisation_parts import part_of
 from raycrafter.core.polarisation_plates import axis_text, is_wave_plate
 from raycrafter.core.state import (
     AnyElement,
@@ -120,6 +121,10 @@ ACHROMATIC_NOTE = "{names}: taken to keep its retardance exactly over the maker'
 OUTSIDE_ACHROMATIC = (
     "{name} is made for {low:g} to {high:g} nm: its retardance at {wavelength:g} nm is not known, "
     "and is taken as unchanged"
+)
+OUTSIDE_MAKERS = (
+    "{name} is made for {made_for}: how it shares light of {wavelength:g} nm is not known, and the "
+    "maker's figures are used all the same"
 )
 CUBE_NOTE = "A beam splitter cube's diagonal is taken to lose nothing: what it does not let straight on it turns"
 MAKERS_CUBE_NOTE = (
@@ -744,6 +749,8 @@ def _followed(
         elif isinstance(element, PlacedLens) and element.polarisation is not None:
             plate = element.polarisation
             action = axis_text(plate)
+            if not is_wave_plate(plate):
+                _warn_outside_makers(result, element, wavelength_nm)
             if is_wave_plate(plate):
                 action += f", {retardance_waves(plate, wavelength_nm):.4g} waves"
                 made_for = plate.achromatic_nm
@@ -768,6 +775,7 @@ def _followed(
         elif isinstance(element, PlacedLens) and element.cube is not None:
             cube = element.cube
             assert passage.aside is not None  # as at every cube
+            _warn_outside_makers(result, element, wavelength_nm)
             side = SIDE_NAMES[cube.turn_deg]
             step = replace(
                 step,
@@ -963,11 +971,29 @@ def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
     return notes
 
 
+def _warn_outside_makers(
+    result: PolarisationResult, lens: PlacedLens, wavelength_nm: float
+) -> None:
+    """Warn, once, if a catalogue polariser or cube is met by light it is not made for."""
+    part = part_of(lens)
+    if part is None or part.suits(wavelength_nm):
+        return
+    low, high = part.wavelengths_nm
+    warning = OUTSIDE_MAKERS.format(
+        name=lens.name,
+        made_for=f"{low:g} nm" if low == high else f"{low:g} to {high:g} nm",
+        wavelength=wavelength_nm,
+    )
+    if warning not in result.warnings:
+        result.warnings.append(warning)
+
+
 def _has_typical_shares(element: AnyElement) -> bool:
     """True for a polarising cube with the shares a new one has."""
     cube = element.cube if isinstance(element, PlacedLens) else None
     return (
         cube is not None
+        and cube.s_transmitted is None  # else its maker's
         and cube.kind == CubeKind.POLARISING
         and (cube.p_transmitted, cube.s_turned)
         == (BeamSplitterCube.p_transmitted, BeamSplitterCube.s_turned)
