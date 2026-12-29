@@ -7,18 +7,22 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QModelIndex, Qt
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QHeaderView,
     QLabel,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from raycrafter import palette
 from raycrafter.core.collection import CollectionResult, WavelengthCollection, range_text
 from raycrafter.core.light_on_target import LightOnTarget, share_rows
 from raycrafter.core.plot_geometry import percent_text
@@ -29,6 +33,7 @@ from raycrafter.report.collection_report import counted_text, headline_text, unc
 from raycrafter.report.glass_report import coating_text
 
 DELIVERED_TITLE = "Light delivered"
+SECTION_RULE_PX = 2  # the dark line above a table's second section
 
 
 def glass_rows(result: TransmissionResult) -> list[tuple[str, str, str]]:
@@ -61,6 +66,19 @@ def ray_rows(each: WavelengthCollection) -> list[tuple[str, str, str]]:
     ]
 
 
+class _SectionRule(QStyledItemDelegate):
+    """Draws a dark line along the top of a table's row ``row``, if it has one."""
+
+    row: int | None = None
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        super().paint(painter, option, index)
+        if index.row() == self.row:
+            area = option.rect
+            line = QColor(palette.WARM_CHARCOAL)
+            painter.fillRect(area.left(), area.top(), area.width() + 1, SECTION_RULE_PX, line)
+
+
 class _Table(QTableWidget):
     """A read-only table whose last column, the shares, is on the right."""
 
@@ -75,9 +93,13 @@ class _Table(QTableWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # nor a frame round a current cell
         self.setAlternatingRowColors(True)
+        self.section_rule = _SectionRule(self)
+        self.setItemDelegate(self.section_rule)
 
     def show_rows(self, rows: Sequence[Sequence[str]]) -> None:
         """Show these rows instead of the last ones."""
+        self.section_rule.row = None
+        self.clearSpans()
         self.setRowCount(len(rows))
         for row, values in enumerate(rows):
             for column, value in enumerate(values):
@@ -87,6 +109,23 @@ class _Table(QTableWidget):
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                     )
                 self.setItem(row, column, item)
+
+    def show_sections(
+        self, first: Sequence[Sequence[str]], second: Sequence[Sequence[str]], bold: Sequence[int]
+    ) -> None:
+        """Show two sections with a dark line between them; ``bold`` are the rows set in bold. The
+        second's first row is its heading, over every column."""
+        self.show_rows([*first, *second])
+        if first and second:
+            self.section_rule.row = len(first)
+            self.setSpan(len(first), 0, 1, self.columnCount())
+        for row in bold:
+            for column in range(self.columnCount()):
+                item = self.item(row, column)
+                if item is not None:
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
 
     def show_whole(self) -> None:
         """Never so low that a row must be scrolled to."""
@@ -187,12 +226,21 @@ class LightDeliveredDialog(QDialog):
         rows = glass_rows(replace(glass, polarisation=None))  # which is among the shares above
         self.glass.show_rows(rows or [(glass.unavailable_reason or "None", "", "")])
 
-    def show_phantom(self, heading: str, rows: Sequence[tuple[str, str]]) -> None:
-        """Show the shares of a tissue phantom's photons that reach each place."""
+    def show_phantom(
+        self,
+        heading: str,
+        collected: Sequence[tuple[str, str]],
+        emitted: Sequence[tuple[str, str]],
+    ) -> None:
+        """Show a tissue phantom's light: ``heading`` over the shares of what the objective
+        collects, then, below a line, those of all that is emitted, whose first row is their
+        heading. In bold: that heading, and the share the optics can be improved by (the
+        second, with no glass or coating losses)."""
         self.setWindowTitle(DELIVERED_TITLE)
         self._show_losses(False)
         self.heading.setText(heading)
-        self.shares.show_rows(rows)
+        bold = [1, len(collected)] if collected and emitted else []
+        self.shares.show_sections(collected, emitted, bold)
         self.notes.setText("")
 
     def _show_losses(self, shown: bool) -> None:

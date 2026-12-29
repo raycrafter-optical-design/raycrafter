@@ -68,7 +68,6 @@ CUSTOM_NAME = "Custom phantom"
 DEFAULT_EMITTER_THICKNESS_UM = 5.0
 DEFAULT_EMITTER_RADIUS_UM = 500.0
 DEFAULT_EMITTER_DEPTH_UM = 100.0
-SUMMARY_NAME_CHARS = 20  # of the phantom's name in the status bar, which must fit 1150 px
 
 PHANTOM_KEYS = [each.name for each in dataclass_fields(TissuePhantom)]
 EMITTER_KEYS = [each.name for each in dataclass_fields(Emitter)]
@@ -277,20 +276,6 @@ def phantom_warnings(state: OpticalState) -> list[str]:
     if reason:
         warnings.append(f"The phantom's light cannot be followed through this design yet: {reason}")
     return warnings
-
-
-def phantom_summary(state: OpticalState) -> str:
-    """One short line naming the design's phantom, e.g. "Tissue phantom: Zinter 2011 l_s 100";
-    "" with none."""
-    phantom = state.tissue_phantom
-    if phantom is None:
-        return ""
-    name = (
-        phantom.name
-        if len(phantom.name) <= SUMMARY_NAME_CHARS
-        else (phantom.name[: SUMMARY_NAME_CHARS - 1] + "…")
-    )
-    return f"Tissue phantom: {name}"
 
 
 def phantom_details(state: OpticalState) -> list[str]:

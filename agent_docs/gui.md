@@ -368,8 +368,6 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `steady_text`: `SteadyWidths` / `draw_steady`: numbers that change without moving what is beside them (equal digits, room kept, percentages with room for 88.8 %). The status bar's readouts are laid out and painted with it (`status_readouts.readouts_that_fit`, `paint_readouts`); use it for any other painted line of live numbers.
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); a datasheet objective is said once ahead of both numbers (beside the GDD if there is no transmission; twice where the transmission also leaves out glass whose GDD counts); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
-- `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
-  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
@@ -408,7 +406,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
-  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
+  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 76.0% of collected light   98.0% excluding transmission losses" (the phantom is not named in the status bar: Rob) in the
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
@@ -420,7 +418,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (Rob 261209: for the web report).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
   `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
-  coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
+  coating and loss; with a phantom `show_phantom`: the shares of the light collected, less losses then rays only (bold: what the optics can be improved by), then under a dark rule (`_Table.show_sections`) the share of all emitted at each place) (#301, `c.collection`; object points
   only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).

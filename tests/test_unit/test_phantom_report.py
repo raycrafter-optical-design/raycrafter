@@ -403,7 +403,11 @@ def test_availability_is_the_single_source_of_the_afocal_phantom_rule():
 
 def test_each_place_a_phantoms_share_is_shown_says_what_it_is_of_and_whether_it_has_losses():
     """#540: the photons counted and the light less the losses stand beside one another."""
-    from raycrafter.gui.phantom_results import details_rows, headline_text
+    from raycrafter.gui.phantom_results import (
+        collected_rows,
+        emitted_rows,
+        headline_text,
+    )
     from tests.test_unit.test_scattered_collection import real_lens_phantom_state
 
     model = OpticalModel()
@@ -416,14 +420,39 @@ def test_each_place_a_phantoms_share_is_shown_says_what_it_is_of_and_whether_it_
     assert note.startswith(
         f"of the light collected, onto the {last.place}, less glass and coating losses"
     )
-    rows = dict(details_rows(result))
-    footer = rows["The same, of the light the objective collects (as in the status bar)"]
-    assert footer == share_with_error_text(
-        last.with_losses.of_oba, result.depths[0].last_share_error
+    collected = dict(collected_rows(result))
+    assert collected[
+        "Reach the image plane, including transmission and reflection losses"
+    ] == share_with_error_text(last.with_losses.of_oba, result.depths[0].last_share_error)
+    assert collected["Reach the image plane, excluding those losses"] == share_with_error_text(
+        last.fraction_of_oba, last.standard_error_of_oba
     )
-    assert headline_text(result) == f"Image plane: {value} of collected light"
-    emitted = rows[f"Reach the {last.place}, less glass and coating losses"]
+    rays_only = percent_text(last.fraction_of_oba)
+    assert headline_text(result) == (
+        f"Image plane: {value} of collected light   {rays_only} excluding transmission losses"
+    )
+    rows = dict(emitted_rows(result))
+    emitted = rows[f"Reach the {last.place}, including transmission and reflection losses"]
     flux = last.with_losses
     assert emitted == share_with_error_text(flux.of_emitted, flux.standard_error_of_emitted)
     counted = share_with_error_text(last.fraction_of_emitted, last.standard_error_of_emitted)
     assert rows[f"Reach the {last.place}"] == counted
+
+
+def test_where_the_losses_are_not_known_the_footer_says_its_number_leaves_them_out():
+    import dataclasses
+
+    from raycrafter.core.scattered_flux import PlaceFlux
+    from raycrafter.gui.phantom_results import collected_rows, headline_text
+
+    model = OpticalModel()
+    model.state = examples.phantom_relay()
+    result = model.compute_scattered_collection(photons=8192)
+    depth = result.depths[0]
+    last = dataclasses.replace(depth.places[-1], with_losses=PlaceFlux())
+    depth.places[-1] = last
+    rays_only = percent_text(last.fraction_of_oba).replace("100.0%", "100%")
+    assert headline_text(result) == (
+        f"Image plane: {rays_only} of collected light, excluding transmission losses"
+    )
+    assert collected_rows(result)[0][1] == "unknown"
