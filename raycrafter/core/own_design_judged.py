@@ -27,10 +27,10 @@ from raycrafter.core.expander_request import ExpanderRequest
 from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT
+from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
 from raycrafter.core.found_on_bench import parallel_on_the_whole, put_on_bench
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.own_design import OwnLenses, in_light, on_a_bench
+from raycrafter.core.own_design import IDEAL_BEHIND, OwnLenses, has_power, in_light, on_a_bench
 from raycrafter.core.relay_measures import (
     focus_relay,
     ideal_lens_label,
@@ -86,6 +86,7 @@ def tube_lens_judged(
     pupil_mm, notes = _distance_in_front(
         own, request.pupil_distance_mm, "The objective", request.farthest_pupil_distance_mm
     )
+    notes += _nothing_behind(own)
     state = _focused(own, light, pupil_mm)
     refocus(state, light)
     measures = measure(state, light, catalog)
@@ -107,6 +108,7 @@ def scan_lens_judged(
     mirror_mm, notes = _distance_in_front(own, room_mm, "The scan mirror", math.inf)
     if not notes:
         notes += less_mirror_room(mirror_mm, room_mm)
+    notes += _nothing_behind(own)
     state = _focused(own, light, mirror_mm)
     refocus_evenly(state, light)
     measures = measure(state, light, catalog)
@@ -135,8 +137,7 @@ def expander_judged(
     """These lenses as a beam expander, and the gap of it that is set; ``request`` is from
     ``checked_expander``. Otherwise as ``tube_lens_judged``."""
     catalog = load_catalog() if catalog is None else catalog
-    if len(own.lenses) < 2:
-        raise ValueError(TWO_LENSES)
+    _check_two_lenses(own)
     assert request.ratio is not None and request.longest_mm is not None
     light = Light(0.5 * request.beam_in_mm, 0.0, tuple(request.wavelengths_nm), False)
     start = in_light(own, light, 0.0, PLANE_BEHIND_MM)
@@ -148,7 +149,13 @@ def expander_judged(
         )
     except (ValueError, IndexError) as reason:
         raise ValueError(f"It cannot be judged: {reason}") from reason
-    if not (math.isfinite(expander.ratio) and np.isfinite(expander.strehl).all()):
+    set_gap_mm = state.elements[spacing.gap + 1].z - state.elements[spacing.gap].back_z
+    if not (
+        set_gap_mm > 0.0
+        and math.isfinite(expander.ratio)
+        and np.isfinite(expander.strehl).all()
+        and max(expander.strehl) > 0.0
+    ):
         raise ValueError(NOT_PARALLEL)
     notes = _moved_notes(own, state, spacing.gap)
     if abs(expander.ratio / request.ratio - 1.0) > RATIO_SHOWN:
@@ -171,8 +178,7 @@ def relay_judged(
     from ``checked_relay``. Otherwise as ``tube_lens_judged``. Where one ends and the other begins
     is not said on a bench: the scan lens is the lenses in front of the focus between them."""
     catalog = load_catalog() if catalog is None else catalog
-    if len(own.lenses) < 2:
-        raise ValueError(TWO_LENSES)
+    _check_two_lenses(own)
     assert request.back_aperture_mm is not None and request.longest_mm is not None
     light = light_of(request)
     wavelength_nm = float(light.wavelengths_nm[light.reference])
@@ -199,6 +205,12 @@ def relay_judged(
         notes += less_mirror_room(mirror_mm, request.least_mirror_room_mm)
     times = tube.focal_mm / scan.focal_mm
     onward_mm = own.onward_mm
+    if request.next_mirror is not None and own.next_mirror_mm is not None:
+        onward_mm = own.next_mirror_mm
+        if own.next_is_plain:
+            notes.append(
+                f"The flat mirror {onward_mm:.0f} mm behind its last lens is taken as the next mirror"
+            )
     if onward_mm is None:
         # Where the scan mirror is imaged: there the beam stands still
         onward_mm = tube.behind_mm - times**2 * (mirror_mm - scan.in_front_mm)
@@ -223,7 +235,8 @@ def relay_judged(
     measures, relay = measure_relay(
         state, light, catalog, request.back_aperture_mm, (scan.focal_mm, tube.focal_mm)
     )
-    notes += over_the_wander_limit(relay, request)
+    if math.isfinite(relay.wander_share):  # NaN with no light there, which the notes say anyway
+        notes += over_the_wander_limit(relay, request)
     if relay.relay_length_mm > request.longest_mm + LONGER_MM:
         notes.append(_longer(relay.relay_length_mm, request.longest_mm))
     notes += _light_notes(measures)
@@ -236,6 +249,15 @@ def relay_judged(
         objective_distance_mm=onward_mm,
         relay=relay,
     )
+
+
+def _check_two_lenses(own: OwnLenses) -> None:
+    if sum(has_power(each) for each in own.lenses) < 2:
+        raise ValueError(TWO_LENSES)
+
+
+def _nothing_behind(own: OwnLenses) -> list[str]:
+    return [IDEAL_BEHIND] if own.ideal_behind else []
 
 
 # ------------------------------------------------------------------------- as built
@@ -361,9 +383,11 @@ def _with_gap_longer(
 def _parallel_to_first_order(
     state: OpticalState, light: Light, gap: int | None
 ) -> tuple[OpticalState, float]:
-    """The design with its last gap (or ``gap``) set so that parallel light leaves parallel, where it
-    is far from that, and how much longer the gap became (mm)."""
-    count = len(state.elements) - 1 if gap is None else gap + 1
+    """The design with the gap in front of its last lens that is no window (or ``gap``) set so that
+    parallel light leaves parallel, where it is far from that, and how much longer the gap became
+    (mm)."""
+    last_lens = max(place for place, each in enumerate(state.elements) if has_power(each))
+    count = last_lens if gap is None else gap + 1
     wavelength_nm = float(light.wavelengths_nm[light.reference])
     first = _foci(state.elements[:count], wavelength_nm)
     last = _foci(state.elements[count:], wavelength_nm)
@@ -388,6 +412,8 @@ def _focused(own: OwnLenses, light: Light, in_front_mm: float) -> OpticalState:
         model.autofocus(move_source=False, criterion=FOCUS_ON_WAVEFRONT)
     except ValueError as reason:
         raise ValueError(NO_FOCUS) from reason
+    if not comes_to_a_focus(model.state):
+        raise ValueError(NO_FOCUS)
     return model.state
 
 
@@ -487,7 +513,7 @@ def _moved_notes(own: OwnLenses, state: OpticalState, gap: int) -> list[str]:
     if abs(is_mm - was_mm) < 0.05:
         return []
     return [
-        f"The distance behind lens {gap + 1} is {is_mm:.2f} mm here, not {was_mm:.2f} mm as on its "
+        f"The distance behind {own.parts[gap].part_number} is {is_mm:.2f} mm here, not {was_mm:.2f} mm as on its "
         "bench: so the light leaves parallel"
     ]
 

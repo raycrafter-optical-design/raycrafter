@@ -26,12 +26,13 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from raycrafter.core import fold_path
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_form import SearchForm
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedMirror
 
 # The kinds of design in a report
 FOUND = "found"  # by the search
@@ -41,6 +42,7 @@ PRESENT = "present"  # the design on the bench, when one of its lenses is to be 
 OWN = "own"  # a design of the user's, added to compare it with those found
 
 DRAWING_RAYS = 5  # of each field, in a design's drawing
+UP_DEG = 90.0  # a mirror's ``turn_deg`` that sends the light up the page
 NO_VALUE = "\u2014"
 
 
@@ -654,10 +656,18 @@ def drawing_of(
             drawn.fields = kept
             drawn.selected_field_index = 0
     trace = trace_fast(drawn, ray_count=DRAWING_RAYS, exact_lit_pupil=False)
+    if not fold_path.is_in_side_plane(drawn):  # as a pair of scan mirrors: folded flat instead
+        mirrors = [each for each in drawn.elements if isinstance(each, PlacedMirror)]
+        for number, mirror in enumerate(mirrors):
+            mirror.turn_deg = UP_DEG if number % 2 == 0 else -UP_DEG
     drawing = folded_drawing(drawn, trace.paths, trace.aperture_open_diameters_mm)
     # Where parallel light starts says nothing; a guide or an object is drawn as wide as it shines
     starts = np.array([[ray[0][0], ray[1][0]] for rays in drawing.rays for ray in rays])
-    source = [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
+    source = (
+        []
+        if not len(starts)
+        else [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
+    )
     drawing = levelled(replace(drawing, source=source if drawn.has_finite_object else []))
     return drawing if with_image else replace(drawing, image=None)
 

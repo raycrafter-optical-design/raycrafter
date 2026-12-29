@@ -4,6 +4,7 @@ one that a worker process judges for real."""
 import copy
 import dataclasses
 import time
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QEvent
@@ -13,9 +14,11 @@ from raycrafter.control.past_searches import AskedSearch
 from raycrafter.control.search_results_view import plain_report
 from raycrafter.core import search_forms as forms
 from raycrafter.core import tube_lens_adapter
+from raycrafter.core.build_fingerprint import made_with_now
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.project_file import save_project
+from raycrafter.core.saved_searches import SavedSearch
 from raycrafter.core.search_report import OWN
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.own_designs import AddedDesign, with_title
@@ -72,6 +75,9 @@ class Past:
 
     def refresh(self) -> None:
         pass
+
+    def marks(self, _saved) -> list:
+        return []
 
     def is_bench_changed(self, _search) -> bool:
         return False
@@ -269,3 +275,61 @@ def _ideal_bench() -> OpticalState:
     model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 50.0))
     return model.state
+
+
+def test_a_result_opened_again_gets_the_design_that_was_being_judged(opened):
+    window, _search, judges, _own = opened
+    found(window)
+    before = window.result
+    before.file = saved = SavedSearch(
+        search=window.search.form.key,
+        name="",
+        question="",
+        values={},
+        asked="",
+        said=(),
+        made_with=made_with_now(),
+        is_stopped=False,
+        designs=1,
+        measure="",
+        best="",
+        saved_at=0.0,
+        file=Path("its path"),
+    )
+    window.add_own(AddedDesign("First", bench_of()))
+    window.past.why_not_change = lambda _saved: ""
+    window.past.recall = lambda _saved: pytest.fail("it was brought back although it is at hand")
+    window.show_saved(saved)
+    assert window.result is before
+    judges[0].is_ready = True
+    window.own.look()
+    assert [design.key for design in window.report.own] == ["First"]
+
+
+def test_the_cross_takes_out_only_the_design_that_is_named(opened):
+    window, _search, judges, _own = opened
+    found(window)
+    for title in "AB":
+        window.add_own(AddedDesign(title, bench_of()))
+    window.compare_page.judging_line.cross.click()
+    assert judges[0].is_cancelled
+    assert [added.title for _of, added in window.own.queue] == ["B"]
+
+
+def test_a_new_search_goes_before_a_design_that_is_being_judged(opened):
+    window, search, judges, _own = opened
+    found(window)
+    window.add_own(AddedDesign("First", bench_of()))
+    start, refused = search.start, []
+
+    def start_once_there_is_room(values):
+        if not judges[0].is_cancelled:
+            refused.append(True)
+            raise ValueError("2 searches are running already")
+        return start(values)
+
+    search.start = start_once_there_is_room
+    window.show_page(window.values_page)
+    window.start()
+    assert refused and window.running is not None
+    assert [added.title for _of, added in window.own.queue] == ["First"]  # judged after all

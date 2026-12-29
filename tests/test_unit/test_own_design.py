@@ -3,6 +3,7 @@ found, added as one's own, gets the search's own figures; and what is said of on
 
 import copy
 import functools
+import math
 from dataclasses import replace
 
 import pytest
@@ -17,14 +18,21 @@ from raycrafter.core import (
     scan_lens_adapter,
     scan_relay_adapter,
     tube_lens_adapter,
+    tube_lens_search,
 )
 from raycrafter.core.collection_scene import FREE_PLACES, LensSlot
 from raycrafter.core.design_fingerprint import design_fingerprint
+from raycrafter.core.examples import EXAMPLES
+from raycrafter.core.expander_request import checked_expander
 from raycrafter.core.expander_search import find_beam_expanders
+from raycrafter.core.found_on_bench import put_on_bench
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.own_design import own_lenses
 from raycrafter.core.own_design_adapter import judge
+from raycrafter.core.own_design_collected import _in_light_of
+from raycrafter.core.own_design_judged import expander_judged, scan_lens_judged
 from raycrafter.core.relay_search import find_scan_relays
+from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_forms import (
     BETTER_LENS,
@@ -37,7 +45,14 @@ from raycrafter.core.search_forms import (
     SCAN_LENS,
     TUBE_LENS,
 )
-from raycrafter.core.search_report import OWN, SearchReport, report_from_plain, report_to_plain
+from raycrafter.core.search_report import (
+    OWN,
+    SearchReport,
+    drawing_of,
+    report_from_plain,
+    report_to_plain,
+)
+from raycrafter.core.state import PlacedMirror
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from tests.small_expander_table import small_expander_catalog
 from tests.small_lens_table import small_catalog
@@ -271,3 +286,141 @@ def test_ones_own_designs_go_through_plain_data_and_old_reports_have_none():
     assert report_from_plain(plain).find("own 1").parts == design.parts
     del plain["own"]
     assert report_from_plain(plain).own == ()
+
+
+# --------------------------------------------------------- what the review of #609 found
+
+
+def new_bench() -> Bench:
+    bench = Bench(empty=True)
+    bench.lock_source_gap(False)
+    return bench
+
+
+def with_fold(bench: Bench) -> Bench:
+    bench.add_mirror(bench.elements[-1].back_z_mm + 40.0)
+    return bench
+
+
+def test_a_fold_mirror_behind_the_lenses_is_not_the_objective():
+    bench = Bench(empty=True)
+    bench.add_lens("AC508-100-B")
+    bench.add_lens("ACT508-200-B", front_z_mm=400.0)
+    assert own_lenses(with_fold(bench).state()).onward_mm is None
+    behind = bench.elements[-1].front_z_mm + 100.0
+    bench.add_paraxial_lens(20.0, front_z_mm=behind)
+    own = own_lenses(bench.state())
+    assert own.onward_mm == pytest.approx(behind - bench.elements[1].back_z_mm)
+
+
+def test_a_scan_mirror_has_room_wherever_the_lenses_stand_on_their_bench():
+    bench = new_bench()
+    bench.set_source_z(0.0)
+    bench.add_lens("ACT508-200-B", front_z_mm=30.0)
+    request = checked_scan(scan_lens_adapter.request_of(values_of(SCAN_LENS)))
+    design = scan_lens_judged(own_lenses(bench.state()), request)
+    put_on_bench(design, tube_lens_search._light(request), "CRS 8 kHz")
+    assert not [note for note in design.notes if "not shown on the bench" in note]
+    assert any(
+        isinstance(each, PlacedMirror) and each.scan is not None
+        for version in design.on_bench
+        for each in version.state.elements
+    )
+
+
+def test_light_that_leaves_parallel_comes_to_no_focus():
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-050-B")
+    bench.add_lens("AC254-150-B", front_z_mm=100.0 + 195.0)
+    bench.optimise_gap(0, goal="collimate")
+    with pytest.raises(ValueError, match="does not come to a focus"):
+        judged_quickly(bench)
+
+
+def expander_of(*with_windows: str, apart_mm: float = 195.0, beam_nm: float = 980.0):
+    """Two lenses that widen a beam 3 times, with windows at the places named, judged."""
+    bench = Bench(empty=True)
+    if "front" in with_windows:
+        bench.add_window(front_z_mm=60.0)
+    bench.add_lens("AC254-050-B", front_z_mm=100.0)
+    bench.add_lens("AC254-150-B", front_z_mm=100.0 + apart_mm)
+    if "behind" in with_windows:
+        bench.add_window()
+    values = {**values_of(EXPANDER), "ratio": 3.0, "from_nm": beam_nm, "to_nm": beam_nm}
+    return expander_judged(
+        own_lenses(bench.state()), checked_expander(expander_adapter.request_of(values))
+    )
+
+
+def test_windows_are_no_lenses_of_an_expander():
+    plain, plain_spacing = expander_of()
+    design, spacing = expander_of("front", "behind", apart_mm=250.0)
+    assert spacing.gap == plain_spacing.gap + 1 == 1
+    assert design.gaps_mm[1] == pytest.approx(plain.gaps_mm[0], abs=0.5)
+    assert min(design.expander.strehl) == pytest.approx(min(plain.expander.strehl), abs=0.02)
+    assert design.expander.inner_focus.behind_lens == 1
+    assert math.isfinite(design.expander.inner_focus.airy_radius_um)
+    assert len(design.expander.decentre_error_mm) == 2
+    facts = expander_adapter._facts(design)
+    assert any("the gap behind AC254-050-B alone" in fact.detail for fact in facts)
+
+    one = Bench(empty=True)
+    one.add_lens("AC254-050-B")
+    one.add_window()
+    request = checked_expander(expander_adapter.request_of(values_of(EXPANDER)))
+    with pytest.raises(ValueError, match="two lenses or more"):
+        expander_judged(own_lenses(one.state()), request)
+
+
+def test_what_is_left_out_around_the_lenses_is_said():
+    bench = tube_bench()
+    bench.add_mirror(bench.elements[-1].back_z_mm + 50.0, radius_mm=-500.0)
+    assert any("curved mirror" in note for note in own_lenses(bench.state()).notes)
+
+    bench = tube_bench()
+    bench.add_paraxial_lens(50.0)
+    assert any("ideal lens behind" in note for note in judged_quickly(bench).notes)
+
+
+def test_a_real_lens_marked_as_the_back_aperture_is_one_of_the_design():
+    bench = tube_bench()
+    bench.set_back_aperture(0)
+    assert len(own_lenses(bench.state()).lenses) == 1
+
+
+def test_light_that_goes_into_an_objective_has_its_design_in_front_of_it():
+    bench = tube_bench()
+    number = len(bench.elements)
+    bench.add_paraxial_lens(20.0)
+    bench.set_back_aperture(number)
+    bench.add_lens("AC254-050-B")
+    own = own_lenses(bench.state())
+    assert own.name == "ACT508-200-B"
+    assert any("other side of the objective" in note for note in own.notes)
+
+
+def test_a_bench_folded_out_of_the_page_is_drawn_flat():
+    state = EXAMPLES["4f relay between two galvos"]()
+    drawing = drawing_of(state)
+    assert drawing.in_side_plane and drawing.rays
+
+
+def test_a_swapped_design_near_the_start_of_the_axis_keeps_its_source_on_it():
+    bench, start = new_bench(), new_bench()
+    bench.set_source_z(0.0)
+    bench.add_lens("AC254-050-B", front_z_mm=30.0)
+    start.set_source_z(0.0)
+    start.add_lens("AC254-050-B", front_z_mm=70.0)
+    own = _in_light_of(bench.state(), start.state())
+    assert own.source_z == pytest.approx(0.0)
+    assert own.elements[0].z == pytest.approx(70.0)
+
+
+def test_an_expander_may_set_its_third_gap():
+    bench = Bench(empty=True)
+    bench.add_window(front_z_mm=60.0)
+    bench.add_window(front_z_mm=80.0)
+    bench.add_lens("AC254-050-B", front_z_mm=110.0)
+    bench.add_lens("AC254-150-B", front_z_mm=305.0)
+    design = judge(EXPANDER, {**values_of(EXPANDER), **ONE_COLOUR}, bench.state(), None, False)
+    assert any("the gap behind AC254-050-B alone" in fact.detail for fact in design.design.facts)

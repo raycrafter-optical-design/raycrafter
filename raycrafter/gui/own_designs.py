@@ -35,6 +35,7 @@ from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.tool_icons import delete_icon
 
 if TYPE_CHECKING:
+    from raycrafter.core.saved_searches import SavedSearch
     from raycrafter.gui.search_window import SearchWindow, ShownResult
 
 ADD_WORDS = "Add your own design\u2026"
@@ -300,12 +301,31 @@ class OwnDesigns(QObject):
         self.look()
 
     def cancel_for(self, result: ShownResult | None) -> None:
-        """Do not judge what waits to be added to this result."""
-        if self.queue and self.queue[0][0] is result and self.running is not None:
-            self.running.cancel()
-            self.running = None
-        self.queue = [each for each in self.queue if each[0] is not result]
+        """Do not judge the first of the designs that wait to be added to this result: the one that
+        the line names."""
+        place = next((at for at, (of, _added) in enumerate(self.queue) if of is result), None)
+        if place is None:
+            return
+        if place == 0:
+            self.give_way()
+        del self.queue[place]
         self.said.emit()
+
+    def give_way(self) -> bool:
+        """End the judging under way, to begin it again later, as a search is to start and only so many
+        may run at a time. False if there is none."""
+        if self.running is None:
+            return False
+        self.running.cancel()
+        self.running = None
+        return True
+
+    def result_in(self, file: SavedSearch) -> ShownResult | None:
+        """The result kept in this file that a design is still to be added to."""
+        for of, _added in self.queue:
+            if of.file is not None and of.file.file == file.file:
+                return of
+        return None
 
     def stop(self) -> None:
         """End it all: RayCrafter ends."""

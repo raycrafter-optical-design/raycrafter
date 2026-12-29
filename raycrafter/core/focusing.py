@@ -83,6 +83,8 @@ FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what l
 # A focus further than this behind the last lens is none (#167), unless the light converges to it
 # as a real cone at least as fast as f/SLOWEST_FAR_FOCUS_F_NUMBER (#422).
 FURTHEST_FOCUS_MM = 3000.0
+# Light with a focus further off than this is meant to be parallel (``comes_to_a_focus``).
+FURTHEST_USEFUL_FOCUS_MM = 5000.0
 SLOWEST_FAR_FOCUS_F_NUMBER = 100.0
 WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
 WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
@@ -453,6 +455,16 @@ def real_focus_z(state: OpticalState, spot: SpotResult) -> float | None:
     if has_cylinders(state) and _narrows_to_a_line(spot, offsets):
         return best_z
     return None
+
+
+def comes_to_a_focus(state: OpticalState) -> bool:
+    """True if the light of the selected field comes to a real focus behind the last lens, no further
+    off than ``FURTHEST_USEFUL_FOCUS_MM``; False for light that leaves parallel, for which
+    ``focus_z`` gives a plane too."""
+    best_z = real_focus_z(state, analysis.trace_spot(state))
+    if best_z is None:
+        return False
+    return best_z - state.last_back_z_ignoring_mirrors() <= FURTHEST_USEFUL_FOCUS_MM
 
 
 def _narrows_to_a_line(spot: SpotResult, offsets: list[float]) -> bool:
