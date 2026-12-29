@@ -29,6 +29,7 @@ from raycrafter.core.search_report import (
     report_from_plain,
     report_to_plain,
 )
+from raycrafter.core.source_forms import collimator_form, imaging_form
 
 LINE = (np.array([0.0, 1.0, math.nan]), np.array([2.0, 3.0, math.nan]))
 DRAWING = FoldedDrawing(
@@ -48,6 +49,8 @@ ALL_FORMS = [
     scan_and_tube_form(),
     scan_and_tube_form(to_mirror=True),
     forms.onto_detector_form(lambda _values: 0.5, sketch_of),
+    collimator_form(),
+    imaging_form(),
     better_lens_form(
         ((0, "LA1131-A"), (1, "AC508-150-A")),
         1,

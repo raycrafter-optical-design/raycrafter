@@ -456,12 +456,12 @@ def pairs_traced(coverage: Coverage) -> str:
     )
 
 
-def coverage_sentence(coverage: Coverage, shapes: int) -> str:
-    """One number of lenses, in words."""
+def coverage_sentence(coverage: Coverage, shapes: int, held: str = "the focal length") -> str:
+    """One number of lenses, in words. ``held`` is what every design must have."""
     if coverage.lens_count == 1:
         return (
             f"One lens: all {coverage.lenses} lenses (each way round) looked at, "
-            f"{coverage.allowed} have the focal length."
+            f"{coverage.allowed} have {held}."
         )
     what = "pairs" if coverage.lens_count == 2 else "triples"
     if coverage.looked_at == coverage.combinations:
@@ -473,8 +473,8 @@ def coverage_sentence(coverage: Coverage, shapes: int) -> str:
         )
     if coverage.lens_count == 2:
         return (
-            f"{start} (each way round, in either order): {coverage.allowed:,} have the focal "
-            "length and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
+            f"{start} (each way round, in either order): {coverage.allowed:,} have {held} "
+            "and the room" + (f", {pairs_traced(coverage)}." if coverage.allowed else ".")
         )
     if not coverage.allowed:
         return (

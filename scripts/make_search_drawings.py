@@ -30,6 +30,8 @@ from raycrafter.core.search_forms import (
     TUBE_LENS,
 )
 from raycrafter.core.search_report import drawing_of, drawing_to_plain, levelled
+from raycrafter.core.source_forms import COLLIMATOR
+from raycrafter.core.state import ObjectPoint
 
 DRAWINGS = Path(__file__).parents[1] / "raycrafter/gui/assets/search_drawings.json.gz"
 FIRST_Z_MM = 100.0
@@ -173,6 +175,20 @@ def phantom_path() -> OpticalModel:
     return model
 
 
+def collimator() -> OpticalModel:
+    """A lens that makes the light of a fibre parallel."""
+    model = OpticalModel(empty=True)
+    index = model.insert_element(model.make_lens("AC254-040-A", FIRST_Z_MM))
+    model.state.source_gap_locked = False
+    model.state.source_z = FIRST_Z_MM - 33.4
+    model.state.fields = [ObjectPoint(numerical_aperture=0.22, wavelength_nm=555.0)]
+    if not model.state.elements[index].flipped:
+        model.flip_lens(index)
+    model.put_source_on_focus()
+    model.state.image_z = model.state.elements[index].back_z + 60.0
+    return model
+
+
 def main() -> None:
     """Make them all, and write the file."""
     plain = {}
@@ -184,9 +200,10 @@ def main() -> None:
         (EXPANDER, beam_expander, None),
         (ONTO_DETECTOR, onto_detector, None),
         (PHANTOM_PATH, phantom_path, None),
+        (COLLIMATOR, collimator, None),
         (BETTER_LENS, better_lens, 0),
     ):
-        ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS)
+        ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS, COLLIMATOR)
         drawing = drawing_of(make().state, with_image=not ends_parallel)
         if key == MIRROR_RELAY:  # its lenses lie level, not what leaves the second mirror
             assert drawing.axis is not None

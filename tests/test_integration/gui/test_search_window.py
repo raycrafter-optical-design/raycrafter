@@ -176,8 +176,8 @@ def test_the_keyboard_alone_is_enough(opened, application):
     cards = window.choose_page.cards
     assert cards[0].hasFocus()
     QTest.keyClick(cards[0], Qt.Key.Key_Down)
-    assert cards[3].hasFocus()
-    QTest.keyClick(cards[3], Qt.Key.Key_Up)
+    assert cards[4].hasFocus()
+    QTest.keyClick(cards[4], Qt.Key.Key_Up)
     QTest.keyClick(cards[0], Qt.Key.Key_Return)
     assert window.page is window.values_page
     window.main_button.setFocus()
@@ -656,10 +656,11 @@ def go_to_relay(window, key) -> None:
 def test_the_two_relays_share_a_card_and_each_has_a_form_and_a_result_of_its_own(opened):
     window, searches = opened
     names = [card.text() for card in window.choose_page.cards]
-    assert names[3:6] == [
+    assert names[3:] == [
         "Optical relays",
         "Tissue phantom collection path",
         "Fibre collection system",
+        "Collimate or image a source",
     ]
     card = window.choose_page.cards[3]
     assert card.drawing is not None
@@ -724,7 +725,7 @@ def test_the_phantoms_card_is_greyed_until_the_bench_has_what_it_needs(opened, a
 
 @pytest.mark.parametrize(("width", "height", "is_whole"), [(1280, 680, True), (911, 472, False)])
 def test_the_first_page_fits_or_scrolls_to_its_last_card(application, width, height, is_whole):
-    window = SearchWindow(example_searches()[:7], first_page_drawings())
+    window = SearchWindow(example_searches()[:9], first_page_drawings())
     window.resize(width, height)
     window.show()
     application.processEvents()

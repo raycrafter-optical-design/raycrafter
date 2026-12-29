@@ -39,7 +39,10 @@ from raycrafter.gui.own_designs import OwnDesignPanel
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
 
-MOST_COLUMNS = 3  # of cards; four stand two and two
+MOST_IN_TWO_ROWS = 6  # cards in rows of three; four stand two and two, and more in rows of four
+# How many lines the sentence of a card may need, for cards at least this wide
+SENTENCE_LINES = ((290, 2), (262, 3), (0, 4))
+LINE_PX = 16
 LARGEST_CARD = QSize(440, 340)
 GREYED_OPACITY = 0.3  # of the drawing on a card that cannot be chosen
 NONE_YET = "None yet: the first shows here once it has been checked."
@@ -79,7 +82,7 @@ class ChoiceCard(QAbstractButton):
         self.form, self.drawing, self.chosen = form, drawing, chosen
         self.sentence = ""
         self.setText(form.name if form.family is None else form.family.name)
-        self.setMinimumSize(300, 190)
+        self.setMinimumSize(238, 190)
         self.setMaximumSize(LARGEST_CARD)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.look_again()
@@ -127,7 +130,8 @@ class ChoiceCard(QAbstractButton):
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         painter.drawRoundedRect(box, 8, 8)
         inside = box.adjusted(18, 12, -18, -12)
-        words_px = 62
+        lines = next(lines for least_px, lines in SENTENCE_LINES if self.width() >= least_px)
+        words_px = 30 + LINE_PX * lines
         if self.drawing is not None:
             room = inside.adjusted(4, 4, -4, -words_px - 8)
             painter.setOpacity(1.0 if self.isEnabled() else GREYED_OPACITY)
@@ -180,7 +184,8 @@ class ChoosePage(QWidget):
         forms = [
             form for form in forms if form.family is None or form.family.choices[0][0] == form.key
         ]
-        self.columns = 2 if len(forms) == 4 else min(max(len(forms), 1), MOST_COLUMNS)
+        most = 3 if len(forms) <= MOST_IN_TWO_ROWS else 4
+        self.columns = 2 if len(forms) == 4 else min(max(len(forms), 1), most)
         self.swap_words = words_label("sliderLabel")
         self.swap_words.setText(SWAP_WORDS)
         layout = QVBoxLayout(self)

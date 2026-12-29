@@ -17,7 +17,9 @@ from typing import TextIO
 
 from raycrafter.core import (
     collection_adapter,
+    collimator_adapter,
     expander_adapter,
+    imaging_adapter,
     lens_swap_adapter,
     scan_lens_adapter,
     scan_relay_adapter,
@@ -46,6 +48,7 @@ from raycrafter.core.search_report import (
     progress_to_plain,
     report_to_plain,
 )
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
@@ -56,6 +59,8 @@ RUN: dict[str, Callable[..., SearchResult]] = {
     MIRROR_RELAY: scan_relay_adapter.run,  # the values say which of the two it is
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
+    COLLIMATOR: collimator_adapter.run,
+    IMAGING: imaging_adapter.run,
 }
 # These begin with the design on the bench
 RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {

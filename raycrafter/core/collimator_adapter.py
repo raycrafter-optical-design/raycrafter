@@ -267,8 +267,10 @@ class CollimatorReporter(Reporter):
         return replace(shown, value=share, low=None, high=None, places=())
 
     def curve(self, design: FoundDesign) -> Curve | None:
-        """None for a wide source, which is not judged by the Strehl ratio."""
-        return None if self.wide else super().curve(design)
+        """None for a wide source, which is not judged by the Strehl ratio. What lies between its points
+        is not worked out: the bench has a source there and no beams at angles."""
+        curve = None if self.wide else super().curve(design)
+        return None if curve is None else replace(curve, can_be_finer=False)
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         if not self.wide:

@@ -123,7 +123,8 @@ def checked_imaging(request: ImagingRequest) -> ImagingRequest:
     _positive("room at the object", request.least_room_object_mm)
     _positive("room at the image", request.least_room_image_mm)
     _positive("smallest lens diameter", request.smallest_diameter_mm)
-    _positive("largest lens diameter", request.largest_diameter_mm)
+    if request.largest_diameter_mm != math.inf:  # what None becomes
+        _positive("largest lens diameter", request.largest_diameter_mm)
     _positive("margin for the preferred supplier", request.preference_margin_percent, True)
     check_numbers(request, MOST_DESIGNS)
     if not 1 <= request.fewest_lenses <= request.most_lenses <= MOST_LENSES:

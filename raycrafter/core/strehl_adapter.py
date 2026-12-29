@@ -37,6 +37,7 @@ from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import FREE_SPACE, PULSE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, SearchLimits
 from raycrafter.core.search_report import (
+    ANGLE_UNIT,
     FOUND,
     Adjustment,
     Curve,
@@ -449,8 +450,8 @@ class Reporter:
         as_built = design.measures.as_built
         built = [] if as_built is None else as_built.by_place
         if self.has_image:
-            across, unit, words = "Angle", "\u00b0", "sharp above this"
-            largest = self.request.field_deg
+            across, unit, largest = self._across()
+            words = "sharp above this"
             shares = REPORTED_FIELDS[: len(design.measures.strehl)]
             known = [(each, each * largest) for each in shares]
             strehls = design.measures.strehl
@@ -462,7 +463,8 @@ class Reporter:
         if len(known) < 2:
             return None
         places: list[float | None] = [None] * len(known)
-        if self.has_image and not self.set_parallel and design.state is not None:
+        against_angle = unit == ANGLE_UNIT
+        if against_angle and not self.set_parallel and design.state is not None:
             places = image_places_mm(design.state, [at for _key, at in known])
         points = []
         for (key, at), strehl, place in zip(known, strehls, places, strict=True):
@@ -474,7 +476,11 @@ class Reporter:
             )
             points.append(CurvePoint(at, strehl, practice, low, high, place))
         in_an_image = not self.set_parallel
-        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image, in_an_image)
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, against_angle, in_an_image)
+
+    def _across(self) -> tuple[str, str, float]:
+        """What changes from the middle of an image to its edge: its name, its unit, and how much."""
+        return "Angle", ANGLE_UNIT, self.request.field_deg
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""

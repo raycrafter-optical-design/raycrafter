@@ -42,9 +42,11 @@ from raycrafter.core.search_forms import (
 )
 from raycrafter.core.search_limits import BETWEEN
 from raycrafter.core.search_sketch import (
+    IMAGE,
     LIGHT_SOURCE,
     Sketch,
     SketchLens,
+    SketchName,
     SketchPlane,
     SketchRay,
     SketchSpan,
@@ -65,6 +67,9 @@ FINITE = Family(
 )
 SOURCE, SOURCE_NA, BEAM, ROOM = "source", "source_na", "beam", "room"
 SOURCE_MM, NA = "source_mm", "aperture"
+OBJECT, OBJECT_NA, MAGNIFICATION = "object", "object_na", "magnification"
+OBJECT_MM = "object_mm"
+ROOM_OBJECT, ROOM_IMAGE = "room_object", "room_image"
 MOST_NA = 0.6  # spherical lenses do poorly long before
 # A source this many times as wide as its light's diffraction spot spreads the beam more than
 # diffraction does: what the lenses add is then compared with its width
@@ -129,7 +134,7 @@ def _collimator_sketch(values: Values) -> Sketch:
             for (z, each), reached in zip(turned, reach, strict=True)
         ],
         planes=[SketchPlane(0.0, max(high, 0.15 * half_mm), LIGHT_SOURCE, "source")],
-        spans=[SketchSpan(last_z + 0.3 * source_z, out_z, f"beam {values['beam_mm']:g} mm")],
+        names=[SketchName(last_z, out_z, 1.15 * max(reach), f"beam {values['beam_mm']:g} mm wide")],
     )
     if values[FREE_SPACE]:
         add_space(sketch, BETWEEN, free_mm, out_z)
@@ -206,7 +211,7 @@ def collimator_form() -> SearchForm:
                 "Beam diameter",
                 (number("beam_mm", 10.0, " mm", (0.5, 100.0), 1), within_box(FOCAL_WITHIN, 5.0)),
             ),
-            colours_row(VISIBLE_NM, True),
+            colours_row(VISIBLE_NM),
             lenses_row(3, 2),
         ),
         more=(
@@ -254,3 +259,154 @@ def _following(row: Row, follows: Callable[[Values], float]) -> Row:
     """The row with its first box following other values until the user changes it."""
     first, *others = row.boxes
     return replace(row, boxes=(replace(first, follows=follows), *others))
+
+
+# ------------------------------------------------------------- image at a magnification
+
+
+def _imaging_minutes(values: Values) -> str:
+    if values["most_lenses"] < 2:
+        return "under a minute"
+    return "2 to 4 minutes" if values["any_coating"] else "1 to 2 minutes"
+
+
+def _imaging_sketch(values: Values) -> Sketch:
+    """One lens, or two with parallel light between them, that image the object upside down."""
+    times, free_mm = values[MAGNIFICATION], values["free_mm"] if values[FREE_SPACE] else 0.0
+    two = values["most_lenses"] > 1
+    between = max(1.15 * free_mm, 0.1 * values["longest"]) if two else 0.0
+    # The distances of thin lenses; no longer than was asked, whatever the search will find
+    object_mm = max(0.8 * values["longest"] - between, 0.2 * values["longest"]) / (1.0 + times)
+    image_mm = times * object_mm
+    if two:
+        lenses = [(object_mm, object_mm), (object_mm + between, image_mm)]
+    else:
+        lenses = [(object_mm, object_mm * image_mm / (object_mm + image_mm))]
+    image_z = lenses[-1][0] + image_mm
+    slope = math.tan(math.asin(values[NA]))
+    high = 0.5 * values[OBJECT_MM]
+    rays = []
+    for colour, height in enumerate((0.0, -high, high) if high else (0.0,)):
+        for share in ACROSS:
+            towards = (share * slope * object_mm - height) / object_mm
+            rays.append(SketchRay(ray_through((0.0, height), towards, lenses, image_z), colour))
+    reach = [max(abs(ray.points[n + 1][1]) for ray in rays) for n in range(len(lenses))]
+    least = 0.12 * max(reach)  # so that a point can be seen
+    sketch = Sketch(
+        rays=rays,
+        lenses=[
+            SketchLens(z, 1.15 * reached)
+            for (z, _focal), reached in zip(lenses, reach, strict=True)
+        ],
+        planes=[
+            SketchPlane(0.0, max(1.1 * high, least), LIGHT_SOURCE, "object"),
+            SketchPlane(image_z, max(1.1 * times * high, least), IMAGE, "image"),
+        ],
+        spans=[SketchSpan(0.0, image_z, f"at most {values['longest']:g} mm")],
+    )
+    if values[FREE_SPACE]:
+        add_space(sketch, BETWEEN, free_mm, image_z)
+    return sketch
+
+
+def imaging_form() -> SearchForm:
+    """One or two lenses that image an object at a magnification."""
+
+    def hints(values: Values) -> dict[str, str]:
+        times = values[MAGNIFICATION]
+        width = values[OBJECT_MM]
+        half_deg = math.degrees(math.asin(values[NA]))
+        return {
+            **shared_hints(values),
+            OBJECT: f"its image is {times * width:.3g} mm wide" if width else "0: a point",
+            OBJECT_NA: f"takes in light up to {half_deg:.0f}\u00b0 from the axis",
+            MAGNIFICATION: f"NA {values[NA] / times:.2g} at the image, which is upside down",
+            "lenses": lens_number_words(
+                values, 2, "", "One lens has little to correct its errors with.", _imaging_minutes
+            ),
+        }
+
+    def problem(values: Values) -> tuple[str, str]:
+        row, why = shared_problem(values)
+        if row:
+            return row, why
+        if values[NA] >= values[MAGNIFICATION]:
+            return MAGNIFICATION, "So small an image of light of this NA cannot be made"
+        if values["room_object_mm"] + values["room_image_mm"] >= values["longest"]:
+            return "longest", "Not longer than the room at the object and at the image"
+        if values[FREE_SPACE] and values["most_lenses"] < 2:
+            return FREE_SPACE, "It takes two lenses to have a space between them"
+        return "", ""
+
+    def outlook(values: Values) -> list[tuple[str, str]]:
+        wavelengths = wavelengths_of(values)
+        spot_um = 0.61 * wavelengths[len(wavelengths) // 2] * 1e-3 / values[NA]
+        return [
+            (
+                f"The finest detail is about {spot_um:.2g} \u00b5m",
+                "On the object, by the NA alone and with perfect lenses. A wide object at a high NA is "
+                "hard for two lenses: ask for no more of either than you need.",
+            ),
+            (
+                "The light goes through the middle of the first lens",
+                "From every point of the object. There is no separate aperture stop.",
+            ),
+            colours_words(values),
+            time_words(_imaging_minutes(values)),
+        ]
+
+    return SearchForm(
+        IMAGING,
+        FINITE.name,
+        "Images an object at the magnification that you ask for.",
+        rows=(
+            Row(
+                OBJECT,
+                "Width of the object",
+                (number(OBJECT_MM, 2.0, " mm", (0.0, 100.0), 2),),
+            ),
+            Row(OBJECT_NA, "NA at the object", (number(NA, 0.05, "", (0.005, MOST_NA), 3),)),
+            Row(
+                MAGNIFICATION,
+                "Magnification",
+                (number(MAGNIFICATION, 2.0, "\u00d7", (0.05, 20.0), 2),),
+            ),
+            colours_row(VISIBLE_NM),
+            lenses_row(2, 2),
+        ),
+        more=(
+            makers_row(),
+            coating_row(),
+            longest_row(300.0, "from the object to the image"),
+            Row(
+                ROOM_OBJECT,
+                "Room at the object",
+                (number("room_object_mm", 20.0, " mm", (0.1, 1000.0), 1),),
+                "from the object to the first glass",
+                held=AT_LEAST,
+            ),
+            Row(
+                ROOM_IMAGE,
+                "Room at the image",
+                (number("room_image_mm", 20.0, " mm", (0.1, 1000.0), 1),),
+                "from the last glass to the image",
+                held=AT_LEAST,
+            ),
+            space_row((BETWEEN,), 20.0, SPACE_NAMES),
+            pulse_row(),
+        ),
+        sketch=_imaging_sketch,
+        asked=lambda values: (
+            f"{_object_words(values)} at {values[MAGNIFICATION]:g}\u00d7, NA {values[NA]:g}, "
+            f"{in_words(values)}"
+        ),
+        outlook=outlook,
+        folded=shared_words,
+        hints=hints,
+        problem=problem,
+        family=FINITE,
+    )
+
+
+def _object_words(values: Values) -> str:
+    return f"{values[OBJECT_MM]:g} mm object" if values[OBJECT_MM] else "point object"
