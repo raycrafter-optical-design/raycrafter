@@ -1,9 +1,10 @@
-"""The rows of the light collection search's form that ask where the light comes from (#593): a light
-guide, or the tissue phantom and the objective on the user's bench.
+"""The form of the search for the collection path of a tissue phantom (#593, #616): the light that the
+objective on the user's bench collects, brought to a detector.
 
-``with_bench`` adds them to the form that ``collection_adapter`` makes. The bench is asked for each
-time, as the user may change it while the window is open. The most that lenses could do is not said
-before the search here: it is counted on photons, which takes half a minute. It has no Qt code.
+``phantom_form`` makes it from that for a light guide, which ``collection_adapter`` has. The phantom, its
+depth and colour and the objective are those on the bench, which is asked for each time, as the user may
+change it while the window is open. The most that lenses could do is not said before the search
+here: it is counted on photons, which takes half a minute. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -22,29 +23,26 @@ from raycrafter.core.collection_phantom import (
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.scattered_collection import tissue_top_z
 from raycrafter.core.search_form import (
-    CHOICE,
     FROM_NM,
     TO_NM,
-    Box,
     Row,
     SearchForm,
     Values,
     number,
+    without_rows,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.search_forms import PHANTOM_PATH, SCANNED_FIELD
+from raycrafter.core.state import OpticalState, PlacedLens
 
-SOURCE, GUIDE, PHANTOM = "source", "guide", "phantom"
-FIELD, ROOM = "field_mm", "behind_mm"
+BENCH = "bench"  # no row: what is wrong there is put right on the bench
+FIELD, ROOM = SCANNED_FIELD, "behind_mm"
 USUAL_FIELD_MM = 1.0
 WIDEST_FIELD_MM = 20.0
 SPOT_MM = 0.05  # an emitter narrower than this is the laser's focus, not the field it scans
 GUIDE_ROWS = ("source_mm", "aperture", "colours")  # that only a guide has
+NEEDS_BOTH = "Your bench needs a tissue phantom as its source, and an objective after it."
+NEEDS_OBJECTIVE = "Your bench needs an objective after its tissue phantom."
 Bench = Callable[[], OpticalState]
-
-
-def is_phantom(values: Values) -> bool:
-    """True if the light is that of the phantom on the bench."""
-    return values.get(SOURCE, GUIDE) == PHANTOM
 
 
 def source_of(values: Values, bench: OpticalState) -> PhantomSource:
@@ -73,30 +71,25 @@ def _housing_words(bench: OpticalState, values: Values) -> list[tuple[str, str]]
     ]
 
 
-def with_bench(form: SearchForm, now: Bench) -> SearchForm:
-    """The form with the choice of the source at its top, and the rows that a phantom needs."""
+def missing_on(bench: OpticalState) -> str:
+    """What the bench lacks before this search can be chosen: a tissue phantom, and a lens after it. That
+    the objective is marked as the back aperture is asked for on the form."""
+    if bench.tissue_phantom is None:
+        return NEEDS_BOTH
+    if not any(isinstance(element, PlacedLens) for element in bench.elements):
+        return NEEDS_OBJECTIVE
+    return ""
+
+
+def phantom_form(guide_form: SearchForm, now: Bench) -> SearchForm:
+    """The form for the phantom on the bench that ``now`` gives, from that for a light guide."""
+    form = without_rows(guide_form, *GUIDE_ROWS)
 
     def usual_field_mm(_values: Values) -> float:
         bench = now()
         width_mm = 0.0 if bench.tissue_phantom is None else field_width_of(bench)
         return USUAL_FIELD_MM if width_mm < SPOT_MM else round(width_mm, 2)
 
-    source = Row(
-        SOURCE,
-        "The light comes from",
-        (
-            Box(
-                SOURCE,
-                CHOICE,
-                GUIDE,
-                choices=(
-                    (GUIDE, "a light guide"),
-                    (PHANTOM, "tissue phantom and objective on your bench"),
-                ),
-                tip="Where the light comes from",
-            ),
-        ),
-    )
     field = Row(
         FIELD,
         "Width of the scanned field",
@@ -106,58 +99,44 @@ def with_bench(form: SearchForm, now: Bench) -> SearchForm:
                 follows=usual_field_mm,
             ),
         ),
-        shown=is_phantom,
     )
     room = Row(
         ROOM,
         "Free behind the objective",
         (number(ROOM, 0.0, " mm", (0.0, 200.0), 0, empty="none"),),
         "for the rest of its housing, and the laser's dichroic",
-        shown=is_phantom,
     )
 
-    def only_a_guides(row: Row) -> Row:
-        if row.key not in GUIDE_ROWS:
-            return row
-        return replace(row, shown=lambda values: not is_phantom(values))
-
-    def colour_of(values: Values) -> Values:
+    def coloured(values: Values) -> Values:
         """The values with the phantom's one colour, where there is one."""
         phantom = now().tissue_phantom
-        if not is_phantom(values) or phantom is None:
+        if phantom is None:
             return values
         return {**values, FROM_NM: phantom.wavelength_nm, TO_NM: phantom.wavelength_nm}
 
     def problem(values: Values) -> tuple[str, str]:
-        if is_phantom(values):
-            bench = now()
-            why = source_problem(bench)
-            if why:
-                return SOURCE, why
-            try:
-                source_of(values, bench)
-            except ValueError as refused:
-                return FIELD, str(refused)
-        return form.problem(colour_of(values))
+        bench = now()
+        why = source_problem(bench)
+        if why:
+            return BENCH, why
+        try:
+            source_of(values, bench)
+        except ValueError as refused:
+            return FIELD, str(refused)
+        return form.problem(coloured(values))
 
     def hints(values: Values) -> dict[str, str]:
-        words = form.hints(colour_of(values))
-        if is_phantom(values):
-            words[FIELD] = "in the tissue: the light comes from all over it"
-            words["longest"] = words.get("longest", "").replace("guide", "objective")
+        words = form.hints(coloured(values))
+        words[FIELD] = "in the tissue: the light comes from all over it"
+        words["longest"] = words.get("longest", "").replace("guide", "objective")
         return words
 
     def asked(values: Values) -> str:
-        if not is_phantom(values):
-            return form.asked(values)
-        # The form begins with the guide's sizes
-        _guide, _, onto = form.asked(colour_of(values)).partition(" onto ")
+        # The guide's form begins with its sizes
+        _guide, _, onto = form.asked(coloured(values)).partition(" onto ")
         return f"tissue phantom and objective, field {values[FIELD]:g} mm, onto {onto}"
 
     def outlook(values: Values) -> list[tuple[str, str]]:
-        lines = form.outlook(colour_of(values))
-        if not is_phantom(values):
-            return lines
         bench = now()
         if source_problem(bench):
             return [
@@ -175,15 +154,18 @@ def with_bench(form: SearchForm, now: Bench) -> SearchForm:
             "for its centre and for its edge.",
         )
         # The first line about a guide's light is that on its colours
-        return [light, *_housing_words(bench, values), *lines[1:]]
+        return [light, *_housing_words(bench, values), *form.outlook(coloured(values))[1:]]
 
     return replace(
         form,
-        sentence="Collects light from a light guide or an objective, through cage cubes.",
-        rows=(source, field, *map(only_a_guides, form.rows)),
+        key=PHANTOM_PATH,
+        name="Tissue phantom collection path",
+        sentence="Brings the light that your objective collects from a tissue phantom to a detector.",
+        rows=(field, *form.rows),
         more=(*form.more, room),
         problem=problem,
         hints=hints,
         asked=asked,
         outlook=outlook,
+        missing=lambda: missing_on(now()),
     )

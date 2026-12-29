@@ -158,17 +158,32 @@ def test_a_search_that_begins_with_the_bench_is_found_only_for_that_bench(progra
     assert program.past.match(better(program), values) is None
 
 
-def test_the_phantom_s_light_counts_only_if_it_is_asked_for(program):
-    detector = program.searches[-1]
-    values = detector.form.starting_values()
-    assert detector.form.key == forms.ONTO_DETECTOR and detector.starting_bench(values) is None
-    from_phantom = {**values, "source": "phantom"}
-    assert detector.starting_bench(from_phantom) is program.bench
-    program.run(detector, from_phantom)
-    assert program.past.match(detector, from_phantom) is not None
-    assert program.past.match(detector, values) is None
+def test_the_bench_counts_for_the_phantom_s_light_and_not_for_a_guide_s(program):
+    phantom, guide = program.searches[-2:]
+    assert (phantom.form.key, guide.form.key) == (forms.PHANTOM_PATH, forms.ONTO_DETECTOR)
+    values = {search: search.form.starting_values() for search in (phantom, guide)}
+    assert guide.starting_bench(values[guide]) is None
+    assert phantom.starting_bench(values[phantom]) is program.bench
+    for search in (phantom, guide):
+        program.run(search, values[search])
+        assert program.past.match(search, values[search]) is not None
     program.bench.fields[0].wavelength_nm += 5.0
-    assert program.past.match(detector, from_phantom) is None
+    assert program.past.match(phantom, values[phantom]) is None
+    assert program.past.match(guide, values[guide]) is not None
+
+
+def test_a_search_from_when_one_form_had_both_sources_opens_at_that_of_its_source(program):
+    """Until #616 a drop-down in one form said whether the light was a guide's or the phantom's."""
+    phantom, guide = program.searches[-2:]
+    both = {**guide.form.starting_values(), **phantom.form.starting_values(), "field_mm": 0.6}
+    for source, now_in in (("phantom", phantom), ("guide", guide)):
+        asked = program.past.asked(guide, {**both, "source": source})
+        run = guide.start(both)
+        program.past.keep(asked, run, run.report())
+        saved = program.past.listed[0]
+        assert saved.search == now_in.form.key and program.past.recall(saved).report.designs
+        search, values = program.past.to_change(saved)
+        assert search is now_in and values["field_mm"] == 0.6
 
 
 def test_a_result_comes_back_as_it_was_in_another_window(found):

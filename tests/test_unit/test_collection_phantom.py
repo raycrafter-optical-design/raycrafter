@@ -264,18 +264,19 @@ def test_designs_closer_than_their_errors_are_about_the_same(found):
 # --- the form and the agents ---
 
 
-def test_the_form_asks_for_the_bench_only_when_it_needs_it(bench):
+def test_the_form_follows_the_bench(bench):
     now = [OpticalState()]
-    form = collection_adapter.joined_form(lambda: now[0])
-    values = form.starting_values()
-    assert form.problem(values) == ("", "")
-    from_phantom = {**values, "source": collection_bench_form.PHANTOM}
+    form = collection_adapter.joined_phantom_form(lambda: now[0])
+    from_phantom = form.starting_values()
     row, why = form.problem(from_phantom)
-    assert row == "source" and "no tissue phantom" in why
+    assert row == collection_bench_form.BENCH and "no tissue phantom" in why
     now[0] = bench._state()
     assert form.problem(from_phantom) == ("", "")
-    shown = {row.key for row in form.every_row if row.shown is None or row.shown(from_phantom)}
-    assert {"field_mm", "behind_mm"} <= shown and not {"source_mm", "colours"} & shown
+    rows = {row.key for row in form.every_row}
+    assert {"field_mm", "behind_mm"} <= rows and not {"source_mm", "aperture", "colours"} & rows
+    assert not {"field_mm", "behind_mm"} & {
+        row.key for row in collection_adapter.joined_form().every_row
+    }
     said = " ".join(
         [form.asked(from_phantom), *form.hints(from_phantom).values()]
         + [" ".join(line) for line in form.outlook(from_phantom)]
@@ -284,6 +285,21 @@ def test_the_form_asks_for_the_bench_only_when_it_needs_it(bench):
     form.sketch(from_phantom)
     two = form.outlook({**from_phantom, "most_lenses": 2})
     assert "It takes about 6 minutes" in [heading for heading, _ in two]
+
+
+@pytest.mark.filterwarnings("ignore:The phantom's light cannot be followed")
+def test_the_card_says_what_the_bench_lacks():
+    made = Bench(empty=True)
+    form = collection_adapter.joined_phantom_form(made._state)
+    assert "tissue phantom as its source, and an objective" in form.missing()
+    made.set_finite_object(True)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    assert "needs an objective after its tissue phantom" in form.missing()
+    # Any lens will do for the card; that it must be marked as the back aperture is said on the form
+    made.add_lens("ACL25416U-A")
+    assert not form.missing()
+    row, why = form.problem(form.starting_values())
+    assert row == collection_bench_form.BENCH and "Back aperture" in why
 
 
 def test_an_agents_scene_gets_the_designs_phantom(bench):
@@ -321,8 +337,8 @@ def test_the_ceiling_is_that_of_the_packed_light(light):
 def test_it_says_that_the_objectives_housing_is_not_known(bench, light):
     """A datasheet objective ends at its back aperture, here 29 mm from the tissue: inside the
     housing of a real one."""
-    form = collection_adapter.joined_form(bench._state)
-    values = {**form.starting_values(), "source": collection_bench_form.PHANTOM}
+    form = collection_adapter.joined_phantom_form(bench._state)
+    values = form.starting_values()
 
     def said_of(values) -> str:
         return " ".join(" ".join(line) for line in form.outlook(values))
@@ -339,7 +355,7 @@ def test_an_emitter_as_small_as_the_lasers_focus_is_not_the_scanned_field():
     made.set_source_medium("WATER")
     made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
     made.set_tissue_phantom("ZINTER_2011_LS100")
-    form = collection_adapter.joined_form(made._state)
+    form = collection_adapter.joined_phantom_form(made._state)
     (field,) = next(row for row in form.rows if row.key == collection_bench_form.FIELD).boxes
     for radius_um, width_mm in ((0.5, collection_bench_form.USUAL_FIELD_MM), (400.0, 0.8)):
         made.set_emitter(shape="disc", radius_um=radius_um)

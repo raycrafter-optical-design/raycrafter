@@ -1,6 +1,7 @@
 """The light collection search (``collection_search``) for the search window (#593).
 
-``joined_form`` is its form, ``run`` the search from the form's values to a report. See
+It has two forms: ``joined_form`` for the light of a guide, and ``joined_phantom_form`` for that of the
+tissue phantom on the bench. ``run`` is the search from the values of either to a report. See
 ``search_adapter`` for what an adapter is. It has no Qt code.
 """
 
@@ -18,7 +19,7 @@ import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.cage_cubes import build as build_cube
-from raycrafter.core.collection_bench_form import Bench, is_phantom, source_of, with_bench
+from raycrafter.core.collection_bench_form import Bench, phantom_form, source_of
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
@@ -66,6 +67,7 @@ from raycrafter.core.search_forms import (
     OWN_DETECTOR,
     PULSE,
     USUAL_CUBE,
+    is_phantom,
     onto_detector_form,
 )
 from raycrafter.core.search_report import (
@@ -85,7 +87,7 @@ from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
 from raycrafter.optomech import load_part
 
 USUAL_BEAM_MM = 20.0  # behind an objective, for the drawing where the bench does not say
-NOT_TAKEN = ("source", "coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
+NOT_TAKEN = ("coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
 # In per cent of the light. The bench's error is the spread of a few runs, which agree by chance now
 # and then: a figure counted on photons is never shown as having none
@@ -119,13 +121,10 @@ BENCH_NOTE = "The bench warns: "
 ELEMENT = re.compile(r"\belement (\d+)\b")  # as the bench counts, which has the cubes among them
 
 
-def joined_form(now: Bench | None = None) -> SearchForm:
-    """The form, with only the rows the search takes. ``now`` gives the user's bench as it is by
-    then: with it the form also offers the light of the tissue phantom that is there."""
+def joined_form() -> SearchForm:
+    """The form for the light of a guide, with only the rows the search takes."""
     form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
     form = with_follower(form, "longest", usual_length_mm)
-    # Without the row that asks what the light comes from
-    names = {"source_mm": "Width of the guide", "aperture": "NA of the guide"}
 
     def problem(values: Values) -> tuple[str, str]:
         row, why = form.problem(values)
@@ -148,16 +147,21 @@ def joined_form(now: Bench | None = None) -> SearchForm:
             words["longest"] = f"from guide to detector; {cubes} {ends} mm of it"
         return words
 
-    of_guide = replace(
-        form,
-        hints=hints,
-        sentence="Collects light from a light guide, through cage cubes.",
-        rows=tuple(replace(row, name=names.get(row.key, row.name)) for row in form.rows),
-        problem=problem,
-    )
-    if now is None:
-        return of_guide
-    return replace(with_bench(of_guide, now), sketch=lambda values: sketch_of(values, now()))
+    return replace(form, hints=hints, problem=problem)
+
+
+def joined_phantom_form(now: Bench) -> SearchForm:
+    """The form for the light of the tissue phantom and the objective on the user's bench, which
+    ``now`` gives as it is by then."""
+    form = phantom_form(joined_form(), now)
+    return replace(form, sketch=lambda values: sketch_of(values, now()))
+
+
+@lru_cache(maxsize=1)
+def _guide_values() -> dict[str, float]:
+    """What the form for a guide starts with in the rows that only a guide has."""
+    start = onto_detector_form(ceiling, sketch_of).starting_values()
+    return {key: start[key] for key in ("source_mm", "aperture", FROM_NM, TO_NM)}
 
 
 def detector_of(values: Values) -> DetectorChoice:
@@ -174,7 +178,9 @@ def _part(scene: CollectionScene) -> DetectorPart:
 
 
 def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionScene:
-    """What the form asks for; ``source`` is the bench's light where it asks for that."""
+    """What the form asks for; ``source`` is the bench's light, which takes the place of a guide's
+    where the form is that for a phantom."""
+    values = {**_guide_values(), **values}
     scene = recipe_a(
         guide_diameter_mm=values["source_mm"],
         numerical_aperture=values["aperture"],
@@ -194,7 +200,7 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
 def _sizes_of(values: Values) -> CollectionScene:
     """``scene_of``, for what depends on its sizes alone: at one wavelength, so that it is there
     too while the range that is being typed is the wrong way round."""
-    return scene_of({**values, TO_NM: values[FROM_NM]})
+    return scene_of({**values, TO_NM: values.get(FROM_NM, _guide_values()[FROM_NM])})
 
 
 def cubes_mm(values: Values) -> list[float]:
@@ -241,7 +247,7 @@ def _beam_mm(bench: OpticalState | None) -> float:
 def sketch_of(values: Values, bench: OpticalState | None = None) -> Sketch:
     """The drawing beside the form, from the scene that the search is given: every place for a lens,
     every cube and the detector's housing, in the order the light meets them. ``bench``: whose
-    objective the light comes from, if the form asks for that."""
+    objective the light comes from, for the form for a phantom."""
     scene = _sizes_of(values)
     way: list[SketchCube | None] = []
     for part in scene.parts:
@@ -260,7 +266,7 @@ def sketch_of(values: Values, bench: OpticalState | None = None) -> Sketch:
     from_objective = is_phantom(values)
     return onto_detector(
         _beam_mm(bench) if from_objective else values["source_mm"],
-        values["aperture"],
+        _guide_values()["aperture"] if from_objective else values["aperture"],
         way,
         0.5 * CAGE_LENS_MM[cage],
         width_mm,
@@ -361,7 +367,7 @@ class _Progress:
 
 def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = None) -> SearchResult:
     """Search with the values of the form (see ``search_adapter``), and with the ``bench`` whose
-    phantom the light comes from, if the form asks for that.
+    phantom the light comes from, for the values of the form for a phantom.
 
     Raises
     ------
@@ -375,9 +381,9 @@ def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = Non
     check_scene(scene)
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))  # the window needs one too
     progress = _Progress(scene, news)
-    form = onto_detector_form(ceiling, sketch_of)
+    form = joined_form()
     if bench is not None and source is not None:
-        form = with_bench(form, lambda: bench)
+        form = joined_phantom_form(lambda: bench)
     asked = form.asked({**form.starting_values(), **values})
     try:
         outcome = search_collection(

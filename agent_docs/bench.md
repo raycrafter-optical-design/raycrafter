@@ -562,15 +562,18 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
   `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
   counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.scan_relay_adapter`, `c.expander_adapter`, `c.collection_adapter`,
-  `c.lens_swap_adapter`. `c.collection_bench_form` adds "the tissue phantom and objective on your bench" to the detector form: `joined_form(now)`
-  asks the bench each time, `DetectorSearch` sends it along, and `SearchWindow.changeEvent` looks again when the user comes back. Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
+  `c.lens_swap_adapter`. The detector search has two forms (#616): a light guide's (`joined_form`, `ONTO_DETECTOR`, "Fibre collection system") and that of the tissue phantom and
+  objective on the bench (`joined_phantom_form(now)`, `PHANTOM_PATH`), which `c.collection_bench_form` `phantom_form` makes from the first; `is_phantom(values)` tells them
+  apart. The second asks the bench each time, `PhantomSearch` sends it along, and `SearchWindow.changeEvent` looks again when the user comes back. `SearchForm.missing`: what the
+  bench lacks, for a greyed card. `SearchForm.family` (`Family`): searches that share a card and have a drop-down on top of their forms (the two relays, `RELAYS`); it is no value.
+  A search saved while one form had both sources is read as that of its source (`saved_searches._saved_from`). Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
 - Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made
   follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
   `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
   for the objective, and no places "in the image"). At 1:1 the best symmetric relay is one of the designs, marked by its `title` (`SYMMETRIC_KEY` beside them is only in past searches). Beside the designs: at 1:1 the best scan lens bought twice, always two Plössl pairs (#608), `apart` and the first pair to buy, with how much of
-  the back aperture it fills. Those in `LIST_ONLY_KEYS` have no tile in the strip (`CountStrip`), which has no room, and are named in their row of the list instead (`two_lines`). The same code makes a second form and entry, *Relay one scan mirror onto the next* (`MIRROR_RELAY`;
+  the back aperture it fills. Those in `LIST_ONLY_KEYS` have no tile in the strip (`CountStrip`), which has no room, and are named in their row of the list instead (`two_lines`). The same code makes a second form, on the same card, *Relay one scan mirror onto the next* (`MIRROR_RELAY`;
   `scan_and_tube_form(to_mirror=True)`, `joined_form(to_mirror=True)`): the beam's width on that mirror in place of the objective's
   rows; no text of it may speak of an objective (a test looks). `run` is one for both: the values say which (`onto_mirror`: only
   that form has `next_mm`; values from when one form did both have `goes_to`). Tests `test_scan_relay_adapter`.

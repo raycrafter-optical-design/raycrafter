@@ -29,6 +29,7 @@ from raycrafter.core.search_forms import (
     EXPANDER,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_PATH,
     SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
@@ -51,10 +52,10 @@ RUN: dict[str, Callable[..., SearchResult]] = {
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
-# These begin with the design on the bench: that onto a detector only if its light comes from there
+# These begin with the design on the bench
 RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {
     BETTER_LENS: lens_swap_adapter.run,
-    ONTO_DETECTOR: collection_adapter.run,
+    PHANTOM_PATH: collection_adapter.run,
 }
 
 

@@ -36,6 +36,7 @@ from typing import Any
 from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.design_fingerprint import plain_values, whole_fingerprint
 from raycrafter.core.search_form import SearchForm, Values
+from raycrafter.core.search_forms import ONTO_DETECTOR, PHANTOM_PATH
 from raycrafter.core.state import OpticalState
 
 logger = logging.getLogger(__name__)
@@ -270,6 +271,8 @@ def _saved_from(head: Any, path: Path) -> SavedSearch:
     known = {each.name for each in fields(SavedSearch)}
     if set(head) != known - {"file"} or not isinstance(head["values"], dict):
         raise ValueError("something is missing")
+    if head["search"] == ONTO_DETECTOR and head["values"].get("source") == "phantom":
+        head["search"] = PHANTOM_PATH  # until #616 one form asked where the light comes from
     head["said"] = tuple(SaidValue(**each) for each in head["said"])
     head["made_with"] = MadeWith(**head["made_with"])
     return SavedSearch(**head, file=path)

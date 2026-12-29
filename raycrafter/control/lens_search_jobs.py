@@ -27,7 +27,6 @@ from raycrafter.core import (
     tube_lens_adapter,
 )
 from raycrafter.core.build_fingerprint import MadeWith
-from raycrafter.core.collection_bench_form import is_phantom
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.search_curve import finer
@@ -344,22 +343,20 @@ class BetterLensSearch(WorkerSearch):
         return lens_swap_adapter.swapped_bench(now, self._known(), found, self.swapped)
 
 
-class DetectorSearch(WorkerSearch):
-    """The search for the lenses that bring light onto a detector: from a light guide, or from the
-    tissue phantom and the objective on the bench, which ``now`` gives as it is by then."""
+class PhantomSearch(WorkerSearch):
+    """The search for the lenses that bring the light of a tissue phantom to a detector, from the
+    objective on the bench, which ``now`` gives as it is by then."""
 
     def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
-        super().__init__(collection_adapter.joined_form(now), jobs)
+        super().__init__(collection_adapter.joined_phantom_form(now), jobs)
         self.now = now
 
-    def starting_bench(self, values: Mapping[str, Any]) -> OpticalState | None:
-        """The design on the bench now, if the light is that of its tissue phantom."""
-        return self.now() if is_phantom(values) else None
+    def starting_bench(self, values: Mapping[str, Any]) -> OpticalState:
+        """The design on the bench now."""
+        return self.now()
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
-        """As ``WorkerSearch.start``."""
-        if not is_phantom(values):
-            return super().start(values)
+        """As ``WorkerSearch.start``, with the bench."""
         job_id = self.jobs.start(self.form.key, values, state_to_dict(self.now()))
         return WorkerRun(self, job_id, values)
 
@@ -375,4 +372,5 @@ def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> li
         scan_relay_adapter.joined_form(to_mirror=True),
     )
     searches = [WorkerSearch(form, jobs) for form in joined]
-    return [*searches, DetectorSearch(now, jobs)]
+    of_guide = WorkerSearch(collection_adapter.joined_form(), jobs)
+    return [*searches, PhantomSearch(now, jobs), of_guide]

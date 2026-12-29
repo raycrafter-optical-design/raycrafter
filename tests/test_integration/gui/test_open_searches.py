@@ -174,7 +174,11 @@ def test_every_search_of_the_window_is_told_of(program, found, application):  # 
     search_window = window.lens_searches.search_window
     keys = list(search_window.past.searches)
     assert len(keys) >= 6
+    lacking = [key for key in keys if search_window.searches[key].form.missing()]
+    assert lacking == [forms.PHANTOM_PATH]  # there is no phantom on this bench
     for key in keys:
+        if key in lacking:
+            continue
         search_window.choose(key)
         assert search_window.values_page.is_ready, key
         search_window.start()
@@ -185,7 +189,10 @@ def test_every_search_of_the_window_is_told_of(program, found, application):  # 
     search_window.start()
     answer = read()
     assert answer["search"] == forms.BETTER_LENS and answer["stale"] is False
-    assert {each["search"] for each in answer["available"]} == {*keys, forms.BETTER_LENS}
+    assert {each["search"] for each in answer["available"]} == {
+        *keys,
+        forms.BETTER_LENS,
+    } - {*lacking}
 
     # Its own design is no other bench; anything else is
     search_window.compare_page.pane.open_button.click()

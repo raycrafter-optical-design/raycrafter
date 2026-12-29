@@ -24,6 +24,7 @@ from raycrafter.core.search_forms import (
     EXPANDER,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_PATH,
     SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
@@ -149,6 +150,29 @@ def onto_detector() -> OpticalModel:
     return model
 
 
+def phantom_path() -> OpticalModel:
+    """What leaves the back of an objective: wide beams at a few angles, a 2" tube lens at a distance, a
+    cage cube, a lens and a detector."""
+    model = bench(18.0, (0.0, 3.0, -3.0))
+    model.state.source_z = FIRST_Z_MM - 90.0
+    put(model, "AC508-100-A", FIRST_Z_MM)
+    cube = "C4W"
+    insert = cage_cubes.DICHROIC_REFLECTS
+    model.add_instrument(
+        "cage_cube",
+        {
+            "part": cube,
+            "insert": insert,
+            "entry_face": cage_cubes.usable_entry_faces(cube, insert)[0],
+        },
+        model.state.elements[0].back_z + 20.0,
+    )
+    put(model, "ACL25416U-A", model.state.elements[-1].back_z + 4.0)
+    model.state.image_z = model.state.elements[-1].back_z + 7.0
+    model.set_detector(part_number="PMT5101/M")
+    return model
+
+
 def main() -> None:
     """Make them all, and write the file."""
     plain = {}
@@ -159,6 +183,7 @@ def main() -> None:
         (MIRROR_RELAY, mirror_relay, None),
         (EXPANDER, beam_expander, None),
         (ONTO_DETECTOR, onto_detector, None),
+        (PHANTOM_PATH, phantom_path, None),
         (BETTER_LENS, better_lens, 0),
     ):
         ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS)

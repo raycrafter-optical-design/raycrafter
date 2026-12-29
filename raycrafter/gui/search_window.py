@@ -193,6 +193,7 @@ class SearchWindow(QDialog):
         self.failure = ""  # why it failed, if it did
         self.last_failure: Failure | None = None  # the same, also once it was seen
         self.values_pages: dict[str, ValuesPage] = {}
+        self.last_of_family: dict[str, str] = {}  # the form's key last used, by the family's name
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(POLL_MS)
         self.poll_timer.timeout.connect(self.poll)
@@ -301,7 +302,7 @@ class SearchWindow(QDialog):
         self.all_button.clicked.connect(lambda: self.show_page(self.choose_page))
         self.running_bar.wanted.connect(self.show_running)
         self.trail.step_wanted.connect(self.go_to_step)
-        self.choose_page.chosen.connect(self.choose)
+        self.choose_page.chosen.connect(self.choose_card)
         self.past_button.clicked.connect(self.show_past)
         self.past_page.opened.connect(self.show_saved)
         self.past_page.change_wanted.connect(self.change_saved)
@@ -420,18 +421,34 @@ class SearchWindow(QDialog):
         self.trail.show_step(step, open_steps)
         self.trail.setVisible(not past)  # it is none of the steps
         if page is self.choose_page:
+            self.choose_page.look_again()
             self.choose_page.cards[0].setFocus()
         elif page is self.compare_page:
             self.compare_page.designs.setFocus()
         elif past:
             self.past_page.take_focus()
 
+    def choose_card(self, key: str) -> None:
+        """Start on the search of a card: of a family, on the one that was used last."""
+        family = self.searches[key].form.family
+        self.choose(key if family is None else self.last_of_family.get(family.name, key))
+
+    def choose_sibling(self, key: str) -> None:
+        """Go to another search of the same card, from the drop-down on top of its form."""
+        self.choose(key)
+        page = self.values_page
+        if page is not None and page.family_box is not None:
+            page.family_box.setFocus(Qt.FocusReason.OtherFocusReason)
+
     def choose(self, key: str) -> None:
         """Start on the search of that key: show its form, as it was left."""
         self.search = self.searches[key]
+        if self.search.form.family is not None:
+            self.last_of_family[self.search.form.family.name] = key
         if key not in self.values_pages:
             page = ValuesPage(self.search.form)
             page.ready_changed.connect(self._ready_changed)
+            page.sibling_wanted.connect(self.choose_sibling)
             self.values_pages[key] = page
             self.pages.addWidget(page)
         page = self.values_pages[key]
@@ -897,7 +914,8 @@ class SearchWindow(QDialog):
     # ------------------------------------------------------------------ Qt
 
     def changeEvent(self, event: QEvent | None) -> None:
-        """The user comes back to the window, maybe from the bench: a form may ask for what is there."""
+        """The user comes back to the window, maybe from the bench: a card or a form may ask for what is
+        there."""
         super().changeEvent(event)
         if (
             event is not None
@@ -907,6 +925,7 @@ class SearchWindow(QDialog):
             if self.past is not None:
                 self.past.refresh()  # another window may have saved one
                 self._show_past_button()
+            self.choose_page.look_again()
             if self.values_page is not None:
                 self.values_page.look_again()
 

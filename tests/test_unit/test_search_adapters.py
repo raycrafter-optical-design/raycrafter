@@ -37,10 +37,12 @@ from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_curve import ANGLES, finer, strehl_by_angle
 from raycrafter.core.search_form import AT_LEAST, EXACTLY
 from raycrafter.core.search_forms import (
+    BETTER_LENS,
     EXPANDER,
     FREE_SPACE,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_PATH,
     PULSE,
     SCAN_AND_TUBE,
     SCAN_LENS,
@@ -120,7 +122,7 @@ def test_the_forms_have_only_the_rows_their_search_takes():
         assert {FREE_SPACE, PULSE} <= {row.key for row in form.every_row}
     assert "free_where" not in expander.starting_values()  # elsewhere its light is parallel
     light = collection_adapter.joined_form()
-    assert not {"source", "coating", FREE_SPACE, PULSE} & {row.key for row in light.every_row}
+    assert not {"coating", FREE_SPACE, PULSE} & {row.key for row in light.every_row}
     for form in (tube, scan, expander, light):
         values = form.starting_values()
         assert form.problem(values) == ("", "")
@@ -383,8 +385,17 @@ def jobs():
 
 def test_every_joined_search_has_its_worker(jobs):
     keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs, OpticalState)]
-    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, SCAN_AND_TUBE, MIRROR_RELAY, ONTO_DETECTOR]
-    assert set(lens_search_worker.RUN) == set(keys)
+    assert keys == [
+        TUBE_LENS,
+        SCAN_LENS,
+        EXPANDER,
+        SCAN_AND_TUBE,
+        MIRROR_RELAY,
+        PHANTOM_PATH,
+        ONTO_DETECTOR,
+    ]
+    assert set(lens_search_worker.RUN) == set(keys) - {PHANTOM_PATH}
+    assert set(lens_search_worker.RUN_ON_BENCH) == {PHANTOM_PATH, BETTER_LENS}
 
 
 def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):

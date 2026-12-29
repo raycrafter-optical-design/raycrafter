@@ -57,8 +57,7 @@ FORMS = {
     "expander": (expander_adapter.joined_form(), expander_adapter.request_of),
     "relay": (scan_relay_adapter.joined_form(), scan_relay_adapter.request_of),
     "mirror": (scan_relay_adapter.joined_form(to_mirror=True), scan_relay_adapter.request_of),
-    # With the bench, whose rows are not shown for a guide
-    "detector": (collection_adapter.joined_form(expander), collection_adapter.scene_of),
+    "detector": (collection_adapter.joined_form(), collection_adapter.scene_of),
 }
 
 

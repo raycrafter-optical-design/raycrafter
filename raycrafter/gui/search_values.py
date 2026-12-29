@@ -46,6 +46,7 @@ from raycrafter.core.search_form import (
 )
 from raycrafter.core.state import detector_from_dict
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, SLIM_PROPERTY, drop_down, number_box
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.housing_dialog import HousingDialog
 from raycrafter.gui.search_sketch_view import SketchView
 from raycrafter.gui.style import check_box, section_label
@@ -77,6 +78,13 @@ def fold_icon(is_open: bool) -> QIcon:
     painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in corners]))
     painter.end()
     return QIcon(pixmap)
+
+
+def fit_to_longest(combo: CurrentFirstComboBox) -> None:
+    """Make a drop-down as wide as its longest entry needs."""
+    metrics = combo.fontMetrics()
+    longest = max(metrics.horizontalAdvance(combo.itemText(n)) for n in range(combo.count()))
+    combo.setFixedWidth(longest + CHOICE_PADDING_PX)
 
 
 def _are_alike(wanted: dict[str, Any], now: dict[str, Any]) -> bool:
@@ -190,9 +198,7 @@ class _BoxWidget:
         combo = drop_down(100)
         for value, name in self.box.choices:
             combo.addItem(name, value)
-        metrics = combo.fontMetrics()
-        longest = max(metrics.horizontalAdvance(name) for _value, name in self.box.choices)
-        combo.setFixedWidth(longest + CHOICE_PADDING_PX)
+        fit_to_longest(combo)
         combo.currentIndexChanged.connect(changed)
         values = [value for value, _name in self.box.choices]
         self.widget, self.value = combo, combo.currentData
@@ -385,9 +391,12 @@ class ValuesPage(QWidget):
     -------
     ready_changed(bool)
         Whether the search can be started with the values as they are.
+    sibling_wanted(str)
+        The user chose another search of the same card (``SearchForm.family``): the key of its form.
     """
 
     ready_changed = pyqtSignal(bool)
+    sibling_wanted = pyqtSignal(str)
 
     def __init__(self, form: SearchForm) -> None:
         super().__init__()
@@ -400,6 +409,7 @@ class ValuesPage(QWidget):
         self.grid.setContentsMargins(4, 0, 8, 4)
         self.grid.setHorizontalSpacing(12)
         self.grid.setVerticalSpacing(2)
+        self.family_box = self._add_family(form)
         for row in form.rows:
             self._add_row(row)
         self.more_button = QPushButton("More choices")
@@ -448,6 +458,31 @@ class ValuesPage(QWidget):
         self.more_button.toggled.connect(self.show_more)
         self.show_more(False)
         self._changed()
+
+    def _add_family(self, form: SearchForm) -> CurrentFirstComboBox | None:
+        """Above the rows, the drop-down that goes to the other searches of the same card. It is no
+        value of this one, so it always stands on this one."""
+        if form.family is None:
+            return None
+        combo = drop_down(100)
+        for key, name in form.family.choices:
+            combo.addItem(name, key)
+        fit_to_longest(combo)
+        own = combo.findData(form.key)
+        combo.setCurrentIndex(own)
+        combo.setToolTip(form.family.row)
+
+        def chosen(index: int) -> None:
+            combo.setCurrentIndex(own)
+            if index != own:
+                self.sibling_wanted.emit(combo.itemData(index))
+
+        combo.activated.connect(chosen)  # by the user alone
+        line = self.grid.rowCount()
+        self.grid.setRowMinimumHeight(line, ROW_HEIGHT_PX)
+        self.grid.addWidget(QLabel(form.family.row), line, 0)
+        self.grid.addWidget(combo, line, 1, Qt.AlignmentFlag.AlignLeft)
+        return combo
 
     def _add_row(self, row: Row) -> None:
         widget = _RowWidget(row, self._changed)
@@ -511,10 +546,11 @@ class ValuesPage(QWidget):
 
     @property
     def problem_words(self) -> str:
-        """The row that is wrong and why, in one line; empty if none is."""
+        """The row that is wrong and why, in one line; empty if none is. What is wrong on the bench has
+        no row."""
         key, why = self.form.problem(self.values())
         name = next((row.name for row in self.form.every_row if row.key == key), "")
-        return f"{name}: {why}." if key else ""
+        return f"{name}: {why}." if name else f"{why}." if key else ""
 
     def look_again(self) -> None:
         """Bring the words up to date with the bench, which may have changed meanwhile."""

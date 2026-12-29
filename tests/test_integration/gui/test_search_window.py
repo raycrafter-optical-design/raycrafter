@@ -621,23 +621,46 @@ def test_the_first_page_has_four_searches_two_by_two(application):
     page.deleteLater()
 
 
-def test_the_relay_onto_a_next_mirror_has_a_card_a_form_and_a_result_of_its_own(opened):
+def go_to_relay(window, key) -> None:
+    """Choose one of the two relays in the drop-down of the form, as the user does."""
+    box = window.values_page.family_box
+    index = box.findData(key)
+    box.setCurrentIndex(index)
+    box.activated.emit(index)
+
+
+def test_the_two_relays_share_a_card_and_each_has_a_form_and_a_result_of_its_own(opened):
     window, searches = opened
     names = [card.text() for card in window.choose_page.cards]
-    relay = names.index("Relay one scan mirror onto the next")
-    assert names[relay - 1] == "Scan and tube lens together"
-    assert window.choose_page.cards[relay].drawing is not None
+    assert names[3:6] == [
+        "Optical relays",
+        "Tissue phantom collection path",
+        "Fibre collection system",
+    ]
+    card = window.choose_page.cards[3]
+    assert card.drawing is not None
 
-    window.choose_page.cards[relay].click()
+    card.click()
+    assert window.values_page.form.key == forms.SCAN_AND_TUBE
+    into_objective = window.values_page
+    go_to_relay(window, forms.MIRROR_RELAY)
+    assert window.values_page.form.key == forms.MIRROR_RELAY
+    # Each drop-down stands on its own form, and has the keyboard after the change
+    for page in (into_objective, window.values_page):
+        assert page.family_box.currentData() == page.form.key
+    assert window.focusWidget() is window.values_page.family_box
     window.values_page.set_values({"beam_mm": 3.0, "next_mm": 5.0})
-    window.choose_page.cards[relay - 1].click()
+    go_to_relay(window, forms.SCAN_AND_TUBE)
     assert window.values_page.values()["beam_mm"] == 4.0  # each form keeps values of its own
     assert "next_mm" not in window.values_page.values()
-    window.choose_page.cards[relay].click()
+    go_to_relay(window, forms.MIRROR_RELAY)
+    window.show_page(window.choose_page)
+    card.click()  # on the one that was used last
     assert window.values_page.values()["next_mm"] == 5.0
     window.start()
     window.finish_now()
-    assert window.page is window.compare_page and window.title.text() == names[relay]
+    assert window.page is window.compare_page
+    assert window.title.text() == "Relay one scan mirror onto the next"
     window.back_button.click()  # "Change the values"
     assert window.page is window.values_page and window.values_page.form.key == forms.MIRROR_RELAY
     assert searches[forms.MIRROR_RELAY].values["beam_mm"] == 3.0
@@ -655,9 +678,29 @@ def test_values_kept_from_the_one_form_for_both_goals_fill_the_mirrors_form(open
     assert "onto 6 mm on the next mirror" in window.running_asked
 
 
+def test_the_phantoms_card_is_greyed_until_the_bench_has_what_it_needs(opened, application):
+    window, searches = opened
+    card = window.choose_page.cards[4]
+    assert card.isEnabled() and card.sentence == card.form.sentence
+    places = [each.geometry() for each in window.choose_page.cards]
+    lacks = "Your bench needs a tissue phantom as its source, and an objective after it."
+    card.form = dataclasses.replace(card.form, missing=lambda: lacks)
+    window.show_page(window.choose_page)  # which looks again, as does coming back to the window
+    assert not card.isEnabled() and card.sentence == lacks
+    card.click()
+    assert window.page is window.choose_page
+    # Nothing moved, and the arrow keys pass it by
+    assert [each.geometry() for each in window.choose_page.cards] == places
+    window.activateWindow()
+    application.processEvents()
+    window.choose_page.cards[3].setFocus()
+    QTest.keyClick(window.choose_page.cards[3], Qt.Key.Key_Right)
+    assert window.choose_page.cards[5].hasFocus()
+
+
 @pytest.mark.parametrize(("width", "height", "is_whole"), [(1280, 680, True), (911, 472, False)])
 def test_the_first_page_fits_or_scrolls_to_its_last_card(application, width, height, is_whole):
-    window = SearchWindow(example_searches()[:6], first_page_drawings())
+    window = SearchWindow(example_searches()[:7], first_page_drawings())
     window.resize(width, height)
     window.show()
     application.processEvents()

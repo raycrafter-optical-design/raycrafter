@@ -18,10 +18,11 @@ from pathlib import Path
 
 import numpy as np
 
+from raycrafter.api import Bench
 from raycrafter.control.past_searches import PastSearches
 from raycrafter.core import search_forms as forms
 from raycrafter.core.better_lens_form import better_lens_form
-from raycrafter.core.collection_adapter import sketch_of
+from raycrafter.core.collection_adapter import joined_phantom_form, sketch_of
 from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_curve import ANGLES, finer
 from raycrafter.core.search_form import SearchForm
@@ -49,6 +50,18 @@ STAGES = (
     "Tolerancing the best designs",
 )
 GUIDE_CEILING = 0.945  # the real one for a 5 mm guide of NA 0.59 and the PDA45
+
+
+@lru_cache(maxsize=1)
+def phantom_bench() -> OpticalState:
+    """A tissue phantom behind a water immersion objective."""
+    made = Bench(empty=True)
+    made.set_finite_object(True)
+    made.set_field_wavelengths([520.0])
+    made.set_source_medium("WATER")
+    made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    return made._state()
 
 
 @lru_cache(maxsize=1)
@@ -182,6 +195,7 @@ def example_searches() -> list[ExampleSearch]:
         ExampleSearch(forms.expander_form(), tube),
         ExampleSearch(scan_and_tube_form(), tube),
         ExampleSearch(scan_and_tube_form(to_mirror=True), tube),
+        ExampleSearch(joined_phantom_form(phantom_bench), example_report(forms.ONTO_DETECTOR)),
         ExampleSearch(
             forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
             example_report(forms.ONTO_DETECTOR),

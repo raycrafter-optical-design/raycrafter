@@ -77,7 +77,8 @@ from raycrafter.optomech import part_numbers
 TUBE_LENS, SCAN_LENS, EXPANDER = "tube lens", "scan lens", "beam expander"
 SCAN_AND_TUBE = "scan and tube lens"  # into an objective
 MIRROR_RELAY = "mirror relay"  # the same two lenses, onto a next scanning mirror
-ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"
+PHANTOM_PATH = "phantom path"  # from the tissue phantom and the objective on the bench
+ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"  # the first from a light guide
 
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
@@ -89,6 +90,7 @@ SPACE_NAMES = {
     BEHIND: "behind the last lens",
 }
 COLOURS = "colours"  # the row of the wavelengths
+SCANNED_FIELD = "field_mm"  # its width in the tissue
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
 USUAL_CUBE = "DFM1/M"
@@ -402,13 +404,19 @@ ANY_CUBE_MINUTES = {2: 5.0, 3: 20.0}
 NOT_TIMED = "much longer, as every cube is tried"
 
 
+def is_phantom(values: Values) -> bool:
+    """True for the values of ``PHANTOM_PATH``, False for those of ``ONTO_DETECTOR``: only the first
+    asks how wide the scanned field is."""
+    return SCANNED_FIELD in values
+
+
 def _minutes_onto_detector(values: Values) -> str:
     """About how long a search for the lenses onto a detector takes."""
     lenses, cubes = values["most_lenses"], values["cubes"]
     minutes = DETECTOR_MINUTES[lenses]
     if cubes == 2:
         minutes = WITH_TWO_CUBES_MINUTES.get(lenses, minutes)
-    if lenses == 2 and values.get("source") == "phantom":
+    if lenses == 2 and is_phantom(values):
         minutes = TWO_BEHIND_AN_OBJECTIVE_MINUTES
     elif lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
         minutes = SMALL_GUIDE_MINUTES
@@ -869,7 +877,8 @@ def detector_name(values: Values) -> str:
 
 
 def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
-    """Light from a guide, or from the back of an objective, onto a small detector.
+    """Light from a fibre or a light guide onto a small detector. ``collection_bench_form`` makes the
+    form for the light of a tissue phantom from it.
 
     Parameters
     ----------
@@ -909,31 +918,18 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
 
     return SearchForm(
         ONTO_DETECTOR,
-        "Light onto a small detector",
-        "Collects light from a guide or an objective, through cage cubes.",
+        "Fibre collection system",
+        "Brings the light of a fibre or light guide onto a small detector, through cage cubes.",
         rows=(
             Row(
-                "source",
-                "The light comes from",
-                (
-                    Box(
-                        "source",
-                        CHOICE,
-                        "guide",
-                        choices=(("guide", "a light guide"), ("objective", "an objective")),
-                        tip="Where the light comes from",
-                    ),
-                ),
-            ),
-            Row(
                 "source_mm",
-                "Width of its core",
+                "Width of the guide",
                 (number("source_mm", 5.0, " mm", (0.1, 50.0), 1),),
                 held=EXACTLY,
             ),
             Row(
                 "aperture",
-                "Its NA",
+                "NA of the guide",
                 (number("aperture", 0.59, "", (0.02, 0.95), 2),),
                 held=EXACTLY,
             ),
