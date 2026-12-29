@@ -30,7 +30,7 @@ Choosing a tool shows its settings in the context bar and starts it:
   and leaves the catalogue open for another choice. Escape or V returns to Move.
 - Add window: the same as a mirror, for a window of the diameter, thickness, material and
   coating in the context bar (``window_settings``).
-- Add beam splitter cube (the Mirror button's menu, #592): the same as a window (``cube_actions``).
+- Add beam splitter cube (the button under Window, #592): the same as a window (``cube_actions``).
 - Add half-wave plate, quarter-wave plate or linear polariser (the button under Window, #592): the
   same (``polarisation_actions``).
 - Add objective: a datasheet objective (#355) of the values in its own drawer, which opens
@@ -91,7 +91,7 @@ from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
 from raycrafter.gui.polarisation_actions import PolarisationActions
 from raycrafter.gui.scanner_actions import ScannerActions
-from raycrafter.gui.tool_palette import CUSTOM_FAMILY, POLARISATION_FAMILY, Tool
+from raycrafter.gui.tool_palette import CUSTOM_FAMILY, PLATE_TOOLS, POLARISATION_FAMILY, Tool
 from raycrafter.gui.window_settings import changed_window_settings, window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -228,7 +228,6 @@ class ToolActions:
             Tool.ADD_CATALOGUE_LENS: window.lens_browser,
             Tool.ADD_CAGE_CUBE: window.optomech_browser,
             Tool.ADD_SCANNER: window.scanner_browser,
-            Tool.ADD_BEAM_SPLITTER_CUBE: window.polarisation_browser,
             **dict.fromkeys(POLARISATION_FAMILY, window.polarisation_browser),
             **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
             Tool.ADD_OBJECTIVE: window.objective_panel,
@@ -260,7 +259,7 @@ class ToolActions:
             self.start_window_placement()
         elif tool == Tool.ADD_BEAM_SPLITTER_CUBE:
             self.cube_tool.start_placement()
-        elif tool in POLARISATION_FAMILY:
+        elif tool in PLATE_TOOLS:
             self.polarisation_tool.start_placement()
         elif tool == Tool.ADD_OBJECTIVE:
             self.objectives.start_placement()
@@ -848,7 +847,7 @@ class ToolActions:
         pointer."""
         if self.tool == Tool.ADD_BEAM_SPLITTER_CUBE:
             self.cube_tool.start_placement()
-        elif self.tool in POLARISATION_FAMILY:
+        elif self.tool in PLATE_TOOLS:
             self.polarisation_tool.start_placement()
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:

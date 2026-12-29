@@ -17,7 +17,7 @@ from raycrafter.core.polarisation_parts import PLATE_SETTINGS
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import AnyElement, PlacedLens, is_polarisation_plate
 from raycrafter.core.state_elements import PolarisationPlateKind
-from raycrafter.gui.tool_palette import POLARISATION_FAMILY, POLARISATION_KINDS, Tool
+from raycrafter.gui.tool_palette import PLATE_TOOLS, POLARISATION_KINDS, Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
@@ -79,7 +79,7 @@ class PolarisationActions:
         """Show the page if a plate is selected; False if the element is something else."""
         if element is None or not is_polarisation_plate(element):
             return False
-        self.tools.bar.show_page(POLARISATION_FAMILY[0])  # all have the same page
+        self.tools.bar.show_page(PLATE_TOOLS[0])  # all have the same page
         self._show(self.selected_index())
         return True
 
@@ -98,7 +98,7 @@ class PolarisationActions:
         """A setting from the context bar: for the plate being placed, or the selected one. A
         refused one is explained in the status bar and not applied."""
         side_view = self.window.side_view
-        placing = self.tools.tool in POLARISATION_FAMILY
+        placing = self.tools.tool in PLATE_TOOLS
         index = None if placing else self.selected_index()
         if not placing and index is None:
             return

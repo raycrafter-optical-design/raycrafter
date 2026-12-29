@@ -10,7 +10,7 @@ from raycrafter.core.return_pass import layout
 from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.return_pass_actions import SendBackDialog
-from raycrafter.gui.tool_palette import MIRROR_FAMILY, Tool
+from raycrafter.gui.tool_palette import POLARISATION_FAMILY, Tool
 from tests.return_pass_benches import check_exact
 from tests.test_unit.test_beam_splitter_cube import case_that_must_work, two_arms
 
@@ -50,16 +50,19 @@ def cube_page(window: MainWindow):
     return window.context_bar.cube_page.parentWidget()
 
 
-def test_the_mirror_buttons_menu_places_a_cube_and_selects_it(application):
+def test_the_menu_shared_with_the_wave_plates_places_a_cube_and_selects_it(application):
     window = new_window(application)
-    menu = window.tool_palette.mirror_family_menu
+    menu = window.tool_palette.polarisation_family_menu
     assert [entry.text() for entry in menu.actions()] == [
-        "Add mirror (M)",
+        "Add half-wave plate",
+        "Add quarter-wave plate",
+        "Add linear polariser",
         "Add beam splitter cube",
     ]
-    menu.actions()[1].trigger()
+    menu.actions()[-1].trigger()
     assert window.tools.tool == Tool.ADD_BEAM_SPLITTER_CUBE
-    shown = [tool for tool in MIRROR_FAMILY if window.tool_palette.tool_actions[tool].isVisible()]
+    actions = window.tool_palette.tool_actions
+    shown = [tool for tool in POLARISATION_FAMILY if actions[tool].isVisible()]
     assert shown == [Tool.ADD_BEAM_SPLITTER_CUBE]
     assert window.context_bar.pages.currentWidget() is cube_page(window)
 
