@@ -630,23 +630,25 @@ def least_from_source_mm(prepared: Prepared, rows: np.ndarray) -> np.ndarray:
 
 
 def least_gaps(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:
-    """The least gaps of each design (designs, 2 x slots) that keep the clearance everywhere.
+    """The least gaps of each design (designs, 2 x slots) that keep the clearance everywhere, and
+    the space that is to stay free.
 
     Two lenses with no cube between them have one gap, the first of their two; the second is 0.
     """
-    clearance_mm = prepared.scene.clearance_mm
+    scene = prepared.scene
     slots = prepared.slot_count
     least = np.zeros((len(chosen), 2 * slots))
     least[:, 0] = least_from_source_mm(prepared, chosen[:, 0])
     for spacer, cubes in enumerate(prepared.scene.spacers):
-        behind = prepared.back_mm[chosen[:, spacer]] + clearance_mm
+        behind = prepared.back_mm[chosen[:, spacer]] + scene.air_behind_mm(spacer)
         in_front = prepared.front_mm[chosen[:, spacer + 1]]
         if cubes:
             least[:, 2 * spacer + 1] = behind
-            least[:, 2 * spacer + 2] = in_front + clearance_mm
+            least[:, 2 * spacer + 2] = in_front + scene.air_in_front_mm(spacer)
         else:
             least[:, 2 * spacer + 1] = behind + in_front
-    least[:, -1] = prepared.back_mm[chosen[:, -1]] + prepared.detector_depth_mm + clearance_mm
+    least[:, -1] = prepared.back_mm[chosen[:, -1]] + prepared.detector_depth_mm
+    least[:, -1] += scene.air_to_detector_mm
     return least
 
 

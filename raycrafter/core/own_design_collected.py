@@ -21,6 +21,8 @@ from raycrafter.core.collection_phantom import PhantomSource, start_z_mm
 from raycrafter.core.collection_problem import Prepared, least_gaps, prepare
 from raycrafter.core.collection_results import FoundDesign, _check, scored_designs
 from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
     MOST_LENS_SLOTS,
     REFLECTED,
     STRAIGHT,
@@ -84,6 +86,7 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
             f"It has no detector on its bench: it is set {gaps[0, -1]:.1f} mm behind the last lens, "
             "where most light arrives"
         )
+    notes += _too_little_free(prepared, chosen, gaps)
     design = scored_designs(prepared, chosen, gaps)[0]
     if scene.longest_mm is not None and design.length_mm > scene.longest_mm + LONGER_MM:
         notes.append(
@@ -192,8 +195,13 @@ def _prepared(
     source: GuideSource | PhantomSource = scene.source
     if isinstance(source, PhantomSource):  # else a lens nearer than asked for would be refused
         source = replace(source, to_first_lens_mm=None)
+    keeps_free = scene.free_space_at == BEFORE_DETECTOR or any(
+        isinstance(each, CageCube) for each in parts
+    )
     alone = replace(
         scene,
+        # A place next to a cube that this design does not have: that it has none is said
+        free_space_mm=scene.free_space_mm if keeps_free else 0.0,
         source=source,
         parts=tuple(parts),
         longest_mm=None,
@@ -206,6 +214,25 @@ def _prepared(
     except ValueError as reason:
         raise ValueError(f"It cannot be judged: {reason}") from reason
     return prepared, np.array([[int(rows[0]) for rows in prepared.slot_rows]])
+
+
+def _too_little_free(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[str]:
+    """What to say where the space that was to stay free is not there."""
+    scene = prepared.scene
+    if not scene.free_space_mm:
+        return []
+    with_cubes = [number for number, cubes in enumerate(scene.spacers) if cubes]
+    if scene.free_space_at == BEFORE_DETECTOR:
+        place = -1
+    elif scene.free_space_at == BEFORE_CUBES:
+        place = 2 * with_cubes[0] + 1
+    else:
+        place = 2 * with_cubes[-1] + 2
+    missing_mm = float((least_gaps(prepared, chosen) - gaps)[0, place])
+    if missing_mm <= LONGER_MM:
+        return []
+    free_mm = max(scene.free_space_mm - missing_mm, 0.0)
+    return [f"{free_mm:.0f} mm are free where {scene.free_space_mm:g} mm were to stay free"]
 
 
 def _with_best_last_gap(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.ndarray:

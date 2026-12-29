@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from raycrafter.core.collection_scene import BEFORE_CUBES, BEFORE_DETECTOR, BEHIND_CUBES
 from raycrafter.core.folded_drawing import FoldedDrawing
 
 Point = tuple[float, float]
@@ -413,6 +414,7 @@ def onto_detector(
     housing: tuple[np.ndarray, np.ndarray] | None,
     names: tuple[str, str],
     first_lens: tuple[float, float] | None = None,
+    free: tuple[str, float] | None = None,
 ) -> Sketch:
     """Light from a small source, through lenses and cage cubes, onto a small detector. The sizes
     are true; where the lenses stand between the cubes, and their focal lengths, are only drawn so.
@@ -436,6 +438,9 @@ def onto_detector(
         For light that leaves the whole width of the source about parallel, as an objective's: how
         far behind it the first lens stands, which is marked, and half the width of the widest lens
         in front of the first cube.
+    free : (str, float), optional
+        A space that is kept free, which is marked: where (``collection_scene.FREE_PLACES``) and
+        how long.
     """
     is_parallel = first_lens is not None
     focal_length = 1.26 * lens_half_mm
@@ -444,21 +449,38 @@ def onto_detector(
     lens_zs: list[float] = []
     cubes: list[SketchCube] = []
     z = (focal_length if first_lens is None else first_lens[0]) - gap
-    for part in way:
+    where, free_mm = free or ("", 0.0)
+    last_cube = max((place for place, part in enumerate(way) if part is not None), default=-1)
+    wider = max(0.0, SPARE * free_mm - gap)  # than the usual gap beside the cube
+    for place, part in enumerate(way):
         if part is None:
             z += gap
             lens_zs.append(z)
             z += gap
         else:
+            z += wider if where == BEFORE_CUBES and not cubes else 0.0
             cubes.append(replace(part, z=z + part.half_width))
             z += 2.0 * part.half_width
-    end_z = lens_zs[-1] + focal_length
+            z += wider if where == BEHIND_CUBES and place == last_cube else 0.0
+    last_focal_mm, depth_mm = focal_length, 0.0
+    if where == BEFORE_DETECTOR:
+        depth_mm = 0.0 if housing is None else -float(np.min(housing[0]))
+        last_focal_mm = max(focal_length, SPARE * free_mm + depth_mm)
+    end_z = lens_zs[-1] + last_focal_mm
+    spans = [] if first_lens is None else [SketchSpan(0.0, lens_zs[0], f"{first_lens[0]:g} mm")]
+    if free is not None:
+        start = {
+            BEFORE_CUBES: lambda: cubes[0].z - cubes[0].half_width - free_mm,
+            BEHIND_CUBES: lambda: cubes[-1].z + cubes[-1].half_width,
+            BEFORE_DETECTOR: lambda: end_z - depth_mm - free_mm,
+        }[where]()
+        spans.append(SketchSpan(start, start + free_mm, f"{free_mm:g} mm free", is_space=True))
     # The first lens makes the light parallel, the last a focus; one between is weak
     weak = [(each, math.inf) for each in lens_zs[1:-1]]
     bending = [
         (lens_zs[0], math.inf if is_parallel else focal_length),
         *weak,
-        (lens_zs[-1], focal_length),
+        (lens_zs[-1], last_focal_mm),
     ]
     lines = []
     if housing is not None:
@@ -484,7 +506,7 @@ def onto_detector(
             )
             for each in lens_zs
         ],
-        spans=[] if first_lens is None else [SketchSpan(0.0, lens_zs[0], f"{first_lens[0]:g} mm")],
+        spans=spans,
         cubes=cubes,
         planes=[
             SketchPlane(0.0, max(0.5 * source_mm, 1.5), LIGHT_SOURCE, names[0]),

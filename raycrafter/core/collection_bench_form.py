@@ -22,7 +22,7 @@ from raycrafter.core.collection_phantom import (
     source_problem,
     start_z_mm,
 )
-from raycrafter.core.collection_scene import DEFAULT_CLEARANCE_MM
+from raycrafter.core.collection_scene import BEFORE_DETECTOR, DEFAULT_CLEARANCE_MM
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.scattered_collection import tissue_top_z
 from raycrafter.core.search_form import (
@@ -39,9 +39,11 @@ from raycrafter.core.search_form import (
     without_rows,
 )
 from raycrafter.core.search_forms import (
+    FREE_SPACE,
     PHANTOM_INTO_GUIDE,
     PHANTOM_PATH,
     SCANNED_FIELD,
+    space_row,
     time_words,
 )
 from raycrafter.core.state import OpticalState, PlacedLens
@@ -281,6 +283,8 @@ def into_guide_form(phantom: SearchForm, now: Bench) -> SearchForm:
         ),
     )
 
+    at_the_guide = space_row((BEFORE_DETECTOR,), 20.0, {BEFORE_DETECTOR: "in front of the guide"})
+
     def problem(values: Values) -> tuple[str, str]:
         bench = now()
         why = source_problem(bench)
@@ -327,6 +331,7 @@ def into_guide_form(phantom: SearchForm, now: Bench) -> SearchForm:
         key=PHANTOM_INTO_GUIDE,
         sentence="Brings the light that your objective collects from a tissue phantom into a light guide.",
         rows=(*form.rows, *guide),
+        more=tuple(at_the_guide if row.key == FREE_SPACE else row for row in form.more),
         problem=problem,
         hints=hints,
         asked=asked,

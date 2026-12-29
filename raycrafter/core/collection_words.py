@@ -10,7 +10,13 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
-from raycrafter.core.collection_scene import placing_text
+from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
+    BEHIND_CUBES,
+    CollectionScene,
+    placing_text,
+)
 from raycrafter.core.collection_search import SearchOutcome
 
 if TYPE_CHECKING:
@@ -21,6 +27,20 @@ BOUND_CHECKS = 27_000
 # Scenes with no cube searched with no pair passed over: whether one of the ten best would have been
 LOOK_CHECKS = 20
 SAME_SHARE = 0.01  # designs that deliver within this of each other are a tie
+
+
+FREE_WORDS = {
+    BEFORE_CUBES: "between the first cube and the lens in front of it",
+    BEHIND_CUBES: "between the last cube and the lens behind it",
+    BEFORE_DETECTOR: "in front of the {goal}",
+}
+
+
+def free_words(scene: CollectionScene) -> str:
+    """That a space is kept free, and where."""
+    goal = "detector's housing" if scene.detector.numerical_aperture is None else "light guide"
+    where = FREE_WORDS[scene.free_space_at].format(goal=goal)
+    return f"At least {scene.free_space_mm:g} mm are kept free of glass {where}, in every design."
 
 
 def statement(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> str:
@@ -177,6 +197,7 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
         f"Lens mounts are not modelled: glass stays {scene.clearance_mm:g} mm clear of the "
         f"{scene.source_name}, "
         "the cubes, the detector's housing and other lenses.",
+        *([free_words(scene)] if scene.free_space_mm else []),
         "Each design has two shares. In a mount: only light inside every lens's stated clear aperture "
         "counts, as a mount may block the rest; the search and the order go by this one. Through the "
         "whole glass: light may use each lens out to its edge, as on the bench, so the opened design "

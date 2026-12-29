@@ -87,9 +87,9 @@ class CollectionSearchMethods:
         ``collection_scene.into_guide`` makes the scene for a light guide in place of the detector, with no
         cube: one lens, or two that image the objective's back onto the guide (a minute or two).
 
-        The limits of the other searches are not offered here: no room can be asked to stay free for
-        something else (only ``clearance_mm`` on either side of each lens, and ``gap_after_mm`` behind a
-        cube), and pulses do not matter for collected light.
+        ``free_space_mm`` and ``free_space_at`` of the scene keep a length free for a filter or a mount,
+        beside the cubes or in front of the detector. There is no limit on pulse stretching: it does
+        not matter for collected light.
 
         Parameters
         ----------

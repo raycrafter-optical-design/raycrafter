@@ -18,7 +18,7 @@ from raycrafter.core import (
     scan_relay_adapter,
     tube_lens_adapter,
 )
-from raycrafter.core.collection_scene import LensSlot
+from raycrafter.core.collection_scene import FREE_PLACES, LensSlot
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.lens_swap import find_better_lenses
@@ -167,6 +167,11 @@ def test_a_collecting_design_found_gets_the_same_light_as_ones_own():
     set_anew = judge(ONTO_DETECTOR, values, without)
     assert found.value - 0.1 <= set_anew.design.value <= found.value + 2.0  # a finer place
     assert "no detector on its bench" in set_anew.design.notes[0]
+
+    for where in FREE_PLACES:
+        too_much = {**values, FREE_SPACE: True, "free_mm": 90.0, "free_where": where}
+        notes = judge(ONTO_DETECTOR, too_much, bench).design.notes
+        assert [note for note in notes if "where 90 mm were to stay free" in note], where
 
     beam = Bench(empty=True)
     beam.add_lens("AC254-050-A")

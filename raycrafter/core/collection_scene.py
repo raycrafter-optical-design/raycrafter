@@ -57,6 +57,9 @@ OPEN_FOCAL_LENGTHS_MM = (8.0, 200.0)
 OPEN_LENS_MM = 50.9  # the widest lens tried there, where no cage has to take it
 DEFAULT_MARGIN_POINTS = 5.0
 MOST_LENS_SLOTS = 5
+# Where a space can be kept free: next to the cubes, or in front of the detector's housing
+BEFORE_CUBES, BEHIND_CUBES, BEFORE_DETECTOR = "before cubes", "behind cubes", "before detector"
+FREE_PLACES = (BEFORE_CUBES, BEHIND_CUBES, BEFORE_DETECTOR)
 CEILING_SAMPLES = 2**16
 MOST_SINE_SQUARED = 0.9999
 # The widest lens a cage takes, by the cage's name in ``optomech`` (a mounted lens of the cage's
@@ -198,6 +201,11 @@ class CollectionScene:
         Behind an objective, for two lenses with no cube and an exact distance to the first: the
         detector stands where they image the objective's back (a short 4f pair), so that the light
         stays in place while the laser scans.
+    free_space_mm : float
+        More air than the clearance at one place, for a filter or a mount; 0 for none.
+    free_space_at : str
+        Where: ``BEFORE_CUBES`` (between a lens and the first cube), ``BEHIND_CUBES`` (the last cube
+        and a lens) or ``BEFORE_DETECTOR`` (the last lens and the detector's housing).
     """
 
     source: GuideSource | PhantomSource
@@ -211,6 +219,29 @@ class CollectionScene:
     longest_mm: float | None = None
     any_placing: bool = False
     images_back: bool = False
+    free_space_mm: float = 0.0
+    free_space_at: str = BEFORE_DETECTOR
+
+    def _air_mm(self, is_there: bool) -> float:
+        return max(self.clearance_mm, self.free_space_mm) if is_there else self.clearance_mm
+
+    def air_behind_mm(self, spacer: int) -> float:
+        """The least air behind the lens in front of this spacer (``spacers``)."""
+        first = next((number for number, cubes in enumerate(self.spacers) if cubes), None)
+        return self._air_mm(self.free_space_at == BEFORE_CUBES and spacer == first)
+
+    def air_in_front_mm(self, spacer: int) -> float:
+        """The least air between this spacer's last cube and the lens behind it; 0 without cubes, as
+        the air is then all behind the other lens."""
+        with_cubes = [number for number, cubes in enumerate(self.spacers) if cubes]
+        if spacer not in with_cubes:
+            return 0.0
+        return self._air_mm(self.free_space_at == BEHIND_CUBES and spacer == with_cubes[-1])
+
+    @property
+    def air_to_detector_mm(self) -> float:
+        """The least air between the last lens and the detector's housing."""
+        return self._air_mm(self.free_space_at == BEFORE_DETECTOR)
 
     @property
     def from_objective(self) -> bool:
@@ -291,6 +322,12 @@ def check_scene(scene: CollectionScene) -> None:
             _check_cube(part)
         if isinstance(part, LensSlot):
             _check_slot(part)
+    if scene.free_space_at not in FREE_PLACES:
+        raise ValueError(
+            f"A space is kept free at one of {', '.join(FREE_PLACES)}, not {scene.free_space_at!r}"
+        )
+    if scene.free_space_mm and scene.free_space_at != BEFORE_DETECTOR and not any(scene.spacers):
+        raise ValueError("A space next to the cubes cannot be kept free where there is no cube")
     detector = scene.detector
     if detector.own is not None or detector.part_number is not None:
         if detector.part is None:  # ValueError for a name that is not known
@@ -356,6 +393,7 @@ def _check_numbers(scene: CollectionScene) -> None:
             positive.append(("distance to the first lens", source.to_first_lens_mm))
     zero_too: list[tuple[str, Any]] = [
         ("clearance", scene.clearance_mm),
+        ("space to keep free", scene.free_space_mm),
         ("room behind the objective", getattr(source, "room_mm", 0.0)),
         ("margin for the preferred supplier", scene.preference_margin_points),
     ]
@@ -731,7 +769,7 @@ def recipe_a(
     every placing among the cubes (``any_placing``; False for one placing only: a third stands
     between two cubes, or behind the first lens where there is one cube, and of four two stand
     before the cubes and two behind). ``settings`` are ``CollectionScene``'s others
-    (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``).
+    (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``, ``free_space_mm``).
     """
     settings = {"any_placing": lenses > 2, **settings}
     if source is not None:

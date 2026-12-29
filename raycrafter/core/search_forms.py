@@ -17,7 +17,12 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
-from raycrafter.core.collection_scene import MOST_LENS_SLOTS
+from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
+    BEHIND_CUBES,
+    MOST_LENS_SLOTS,
+)
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
@@ -89,6 +94,11 @@ SPACE_NAMES = {
     BEFORE: "before the first lens",
     BETWEEN: "between two lenses",
     BEHIND: "behind the last lens",
+}
+DETECTOR_SPACE_NAMES = {
+    BEFORE_DETECTOR: "in front of the detector",
+    BEFORE_CUBES: "before the first cube",
+    BEHIND_CUBES: "behind the last cube",
 }
 COLOURS = "colours"  # the row of the wavelengths
 SCANNED_FIELD = "field_mm"  # its width in the tissue
@@ -269,7 +279,8 @@ def space_row(
                 else []
             ),
         ),
-        hint=("" if len(places) > 1 else f"{names[places[0]]}, ") + "for a cube or a mount",
+        hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
+        + ("for a filter or a mount" if BEFORE_DETECTOR in places else "for a cube or a mount"),
         switch=False,
         held=AT_LEAST,
     )
@@ -991,7 +1002,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
             makers_row(),
             coating_row(),
             longest_row(200.0, "from the guide to the detector"),
-            space_row((BETWEEN, BEFORE, BEHIND), 20.0),
+            space_row((BEFORE_DETECTOR, BEFORE_CUBES, BEHIND_CUBES), 20.0, DETECTOR_SPACE_NAMES),
             pulse_row(),
         ),
         sketch=sketch,

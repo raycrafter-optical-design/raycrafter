@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import lru_cache
+from typing import Any
 
 import numpy as np
 
@@ -41,6 +42,7 @@ from raycrafter.core.collection_results import (
 )
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
+    BEFORE_DETECTOR,
     CAGE_LENS_MM,
     DEFAULT_CLEARANCE_MM,
     OPEN_LENS_MM,
@@ -55,7 +57,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
-from raycrafter.core.collection_words import placing_lines
+from raycrafter.core.collection_words import free_words, placing_lines
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
 from raycrafter.core.search_adapter import (
     News,
@@ -84,6 +86,7 @@ from raycrafter.core.search_forms import (
     is_phantom,
     onto_detector_form,
 )
+from raycrafter.core.search_limits import BEHIND
 from raycrafter.core.search_report import (
     FOUND,
     LIGHT_IN_A_MOUNT,
@@ -97,14 +100,20 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
-from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector, pair_into_guide
+from raycrafter.core.search_sketch import (
+    Sketch,
+    SketchCube,
+    add_space,
+    onto_detector,
+    pair_into_guide,
+)
 from raycrafter.core.state import OpticalState, detector_from_dict
 from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
 from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part
 
 USUAL_BEAM_MM = 20.0  # behind an objective, for the drawing where the bench does not say
-NOT_TAKEN = ("coating", FREE_SPACE, PULSE)  # rows that the search has no choice for
+NOT_TAKEN = ("coating", PULSE)  # rows that the search has no choice for
 FIRST_TRY_KEY = "first try"
 # In per cent of the light. The bench's error is the spread of a few runs, which agree by chance now
 # and then: a figure counted on photons is never shown as having none
@@ -148,6 +157,8 @@ def joined_form() -> SearchForm:
     def problem(values: Values) -> tuple[str, str]:
         row, why = form.problem(values)
         least_mm = least_length_mm(values)
+        if not row and _needs_a_cube(values):
+            return FREE_SPACE, "There is no cube: keep it free in front of the detector"
         if not row and values["longest"] <= least_mm:
             what = "The first distance, cubes" if TO_LENS in values else "Cubes"
             return "longest", f"{what} and housing alone take {least_mm:.0f} mm"
@@ -200,6 +211,21 @@ def _guide_values() -> dict[str, float]:
     return {key: start[key] for key in ("source_mm", "aperture", FROM_NM, TO_NM)}
 
 
+def _needs_a_cube(values: Values) -> bool:
+    """True if a space is to be kept free next to a cube, and there is none."""
+    return values[FREE_SPACE] and values["free_where"] != BEFORE_DETECTOR and not values["cubes"]
+
+
+def _free_of(values: Values) -> dict[str, Any]:
+    """The space to keep free, as the scene has it."""
+    if not values.get(FREE_SPACE):
+        return {}
+    where = values.get("free_where", BEFORE_DETECTOR)
+    if where != BEFORE_DETECTOR and not values.get("cubes"):
+        where = BEFORE_DETECTOR  # refused by the form, which is drawn all the same
+    return {"free_space_mm": values["free_mm"], "free_space_at": where}
+
+
 def detector_of(values: Values) -> DetectorChoice:
     """The detector that is chosen: a maker's, or the user's own."""
     if values["detector"] != OWN_DETECTOR:
@@ -226,6 +252,7 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
             suppliers=suppliers_of(values),
             preferred_supplier=preferred_of(values),
             longest_mm=values["longest"],
+            **_free_of(values),
         )
     values = {**_guide_values(), **values}
     scene = recipe_a(
@@ -238,6 +265,7 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         longest_mm=values["longest"],
+        **_free_of(values),
     )
     if source is None:  # a phantom's light has a colour of its own
         scene = replace(scene, wavelengths_nm=wavelengths_of(values))
@@ -275,19 +303,23 @@ def usual_length_mm(values: Values) -> float:
     fixed_mm = values.get(TO_LENS, 0.0) + (taken[-1] if taken else 0.0)
     if values.get(GOES_IN) == PAIR:
         fixed_mm += FOR_A_PAIR_MM
+    if values.get(FREE_SPACE):
+        fixed_mm += values["free_mm"]
     return 10.0 * round((ROOM_FOR_LENSES_MM + fixed_mm) / 10.0)
 
 
 def least_length_mm(values: Values) -> float:
     """What the cubes, the detector's housing and the air that is kept take, without a lens; with the
     distance from an objective to the first lens."""
+    free_mm = values["free_mm"] if values.get(FREE_SPACE) else 0.0
     if is_into_guide(values):
-        return values[TO_LENS] + DEFAULT_CLEARANCE_MM
+        return values[TO_LENS] + max(DEFAULT_CLEARANCE_MM, free_mm)
     scene = _sizes_of(values)
     taken = cubes_mm(values)
     detector = _part(scene)
     first_mm = max(values.get(TO_LENS, 0.0), scene.clearance_mm)
     air_mm = first_mm + scene.clearance_mm * len(scene.parts)
+    air_mm += max(0.0, free_mm - scene.clearance_mm)
     return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
 
 
@@ -328,6 +360,7 @@ def sketch_of(values: Values, bench: OpticalState | None = None) -> Sketch:
         housing_profile_mm(housed),
         ("objective" if from_objective else "light guide", housed.part_number),
         first_lens=(values[TO_LENS], 0.5 * OPEN_LENS_MM) if from_objective else None,
+        free=(scene.free_space_at, scene.free_space_mm) if scene.free_space_mm else None,
     )
 
 
@@ -335,11 +368,17 @@ def into_guide_sketch(values: Values, bench: OpticalState) -> Sketch:
     """``sketch_of`` for the form for a light guide."""
     names = ("objective", "light guide")
     beam_mm, first_mm = _beam_mm(bench), values[TO_LENS]
+    free = (BEFORE_DETECTOR, values["free_mm"]) if values[FREE_SPACE] else None
     if values[GOES_IN] == PAIR:
-        return pair_into_guide(beam_mm, first_mm, 0.5 * OPEN_LENS_MM, values[GUIDE_MM], names)
+        drawn = pair_into_guide(beam_mm, first_mm, 0.5 * OPEN_LENS_MM, values[GUIDE_MM], names)
+        if free is not None:
+            add_space(drawn, BEHIND, free[1], drawn.planes[-1].z)
+        return drawn
     lens = first_mm, 0.5 * OPEN_LENS_MM
     guide_mm = values[GUIDE_MM]
-    return onto_detector(beam_mm, 0.0, [None], lens[1], guide_mm, None, names, first_lens=lens)
+    return onto_detector(
+        beam_mm, 0.0, [None], lens[1], guide_mm, None, names, first_lens=lens, free=free
+    )
 
 
 def _drawn_cube(cube: CageCube) -> str:
@@ -778,6 +817,7 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
         ]
     lines.append(
         f"Lens mounts: glass is only kept {result.scene.clearance_mm:g} mm from everything else."
+        + (f" {free_words(result.scene)}" if result.scene.free_space_mm else "")
     )
     if result.scene.from_objective:
         lines.append(
@@ -824,6 +864,8 @@ def _nothing(asked: str, result: CollectionSearchResult) -> SearchReport:
     advice = [("longest", "Allow a longer design.")]
     if any(isinstance(part, CageCube) for part in result.scene.parts):
         advice.append(("cubes", "Ask for fewer cage cubes, or a smaller one."))
+    if result.scene.free_space_mm:
+        advice.append((FREE_SPACE, "Keep a shorter space free, or one in another place."))
     if len(result.scene.suppliers or ()) < 2:
         advice.append(("makers", "Take the lenses of both makers."))
     return replace(

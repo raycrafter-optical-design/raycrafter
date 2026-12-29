@@ -94,9 +94,10 @@ def collection_search_job_tools(
         objective's back aperture onto the guide, so that the light stays in place. A minute or two. Ask
         which, or try both and compare.
 
-        Not offered, unlike in the other searches: keeping a length free for a filter or a mount (only
-        clearance_mm, and gap_after_mm behind a cube), and a limit on pulse stretching. Say so if the
-        user asks for room.
+        A filter or a mount: free_space_mm keeps so much free of glass at one place, free_space_at:
+        "before detector" (its housing, or the guide; the default), "before cubes" (the first cube) or
+        "behind cubes" (the last). Not offered: a limit on pulse stretching, which does not matter for
+        collected light.
 
         A scene that cannot be served is refused with the reason. Then
         collection_search_status(job_id) now and then, and collection_search_result(job_id) once

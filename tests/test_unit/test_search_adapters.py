@@ -26,9 +26,20 @@ from raycrafter.core import (
 )
 from raycrafter.core.adjustments import CENTRING, GAP
 from raycrafter.core.collection import compute_collection
-from raycrafter.core.collection_scene import LensSlot
+from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
+    BEHIND_CUBES,
+    FREE_PLACES,
+    LensSlot,
+    check_scene,
+    recipe_a,
+    scene_from_plain,
+    scene_to_plain,
+)
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.detector_parts import detector_parts
 from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.fast_trace import Light
@@ -59,7 +70,7 @@ from raycrafter.core.search_report import (
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedLens
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -123,7 +134,7 @@ def test_the_forms_have_only_the_rows_their_search_takes():
         assert {FREE_SPACE, PULSE} <= {row.key for row in form.every_row}
     assert "free_where" not in expander.starting_values()  # elsewhere its light is parallel
     light = collection_adapter.joined_form()
-    assert not {"coating", FREE_SPACE, PULSE} & {row.key for row in light.every_row}
+    assert not {"coating", PULSE} & {row.key for row in light.every_row}
     for form in (tube, scan, expander, light):
         values = form.starting_values()
         assert form.problem(values) == ("", "")
@@ -561,3 +572,43 @@ def test_a_light_form_without_cubes_asks_for_no_cube_and_says_so():
 def test_the_beam_expander_s_rows_are_the_beam_in_and_the_beam_out():
     names = {row.key: row.name for row in search_forms.expander_form().every_row}
     assert names["in"] == "Beam in" and names["out"] == "Beam out"
+
+
+@pytest.mark.parametrize("where", FREE_PLACES)
+def test_a_light_search_keeps_a_space_free(few_collecting_lenses, where):
+    start = collection_adapter.joined_form().starting_values()
+    values = {**start, "edmund": False, "most_lenses": 3, "detector": "PMT5101/M"}
+    values |= {FREE_SPACE: True, "free_mm": 20.0, "free_where": where}
+    values["longest"] = collection_adapter.usual_length_mm(values)
+    result = collection_adapter.run(values, lambda _news: None, never)
+    assert result.report.designs and any(
+        "20 mm are kept free" in line for line in result.report.left_out
+    )
+    housing_mm = detector_parts()["PMT5101/M"].active_depth_mm
+    for design in result.report.designs:
+        elements = result.benches[design.key].elements
+        cubes = [each for each in elements if isinstance(each, PlacedCubeSection)]
+        lenses = [each for each in elements if isinstance(each, PlacedLens)]
+        before = [lens for lens in lenses if lens.z < cubes[0].z]
+        behind = [lens for lens in lenses if lens.z > cubes[-1].z]
+        air_mm = {
+            BEFORE_CUBES: cubes[0].z - before[-1].back_z,
+            BEHIND_CUBES: behind[0].z - cubes[-1].back_z,
+            BEFORE_DETECTOR: result.benches[design.key].image_z - lenses[-1].back_z - housing_mm,
+        }
+        assert air_mm[where] >= 20.0 - 0.01  # the middle of the glass, or its rim, is further in
+        if where != BEFORE_DETECTOR:  # and only there
+            assert air_mm[BEFORE_DETECTOR] < 20.0
+
+
+def test_a_space_next_to_a_cube_needs_one():
+    form = collection_adapter.joined_form()
+    values = {**form.starting_values(), "cubes": 0, FREE_SPACE: True, "free_where": BEFORE_CUBES}
+    assert form.problem(values)[0] == FREE_SPACE
+    assert form.sketch(values).spans  # it is drawn all the same
+    scene = recipe_a(cubes=0, free_space_mm=5.0, free_space_at=BEHIND_CUBES)
+    with pytest.raises(ValueError, match="no cube"):
+        check_scene(scene)
+    with pytest.raises(ValueError, match="kept free at one of"):
+        check_scene(recipe_a(free_space_mm=5.0, free_space_at="somewhere"))
+    assert scene_from_plain(scene_to_plain(scene)) == scene
