@@ -449,7 +449,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (the SP stays at that front, the beams fill the stop there, #556). A source plane on a surface
   in front of the first lens (gap 0, a cube's entry face) gets the marked surface too (#552).
   Beams that all pivot at one
-  `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
+  `pivot_z_mm` off the source plane, or whose offsets have them all cross the axis at one place
+  (`_common_pivot_z`), collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
   spiders (before `write_scanners`) a virtual STOP goes in as surface 1 at the pivot, DISZ = z of
   that written surface - pivot (negative behind it), flat, no
