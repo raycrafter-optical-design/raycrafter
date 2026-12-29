@@ -756,9 +756,9 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     The same aspheric condenser before and behind the cubes, steep sides facing each other: the
     better of the two steepest of the widest size the scene allows (Thorlabs' ACL condensers if
     it has them, else its aspheres). With three lenses, the best biconvex lens of
-    ``RELAY_FOCAL_LENGTHS_MM`` stands between them, with four two of the same. They stand in the
-    placing that the scene gives. A slot whose lens the user keeps holds that lens. The gaps are
-    searched from many starts (fewer of them refined with more than two lenses).
+    ``RELAY_FOCAL_LENGTHS_MM`` stands between them, with four two of the same, with five three.
+    They stand in the placing that the scene gives. A slot whose lens the user keeps holds that
+    lens. The gaps are searched from many starts (fewer of them refined with more than two lenses).
     """
     prepared = workers.prepared
     lenses = prepared.lenses
