@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -327,3 +328,33 @@ def test_the_low_order_plates_waves_are_what_their_thickness_of_crystal_gives():
         indices = [refractive_index(name, nm)[0] for name in ("MGF2-O", "MGF2-E")]
         waves = (indices[1] - indices[0]) * plate.thickness_mm * 1e6 / nm
         assert waves == pytest.approx(plate.waves, abs=0.025)
+
+
+@pytest.mark.parametrize(
+    ("number", "clear_mm", "outside_mm", "thickness_mm", "material", "coating"),
+    [
+        ("WPH05M-633", 10.0, 12.7, 2.12, "QUARTZ-O", "AR 0.5% 626.7-639.3 nm"),
+        ("WPQ05ME-1550", 9.8, 12.7, 2.0, "N-BK7", "AR 0.5% 1050-1700 nm"),
+        ("WPH05ME-1940", 9.8, 12.7, 2.0, "SILICA", "AR 1% 1650-3000 nm"),
+        ("WPH10ME-4300", 20.3, 25.4, 3.2, "CAF2", "AR 1.5% 2000-5000 nm"),
+        ("WPH20ME-633", 48.3, 50.8, 6.4, "N-BK7", "AR 0.5% 350-700 nm"),
+    ],
+)
+def test_zero_order_and_polymer_plates_have_the_makers_figures(
+    number, clear_mm, outside_mm, thickness_mm, material, coating
+):
+    plate = get_polarisation_part(number).plate
+    assert (plate.clear_mm, plate.outside_mm) == (clear_mm, outside_mm)
+    assert (plate.thickness_mm, plate.material) == (thickness_mm, material)
+    assert plate.coating == coating
+
+
+def test_the_catalogue_has_every_family_of_mounted_wave_plates():
+    counts = Counter(
+        part.family
+        for part in load_polarisation_parts()
+        if part.plate and part.plate.design_wavelength_nm
+    )
+    assert sum(counts.values()) == 429 + 9  # and those of the variable beam splitters
+    assert counts["Zero-order half-wave plates"] == counts["Zero-order quarter-wave plates"] == 99
+    assert counts["Polymer half-wave plates"] == counts["Polymer quarter-wave plates"] == 66

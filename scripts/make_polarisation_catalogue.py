@@ -28,6 +28,7 @@ How the numbers are used:
   faces the model has gets the reflectance of two.
 - Of a superachromatic plate (six cemented plates of two crystals) only the housing's thickness is given,
   5.8 mm, and is taken for the glass's; the reflectance of its coating is assumed.
+- The thickness of the zero-order plates for 1762 nm is not stated: 2.0 mm, as for 1550 nm, is assumed.
 - The coatings of single wavelengths are given as good for 1% to each side.
 
 The output is ``raycrafter/lenscatalog/data/polarisation_parts.json.gz``.
@@ -448,6 +449,8 @@ ACHROMATIC_PLATES = (
     ("mounted-superachromatic-wave-plates", "Superachromatic wave plates", r"SA([QH])WP.*"),
 )
 SUPERACHROMATIC_REFLECTANCE = "1.0%"  # of a face: assumed, as their page states none
+# Of the zero-order plates for 1762 nm, whose thickness is not stated: about that of the 1550 nm ones
+THICKNESS_1762 = "2.0 mm"
 KIND_OF_LETTER = {"H": HALF, "Q": QUARTER}
 MIR_WAVES = {  # of the low-order magnesium fluoride plates, by design wavelength (their page's table)
     HALF: {2500: 1.5, 2713: 1.5, 2940: 1.5, 3500: 1.5, 4000: 1.5, 4500: 1.5, 5300: 0.5},
@@ -465,8 +468,10 @@ def millimetres(text: str) -> float:
     """The length in mm of e.g. "12.7 +0/-0.10 mm" or "1.00 \u00b1 0.008'' (25.4 \u00b1 0.2 mm)"."""
     tolerance = r"(?:\s*(?:\u00b1\s*[\d.]+|\+[\d.]+\s*/\s*-[\d.]+))?"
     match = re.search(rf"(\d+(?:\.\d+)?){tolerance}\s*mm", text)
-    if match is None:
-        raise ValueError(f"no length in mm in {text!r}")
+    if match is None:  # the unit left out: 'Ø22.8 (Ø0.90")', if the inches agree
+        match = re.search(r'(\d+(?:\.\d+)?) \(Ø?(\d+(?:\.\d+)?)"\)', text)
+        if match is None or abs(float(match[1]) - 25.4 * float(match[2])) > 0.2:
+            raise ValueError(f"no length in mm in {text!r}")
     return float(match[1])
 
 
@@ -477,24 +482,46 @@ def sizes_of(specs: dict[str, str]) -> dict:
     clear = spec(specs, "Clear Aperture")
     return {
         "clear_mm": millimetres(clear),
-        "outside_mm": millimetres(spec(specs, "Unmounted Diameter") or clear),
+        "outside_mm": millimetres(spec(specs, "Unmounted Diameter", "Optic Diameter") or clear),
         "thickness_mm": millimetres(
-            spec(specs, "Unmounted Thickness", "Wave Plate Thickness", "Housing Thickness")
+            spec(
+                specs,
+                "Unmounted Thickness",
+                "Wave Plate Thickness",
+                "Optic Thickness",
+                "Housing Thickness",
+            )
         ),
     }
 
 
+def polymer_glass(specs: dict[str, str], item: str) -> str:
+    """The glass on both sides of a polymer plate, e.g. "Liquid Crystal Polymer Between N-BK7
+    Glass Plates"."""
+    stated = spec(specs, "Material")
+    for name, material in (("BK7", "N-BK7"), ("Suprasil", "SILICA"), ("CaF2", "CAF2")):
+        if name in stated:
+            return material
+    raise ValueError(f"{item}: unknown glass {stated!r}")
+
+
 def coated_range_nm(specs: dict[str, str], wavelength_nm: float) -> tuple[float, float]:
     """The wavelengths a plate's coating is for, e.g. "350 - 700 nm"; round its line if one."""
-    numbers = [float(each) for each in re.findall(r"\d+(?:\.\d+)?", spec(specs, "AR Coating"))]
+    stated = spec(specs, "AR Coating", "Broadband AR Coating")
+    numbers = [float(each) for each in re.findall(r"\d+(?:\.\d+)?", stated)]
     if len(numbers) >= 2:
         return numbers[0], numbers[1]
     return round(0.99 * wavelength_nm, 1), round(1.01 * wavelength_nm, 1)
 
 
-def reflectance_of(specs: dict[str, str]) -> float:
+def reflectance_of(specs: dict[str, str], item: str) -> float:
     """Of one surface, e.g. "<0.25% Per Surface"."""
-    return number_in(spec(specs, "Reflectance") or SUPERACHROMATIC_REFLECTANCE) / 100.0
+    stated = spec(specs, "Reflectance", "Average Reflectance")
+    if not stated:
+        if not item.startswith("SA"):
+            raise ValueError(f"{item}: no reflectance stated")
+        stated = SUPERACHROMATIC_REFLECTANCE
+    return number_in(stated) / 100.0
 
 
 def wave_plates(folder: Path, partial: bool) -> Iterator[dict]:
@@ -506,6 +533,8 @@ def wave_plates(folder: Path, partial: bool) -> Iterator[dict]:
             specs = popup(folder, item) if (folder / "popups" / f"{item}.txt").exists() else {}
             if not specs and partial:
                 continue
+            if line_nm == 1762:
+                specs.setdefault("Unmounted Thickness", THICKNESS_1762)
             sizes = sizes_of(specs)
             waves, crystal, material = (0.5 if kind == HALF else 0.25), QUARTZ, "QUARTZ-O"
             faces, words = 1, family.split(" ")[0]  # coated surfaces to each of the model's two
@@ -516,11 +545,11 @@ def wave_plates(folder: Path, partial: bool) -> Iterator[dict]:
                 waves, crystal, material = MIR_WAVES[kind][line_nm], MGF2_CRYSTAL, "MGF2-O"
             elif words == "Polymer":
                 waves, crystal = None, ""  # a liquid crystal, whose dispersion is not stated
-                material = "N-BK7" if "BK7" in " ".join(specs.values()) else "SILICA"
+                material = polymer_glass(specs, item)
             else:
                 faces = 2
             coating = stated_coating_key(
-                round(faces * reflectance_of(specs), 6), *coated_range_nm(specs, line_nm)
+                round(faces * reflectance_of(specs, item), 6), *coated_range_nm(specs, line_nm)
             )
             yield {
                 "part_number": item,
@@ -563,9 +592,9 @@ def achromatic_plates(folder: Path, partial: bool) -> Iterator[dict]:
             if words == "Superachromatic":  # half of its plates; the data of quartz end at 2053 nm
                 material = "MGF2-O"
             elif is_polymer:
-                material = "N-BK7" if "BK7" in " ".join(specs.values()) else "SILICA"
+                material = polymer_glass(specs, item)
             coating = stated_coating_key(
-                round(faces * reflectance_of(specs), 6), *coated_range_nm(specs, range_nm[0])
+                round(faces * reflectance_of(specs, item), 6), *coated_range_nm(specs, range_nm[0])
             )
             yield {
                 "part_number": item,
