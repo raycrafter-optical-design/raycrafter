@@ -99,11 +99,11 @@ class Tool(Enum):
     ADD_HALF_WAVE_PLATE = "add half-wave plate"
     ADD_QUARTER_WAVE_PLATE = "add quarter-wave plate"
     ADD_POLARISER = "add linear polariser"
+    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_MEDIUM = "immersion medium"
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
-    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_SCANNER = "add scanner"
     ADD_CAGE_CUBE = "add cage cube"
     ADD_DETECTOR = "add detector"
@@ -154,6 +154,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add linear polariser",
         "",
     ),
+    Tool.ADD_BEAM_SPLITTER_CUBE: (
+        lambda: beam_splitter_cube_icon(with_menu_mark=True),
+        "Splitter",
+        "Add beam splitter cube",
+        "",
+    ),
     Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
     Tool.ADD_APERTURE: (
         lambda: aperture_icon(with_menu_mark=True),
@@ -173,19 +179,14 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add mirror",
         "M",
     ),
-    Tool.ADD_BEAM_SPLITTER_CUBE: (
-        lambda: beam_splitter_cube_icon(with_menu_mark=True),
-        "Splitter",
-        "Add beam splitter cube",
-        "",
-    ),
     Tool.ADD_SCANNER: (scanner_icon, "Scanner", "Add scanner", "S"),
     Tool.ADD_CAGE_CUBE: (optomech_icon, "Cube", "Add cage cube", "C"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
 
-# Tools that share one button, which shows one of them at a time; the first is shown at start,
+# Tools that share one button, which shows one of them at a time (they follow one another in
+# TOOL_DETAILS, so that the button stays in its place); the first is shown at start,
 # unless SHOWN_AT_START names another.
 CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
