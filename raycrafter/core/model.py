@@ -794,9 +794,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         return gaps.block_indices(self.state, element_index)
 
     @keeps_instruments
-    def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
+    def move_element(
+        self, element_index: int, requested_front_z: float, push_image_plane: bool = False
+    ) -> list[int] | None:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
-        return moving.move_element(self.state, element_index, requested_front_z)
+        return moving.move_element(self.state, element_index, requested_front_z, push_image_plane)
 
     # ---------------------------------------------------------------- assemblies
 

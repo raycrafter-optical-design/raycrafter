@@ -885,7 +885,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         wanted_z = self.guide.snapped(graphics.requested_front_z())
         element = self.model.state.elements[index]
         try:
-            new_order = self.model.move_element(index, wanted_z)
+            new_order = self.model.move_element(index, wanted_z, push_image_plane=True)
         except ValueError as error:  # it would move one element of an instrument alone (#377)
             self.message_requested.emit(str(error))
             return
@@ -897,7 +897,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             asked = {"element_index": index, "requested_front_z": wanted_z}
             with image_gives_way.for_edit(state, self.model.focus_is_locked, "move_element", asked):
                 reason = moving.box_move_refusal(
-                    state, index, wanted_z
+                    state, index, wanted_z, push_image_plane=True
                 ) or return_pass_edits.drag_refusal(state, index, wanted_z)
             if reason is not None:
                 self.message_requested.emit(reason)
