@@ -4,15 +4,17 @@ The window (``raycrafter.gui.open_searches``) and the MCP server's background jo
 give a ``SearchSnapshot``: the searches that have finished, with what each was asked and what it
 found, those under way, and one that failed. ``DesignTools.get_open_search_results`` turns it into
 the answer with ``describe_open_searches``. Nothing is computed: the answer is a copy of what was
-kept, without the drawings. The searches of earlier sessions, which are on the disk
-(``core.saved_searches``), are named only if they are asked for, and one is read only if it is
-chosen. No Qt, no MCP library.
+kept, without the drawings, and short enough for an agent to read: only the designs that matter
+most, or that are asked for, are given in full (``plain_report``). The searches of earlier sessions,
+which are on the disk (``core.saved_searches``), are named only if they are asked for, and one is
+read only if it is chosen. No Qt, no MCP library.
 """
 
 from __future__ import annotations
 
+import json
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -60,6 +62,30 @@ STALE_JOB_REASON = (
     "about the design as it was then."
 )
 NOT_FOR_AGENTS = ("drawing", "lengths")  # of a design: they are for the figure
+ALL = "all"  # instead of the keys of designs: every one in full, and what was searched
+# What a design that is not given in full has, and how many of its facts, as beside its drawing
+IN_BRIEF = ("key", "title", "name", "value", "low", "high", "tie_group", "doubt", "warning")
+FACTS_IN_BRIEF = 6
+LEFT_OUT = (
+    "In brief only: {keys}. Their parts with the gaps and which way round each lens is, their other "
+    "figures, what to adjust and the notes of those found are left out: give their keys as designs "
+    "for these. "
+)
+LEFT_OUT_OF_ALL = (
+    'What was searched and what was not is left out: designs=["all"] gives that, and every design in '
+    "full. "
+)
+CURVES_LEFT_OUT = "Curves: include_curves=true. Drawings are only in the window."
+LONGEST_JOB_REPORT = 12_000  # characters of JSON; a longer one is given in brief
+LONGEST_JOB_TEXT = 300
+FEW_NUMBERS = 3  # such as the Strehl ratio on the axis, half way and at the edge
+AS_BUILT = "as_built"  # what a design is ranked by, in a dict of its own
+JOB_LEFT_OUT = (
+    "This is in brief: of each design only its main figures, and long texts and lists are left out "
+    '({names}). designs=["all"] gives everything, as the search\'s own ..._result tool does with '
+    "this job_id."
+)
+SIGNIFICANT_DIGITS = 6
 
 
 @dataclass(frozen=True)
@@ -197,6 +223,7 @@ def describe_open_searches(
     search: str | None = None,
     include_curves: bool = False,
     include_past: bool = False,
+    designs: Collection[str] | None = None,
 ) -> dict:
     """The answer of ``get_open_search_results``.
 
@@ -210,9 +237,12 @@ def describe_open_searches(
         Which one's result to give: the ``search`` or the ``id`` of an entry of ``available``. By
         default what the user is looking at, or else the newest.
     include_curves : bool
-        True to give each design's curve too.
+        True to give the curve too of each design that is given in full.
     include_past : bool
         True to list also the searches saved on the disk.
+    designs : collection of str, optional
+        The keys of the designs to give in full, or ``ALL``. By default the first one, and the one
+        that is selected on the screen.
 
     Returns
     -------
@@ -222,7 +252,8 @@ def describe_open_searches(
     Raises
     ------
     ValueError
-        If the past search that was chosen cannot be read, in words for the user.
+        If the past search that was chosen cannot be read, in words for the user, or it has no
+        design of one of those keys.
     """
     finished = list(snapshot.finished)
     chosen = _find(finished, search) if search else next(iter(finished), None)
@@ -251,9 +282,9 @@ def describe_open_searches(
             "stale_reason": chosen.stale_reason if chosen.stale else None,
             "values": dict(chosen.values),
             "selected_design": chosen.selected_design,
-            "report": plain_report(report, include_curves)
+            "report": plain_report(report, include_curves, designs, chosen.selected_design)
             if isinstance(report, SearchReport)
-            else dict(report),
+            else _job_report(report, designs),
         }
     return _valid_json(answer)
 
@@ -385,13 +416,45 @@ def of_jobs(kinds: Iterable[BackgroundJobs], now: OpticalState) -> SearchSnapsho
 # ---------------------------------------------------------------- as plain data
 
 
-def plain_report(report: SearchReport, include_curves: bool = False) -> dict:
-    """A report as plain data without the drawings, and without the curves unless they are
-    wanted."""
+def plain_report(
+    report: SearchReport,
+    include_curves: bool = False,
+    designs: Collection[str] | None = None,
+    selected: str | None = None,
+) -> dict:
+    """A report as plain data without the drawings. ``designs`` are given in full (by default the first
+    and the ``selected`` one), the others in brief, and ``not_in_this_answer`` says what that leaves
+    out. A note that every design has is given once."""
+    keys = [each.key for each in report.everything]
+    if designs is None:
+        in_full = {*keys[:1], *([selected] if selected in keys else [])}
+    else:
+        in_full = set(keys) if ALL in designs else set(designs)
+    if unknown := sorted(in_full - set(keys)):
+        raise ValueError(
+            f"This result has no design {', '.join(map(repr, unknown))}. Its designs: "
+            f"{', '.join(map(repr, keys))}."
+        )
+    whole = not report.designs or (designs is not None and ALL in designs)
+    of_every: list[str] = []
+    if len(report.designs) > 1:
+        others = [set(each.notes) for each in report.designs[1:]]
+        of_every = [
+            note for note in report.designs[0].notes if all(note in each for each in others)
+        ]
 
     def bare(design: ReportedDesign) -> ReportedDesign:  # first: a drawing takes long to write
         curve = design.curve if include_curves else None
-        return replace(design, drawing=None, lengths=(), curve=curve)  # type: ignore[arg-type]
+        notes = tuple(note for note in design.notes if note not in of_every)
+        return replace(design, drawing=None, lengths=(), curve=curve, notes=notes)  # type: ignore[arg-type]
+
+    def given(some: Iterable[tuple[dict, ReportedDesign]]) -> list[dict]:
+        return [
+            _plain_design(plain, design, include_curves)
+            if design.key in in_full
+            else _in_brief(bare(design))
+            for plain, design in some
+        ]
 
     plain: dict = report_to_plain(
         replace(
@@ -400,24 +463,81 @@ def plain_report(report: SearchReport, include_curves: bool = False) -> dict:
             beside=tuple(map(bare, report.beside)),
         )
     )
-    plain["designs"] = [
-        _plain_design(*each, include_curves)
-        for each in zip(plain["designs"], report.designs, strict=True)
-    ]
-    plain["beside"] = [
-        _plain_design(*each, include_curves)
-        for each in zip(plain["beside"], report.beside, strict=True)
-    ]
+    plain["notes_of_every_design"] = of_every
+    plain["designs"] = given(zip(plain["designs"], report.designs, strict=True))
+    plain["beside"] = given(zip(plain["beside"], report.beside, strict=True))
     plain["try_instead"] = [
         {"value": value, "advice": advice} for value, advice in report.try_instead
     ]
+    left_out = ""
+    if brief := [key for key in keys if key not in in_full]:
+        left_out += LEFT_OUT.format(keys=", ".join(brief))
+    if not whole:
+        del plain["searched"], plain["left_out"]
+        left_out += LEFT_OUT_OF_ALL
+    plain["not_in_this_answer"] = left_out + ("" if include_curves else CURVES_LEFT_OUT)
     return plain
+
+
+def _in_brief(design: ReportedDesign) -> dict:
+    """What a list shows of a design, and the notes of one to compare with, which are to be passed on."""
+    return {
+        **{name: getattr(design, name) for name in IN_BRIEF},
+        "places": {where: value for where, value in design.places},
+        "facts": {fact.name: fact.value for fact in design.facts[:FACTS_IN_BRIEF]},
+        **({"new_lens": design.swapped.part_number} if design.swapped else {}),
+        **({"notes": list(design.notes)} if design.title else {}),
+    }
+
+
+def _job_report(report: Mapping[str, Any], designs: Collection[str] | None) -> dict:
+    """What a background job found; in brief if it is long, unless all of it is asked for."""
+    if designs is not None and ALL not in designs:
+        raise ValueError(
+            'The designs of a background job have no keys here: designs=["all"] gives everything.'
+        )
+    whole = _valid_json(report)
+    if designs is not None or len(json.dumps(whole)) <= LONGEST_JOB_REPORT:
+        return whole
+    left_out: dict[str, None] = {}
+
+    def is_brief(value: Any, in_design: bool) -> bool:
+        if isinstance(value, (list, dict)) and in_design:
+            few = isinstance(value, list) and len(value) <= FEW_NUMBERS
+            return few and not any(isinstance(one, (str, list, dict)) for one in value)
+        return len(json.dumps(value)) <= LONGEST_JOB_TEXT
+
+    def in_brief(plain: Mapping[str, Any], in_design: bool) -> dict:
+        kept: dict[str, Any] = {}
+        for name, value in plain.items():
+            if in_design and value in (None, "", []):
+                continue
+            if isinstance(value, dict) and (name == AS_BUILT or "parts" in value):
+                kept[name] = in_brief(value, True)
+            elif isinstance(value, list) and value and all(isinstance(one, dict) for one in value):
+                if in_design:
+                    left_out[name] = None
+                else:
+                    kept[name] = [in_brief(one, True) for one in value]
+            elif is_brief(value, in_design):
+                kept[name] = value
+            else:
+                left_out[name] = None
+        return kept
+
+    return {
+        **in_brief(whole, False),
+        "not_in_this_answer": JOB_LEFT_OUT.format(names=", ".join(left_out)),
+    }
 
 
 def _plain_design(plain: dict, design: ReportedDesign, include_curves: bool) -> dict:
     """A design of ``report_to_plain`` as an agent reads it."""
     left_out = NOT_FOR_AGENTS if include_curves else (*NOT_FOR_AGENTS, "curve")
     kept = {name: value for name, value in plain.items() if name not in left_out}
+    for part in kept["parts"]:
+        if not part["is_new"]:  # only where one lens was exchanged for another
+            del part["is_new"]
     kept["places"] = [{"where": where, "value": value} for where, value in design.places]
     return {"key": design.key, "title": design.title, "name": design.name, **kept}
 
@@ -452,11 +572,12 @@ def _running(each: RunningNow) -> dict:
 
 
 def _valid_json(value: Any) -> Any:
-    """Plain data that is valid JSON: null for what is not a number, lists for tuples."""
+    """Plain data that is valid JSON: null for what is not a number, lists for tuples, and no more
+    digits than mean anything."""
     if isinstance(value, Mapping):
         return {str(name): _valid_json(item) for name, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_valid_json(item) for item in value]
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
+    if isinstance(value, float):
+        return float(f"{value:.{SIGNIFICANT_DIGITS}g}") if math.isfinite(value) else None
     return value

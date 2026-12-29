@@ -32,6 +32,7 @@ SYMMETRIC = "symmetric"
 PLOSSLS = "two Plossls"
 BETWEEN_PARTS = " / "  # in a relay's name, between its scan lens and its tube lens
 WANDER_ROUNDING_PERCENT = 0.2  # more than asked that RayCrafter's own numbers may give
+ALL_THE_LIGHT = 0.999  # from this share on, no light is lost at a rim
 NEAR_THE_LIMIT = 0.85  # from this share of the limit on wander, a design says that it is on it
 
 
@@ -377,8 +378,10 @@ def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> s
 
 def beats_the_best(best: RelayDesign, twice: RelayDesign) -> bool:
     """True if a scan lens bought twice does better than the first design, even after losing as much in
-    its own making as the design does (``comparison``)."""
-    return comparison(best, twice, unknown_loss=True)[0] == "not as good as"
+    its own making as the design does (``comparison``), and all the light gets through it, as through
+    every design. (Its Strehl ratio is that of the light that does.)"""
+    is_better = comparison(best, twice, unknown_loss=True)[0] == "not as good as"
+    return is_better and twice.measures.light_through >= ALL_THE_LIGHT
 
 
 def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: str = "") -> str:
@@ -392,8 +395,15 @@ def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: 
     )
     how = "as built" if judged else "on paper"
     theirs = f"{_as_written(twice, judged):.2f} {how}"
+    through = twice.measures.light_through
     if best is None:
-        text = f"Two bought scan lenses can do it: two {name} back to back, {theirs}"
+        does_it = through >= ALL_THE_LIGHT and not limits
+        start = (
+            "Two bought scan lenses can do it"
+            if does_it
+            else "Two bought scan lenses, to compare with"
+        )
+        text = f"{start}: two {name} back to back, {theirs}"
     else:
         theirs += f" against {_as_written(best, judged):.2f}"
         if beats_the_best(best, twice):
@@ -403,10 +413,12 @@ def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: 
             )
         else:
             verdict = comparison(best, twice, unknown_loss=True)[0]
-            text = f"The first design is {verdict} two bought {name} back to back: {theirs}"
+            if verdict == "not as good as":
+                text = f"Two bought {name} back to back are sharper but lose light: {theirs}"
+            else:
+                text = f"The first design is {verdict} two bought {name} back to back: {theirs}"
     text += ". What the bought lenses lose in their own making is not known and not counted"
-    through = twice.measures.light_through
-    if through < 0.999:
+    if through < ALL_THE_LIGHT:
         text += f". At full scan {100.0 * through:.0f} % of the light gets through them"
     if limits:
         text += f". {limits}"

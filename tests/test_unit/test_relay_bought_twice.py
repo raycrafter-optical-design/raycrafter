@@ -10,8 +10,8 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import relay_plossl, relay_search, relay_to_buy, scan_relay_adapter
 from raycrafter.core.lens_shapes import LensShapeTable
-from raycrafter.core.relay_measures import without_objective
-from raycrafter.core.relay_request import RelayRequest, checked_relay
+from raycrafter.core.relay_measures import beam_wander, build_relay, without_objective
+from raycrafter.core.relay_request import RelayRequest, checked_relay, light_of
 from raycrafter.core.relay_result import beats_the_best, twice_sentence
 from raycrafter.core.scan_lens_search import _is_achromat
 from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS, PLOSSLS_KEY, TWICE_KEY
@@ -164,10 +164,51 @@ def test_two_bought_lenses_that_do_better_come_first(result):
     assert twice_sentence(twice, best).startswith("The first design is better than two bought")
 
 
-def reporter_of_the_window():
+def test_two_bought_lenses_that_break_a_limit_or_lose_light_are_not_called_better(result):
+    """A limit on the glass that only the bought ones are over, and light lost at a rim."""
+    twice, asked = result.scan_lens_twice, checked_relay(ASKED)
+    gdd = twice.space_and_pulse.gdd_fs2
+    tight = replace(asked, largest_gdd_fs2=0.5 * gdd)
+    assert not relay_to_buy.not_kept_by_twice(twice, asked)
+    assert "limits asked for" in relay_to_buy.caveats_of_twice(twice, tight)
+    words = scan_relay_adapter._twice_words(replace(result, request=tight))
+    assert "do better" in words and "not all that was asked is kept" in words
+    none = replace(result, designs=[], by_lens_count=[], lens_count_advice="", request=tight)
+    why = scan_relay_adapter._nothing("", none, reporter_of_the_window(tight)).report.why_nothing
+    assert "Two bought scan lenses, to compare with" in why and "lenses do:" not in why
+
+    cut = replace(twice, measures=replace(twice.measures, light_through=0.8))
+    best = result.designs[0]
+    assert beats_the_best(best, twice) and not beats_the_best(best, cut)
+    assert scan_relay_adapter._twice_words(replace(result, scan_lens_twice=cut)) == ""
+    said = twice_sentence(best, cut)
+    assert "sharper but lose light" in said and "80 % of the light" in said
+    assert "BETTER THAN EVERY" not in said and "can do it" not in twice_sentence(None, cut)
+
+
+def test_the_makers_distance_on_both_sides_would_lose_the_beam():
+    """Why both mirrors stand 2 mm further out than the maker says for one lens."""
+    request, catalog = checked_relay(ASKED), only(LENS)
+    (design,), _ = relay_to_buy.scan_lenses_twice(request, catalog, lambda: False)
+    light, makers_mm = light_of(request), 17.8
+
+    def wander(first_mm: float, second_mm: float) -> float:
+        state = build_relay(
+            catalog, design.parts, design.gaps_mm, first_mm, second_mm, light, 4.0, 1.0
+        )
+        return beam_wander(state, light)[1] / 4.0
+
+    assert wander(makers_mm, makers_mm) == pytest.approx(0.23, abs=0.02)
+    assert wander(makers_mm, 21.9) < 0.03
+    ours_mm = design.pupil_distance_mm
+    assert ours_mm == pytest.approx(19.86, abs=0.2) and wander(ours_mm, ours_mm) < 0.03
+
+
+def reporter_of_the_window(request: RelayRequest | None = None):
+    request = request or checked_relay(ASKED)
     return scan_relay_adapter.Reporter(
-        checked_relay(ASKED),
-        lambda design: scan_relay_adapter._facts(design, checked_relay(ASKED)),
+        request,
+        lambda design: scan_relay_adapter._facts(design, request),
         "",
         shown_as=scan_relay_adapter._up_to_the_objective,
     )

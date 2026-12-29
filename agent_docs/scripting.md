@@ -244,13 +244,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `atexit`) kills every worker. `run_tolerance_analysis` stays synchronous for runs under
   about 30 s (a client's timeout is often 60 s). Progress is a fraction, not builds done:
   the core reports a fraction of all work. Not done: MCP progress notifications.
-- The open search results (#608): `get_open_search_results(search, include_curves, include_past)` (`ct.search_results_tools`
+- The open search results (#608): `get_open_search_results(search, include_curves, include_past, designs)` (`ct.search_results_tools`
   `SearchResultsTools`; read-only, instant, not background; `Bench.open_search_results` in `raycrafter.search_results_methods`).
   `ct.search_results_view`: a front end gives a `SearchSnapshot` (`FinishedSearch`, `RunningNow`, `FailedSearch`) through
-  `DesignTools.search_source`, and `describe_open_searches` makes the answer: what is on the screen, or else the newest, whole
-  (`plain_report`: `SearchReport` without drawings; a new field of it comes through by itself), and `available`, all there is.
+  `DesignTools.search_source`, and `describe_open_searches` makes the answer: what is on the screen, or else the newest
+  (`plain_report`: `SearchReport` without drawings; a new field of it comes through by itself), and `available`, all there is. Kept
+  under 20,000 characters for ten designs (a test): in full only the best and the selected design, or those of the keys in `designs`
+  (`["all"]`); the rest `_in_brief`; a note of every design once; `not_in_this_answer` says what is left out. No NaN, six digits.
   Window: `g.open_searches`. No window: `of_jobs`, the newest finished job of each `BackgroundJobs` that the server has, but
-  the tolerance jobs; its `report` is that job's `result`, not a `SearchReport`. `stale` (`is_another_bench`) only for a search
+  the tolerance jobs; its `report` is that job's `result`, not a `SearchReport`, in brief if it is long (`_job_report`). `stale` (`is_another_bench`) only for a search
   that began with the bench: neither that bench nor one of its designs is there now. Past searches (bench.md) only with
   `include_past`, their files read only when one is chosen by its `id`.
 - The open tolerance report (#295): `ct.tolerance_report_view` (`OpenToleranceReport`, `ReportSnapshot`,

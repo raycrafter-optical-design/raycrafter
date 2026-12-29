@@ -98,5 +98,7 @@ user; it is still among the past searches, and then `stale` says that the bench 
 D: past searches are listed only with `include_past`. W: up to 50 of them would bury what the user asks about.
 D: the tool polls the windows before it answers. W: the timer asks every 0.2 s, and between a search's end and that the answer would be
 "100 %, under way".
-D: with no window a job's own `result` is passed on as it is. W: the agent knows that form from the `..._result` tool, and a
+D: the default answer has two designs in full and the others as the window's list shows them. W: whole, five designs of a relay search
+were 37,000 characters and ten would be 48,000 or more, most of it parts, repeated notes and what was searched; an agent mostly needs one design.
+D: with no window a job's own `result` is passed on, in brief if it is long. W: the agent knows that form from the `..._result` tool, and a
 `SearchReport` is made only by the window's adapters.

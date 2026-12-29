@@ -18,13 +18,19 @@ import numpy as np
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
-from raycrafter.core.relay_result import RelayDesign, RelayResult, beats_the_best
+from raycrafter.core.relay_result import (
+    ALL_THE_LIGHT,
+    RelayDesign,
+    RelayResult,
+    beats_the_best,
+)
 from raycrafter.core.relay_search import (
     ADVICE_SHARE,
     CHECK_SHARE,
     SEARCH_SHARE,
     find_scan_relays,
 )
+from raycrafter.core.relay_to_buy import not_kept_by_twice
 from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
     PLOSSLS_KEY,
@@ -320,14 +326,22 @@ def _report(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult
 def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResult:
     """The report when no design does all that was asked: why, what would help, and what there is to
     compare with all the same."""
+    request = reporter.request
+    assert isinstance(request, RelayRequest)
     if result.stopped:
         why = "You ended the search before it had found a design."
     else:
         why = "No scan lens and tube lens of the catalogue do all this together."
-        if result.scan_lens_twice is not None:
-            why += f" {_figures_of_twice(result.scan_lens_twice, 'Two bought scan lenses do')}."
-    request = reporter.request
-    assert isinstance(request, RelayRequest)
+        twice = result.scan_lens_twice
+        if twice is not None:
+            through = twice.measures.light_through >= ALL_THE_LIGHT
+            does_it = through and not not_kept_by_twice(twice, request)
+            start = (
+                "Two bought scan lenses do"
+                if does_it
+                else "Two bought scan lenses, to compare with"
+            )
+            why += f" {_figures_of_twice(twice, start, request)}."
     found = reporter.nothing(asked, why, _advice(request), None)
     report = replace(found.report, stopped=result.stopped)
     if result.stopped:  # they were not judged alike
@@ -398,12 +412,17 @@ def _twice_in_brief(design: RelayDesign) -> str:
     return f"{design.parts[0].part_number}: {', '.join(said)}"
 
 
-def _figures_of_twice(twice: RelayDesign, start: str) -> str:
+def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> str:
     """Two bought scan lenses and their figure, with what is not known of it."""
     built = twice.measures.as_built
     strehl = min(twice.measures.strehl) if built is None else built.median_strehl
     doubt = doubt_of(twice.state) if twice.state else ""
-    known = "; ".join(filter(None, ("errors in their own making not counted", doubt)))
+    said = ["errors in their own making not counted", doubt]
+    if twice.measures.light_through < ALL_THE_LIGHT:
+        said.append(f"{100.0 * twice.measures.light_through:.0f} % of the light gets through")
+    if not_kept_by_twice(twice, request):
+        said.append("not all that was asked is kept: see the notes")
+    known = "; ".join(filter(None, said))
     name = whitebox.short_name(twice.parts[0].part_number)
     figure = f"{strehl:.2f}" + ("" if built is None else " in practice")
     return f"{start}: two {name} back to back, {figure} ({known})"
@@ -414,9 +433,9 @@ def _twice_words(result: RelayResult) -> str:
     best, twice = result.designs[0], result.scan_lens_twice
     if twice is None or not isinstance(best, RelayDesign) or not beats_the_best(best, twice):
         return ""
-    return (
-        f"{_figures_of_twice(twice, 'Two bought scan lenses do better than every design found')}."
-    )
+    assert isinstance(result.request, RelayRequest)
+    start = "Two bought scan lenses do better than every design found"
+    return f"{_figures_of_twice(twice, start, result.request)}."
 
 
 def _symmetry_words(result: RelayResult) -> str:

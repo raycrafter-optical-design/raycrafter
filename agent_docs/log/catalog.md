@@ -283,8 +283,12 @@ least, a few mm off (spherical aberration of the pupil), and moving it back woul
 
 ### 261228 Two Plössl pairs, and one bought scan lens twice, to compare a relay with (#608)
 D: of a scan lens bought twice each mirror stands at half the sum of the maker's distance and the place behind the second where the
-beam then moves least (LSM54-850, 4 mm at 13 deg: 19.8 mm). W: with the maker's 17.8 mm on both sides 82 % of the light gets
-through and the beam moves 23 % of its width; at half the sum all of it and 2 %, and there are the 18 mm of room asked for.
+beam then moves least (LSM54-850, 4 mm at 13 deg: 19.8 mm). W: with the maker's 17.8 mm on both sides the
+beam moves 23 % of its width on the second mirror, so that part of it misses the ideal lens there, 1.2 x as wide as the beam (none is lost
+in the lenses); with 17.8 in front the second must stand at 21.9. At half the sum it moves 2 %, and there are the 18 mm of room asked for.
+Checked with the box's forward map alone, the turned one solved by reciprocity: the same Strehl ratios (0.95, 0.99, 0.94) and wander.
+D: "do better than every design found" is said only where all the light gets through, and with what it does not keep of the limits. W: every
+design found passes all the light and keeps them; the Strehl ratio is of the light that is left.
 D: the best is chosen by lowest Strehl ratio x light through x light that stays on the next mirror; the others are named in its
 notes. W: the LSM04-BB and the SL50-2P2 have fair Strehl ratios at 13 deg of the light that is left, 78 to 83 %.
 D: the pairs of Plössls are chosen by the ranking's own error on paper, the gap inside a pair fixed. W: it is what one would build

@@ -73,14 +73,14 @@ def test_with_no_search_it_says_so_and_what_to_do():
 
 def test_a_report_is_whole_but_for_the_drawings():
     held = finished()
-    answer = described(held)
+    answer = described(held, designs=["all"])
     report, given = held.report, answer["report"]
     assert answer["results_open"] and answer["values"] == {"focal_mm": 200.0}
     assert [each["key"] for each in given["designs"]] == [each.key for each in report.designs]
     assert [each["title"] for each in given["beside"]] == [each.title for each in report.beside]
     assert given["beside"] and given["summary"] == report.summary
     best, design = given["designs"][0], report.designs[0]
-    assert best["name"] == design.name and best["value"] == design.value
+    assert best["name"] == design.name and best["value"] == pytest.approx(design.value, rel=1e-5)
     assert best["parts"][0]["part_number"] == design.parts[0].part_number
     assert best["places"][0] == {"where": design.places[0][0], "value": design.places[0][1]}
     assert {"low", "high", "tie_group", "facts", "adjustments", "advice", "notes", "doubt"} <= set(
@@ -89,6 +89,81 @@ def test_a_report_is_whole_but_for_the_drawings():
     written = json.dumps(answer)
     assert "drawing" not in written and '"curve"' not in written and '"lengths"' not in written
     assert len(described(held, include_curves=True)["report"]["designs"][0]["curve"]["points"]) > 1
+
+
+def many_designs(count: int):
+    """A report of ``count`` designs, with the texts that a real one repeats."""
+    report = example_report(forms.TUBE_LENS)
+    shared = tuple(f"What holds for every design, number {number}. " * 3 for number in range(4))
+    designs = tuple(
+        replace(
+            report.designs[0],
+            key=f"found {number}",
+            notes=(*shared, f"Only of {number}. " * 5),
+            parts=report.designs[0].parts * 3,
+        )
+        for number in range(1, count + 1)
+    )
+    return replace(report, designs=designs, searched=("What was searched. " * 40,) * 4)
+
+
+def test_the_answer_is_short_and_says_what_it_leaves_out():
+    report = many_designs(10)
+    held = finished(report=report, selected_design="found 4")
+    answer = described(held)
+    assert len(json.dumps(answer)) < 20_000
+    given = answer["report"]
+    in_full = [each["key"] for each in given["designs"] if "parts" in each]
+    assert in_full == ["found 1", "found 4"]  # the best, and the one that the user looks at
+    assert [each["key"] for each in given["designs"]] == [each.key for each in report.designs]
+    brief = given["designs"][1]
+    assert brief["value"] == pytest.approx(report.designs[1].value, rel=1e-5)
+    assert brief["facts"] and "low" in brief and "notes" not in brief
+    assert len(given["notes_of_every_design"]) == 4
+    assert given["designs"][0]["notes"] == ["Only of 1. " * 5]
+    said = given["not_in_this_answer"]
+    assert "found 2" in said and "found 1," not in said and "searched" in said
+    assert "searched" not in given
+
+    asked = described(held, designs=["found 7"])["report"]
+    assert [each["key"] for each in asked["designs"] if "parts" in each] == ["found 7"]
+    whole = described(held, designs=[view.ALL])["report"]
+    assert all("parts" in each for each in (*whole["designs"], *whole["beside"]))
+    assert whole["searched"] == list(report.searched)
+    assert whole["not_in_this_answer"] == view.CURVES_LEFT_OUT
+    with pytest.raises(ValueError, match="no design 'found 77'"):
+        described(held, designs=["found 77"])
+
+
+def test_in_brief_the_lens_that_was_exchanged_is_named():
+    report = example_report(forms.BETTER_LENS)
+    (_, brief, *_) = described(finished(forms.BETTER_LENS, report=report))["report"]["designs"]
+    assert brief["new_lens"] == report.designs[1].swapped.part_number
+
+
+def test_a_long_result_of_a_background_job_is_given_in_brief():
+    design = {
+        "name": "A + B",
+        "rank": 1,
+        "strehl": [0.9, 0.8, 0.7],
+        "as_built": {"median_strehl": 0.6123456789, "by_place": [{"at": 0.0}]},
+        "parts": [{"part_number": "A"}] * 6,
+        "notes": ["Check this. " * 20],
+        "project_file": None,
+    }
+    result = {"designs": [design] * 40, "best_pair": design, "covered": ["Long. " * 100]}
+    answer = described(replace(finished(), report=result))
+    given = answer["report"]
+    assert len(json.dumps(answer)) < len(json.dumps(result)) / 3
+    brief = {"name": "A + B", "rank": 1, "strehl": [0.9, 0.8, 0.7]}
+    brief["as_built"] = {"median_strehl": 0.612346}
+    assert given["designs"] == [brief] * 40 and given["best_pair"] == brief
+    for name in ("parts", "notes", "covered", "by_place"):
+        assert name in given["not_in_this_answer"]
+    whole = described(replace(finished(), report=result), designs=["all"])["report"]
+    assert whole["covered"] == result["covered"] and len(whole["designs"][0]["parts"]) == 6
+    short = {"designs": [design]}
+    assert "not_in_this_answer" not in described(replace(finished(), report=short))["report"]
 
 
 def test_what_is_no_number_is_null():

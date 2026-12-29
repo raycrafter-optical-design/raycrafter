@@ -325,8 +325,9 @@ def _twice(scan: CatalogEntry, request: RelayRequest, catalog: LensCatalog) -> R
 
     The two mirrors stand equally far from the glass, where the first is imaged on the second. That is
     not quite the maker's distance: at full scan the light through two of them crosses the axis a
-    little further out. (For a LSM54-850 at 13 degrees: 19.9 mm, not 17.8. With 17.8 on both sides 18 %
-    of the light is lost.)
+    little further out. (For a LSM54-850 at 13 degrees: 19.9 mm, not 17.8. With 17.8 on both sides the
+    beam moves by 23 % of its width on the second mirror, and part of it misses a mirror not much wider
+    than the beam. With 17.8 in front the second mirror would have to stand at 21.9.)
 
     Raises
     ------
@@ -381,14 +382,24 @@ def _worth(design: RelayDesign) -> float:
     return min(design.measures.strehl) * through
 
 
+def not_kept_by_twice(design: RelayDesign, request: RelayRequest) -> list[str]:
+    """What a scan lens bought twice does not keep of what was asked, which every design found does:
+    the room for the mirrors, how far the beam may move, and the limits on space and pulses."""
+    assert design.relay is not None and design.space_and_pulse is not None
+    return [
+        *less_mirror_room(design.pupil_distance_mm, request.least_mirror_room_mm),
+        *over_the_wander_limit(design.relay, request),
+        *compared_notes(design.space_and_pulse, request),
+    ]
+
+
 def caveats_of_twice(design: RelayDesign, request: RelayRequest) -> str:
     """What must be said wherever the figures of a scan lens bought twice are, in sentences without the
-    last full stop: light beyond its maker's data, too little room for the mirrors, a beam that moves."""
-    assert design.relay is not None and design.state is not None
+    last full stop: light beyond its maker's data, and what it does not keep of what was asked."""
+    assert design.state is not None
     past = past_vendor_field(design.state)
     said = [] if past is None else [f"These figures are beyond the maker's data ({past[1]:g} deg)"]
-    said += less_mirror_room(design.pupil_distance_mm, request.least_mirror_room_mm)
-    return ". ".join(said + over_the_wander_limit(design.relay, request))
+    return ". ".join(said + not_kept_by_twice(design, request))
 
 
 def scan_lenses_twice(
