@@ -107,16 +107,20 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
         notes.append(
             f"It is {design.length_mm:.0f} mm long, more than the {scene.longest_mm:g} mm asked for"
         )
-    asked, has = (sum(isinstance(each, CageCube) for each in some) for some in (scene.parts, parts))
-    if asked != has:
-        notes.append(
-            f"Between its lenses it has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for"
-        )
+    notes += cubes_note(scene, sum(isinstance(each, CageCube) for each in parts))
     if own.ideal_behind:
         notes.append(IDEAL_BEHIND)
     design.notes = [*own.notes, *notes, *design.notes]
     _check(design)
     return design
+
+
+def cubes_note(scene: CollectionScene, has: int) -> list[str]:
+    """What to say of a design with ``has`` cage cubes, if the search was asked for more or fewer."""
+    asked = sum(isinstance(each, CageCube) for each in scene.parts)
+    if asked == has:
+        return []
+    return [f"Between its lenses it has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for"]
 
 
 def _cubes(count: int, none: str = "no cage cube") -> str:

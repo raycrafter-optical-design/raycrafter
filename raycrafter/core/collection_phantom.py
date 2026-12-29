@@ -35,6 +35,7 @@ import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, set_back_aperture
 from raycrafter.core.collection_trace import Rays
+from raycrafter.core.materials import AIR
 from raycrafter.core.phantom_settings import design_phantom, set_emitter
 from raycrafter.core.placement import delete_element
 from raycrafter.core.scattered_collection import (
@@ -137,6 +138,8 @@ def _up_to_the_objective(state: OpticalState) -> OpticalState:
     while len(copied.elements) > last + 1:
         delete_element(copied, len(copied.elements) - 1)
     set_back_aperture(copied, last)
+    # The search's lenses stand in air: a medium left there would give the light other angles
+    copied.elements[last].medium_after = AIR
     copied.detector = None
     assert copied.tissue_phantom is not None
     reason = phantom_unavailable_reason(copied, copied.tissue_phantom)
@@ -339,12 +342,18 @@ def figure_rays(source: PhantomSource, part: str = "") -> Rays:
     """The photons of the figure that is given for a design, none of which the search used: all of
     them, or those from the ``CENTRE`` or the ``EDGE`` of the scanned field."""
     photons = _photons(source.bench, FIGURE_SEED)
-    chosen = np.ones(photons.start.shape[1], dtype=bool)
+    return _as_rays(photons.start[:, figure_rays_from(source, part)])
+
+
+def figure_rays_from(source: PhantomSource, part: str = "") -> np.ndarray:
+    """Which of the ``figure_rays`` come from the ``CENTRE`` or the ``EDGE`` (True or False for
+    each); all of them without a part."""
+    place = _photons(source.bench, FIGURE_SEED).place
     if part == CENTRE:
-        chosen = photons.place <= CENTRE_WITHIN
-    elif part == EDGE:
-        chosen = photons.place >= EDGE_FROM
-    return _as_rays(photons.start[:, chosen])
+        return place <= CENTRE_WITHIN
+    if part == EDGE:
+        return place >= EDGE_FROM
+    return np.ones(place.shape, dtype=bool)
 
 
 def share_error(share: float, rays: Rays) -> float:

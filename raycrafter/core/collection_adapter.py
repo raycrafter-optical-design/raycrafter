@@ -700,11 +700,12 @@ def _target(scene: CollectionScene) -> str:
 
 def _into_first(design: FoundDesign) -> Fact:
     """How much of the light gets into the first lens: the rest is what a wider one would catch."""
-    diameter_mm = load_catalog()[design.lenses[0]].outer_diameter_mm
+    entry = load_catalog().get(design.lenses[0])  # the user's own lens may be in no catalogue
+    wide = "" if entry is None else f"it is {entry.outer_diameter_mm:g} mm wide: "
     return Fact(
         "Into the first lens",
         f"{100.0 * design.into_first_lens:.0f} %",
-        f"it is {diameter_mm:g} mm wide: the rest passes beside its clear aperture",
+        f"{wide}the rest passes beside its clear aperture",
     )
 
 

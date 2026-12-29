@@ -4,7 +4,7 @@ more row of its report.
 ``judge`` is what the window's worker calls (``control.lens_search_worker``), after the search: the
 designs found and what is said of them stay as they are. The same function serves a search that
 has just ended and one that was saved. What is measured, and how, is in ``own_design_judged`` and
-``own_design_collected``. It has no Qt code.
+``own_design_collected``, and for a bench with a tissue phantom in ``own_design_phantom``. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ from raycrafter.core.own_design_judged import (
     scan_lens_judged,
     tube_lens_judged,
 )
+from raycrafter.core.own_design_phantom import has_phantom_path, phantom_path_judged
 from raycrafter.core.relay_request import checked_relay
 from raycrafter.core.scan_lens_request import checked_scan
 from raycrafter.core.search_form import Values
@@ -221,7 +222,10 @@ def _judge_collection(values: Values, bench: OpticalState, start: OpticalState |
             raise ValueError("The bench that this search began with is not known")
         source = source_of(values, start)
     scene = collection_adapter.scene_of(values, source)
-    design = collection_judged(own_lenses(bench, True), scene, values.get(TO_LENS, 0.0))
+    if source is not None and has_phantom_path(bench):  # however it is built
+        design = phantom_path_judged(bench, scene)
+    else:
+        design = collection_judged(own_lenses(bench, True), scene, values.get(TO_LENS, 0.0))
     assert design.state is not None
     shown = collection_adapter.reported(
         design, "", OWN, 0, replace(scene, images_back=False), collection_scene.ceiling(scene)

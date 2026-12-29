@@ -601,3 +601,15 @@ def gap_moves(slot_count: int) -> np.ndarray:
         slide[2 * spacer + 1], slide[2 * spacer + 2] = 1.0, -1.0
         moves.append(slide)
     return np.array(moves)
+
+
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def light_landed(detector, x, y, slope_x, slope_y, weight):
+    """The weight that lands on the active area, of rays that were traced elsewhere: where each meets
+    the detector's plane, and its slopes there. ``detector`` as ``PathData.detector``."""
+    total = 0.0
+    for ray in range(len(x)):
+        total += weight[ray] * _on_detector(
+            detector, 0.0, x[ray], y[ray], slope_x[ray], slope_y[ray]
+        )
+    return total

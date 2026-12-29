@@ -70,6 +70,7 @@ from raycrafter.core.collection_scene import (
     SQUARE,
     CageCube,
     CollectionScene,
+    DetectorChoice,
     GuideSource,
     LensSlot,
 )
@@ -744,7 +745,12 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
         )
         state.beam_profile = BeamProfile.UNIFORM
         state.source_z = SOURCE_Z_MM
-    detector = scene.detector
+    place_detector(state, scene.detector)
+    return state
+
+
+def place_detector(state: OpticalState, detector: DetectorChoice) -> None:
+    """Put a scene's detector on the bench's image plane."""
     if detector.own is not None:
         state.detector = detector.own
     elif detector.part_number is not None:
@@ -760,7 +766,6 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
             diameter_mm=detector.size_mm,
             acceptance_na=detector.numerical_aperture,
         )
-    return state
 
 
 def _check(design: FoundDesign) -> None:
