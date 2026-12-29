@@ -216,7 +216,8 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
   `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop; the `SAMPLE_RAYS` are stratified by where each photon stops, `MIN_RAYS_PER_FATE` a fate, so the sample over-represents rare fates: where light goes, not how much, #333); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
   and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
-  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
+  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). A folded path is given straight on; at a mirror the radius is on the plane
+  through its middle (`_on_plane`), not on the tilted face.
 
 ## Log
 In `log/collection.md`: read it only before changing or reversing a decision; add new entries there.

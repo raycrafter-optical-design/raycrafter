@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import scattered_collection
+from raycrafter.core import fold_mirrors, scattered_collection
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.placement import set_paraxial_lens
@@ -168,3 +168,40 @@ def test_stratified_sample_gives_each_fate_a_few_and_the_rest_in_proportion():
     assert taken[0] > taken[1]
     assert np.array_equal(chosen, _stratified_sample(fates, 100))  # stable
     assert _stratified_sample(fates[:50], 100).size == 50
+
+
+@pytest.mark.parametrize("turn_deg", [0.0, 90.0])
+def test_a_fold_mirror_leaves_the_envelope_as_it_is(turn_deg):
+    """A point's light behind the tube lens is a cone that closes on the image plane, so the
+    envelope falls in a straight line there. A 45 degree mirror halfway only turns it: the
+    photons meet its face up to 5 mm in front of and behind its middle, and the radius is still
+    that of the cone at each z."""
+    plain = compute_scattered_paths(relay(), IN_AIR, POINT)
+    state = relay()
+    mirror_z = 3.5 * FOCAL_LENGTH_MM
+    state.elements.append(fold_mirrors.make_mirror(mirror_z, diameter_mm=100.0, turn_deg=turn_deg))
+    folded = compute_scattered_paths(state, IN_AIR, POINT)
+    assert folded.unavailable_reason == "" and folded.collected == plain.collected
+    assert np.all(np.diff(folded.z_mm) >= 0.0)
+    at_lens = radius_at(plain, 3 * FOCAL_LENGTH_MM)
+    behind_lens = folded.z_mm >= 3 * FOCAL_LENGTH_MM
+    cone = at_lens * (4 * FOCAL_LENGTH_MM - folded.z_mm[behind_lens]) / FOCAL_LENGTH_MM
+    assert np.any(np.isclose(folded.z_mm, mirror_z))
+    assert folded.radius_mm[behind_lens] == pytest.approx(cone, abs=1e-6)
+
+
+def test_photons_that_miss_a_fold_mirror_end_there():
+    """A mirror smaller than the beam: the envelope behind it is narrower, and holds as many
+    photons as the light delivered counts there."""
+    model = water_relay_model()
+    mirror_z = 2.5 * FOCAL_LENGTH_MM
+    model.state.elements.insert(2, fold_mirrors.make_mirror(mirror_z, diameter_mm=10.0))
+    phantom, emitter = design_phantom(model.state)
+    paths = compute_scattered_paths(model.state, phantom, emitter)
+    assert radius_at(paths, mirror_z + 1.0) < 0.8 * radius_at(paths, mirror_z - 5.0)
+    depth = compute_scattered_collection(model.state, phantom, emitter).depths[0]
+    behind = next(place for place in depth.places if place.place.startswith("Fold mirror"))
+    first_behind = int(np.flatnonzero(paths.z_mm > mirror_z + 1e-6)[0])
+    assert paths.going[first_behind] / paths.photons == pytest.approx(
+        behind.fraction_of_emitted, abs=1e-3
+    )

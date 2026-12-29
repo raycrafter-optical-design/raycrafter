@@ -90,33 +90,9 @@ def test_the_window_still_fits_a_small_laptop_with_both_readouts_shown(applicati
     )
     window.update_slow_plots()
     assert window.collection_readout.isVisible() and window.glass_readout.isVisible()
-    assert window.phantom_readout.isVisible()
     window.agent_activity.show()
     window.status_label.setText("a very long warning " * 100)
     assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
-    window.close()
-
-
-def test_the_phantom_line_shows_only_while_the_design_has_one(application):
-    """2p_tissue_phantom #16: a read-only line naming the phantom; details in its tooltip."""
-    from raycrafter.gui.main_window import MainWindow
-
-    window = MainWindow(act508_model())
-    window.show()
-    window.update_slow_plots()
-    readout = window.phantom_readout
-    assert not readout.isVisible()
-
-    window.model.set_finite_object(True)
-    window.model.set_tissue_phantom("ZINTER_2011_LS100")
-    window.model.set_emitter(depth_um=300.0)
-    window.update_slow_plots()
-    assert readout.isVisible() and readout.text() == "Tissue phantom: Zinter 2011 l_s 100"
-    assert readout.toolTip() == "Zinter 2011 l_s 100"  # a brief label, not the details
-
-    window.model.clear_tissue_phantom()
-    window.update_slow_plots()
-    assert not readout.isVisible()
     window.close()
 
 

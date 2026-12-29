@@ -38,6 +38,7 @@ from raycrafter.core.scattered_collection import (
     ScatteredCollection,
 )
 from raycrafter.core.state import OpticalState
+from raycrafter.gui.status_readouts import READOUT_SEPARATOR
 
 logger = logging.getLogger("raycrafter.gui")
 
@@ -60,14 +61,26 @@ def last_place_name(depth: DepthCollection) -> str:
 
 
 def headline_text(result: ScatteredCollection, full: bool = True) -> str:
-    """The status bar's line, right of the phantom's name (``PhantomReadout``), e.g. "Image
-    plane: 59.2% of collected light" (less the glass losses, where known); a quick pass's line ends "(refining…)"."""
+    """The status bar's line, e.g. "Image plane: 76.0% of collected light   98.0% excluding
+    transmission losses" (only the second number where the losses are not known); a quick pass's
+    line ends "(refining…)"."""
     if result.unavailable_reason or not result.depths:
         return UNAVAILABLE
     depth = result.depths[0]
-    share = share_text(depth.last_share)  # no error bar: too much detail for the footer
-    share = "100%" if share == "100.0%" else share  # a full footer has no room to spare
-    text = f"{last_place_name(depth).capitalize()}: {share} of collected light"
+    last = depth.places[-1]
+
+    def short(share: float) -> str:
+        """No error bar, which is too much detail for the footer, and no room to spare."""
+        text = share_text(share)
+        return "100%" if text == "100.0%" else text
+
+    place = last_place_name(depth).capitalize()
+    text = f"{place}: {short(depth.last_share)} of collected light"
+    if math.isfinite(last.with_losses.of_oba):
+        rays_only = f"{short(last.fraction_of_oba)} excluding transmission losses"
+        text = READOUT_SEPARATOR.join((text, rays_only))
+    else:
+        text += ", excluding transmission losses"
     return text if full else f"{text} (refining…)"
 
 
@@ -87,37 +100,53 @@ def table_values(result: ScatteredCollection) -> list[str]:
 
 
 def details_heading(result: ScatteredCollection, full: bool = True) -> str:
-    """What the shares of ``details_rows`` are of, or why there are none."""
+    """What the shares of ``collected_rows`` are of, or why there are none."""
     if result.unavailable_reason:
         return f"The phantom's light cannot be followed: {result.unavailable_reason}"
-    depth = result.depths[0]
     quick = "" if full else " A quick estimate: the full run is under way."
-    return f"Of the {depth.photons:,} photons emitted {depth.depth_um:g} µm deep:{quick}"
+    return f"Of the light the objective collects:{quick}"
 
 
-def details_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
-    """The breakdown window's rows: each place on the way and the share that reaches it."""
+def collected_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
+    """The breakdown window's first rows: how much of the light the objective collects gets to the
+    end, which is what the optics behind it can be judged by."""
     if result.unavailable_reason or not result.depths:
         return []
     depth = result.depths[0]
-    rows = [("Leave the tissue top", share_text(depth.escape["escaped_top"]))]
+    last = depth.places[-1]
+    with_losses = "unknown"
+    if math.isfinite(last.with_losses.of_oba):
+        with_losses = share_text(last.with_losses.of_oba, last.with_losses.standard_error_of_oba)
+    place = last_place_name(depth)
+    return [
+        (f"Reach the {place}, including transmission and reflection losses", with_losses),
+        (
+            f"Reach the {place}, excluding those losses",
+            share_text(last.fraction_of_oba, last.standard_error_of_oba),
+        ),
+        ("Never scattered", share_text(depth.escape.get("ballistic_of_oba", math.nan))),
+    ]
+
+
+def emitted_rows(result: ScatteredCollection) -> list[tuple[str, str]]:
+    """The breakdown window's other rows, under a heading: each place on the way and the share of
+    all the light emitted that reaches it."""
+    if result.unavailable_reason or not result.depths:
+        return []
+    depth = result.depths[0]
+    rows = [
+        (f"Of the {depth.photons:,} photons emitted {depth.depth_um:g} µm deep:", ""),
+        ("Leave the tissue top", share_text(depth.escape["escaped_top"])),
+    ]
     for place in depth.places:
         share = share_text(place.fraction_of_emitted, place.standard_error_of_emitted)
         rows.append((f"Reach the {place.place}", share))
     last = depth.places[-1]
     if math.isfinite(last.with_losses.of_emitted):
         share = share_text(last.with_losses.of_emitted, last.with_losses.standard_error_of_emitted)
-        rows.append((f"Reach the {last.place}, less glass and coating losses", share))
-    # The number in the status bar: of the light collected, not of that emitted as those above
-    label = "The same, of the light the objective collects (as in the status bar)"
-    if not math.isfinite(last.with_losses.of_oba):
-        label = (
-            f"Reach the {last.place}, of the light the objective collects (as in the status bar; "
-            "glass and coating losses unknown)"
+        rows.append(
+            (f"Reach the {last.place}, including transmission and reflection losses", share)
         )
-    rows.append((label, share_text(depth.last_share, depth.last_share_error)))
-    ballistic = share_text(depth.escape.get("ballistic_of_oba", math.nan))
-    rows.append(("Never scattered, of the light the objective collects", ballistic))
     return rows
 
 
@@ -259,7 +288,10 @@ class PhantomResults(QObject):
         finished = full or bool(result.unavailable_reason)
         self.is_computing = not finished
         self.headline.show_phantom(
-            headline_text(result, finished), details_heading(result, finished), details_rows(result)
+            headline_text(result, finished),
+            details_heading(result, finished),
+            collected_rows(result),
+            emitted_rows(result),
         )
         if result.unavailable_reason:
             status = "not available"

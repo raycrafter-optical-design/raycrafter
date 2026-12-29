@@ -27,7 +27,7 @@ Fourier plane (the relay's back aperture) the shape barely changes with scatteri
 (image) the halo grows.
 
 ### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
-D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
+D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric. At a mirror the radius is that on the plane through its middle, not on its tilted face, where the photons' z spreads by the beam's width. Agent's choice, open to change.
 W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.
 
 ### 261212 Focus measured about the ideal image of each photon's emission point (#339, #336)

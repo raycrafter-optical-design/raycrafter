@@ -67,6 +67,7 @@ Each release also has a release message on
 - **Edmund lenses are drawn, labelled, spaced and exported to CAD at their outside diameter**, not the smaller clear one, once placed anew; so are Thorlabs' molded aspheres and mounted cylinders. Light stops where it did. **0.1.7 cannot open a design with such a lens newly placed**; it can with other Thorlabs lenses. 0.1.8 can open both. ZMX files hold the outside size as a fixed mechanical semi-diameter, which stops no light ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 - **`search_lenses(min_diameter_mm=)`** goes by the outside diameter, so 25.4 finds Edmund's Ø1" lenses too; each result gives both sizes ([#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145)).
 - **Pictures of a bench that scans show the scan.** The report's ray diagram and `Bench.plot("ray_diagram")` draw it from above for a scan in x, from the side for one in y, and both, one above the other, for a pair. Each shows the two ends and the middle of the scan in their own colours, to one scale, so that a mirror at 45° looks like one. `section="y"` or `"x"` draws one of them with every beam. A project or example that scans only in x also opens in the x/z view.
+- **A tissue phantom's light, with and without transmission losses**: the status bar gives both shares of the collected light that reach the image plane or detector: including the losses in glass and at surfaces, and excluding them. The second is what your choice of lenses and distances can improve. It takes the place of the phantom's name. Click it for the breakdown, which now starts with these two; the shares of all the light emitted follow below a line.
 
 **Results that change**
 
@@ -90,6 +91,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **A tissue phantom's scattered light is drawn for designs with fold mirrors or cubes that turn the light** too, in the side view and in the report's ray diagram. It was left out there, and nothing said why. It is not yet drawn in the folded side view.
 - **Benches of many surfaces react several times faster**, e.g. the remote focusing instruments, Twinkle and Diesel2p: placing one, changing it and dragging on it. The readouts and plots that follow a change come one after another, and the window answers in between. The numbers are the same.
 - **The tolerance analysis' progress bar moves after every error** it has looked at, where it stood still for up to minutes on a slow design.
 - **Zemax refused an exported file with a glass used outside the wavelengths of its formula**, as the Twinkle microscope's E-FKH1 at 920 nm ("not within valid range of dispersion formula"). Such a glass is now written as a model glass with RayCrafter's index at the design's wavelengths, and its name in the surface's comment. The message after the export says which glass and why, and RayCrafter reads it back as the glass itself. Files whose glasses are all within their formulas are unchanged.

@@ -86,7 +86,6 @@ from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHAR
 from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.palette_frame import PaletteFrame
 from raycrafter.gui.parts_list_window import MENU_ENTRY as PARTS_ENTRY
-from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
@@ -442,8 +441,6 @@ class WindowLayout(_MainWindowPart):
         self.statusBar().addWidget(self.status_label, 1)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
-        self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
-        self.statusBar().addPermanentWidget(self.phantom_readout)
         self.collection_readout = CollectionReadout(lambda: self.model, line=self.status_label)
         self.statusBar().addPermanentWidget(self.collection_readout)
         # With a tissue phantom, its light in the readout above and the phantom page's table
