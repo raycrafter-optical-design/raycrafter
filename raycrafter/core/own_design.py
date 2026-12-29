@@ -24,7 +24,6 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.scattered_collection import oba_z_mm
 from raycrafter.core.searched_design import PlacedPart, set_light
 from raycrafter.core.state import (
-    AXIS_START_Z,
     AnyElement,
     BeamField,
     OpticalState,
@@ -32,6 +31,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
 )
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -42,6 +42,12 @@ CURVED_MIRROR = "It has a curved mirror, and the search judges lenses only"
 SCANNER_BETWEEN = "A scan mirror stands between its lenses: add the part before or behind it alone"
 AT_THE_LENS_MM = 1.0
 SAME_ANGLE_DEG = 1e-6  # beams that differ by less go the same way
+# On a bench of the lenses alone: where the beams start, which leaves room for the source of a scanner
+# in front of that, and how far behind it the first lens is until that is set
+SOURCE_Z_MM, FIRST_LENS_MM = 100.0, 100.0
+# What the light turns about in front of the lenses
+AT_OBJECTIVE, AT_SCANNER, AT_CROSSING = "objective", "scanner", "crossing"
+IDEAL_BEHIND = "The ideal lens behind its lenses is left out"
 
 
 @dataclass(frozen=True)
@@ -61,7 +67,16 @@ class OwnLenses:
     onward_mm : float or None
         From the last lens to the back aperture or the next mirror; None if there is none.
     notes : tuple of str
-        What was left out from between the lenses.
+        What was left out.
+    turns_at : str
+        What stands ``mirror_mm`` in front: ``AT_OBJECTIVE``, ``AT_SCANNER``, or ``AT_CROSSING`` for
+        a stop or where the beams cross. Empty with no ``mirror_mm``.
+    ideal_behind : bool
+        True if ``onward_mm`` is that of an ideal lens which is not marked as the back aperture: the
+        searches with nothing behind their lenses say that it is left out (``IDEAL_BEHIND``).
+    next_mirror_mm : float or None
+        From the last lens to a mirror that a relay may be meant for: the first scan mirror behind it,
+        or else the first flat one (then ``next_is_plain``), which may as well only fold the light.
     """
 
     elements: tuple[AnyElement, ...]
@@ -69,6 +84,10 @@ class OwnLenses:
     mirror_mm: float | None
     onward_mm: float | None
     notes: tuple[str, ...] = ()
+    turns_at: str = ""
+    ideal_behind: bool = False
+    next_mirror_mm: float | None = None
+    next_is_plain: bool = False
 
     @property
     def lenses(self) -> list[PlacedLens]:
@@ -107,6 +126,11 @@ def is_real(element: AnyElement) -> bool:
     return isinstance(element, PlacedLens) and not element.is_paraxial
 
 
+def has_power(element: AnyElement) -> bool:
+    """True for a real lens that is not a window."""
+    return is_real(element) and not is_window(element)
+
+
 def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
     """The lenses of a bench (module docstring). ``with_cubes`` keeps its cage cubes too.
 
@@ -117,7 +141,8 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
     """
     if bench.return_passes:
         raise ValueError(RETURNS)
-    first, last, turn_z, onward_z = _ends(bench)
+    ends = _ends(bench)
+    first, last, turn_z, onward_z = ends.first, ends.last, ends.turn_z, ends.onward_z
     kept: list[AnyElement] = []
     left_out = set()
     between = bench.elements[first : last + 1]
@@ -139,7 +164,7 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
             left_out.add("cage cubes")
         else:
             left_out.add("apertures")
-    notes = []
+    notes = _left_out_around(bench, ends, with_cubes)
     if left_out:
         named = " and ".join(sorted(left_out))
         notes.append(
@@ -151,6 +176,10 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
         None if turn_z is None else float(kept[0].z - turn_z),
         None if onward_z is None else float(onward_z - bench.elements[last].back_z),
         tuple(notes),
+        ends.turns_at,
+        ends.ideal_behind,
+        None if ends.mirror_z is None else float(ends.mirror_z - bench.elements[last].back_z),
+        ends.mirror_is_plain,
     )
 
 
@@ -159,37 +188,125 @@ def _as_a_lens(element: AnyElement) -> AnyElement:
     return replace(copy.deepcopy(element), is_stop=False, is_back_aperture=False)
 
 
-def _ends(bench: OpticalState) -> tuple[int, int, float | None, float | None]:
-    """The first and the last lens of the design, by their places; where the light in front of it
-    turns, and where the back aperture or next mirror behind it is (z), None where there is none."""
+@dataclass
+class _Ends:
+    """Where the design begins and ends on its bench.
+
+    Attributes
+    ----------
+    first, last : int
+        The places of its first and its last lens.
+    start, end : int
+        Of all that belongs to it, ``end`` not included: from behind an objective in front, up to one
+        behind.
+    turn_z, onward_z : float or None
+        Where the light in front of it turns, and where the back aperture or next mirror behind it
+        is; None where there is none.
+    turns_at : str
+    ideal_behind : bool
+        As in ``OwnLenses``.
+    mirror_z : float or None
+    mirror_is_plain : bool
+        The mirror of ``OwnLenses.next_mirror_mm``.
+    """
+
+    first: int
+    last: int
+    start: int
+    end: int
+    turn_z: float | None = None
+    onward_z: float | None = None
+    turns_at: str = ""
+    ideal_behind: bool = False
+    mirror_z: float | None = None
+    mirror_is_plain: bool = False
+
+
+def _ends(bench: OpticalState) -> _Ends:
+    """The first and the last lens of the design, and what stands on either side."""
     elements = bench.elements
     start, end = 0, len(elements)
     turn_z = onward_z = None
+    turns_at = ""
     marked = back_aperture_index(bench)
-    scanning = [
-        place
-        for place, each in enumerate(elements)
-        if isinstance(each, PlacedMirror) and each.scan is not None
-    ]
-    if marked is not None:
-        scans_in_front = any(place < marked for place in scanning)
-        # Light from the sample comes out of the objective; light from a scanner goes into it
-        if not scans_in_front and _reals(elements, marked + 1, end):
-            start, turn_z = marked + 1, _back_aperture_z(bench, marked)
+    if marked is not None and not is_real(elements[marked]):  # a real lens is one of the design's
+        if _reals(elements, marked + 1, end) and not _goes_into(bench, marked):
+            start, turn_z, turns_at = marked + 1, _back_aperture_z(bench, marked), AT_OBJECTIVE
         else:
             end, onward_z = marked, float(elements[marked].z)
     real = _reals(elements, start, end)
     if not real:
         raise ValueError(NO_LENS)
-    in_front = [place for place in scanning if start <= place < real[0]]
+    in_front = [place for place in range(start, real[0]) if _scans(elements[place])]
     if in_front:
-        turn_z = float(elements[in_front[-1]].z)
-    behind = [place for place in range(real[-1] + 1, end) if _receives(elements[place])]
+        turn_z, turns_at = float(elements[in_front[-1]].z), AT_SCANNER
+    ideal_behind = False
+    behind = [
+        elements[place]
+        for place in range(real[-1] + 1, end)
+        if _scans(elements[place]) or isinstance(elements[place], PlacedLens)
+    ]
     if behind and onward_z is None:
-        onward_z = float(elements[behind[0]].z)
+        onward_z, ideal_behind = float(behind[0].z), isinstance(behind[0], PlacedLens)
     if turn_z is None:
         turn_z = _where_beams_cross(bench, real[0])
-    return real[0], real[-1], turn_z, onward_z
+        turns_at = "" if turn_z is None else AT_CROSSING
+    flat = [
+        each
+        for each in elements[real[-1] + 1 : end]
+        if isinstance(each, PlacedMirror) and each.radius_mm is None
+    ]
+    next_mirror = next((each for each in flat if _scans(each)), flat[0] if flat else None)
+    return _Ends(
+        real[0],
+        real[-1],
+        start,
+        end,
+        turn_z,
+        onward_z,
+        turns_at,
+        ideal_behind,
+        None if next_mirror is None else float(next_mirror.z),
+        next_mirror is not None and not _scans(next_mirror),
+    )
+
+
+def _goes_into(bench: OpticalState, marked: int) -> bool:
+    """True if the light goes into the objective at this place, as from a scanner; False if it comes
+    from a sample in front of it."""
+    elements = bench.elements
+    if any(_scans(each) for each in elements[:marked]):
+        return True
+    from_sample = bench.tissue_phantom is not None or any(
+        not isinstance(light, BeamField) for light in bench.fields
+    )
+    return not from_sample and any(has_power(each) for each in elements[:marked])
+
+
+def _left_out_around(bench: OpticalState, ends: _Ends, with_cubes: bool) -> list[str]:
+    """What is not judged of what stands in front of the lenses and behind them, where that would
+    change the light."""
+    notes = []
+    around = [*range(ends.start, ends.first), *range(ends.last + 1, ends.end)]
+    outside = [*range(ends.start), *range(ends.end + 1, len(bench.elements))]
+    if any(has_power(bench.elements[place]) for place in outside):
+        notes.append("The lenses on the other side of the objective are left out")
+    others = [bench.elements[place] for place in around]
+    # In front of where the light turns it is only made, as by the mirror of a collimator
+    behind_turn = [each for each in others if ends.turn_z is None or each.z > ends.turn_z]
+    if any(isinstance(each, PlacedMirror) and each.radius_mm is not None for each in behind_turn):
+        notes.append("The curved mirror outside its lenses is left out: only its lenses are judged")
+    if any(
+        isinstance(each, PlacedLens) and each.z < bench.elements[ends.first].z
+        for each in behind_turn
+    ):
+        notes.append("The ideal lens in front of its lenses is left out")
+    if with_cubes and any(isinstance(each, PlacedCubeSection) for each in others):
+        notes.append(
+            "A cage cube in front of its first lens or behind its last is left out: it is taken to "
+            "block no light"
+        )
+    return notes
 
 
 def _reals(elements: Sequence[AnyElement], start: int, end: int) -> list[int]:
@@ -197,11 +314,9 @@ def _reals(elements: Sequence[AnyElement], start: int, end: int) -> list[int]:
     return [place for place in range(start, end) if is_real(elements[place])]
 
 
-def _receives(element: AnyElement) -> bool:
-    """True for what the light may go onto behind a design: an ideal objective, a next scan mirror."""
-    return isinstance(element, PlacedLens) or (
-        isinstance(element, PlacedMirror) and element.radius_mm is None
-    )
+def _scans(element: AnyElement) -> bool:
+    """True for a scan mirror."""
+    return isinstance(element, PlacedMirror) and element.scan is not None
 
 
 def _back_aperture_z(bench: OpticalState, marked: int) -> float:
@@ -228,14 +343,22 @@ def _where_beams_cross(bench: OpticalState, first_lens: int) -> float | None:
 
 
 def on_a_bench(
-    own: OwnLenses, catalog: LensCatalog | None = None, wavelength_nm: float | None = None
+    own: OwnLenses,
+    catalog: LensCatalog | None = None,
+    wavelength_nm: float | None = None,
+    in_front_mm: float = FIRST_LENS_MM,
 ) -> OpticalModel:
-    """The lenses alone on a new bench, where they stood. Their own light and tolerances are gone.
+    """The lenses alone on a new bench, ``in_front_mm`` behind its source, so that a scanner has
+    room in front wherever they stood. Their own light and tolerances are gone.
     ``wavelength_nm``: of its beam, as a black box is refused at one it is not known at."""
     model = OpticalModel(load_catalog() if catalog is None else catalog, empty=True)
     if wavelength_nm is not None:
         model.set_field_values(0, {"wavelength_nm": wavelength_nm})
-    model.state.elements = [copy.deepcopy(each) for each in own.elements]
+    model.state.source_z = SOURCE_Z_MM
+    shift_mm = SOURCE_Z_MM + in_front_mm - own.elements[0].z
+    model.state.elements = [
+        replace(copy.deepcopy(each), z=each.z + shift_mm) for each in own.elements
+    ]
     # Lenses that belong together are mounted as one, as on the user's bench
     grouped = {each.assembly_id for each in own.elements}
     model.state.assembly_names = {
@@ -257,10 +380,8 @@ def in_light(
     ValueError
         If a lens does not take this light, with the reason.
     """
-    model = on_a_bench(own, wavelength_nm=float(light.wavelengths_nm[light.reference]))
-    # The beams start at the mirror: were they to start further in front, and the lenses to move up
-    # to them, there might be no room at the start of the axis
-    model.state.source_z = max(model.state.elements[0].z - mirror_mm, AXIS_START_Z)
+    wavelength_nm = float(light.wavelengths_nm[light.reference])
+    model = on_a_bench(own, wavelength_nm=wavelength_nm, in_front_mm=mirror_mm)
     set_light(model, light, mirror_mm)
     model.set_image_z(model.state.elements[-1].back_z + float(image_behind_mm))
     return model.state

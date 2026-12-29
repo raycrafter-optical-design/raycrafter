@@ -60,6 +60,7 @@ from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 GAP_STEP_MM = 0.05  # the move that shows how much a gap changes the divergence
@@ -235,19 +236,28 @@ class Spacing:
     slope: float
 
 
+def _powered(state: OpticalState) -> list[int]:
+    """The places of the lenses that are not windows: a design of the user's own may have those."""
+    return [place for place, each in enumerate(state.elements) if not is_window(each)]
+
+
 def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
-    """The last gap, unless another changes the divergence more than twice as much."""
+    """The last gap between two lenses, unless another changes the divergence more than twice as
+    much. A gap that only has windows on one side changes nothing."""
+    lenses = _powered(state)
+    if len(lenses) < 2:
+        raise ValueError("it takes two lenses to set the light parallel by the gap between them")
     here = light_behind(state, lights).common_divergence
     slopes = [
         (light_behind(with_gap_longer(state, gap, GAP_STEP_MM), lights).common_divergence - here)
         / GAP_STEP_MM
-        for gap in range(len(state.elements) - 1)
+        for gap in range(lenses[0], lenses[-1])
     ]
-    gap = len(slopes) - 1
+    chosen = len(slopes) - 1
     steepest = int(np.nanargmax(np.abs(slopes)))
-    if abs(slopes[steepest]) > 2.0 * abs(slopes[gap]):
-        gap = steepest
-    return Spacing(gap, float(slopes[gap]))
+    if abs(slopes[steepest]) > 2.0 * abs(slopes[chosen]):
+        chosen = steepest
+    return Spacing(lenses[0] + chosen, float(slopes[chosen]))
 
 
 def set_spacing(
@@ -319,7 +329,8 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
     """The focus between the lenses, from the lenses in front of it alone and RayCrafter's own
     analyses of their focus; None if the light has none."""
     reference = state.fields[len(state.fields) // 2]
-    for count in range(1, len(state.elements)):
+    lenses = _powered(state)
+    for count in range(lenses[0] + 1, lenses[-1] + 1):
         model = OpticalModel(catalog, empty=True)
         model.state.elements = copy.deepcopy(state.elements[:count])
         model.state.source_z = state.elements[0].z  # the beams start at the first lens
@@ -337,12 +348,14 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
             model.autofocus(move_source=False, criterion=focusing.FOCUS_ON_WAVEFRONT)
         except ValueError:
             continue  # the light behind these lenses spreads
+        if not focusing.comes_to_a_focus(model.state):
+            continue  # it is parallel
         distance_mm = model.state.image_z - model.state.elements[-1].back_z
         room_mm = state.elements[count].z - state.elements[count - 1].back_z
         if 0.0 < distance_mm < room_mm:
             summary = compute_design_summary(model.state)
             return InnerFocus(
-                count,
+                sum(place < count for place in lenses),
                 float(distance_mm),
                 float(compute_psf(model.state).airy_radius_um),
                 float(summary.rms_spot_radius_um[0]),
@@ -351,13 +364,13 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
 
 
 def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> list[float]:
-    """How far each lens may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
+    """How far each lens (a window does not count) may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
     spacing set again, up to
     ``LARGEST_DECENTRE_MM``. A small decentre adds aberration in proportion to
     it, much the same at every wavelength: the middle one's ``light`` is looked at."""
     _, centred, _ = set_spacing(state, [light], spacing)
     allowed_mm = []
-    for index in range(len(state.elements)):
+    for index in _powered(state):
         moved = perturbed(state, {index: ElementErrors(decentre_y_mm=TRIAL_DECENTRE_MM)})
         _, reset, _ = set_spacing(moved, [light], spacing)
         added = math.sqrt(max(reset.rms_waves[0] ** 2 - centred.rms_waves[0] ** 2, 1e-12))

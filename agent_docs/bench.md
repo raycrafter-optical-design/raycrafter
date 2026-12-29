@@ -589,6 +589,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   cage cubes, where they stand; `mirror_mm`, `onward_mm`: how far scanner, stop or objective stood in front, back aperture or next mirror
   behind; None where the bench does not say, then the form's distance with a note; beams that start on the first lens say nothing);
   `in_light`: with a search's light. Refused (ValueError for the user): return pass, no lens, ideal lens, curved or scan mirror between lenses.
+  Windows are parts but no lenses (`has_power`): the gap that is set and the count of two lenses ignore them. A flat mirror behind is a fold, not
+  the objective; only a mirror relay with no scan mirror behind takes it as the next mirror (`next_mirror_mm`). Light that leaves parallel has no
+  focus (`focusing.comes_to_a_focus`; `focus_z` alone gives a plane for it).
   `c.own_design_judged`: tube lens, scan lens, expander, relay by the searches' own functions (`finished`: same builds and seeds, advice,
   versions for the bench). Only the focus is set, or the one gap for parallel light, a relay's only if > 1.5 mm off. Scan lens = the
   lenses in front of the last focus between them. `c.own_design_collected`: `collection_judged` (`own_lenses(with_cubes=True)`; without a

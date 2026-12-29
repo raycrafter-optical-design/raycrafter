@@ -335,11 +335,10 @@ class CurveAsker(QObject):
             self._running = self._asked = None
             self.ready.emit(design.key)
         elif self._wanted is not None and self._start is not None:
-            design, self._wanted = self._wanted, None
             try:
-                self._running, self._asked = self._start(design), design
-            except ValueError:  # two searches run already
-                self._failed[id(design)] = design
-                self.ready.emit(design.key)
+                self._running, self._asked = self._start(self._wanted), self._wanted
+            except ValueError:  # two searches run already: it is asked again until one has ended
+                return
+            self._wanted = None
         else:
             self._timer.stop()

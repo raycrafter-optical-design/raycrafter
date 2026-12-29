@@ -121,6 +121,10 @@ def _answer_judge(request: dict, replies: TextIO) -> dict:
         )
     except ValueError as error:
         return {"refused": str(error)}
+    except (
+        Exception
+    ) as error:  # any bench there is can be added: the user is told, not left waiting
+        return {"refused": f"RayCrafter failed to judge it ({type(error).__name__}: {error})"}
     return {
         "result": {
             "design": design_to_plain(judged.design),

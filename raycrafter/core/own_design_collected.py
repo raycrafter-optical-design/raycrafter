@@ -37,15 +37,30 @@ from raycrafter.core.gap_optimisation import COLLIMATE, apply_gap, optimise_gap
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_swap_limits import free_space_gaps
 from raycrafter.core.lens_swap_request import LensSwapRequest
-from raycrafter.core.own_design import NO_LENS, RETURNS, OwnLenses, is_real, is_turned
+from raycrafter.core.own_design import (
+    AT_OBJECTIVE,
+    IDEAL_BEHIND,
+    NO_LENS,
+    RETURNS,
+    OwnLenses,
+    is_real,
+    is_turned,
+)
 from raycrafter.core.search_limits import SpaceAndPulse, compared_notes, space_and_pulse
-from raycrafter.core.state import ObjectPoint, OpticalState, PlacedCubeSection, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    ObjectPoint,
+    OpticalState,
+    PlacedCubeSection,
+    PlacedLens,
+)
 from raycrafter.lenscatalog.vendors import load_catalog
 
 LONGER_MM = 0.5  # a design longer by less than this is not said to be longer
 # How far the detector may stand behind the last lens where the bench has none, and how finely
 MOST_TO_DETECTOR_MM, DETECTOR_STEPS_MM = 200.0, (4.0, 0.5, 0.1)
 SHARPER = 0.999  # a focus that is better by less is no other: the one on the bench is kept
+NO_FOCUS = "Its light does not come to a focus"
 NO_SOURCE = (
     "Where its light starts is not known: the design needs a light guide or another source at a "
     "distance in front of its first lens"
@@ -91,7 +106,11 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
         )
     asked, has = (sum(isinstance(each, CageCube) for each in some) for some in (scene.parts, parts))
     if asked != has:
-        notes.append(f"It has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for")
+        notes.append(
+            f"Between its lenses it has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for"
+        )
+    if own.ideal_behind:
+        notes.append(IDEAL_BEHIND)
     design.notes = [*own.notes, *notes, *design.notes]
     _check(design)
     return design
@@ -160,7 +179,7 @@ def _to_first_lens_mm(
     """How far the first lens is from where the light starts, and what to say of it."""
     bench, first_z = own.bench, float(own.elements[0].z)
     if isinstance(scene.source, PhantomSource):
-        if own.mirror_mm is None:
+        if own.mirror_mm is None or own.turns_at != AT_OBJECTIVE:
             return to_lens_mm, [
                 "The objective is not on its bench: the first lens is taken to stand "
                 f"{to_lens_mm:g} mm behind it, as asked for"
@@ -237,6 +256,10 @@ def _with_best_last_gap(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray
 # ---------------------------------------------------------------- one lens swapped
 
 
+class NotFocused(ValueError):
+    """The light of a design that was to focus it leaves parallel."""
+
+
 @dataclass(frozen=True)
 class OwnSwap:
     """A bench of the user's, measured as the designs of the search for a better lens.
@@ -307,7 +330,11 @@ def _in_light_of(bench: OpticalState, start: OpticalState) -> OpticalState:
     first_z, start_mm = own.elements[0].z, start.elements[0].z - start.source_z
     kinds = {type(some.fields[0]) for some in (own, start)}
     if len(kinds) > 1 or not isinstance(start.fields[0], ObjectPoint):
-        own.source_z = first_z - start_mm
+        # Room for the source at the start of the axis: nothing may stand in front of that
+        shift_mm = max(AXIS_START_Z - (first_z - start_mm), 0.0)
+        own.elements = [replace(each, z=each.z + shift_mm) for each in own.elements]
+        own.image_z += shift_mm
+        own.source_z = first_z + shift_mm - start_mm
     own.fields = copy.deepcopy(start.fields)
     own.selected_field_index = start.selected_field_index
     own.beam_profile = start.beam_profile
@@ -323,11 +350,15 @@ def _focus_set(own: OpticalState, request: LensSwapRequest) -> tuple[OpticalStat
         if request.design_request().goal == FOCUS:
             trial.image_z = focusing.focus_z(trial, focusing.FOCUS_ON_SPOT)
             trial.image_z = _best_for_all(trial, request)
+            if not focusing.comes_to_a_focus(trial):
+                raise NotFocused(NO_FOCUS)
             return trial, "It is focused anew for this light"
         lenses = [place for place, each in enumerate(trial.elements) if is_real(each)]
         gap = lenses[-1] - 1 if len(lenses) > 1 else SOURCE_GAP_INDEX
         found = optimise_gap(trial, gap, COLLIMATE, consider_flips=False)
         apply_gap(trial, gap, COLLIMATE, found.gap_after_mm)
+    except NotFocused:
+        raise
     except (ValueError, IndexError):
         return None, ""
     return trial, "One distance is set anew, so that its light leaves parallel"

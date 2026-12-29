@@ -120,8 +120,8 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Space may be off by",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"the {('first', 'second')[expander.adjusted_gap - 1]} gap alone, until the Strehl ratio "
-            "is a fifth lower",
+            f"the gap behind {design.parts[expander.adjusted_gap - 1].part_number} alone, until the "
+            "Strehl ratio is a fifth lower",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:

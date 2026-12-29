@@ -698,18 +698,21 @@ class SearchWindow(QDialog):
     def show_saved(self, saved: SavedSearch, is_from_list: bool = True) -> None:
         """Show what a past search found, as it was."""
         assert self.past is not None
-        try:
-            found = self.past.recall(saved)
-        except ValueError as problem:
-            self.past.refresh()
-            self.message.setText(str(problem))
-            return
+        # A design may be on its way to this result: it goes to the one that is shown
+        result = self.own.result_in(saved)
+        if result is None:
+            try:
+                found = self.past.recall(saved)
+            except ValueError as problem:
+                self.past.refresh()
+                self.message.setText(str(problem))
+                return
+            result = ShownResult(found.report, found.search, file=saved, asked=found.asked)
+        result.saved, result.is_from_list = saved, is_from_list
         key = saved.search
-        self.search = self.searches.get(key, found.search)
-        self.results[key] = ShownResult(
-            found.report, found.search, saved, is_from_list, found.asked, file=saved
-        )
-        self._show_report(found.report)
+        self.search = self.searches.get(key, result.search)
+        self.results[key] = result
+        self._show_report(result.report)
 
     def change_saved(self, saved: SavedSearch) -> None:
         """Go to the form of a past search, with its values filled in."""
@@ -763,7 +766,7 @@ class SearchWindow(QDialog):
         values: dict[str, Any] = page.values()
         asked = None if self.past is None else self.past.asked(self.search, values)
         try:
-            self.running = self.search.start(values)
+            self.running = self._started(values)
         except ValueError as problem:
             self.message.setText(f"The search cannot start: {problem}")
             return
@@ -775,6 +778,16 @@ class SearchWindow(QDialog):
         self.show_page(self.running_page)
         self.poll()
         self.poll_timer.start()
+
+    def _started(self, values: dict[str, Any]) -> RunningSearch:
+        """Start the search; a design that is being judged gives way if too much runs already."""
+        assert self.search is not None
+        try:
+            return self.search.start(values)
+        except ValueError:
+            if not self.own.give_way():
+                raise
+        return self.search.start(values)
 
     def poll(self) -> None:
         """Ask the search how far it is; show its report once it has one."""

@@ -10,6 +10,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import replace
 
@@ -491,7 +492,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
         Fact(
             "Beam moves by",
-            f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)",
+            f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)"
+            if math.isfinite(relay.wander_share)
+            else "not known: no light arrives",
             (
                 f"on {plane}, over the scan"
                 + (
