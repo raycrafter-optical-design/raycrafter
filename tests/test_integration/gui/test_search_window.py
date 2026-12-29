@@ -877,8 +877,8 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
         click(designs.tick_boxes[key])
     geometry = designs.geometry()
     page.compare_button.click()
-    ((compared, searched_for),) = asked
-    assert searched_for == "Tube lens"
+    ((compared, searched_for, scene),) = asked
+    assert searched_for == "Tube lens" and scene is None  # only a collection path has one
     assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
     first = designs.report.find(keys[0])
     assert compared[0].figures.practice == first.value  # in practice, as the list has it

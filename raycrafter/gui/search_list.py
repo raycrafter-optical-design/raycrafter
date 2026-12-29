@@ -257,10 +257,19 @@ def paint_scale(
         )
         painter.restore()
         return
-    if design.low is not None and design.high is not None:
+    if design.in_builds is None and design.low is not None and design.high is not None:
         painter.setBrush(colour_with_alpha(colour, 85))
         low, high = across(design.low), across(design.high)
         painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
+    built = design.in_builds
+    if built is not None:  # a bar from the design's own figure to what nine builds in ten reach
+        painter.setBrush(colour_with_alpha(colour, 85))
+        low, high = sorted((across(built), across(value)))
+        painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
+        painter.setPen(QPen(QColor(colour), 1.3))
+        painter.setBrush(QColor(palette.PAPER))
+        painter.drawEllipse(QPointF(across(built), middle), RING_PX, RING_PX)
+        painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(colour))
     painter.drawEllipse(QPointF(across(value), middle), 4.2, 4.2)
     painter.restore()
@@ -457,7 +466,9 @@ class DesignList(QListWidget):
     @property
     def _has_two_figures(self) -> bool:
         """True if the designs' own figures stand over what tolerancing suggests."""
-        return self.report is not None and any(each.places for each in self.report.everything)
+        return self.report is not None and any(
+            each.places or each.in_builds is not None for each in self.report.everything
+        )
 
     def _longest_figures_px(self) -> float:
         """The room that the longest of the figures needs, in the fonts they are painted in."""

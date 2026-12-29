@@ -119,3 +119,10 @@ the guide's face, or by a short 4f pair that images the back aperture onto it.
 D: the pair's guide always stands in the first-order image; only lenses and their spacing are searched. W: otherwise the search trades the image away for light, and it is no 4f.
 D: a rule of thumb (few photons, then more), no bound. W: with one free gap all pairs can be looked at: 341,000 in 20 s, with the same ten designs as 64 photons for every pair.
 W: 12.5 mm, NA 0.8 water, 0.8 mm field, 5 mm NA 0.59 guide, Thorlabs: one lens 79 %, a pair 86 %.
+
+### 261229 Simulated builds in place of room for error behind a phantom, and a comparison page about light
+D (Rob): 200 builds with limits on the form: objective 1 mm off centre; lenses 0.15 mm, 10', 0.5 mm along the axis; detector 0.5 mm in x, y, z. Agent's
+additions: focal length 1 %, mirrors tilt 10'. Near-ties are ordered by what nine builds in ten reach. The comparison leaves out image quality.
+W: room for error (lenses at 90 %, detector at 80 % of its size) had no reason behind its numbers, was said nowhere, and cannot stand for an objective off
+centre or a part off along the axis. N: one path fell from 89 to 78 % as placed and kept 90 % with its detector set, so the page gives both.
+The light guide's search keeps room for error until Rob decides.

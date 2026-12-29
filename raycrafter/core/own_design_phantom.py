@@ -11,8 +11,8 @@ losses in glass and coatings. What is counted is as for the designs found:
   they pass on the bench;
 - on **the search's detector**, where the bench's stands. Without one it is set where most light
   arrives;
-- the coating range, the light from the centre and the edge of the field, and the light that is left
-  with all lenses and the detector a little smaller (``FoundDesign``).
+- the coating range, the light from the centre and the edge of the field, and what simulated builds
+  of it deliver (``collection_builds``).
 
 It has no Qt code.
 """
@@ -21,13 +21,10 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
-import numpy as np
-
-from raycrafter.core import cage_cubes, collection
+from raycrafter.core import cage_cubes
 from raycrafter.core.back_aperture import back_aperture_index, set_back_aperture
-from raycrafter.core.clear_aperture import clear_diameter_in_mount
 from raycrafter.core.collection_phantom import (
     CENTRE,
     EDGE,
@@ -39,11 +36,11 @@ from raycrafter.core.collection_phantom import (
     start_z_mm,
 )
 from raycrafter.core.collection_phantom import _objective_index as known_objective
+from raycrafter.core.collection_photons import Traced, narrowed
 from raycrafter.core.collection_results import (
-    ROOM_DETECTOR_SHARE,
-    ROOM_LENS_SHARE,
     FoundDesign,
     _check,
+    build,
     place_detector,
 )
 from raycrafter.core.collection_scene import (
@@ -53,15 +50,11 @@ from raycrafter.core.collection_scene import (
     LensSlot,
     detector_array,
 )
-from raycrafter.core.collection_trace import light_landed
-from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.face_reflection import LEAST, MOST
 from raycrafter.core.own_design import NO_LENS, is_turned
 from raycrafter.core.own_design_collected import LONGER_MM, cubes_note
 from raycrafter.core.phantom_settings import design_phantom, set_emitter
-from raycrafter.core.ray_losses import design_losses
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
-from raycrafter.core.scattered_flux import central_shares
 from raycrafter.core.state import (
     AnyElement,
     OpticalState,
@@ -70,10 +63,8 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.tissue_scattering import UM_PER_MM
 from raycrafter.core.windows import is_window
-from raycrafter.lenscatalog.vendors import load_catalog
 
-# How far the detector may stand behind the last part where the bench has none, and how finely
-MOST_TO_DETECTOR_MM, DETECTOR_STEPS_MM = 200.0, (4.0, 0.5, 0.1)
+BUILD_THREADS = 2  # that the window can spare
 
 
 def has_phantom_path(bench: OpticalState) -> bool:
@@ -119,7 +110,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
     had_detector = state.detector is not None
     state.detector, state.image_semi_aperture_mm = None, None
     first_z, end_z = start_z_mm(state), float(state.elements[-1].back_z)
-    mounted = _Traced.of(_narrowed(state, last, in_mount=True), last, source, first_z)
+    mounted = Traced.of(narrowed(state, last, in_mount=True), last, source, first_z)
     if not mounted.is_known:
         notes.append(f"The losses in its glass and coatings are not known ({mounted.reason})")
     if not had_detector:
@@ -138,12 +129,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
             f"front of its active area, and only {state.image_z - end_z:.1f} mm are free there: it does "
             "not fit as it is"
         )
-    smaller = detector.copy()
-    smaller[:2] *= ROOM_DETECTOR_SHARE
-    whole = _Traced.of(_narrowed(state, last), last, source, first_z)
-    room = _Traced.of(
-        _narrowed(state, last, in_mount=True, share=ROOM_LENS_SHARE), last, source, first_z
-    )
+    whole = Traced.of(narrowed(state, last), last, source, first_z)
     place_detector(state, scene.detector)
 
     cubes = _cubes_of(state, behind)
@@ -168,7 +154,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
             mounted.score(detector, off_mm, LEAST),
         ),
         ranking=score,
-        room_for_error=room.score(smaller),
+        room_for_error=math.nan,  # its builds are simulated, as those of the designs found
         # For the distances: what stands between the lenses is in them
         scene=replace(scene, parts=(LensSlot(),) * len(lenses)),
         notes=list(dict.fromkeys(notes)),
@@ -180,6 +166,7 @@ def phantom_path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDes
         score_error=share_error(score, figure_rays(source)),
     )
     _check(design)
+    build(design, scene, BUILD_THREADS)
     return design
 
 
@@ -223,130 +210,6 @@ def _light_notes(state: OpticalState, last: int, source: PhantomSource) -> list[
         f"It has another objective, {state.elements[last].name}: its lenses are judged in the light of "
         f"the search's, {start.elements[ends].name}"
     ]
-
-
-# ------------------------------------------------------------------ the light
-
-
-@dataclass(frozen=True)
-class _Traced:
-    """The photons behind one bench: where each is on the image plane, in air, and what is left of it.
-
-    ``weight`` (VARIANTS, photons) is 0 for those that did not get there; ``stopped_at`` the place
-    of the element that stopped each, or the number of elements.
-    """
-
-    x: np.ndarray
-    y: np.ndarray
-    slope_x: np.ndarray
-    slope_y: np.ndarray
-    weight: np.ndarray
-    stopped_at: np.ndarray
-    reason: str
-
-    @property
-    def is_known(self) -> bool:
-        """False if the losses are not known, and only what is blocked counts."""
-        return not self.reason
-
-    @classmethod
-    def of(cls, state: OpticalState, last: int, source: PhantomSource, start_z: float) -> _Traced:
-        """The search's photons sent on through ``state`` from the back of its objective, at ``last``."""
-        phantom, _emitter = design_phantom(bench_of(source))
-        nm = float(phantom.wavelength_nm)
-        start = figure_rays(source).start
-        count = start.shape[1]
-        ones = np.ones(count)
-        values = dict(zip("xyLMN", start), z=start_z * ones, i=ones, w=nm / 1000.0 * ones)
-        leaving = collection._ObjectiveRays(
-            np.empty(0), np.empty(0), values, np.ones(count, dtype=bool), np.zeros(count)
-        )
-        uncounted = range(last + 1)
-        central, reason = central_shares(state, nm, uncounted)
-        losses = None if central is None else design_losses(state, nm, leave_out=uncounted)
-        labelled = replace(
-            state,
-            elements=[replace(each, label=str(at)) for at, each in enumerate(state.elements)],
-        )
-        traced = collection._behind_objective(labelled, build_optic(state), leaving, losses)
-        assert traced.at_image is not None and traced.reached_image is not None
-        x, y, L, M, N = traced.at_image  # noqa: N806
-        elements = len(state.elements)
-        stopped_at = np.full(count, elements)
-        for place in np.unique(traced.lost_at.astype(str)):
-            number = place.split(" ")[0]
-            if number.isdigit():
-                stopped_at[traced.lost_at == place] = int(number)
-        passed = np.ones((3, count)) if traced.passed is None else traced.passed
-        rest = 1.0 if central is None else central.up_to(elements)
-        arrived = traced.reached_image & np.isfinite(x) & np.isfinite(y) & (N > 0.0)
-        x, y, L, M, N = (np.where(arrived, each, 1.0) for each in (x, y, L, M, N))  # noqa: N806
-        weight = np.ascontiguousarray(np.where(arrived, passed * rest, 0.0))
-        return cls(x, y, L / N, M / N, weight, stopped_at, reason)
-
-    def score(
-        self,
-        detector: np.ndarray,
-        off_mm: float = 0.0,
-        variant: int = ASSUMED,
-        among: np.ndarray | None = None,
-    ) -> float:
-        """The share of the light on this detector, ``off_mm`` behind the image plane."""
-        weight = self.weight[variant]
-        if among is not None:
-            weight = weight * among
-        landed = light_landed(
-            detector,
-            self.x + off_mm * self.slope_x,
-            self.y + off_mm * self.slope_y,
-            self.slope_x,
-            self.slope_y,
-            weight,
-        )
-        return float(landed) / (len(weight) if among is None else int(among.sum()))
-
-    def share_past(self, place: int) -> float:
-        """The share that gets through the element at this place, with no losses in glass."""
-        return float(np.mean(self.stopped_at > place))
-
-    def best_place(self, detector: np.ndarray, least_mm: float) -> float:
-        """How far behind the image plane most light lands on the detector."""
-        low, high, best = least_mm, least_mm + MOST_TO_DETECTOR_MM, least_mm
-        for step_mm in DETECTOR_STEPS_MM:
-            tried = np.arange(low, high + 0.5 * step_mm, step_mm)
-            best = float(tried[int(np.argmax([self.score(detector, at) for at in tried]))])
-            low, high = max(least_mm, best - step_mm), best + step_mm
-        return best
-
-
-def _narrowed(
-    state: OpticalState, last: int, in_mount: bool = False, share: float = 1.0
-) -> OpticalState:
-    """A copy whose round lenses behind the objective pass light over ``share`` of their width and,
-    ``in_mount``, catalogue lenses no further out than their clear aperture."""
-    elements = list(state.elements)
-    for place, each in enumerate(elements):
-        if place <= last or not isinstance(each, PlacedLens) or each.rectangle_mm is not None:
-            continue
-        most_mm = math.inf
-        part = load_catalog().get(each.part_number, each.vendor) if each.vendor else None
-        if in_mount and part is not None and not is_window(each):
-            most_mm = 0.5 * clear_diameter_in_mount(part)[0]
-
-        def narrow(semi_mm: float, most_mm: float = most_mm) -> float:
-            return share * min(semi_mm, most_mm)
-
-        elements[place] = replace(
-            each,
-            semi_aperture=narrow(each.semi_aperture),
-            surfaces=[
-                surface
-                if surface.semi_aperture_mm is None
-                else replace(surface, semi_aperture_mm=narrow(surface.semi_aperture_mm))
-                for surface in each.surfaces
-            ],
-        )
-    return replace(state, elements=elements)
 
 
 # ------------------------------------------------------------------ what was asked for

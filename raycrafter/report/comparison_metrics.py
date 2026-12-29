@@ -171,19 +171,27 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
             if collection.is_of_all_light:
                 values[OF_ALL_THE_GUIDE_SENDS] = 1.0
         values[name] = 100.0 * collection.delivered
+    collects = is_detector_design(state)
+    if collects:  # figures of an image say nothing of it
+        for name in ("Effective focal length", "Back focal length", "f-number"):
+            values.pop(name, None)
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
-    if spot.has_light and not collimation.is_collimated and not is_detector_design(state):
+    if spot.has_light and not collimation.is_collimated and not collects:
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
     # With every field on the axis the sweep goes to a default angle; only the axis counts then.
     off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
-    worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    worst = (
+        None
+        if collects
+        else worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
     # Without a microscope objective's own losses, as the design report has it (#429).

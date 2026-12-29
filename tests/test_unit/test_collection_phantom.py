@@ -258,8 +258,9 @@ def test_what_is_said_is_of_the_objectives_light(found):
     assert "guide" not in said.replace("guided", "")
     assert shown.order_words.startswith("Shares of the light that the objective collects.")
     names = [fact.name for fact in shown.designs[0].facts]
-    assert names[:2] == ["Centre of the field", "Edge of the field"]
-    assert "\u00b1" in shown.designs[0].facts[3].value  # its statistical error
+    assert names[0] == "Nine builds in ten reach"
+    assert names[2:4] == ["Centre of the field", "Edge of the field"]
+    assert "\u00b1" in shown.designs[0].facts[5].value  # its statistical error
 
 
 def test_designs_closer_than_their_errors_are_about_the_same(found):
@@ -420,7 +421,7 @@ def test_a_whole_bench_with_a_phantom_gets_the_figures_of_the_design_found(found
     for name in ("score", "whole_glass_score", "centre_score", "edge_score", "into_first_lens"):
         assert getattr(own, name) == pytest.approx(getattr(best, name), abs=3e-3), name
     assert own.score_range == pytest.approx(best.score_range, abs=3e-3)
-    assert own.room_for_error == pytest.approx(best.room_for_error, abs=3e-3)
+    assert own.builds.at_least == pytest.approx(best.builds.at_least, abs=5e-3)
     assert own.checked == pytest.approx(own.whole_glass_score, abs=0.01)  # other photons
     assert (own.lenses, own.turned, own.cubes) == (best.lenses, best.turned, best.cubes)
     assert own.length_mm == pytest.approx(best.length_mm)

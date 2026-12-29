@@ -11,6 +11,8 @@ its name stamped on it: the column is headed by it. It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -19,6 +21,7 @@ from matplotlib.ticker import MaxNLocator
 
 from raycrafter.core import analysis
 from raycrafter.core.mirror_tags import mirror_tags
+from raycrafter.core.scattered_paths import ScatteredPaths
 from raycrafter.core.section_view import drawn_state
 from raycrafter.core.state import OpticalState
 from raycrafter.report import ray_diagram_figures
@@ -36,11 +39,16 @@ HALF_MIRROR_TAG_IN = 0.36  # half a mirror's tag ("resonant"): room for it besid
 
 
 def ray_diagram_row(
-    states: list[OpticalState], section: str, column_in: float, page_in: float
+    states: list[OpticalState],
+    section: str,
+    column_in: float,
+    page_in: float,
+    scattered: Sequence[ScatteredPaths | None] | None = None,
 ) -> tuple[list[Figure], str, bool]:
     """Every design's ray diagram in ``section``, what the row says of its scale ("" if heights
     and lengths are drawn alike), and True if the figures are as wide as the page (``page_in``),
-    one under the other, and not ``column_in`` wide side by side (module docstring)."""
+    one under the other, and not ``column_in`` wide side by side (module docstring). ``scattered``:
+    each design's light of a tissue phantom, drawn under its rays."""
     traces = [analysis.trace_fast(state, fan_along=section) for state in states]
     extents = [_extent(state, trace, section) for state, trace in zip(states, traces, strict=True)]
     tagged = any(mirror_tags(state, section) for state in states)
@@ -58,11 +66,13 @@ def ray_diagram_row(
         "top": 1.0 - TOP_IN / size[1],
     }
     drawn = []
-    for state, trace, start in zip(states, traces, starts, strict=True):
+    light = [None] * len(states) if scattered is None else scattered
+    for state, trace, start, paths in zip(states, traces, starts, light, strict=True):
         figure = ray_diagram_figures.draw_ray_diagram(
             state,
             trace,
             ranges=((start, start + length), (-half, half)),
+            scattered=paths,
             section=section,
             size=size,
             margins=margins,

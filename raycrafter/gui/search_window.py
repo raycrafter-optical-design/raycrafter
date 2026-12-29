@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.collection_adapter import phantom_scene
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
@@ -937,7 +938,9 @@ class SearchWindow(QDialog):
             colours = len({light.wavelength_nm for each in benches for light in each.fields})
             figures = compared_figures(report, key, colours)
             compared.append(ComparedDesign(name, note, state, figures))
-        self.comparison.open(compared, self.search.form.name)
+        asked = self.result.asked
+        scene = None if asked is None else phantom_scene(asked.values, asked.bench)
+        self.comparison.open(compared, self.search.form.name, scene)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:
         self.compare_page.set_comparing(button_text)

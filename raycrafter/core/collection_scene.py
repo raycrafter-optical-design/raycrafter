@@ -27,6 +27,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
+from raycrafter.core.collection_build_errors import BuildErrors, errors_problem
 from raycrafter.core.collection_phantom import PhantomSource, most_light_in, wavelength_nm
 from raycrafter.core.detector_parts import (
     DetectorPart,
@@ -206,6 +207,9 @@ class CollectionScene:
     free_space_at : str
         Where: ``BEFORE_CUBES`` (between a lens and the first cube), ``BEHIND_CUBES`` (the last cube
         and a lens) or ``BEFORE_DETECTOR`` (the last lens and the detector's housing).
+    build_errors : BuildErrors
+        Behind an objective: how far the parts may be off their places in the simulated builds
+        (``collection_builds``). They do not change what is searched.
     """
 
     source: GuideSource | PhantomSource
@@ -221,6 +225,7 @@ class CollectionScene:
     images_back: bool = False
     free_space_mm: float = 0.0
     free_space_at: str = BEFORE_DETECTOR
+    build_errors: BuildErrors = BuildErrors()
 
     def _air_mm(self, is_there: bool) -> float:
         return max(self.clearance_mm, self.free_space_mm) if is_there else self.clearance_mm
@@ -279,6 +284,8 @@ def check_scene(scene: CollectionScene) -> None:
     ValueError
         With the reason, in words for the user.
     """
+    if problem := errors_problem(scene.build_errors):
+        raise ValueError(problem)
     _check_numbers(scene)
     source = scene.source
     if isinstance(source, PhantomSource):
@@ -729,6 +736,8 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     rest = {
         name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
+    if "build_errors" in rest:
+        rest["build_errors"] = made(BuildErrors, rest["build_errors"], "The build errors")
     source = plain["source"]
     kind = source.get("kind", GUIDE) if isinstance(source, dict) else GUIDE
     if kind not in (GUIDE, PHANTOM):

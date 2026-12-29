@@ -31,6 +31,11 @@ from matplotlib.figure import Figure
 from raycrafter.core import analysis, availability, polarisation
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.collection_scene import (
+    CollectionScene,
+    scene_from_plain,
+    scene_to_plain,
+)
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
@@ -55,9 +60,11 @@ from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report import (
     comparison_charts,
+    comparison_collection,
     comparison_metrics,
     comparison_rays,
     figures,
+    phantom_report,
     report_page,
     report_sections,
 )
@@ -154,6 +161,13 @@ table.summary small { color: var(--muted); font-weight: 400; }
 """
 
 
+# Where a plot is shown large (``assets/compare.js``)
+ENLARGED = """<div id="enlarged" hidden><div class="enlarged-box">
+  <p class="enlarged-title"></p><div class="enlarged-plot"></div>
+  <span class="enlarged-hint">← → other designs · Esc closes</span>
+</div></div>"""
+
+
 @dataclass
 class ComparedDesign:
     """One column of the page: a design's name, note and bench, and what a search knows of it."""
@@ -164,11 +178,14 @@ class ComparedDesign:
     figures: SearchFigures | None = None
 
 
-def comparison_request(designs: list[ComparedDesign], searched_for: str = "") -> dict:
+def comparison_request(
+    designs: list[ComparedDesign], searched_for: str = "", scene: CollectionScene | None = None
+) -> dict:
     """The designs, and what they were searched for (``build_comparison_html``), as data that can
     be sent to the report's worker process."""
     return {
         "searched_for": searched_for,
+        "scene": None if scene is None else scene_to_plain(scene),
         "comparison": [
             {
                 "name": each.name,
@@ -192,7 +209,10 @@ def build_comparison_from_data(data: dict) -> str:
         )
         for each in data["comparison"]
     ]
-    return build_comparison_html(designs, data["searched_for"])
+    scene = data.get("scene")
+    return build_comparison_html(
+        designs, data["searched_for"], None if scene is None else scene_from_plain(scene)
+    )
 
 
 def summary_rows(state: OpticalState) -> dict[str, str]:
@@ -221,8 +241,14 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     if not collection.unavailable_reason:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
         if comparison_metrics.is_detector_design(state):
-            # What such a design is for comes first; a spot radius says nothing of it
-            rows.pop("Spot radius (selected field)")
+            # What such a design is for comes first; figures of an image say nothing of it
+            for name in (
+                "Spot radius (selected field)",
+                "Focal lengths",
+                "Magnification",
+                "f-number",
+            ):
+                rows.pop(name, None)
             label = comparison_metrics.LIGHT_COLLECTED
             rows = {label: headline_text(collection), **rows}
         else:
@@ -505,7 +531,60 @@ def _chart_notes(notes: list[str]) -> str:
     return f'<div class="chart-notes"><p>Dashed:</p>{said}</div>'
 
 
-def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "") -> str:
+def _collection_page(
+    designs: list[ComparedDesign], searched_for: str, scene: CollectionScene
+) -> str:
+    """The page for paths that bring a phantom's light to a detector (``comparison_collection``)."""
+    states = [each.state for each in designs]
+    studied = comparison_collection.study(
+        [(each.name, each.note) for each in designs], states, scene
+    )
+    count = len(designs)
+    row, note, stacked = comparison_rays.ray_diagram_row(
+        states,
+        _compared_section(states),
+        figure_width_inches(count),
+        figure_width_inches(1),
+        [phantom_report.scattered_light_paths(state) for state in states],
+    )
+    for figure in row:
+        thin_rays(figure)
+    note = " ".join(filter(None, (note, "The band and the faint lines are the scattered light.")))
+    title = "Ray diagrams"
+    names = [f"{each.letter}: {each.name}" for each in studied]
+    if stacked:
+        cells = _stacked_cells(row, title, names, [True] * count)
+    else:
+        cells = "".join(_plot_cell(figure, title, name) for figure, name in zip(row, names))
+    heads = "".join(f"<th>{each.heading}</th>" for each in studied)
+    diagrams = (
+        f'<div class="compare"><table><thead><tr>{heads}</tr></thead>'
+        f"{_row_html(title, count, cells, html.escape(note))}</table></div>"
+    )
+    parts = comparison_collection.sections(studied, scene, diagrams)
+    generated = datetime.now().strftime("%d %B %Y, %H:%M")
+    header = f"""<header>
+    <h1>Collection paths compared</h1>
+    <p class="when">{html.escape(comparison_collection.subject_line(scene))}</p>
+    <p class="when">Lens optimiser: {html.escape(searched_for)}. Generated {generated} by RayCrafter.</p>
+  </header>"""
+    return report_page.page_html(
+        title="Collection paths compared",
+        header=header,
+        notes=f"<style>{PAGE_STYLE}{comparison_collection.STYLE}</style>",
+        sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
+        section_names=[(key, title) for key, title, _reading, _body in parts],
+        legend="",
+        explanation_json="{}",
+        scene_scripts="",
+        scripts=("charts.js", "compare.js"),
+        footer=f"{html.escape(comparison_collection.FOOTER)} Keys: j and k between sections, / to jump.",
+    )
+
+
+def build_comparison_html(
+    designs: list[ComparedDesign], searched_for: str = "", scene: CollectionScene | None = None
+) -> str:
     """The whole page: a column for each design.
 
     Parameters
@@ -513,6 +592,9 @@ def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "")
     designs : list of ComparedDesign
     searched_for : str
         For designs of the lens optimiser, the name of the search, as its window has it.
+    scene : CollectionScene, optional
+        For those of a search for a phantom's collection path, what was asked for: they get a page
+        of their own (``comparison_collection``).
 
     Raises
     ------
@@ -521,6 +603,8 @@ def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "")
     """
     if not designs:
         raise ValueError("There are no designs to compare")
+    if scene is not None and scene.from_objective:
+        return _collection_page(designs, searched_for, scene)
     count = len(designs)
     states = [each.state for each in designs]
     heads = "".join(
@@ -530,7 +614,9 @@ def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "")
     summaries = [summary_rows(state) for state in states]
     rows = [_readouts_row(summaries)]
     width_inches = figure_width_inches(count)
-    for kind, title in COMPARED_PLOTS:
+    # Nothing of designs that are all there to collect light is judged as an image
+    collects = all(comparison_metrics.is_detector_design(state) for state in states)
+    for kind, title in COMPARED_PLOTS[:1] if collects else COMPARED_PLOTS:
         note, stacked = "", False
         if kind == "ray_diagram":
             row, note, stacked = comparison_rays.ray_diagram_row(
@@ -575,7 +661,9 @@ def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "")
         f'<div class="card span-3"><div class="card-head"><div><h2>{html.escape(title)}</h2>'
         f'<p class="sub">Every design on one pair of axes</p></div></div>'
         f"{chart_html(chart)}{_chart_notes(notes)}</div>"
-        for title, chart, notes in comparison_charts.overlay_charts(names, states)
+        for title, chart, notes in (
+            [] if collects else comparison_charts.overlay_charts(names, states)
+        )
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     sections = (
@@ -599,10 +687,7 @@ def build_comparison_html(designs: list[ComparedDesign], searched_for: str = "")
             f'<div class="compare"><table><thead><tr>{heads}</tr></thead>'
             f"{''.join(rows)}</table></div>",
         )
-        + """<div id="enlarged" hidden><div class="enlarged-box">
-  <p class="enlarged-title"></p><div class="enlarged-plot"></div>
-  <span class="enlarged-hint">← → other designs · Esc closes</span>
-</div></div>"""
+        + ENLARGED
     )
     names_in_bar = (
         [("summary", "Summary")]

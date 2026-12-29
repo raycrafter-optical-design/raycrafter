@@ -284,6 +284,8 @@ class ReportedDesign:
         None if the search has no such figure.
     warning : str
         What must be seen in the list already, in a few words: "light lost in the lens 33.0 %".
+    in_builds : float or None
+        What nine of ten simulated builds reach, where ``value`` is the design's own figure.
     """
 
     key: str
@@ -306,6 +308,7 @@ class ReportedDesign:
     places: tuple[tuple[str, float], ...] = ()
     curve: Curve | None = None
     warning: str = ""
+    in_builds: float | None = None
 
     @property
     def lens_count(self) -> int:
@@ -620,6 +623,9 @@ def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False
     """What the tolerancing suggests, in the words used everywhere; empty for another measure. With
     ``brief``, for a narrow place where the whole sentence stands beside it; a figure in doubt
     (``ReportedDesign.doubt``) then has a question mark."""
+    if design.in_builds is not None:
+        reach = measure.text(design.in_builds)
+        return f"9 builds in 10: {reach}" if brief else f"nine builds in ten reach {reach}"
     if not measure.in_practice:
         return ""
     if design.value is None:

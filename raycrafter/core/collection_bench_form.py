@@ -13,6 +13,8 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
+from raycrafter.core.collection_build_errors import KIND, VALUE_PREFIX, BuildErrors
+from raycrafter.core.collection_builds import BUILDS
 from raycrafter.core.collection_phantom import (
     PhantomSource,
     field_width_of,
@@ -61,6 +63,7 @@ SPOT_MM = 0.05  # an emitter narrower than this is the laser's focus, not the fi
 GUIDE_ROWS = ("source_mm", "aperture", "colours")  # that only a guide has
 NEEDS_BOTH = "Your bench needs a tissue phantom as its source, and an objective after it."
 NEEDS_OBJECTIVE = "Your bench needs an objective after its tissue phantom."
+_START = BuildErrors()
 GUIDE_MM, GUIDE_NA, GOES_IN = "guide_mm", "guide_na", "goes_in"  # rows of the form into a guide
 ONE_LENS, PAIR = "one lens", "4f pair"
 PATHS = Family(
@@ -84,6 +87,49 @@ HOW_IT_GOES_IN = {
 }
 INTO_GUIDE_MINUTES = {ONE_LENS: "about a minute", PAIR: "1 to 3 minutes"}
 Bench = Callable[[], OpticalState]
+
+
+def _limit(key: str, text: str = "") -> Box:
+    """The box for one limit of the simulated builds (``collection_build_errors``)."""
+    kind = KIND[key]
+    return number(
+        VALUE_PREFIX + key,
+        getattr(_START, key),
+        kind.unit,
+        (0.0, kind.most),
+        kind.decimals,
+        text=text,
+        tip=kind.name,
+        sign="\u00b1 ",
+    )
+
+
+def build_rows(target: str = "Detector") -> tuple[Row, ...]:
+    """How far each part may be off its place in the simulated builds. ``target``: what the light goes
+    to, as its row is called."""
+    return (
+        Row("build_objective", "Objective off by", (_limit("objective_mm"),), "across the axis"),
+        Row(
+            "build_lenses",
+            "Lenses off by",
+            (
+                _limit("lens_mm"),
+                _limit("lens_along_mm", "along"),
+            ),
+        ),
+        Row(
+            "build_make",
+            "Tilts, focal lengths",
+            (_limit("tilt_arcmin"), _limit("focal_percent")),
+            "mirrors tilt too",
+        ),
+        Row(
+            "build_target",
+            f"{target} off by",
+            (_limit("detector_mm"), _limit("detector_along_mm", "along")),
+            f"for {BUILDS} simulated builds",
+        ),
+    )
 
 
 def is_into_guide(values: Values) -> bool:
@@ -239,7 +285,7 @@ def phantom_form(guide_form: SearchForm, now: Bench) -> SearchForm:
         name="Tissue phantom collection path",
         sentence="Brings the light that your objective collects from a tissue phantom to a detector.",
         family=PATHS,
-        rows=(field, to_lens, *form.rows),
+        rows=(field, to_lens, *form.rows, *build_rows()),
         problem=problem,
         hints=hints,
         asked=asked,
@@ -251,6 +297,7 @@ def phantom_form(guide_form: SearchForm, now: Bench) -> SearchForm:
 def into_guide_form(phantom: SearchForm, now: Bench) -> SearchForm:
     """The form for the same light into a light guide, with no cube, from ``phantom_form``'s."""
     form = without_rows(phantom, "cubes", "detector", "lenses")
+    others = tuple(row for row in form.rows if not row.key.startswith(VALUE_PREFIX))
     guide = (
         Row(
             GUIDE_MM,
@@ -330,7 +377,7 @@ def into_guide_form(phantom: SearchForm, now: Bench) -> SearchForm:
         form,
         key=PHANTOM_INTO_GUIDE,
         sentence="Brings the light that your objective collects from a tissue phantom into a light guide.",
-        rows=(*form.rows, *guide),
+        rows=(*others, *guide, *build_rows("Guide")),
         more=tuple(at_the_guide if row.key == FREE_SPACE else row for row in form.more),
         problem=problem,
         hints=hints,
