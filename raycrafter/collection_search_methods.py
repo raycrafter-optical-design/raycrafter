@@ -26,7 +26,10 @@ class CollectionSearchMethods:
     _state: Callable[[], OpticalState]  # of ``Bench``
 
     def phantom_light(
-        self, field_width_mm: float | None = None, room_mm: float = 0.0
+        self,
+        field_width_mm: float | None = None,
+        room_mm: float = 0.0,
+        to_first_lens_mm: float | None = None,
     ) -> PhantomSource:
         """The light of the bench's tissue phantom as it leaves the objective, as the ``source`` of
         ``find_collection_lenses``. What stands behind the objective is left out.
@@ -39,6 +42,10 @@ class CollectionSearchMethods:
         room_mm : float
             Kept free behind the objective, as for the laser's dichroic. A datasheet objective has
             no housing on the bench and ends at its back aperture: add what the real one has behind that.
+        to_first_lens_mm : float, optional
+            Exactly how far behind the objective's back (its back aperture, or its last glass) the
+            first lens stands, as a microscope with a dichroic there usually sets it. The dichroic
+            itself is not modelled. By default the search chooses the distance.
 
         Raises
         ------
@@ -54,10 +61,10 @@ class CollectionSearchMethods:
         >>> bench.set_source_medium("WATER")  # doctest: +SKIP
         >>> bench.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)  # doctest: +SKIP
         >>> bench.set_tissue_phantom("ZINTER_2011_LS100")  # doctest: +SKIP
-        >>> light = bench.phantom_light(field_width_mm=1.0)  # doctest: +SKIP
+        >>> light = bench.phantom_light(1.0, to_first_lens_mm=80.0)  # doctest: +SKIP
         >>> result = bench.find_collection_lenses(recipe_a(source=light))  # doctest: +SKIP
         """
-        return phantom_source(self._state(), field_width_mm, room_mm)
+        return phantom_source(self._state(), field_width_mm, room_mm, to_first_lens_mm)
 
     def find_collection_lenses(
         self,
@@ -73,7 +80,12 @@ class CollectionSearchMethods:
         combinations of more than two can be tried. The bench is not changed, and only used by
         ``phantom_light``, whose light may stand in place of the guide's; the shares are then of the
         light that the objective collects, with ``centre_score`` and ``edge_score`` for the scanned
-        field's centre and edge, and ``score_error``, as the light is counted on photons.
+        field's centre and edge, and ``score_error``, as the light is counted on photons. Lenses in front
+        of the first cube may then be up to 2" wide and have longer focal lengths, and
+        ``by_first_lens_size`` compares the best design with each size of first lens
+        (``first_lens_advice``: in words); ``into_first_lens`` is the share that gets into it.
+        ``collection_scene.into_guide`` makes the scene for a light guide in place of the detector, with no
+        cube: one lens, or two that image the objective's back onto the guide (a minute or two).
 
         The limits of the other searches are not offered here: no room can be asked to stay free for
         something else (only ``clearance_mm`` on either side of each lens, and ``gap_after_mm`` behind a

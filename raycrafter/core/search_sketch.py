@@ -380,6 +380,30 @@ def expander(
     )
 
 
+def pair_into_guide(
+    beam_mm: float, first_mm: float, lens_half_mm: float, guide_mm: float, names: tuple[str, str]
+) -> Sketch:
+    """Light from an objective through a 4f pair into a light guide: the back aperture stands in the
+    first lens's focus, and its image, on the guide, in the second's. ``first_mm`` is true; how much
+    smaller the image is follows from the guide's width, within what can be drawn."""
+    second_mm = first_mm * min(max(guide_mm / beam_mm, 0.25), 1.0)
+    second_z = 2.0 * first_mm + second_mm
+    end_z = second_z + second_mm
+    bending = [(first_mm, first_mm), (second_z, second_mm)]
+    return Sketch(
+        rays=[
+            SketchRay(ray_through((0.0, 0.4 * beam_mm * share), 0.0, bending, end_z))
+            for share in FIVE_RAYS
+        ],
+        lenses=[SketchLens(first_mm, lens_half_mm), SketchLens(second_z, lens_half_mm)],
+        spans=[SketchSpan(0.0, first_mm, f"{first_mm:g} mm")],
+        planes=[
+            SketchPlane(0.0, max(0.5 * beam_mm, 1.5), LIGHT_SOURCE, names[0]),
+            SketchPlane(end_z, max(0.5 * guide_mm, 1.5), DETECTOR, names[1]),
+        ],
+    )
+
+
 def onto_detector(
     source_mm: float,
     aperture: float,
@@ -388,7 +412,7 @@ def onto_detector(
     detector_mm: float,
     housing: tuple[np.ndarray, np.ndarray] | None,
     names: tuple[str, str],
-    is_parallel: bool = False,
+    first_lens: tuple[float, float] | None = None,
 ) -> Sketch:
     """Light from a small source, through lenses and cage cubes, onto a small detector. The sizes
     are true; where the lenses stand between the cubes, and their focal lengths, are only drawn so.
@@ -408,15 +432,18 @@ def onto_detector(
         heights (``detector_parts.housing_profile_mm``).
     names : (str, str)
         Of the source and the detector.
-    is_parallel : bool
-        True for light that leaves the whole width of the source about parallel, as an objective's.
+    first_lens : (float, float), optional
+        For light that leaves the whole width of the source about parallel, as an objective's: how
+        far behind it the first lens stands, which is marked, and half the width of the widest lens
+        in front of the first cube.
     """
+    is_parallel = first_lens is not None
     focal_length = 1.26 * lens_half_mm
     gap = 0.63 * lens_half_mm
     slope = min(math.tan(math.asin(min(aperture, 0.95))), 0.85 * lens_half_mm / focal_length)
     lens_zs: list[float] = []
     cubes: list[SketchCube] = []
-    z = focal_length - gap
+    z = (focal_length if first_lens is None else first_lens[0]) - gap
     for part in way:
         if part is None:
             z += gap
@@ -448,7 +475,16 @@ def onto_detector(
             )
             for share in FIVE_RAYS
         ],
-        lenses=[SketchLens(each, lens_half_mm) for each in lens_zs],
+        lenses=[
+            SketchLens(
+                each,
+                first_lens[1]
+                if first_lens and all(each < cube.z for cube in cubes)
+                else lens_half_mm,
+            )
+            for each in lens_zs
+        ],
+        spans=[] if first_lens is None else [SketchSpan(0.0, lens_zs[0], f"{first_lens[0]:g} mm")],
         cubes=cubes,
         planes=[
             SketchPlane(0.0, max(0.5 * source_mm, 1.5), LIGHT_SOURCE, names[0]),

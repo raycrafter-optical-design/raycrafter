@@ -42,6 +42,7 @@ from raycrafter.core.search_forms import (
     FREE_SPACE,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_INTO_GUIDE,
     PHANTOM_PATH,
     PULSE,
     SCAN_AND_TUBE,
@@ -392,10 +393,11 @@ def test_every_joined_search_has_its_worker(jobs):
         SCAN_AND_TUBE,
         MIRROR_RELAY,
         PHANTOM_PATH,
+        PHANTOM_INTO_GUIDE,
         ONTO_DETECTOR,
     ]
-    assert set(lens_search_worker.RUN) == set(keys) - {PHANTOM_PATH}
-    assert set(lens_search_worker.RUN_ON_BENCH) == {PHANTOM_PATH, BETTER_LENS}
+    assert set(lens_search_worker.RUN) == set(keys) - {PHANTOM_PATH, PHANTOM_INTO_GUIDE}
+    assert set(lens_search_worker.RUN_ON_BENCH) == {PHANTOM_PATH, PHANTOM_INTO_GUIDE, BETTER_LENS}
 
 
 def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):

@@ -175,7 +175,10 @@ def test_every_search_of_the_window_is_told_of(program, found, application):  # 
     keys = list(search_window.past.searches)
     assert len(keys) >= 6
     lacking = [key for key in keys if search_window.searches[key].form.missing()]
-    assert lacking == [forms.PHANTOM_PATH]  # there is no phantom on this bench
+    assert lacking == [
+        forms.PHANTOM_PATH,
+        forms.PHANTOM_INTO_GUIDE,
+    ]  # there is no phantom on this bench
     for key in keys:
         if key in lacking:
             continue

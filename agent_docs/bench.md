@@ -562,10 +562,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `Teller`: progress as stages and shares of the time, measured on real searches). `c.strehl_adapter`: what those with a
   `FoundDesign` share (`Steps`: the engine's `StepShares` and sentences to stages; `Reporter`: designs, limits, advice, lens
   counts, why nothing). `c.tube_lens_adapter`, `c.scan_lens_adapter`, `c.scan_relay_adapter`, `c.expander_adapter`, `c.collection_adapter`,
-  `c.lens_swap_adapter`. The detector search has two forms (#616): a light guide's (`joined_form`, `ONTO_DETECTOR`, "Fibre collection system") and that of the tissue phantom and
-  objective on the bench (`joined_phantom_form(now)`, `PHANTOM_PATH`), which `c.collection_bench_form` `phantom_form` makes from the first; `is_phantom(values)` tells them
-  apart. The second asks the bench each time, `PhantomSearch` sends it along, and `SearchWindow.changeEvent` looks again when the user comes back. `SearchForm.missing`: what the
-  bench lacks, for a greyed card. `SearchForm.family` (`Family`): searches that share a card and have a drop-down on top of their forms (the two relays, `RELAYS`); it is no value.
+  `c.lens_swap_adapter`. The detector search has three forms (#616): a light guide's (`joined_form`, `ONTO_DETECTOR`, "Fibre collection system") and that of the tissue phantom and
+  objective on the bench (`joined_phantom_form(now)`, `PHANTOM_PATH`), which `c.collection_bench_form` `phantom_form` makes from the first, and the same light into a light guide
+  (`joined_into_guide_form(now)`, `PHANTOM_INTO_GUIDE`); `is_phantom(values)` and `is_into_guide(values)` tell them
+  apart. Those of the phantom ask the bench each time, `PhantomSearch` sends it along, and `SearchWindow.changeEvent` looks again when the user comes back. `SearchForm.missing`: what the
+  bench lacks, for a greyed card. `SearchForm.family` (`Family`): searches that share a card and have a drop-down on top of their forms (the two relays, `RELAYS`; the phantom's two, `PATHS`); it is no value.
   A search saved while one form had both sources is read as that of its source (`saved_searches._saved_from`). Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.

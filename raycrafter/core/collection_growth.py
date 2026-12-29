@@ -35,6 +35,7 @@ import numpy as np
 from raycrafter.core.collection_problem import (
     SOFT_EDGE_MM,
     Prepared,
+    first_reach_mm,
     least_gaps,
     most_gaps,
     placed,
@@ -52,6 +53,7 @@ from raycrafter.core.collection_search import (
     SearchOutcome,
     Workers,
 )
+from raycrafter.core.collection_sizes import compares_sizes, first_sizes, size_of
 from raycrafter.core.collection_trace import (
     Rays,
     _on_detector,
@@ -93,6 +95,7 @@ HALVES_OF = (
     (0, 0, slice(0, 2), slice(0, 3)),
     (1, -1, slice(2, 4), slice(5, 8)),
 )
+SIZES_FROM = 3  # designs of any size of first lens, from which the best of each size is searched
 PASSED_AT_LEAST = 0.02  # a lens that brings less than this is not refined
 SIFT_OF_POOL = 0.5  # of a pool's progress, where it begins with the table sift
 USUAL_CHANGES = 24  # about how many it takes to settle a pool, for the progress bar
@@ -185,11 +188,20 @@ class _Pool:
         For the rows of a design's lenses: (ranking, true score, gaps).
     changed : set
         The changes tried: a design's lenses with one slot left open.
+    first_rows : numpy.ndarray, optional
+        The lenses to try in the first slot, if not all of the placing's.
     """
 
     prepared: Prepared
     found: dict[tuple[int, ...], tuple[float, float, np.ndarray]] = field(default_factory=dict)
     changed: set[tuple[int, ...]] = field(default_factory=set)
+    first_rows: np.ndarray | None = None
+
+    def rows_of(self, slot: int) -> np.ndarray:
+        """The lenses to try in a slot."""
+        if slot == 0 and self.first_rows is not None:
+            return self.first_rows
+        return self.prepared.slot_rows[slot]
 
     def add(self, chosen: np.ndarray, gaps: np.ndarray, score: np.ndarray) -> None:
         """Take in designs, each with the best gaps known for it."""
@@ -230,7 +242,8 @@ def _choices_of_gaps(
         before = 2 * slot - 1  # two lenses with no cube between them have one gap
     behind = 2 * slot + 1
     choices = []
-    for in_front_mm in (None, *FURTHER_MM):
+    is_exact = slot == 0 and first_reach_mm(prepared.scene) == 0.0
+    for in_front_mm in (None,) if is_exact else (None, *FURTHER_MM):
         for behind_mm in (None, *FURTHER_MM) if slot < slots - 1 else (None,):
             choice = present.copy()
             if in_front_mm is not None:
@@ -319,6 +332,8 @@ class _Growth:
     def search(self, wanted: Sequence[CollectionScene], choice: int) -> None:
         """Search every placing of ``wanted``; the first of them is ``outcome.prepared[choice]``."""
         self.pools_in_all = len(_with_parents(wanted))
+        if compares_sizes(wanted[0]):
+            self.pools_in_all += len(np.unique(first_sizes(self.workers.prepared)))
         for number, scene in enumerate(wanted):
             if number:
                 self.outcome.prepared.append(placed(self.workers.prepared, scene))
@@ -328,6 +343,8 @@ class _Growth:
         try:
             for scene in self._most_promising_first(wanted):
                 self._pool_of(scene)
+            if compares_sizes(wanted[0]):
+                self._search_sizes()
         except _Stopped:
             self.outcome.stopped = True
         for scene, pool in self.pools.items():
@@ -335,6 +352,27 @@ class _Growth:
                 best = pool.found[pool.best(1)[0]]
                 self.outcome.placings.append(PlacingFound(scene, best[1], best[0]))
                 self._keep_if_fewer(scene, pool)
+
+    def _search_sizes(self) -> None:
+        """Search the best placing again for each size of the first lens (``collection_sizes``) that
+        its best design does not have, from the best designs found with any size."""
+        pools = [self.pools[scene] for scene in self.choice_of if scene in self.pools]
+        pools = [pool for pool in pools if pool.found]
+        if not pools:
+            return
+        pool = max(pools, key=lambda each: each.found[each.best(1)[0]][0])
+        rows, sizes = pool.prepared.slot_rows[0], first_sizes(pool.prepared)
+        best = pool.best_that_differ(SIZES_FROM)
+        settled = size_of(pool.prepared.rows[best[0][0]].diameter_mm)
+        for size in np.unique(sizes[sizes != settled]):
+            mine = rows[sizes == size]
+            of_size = _Pool(pool.prepared, first_rows=mine)
+            for lenses in [each for each in pool.found if each[0] in mine]:
+                of_size.found[lenses] = pool.found[lenses]
+            for lenses in best:
+                self._change(of_size, np.array(lenses), pool.found[lenses][2], 0, True)
+            self._settle(of_size, 1)
+            self.pools_done += 1
 
     def _most_promising_first(self, wanted: Sequence[CollectionScene]) -> list[CollectionScene]:
         """Placings of five lenses in the order of the best with one fewer that each can be grown
@@ -460,7 +498,8 @@ class _Growth:
         design = np.insert(np.array(lenses), slot, pool.prepared.slot_rows[slot][0])
         wider = _gaps_with_one_more(pool.prepared, gaps, slot)
         least_mm = least_gaps(parent.prepared, np.array([lenses]))[0, 0]
-        for share in NEARER if slot else NEARER[:1]:
+        is_exact = first_reach_mm(pool.prepared.scene) == 0.0
+        for share in NEARER if slot and not is_exact else NEARER[:1]:
             wider[0] = least_mm + share * (gaps[0] - least_mm) if slot else 0.0
             self._change(pool, design, wider.copy(), slot, True)
 
@@ -515,7 +554,7 @@ class _Growth:
         """Try every lens in one slot of a design, and take the best into the pool. A design the
         pool has already is not refined again, unless it ``grows``: from other gaps then."""
         prepared, workers = pool.prepared, self.workers
-        rows = prepared.slot_rows[slot]
+        rows = pool.rows_of(slot)
         light, found = [], []
         pieces = np.array_split(rows, max(1, int(np.ceil(len(rows) / LOOKED_UP_AT_ONCE))))
         for start in range(0, len(pieces), workers.count):

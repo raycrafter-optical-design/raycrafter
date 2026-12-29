@@ -16,13 +16,14 @@ from raycrafter.core.collection_scene import ANY_CUBE
 from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
-from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
+from raycrafter.core.search_report import FirstSize, SearchProgress, design_figures, practice_words
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import (
     DOT,
     MOST_COMPARED,
+    CountStrip,
     bold_font,
     compared_names,
     fitted,
@@ -248,6 +249,29 @@ def test_a_tile_of_the_strip_chooses_its_design(opened):
     window.compare_page.strip.tiles[single].click()
     assert window.compare_page.designs.chosen_key == single
     assert window.compare_page.strip.tiles[single].isChecked()
+
+
+def test_the_sizes_of_the_first_lens_have_a_row_of_their_own(application):
+    report = example_report(forms.ONTO_DETECTOR)
+    best = next(each.key for each in report.lens_counts if each.key)
+    other = next(each.key for each in report.designs if each.key != best)
+    sizes = (FirstSize('up to 1"', other), FirstSize("30 mm"), FirstSize('2"', best))
+    strip = CountStrip()
+    strip.show_report(dataclasses.replace(report, first_sizes=sizes))
+    strip.resize(1000, 200)
+    strip.show()
+    application.processEvents()
+    assert set(strip.size_tiles) == {best, other}
+    assert strip.size_row.count() == 3 and not strip.size_row.itemAt(1).widget().isEnabled()
+    chosen = []
+    strip.design_chosen.connect(chosen.append)
+    strip.size_tiles[other].click()
+    assert chosen == [other]
+    strip.mark(best)  # it has a tile in each row
+    assert strip.tiles[best].isChecked() and strip.size_tiles[best].isChecked()
+    assert strip.size_tiles[best].y() > strip.tiles[best].y()
+    strip.show_report(report)
+    assert not strip.size_tiles and not strip.size_row.count()
 
 
 def renamed(design, part_number):
@@ -681,7 +705,7 @@ def test_values_kept_from_the_one_form_for_both_goals_fill_the_mirrors_form(open
 def test_the_phantoms_card_is_greyed_until_the_bench_has_what_it_needs(opened, application):
     window, searches = opened
     card = window.choose_page.cards[4]
-    assert card.isEnabled() and card.sentence == card.form.sentence
+    assert card.isEnabled() and card.sentence == card.form.family.sentence
     places = [each.geometry() for each in window.choose_page.cards]
     lacks = "Your bench needs a tissue phantom as its source, and an objective after it."
     card.form = dataclasses.replace(card.form, missing=lambda: lacks)

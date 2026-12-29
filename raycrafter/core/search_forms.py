@@ -77,6 +77,7 @@ from raycrafter.optomech import part_numbers
 TUBE_LENS, SCAN_LENS, EXPANDER = "tube lens", "scan lens", "beam expander"
 SCAN_AND_TUBE = "scan and tube lens"  # into an objective
 MIRROR_RELAY = "mirror relay"  # the same two lenses, onto a next scanning mirror
+PHANTOM_INTO_GUIDE = "phantom into guide"  # the same light, into a light guide with no cube
 PHANTOM_PATH = "phantom path"  # from the tissue phantom and the objective on the bench
 ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"  # the first from a light guide
 
@@ -405,8 +406,8 @@ NOT_TIMED = "much longer, as every cube is tried"
 
 
 def is_phantom(values: Values) -> bool:
-    """True for the values of ``PHANTOM_PATH``, False for those of ``ONTO_DETECTOR``: only the first
-    asks how wide the scanned field is."""
+    """True for the values of ``PHANTOM_PATH`` and ``PHANTOM_INTO_GUIDE``, False for those of
+    ``ONTO_DETECTOR``: only the first two ask how wide the scanned field is."""
     return SCANNED_FIELD in values
 
 

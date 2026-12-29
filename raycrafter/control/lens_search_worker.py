@@ -29,6 +29,7 @@ from raycrafter.core.search_forms import (
     EXPANDER,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_INTO_GUIDE,
     PHANTOM_PATH,
     SCAN_AND_TUBE,
     SCAN_LENS,
@@ -56,6 +57,7 @@ RUN: dict[str, Callable[..., SearchResult]] = {
 RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {
     BETTER_LENS: lens_swap_adapter.run,
     PHANTOM_PATH: collection_adapter.run,
+    PHANTOM_INTO_GUIDE: collection_adapter.run,
 }
 
 

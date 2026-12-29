@@ -19,7 +19,18 @@ import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.cage_cubes import build as build_cube
-from raycrafter.core.collection_bench_form import Bench, phantom_form, source_of
+from raycrafter.core.collection_bench_form import (
+    GOES_IN,
+    GUIDE_MM,
+    GUIDE_NA,
+    PAIR,
+    TO_LENS,
+    Bench,
+    into_guide_form,
+    is_into_guide,
+    phantom_form,
+    source_of,
+)
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
@@ -31,12 +42,15 @@ from raycrafter.core.collection_results import (
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
     CAGE_LENS_MM,
+    DEFAULT_CLEARANCE_MM,
+    OPEN_LENS_MM,
     REFLECTED,
     CageCube,
     CollectionScene,
     DetectorChoice,
     check_scene,
     cube_choices,
+    into_guide,
     recipe_a,
 )
 from raycrafter.core.collection_scene import ceiling as ceiling_of
@@ -73,17 +87,20 @@ from raycrafter.core.search_forms import (
 from raycrafter.core.search_report import (
     FOUND,
     LIGHT_IN_A_MOUNT,
+    LIGHT_INTO_THE_GUIDE,
     SIMPLE,
     Fact,
+    FirstSize,
     Measure,
     ReportedDesign,
     SearchReport,
     SearchResult,
     drawing_of,
 )
-from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector
+from raycrafter.core.search_sketch import Sketch, SketchCube, onto_detector, pair_into_guide
 from raycrafter.core.state import OpticalState, detector_from_dict
 from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
+from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part
 
 USUAL_BEAM_MM = 20.0  # behind an objective, for the drawing where the bench does not say
@@ -94,6 +111,7 @@ FIRST_TRY_KEY = "first try"
 LEAST_ERROR_SHOWN = 0.1
 USUAL_CAGE = "30 mm cage"
 ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
+FOR_A_PAIR_MM = 100.0  # more for a 4f pair, whose light comes to a focus between the lenses
 MOST_THREADS = 4
 HARDLY_MORE_PERCENT = 1.0  # than the best: what a pair that was ruled out could still bring
 MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
@@ -113,6 +131,7 @@ SHARES = {
     4: (0.01, 0.0, 0.89, 0.08, 0.02),
     5: (0.01, 0.0, 0.92, 0.05, 0.02),
 }
+SHARES_INTO_GUIDE = (0.1, 0.0, 0.6, 0.2, 0.1)
 # With no cube between two lenses nearly every pair could be the best, so none is ruled out early
 SHARES_OF_TWO_WITHOUT_CUBES = (0.07, 0.14, 0.68, 0.09, 0.02)
 # How the engine's notes on a lens read here
@@ -130,7 +149,8 @@ def joined_form() -> SearchForm:
         row, why = form.problem(values)
         least_mm = least_length_mm(values)
         if not row and values["longest"] <= least_mm:
-            return "longest", f"Cubes and housing alone take {least_mm:.0f} mm"
+            what = "The first distance, cubes" if TO_LENS in values else "Cubes"
+            return "longest", f"{what} and housing alone take {least_mm:.0f} mm"
         if not row:
             try:
                 check_scene(scene_of(values))
@@ -157,6 +177,22 @@ def joined_phantom_form(now: Bench) -> SearchForm:
     return replace(form, sketch=lambda values: sketch_of(values, now()))
 
 
+def joined_into_guide_form(now: Bench) -> SearchForm:
+    """The same for a light guide in place of the detector."""
+    form = into_guide_form(joined_phantom_form(now), now)
+    form = replace(form, sketch=lambda values: into_guide_sketch(values, now()))
+    form = with_follower(form, "longest", usual_length_mm)
+
+    def problem(values: Values) -> tuple[str, str]:
+        row, why = form.problem(values)
+        least_mm = least_length_mm(values)
+        if not row and values["longest"] <= least_mm:
+            return "longest", f"The distance to the first lens alone takes {least_mm:.0f} mm"
+        return row, why
+
+    return replace(form, problem=problem)
+
+
 @lru_cache(maxsize=1)
 def _guide_values() -> dict[str, float]:
     """What the form for a guide starts with in the rows that only a guide has."""
@@ -180,6 +216,17 @@ def _part(scene: CollectionScene) -> DetectorPart:
 def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionScene:
     """What the form asks for; ``source`` is the bench's light, which takes the place of a guide's
     where the form is that for a phantom."""
+    if is_into_guide(values):
+        assert source is not None
+        return into_guide(
+            source,
+            values[GUIDE_MM],
+            values[GUIDE_NA],
+            values[GOES_IN] == PAIR,
+            suppliers=suppliers_of(values),
+            preferred_supplier=preferred_of(values),
+            longest_mm=values["longest"],
+        )
     values = {**_guide_values(), **values}
     scene = recipe_a(
         guide_diameter_mm=values["source_mm"],
@@ -206,9 +253,9 @@ def _sizes_of(values: Values) -> CollectionScene:
 def cubes_mm(values: Values) -> list[float]:
     """How much of the length the cubes take, for each choice of them, the least first; empty
     without cubes."""
-    scene = _sizes_of(values)
-    if not values["cubes"]:
+    if not values.get("cubes"):
         return []
+    scene = _sizes_of(values)
     return sorted(
         sum(_cube_mm(part) for part in each.parts if isinstance(part, CageCube))
         for each in cube_choices(scene)
@@ -222,17 +269,25 @@ def _cube_mm(cube: CageCube) -> float:
 
 
 def usual_length_mm(values: Values) -> float:
-    """The longest design to start with: the cubes, and as much room for the lenses as always."""
+    """The longest design to start with: the cubes and the distance from an objective to the first
+    lens, and as much room for the lenses as always."""
     taken = cubes_mm(values)
-    return 10.0 * round((ROOM_FOR_LENSES_MM + (taken[-1] if taken else 0.0)) / 10.0)
+    fixed_mm = values.get(TO_LENS, 0.0) + (taken[-1] if taken else 0.0)
+    if values.get(GOES_IN) == PAIR:
+        fixed_mm += FOR_A_PAIR_MM
+    return 10.0 * round((ROOM_FOR_LENSES_MM + fixed_mm) / 10.0)
 
 
 def least_length_mm(values: Values) -> float:
-    """What the cubes, the detector's housing and the air that is kept take, without a lens."""
+    """What the cubes, the detector's housing and the air that is kept take, without a lens; with the
+    distance from an objective to the first lens."""
+    if is_into_guide(values):
+        return values[TO_LENS] + DEFAULT_CLEARANCE_MM
     scene = _sizes_of(values)
     taken = cubes_mm(values)
     detector = _part(scene)
-    air_mm = scene.clearance_mm * (len(scene.parts) + 1)
+    first_mm = max(values.get(TO_LENS, 0.0), scene.clearance_mm)
+    air_mm = first_mm + scene.clearance_mm * len(scene.parts)
     return (taken[0] if taken else 0.0) + detector.active_depth_mm + air_mm
 
 
@@ -272,8 +327,19 @@ def sketch_of(values: Values, bench: OpticalState | None = None) -> Sketch:
         width_mm,
         housing_profile_mm(housed),
         ("objective" if from_objective else "light guide", housed.part_number),
-        is_parallel=from_objective,
+        first_lens=(values[TO_LENS], 0.5 * OPEN_LENS_MM) if from_objective else None,
     )
+
+
+def into_guide_sketch(values: Values, bench: OpticalState) -> Sketch:
+    """``sketch_of`` for the form for a light guide."""
+    names = ("objective", "light guide")
+    beam_mm, first_mm = _beam_mm(bench), values[TO_LENS]
+    if values[GOES_IN] == PAIR:
+        return pair_into_guide(beam_mm, first_mm, 0.5 * OPEN_LENS_MM, values[GUIDE_MM], names)
+    lens = first_mm, 0.5 * OPEN_LENS_MM
+    guide_mm = values[GUIDE_MM]
+    return onto_detector(beam_mm, 0.0, [None], lens[1], guide_mm, None, names, first_lens=lens)
 
 
 def _drawn_cube(cube: CageCube) -> str:
@@ -305,6 +371,8 @@ def _ceiling(source_mm: float, aperture: float, detector: str) -> float:
 
 def _shares(scene: CollectionScene) -> tuple[float, ...]:
     """About what share of the time each stage takes with one choice of cubes."""
+    if scene.detector.numerical_aperture is not None:
+        return SHARES_INTO_GUIDE
     if len(scene.slots) == 2 and not any(isinstance(part, CageCube) for part in scene.parts):
         return SHARES_OF_TWO_WITHOUT_CUBES
     return SHARES[len(scene.slots)]
@@ -383,7 +451,8 @@ def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = Non
     progress = _Progress(scene, news)
     form = joined_form()
     if bench is not None and source is not None:
-        form = joined_phantom_form(lambda: bench)
+        of_values = joined_into_guide_form if is_into_guide(values) else joined_phantom_form
+        form = of_values(lambda: bench)
     asked = form.asked({**form.starting_values(), **values})
     try:
         outcome = search_collection(
@@ -428,8 +497,19 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         designs=tuple(found),
         beside=beside,
         lens_counts=lens_counts_shown(result.by_lens_count, found, list(beside)),
-        summary=result.lens_count_advice
-        and result.lens_count_advice + why_not_the_first(result, found),
+        first_sizes=tuple(
+            FirstSize(row.size, found[row.position - 1].key if row.position else "")
+            for row in result.by_first_lens_size
+        ),
+        summary=" ".join(
+            words
+            for words in (
+                result.lens_count_advice
+                and result.lens_count_advice + why_not_the_first(result, found),
+                result.first_lens_advice,
+            )
+            if words
+        ),
         range_words=(
             "Depending on the coatings, and on chance"
             if result.scene.from_objective
@@ -451,7 +531,9 @@ def _measure(lowest: float, ceiling_percent: float | None, scene: CollectionScen
     """The share of the light that lands, in per cent."""
     whose = "the light that the objective collects" if scene.from_objective else "the guide's light"
     return Measure(
-        name=LIGHT_IN_A_MOUNT,
+        name=LIGHT_IN_A_MOUNT
+        if scene.detector.numerical_aperture is None
+        else LIGHT_INTO_THE_GUIDE,
         explanation=(
             f"Share of {whose}, less what glass and coatings lose; light outside a lens's "
             "stated clear aperture is not counted, as a mount may block it. Every lens is taken as "
@@ -462,7 +544,7 @@ def _measure(lowest: float, ceiling_percent: float | None, scene: CollectionScen
         decimals=0,
         unit=" %",
         mark=ceiling_percent,
-        mark_name="the most any lenses could do",
+        mark_name=f"the most that fits, by the {_target(scene)}'s size and angles",
     )
 
 
@@ -510,9 +592,13 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
         Fact(
             "Of what is possible",
             f"{100.0 * design.score / result.ceiling:.0f} %",
-            f"at best {100.0 * result.ceiling:.0f} % can land",
+            f"{100.0 * result.ceiling:.0f} % fits at best, by the {_target(result.scene)}'s size and angles",
         ),
-        Fact("Length", f"{design.length_mm:.0f} mm", f"{result.scene.source_name} to detector"),
+        Fact(
+            "Length",
+            f"{design.length_mm:.0f} mm",
+            f"{result.scene.source_name} to {_target(result.scene)}",
+        ),
     ]
     if math.isfinite(design.centre_score):
         facts[:0] = [
@@ -523,10 +609,11 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
                 "of what the objective collects from there",
             ),
         ]
+        facts.insert(2, _into_first(design))
         if math.isfinite(design.checked_error):
             error = max(100.0 * design.checked_error, LEAST_ERROR_SHOWN)
-            facts[2] = Fact(
-                facts[2].name,
+            facts[3] = Fact(
+                facts[3].name,
                 f"{100.0 * whole:.1f} \u00b1 {error:.1f} %",
                 "by chance, with other photons; with mounts that block no light",
             )
@@ -541,7 +628,11 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
             f"from its {starts_at(source)}" if isinstance(source, PhantomSource) else "",
         )
     )
-    facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
+    if result.scene.detector.numerical_aperture is None:
+        facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
+    else:
+        where = "the image of the back aperture" if result.scene.images_back else ""
+        facts.append(Fact("Last lens to light guide", f"{last:.1f} mm", where))
     spacers = (design.scene or result.scene).spacers
     for number, cubes in enumerate(spacers, start=1):
         behind, before = between[2 * number - 2 : 2 * number]
@@ -554,10 +645,25 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
         Fact(
             "With all parts a little smaller",
             f"{100.0 * design.room_for_error:.0f} %",
-            "lenses 10 % and the detector 20 %: the more is left, the more it forgives",
+            f"lenses 10 % and the {_target(result.scene)} 20 %: the more is left, the more it forgives",
         )
     )
     return tuple(facts)
+
+
+def _target(scene: CollectionScene) -> str:
+    """What the light goes to, in words."""
+    return "detector" if scene.detector.numerical_aperture is None else "light guide"
+
+
+def _into_first(design: FoundDesign) -> Fact:
+    """How much of the light gets into the first lens: the rest is what a wider one would catch."""
+    diameter_mm = load_catalog()[design.lenses[0]].outer_diameter_mm
+    return Fact(
+        "Into the first lens",
+        f"{100.0 * design.into_first_lens:.0f} %",
+        f"it is {diameter_mm:g} mm wide: the rest passes beside its clear aperture",
+    )
 
 
 def _lens_numbers(design: FoundDesign) -> dict[int, int]:
@@ -604,7 +710,9 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
         lines.append(f"Best of each order: {'; '.join(orders)}.")
     left = 100.0 * min(outcome.highest_bound_left, 1.0)
     best = 100.0 * max((design.ranking for design in result.designs), default=0.0)
-    if result.complete and left <= best + HARDLY_MORE_PERCENT:
+    if scene.detector.numerical_aperture is not None:
+        lines.append(result.statement)
+    elif result.complete and left <= best + HARDLY_MORE_PERCENT:
         looked_at = ""
         if outcome.looked_up:
             looked_at = (
@@ -618,6 +726,8 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
         )
     else:
         lines.append(result.statement)
+    if result.ceiling < 1.0:
+        lines.append(_ceiling_words(result))
     if result.designs:
         lines.append(
             "The designs here were checked on the bench, with other photons and more of them. Designs "
@@ -626,6 +736,17 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
             else "The designs here were checked with RayCrafter's full calculation."
         )
     return tuple(lines)
+
+
+def _ceiling_words(result: CollectionSearchResult) -> str:
+    """Where the most that any lenses could do comes from (``collection_scene.ceiling``)."""
+    target = _target(result.scene)
+    return (
+        f"The dotted line, {100.0 * result.ceiling:.0f} %, is no lens's result, real or ideal. Lenses make "
+        f"light narrower only by making it steeper (size times angle is kept, the \u00e9tendue), so no more "
+        f"than that fits on the {target}'s width within the angles that it takes. What glass and "
+        "coatings lose comes on top."
+    )
 
 
 def _cubes_of(scene: CollectionScene) -> str:
@@ -639,6 +760,12 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
     lines.append(
         f"Lens mounts: glass is only kept {result.scene.clearance_mm:g} mm from everything else."
     )
+    if result.scene.from_objective:
+        lines.append(
+            "A dichroic between objective and first lens: neither its edge nor its losses."
+        )
+    if result.scene.detector.numerical_aperture is not None:
+        lines.append("What the light guide's face reflects, and what is lost along it.")
     lines.append("Errors in the building: every lens is taken as perfectly centred.")
     return tuple(lines)
 
@@ -674,7 +801,9 @@ def _nothing(asked: str, result: CollectionSearchResult) -> SearchReport:
         advice.append(("makers", "Take the lenses of both makers."))
     return replace(
         nothing,
-        why_nothing=f"No lenses bring light onto a detector {longest_mm:g} mm or less away.",
+        why_nothing=(
+            f"No lenses bring light onto a {_target(result.scene)} {longest_mm:g} mm or less away."
+        ),
         try_instead=tuple(advice),
         searched=(result.statement,),
     )

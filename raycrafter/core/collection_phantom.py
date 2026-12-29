@@ -84,11 +84,15 @@ class PhantomSource:
         The diameter of the scanned field, in the tissue.
     room_mm : float
         Kept free behind the objective, as for the laser's dichroic.
+    to_first_lens_mm : float or None
+        Exactly how far behind the objective's back the first lens's front vertex stands; None to
+        search that distance too.
     """
 
     bench: str
     field_width_mm: float
     room_mm: float = 0.0
+    to_first_lens_mm: float | None = None
 
 
 def _objective_index(state: OpticalState) -> int | None:
@@ -148,7 +152,10 @@ def field_width_of(state: OpticalState) -> float:
 
 
 def phantom_source(
-    state: OpticalState, field_width_mm: float | None = None, room_mm: float = 0.0
+    state: OpticalState,
+    field_width_mm: float | None = None,
+    room_mm: float = 0.0,
+    to_first_lens_mm: float | None = None,
 ) -> PhantomSource:
     """The source that a bench has: its phantom and its objective, without what stands behind.
 
@@ -160,6 +167,8 @@ def phantom_source(
         The diameter of the scanned field; the bench's emitter's width if left out.
     room_mm : float
         Kept free behind the objective.
+    to_first_lens_mm : float, optional
+        The exact distance to the first lens, which is searched if left out.
 
     Raises
     ------
@@ -173,10 +182,17 @@ def phantom_source(
         raise ValueError(f"The scanned field must be wider than 0, not {width_mm:g} mm")
     if not (math.isfinite(room_mm) and room_mm >= 0.0):
         raise ValueError(f"The room behind the objective cannot be {room_mm:g} mm")
+    if to_first_lens_mm is not None:
+        to_first_lens_mm = float(to_first_lens_mm)
+        if not (math.isfinite(to_first_lens_mm) and to_first_lens_mm > max(room_mm, 0.0)):
+            least = f"more than the {room_mm:g} mm kept free" if room_mm else "more than 0"
+            raise ValueError(
+                f"The distance to the first lens must be {least}, not {to_first_lens_mm:g} mm"
+            )
     set_emitter(copied, "disc", radius_um=0.5 * width_mm * UM_PER_MM)
     copied.image_z = max(copied.image_z, start_z_mm(copied) + 1.0)
     bench = json.dumps(state_to_dict(copied), sort_keys=True)
-    return PhantomSource(bench, width_mm, float(room_mm))
+    return PhantomSource(bench, width_mm, float(room_mm), to_first_lens_mm)
 
 
 @lru_cache(maxsize=8)
@@ -202,6 +218,17 @@ def start_z_mm(state: OpticalState) -> float:
             back_z, last.z + (values.focal_length_mm if aperture_mm is None else aperture_mm)
         )
     return back_z
+
+
+def first_lens_distance_mm(state: OpticalState) -> float | None:
+    """How far behind the objective's back the bench's next lens stands (its front vertex); None if
+    there is none."""
+    index = _objective_index(state)
+    if index is None:
+        return None
+    behind = (each for each in state.elements[index + 1 :] if isinstance(each, PlacedLens))
+    lens = next(behind, None)
+    return None if lens is None else lens.z - start_z_mm(state)
 
 
 def is_without_glass(state: OpticalState) -> bool:

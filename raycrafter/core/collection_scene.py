@@ -52,6 +52,9 @@ GUIDE, PHANTOM = (
 
 DEFAULT_CLEARANCE_MM = 2.0
 DEFAULT_FOCAL_LENGTHS_MM = (8.0, 80.0)
+# Between an objective and the first cube: the light there may be wide and nearly parallel
+OPEN_FOCAL_LENGTHS_MM = (8.0, 200.0)
+OPEN_LENS_MM = 50.9  # the widest lens tried there, where no cage has to take it
 DEFAULT_MARGIN_POINTS = 5.0
 MOST_LENS_SLOTS = 5
 CEILING_SAMPLES = 2**16
@@ -83,15 +86,15 @@ class LensSlot:
     turned : bool or None
         For a kept lens: True if it is to stand turned round from how the catalogue has it,
         False if not, None to try both.
-    focal_length_range_mm : (float, float)
-        Of the lenses tried.
+    focal_length_range_mm : (float, float) or None
+        Of the lenses tried; None for what suits the place (``focal_length_range_mm``).
     diameter_range_mm : (float, float) or None
-        Their outer diameter; None for what fits the cage of the cubes in the scene.
+        Their outer diameter; None for what fits the place (``lens_diameter_range_mm``).
     """
 
     part_number: str | None = None
     turned: bool | None = None
-    focal_length_range_mm: tuple[float, float] = DEFAULT_FOCAL_LENGTHS_MM
+    focal_length_range_mm: tuple[float, float] | None = None
     diameter_range_mm: tuple[float, float] | None = None
 
 
@@ -146,12 +149,15 @@ class DetectorChoice:
         The diameter or the width, where no part is named.
     own : Detector or None
         The user's own detector with its housing, in place of all these.
+    numerical_aperture : float or None
+        For a round size alone: the end of a light guide, which takes light within this NA only.
     """
 
     part_number: str | None = None
     shape: str = ROUND
     size_mm: float = 5.0
     own: Detector | None = None
+    numerical_aperture: float | None = None
 
     @property
     def part(self) -> DetectorPart | None:
@@ -188,6 +194,10 @@ class CollectionScene:
     any_placing : bool
         True if the lens slots may also stand at other places among the cubes than ``parts``
         says (``placings``). Two slots have one placing only.
+    images_back : bool
+        Behind an objective, for two lenses with no cube and an exact distance to the first: the
+        detector stands where they image the objective's back (a short 4f pair), so that the light
+        stays in place while the laser scans.
     """
 
     source: GuideSource | PhantomSource
@@ -200,6 +210,7 @@ class CollectionScene:
     preference_margin_points: float = DEFAULT_MARGIN_POINTS
     longest_mm: float | None = None
     any_placing: bool = False
+    images_back: bool = False
 
     @property
     def from_objective(self) -> bool:
@@ -255,11 +266,19 @@ def check_scene(scene: CollectionScene) -> None:
     if len(set(scene.wavelengths_nm)) < len(scene.wavelengths_nm):
         raise ValueError("Give each wavelength once")
     slots = scene.slots
-    if not 2 <= len(slots) <= MOST_LENS_SLOTS:
+    is_single = len(slots) == 1 and scene.from_objective and len(scene.parts) == 1
+    if not is_single and not 2 <= len(slots) <= MOST_LENS_SLOTS:
         raise ValueError(
-            f"A search needs two to five lens slots, not {len(slots)}: a single lens is not served "
-            "yet, and six are too many to search"
+            f"A search needs two to five lens slots, not {len(slots)}: a single lens is only served "
+            "behind an objective with no cube, and six are too many to search"
         )
+    if scene.images_back:
+        exact = isinstance(source, PhantomSource) and source.to_first_lens_mm is not None
+        if not exact or len(scene.parts) != 2:
+            raise ValueError(
+                "Only two lenses with no cube, behind an objective and at an exact distance from it, "
+                "can be asked to image its back (images_back)"
+            )
     if not isinstance(scene.parts[0], LensSlot) or not isinstance(scene.parts[-1], LensSlot):
         raise ValueError(
             f"The first and the last part must be lens slots: a cube next to the {scene.source_name} or the "
@@ -280,6 +299,15 @@ def check_scene(scene: CollectionScene) -> None:
             check_housing(detector.own.housing)
     elif detector.shape not in (ROUND, SQUARE) or not detector.size_mm > 0.0:
         raise ValueError("A detector needs a part number, or a shape (round, square) and a size")
+    if detector.numerical_aperture is not None:
+        if detector.part is not None or detector.shape != ROUND:
+            raise ValueError(
+                "Only a round detector given by its size can have an NA, as a guide's end"
+            )
+        if not 0.0 < detector.numerical_aperture < 1.0:
+            raise ValueError(
+                f"In air a guide's NA is between 0 and 1, not {detector.numerical_aperture:g}"
+            )
     known = sorted({entry.vendor for entry in load_catalog().values()})
     preferred = scene.preferred_supplier
     named = [*(scene.suppliers or ()), *([preferred] if preferred else [])]
@@ -309,6 +337,11 @@ def _check_numbers(scene: CollectionScene) -> None:
             raise ValueError(f"The {name} must be a list, not {several!r}")
     positive: list[tuple[str, Any]] = [
         ("detector's size", scene.detector.size_mm),
+        *(
+            [("guide's NA", scene.detector.numerical_aperture)]
+            if scene.detector.numerical_aperture is not None
+            else []
+        ),
         *(("wavelength", each) for each in scene.wavelengths_nm),
     ]
     source = scene.source
@@ -319,9 +352,11 @@ def _check_numbers(scene: CollectionScene) -> None:
         ]
     else:
         positive.append(("width of the scanned field", source.field_width_mm))
+        if source.to_first_lens_mm is not None:
+            positive.append(("distance to the first lens", source.to_first_lens_mm))
     zero_too: list[tuple[str, Any]] = [
         ("clearance", scene.clearance_mm),
-        ("room behind the objective", getattr(scene.source, "room_mm", 0.0)),
+        ("room behind the objective", getattr(source, "room_mm", 0.0)),
         ("margin for the preferred supplier", scene.preference_margin_points),
     ]
     if scene.longest_mm is not None:
@@ -445,14 +480,34 @@ def placing_text(scene: CollectionScene) -> str:
     return ", ".join(words)
 
 
-def lens_diameter_range_mm(scene: CollectionScene, slot: LensSlot) -> tuple[float, float]:
-    """The outer diameters tried in a slot: its own range, else what fits the cage of the
-    scene's cubes (every ``ANY_CUBE`` named), else that of a 30 mm cage."""
-    if slot.diameter_range_mm is not None:
-        return slot.diameter_range_mm
+def stands_in_the_open(scene: CollectionScene, number: int) -> bool:
+    """True for a lens slot (counted from 0) between an objective and the first cube, or behind an
+    objective with no cube at all: no cage has to take the lens there."""
+    return scene.from_objective and not any(scene.spacers[:number])
+
+
+def focal_length_range_mm(scene: CollectionScene, number: int) -> tuple[float, float]:
+    """The focal lengths tried in a slot (counted from 0): its own range, else the usual one, which
+    goes further where the slot ``stands_in_the_open``."""
+    own = scene.slots[number].focal_length_range_mm
+    if own is not None:
+        return own
+    return OPEN_FOCAL_LENGTHS_MM if stands_in_the_open(scene, number) else DEFAULT_FOCAL_LENGTHS_MM
+
+
+def lens_diameter_range_mm(scene: CollectionScene, number: int) -> tuple[float, float]:
+    """The outer diameters tried in a slot (counted from 0): its own range, else what fits the cage
+    of the scene's cubes (every ``ANY_CUBE`` named), else that of a 30 mm cage. A slot that
+    ``stands_in_the_open`` takes lenses up to ``OPEN_LENS_MM``."""
+    own = scene.slots[number].diameter_range_mm
+    if own is not None:
+        return own
     cages = [load_part(part.part).cage for part in scene.parts if isinstance(part, CageCube)]
     widest_mm = min((CAGE_LENS_MM[cage] for cage in cages), default=CAGE_LENS_MM["30 mm cage"])
-    return round(NARROWEST_SHARE * widest_mm, 1), widest_mm
+    narrowest_mm = round(NARROWEST_SHARE * widest_mm, 1)
+    if stands_in_the_open(scene, number):
+        widest_mm = max(widest_mm, OPEN_LENS_MM)
+    return narrowest_mm, widest_mm
 
 
 def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
@@ -461,7 +516,9 @@ def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
     part = detector.part
     if part is None:
         half_mm = 0.5 * detector.size_mm
-        return np.array([half_mm, half_mm, float(detector.shape == SQUARE), 0.0]), 0.0
+        sine = detector.numerical_aperture
+        steepest = 0.0 if sine is None else sine / math.sqrt(1.0 - sine**2)
+        return np.array([half_mm, half_mm, float(detector.shape == SQUARE), steepest]), 0.0
     if part.diameter_mm is not None:
         sizes = [0.5 * part.diameter_mm, 0.5 * part.diameter_mm, 0.0, 0.0]
     else:
@@ -503,8 +560,11 @@ def detector_samples(
         radius, around = half_x * np.sqrt(numbers[:, 0]), 2.0 * math.pi * numbers[:, 1]
         x, y = radius * np.cos(around), radius * np.sin(around)
         area = half_x * half_y
-    # The largest sine sampled is just below 1: a ray along the detector's plane meets nothing
-    sine = np.sqrt(numbers[:, 2] * MOST_SINE_SQUARED)
+    # The largest sine sampled is just below 1, as a ray along the detector's plane meets nothing, or
+    # that of a light guide's NA
+    steepest = float(detector[3])
+    most = MOST_SINE_SQUARED if steepest == 0.0 else steepest**2 / (1.0 + steepest**2)
+    sine = np.sqrt(numbers[:, 2] * most)
     turn = 2.0 * math.pi * numbers[:, 3]
     L, M = sine * np.cos(turn), sine * np.sin(turn)  # noqa: N806
     N = np.sqrt(1.0 - sine**2)  # noqa: N806
@@ -513,7 +573,7 @@ def detector_samples(
         rim_x, rim_y = x + L / N * detector[rim], y + M / N * detector[rim]
         gets_out &= np.hypot(rim_x, rim_y) <= detector[rim + 1]
     start = np.array([x, y, L, M, N])[:, gets_out]
-    return start, MOST_SINE_SQUARED * area * float(gets_out.mean())
+    return start, most * area * float(gets_out.mean())
 
 
 def source_etendue_mm2(source: GuideSource) -> float:
@@ -691,5 +751,25 @@ def recipe_a(
         source or GuideSource(guide_diameter_mm, numerical_aperture),
         tuple(parts),
         DetectorChoice(part_number=detector),
+        **settings,
+    )
+
+
+def into_guide(
+    source: PhantomSource,
+    diameter_mm: float,
+    numerical_aperture: float,
+    images_back: bool = False,
+    **settings: Any,
+) -> CollectionScene:
+    """The light of a tissue phantom behind an objective, into a light guide with no cube on the way
+    (#616): by one lens, so that the light scans over the guide's face, or with ``images_back`` by
+    two that image the objective's back onto it. ``settings`` are ``CollectionScene``'s others."""
+    settings.setdefault("wavelengths_nm", (wavelength_nm(source),))
+    return CollectionScene(
+        source,
+        (LensSlot(),) * (2 if images_back else 1),
+        DetectorChoice(size_mm=diameter_mm, numerical_aperture=numerical_aperture),
+        images_back=images_back,
         **settings,
     )

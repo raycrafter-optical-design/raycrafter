@@ -45,6 +45,7 @@ from raycrafter.core.collection_problem import (
     FURTHEST_MM,
     FURTHEST_TO_DETECTOR_MM,
     Prepared,
+    first_reach_mm,
     least_from_source_mm,
     source_rays,
 )
@@ -129,7 +130,7 @@ def _forwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
         1.0,
         rows,
         least_from_source_mm(prepared, rows),
-        FURTHEST_MM,
+        first_reach_mm(scene),
         prepared.back_mm[rows] + clearance_mm,
     )
 

@@ -106,3 +106,16 @@ D: the photons at the objective's back stand in place of the guide's rays; one s
 D: the bound from the last lens takes the light in the fullest cells of size x NA (`most_light_in`), as this light is densest in the middle; where in doubt it is too high. No design of eight searches came above it.
 N: `phantom_objective_rays` hands the photons out with the least scattered first. A list cut short made every share 2 points too high; the check on the bench showed it. Permute before cutting.
 D: the bench is asked, not copied, by the form; what stands behind the objective is dropped. Rejected: a source of stored rays in the scene (hundreds of kB for each job and project).
+
+### 261229 The phantom's collection path: exact first distance, wide first lenses, best of each size (#616)
+D (Rob): the first lens stands exactly where the user says, 80 mm behind the objective to start with; lenses in front of the first cube may be up to 2" wide, those behind
+it fit the cage; all sizes are searched and the best of each is shown; the dichroic between objective and first lens is ignored, and the result says so.
+W: 12.5 mm, NA 0.8 water objective, 0.8 mm field, 300 um deep in LS100, C4W, PMT5101/M, two Thorlabs lenses, first at 100 mm: 82 % with 2", 75 % with 1".
+D: focal lengths to 200 mm in front of the first cube. W: at 100 mm the best has f 60, at 250 mm f 100; 300 and 400 found the same designs.
+
+### 261229 The phantom's light into a light guide: one lens or a 4f pair, no cube (#616)
+D (Rob): a drop-down on the phantom card: onto a detector through cage cubes, or into a light guide of a given width and NA. There by one lens, so that the light scans over
+the guide's face, or by a short 4f pair that images the back aperture onto it.
+D: the pair's guide always stands in the first-order image; only lenses and their spacing are searched. W: otherwise the search trades the image away for light, and it is no 4f.
+D: a rule of thumb (few photons, then more), no bound. W: with one free gap all pairs can be looked at: 341,000 in 20 s, with the same ten designs as 64 photons for every pair.
+W: 12.5 mm, NA 0.8 water, 0.8 mm field, 5 mm NA 0.59 guide, Thorlabs: one lens 79 %, a pair 86 %.

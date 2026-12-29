@@ -3,9 +3,9 @@
 ## Scope
 `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
-`c.collection_triples` `c.collection_growth` `c.collection_results` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
+`c.collection_triples` `c.collection_growth` `c.collection_sizes` `c.collection_into_guide` `c.collection_results` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
-`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom`.
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom` `test_collection_first_lens` `test_collection_into_guide`.
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
@@ -95,7 +95,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     90 % of their clear aperture and the detector at 80 % of its size, same gaps), `c.collection_words` `statement` (what was searched and what not; `complete`,
     `untried_at_most`), `result_to_plain`. Fewer lenses than asked for: `SearchOutcome.fewer` (the best few of each number, from the parents'
     pools), tuned and scored as the others, the best of each always listed; `by_lens_count` + `lens_count_advice` by `LIGHT_RULE`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
-  - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm)` ->
+  - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm, to_first_lens_mm)` ->
     `PhantomSource` (the bench up to the objective's back, as JSON text, so scenes stay hashable; the emitter a disc as wide as the scanned field;
     `Bench.phantom_light`; plain data `kind: "phantom"`, which the MCP tool fills from the design). What stands behind the objective is dropped; the objective =
     the marked back aperture, else a datasheet or ideal objective. `collection_problem.source_rays` hands out rays for either source. Photons:
@@ -106,6 +106,20 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     fullest cells (rings x sines x turns), counted on the photons that fill them, so rather too high; `ceiling` is the same curve at the detector's size x NA.
     The bound forwards only counts rays; `PHOTON_ERROR` 0.015 in place of `RAY_ERROR`. Starts: `PHANTOM_STARTS` (the light of each angle meets on the
     detector, or the objective's back imaged there). One wavelength. A datasheet or ideal objective ends at its back aperture (`is_without_glass`), often inside the real housing: form and notes say so. Left out: the objective's own glass losses, light not even about the axis (in the bound only).
+  - **The first lens behind an objective** (#616; the form has it, `collection_bench_form.TO_LENS`, 80 mm or where the bench's next lens stands):
+    `PhantomSource.to_first_lens_mm` = exactly there (`first_reach_mm` 0: least and most of the first gap are one, in starts, bounds, look-ups and tuning alike;
+    pairs also start with the objective's back imaged on the detector, `IMAGE_STARTS_MM`); None + `room_mm` = searched, for scripts. A slot in front of the first cube
+    `stands_in_the_open`: diameters to `OPEN_LENS_MM` 50.9, focal lengths to 200. So a slot's lenses depend on its place: `Prepared.by_place`, read by `placed`.
+    `c.collection_sizes`: the first lens's sizes (to 1", 30 mm, 1.5", 2"), each with its own best designs (`SearchOutcome.by_size`): pairs are dropped
+    against the best of their size where that is less than the tenth best; more lenses: `_Growth._search_sizes` settles the best placing again for each size.
+    The best of each is always listed (`with_each_size`: may make the list longer than ten); `by_first_lens_size` + `first_lens_advice`, `SearchReport.first_sizes` (second row of the
+    window's strip). `into_first_lens` = the light inside its clear aperture. The dichroic in that space is not modelled; notes and window say so.
+  - **Into a light guide behind an objective, no cube** (#616, `c.collection_into_guide`; scene from `collection_scene.into_guide`): the detector is a round
+    `DetectorChoice(size_mm, numerical_aperture)`; `detector[3]` of the trace is its steepest slope, and `detector_samples` / `ceiling` keep to it; an opened design has
+    `Detector.acceptance_na`. One lens: every lens x a 1-D search of the guide's distance, complete. `images_back` (4f pair): needs `to_first_lens_mm`; the guide always stands
+    in the pair's first-order image of the objective's back (`gaps_at_image`), so one gap is free; every pair looked at with 8 photons, the best tenth of each size of first lens
+    with 64, the best 400 of each size searched (`tuned_at_image`, also the final tuning). Not proven best: `complete` False, no bound left (nan). No `by_lens_count`, no first try.
+    Form `collection_bench_form.into_guide_form` (`PHANTOM_INTO_GUIDE`), one card with the detector's (`PATHS`); `is_into_guide(values)`.
   - **Another score or source** (recipes C to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,

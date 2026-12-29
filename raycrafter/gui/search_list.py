@@ -36,13 +36,14 @@ from PyQt6.QtWidgets import (
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QVBoxLayout,
     QWidget,
 )
 
 from raycrafter import palette
 from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS
 from raycrafter.core.search_report import (
-    LIGHT_IN_A_MOUNT,
+    LIGHT_NAMES,
     Measure,
     ReportedDesign,
     SearchReport,
@@ -182,7 +183,7 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
         length_mm=number("Length", " mm"),
         telecentric_deg=number("Telecentric to within", "\u00b0"),
         colour_count=colour_count,
-        light_percent=design.value if measure.name == LIGHT_IN_A_MOUNT else None,
+        light_percent=design.value if measure.name in LIGHT_NAMES else None,
     )
 
 
@@ -790,7 +791,8 @@ class _Tile(QAbstractButton):
 
 class CountStrip(QWidget):
     """The best with each number of lenses, and what they are compared with, side by side: what has
-    no room here (``LIST_ONLY_KEYS``) is in the list alone.
+    no room here (``LIST_ONLY_KEYS``) is in the list alone. Behind an objective the best with each size
+    of first lens is in a second row.
 
     Signals
     -------
@@ -803,18 +805,24 @@ class CountStrip(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.tiles: dict[str, _Tile] = {}
+        self.size_tiles: dict[str, _Tile] = {}  # a design may have a tile in each row
         self.has_two_figures = False  # "0.89 middle · 0.85 edge": no room beside a name
-        self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(8)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(8)
+        self.row, self.size_row = QHBoxLayout(), QHBoxLayout()
+        for row in (self.row, self.size_row):
+            row.setSpacing(8)
+            rows.addLayout(row)
 
     def show_report(self, report: SearchReport) -> None:
         """Make the tiles of this report."""
-        while (item := self.row.takeAt(0)) is not None:
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-        self.tiles = {}
+        for row in (self.row, self.size_row):
+            while (item := row.takeAt(0)) is not None:
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+        self.tiles, self.size_tiles = {}, {}
         self.has_two_figures = any(each.places for each in report.everything)
         for count in report.lens_counts:
             name = f"{count.lenses} lens{'' if count.lenses == 1 else 'es'}"
@@ -824,16 +832,27 @@ class CountStrip(QWidget):
         for design in report.beside:
             if design.key not in self.tiles and design.key not in LIST_ONLY_KEYS:
                 self._add(design.title, report.measure, design, "")
+        for size in report.first_sizes:
+            design_of_size = report.find(size.key)
+            words = "" if design_of_size else "none found"
+            self._add(f"First lens {size.size}", report.measure, design_of_size, words, True)
 
-    def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:
+    def _add(
+        self,
+        name: str,
+        measure: Measure,
+        design: ReportedDesign | None,
+        words: str,
+        is_size: bool = False,
+    ) -> None:
         tile = _Tile(name, measure, design, words, self.has_two_figures)
-        self.row.addWidget(tile, 1)
+        (self.size_row if is_size else self.row).addWidget(tile, 1)
         if design is not None:
             key = design.key
-            self.tiles[key] = tile
+            (self.size_tiles if is_size else self.tiles)[key] = tile
             tile.clicked.connect(lambda: self.design_chosen.emit(key))
 
     def mark(self, key: str) -> None:
         """Show the tile of the design now selected, if it has one, as chosen."""
-        for each, tile in self.tiles.items():
+        for each, tile in [*self.tiles.items(), *self.size_tiles.items()]:
             tile.setChecked(each == key)

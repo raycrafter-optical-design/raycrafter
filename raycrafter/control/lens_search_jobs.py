@@ -344,11 +344,18 @@ class BetterLensSearch(WorkerSearch):
 
 
 class PhantomSearch(WorkerSearch):
-    """The search for the lenses that bring the light of a tissue phantom to a detector, from the
-    objective on the bench, which ``now`` gives as it is by then."""
+    """The search for the lenses that bring the light of a tissue phantom to a detector, or into a
+    light guide, from the objective on the bench, which ``now`` gives as it is by then."""
 
-    def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
-        super().__init__(collection_adapter.joined_phantom_form(now), jobs)
+    def __init__(
+        self, now: Callable[[], OpticalState], jobs: LensSearchJobs, into_guide: bool = False
+    ) -> None:
+        form_of = (
+            collection_adapter.joined_into_guide_form
+            if into_guide
+            else collection_adapter.joined_phantom_form
+        )
+        super().__init__(form_of(now), jobs)
         self.now = now
 
     def starting_bench(self, values: Mapping[str, Any]) -> OpticalState:
@@ -373,4 +380,5 @@ def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> li
     )
     searches = [WorkerSearch(form, jobs) for form in joined]
     of_guide = WorkerSearch(collection_adapter.joined_form(), jobs)
-    return [*searches, PhantomSearch(now, jobs), of_guide]
+    of_phantom = [PhantomSearch(now, jobs), PhantomSearch(now, jobs, into_guide=True)]
+    return [*searches, *of_phantom, of_guide]

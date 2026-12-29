@@ -32,6 +32,7 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     SOFT_EDGE_MM,
     Prepared,
+    first_reach_mm,
     least_gaps,
     most_gaps,
     true_scores,
@@ -229,6 +230,8 @@ class _Plan:
         )
         for number, row in enumerate(first):
             worth = np.flatnonzero(passed[number] >= WORTH_SHARE * passed[number].max())
+            if first_reach_mm(scene) == 0.0:
+                worth = worth[:1]  # they are all the same distance
             picked = worth[
                 np.linspace(0, len(worth) - 1, min(FIRST_DISTANCES, len(worth))).astype(int)
             ]

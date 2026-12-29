@@ -231,7 +231,10 @@ def _through_spacer(path, spacer, distance_mm, x, y, L, M, N):  # noqa: N803
 def _on_detector(detector, soft_mm, x, y, slope_x, slope_y):
     """What a ray counts that meets the detector's plane at x, y: 1 on the active area and 0
     beside it or where the housing stops it. With ``soft_mm`` the area's edge is a ramp that
-    wide either side, which gives a search something to climb."""
+    wide either side, which gives a search something to climb. ``detector[3]``: the steepest slope that
+    it takes, for a light guide's NA; 0 for any."""
+    if detector[3] > 0.0 and slope_x * slope_x + slope_y * slope_y > detector[3] * detector[3]:
+        return 0.0
     for rim in range(4, len(detector), 2):
         rim_x = x - slope_x * detector[rim]
         rim_y = y - slope_y * detector[rim]

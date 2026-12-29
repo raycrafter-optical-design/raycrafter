@@ -34,15 +34,17 @@ def collection_search_job_tools(
         source = scene.get("source") if isinstance(scene, dict) else None
         if not isinstance(source, dict) or source.get("kind") != PHANTOM or "bench" in source:
             return scene
-        unknown = sorted(set(source) - {"kind", "field_width_mm", "room_mm"})
+        unknown = sorted(set(source) - {"kind", "field_width_mm", "room_mm", "to_first_lens_mm"})
         if unknown:
             raise ValueError(
-                f"A phantom's light has no {', '.join(unknown)}; it has field_width_mm and room_mm"
+                f"A phantom's light has no {', '.join(unknown)}; it has field_width_mm, "
+                "room_mm and to_first_lens_mm"
             )
         light = phantom_source(
             state_from_dict(design_now()[0]),
             source.get("field_width_mm"),
             source.get("room_mm") or 0.0,
+            source.get("to_first_lens_mm"),
         )
         return {**scene, "source": {**asdict(light), "kind": PHANTOM}}
 
@@ -59,27 +61,38 @@ def collection_search_job_tools(
         "source": {"kind": "phantom"}, for a two-photon microscope's detector. The design then needs
         set_tissue_phantom and an objective marked as back aperture (set_back_aperture; a datasheet
         objective need not be); what stands behind it is left out. Optional there: field_width_mm,
-        the width of the scanned field (default: the emitter's), and room_mm, kept free behind the
-        objective for the laser's dichroic. A datasheet objective ends at its back aperture, often inside
-        the real housing: ask how far that reaches and add it to room_mm. Leave
-        wavelengths_nm out: it is the phantom's. The share is of the light the objective collects; say so.
+        the width of the scanned field (default: the emitter's), and to_first_lens_mm, exactly how far
+        behind the objective's back aperture the first lens (the tube lens) stands: ask for it, 80 is
+        usual, as a dichroic stands between (which is not modelled; say so). Or room_mm, the least
+        kept free there, and the search chooses the distance. A datasheet objective
+        ends at its back aperture, often inside the real housing: ask how far that reaches and add it to room_mm.
+        Leave wavelengths_nm out: it is the phantom's. The share is of the light the objective collects; say so.
 
         scene: {"source": {"diameter_mm": 3, "numerical_aperture": 0.59},
         "parts": [...in the order the light meets them...],
         "detector": {"part_number": "PMT5101/M"} or {"shape": "round" or "square", "size_mm": 5}}.
         A part is {"kind": "lens"} (a slot the search fills; optional focal_length_range_mm
-        [8, 80], diameter_range_mm (default: what fits the cubes' cage), or part_number to keep a
+        [8, 80], diameter_range_mm (default: what fits the cubes' cage; behind an objective, in front of
+        the first cube, focal lengths to 200 and lenses up to 2" wide), or part_number to keep a
         lens there, with turned true/false or left out to try both ways round) or
         {"kind": "cage_cube", "part": "C4W" or another cage cube or "any" (the search picks),
         "way": "reflected" or "straight"} (optional holds: "mirror", "dichroic_reflects" or
         "nothing"; gap_after_mm to a cube that follows at once). The first and the last part are
-        lens slots; two to five slots, the most lenses to use. Optional: any_placing (false: the lenses stand where
+        lens slots; two to five slots (one only into a light guide, below), the most lenses to use.
+        Optional: any_placing (false: the lenses stand where
         parts says; true: three and more are also tried in every other order among the cubes, which
         often finds much more light), clearance_mm (2: the least air between glass
         and the guide, a cube, the detector's housing or another lens), wavelengths_nm ([555]),
         longest_mm (guide to detector), suppliers (["Thorlabs"], ["Edmund Optics"]; default all),
         preferred_supplier with preference_margin_points (5): another supplier's lens only if the
         design is better by more.
+
+        Into a light guide (a liquid one, say) in place of the detector, only behind a phantom's
+        objective, with to_first_lens_mm and no cubes: "detector": {"shape": "round", "size_mm": 5,
+        "numerical_aperture": 0.59} (its core's width, and its NA). parts: one lens, and the light scans
+        over the guide's face; or two lenses and "images_back": true, a short 4f pair that images the
+        objective's back aperture onto the guide, so that the light stays in place. A minute or two. Ask
+        which, or try both and compare.
 
         Not offered, unlike in the other searches: keeping a length free for a filter or a mount (only
         clearance_mm, and gap_after_mm behind a cube), and a limit on pulse stretching. Say so if the
@@ -121,7 +134,9 @@ def collection_search_job_tools(
         lenses). Behind a phantom's objective each design also has
         delivered_from_field_centre and delivered_from_field_edge, for the light from the middle and the
         rim of the scanned field, and delivered_in_mount_error, the statistical error, as the light is
-        counted on photons; checked_error is that of the bench's own figure. by_lens_count: the best
+        counted on photons; into_first_lens is the share that gets into the first lens at all, and
+        by_first_lens_size compares the best design with each size of first lens (first_lens_advice:
+        which is worth it; pass it on). checked_error is that of the bench's own figure. by_lens_count: the best
         design with each number of lenses from two up (position: its place in designs), and
         lens_count_advice: how many are worth it, a further lens having to add 3 points of light;
         pass it on. best_of_each_order (three lenses and more): the best share found for each

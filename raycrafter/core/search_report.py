@@ -226,6 +226,8 @@ class Curve:
 # The measure of the search for lenses onto a detector: light outside a lens's stated clear aperture
 # does not count. The bench counts what gets through the whole glass (``core.collection``).
 LIGHT_IN_A_MOUNT = "Light on the detector, in a mount"
+LIGHT_INTO_THE_GUIDE = "Light into the guide, in a mount"
+LIGHT_NAMES = (LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE)  # of measures that are a share of light
 
 
 @dataclass(frozen=True)
@@ -346,6 +348,22 @@ class LensCount:
 
 
 @dataclass(frozen=True)
+class FirstSize:
+    """The best design with one size of first lens, behind an objective.
+
+    Attributes
+    ----------
+    size : str
+        Such as ``2"``.
+    key : str
+        The best design's; empty if none was found.
+    """
+
+    size: str
+    key: str = ""
+
+
+@dataclass(frozen=True)
 class SearchReport:
     """What a search found.
 
@@ -361,6 +379,8 @@ class SearchReport:
         What they are compared with: the simple design, a bought lens, the present design.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
+    first_sizes : tuple of FirstSize
+        Behind an objective: the sizes of the first lens, side by side; else empty.
     summary : str
         What to take from it in a sentence or two, such as how many lenses to buy; may be empty.
     range_words : str
@@ -383,6 +403,7 @@ class SearchReport:
     designs: tuple[ReportedDesign, ...]
     beside: tuple[ReportedDesign, ...] = ()
     lens_counts: tuple[LensCount, ...] = ()
+    first_sizes: tuple[FirstSize, ...] = ()
     summary: str = ""
     range_words: str = ""
     order_words: str = ""

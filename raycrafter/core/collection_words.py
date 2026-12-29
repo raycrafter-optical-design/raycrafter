@@ -36,6 +36,8 @@ def statement(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> str:
             f"Nothing was found: none of the {outcome.tried:,} combinations whose gaps were "
             f"searched brings light to the detector{within}."
         )
+    if len(outcome.scene.slots) == 1 or outcome.scene.images_back:
+        return _statement_into_guide(outcome)
     if len(outcome.scene.slots) > 2:
         return _statement_for_more(outcome)
     preferred = outcome.scene.preferred_supplier
@@ -69,6 +71,23 @@ def statement(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> str:
         f"{outcome.tried:,} had their gaps searched.{looked_at} By our upper bound each of the others delivers "
         f"at most {left:.1f} % in a mount{counted}, {compared}. The bound is not a mathematical proof; it held "
         f"in {BOUND_CHECKS:,} checks. {searched}"
+    )
+
+
+def _statement_into_guide(outcome: SearchOutcome) -> str:
+    """``statement`` for one lens, or two that image the objective's back."""
+    stopped = " The search was stopped early, so a better one may exist." * outcome.stopped
+    if len(outcome.scene.slots) == 1:
+        return (
+            f"{outcome.tried:,} of {outcome.combinations:,} lenses were tried, each way round counted, at "
+            f"many distances from the detector.{stopped}"
+        )
+    seen = outcome.tried + outcome.looked_up
+    return (
+        f"{seen:,} of {outcome.combinations:,} pairs of lenses were looked at, at a few distances "
+        f"between the two each, and the {outcome.tried:,} most promising had that distance searched "
+        "finely. That is a rule of thumb and no bound, so one of the others may be a little better."
+        f"{stopped}"
     )
 
 
@@ -117,19 +136,41 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
             "figure follows other and more photons. Designs closer than these errors are about the same.",
             "Lenses are taken as perfectly centred. What the objective's own glass takes is left out.",
         ]
-        if starts_at(source) == "back aperture":
+        if starts_at(source) == "back aperture" and source.to_first_lens_mm is None:
             taken.append(
                 "The objective is drawn without its glass, so the distance to the first lens is from its "
                 "back aperture. That may be inside its housing, which is not modelled: ask for room "
                 "behind the objective (room_mm) if the housing reaches further."
             )
-        if source.room_mm > scene.clearance_mm:
+        if source.to_first_lens_mm is not None:
+            taken.append(
+                f"The first lens stands {source.to_first_lens_mm:g} mm behind the objective's "
+                f"{starts_at(source)}, as asked for, in every design. The space between is taken as "
+                "empty: a dichroic there is not modelled, neither its edge nor its losses."
+            )
+        elif source.room_mm > scene.clearance_mm:
             taken.append(f"{source.room_mm:g} mm are kept free behind the objective.")
     else:
         warned_of = "point of the guide"
         taken = [
             "Lenses are taken as perfectly centred, the guide as even over its core and within its NA."
         ]
+    if scene.detector.numerical_aperture is not None:
+        taken.append(
+            f"The light guide takes what lands on its core within its NA of "
+            f"{scene.detector.numerical_aperture:g}. What its face reflects and what is lost along it "
+            "are left out, and so is the housing of its end."
+        )
+    if len(outcome.by_size) > 1:
+        taken.append(
+            "The designs with each size of first lens are for comparison: a slightly better one of a size "
+            "that is not the best may exist."
+        )
+    if scene.images_back:
+        taken.append(
+            "The guide stands where the two lenses image the objective's back, to first order: the light "
+            "stays in place there while the laser scans."
+        )
     notes = [
         f"Lens mounts are not modelled: glass stays {scene.clearance_mm:g} mm clear of the "
         f"{scene.source_name}, "

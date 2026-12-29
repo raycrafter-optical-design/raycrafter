@@ -250,7 +250,7 @@ def test_what_is_said_is_of_the_objectives_light(found):
     assert shown.order_words.startswith("Shares of the light that the objective collects.")
     names = [fact.name for fact in shown.designs[0].facts]
     assert names[:2] == ["Centre of the field", "Edge of the field"]
-    assert "\u00b1" in shown.designs[0].facts[2].value  # its statistical error
+    assert "\u00b1" in shown.designs[0].facts[3].value  # its statistical error
 
 
 def test_designs_closer_than_their_errors_are_about_the_same(found):
@@ -273,8 +273,12 @@ def test_the_form_follows_the_bench(bench):
     now[0] = bench._state()
     assert form.problem(from_phantom) == ("", "")
     rows = {row.key for row in form.every_row}
-    assert {"field_mm", "behind_mm"} <= rows and not {"source_mm", "aperture", "colours"} & rows
-    assert not {"field_mm", "behind_mm"} & {
+    assert {"field_mm", "to_first_lens_mm"} <= rows and not {
+        "source_mm",
+        "aperture",
+        "colours",
+    } & rows
+    assert not {"field_mm", "to_first_lens_mm"} & {
         row.key for row in collection_adapter.joined_form().every_row
     }
     said = " ".join(
@@ -300,6 +304,28 @@ def test_the_card_says_what_the_bench_lacks():
     assert not form.missing()
     row, why = form.problem(form.starting_values())
     assert row == collection_bench_form.BENCH and "Back aperture" in why
+
+
+def test_the_first_lens_starts_80_mm_behind_the_objective_or_where_the_benchs_lens_stands(bench):
+    now = [bench._state()]
+    form = collection_adapter.joined_phantom_form(lambda: now[0])
+    (box,) = next(row for row in form.rows if row.key == "to_first_lens_mm").boxes
+    values = form.starting_values()
+    assert box.follows(values) == values["to_first_lens_mm"] == 80.0
+    (longest,) = next(row for row in form.every_row if row.key == "longest").boxes
+    nearer = {**values, "to_first_lens_mm": 40.0}
+    assert longest.follows(nearer) == longest.follows(values) - 40.0
+    assert "first lens at 80 mm" in form.asked(values)
+    behind = Bench(empty=True)
+    behind.set_finite_object(True)
+    behind.set_field_wavelengths([520.0])
+    behind.set_source_medium("WATER")
+    behind.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    behind.set_tissue_phantom("ZINTER_2011_LS100")
+    back_mm = collection_phantom.start_z_mm(behind._state())
+    behind.add_lens("AC508-100-A", front_z_mm=back_mm + 130.0)
+    now[0] = behind._state()
+    assert box.follows(values) == 130.0
 
 
 def test_an_agents_scene_gets_the_designs_phantom(bench):
@@ -335,16 +361,16 @@ def test_the_ceiling_is_that_of_the_packed_light(light):
 
 
 def test_it_says_that_the_objectives_housing_is_not_known(bench, light):
-    """A datasheet objective ends at its back aperture, here 29 mm from the tissue: inside the
-    housing of a real one."""
+    """A datasheet objective ends at its back aperture, here 29 mm from the tissue: a lens close
+    behind that may be inside the housing of a real one."""
     form = collection_adapter.joined_phantom_form(bench._state)
     values = form.starting_values()
 
     def said_of(values) -> str:
         return " ".join(" ".join(line) for line in form.outlook(values))
 
-    assert "back aperture, 29 mm from the tissue" in said_of(values)
-    assert "housing" not in said_of({**values, "behind_mm": 46.0})
+    assert "49 mm from the tissue" in said_of({**values, "to_first_lens_mm": 20.0})
+    assert "housing" not in said_of(values)
     assert collection_phantom.starts_at(light) == "back aperture"
 
 
