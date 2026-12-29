@@ -247,6 +247,7 @@ class SearchWindow(QDialog):
             self.pages.addWidget(page)
 
         self.past_button = QPushButton(PAST_SEARCHES)
+        self.past_button.setObjectName("mainButton")  # nothing else is blue on the first page
         self.back_button = QPushButton("Back")
         self.searched_button = QPushButton("What was searched")
         self.searched_button.setObjectName("foldButton")
