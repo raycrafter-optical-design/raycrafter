@@ -27,17 +27,20 @@ def placed(kind: str = "parabolic_scan_engine", **inputs) -> OpticalModel:
 
 def test_it_has_the_mirrors_and_light_of_the_example():
     """The mirrors, beam and 25 scan points of ``examples.parabolic_scan_engine``, which evaluation
-    compares with Zemax; only the last mirror sends the light the other way."""
+    compares with Zemax. The last mirror sends the light the other way, and the beam is a laser's:
+    Gaussian, so that the scanners are wider for its faint edge."""
     state, example = placed().state, examples.parabolic_scan_engine()
     shift_mm = state.elements[0].z - example.elements[0].z
     for mine, theirs in zip(state.elements[:4], example.elements[:4], strict=True):
         assert mine.z == pytest.approx(theirs.z + shift_mm)
-        assert (mine.scan, mine.diameter_mm) == (theirs.scan, theirs.diameter_mm)
+        assert mine.scan == theirs.scan
+        is_scanner = mine.scan is not None
+        assert mine.diameter_mm == (10.0 if is_scanner else theirs.diameter_mm)
     assert [mirror.turn_deg for mirror in state.elements[:4]] == [0.0, 90.0, 270.0, 270.0]
     assert [mirror.turn_deg for mirror in example.elements[:4]] == [0.0, 90.0, 270.0, 90.0]
     assert state.fields == example.fields
     assert state.selected_field.scan_angles_deg == (0.0, 0.0)
-    assert state.beam_profile == BeamProfile.UNIFORM and state.scan_pattern == ScanPattern.GRID
+    assert state.beam_profile == BeamProfile.GAUSSIAN and state.scan_pattern == ScanPattern.GRID
     assert state.source_z == pytest.approx(example.source_z + shift_mm)
 
 
