@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 
 from raycrafter.core import replacement, windows
+from raycrafter.core.materials import PLATE_MATERIALS
 from raycrafter.core.state import (
     DEFAULT_WAVELENGTH_NM,
     OpticalState,
@@ -131,7 +132,7 @@ def make_plate(
         named_kind(kind), float(axis_deg) % 180.0, float(design_wavelength_nm), extinction_ratio
     )
     spec = WindowSpec(material=material, thickness_mm=thickness_mm, coating=coating)
-    windows.check_spec(spec, diameter_mm)
+    windows.check_spec(spec, diameter_mm, materials=PLATE_MATERIALS)
     return PlacedLens(
         part_number=plate_name(plate, diameter_mm, thickness_mm),
         surfaces=windows.window_surfaces(spec),

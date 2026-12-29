@@ -136,6 +136,7 @@ from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polarisation_methods import PolarisationMethods
+from raycrafter.polarisation_part_methods import PolarisationPartMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.return_pass_methods import ReturnPassMethods
@@ -520,6 +521,7 @@ class Bench(
     WindowMethods,
     CubeMethods,
     PolarisationMethods,
+    PolarisationPartMethods,
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,

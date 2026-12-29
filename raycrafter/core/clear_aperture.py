@@ -32,6 +32,7 @@ from raycrafter.core.cylinders import is_quarter_turned
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.polarisation_parts import part_of
 from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.lenscatalog import vendors
@@ -107,6 +108,8 @@ def stated_clear_mm(lens: PlacedLens) -> tuple[float, ...] | None:
     diameter alone, or a rectangular lens's width and height. None if there is nothing to say."""
     if not lens.vendor or lens.is_paraxial or lens.is_black_box:
         return None
+    if lens.cube is not None:
+        return _stated_of_cube(lens)
     entry = vendors.load_catalog().get(lens.part_number, lens.vendor)
     if entry is None or entry.stated_clear_mm is None:
         return None
@@ -115,6 +118,12 @@ def stated_clear_mm(lens: PlacedLens) -> tuple[float, ...] | None:
         return None  # not the catalogue's shape
     passes_mm = lens.rectangle_mm or (2.0 * lens.semi_aperture,)
     return stated_mm if any(s < size for s, size in zip(stated_mm, passes_mm)) else None
+
+
+def _stated_of_cube(lens: PlacedLens) -> tuple[float, ...] | None:
+    """The clear aperture stated for a catalogue cube (#592), or for the mount it comes in."""
+    part = part_of(lens)
+    return None if part is None or part.cube is None else part.cube.clear_mm
 
 
 def lenses_lit_outside(state: OpticalState, optic: Optic) -> list[int]:

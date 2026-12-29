@@ -187,6 +187,7 @@ class ToolActions:
         browser.replace_cancelled.connect(lambda: self.choose_tool(Tool.MOVE))
         window.optomech_browser.cube_chosen.connect(self.on_cube_chosen)
         window.scanner_browser.scanner_chosen.connect(self.scanner_tool.on_scanner_chosen)
+        window.polarisation_browser.part_chosen.connect(self.on_polarisation_part_chosen)
 
     @property
     def tool(self) -> Tool:
@@ -227,6 +228,8 @@ class ToolActions:
             Tool.ADD_CATALOGUE_LENS: window.lens_browser,
             Tool.ADD_CAGE_CUBE: window.optomech_browser,
             Tool.ADD_SCANNER: window.scanner_browser,
+            Tool.ADD_BEAM_SPLITTER_CUBE: window.polarisation_browser,
+            **dict.fromkeys(POLARISATION_FAMILY, window.polarisation_browser),
             **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
             Tool.ADD_OBJECTIVE: window.objective_panel,
             Tool.ADD_FIELD: window.field_editor,
@@ -839,6 +842,14 @@ class ToolActions:
         self.window.lens_browser.set_design_wavelengths(
             [beam.wavelength_nm for beam in self.window.model.state.fields]
         )
+
+    def on_polarisation_part_chosen(self) -> None:
+        """Another catalogue wave plate, polariser or cube, or a custom one: its ghost follows the
+        pointer."""
+        if self.tool == Tool.ADD_BEAM_SPLITTER_CUBE:
+            self.cube_tool.start_placement()
+        elif self.tool in POLARISATION_FAMILY:
+            self.polarisation_tool.start_placement()
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
         """A part was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
