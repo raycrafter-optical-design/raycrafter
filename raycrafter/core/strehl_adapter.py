@@ -250,6 +250,8 @@ class Reporter:
     set_parallel : str
         What is set to make the light parallel, where a design has an image only because an ideal
         lens stands for the objective behind it; empty for all others.
+    only_place : str
+        What the place is called where a design is measured at one only.
     """
 
     request: Any
@@ -258,6 +260,7 @@ class Reporter:
     has_image: bool = True
     shown_as: Callable[[FoundDesign], OpticalState] | None = None
     set_parallel: str = ""
+    only_place: str = "middle"
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
         """The Strehl ratio in practice; the design's own if none was toleranced."""
@@ -437,7 +440,7 @@ class Reporter:
             values = expander.strehl
         named = list(zip(names, values, strict=False))
         if len(named) == 1:
-            return (("middle" if self.has_image else "", named[0][1]),)
+            return ((self.only_place if self.has_image else "", named[0][1]),)
         lowest = min(named[1:-1], key=lambda each: each[1], default=None)
         ends = (named[0], named[-1])
         if lowest is not None and lowest[1] < min(ends[0][1], ends[1][1]) - 0.005:

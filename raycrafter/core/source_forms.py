@@ -12,6 +12,8 @@ from dataclasses import replace
 
 from raycrafter.core.search_form import (
     AT_LEAST,
+    EXACTLY,
+    UP_TO,
     Family,
     Row,
     SearchForm,
@@ -104,7 +106,7 @@ def source_spread_deg(values: Values) -> float:
 
 def _minutes(values: Values) -> str:
     if is_wide(values):  # no simulated builds
-        return "about 3 minutes" if values["most_lenses"] > 2 else "about a minute"
+        return "about 5 minutes" if values["most_lenses"] > 2 else "1 to 3 minutes"
     return "about 5 minutes" if values["most_lenses"] > 2 else "1 to 2 minutes"
 
 
@@ -197,15 +199,21 @@ def collimator_form() -> SearchForm:
 
     return SearchForm(
         COLLIMATOR,
-        FINITE.name,
-        "Makes the light of a fibre or an LED parallel.",
+        "Make the light of a source parallel",
+        "From a fibre, an LED or a small spot.",
         rows=(
             Row(
                 SOURCE,
                 "Width of the source",
                 (number(SOURCE_MM, 0.0, " mm", (0.0, 50.0), 3),),
+                held=UP_TO,
             ),
-            Row(SOURCE_NA, "NA of the source", (number(NA, 0.13, "", (0.01, MOST_NA), 2),)),
+            Row(
+                SOURCE_NA,
+                "NA of the source",
+                (number(NA, 0.13, "", (0.01, MOST_NA), 2),),
+                held=EXACTLY,
+            ),
             Row(
                 BEAM,
                 "Beam diameter",
@@ -357,19 +365,26 @@ def imaging_form() -> SearchForm:
 
     return SearchForm(
         IMAGING,
-        FINITE.name,
-        "Images an object at the magnification that you ask for.",
+        "Image an object at a magnification",
+        "With one or two lenses, upside down.",
         rows=(
             Row(
                 OBJECT,
                 "Width of the object",
                 (number(OBJECT_MM, 2.0, " mm", (0.0, 100.0), 2),),
+                held=UP_TO,
             ),
-            Row(OBJECT_NA, "NA at the object", (number(NA, 0.05, "", (0.005, MOST_NA), 3),)),
+            Row(
+                OBJECT_NA,
+                "NA at the object",
+                (number(NA, 0.05, "", (0.005, MOST_NA), 3),),
+                held=EXACTLY,
+            ),
             Row(
                 MAGNIFICATION,
                 "Magnification",
                 (number(MAGNIFICATION, 2.0, "\u00d7", (0.05, 20.0), 2),),
+                held=EXACTLY,
             ),
             colours_row(VISIBLE_NM),
             lenses_row(2, 2),

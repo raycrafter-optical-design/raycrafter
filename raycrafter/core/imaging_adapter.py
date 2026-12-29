@@ -82,6 +82,7 @@ def reporter_of(request: ImagingRequest) -> ImagingReporter:
         request,
         lambda design: _facts(design, request),
         "at the worst place of the image and the worst colour",
+        only_place="",  # a point has no middle
     )
 
 

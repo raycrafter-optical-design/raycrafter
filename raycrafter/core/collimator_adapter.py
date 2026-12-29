@@ -41,11 +41,13 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
-from raycrafter.core.searched_design import PlacedPart
 from raycrafter.core.source_forms import (
     BEAM,
+    LONGEST_SHARE,
+    MOST_NA,
     NA,
     ROOM,
+    ROOM_SHARE,
     SOURCE,
     SOURCE_MM,
     SOURCE_NA,
@@ -128,6 +130,8 @@ def parallel_share(design: FoundDesign, source_mm: float) -> float:
 def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
     """The result with its designs in the order of ``parallel_share``, and the numbers of lenses
     compared by it."""
+    request = result.request
+    assert isinstance(request, TubeLensRequest)
 
     def share(design: FoundDesign) -> float:
         return parallel_share(design, source_mm)
@@ -161,19 +165,18 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
         how=("", ""),
     )
     judged = sorted(result.designs, key=share, reverse=True)
-    listed = judged[:LISTED]
-    # The best with each number of lenses is listed, in the place of the last
-    for count in LENS_COUNTS:
-        best = next((each for each in judged if len(each.parts) == count), None)
-        if best is not None and best not in listed:
-            listed[-1:] = [best]
-            listed.sort(key=share, reverse=True)
+    # The best with each number of lenses is always listed, in the place of the last of the others
+    first = {each.lens_count: each for each in reversed(judged)}
+    kept = {id(each) for each in first.values()}
+    others = [each for each in judged if id(each) not in kept][: max(LISTED - len(kept), 0)]
+    kept |= {id(each) for each in others}
+    listed = [each for each in judged if id(each) in kept]
     rank = 0
     for number, design in enumerate(listed, start=1):
         if number == 1 or share(listed[rank - 1]) - share(design) > SAME_SHARE:
             rank = number
         design.rank = rank
-    searched = range(result.request.fewest_lenses, result.request.most_lenses + 1)
+    searched = range(request.fewest_lenses, request.most_lenses + 1)
     achromat = result.single_achromat
     beside = [(achromat, "the best single achromat")] if achromat is not None else []
     rows = quality_by_lens_count(
@@ -199,6 +202,7 @@ class CollimatorReporter(Reporter):
             lambda design: _facts(design, values),
             "at the worst place of the source and the worst colour",
             set_parallel="the distance to the source",
+            only_place="",  # a point has no middle
         )
         # A frozen dataclass
         object.__setattr__(self, "values", values)
@@ -237,20 +241,7 @@ class CollimatorReporter(Reporter):
     ) -> ReportedDesign:
         """One design, turned round."""
         assert design.state is not None
-        turned = [replace(part, reversed=not part.reversed) for part in reversed(design.parts)]
-        count, advice = len(turned), design.adjustments
-        measures = design.measures
-        as_built = measures.as_built
-        if as_built is not None and as_built.adjusted_gap is not None:
-            as_built = replace(as_built, adjusted_gap=count - as_built.adjusted_gap)
-        about = replace(
-            design,
-            name=_name(turned),
-            parts=turned,
-            gaps_mm=design.gaps_mm[::-1],
-            adjustments=None if advice is None else adjustments_turned(advice, count),
-            measures=replace(measures, as_built=as_built),
-        )
+        about = turned(design)
         shown = super().design(about, key, kind, group, built, title)
         bench = self.bench(design.state)
         wavelengths = self.request.wavelengths_nm
@@ -272,6 +263,18 @@ class CollimatorReporter(Reporter):
         curve = None if self.wide else super().curve(design)
         return None if curve is None else replace(curve, can_be_finer=False)
 
+    def report(
+        self,
+        asked: str,
+        result: TubeLensResult,
+        beside: Sequence[Beside],
+        threes: str,
+        left_out: Sequence[str] = (),
+    ) -> SearchResult:
+        """As ``Reporter.report``, with the advice on the number of lenses in the turned order."""
+        result = replace(result, **_advice_turned(result))
+        return super().report(asked, result, beside, threes, left_out)
+
     def _order_words(self, built: bool, has_ties: bool) -> str:
         if not self.wide:
             return super()._order_words(built, has_ties)
@@ -282,9 +285,45 @@ class CollimatorReporter(Reporter):
         return advice if self.wide else super()._lens_count_words(advice, built)
 
 
-def _name(parts: Sequence[PlacedPart]) -> str:
+TURNED = " (turned round)"
+
+
+def turned_name(name: str) -> str:
+    """The name of a design (its parts, front to back) once it is turned round."""
+    parts = name.split(" + ") if name else []
     return " + ".join(
-        part.part_number + (" (turned round)" if part.reversed else "") for part in parts
+        part.removesuffix(TURNED) if part.endswith(TURNED) else part + TURNED
+        for part in reversed(parts)
+    )
+
+
+def _advice_turned(result: TubeLensResult) -> dict[str, Any]:
+    """What a result says of the numbers of lenses, with the designs' names turned round."""
+    advice, rows = result.lens_count_advice, []
+    for row in result.by_lens_count:
+        name = turned_name(row.name)
+        if row.name:
+            advice = advice.replace(f": {row.name}.", f": {name}.")
+        rows.append(replace(row, name=name))
+    return {"by_lens_count": rows, "lens_count_advice": advice}
+
+
+def turned(design: FoundDesign) -> FoundDesign:
+    """What is said of a design, turned round: its parts, gaps and what to adjust are counted from the
+    source. Its measures and its bench stay those of the lens that focuses."""
+    count, advice = len(design.parts), design.adjustments
+    as_built = design.measures.as_built
+    if as_built is not None and as_built.adjusted_gap is not None:
+        as_built = replace(as_built, adjusted_gap=count - as_built.adjusted_gap)
+    return replace(
+        design,
+        name=turned_name(design.name),
+        parts=[replace(part, reversed=not part.reversed) for part in reversed(design.parts)],
+        part_focal_lengths_mm=design.part_focal_lengths_mm[::-1],
+        coatings=design.coatings[::-1],
+        gaps_mm=design.gaps_mm[::-1],
+        adjustments=None if advice is None else adjustments_turned(advice, count),
+        measures=replace(design.measures, as_built=as_built),
     )
 
 
@@ -329,6 +368,58 @@ def find(
     """The designs, still as lenses that focus; of a wide source in the order of ``parallel_share``."""
     result = find_tube_lenses(request_of(values), catalog, progress, stop, better)
     return _by_share(result, values[SOURCE_MM]) if is_wide(values) else result
+
+
+def find_turned(
+    values: Values,
+    changes: dict[str, Any],
+    lengths_mm: tuple[float | None, float | None],
+    catalog: Any = None,
+    progress: Any = None,
+    stop: Any = None,
+) -> TubeLensResult:
+    """The designs turned round, on benches with the source, for scripts.
+
+    Parameters
+    ----------
+    values : dict
+        Of the form.
+    changes : dict
+        Fields of the request to set otherwise than the form does.
+    lengths_mm : (float or None, float or None)
+        The greatest length and the least room at the source; None for the form's own.
+    """
+    if not 0.0 < values[NA] <= MOST_NA:
+        raise ValueError(f"The NA of the source must be above 0 and at most {MOST_NA:g}")
+    if not values["beam_mm"] > 0.0 or not values[SOURCE_MM] >= 0.0:
+        raise ValueError("The beam must be wider than 0, and the source not less than 0")
+    focal_mm = focal_length_mm(values)
+    longest_mm, room_mm = lengths_mm
+    values = {
+        **values,
+        "longest": LONGEST_SHARE * focal_mm if longest_mm is None else longest_mm,
+        "room_mm": ROOM_SHARE * focal_mm if room_mm is None else room_mm,
+    }
+    request = replace(request_of(values), **changes)
+    result = find_tube_lenses(request, catalog, progress, stop)
+    if is_wide(values):
+        result = _by_share(result, values[SOURCE_MM])
+
+    def on_its_bench(design: FoundDesign | None) -> FoundDesign | None:
+        if design is None or design.state is None:
+            return design
+        bench = collimating(design.state, values[SOURCE_MM], values[NA], request.wavelengths_nm)
+        return replace(turned(design), state=bench)
+
+    return replace(
+        result,
+        designs=[each for each in map(on_its_bench, result.designs) if each is not None],
+        single_achromat=on_its_bench(result.single_achromat),
+        # A tube lens bought whole is nothing to compare a collimator with
+        bought_lens=None,
+        covered=[line for line in result.covered if "the bought" not in line],
+        **_advice_turned(result),
+    )
 
 
 def run(values: Values, news: News, stop: Stop) -> SearchResult:

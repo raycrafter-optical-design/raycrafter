@@ -282,6 +282,14 @@ def collimator_judged(
         if str(reason) == NO_FOCUS:
             raise ValueError("They cannot make the light of a source parallel") from reason
         raise
+    # The focal length is the beam's width over the NA, and what was asked for is the width
+    design.notes = [each for each in design.notes if not each.startswith("Its focal length is")]
+    times = design.measures.focal_length_mm / request.focal_length_mm
+    if abs(times - 1.0) > request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
+        design.notes.append(
+            f"It makes a beam {times * request.beam_diameter_mm:.1f} mm wide, not the "
+            f"{request.beam_diameter_mm:g} mm asked for"
+        )
     assert request.least_room_behind_mm is not None
     room_mm = design.measures.room_behind_mm
     if room_mm < request.least_room_behind_mm - LONGER_MM:

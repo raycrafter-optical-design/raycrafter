@@ -70,6 +70,7 @@ from raycrafter.core.search_report import (
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING
 from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedLens
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
@@ -406,6 +407,8 @@ def test_every_joined_search_has_its_worker(jobs):
         PHANTOM_PATH,
         PHANTOM_INTO_GUIDE,
         ONTO_DETECTOR,
+        COLLIMATOR,
+        IMAGING,
     ]
     assert set(lens_search_worker.RUN) == set(keys) - {PHANTOM_PATH, PHANTOM_INTO_GUIDE}
     assert set(lens_search_worker.RUN_ON_BENCH) == {PHANTOM_PATH, PHANTOM_INTO_GUIDE, BETTER_LENS}

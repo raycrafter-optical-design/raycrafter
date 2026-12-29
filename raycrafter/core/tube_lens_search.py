@@ -47,6 +47,7 @@ import numpy as np
 from raycrafter.core import fast_trace
 from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import (
@@ -161,7 +162,11 @@ FOCAL_LENGTH_SHOWN = 1e-3  # a focal length further off than this, as a share, g
 SAME_DIAMETER_MM = 0.3  # lenses whose diameters differ by less fit the same mount
 
 
-def _wanted(request: TubeLensRequest | RelayRequest) -> Callable[[CatalogEntry], str | None]:
+# The requests whose searches share the functions below
+AnyRequest = TubeLensRequest | RelayRequest | ImagingRequest
+
+
+def _wanted(request: AnyRequest) -> Callable[[CatalogEntry], str | None]:
     """What a request says of a catalogue part: None to take it, or why not."""
     needed = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm
     leave_out = set(request.leave_out)
@@ -197,7 +202,7 @@ def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
 
 
 def _lenses_for(
-    request: TubeLensRequest | RelayRequest, table: LensShapeTable, within_limits: bool = True
+    request: AnyRequest, table: LensShapeTable, within_limits: bool = True
 ) -> SearchLenses:
     """The lenses a request allows, as arrays at its wavelengths; ``within_limits`` False for
     those too that stretch a pulse too much."""
@@ -494,7 +499,7 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     return why_over_limits(design.space_and_pulse, request)
 
 
-def as_built_wavelengths(request: TubeLensRequest | RelayRequest) -> list[float]:
+def as_built_wavelengths(request: AnyRequest) -> list[float]:
     """The wavelengths a design is judged at as built: those of the design itself. With fewer the
     builds could seem better than the design (#593: in the visible, three wavelengths gave a
     worst Strehl ratio up to 0.08 above that of seventeen)."""
@@ -502,7 +507,7 @@ def as_built_wavelengths(request: TubeLensRequest | RelayRequest) -> list[float]
 
 
 def advice_for_image(
-    design: FoundDesign, request: TubeLensRequest, progress: Progress, stop: Stop
+    design: FoundDesign, request: AnyRequest, progress: Progress, stop: Stop
 ) -> AdjustmentAdvice:
     """What to make adjustable in a design with an image, judged as its builds are."""
     assert design.state is not None
@@ -520,7 +525,7 @@ def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
 
 def _add_as_built(
     design: FoundDesign,
-    request: TubeLensRequest | RelayRequest,
+    request: AnyRequest,
     progress: Progress,
     stop: Stop,
     best: AsBuilt | None = None,

@@ -461,7 +461,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
-  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row (a family of searches has one card,
+  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row, or four with more than six cards (a family of searches has one card,
   `choose_card` goes to the one used last; a card whose search the bench lacks something for is greyed, `ChoiceCard.look_again`), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.

@@ -661,6 +661,7 @@ def test_the_two_relays_share_a_card_and_each_has_a_form_and_a_result_of_its_own
         "Tissue phantom collection path",
         "Fibre collection system",
         "Collimate or image a source",
+        "A better lens",
     ]
     card = window.choose_page.cards[3]
     assert card.drawing is not None

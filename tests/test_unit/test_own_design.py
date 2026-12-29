@@ -12,7 +12,9 @@ from raycrafter import Bench
 from raycrafter.core import (
     collection_adapter,
     collection_results,
+    collimator_adapter,
     expander_adapter,
+    imaging_adapter,
     lens_search,
     lens_swap_adapter,
     scan_lens_adapter,
@@ -26,6 +28,7 @@ from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.expander_request import checked_expander
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.found_on_bench import put_on_bench
+from raycrafter.core.imaging_search import find_imaging_lenses
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.own_design import own_lenses
 from raycrafter.core.own_design_adapter import judge
@@ -52,6 +55,7 @@ from raycrafter.core.search_report import (
     report_from_plain,
     report_to_plain,
 )
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING
 from raycrafter.core.state import PlacedMirror
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from tests.small_expander_table import small_expander_catalog
@@ -73,6 +77,8 @@ SEARCHES = {
     ),
     SCAN_AND_TUBE: (scan_relay_adapter, "find_scan_relays", find_scan_relays, small_relay_catalog),
     MIRROR_RELAY: (scan_relay_adapter, "find_scan_relays", find_scan_relays, small_relay_catalog),
+    COLLIMATOR: (collimator_adapter, "find_tube_lenses", find_tube_lenses, small_catalog),
+    IMAGING: (imaging_adapter, "find_imaging_lenses", find_imaging_lenses, small_catalog),
 }
 
 
@@ -95,6 +101,8 @@ def values_of(search: str) -> dict:
         EXPANDER: {"in_mm": 4.0, "out_mm": 12.0, FREE_SPACE: True, "free_mm": 20.0, PULSE: True},
         SCAN_AND_TUBE: {"most_lenses": 4},
         MIRROR_RELAY: {"most_lenses": 4},
+        COLLIMATOR: {"aperture": 0.05, "beam_mm": 20.0, "longest": 300.0},
+        IMAGING: {"magnification": 1.0, "longest": 1100.0},
     }[search]
     return {**start, **ONE_COLOUR, **asked}
 
