@@ -223,6 +223,6 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
 In `log/collection.md`: read it only before changing or reversing a decision; add new entries there.
 - **Simulated builds of a path behind a phantom** (the light guide's search still has room for error): `c.collection_build_errors` `BuildErrors`
   (limits, form values `build_*`, words; in `scene.build_errors`), `c.collection_photons` `Traced` (photons through a bench, counted on a detector),
-  `c.collection_builds` `BuildablePath`, `simulated` (200 builds; as placed, and with the detector then set within 2 mm and its housing), `one_at_a_time`,
+  `c.collection_builds` `BuildablePath`, `simulated` (200 builds; as placed, and adjusting the detector in x, y and z within 2 mm and its housing), `one_at_a_time`,
   `curve`, `where_light_goes`. Draws come from a fixed seed and the part's role: the page repeats the list's figures. `FoundDesign.builds`; ties are
   ordered by `at_least` (nine builds in ten). A user's own path gets the same. Tests `test_collection_builds`.

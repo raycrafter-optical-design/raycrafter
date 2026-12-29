@@ -186,8 +186,8 @@ def _percent(share: float, decimals: int = 0) -> str:
 
 
 def _points(share: float) -> str:
-    points = f"{100.0 * max(share, 0.0):.1f}"
-    return f"{points} point{'' if points == '1.0' else 's'}"
+    """A loss, in per cent of all the light: 2 % takes 89 % to 87 %."""
+    return _percent(max(share, 0.0), 1)
 
 
 def _listed(words: Sequence[str]) -> str:
@@ -260,8 +260,8 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
     if max(gains) >= WORTH_SAYING:
         reach = [f"{_percent(each.builds.adjusted_at_least)} for {each.badge}" for each in designs]
         lines.append(
-            "<b>Mount the detector so that it can be moved</b> along x, y and z: set for the most "
-            f"signal, nine builds in ten reach {_listed(reach)}.{_lead_once_set(designs, alike)}"
+            "<b>If the detector can be adjusted</b> in x, y and z for the most signal, "
+            f"nine builds in ten reach {_listed(reach)}.{_lead_once_set(designs, alike)}"
         )
     return lines
 
@@ -278,7 +278,7 @@ def _lead_once_set(designs: Sequence[CollectionDesign], alike: Sequence[Collecti
 
 def builds_picture(designs: Sequence[CollectionDesign]) -> str:
     """Every simulated build as a dot, two lanes to a design, as SVG."""
-    width, left, right, lane, gap, top = 1120, 180, 24, 32, 22, 24
+    width, left, right, lane, gap, top = 1120, 210, 24, 32, 22, 24
     row = 2 * lane + gap
     height = top + len(designs) * row + 26
     placed = [share for each in designs for share in each.builds.as_placed]
@@ -308,8 +308,8 @@ def builds_picture(designs: Sequence[CollectionDesign]) -> str:
             f'font-weight="700">{each.letter}</text>'
         )
         lanes = (
-            ("as placed", each.builds.as_placed, each.builds.at_least),
-            ("detector then set", each.builds.adjusted, each.builds.adjusted_at_least),
+            ("No adjustment", each.builds.as_placed, each.builds.at_least),
+            ("Adjusting detector x/y/z", each.builds.adjusted, each.builds.adjusted_at_least),
         )
         for which, (words, shares, reach) in enumerate(lanes):
             y = first_y + which * lane
@@ -344,7 +344,7 @@ def builds_picture(designs: Sequence[CollectionDesign]) -> str:
         f"{''.join(drawn)}</svg></div>"
         '<p class="said">Each dot is one simulated build. Upright bar: nine builds in ten are to the '
         "right of it. Ring: the design with every part in its place. "
-        f"\u201cDetector then set\u201d: the same builds with the detector moved, by up to {TRAVEL_MM:g} mm "
+        f"\u201cAdjusting detector x/y/z\u201d: the same builds with the detector moved, by up to {TRAVEL_MM:g} mm "
         "along x, y and z, to where most light lands.</p>"
     )
 
@@ -385,13 +385,13 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
     rows = [
         row(
             "Nine builds in ten reach",
-            "as placed",
+            "no adjustment",
             [_percent(each.builds.at_least) for each in designs],
             "main",
         ),
         row(
-            "\u2026 with the detector then set",
-            "moved along x, y and z for most light",
+            "\u2026 adjusting detector x/y/z",
+            "moved to where most light lands",
             [_percent(each.builds.adjusted_at_least) for each in designs],
         ),
         row(
@@ -444,7 +444,7 @@ def costs_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -> 
                 cells.append("<td>\u2013</td>")
                 continue
             lost = 100.0 * max(loss.lost, 0.0)
-            text = "< 0.1" if lost < 0.05 else f"\u2212{lost:.1f}"
+            text = "< 0.1\u00a0%" if lost < 0.05 else f"\u2212{lost:.1f}\u00a0%"
             which = f"<small>{html.escape(loss.part)}</small>" if loss.part_number else ""
             cells.append(
                 f'<td title="{html.escape(f"{loss.part} {loss.part_number}")}"><div class="cost">'
@@ -454,8 +454,9 @@ def costs_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -> 
         kind = KIND[key]
         limit = kind.text(getattr(scene.build_errors, key))
         rows.append(f"<tr><th>{kind.name}<small>{limit}</small></th>{''.join(cells)}</tr>")
-    return _table(designs, rows, "Points of light lost") + (
-        '<p class="said">Each error alone, at the end of its limit and in the worse direction, with all '
+    return _table(designs, rows, "Light lost") + (
+        '<p class="said">Per cent of all the light that leaves the objective: \u22122\u00a0% takes 89\u00a0% on the '
+        "detector to 87\u00a0%. Each error alone, at the end of its limit and in the worse direction, with all "
         "else in its place. Of several lenses, the one that minds it most is given. In the simulated "
         "builds every part has all of its errors at once, each drawn evenly within its limit; those "
         "across the axis and the tilts in x and in y each.</p>"
@@ -510,7 +511,7 @@ def curve_charts(designs: Sequence[CollectionDesign], scene: CollectionScene) ->
             f"{_room_words(room(*each.curves[kind], each.builds.designed), float(at[-1]))}</span>"
             for each in designs
         )
-        most = f'<div class="rooms">To lose at most {100.0 * FEW_POINTS:.0f} points: {rooms}</div>'
+        most = f'<div class="rooms">To lose at most {100.0 * FEW_POINTS:.0f}\u00a0%: {rooms}</div>'
         cards.append(_card(title, "", chart_html(chart) + most, "span-3"))
     return f'<div class="grid">{"".join(cards)}</div>'
 

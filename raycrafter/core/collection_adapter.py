@@ -715,7 +715,7 @@ def _facts(design: FoundDesign, scene: CollectionScene, ceiling: float) -> tuple
                 errors_in_words(design.builds.errors, _target(scene)),
             ),
             Fact(
-                f"With the {_target(scene)} then set",
+                f"Adjusting {_target(scene)} x/y/z",
                 f"{100.0 * design.builds.adjusted_at_least:.0f} %",
                 f"nine in ten, slid along x, y and z for most light, up to {TRAVEL_MM:g} mm",
             ),
