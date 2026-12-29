@@ -98,7 +98,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked(request_of(values))
-    reporter = _reporter(request)
+    reporter = reporter_of(request)
     times = TIMES
     if request.farthest_pupil_distance_mm is not None:
         times = {**TIMES, READ: READ_WITH_DISTANCES}
@@ -147,7 +147,8 @@ def _with_the_distance(found: SearchResult, result: TubeLensResult) -> SearchRes
     return replace(found, report=replace(report, summary=f"{report.summary} {said}"))
 
 
-def _reporter(request: TubeLensRequest) -> Reporter:
+def reporter_of(request: TubeLensRequest) -> Reporter:
+    """What says of a design what the window shows."""
     return Reporter(
         request,
         lambda design: _facts(design, request),

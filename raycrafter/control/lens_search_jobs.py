@@ -13,7 +13,7 @@ import copy
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,7 @@ from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
     SearchReport,
+    design_from_plain,
     progress_from_plain,
     report_from_plain,
 )
@@ -83,6 +84,15 @@ class LensSearchJobs(BackgroundJobs):
         """Start to work out a design's curve up to that angle, and return its job id. Raises
         ValueError as ``start``."""
         return self.start_job({"curve_of": bench, "largest": largest}, {})
+
+    def start_judge(
+        self, search: str, values: Mapping[str, Any], own: dict, bench: dict | None, built: bool
+    ) -> str:
+        """Start to judge a bench of the user's as the designs of that search, and return its job
+        id. ``values`` and ``bench`` are what the search was started with; ``built`` is False if its
+        designs were not judged as built. Raises ValueError as ``start``."""
+        asked = {"judge": own, "search": search, "values": dict(values), "in_practice": built}
+        return self.start_job(asked if bench is None else {**asked, "bench": bench}, {})
 
     def cancel(self, job_id: str) -> dict:
         """As ``BackgroundJobs.cancel``; the process ends with its search, so another stands by."""
@@ -185,6 +195,47 @@ class WorkerCurve:
         return finer(self.known, points)
 
 
+@dataclass(frozen=True)
+class JudgedDesign:
+    """A design of the user's own as the worker sent it: how the window shows it, and its benches as
+    ``state_to_dict`` data."""
+
+    design: ReportedDesign
+    bench: dict
+    versions: list[dict]
+
+
+class WorkerJudge:
+    """A design of the user's own being judged (``search_report.RunningJudge``)."""
+
+    def __init__(self, jobs: LensSearchJobs, job_id: str) -> None:
+        self.jobs, self.job_id = jobs, job_id
+
+    def fraction(self) -> float:
+        """How much of it is done, 0 to 1."""
+        return float(self.jobs.status(self.job_id)["progress_percent"]) / 100.0
+
+    def cancel(self) -> None:
+        """End it at once, with nothing."""
+        self.jobs.cancel(self.job_id)
+
+    def result(self) -> JudgedDesign | None:
+        """The design; None while it is judged.
+
+        Raises
+        ------
+        RuntimeError
+            If it cannot be judged, with the reason in words for the user.
+        """
+        status = self.jobs.status(self.job_id)
+        if status["state"] == "running":
+            return None
+        if status["state"] != "done":
+            raise RuntimeError(status.get("error") or CANCELLED)
+        told = self.jobs.result(self.job_id)
+        return JudgedDesign(design_from_plain(told["design"]), told["bench"], told["versions"])
+
+
 class WorkerSearch:
     """One kind of search (``search_report.Search``)."""
 
@@ -194,6 +245,7 @@ class WorkerSearch:
         # what goes on the user's bench where that is another (``core.found_on_bench``)
         self.benches: dict[str, dict] = {}
         self.kept: dict[str, list[dict]] = {}
+        self.own_keys: list[str] = []  # those of them that are the user's (``add_own``)
         self.bench_then: OpticalState | None = None  # of a saved search: what it started with
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
@@ -213,7 +265,48 @@ class WorkerSearch:
         versions: dict[str, list[dict]] | None = None,
     ) -> None:
         """Keep the designs of a search that has ended; ``values`` are those it was started with."""
-        self.benches, self.kept = benches, versions or {}
+        self.benches, self.kept, self.own_keys = dict(benches), dict(versions or {}), []
+
+    def judge(
+        self,
+        own: OpticalState,
+        values: Mapping[str, Any],
+        bench: Mapping[str, Any] | None,
+        is_built: bool,
+    ) -> WorkerJudge:
+        """Start to judge a design of the user's own as those of a search that has ended.
+
+        Parameters
+        ----------
+        own : OpticalState
+        values : dict
+            What that search was started with.
+        bench : dict or None
+            The bench it began with, ``state_to_dict`` data; None if it began with none.
+        is_built : bool
+            True if its designs were judged as built.
+
+        Raises
+        ------
+        ValueError
+            If too many searches run already.
+        """
+        plain = None if bench is None else dict(bench)
+        key = self.form.key
+        return WorkerJudge(
+            self.jobs, self.jobs.start_judge(key, values, state_to_dict(own), plain, is_built)
+        )
+
+    def add_own(self, key: str, judged: JudgedDesign, bench: Mapping[str, Any] | None) -> None:
+        """Keep a design that was judged, with those found, under this key; ``bench`` is what the
+        search began with."""
+        self.benches[key] = judged.bench
+        if judged.versions:
+            self.kept[key] = judged.versions
+        self.own_keys.append(key)
+        if self.bench_then is None and bench is not None:
+            # Once the user's own design is on the bench, those found can still be opened
+            self.bench_then = state_from_dict(dict(bench))
 
     def starting_bench(self, _values: Mapping[str, Any]) -> OpticalState | None:
         """The design on the bench now, if a search with these values begins with it."""
@@ -221,7 +314,7 @@ class WorkerSearch:
 
     def designs_as_plain(self) -> dict[str, Any]:
         """The designs as plain data, to be saved; ``with_designs`` takes them."""
-        return {"benches": self.benches, "versions": self.kept}
+        return {"benches": self.benches, "versions": self.kept, "own": self.own_keys}
 
     def with_designs(
         self, plain: Mapping[str, Any], values: Mapping[str, Any], bench: OpticalState | None
@@ -237,6 +330,7 @@ class WorkerSearch:
         found = copy.copy(self)
         found.bench_then = bench
         found.take_designs(plain["benches"], values, plain["versions"])
+        found.own_keys = list(plain.get("own", ()))  # none in what was saved before #609
         for key in found.benches:  # now, rather than when one is opened
             WorkerSearch.design(found, key)
             found.versions(key)
@@ -300,7 +394,8 @@ class BetterLensSearch(WorkerSearch):
 
     def _known(self) -> set[str]:
         """The fingerprints of the bench it was started with, and of each of its designs."""
-        designs = (state_from_dict(bench) for bench in self.benches.values())
+        found = (bench for key, bench in self.benches.items() if key not in self.own_keys)
+        designs = map(state_from_dict, found)
         return {self.design_asked, *map(design_fingerprint, designs)}
 
     @property
@@ -329,7 +424,7 @@ class BetterLensSearch(WorkerSearch):
 
     def design(self, key: str) -> OpticalState:
         """The bench as it is now with the lens of that design, and its gaps; of a saved search
-        whose bench is no longer there, the bench as it was then.
+        whose bench is no longer there, the bench as it was then. The user's own as it was judged.
 
         Raises
         ------
@@ -338,6 +433,8 @@ class BetterLensSearch(WorkerSearch):
             designs.
         """
         found, now = super().design(key), self.now()
+        if key in self.own_keys:
+            return found
         if self.bench_then is not None and self.is_bench_changed:
             now = self.bench_then
         return lens_swap_adapter.swapped_bench(now, self._known(), found, self.swapped)

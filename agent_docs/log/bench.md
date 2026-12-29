@@ -610,6 +610,11 @@ D: `c.image_gives_way`: the edit is made with the IP out of the way, the IP then
 W: the IP follows the last lens, so as an obstacle it let a lens go only its gap to the IP - 1 mm with each mouse event (0.9 mm for a Nikon 16x).
 X: refocusing between small steps (one trace per mm); no obstacle for what does not focus (an iris would jump past a focus it cannot move).
 
+### 261229 The user's own designs are judged as they made them (#609)
+D: (the operator) added from the bench, a project file or a named design, during a search or on its results; only the focus is set, the lenses and gaps stay.
+A design that misses what was asked is listed with a note of what differs; refused only if it cannot be judged. W: the question is how good the design
+one has is, not what its lenses could do (the gap optimiser does that). X: typed part numbers; every gap set anew.
+
 ### 261227 Examples in four submenus, each opening with its own plots
 D: `EXAMPLE_MENUS` (basic, custom optics, scanning) with an `ExampleView` each. The 4f scan system and the phantom relay are in no menu but still open by name from scripts (the published guide does so). Cooke triplet doubled. The Cousa example scans with a GVS002 pair (#599).
 W: the operator: too many in one list; what was shown before stayed open; the 4f system tilted beams with no scan mirrors.

@@ -194,13 +194,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_relay(request_of(values))
-    reporter = Reporter(
-        request,
-        lambda design: _facts(design, request),
-        "at the worst scan angle and the worst colour",
-        shown_as=_up_to_the_objective,
-        set_parallel=SET_PARALLEL,
-    )
+    reporter = reporter_of(request)
     keys = tuple(TIMES)
     teller = Teller(tuple(NAMES[key] for key in keys), tuple(TIMES.values()), news)
     bounds = _bounds()
@@ -239,6 +233,17 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     if not result.designs:
         return _nothing(asked, result, reporter)
     return _report(asked, result, reporter)
+
+
+def reporter_of(request: RelayRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(
+        request,
+        lambda design: _facts(design, request),
+        "at the worst scan angle and the worst colour",
+        shown_as=_up_to_the_objective,
+        set_parallel=SET_PARALLEL,
+    )
 
 
 def _bounds() -> dict[str, tuple[float, float]]:

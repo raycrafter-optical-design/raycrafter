@@ -467,7 +467,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `test_search_window` `test_housing_dialog`.
   Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
   change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
-  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. Tests `gui/test_past_searches`.
+  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. `own_designs` (#609): `OwnDesignButton` (menu: bench, named designs,
+  file), `OwnDesignPanel` (on `RunningPage`), `JudgingLine` (keeps its room), `OwnDesigns` (queue, one job at a time; writes the past search again).
+  A report with one more design: `ComparePage.update_report`, which keeps ticks and selection. Tests `gui/test_own_designs`. Tests `gui/test_past_searches`.
   For agents (#608, scripting.md): `open_searches` `open_searches(MW)` gives what this window and `gaps_window` hold and run, closed or
   not; `AgentLink` wires it. It reads `results` (each `ShownResult` has `asked`, what it was started with, and `ended_at`), `ended`,
   `last_failure` (until the next start), and first calls `poll`, so that a search that has just ended is not told as under way. A new

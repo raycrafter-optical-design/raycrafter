@@ -585,6 +585,18 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   it is by then: refused once its fingerprint is neither the searched one nor one of the designs found). `lens_search_worker.RUN_ON_BENCH`,
   `lens_search_jobs.BetterLensSearch`. Its figure is the spot or the angle, never Strehl, and has no range, so rules 2, 4 and 7
   do not all apply. `BestSoFar` has `flipped` and `changes` so that the best so far can be drawn. Tests `test_lens_swap_adapter`.
+- **The user's own designs beside those found** (#609). `c.own_design`: `own_lenses(bench)` -> `OwnLenses` (the lenses, windows and, asked for,
+  cage cubes, where they stand; `mirror_mm`, `onward_mm`: how far scanner, stop or objective stood in front, back aperture or next mirror
+  behind; None where the bench does not say, then the form's distance with a note; beams that start on the first lens say nothing);
+  `in_light`: with a search's light. Refused (ValueError for the user): return pass, no lens, ideal lens, curved or scan mirror between lenses.
+  `c.own_design_judged`: tube lens, scan lens, expander, relay by the searches' own functions (`finished`: same builds and seeds, advice,
+  versions for the bench). Only the focus is set, or the one gap for parallel light, a relay's only if > 1.5 mm off. Scan lens = the
+  lenses in front of the last focus between them. `c.own_design_collected`: `collection_judged` (`own_lenses(with_cubes=True)`; without a
+  detector the last gap is set), `swap_judged` (whole bench in the light of the bench the search began with).
+  `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.
+  Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
+  the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
+  designs added during, afterwards and to a past search. `WorkerSearch.own_keys`: which of `benches` are the user's.
 - **Past searches** (#593): each search that ends is saved (`c.saved_searches`: a compressed JSON file of about 30 kB in
   `~/.raycrafter/searches`, or `RAYCRAFTER_SAVED_SEARCHES`; two lines, first what the list shows, then report, designs and
   bench; at most 50) and offered in place of a new one **only if nothing differs** (`SavedSearch.answers`): the question

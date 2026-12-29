@@ -36,9 +36,9 @@ from raycrafter.core.searched_design import (
     PlacedPart,
     _plain,
     _selected,
-    _set_light,
     measure,
     reported_fields,
+    set_light,
 )
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -158,6 +158,22 @@ def build_relay(
             model.flip_lens(model.state.elements.index(lens))
     for index, gap_mm in enumerate(gaps_mm):
         model.set_gap(index, float(gap_mm))
+    return with_ideal_objective(
+        model, mirror_mm, objective_mm, light, aperture_mm, magnification, label
+    )
+
+
+def with_ideal_objective(
+    model: OpticalModel,
+    mirror_mm: float,
+    objective_mm: float,
+    light: Light,
+    aperture_mm: float,
+    magnification: float,
+    label: str = OBJECTIVE_LABEL,
+) -> OpticalState:
+    """The relay whose lenses alone are on ``model``, with its light and the ideal lens behind it. The
+    other arguments are as those of ``build_relay``."""
     focal_mm = PERFECT_OBJECTIVE_F_NUMBER * aperture_mm
     last_z = max(element.back_z for element in model.state.elements)
     beam_mm = 2.0 * light.semi_diameter_mm * magnification
@@ -170,7 +186,7 @@ def build_relay(
     number = len(model.state.elements) - 1
     model.set_label(number, label)
     model.set_back_aperture(number)
-    _set_light(model, light, mirror_mm)
+    set_light(model, light, mirror_mm)
     objective_z = model.state.elements[number].z
     model.set_image_z(objective_z + focal_mm)
     model.set_element_tolerances(

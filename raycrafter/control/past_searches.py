@@ -25,6 +25,7 @@ from raycrafter.core.saved_searches import (
     question_of,
     read_result,
     remove_search,
+    rewrite_search,
     save_search,
     saved_searches,
 )
@@ -115,10 +116,13 @@ class PastSearches:
             lens,
         )
 
-    def keep(self, asked: AskedSearch, run: RunningSearch, report: SearchReport) -> None:
-        """Save a search that has ended. One that was ended before it found anything is not kept."""
+    def keep(
+        self, asked: AskedSearch, run: RunningSearch, report: SearchReport
+    ) -> SavedSearch | None:
+        """Save a search that has ended, and return what was saved. One that was ended before it
+        found anything is not kept: None, as where it could not be written."""
         if report.stopped and not report.designs:
-            return
+            return None
         form = run.search.form
         measure, best = best_of(report)
         saved = SavedSearch(
@@ -135,13 +139,16 @@ class PastSearches:
             best=best,
             lens=asked.lens,
         )
-        result = {
-            "report": report_to_plain(report),
-            "designs": run.search.designs_as_plain(),
-            "bench": asked.bench,
-        }
-        save_search(saved, result)
+        kept = save_search(saved, _result_of(asked, run.search, report))
         self.refresh()
+        return kept
+
+    def keep_again(
+        self, saved: SavedSearch, asked: AskedSearch, search: Search, report: SearchReport
+    ) -> None:
+        """Write a saved search again with the designs that the user added to it. Nothing else of it
+        changes, nor its place in the list."""
+        rewrite_search(saved, _result_of(asked, search, report))
 
     # ------------------------------------------------------------------ finding
 
@@ -251,6 +258,14 @@ class PastSearches:
         cleared = clear_searches()
         self.refresh()
         return cleared
+
+
+def _result_of(asked: AskedSearch, search: Search, report: SearchReport) -> dict[str, Any]:
+    return {
+        "report": report_to_plain(report),
+        "designs": search.designs_as_plain(),
+        "bench": asked.bench,
+    }
 
 
 def _part_at(bench: OpticalState, index: int) -> str:

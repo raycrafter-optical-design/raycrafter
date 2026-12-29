@@ -190,7 +190,7 @@ def test_two_lenses_at_the_detector_beat_any_one_lens_there(three):
     delivered = compute_collection(best.state).delivered
     assert delivered == pytest.approx(best.whole_glass_score, abs=0.015)
     # and the window counts its lenses in that order
-    facts = {fact.name for fact in collection_adapter._facts(best, result)}
+    facts = {fact.name for fact in collection_adapter._facts(best, result.scene, result.ceiling)}
     assert {"Lens 1 to the cube", "The cube to lens 2", "Lens 2 to lens 3"} <= facts
     assert not result.complete and result.statement.startswith("A better design may exist")
     plain = collection_results.result_to_plain(result)

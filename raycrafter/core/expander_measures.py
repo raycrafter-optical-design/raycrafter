@@ -21,6 +21,7 @@ image plane, and there is none here. It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import gc
 import math
 from collections.abc import Callable, Sequence
@@ -314,23 +315,14 @@ def build_expander(
     return build_design(catalog, parts, gaps_mm, 0.0, light, PLANE_BEHIND_MM)
 
 
-def _inner_focus(
-    state: OpticalState, catalog: LensCatalog, parts: Sequence[PlacedPart]
-) -> InnerFocus | None:
+def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None:
     """The focus between the lenses, from the lenses in front of it alone and RayCrafter's own
     analyses of their focus; None if the light has none."""
     reference = state.fields[len(state.fields) // 2]
-    for count in range(1, len(parts)):
+    for count in range(1, len(state.elements)):
         model = OpticalModel(catalog, empty=True)
-        for part in parts[:count]:
-            lens = model.add_lens(part.part_number, part.vendor)
-            if part.reversed:
-                model.flip_lens(model.state.elements.index(lens))
-        for index in range(count - 1):
-            gap_mm = state.elements[index + 1].z - state.elements[index].back_z
-            model.set_gap(index, float(gap_mm))
-        model.set_source_gap_locked(False)
-        model.set_source_gap(0.0)
+        model.state.elements = copy.deepcopy(state.elements[:count])
+        model.state.source_z = state.elements[0].z  # the beams start at the first lens
         model.set_field_values(
             0,
             {
@@ -375,7 +367,6 @@ def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> 
 
 def measure_expander(
     state: OpticalState,
-    parts: Sequence[PlacedPart],
     catalog: LensCatalog,
     one_spacing: bool,
     gaussian_through: float,
@@ -450,7 +441,7 @@ def measure_expander(
         strehl_each_refocused=strehl_each,
         spacing_error_mm=NOTICEABLE_WAVES / per_mm,
         decentre_error_mm=_decentre_errors(state, lights[middle], spacing),
-        inner_focus=_inner_focus(state, catalog, parts),
+        inner_focus=_inner_focus(state, catalog),
         gaussian_through=gaussian_through,
     )
     return state, measures, expander, spacing

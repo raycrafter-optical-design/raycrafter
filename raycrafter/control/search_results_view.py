@@ -461,11 +461,13 @@ def plain_report(
             report,
             designs=tuple(map(bare, report.designs)),
             beside=tuple(map(bare, report.beside)),
+            own=tuple(map(bare, report.own)),
         )
     )
     plain["notes_of_every_design"] = of_every
     plain["designs"] = given(zip(plain["designs"], report.designs, strict=True))
     plain["beside"] = given(zip(plain["beside"], report.beside, strict=True))
+    plain["own"] = given(zip(plain["own"], report.own, strict=True))
     plain["try_instead"] = [
         {"value": value, "advice": advice} for value, advice in report.try_instead
     ]

@@ -11,6 +11,7 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core import relay_search, relay_to_buy
 from raycrafter.core.adjustments import relay_advice
+from raycrafter.core.found_on_bench import LENS_BEHIND_MIRROR
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.relay_combinations import (
     as_relays,
@@ -373,8 +374,9 @@ def test_a_relay_onto_a_next_mirror_has_no_objective(tmp_path):
     best = found.designs[0]
     assert best.objective is None and "next mirror" in best.light_sentence()
     assert "of the light" not in best.light_sentence()  # the mirror is wider than the beam
-    assert [each.name for each in best.on_bench[0].state.elements][-1] == "Next scan mirror"
-    assert len(best.on_bench[0].state.elements) == best.lens_count + 2  # both mirrors
+    names = [each.name for each in best.on_bench[0].state.elements]
+    assert names[-2:] == ["Next scan mirror", LENS_BEHIND_MIRROR]
+    assert len(names) == best.lens_count + 3  # both mirrors, and the lens that shows the image
     said = " ".join([*found.covered, *best.notes, *best.measures.transmission_notes])
     assert "back aperture" not in said and "objective" not in said
     json.dumps(found.to_plain(), allow_nan=False)

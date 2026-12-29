@@ -76,7 +76,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_expander(request_of(values))
-    reporter = Reporter(request, _facts, "at the worst colour", has_image=False)
+    reporter = reporter_of(request)
     steps = Steps(TIMES, shares_of(request), news)
     asked = expander_form().asked(values)
     try:
@@ -91,6 +91,11 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         return reporter.nothing(asked, why, advice, result, THREES_WORDS, result.covered)
     beside = [Beside(result.simple_pair, SIMPLE_KEY, SIMPLE, "Best two simple lenses")]
     return reporter.report(asked, result, beside, THREES_WORDS)
+
+
+def reporter_of(request: ExpanderRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(request, _facts, "at the worst colour", has_image=False)
 
 
 def _facts(design: FoundDesign) -> list[Fact]:

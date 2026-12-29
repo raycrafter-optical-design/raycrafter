@@ -488,7 +488,7 @@ def _tuned(workers: Workers, found: Sequence[Candidate]) -> list[FoundDesign]:
         for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
             again = [(chosen[each], seed + 1, reach_mm) for each in pieces]
             gaps.append(np.concatenate(workers.run(_leaders_task, again)))
-    return scored_designs(workers, np.concatenate([chosen] * len(gaps)), np.concatenate(gaps))
+    return tuned_and_scored(workers, np.concatenate([chosen] * len(gaps)), np.concatenate(gaps))
 
 
 def _each_once(designs: list[FoundDesign]) -> list[FoundDesign]:
@@ -536,7 +536,7 @@ def _tuned_fewer(outcome: SearchOutcome, threads: int) -> list[FoundDesign]:
     for prepared, mine in placed.values():
         with Workers(prepared, threads) as workers:
             chosen = np.array([each.chosen for each in mine])
-            designs += scored_designs(workers, chosen, np.array([each.gaps for each in mine]))
+            designs += tuned_and_scored(workers, chosen, np.array([each.gaps for each in mine]))
     return designs
 
 
@@ -602,7 +602,7 @@ def _shares_by_place(
     }
 
 
-def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
+def tuned_and_scored(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
     """The best ``TUNED_FULLY`` of these designs, their gaps tuned on many rays, and scored (not
     yet checked). A design that comes twice, with other gaps, is kept once with the better."""
     prepared = workers.prepared
@@ -623,6 +623,13 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
             _lenses, first_of_each = np.unique(chosen[order], axis=0, return_index=True)
             best = order[np.sort(first_of_each)[:TUNED_FULLY]]
             chosen, gaps = chosen[best], gaps[best]
+    return scored_designs(prepared, chosen, gaps)
+
+
+def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
+    """These designs scored as they are: rows of ``prepared`` (designs, slots) and gaps (designs,
+    2 x slots)."""
+    scene = prepared.scene
     rays = _scoring_rays(scene)
     places = _shares_by_place(prepared, chosen, gaps)
     by_variant = [
@@ -875,7 +882,7 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     score, gaps, _trials = evaluate(
         prepared, chosen, starts, FIRST_TRY_REFINED if prepared.slot_count == 2 else 4
     )
-    designs = scored_designs(workers, chosen, gaps)
+    designs = tuned_and_scored(workers, chosen, gaps)
     best = max(designs, key=lambda design: design.score)
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"
     if len(best.lenses) > 2:

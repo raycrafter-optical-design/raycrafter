@@ -51,6 +51,7 @@ from raycrafter.core.lens_swap_result import (
     LensSwapResult,
     quality_text,
 )
+from raycrafter.core.own_design_collected import OwnSwap
 from raycrafter.core.placement import make_lens
 from raycrafter.core.search_adapter import (
     News,
@@ -67,6 +68,7 @@ from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import FREE_SPACE, PULSE
 from raycrafter.core.search_report import (
     FOUND,
+    OWN,
     PRESENT,
     Fact,
     Measure,
@@ -549,6 +551,28 @@ def _reported(
         notes=notes,
         title=title,
         warning=warning,
+    )
+
+
+def own_reported(own: OwnSwap, request: LensSwapRequest) -> ReportedDesign:
+    """A design of the user's own beside those found; its key is for whoever lists it."""
+    check, measured = own.check, own.space_and_pulse
+    facts = [Fact("Length", f"{check.length_mm:.1f} mm")]
+    if math.isfinite(check.magnification):
+        facts.append(Fact("Magnification", f"{check.magnification:.4g}", "of the whole design"))
+    if measured.gdd_fs2 is not None:
+        pulse = f"{measured.gdd_fs2:,.0f} fs\u00b2 at {measured.gdd_wavelength_nm:g} nm"
+        facts.append(Fact("Stretches pulses by", pulse, "GDD of the whole design"))
+    return _reported(
+        own.bench,
+        -1,  # none of its lenses is the one that was swapped
+        "",
+        OWN,
+        check.quality,
+        False,
+        _has_image(request),
+        facts=tuple(facts),
+        notes=tuple(f"{in_plain_units(note).rstrip('.')}." for note in own.notes),
     )
 
 

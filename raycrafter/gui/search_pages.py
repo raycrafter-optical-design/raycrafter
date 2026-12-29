@@ -35,6 +35,7 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture, paint_design
+from raycrafter.gui.own_designs import OwnDesignPanel
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
 
@@ -295,6 +296,7 @@ class RunningPage(QWidget):
         self.best_title = section_label("The best so far", 17)
         self.best_name = words_label()
         self.picture = DesignPicture(150)
+        self.own_designs = OwnDesignPanel()
         self.free_words = words_label("hintLabel")
         self.free_words.setText(
             "You can go on working in the main window, and even close this one: the search goes on."
@@ -306,6 +308,7 @@ class RunningPage(QWidget):
         left.addWidget(section_label("What it does", 17))
         left.addWidget(self.stages)
         left.addStretch(1)
+        left.addWidget(self.own_designs)
         left.addWidget(self.free_words)
 
         paper = QFrame()
@@ -409,7 +412,7 @@ class NothingPage(QWidget):
         self.title.setText(NOTHING_YET if report.stopped else NO_DESIGN)
         self.why.setText(escape(report.why_nothing))
         self.help_title.setVisible(bool(report.try_instead))
-        self.beside_button.setVisible(bool(report.beside))
+        self.beside_button.setVisible(bool(report.beside or report.own))
         self.searched.setText(" ".join(escape(line) for line in report.searched))
         while (item := self.advice.takeAt(0)) is not None:
             widget = item.widget()

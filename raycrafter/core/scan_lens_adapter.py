@@ -119,11 +119,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_scan(request_of(values))
-    reporter = Reporter(
-        request,
-        lambda design: _facts(design, request),
-        "at the worst place of the scan and the worst colour",
-    )
+    reporter = reporter_of(request)
     steps = Steps(TIMES, shares_of(request), news)
     asked = scan_lens_form().asked(values)
     try:
@@ -148,6 +144,15 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     )
     left_out = [f"Other scan lenses to buy near this focal length: {others}."] if others else []
     return reporter.report(asked, result, beside, THREES_WORDS, left_out)
+
+
+def reporter_of(request: ScanLensRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(
+        request,
+        lambda design: _facts(design, request),
+        "at the worst place of the scan and the worst colour",
+    )
 
 
 def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:

@@ -4,6 +4,7 @@ own analysis, the form, and its use from scripts and by agents.
 
 The lenses and the photons are few, so that the tests take seconds."""
 
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -30,6 +31,8 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.collection_search import search_collection
 from raycrafter.core.collection_trace import scores
+from raycrafter.core.own_design import own_lenses
+from raycrafter.core.own_design_collected import collection_judged
 from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.mcp_server.collection_search_tools import collection_search_job_tools
 
@@ -226,7 +229,10 @@ def test_the_bench_agrees_with_the_search_from_other_photons(found):
 @pytest.mark.parametrize(("error", "shown"), [(0.00003, "0.1"), (0.0008, "0.1"), (0.004, "0.4")])
 def test_a_figure_counted_on_photons_is_never_shown_without_an_error(found, error, shown):
     design = replace(found.designs[0], checked=0.842, checked_error=error)
-    facts = {fact.name: fact.value for fact in collection_adapter._facts(design, found)}
+    facts = {
+        fact.name: fact.value
+        for fact in collection_adapter._facts(design, found.scene, found.ceiling)
+    }
     assert facts["As the bench shows it"] == f"84.2 \u00b1 {shown} %"
 
 
@@ -386,3 +392,18 @@ def test_an_emitter_as_small_as_the_lasers_focus_is_not_the_scanned_field():
     for radius_um, width_mm in ((0.5, collection_bench_form.USUAL_FIELD_MM), (400.0, 0.8)):
         made.set_emitter(shape="disc", radius_um=radius_um)
         assert field.follows(form.starting_values()) == width_mm
+
+
+def test_a_design_found_is_judged_the_same_as_the_users_own(found, light):
+    best = found.designs[0]
+    scene = small_scene(light)
+    own = own_lenses(best.state, with_cubes=True)
+    judged = collection_judged(own, scene, 0.0)
+    assert judged.score == pytest.approx(best.score, abs=2e-3)
+    assert not any("asked for" in note for note in judged.notes)
+    # Its lenses alone, with no objective in front: at the distance of the form, and it says so
+    alone = copy.deepcopy(best.state)
+    alone.elements = [each for each in alone.elements if not each.is_back_aperture]
+    alone.tissue_phantom = None
+    said = collection_judged(own_lenses(alone, with_cubes=True), scene, own.mirror_mm).notes
+    assert any("The objective is not on its bench" in note for note in said)

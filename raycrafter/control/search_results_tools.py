@@ -59,7 +59,8 @@ class SearchResultsTools:
         one), designs (best first; those of one tie_group cannot be told apart; a title says what sets
         one apart, such as a symmetric relay with fewer different lenses to buy) and beside: what to
         compare them with, such as a lens to buy whole or the design on the bench. Pass on beside
-        too: one of these may be the better choice. value is
+        too: one of these may be the better choice. own: the user's designs, which they added to be
+        judged in the same way; their notes say what they do otherwise than asked. value is
         what tolerancing suggests in practice if measure.in_practice is true, low to high its range,
         and places the design without errors. doubt and warning say why a figure may not hold,
         notes what to check before buying. why_nothing and try_instead: when nothing was found.

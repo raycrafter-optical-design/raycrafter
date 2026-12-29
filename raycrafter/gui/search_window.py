@@ -39,6 +39,7 @@ from raycrafter.core.saved_searches import SavedSearch
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
 from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.elided_label import ElidedLabel
+from raycrafter.gui.own_designs import AddedDesign, BenchSource, OwnDesigns, join_own_designs
 from raycrafter.gui.past_searches_page import PastSearchesPage
 from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.search_compare import ComparePage, SearchedPanel
@@ -102,6 +103,8 @@ class ShownResult:
         What it was started with; the form may have been changed since.
     ended_at : float
         When, in seconds since 1970.
+    file : SavedSearch or None
+        Where it is kept on the disk, whether it was brought back or is new.
     """
 
     report: SearchReport
@@ -110,6 +113,7 @@ class ShownResult:
     is_from_list: bool = False
     asked: AskedSearch | None = None
     ended_at: float = field(default_factory=time.time)
+    file: SavedSearch | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +155,8 @@ class SearchWindow(QDialog):
     parent : QWidget, optional
     past : PastSearches, optional
         The searches that were run before; without it none is saved or offered.
+    own_source : callable, optional
+        Gives the bench and its named designs, to add to a result; none can be without it or ``past``.
 
     Signals
     -------
@@ -173,6 +179,7 @@ class SearchWindow(QDialog):
         drawings: Mapping[str, tuple[FoldedDrawing, int | None]],
         parent: QWidget | None = None,
         past: PastSearches | None = None,
+        own_source: BenchSource | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Lens optimiser")
@@ -199,7 +206,9 @@ class SearchWindow(QDialog):
         self.poll_timer.timeout.connect(self.poll)
         self.curves = CurveAsker(self)
         self.comparison = ComparisonOpener(self)
+        self.own = OwnDesigns(self)
         self._build_widgets(drawings)
+        join_own_designs(self, own_source if past is not None else None)
         self.comparison.stage.connect(self._comparison_stage)
         self.curves.ready.connect(lambda _key: self._show_curve())
         self.compare_page.designs.design_chosen.connect(lambda _key: self._design_chosen())
@@ -320,6 +329,26 @@ class SearchWindow(QDialog):
         self.again_button.clicked.connect(self.start)
         self.close_button.clicked.connect(self.close)
         self.searched_button.toggled.connect(self._show_searched)
+
+    def add_own(self, added: AddedDesign) -> None:
+        """Have a design judged beside those of the result that shows."""
+        if self.result is not None:
+            self.own.add(self.result, added)
+
+    def say_own(self) -> None:
+        """Say which design is being judged, or why one was not added."""
+        self.compare_page.judging_line.say(*self.own.words_of(self.result))
+
+    def own_judged(self, result: ShownResult) -> None:
+        """A design was added to this result: save it, and show it if the result shows."""
+        if self.past is not None and result.file is not None and result.asked is not None:
+            self.past.keep_again(result.file, result.asked, result.search, result.report)
+        if result is not self.result:
+            return
+        if self.page is self.nothing_page:
+            self._show_report(result.report)
+        else:
+            self.compare_page.update_report(result.report)
 
     def fit_to_screen(self) -> None:
         """As large as usual, or as the screen has room for."""
@@ -678,7 +707,7 @@ class SearchWindow(QDialog):
         key = saved.search
         self.search = self.searches.get(key, found.search)
         self.results[key] = ShownResult(
-            found.report, found.search, saved, is_from_list, found.asked
+            found.report, found.search, saved, is_from_list, found.asked, file=saved
         )
         self._show_report(found.report)
 
@@ -777,7 +806,9 @@ class SearchWindow(QDialog):
         self.ended_unseen, self.failure = search.form.key, failure
         self.last_failure = Failure(search, asked, failure) if failure else None
         if report is not None and self.past is not None and asked is not None:
-            self.past.keep(asked, run, report)
+            assert self.ended is not None
+            self.ended.file = self.past.keep(asked, run, report)
+        self.own.search_over(self.ended)
         if was_watched:
             self.show_running()
         else:
@@ -796,6 +827,7 @@ class SearchWindow(QDialog):
         """End the search with nothing, and go back to the values."""
         if self.running is not None:
             self.running.cancel()
+            self.own.search_over(None)
             self.search = self.running_search
             self._end_search()
         if self.values_page is not None:
@@ -809,6 +841,7 @@ class SearchWindow(QDialog):
 
     def _show_report(self, report: SearchReport) -> None:
         self.searched_panel.show_report(report)
+        self.say_own()
         if report.everything:
             self.compare_page.show_report(report)
         if report.designs:

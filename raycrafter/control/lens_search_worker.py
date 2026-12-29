@@ -4,12 +4,13 @@ Used by ``raycrafter.control.lens_search_jobs``. It is fed one line of JSON (whi
 values of its form, the bench if the search begins with it, and the name of the stop file) and
 answers with progress lines, each with the search's ``SearchProgress`` as news, and then with the
 report and every design as a bench. Once the stop file exists, the search ends with the best designs
-so far. A line with a bench under ``curve_of`` is answered with the points of its curve instead.
+so far. A line with a bench under ``curve_of`` is answered with the points of its curve instead, and
+one with a bench under ``judge`` with that design of the user's, judged as those of the search.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TextIO
@@ -23,6 +24,8 @@ from raycrafter.core import (
     tube_lens_adapter,
 )
 from raycrafter.core.build_fingerprint import made_with_now
+from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.search_curve import strehl_by_angle
 from raycrafter.core.search_forms import (
     BETTER_LENS,
@@ -39,6 +42,7 @@ from raycrafter.core.search_report import (
     ReportedDesign,
     SearchProgress,
     SearchResult,
+    design_to_plain,
     progress_to_plain,
     report_to_plain,
 )
@@ -66,6 +70,8 @@ def _answer(request: dict, replies: TextIO) -> dict:
     process runs: in a checkout it may be newer than that of the window."""
     if "curve_of" in request:
         return _answer_curve(request)
+    if "judge" in request:
+        return _answer_judge(request, replies)
     sent: list[ReportedDesign | None] = [None]  # the best design that was sent last
 
     def news(progress: SearchProgress) -> None:
@@ -85,14 +91,43 @@ def _answer(request: dict, replies: TextIO) -> dict:
     except ValueError as error:  # it cannot be done; the message says why
         return {"refused": str(error)}
     benches = {key: state_to_dict(state) for key, state in result.benches.items()}
-    versions = {
-        key: [{"name": v.name, "note": v.note, "state": state_to_dict(v.state)} for v in each]
-        for key, each in result.on_bench.items()
-    }
+    versions = {key: _versions_to_plain(each) for key, each in result.on_bench.items()}
     report = report_to_plain(result.report)
     made_with = asdict(made_with_now())
     result_of = {"report": report, "benches": benches, "versions": versions}
     return {"result": {**result_of, "made_with": made_with}}
+
+
+def _versions_to_plain(versions: Sequence[NamedDesign]) -> list[dict]:
+    return [{"name": v.name, "note": v.note, "state": state_to_dict(v.state)} for v in versions]
+
+
+def _answer_judge(request: dict, replies: TextIO) -> dict:
+    """A design of the user's own as the search judges its designs (``core.own_design_adapter``)."""
+
+    def news(fraction: float, text: str) -> None:
+        replies.write(progress_line(fraction, text))
+        replies.flush()
+
+    start = state_from_dict(request["bench"]) if "bench" in request else None
+    try:
+        judged = judge(
+            request["search"],
+            request["values"],
+            state_from_dict(request["judge"]),
+            start,
+            request["in_practice"],
+            news,
+        )
+    except ValueError as error:
+        return {"refused": str(error)}
+    return {
+        "result": {
+            "design": design_to_plain(judged.design),
+            "bench": state_to_dict(judged.bench),
+            "versions": _versions_to_plain(judged.versions),
+        }
+    }
 
 
 def _answer_curve(request: dict) -> dict:

@@ -44,6 +44,7 @@ from raycrafter import palette
 from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS
 from raycrafter.core.search_report import (
     LIGHT_NAMES,
+    OWN,
     Measure,
     ReportedDesign,
     SearchReport,
@@ -72,6 +73,7 @@ DOT = " \u00b7 "
 CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are close behind it
 CLOSE_IF_SURE = 0.1  # of the best figure, where the figures have no range
 CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
+YOUR_DESIGNS = "Your designs"
 NOT_JUDGED = "Not judged: the search was ended first"
 TICK_PX = 22  # the column of the tick boxes, at the left of each row
 MOST_COMPARED = 4  # the comparison page reads well with so many columns: more, and labels collide
@@ -109,7 +111,7 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
         return swapped.part_number + turned, DOT.join(word for word in words if word)
     if design.key in LIST_ONLY_KEYS:
         return design.title, design.name
-    if design.title and design.tie_group:
+    if design.title and (design.tie_group or design.kind == OWN):
         return design.title, DOT.join(word for word in (design.name, length) if word)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
@@ -190,6 +192,8 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
 
 def heading_of(design: ReportedDesign, report: SearchReport) -> str:
     """What a design stands under: the best ones, those close behind them, and the others."""
+    if design.kind == OWN:
+        return YOUR_DESIGNS
     if not design.tie_group:
         return "To compare with"
     if design.value is None:
@@ -497,6 +501,17 @@ class DesignList(QListWidget):
         if report.everything:
             self.choose(report.everything[0].key)
             self.scrollToTop()
+
+    def update_report(self, report: SearchReport) -> None:
+        """List this report in place of the last one, which it adds designs to: what was ticked and
+        selected stays so, and the list where it was scrolled to."""
+        chosen, bar = self.chosen_key, self.verticalScrollBar()
+        assert bar is not None
+        scrolled = bar.value()
+        self._ticks[id(report)] = (report, self._ticked)
+        self.show_report(report)
+        self.choose(chosen)
+        bar.setValue(scrolled)
 
     def _add_tick_box(self, item: QListWidgetItem, design: ReportedDesign) -> None:
         box = check_box("")

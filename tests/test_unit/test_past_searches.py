@@ -6,11 +6,17 @@ from __future__ import annotations
 import copy
 import functools
 import json
+from dataclasses import replace
 
 import pytest
 
 from raycrafter.control import past_searches
-from raycrafter.control.lens_search_jobs import BetterLensSearch, LensSearchJobs, joined_searches
+from raycrafter.control.lens_search_jobs import (
+    BetterLensSearch,
+    JudgedDesign,
+    LensSearchJobs,
+    joined_searches,
+)
 from raycrafter.control.past_searches import LENS_GONE, PastSearches
 from raycrafter.core import lens_swap_adapter
 from raycrafter.core import search_forms as forms
@@ -19,7 +25,7 @@ from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.saved_searches import CANNOT_BE_READ, STOPPED_EARLY
-from raycrafter.core.search_report import SearchReport, report_to_plain
+from raycrafter.core.search_report import OWN, SearchReport, report_to_plain
 from raycrafter.core.state import new_element_id, state_to_dict
 from tests.test_unit.test_lens_swap import expander, small_table
 
@@ -265,3 +271,36 @@ def test_removing_and_clearing(program):
     assert program.past.remove(program.past.listed[1])
     assert [saved.values["focal_mm"] for saved in program.past.listed] == [200.0, 100.0]
     assert program.past.clear() and program.past.listed == []
+
+
+def test_a_design_added_to_a_better_lens_search_is_kept_and_leaves_the_others_openable(found):
+    program = Program(found)
+    bench = program.bench
+    search = BetterLensSearch(lambda: program.bench, 1, program.jobs)
+    values = search.form.starting_values()
+    asked = program.past.asked(search, values)
+    run = search.start(values)
+    report = run.report()
+    saved = program.past.keep(asked, run, report)
+    mine = copy.deepcopy(bench)
+    mine.elements[1].z += 3.0
+    design = replace(report.designs[0], key="Mine", title="Mine", kind=OWN)
+    run.search.add_own("Mine", JudgedDesign(design, state_to_dict(mine), []), asked.bench)
+    program.past.keep_again(saved, asked, run.search, replace(report, own=(design,)))
+
+    (listed,) = program.past.listed
+    assert listed.designs == len(report.designs)
+    assert program.past.match(search, values) is not None  # it was not part of what was asked
+    recalled = program.past.recall(listed)
+    assert [each.key for each in recalled.report.own] == ["Mine"]
+    opened = recalled.search.design("Mine")
+    assert design_fingerprint(opened) == design_fingerprint(mine)
+    program.bench = opened  # the user's design on the bench: it is no design of the search
+    first = report.designs[0].key
+    for each in (run.search, recalled.search):
+        assert each.is_bench_changed
+        assert each.design(first).elements[0].z == bench.elements[0].z
+
+    program.past.remove(saved)
+    program.past.keep_again(saved, asked, run.search, report)
+    assert not saved.file.exists()  # what the user removed does not come back

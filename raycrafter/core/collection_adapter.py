@@ -475,14 +475,16 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
     found = []
     for number, (design, group) in enumerate(zip(result.designs, groups, strict=True), start=1):
         key = f"found {number}"
-        found.append(_reported(design, key, FOUND, group, result))
+        found.append(reported(design, key, FOUND, group, result.scene, result.ceiling))
         assert design.state is not None
         benches[key] = design.state
     beside: tuple[ReportedDesign, ...] = ()
     first = result.first_try
     if first is not None and not result.first_try_is_listed:
         assert first.state is not None
-        tried = _reported(first, FIRST_TRY_KEY, SIMPLE, 0, result, "A sensible first try")
+        scene, ceiling = result.scene, result.ceiling
+        title = "A sensible first try"
+        tried = reported(first, FIRST_TRY_KEY, SIMPLE, 0, scene, ceiling, title)
         longest_mm = result.scene.longest_mm
         if longest_mm is not None and first.length_mm > longest_mm + 0.5:
             longer = f"It is longer than the {longest_mm:g} mm you allow."
@@ -548,15 +550,16 @@ def _measure(lowest: float, ceiling_percent: float | None, scene: CollectionScen
     )
 
 
-def _reported(
+def reported(
     design: FoundDesign,
     key: str,
     kind: str,
     group: int,
-    result: CollectionSearchResult,
+    scene: CollectionScene,
+    ceiling: float,
     title: str = "",
 ) -> ReportedDesign:
-    """One design."""
+    """One design, for what was asked (``scene``) and the most light that can arrive there."""
     assert design.state is not None
     behind = [design.gaps_mm[2 * slot + 1] for slot in range(len(design.lenses) - 1)]
     low, high = design.score_range
@@ -574,14 +577,14 @@ def _reported(
         high=100.0 * high,
         drawing=drawing_of(design.state),
         tie_group=group,
-        facts=_facts(design, result),
+        facts=_facts(design, scene, ceiling),
         adjustments_known=False,
         notes=tuple(_note(each, _lens_numbers(design)) for each in design.notes),
         title=title,
     )
 
 
-def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, ...]:
+def _facts(design: FoundDesign, scene: CollectionScene, ceiling: float) -> tuple[Fact, ...]:
     whole = design.checked if math.isfinite(design.checked) else design.whole_glass_score
     facts = [
         Fact(
@@ -591,13 +594,13 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
         ),
         Fact(
             "Of what is possible",
-            f"{100.0 * design.score / result.ceiling:.0f} %",
-            f"{100.0 * result.ceiling:.0f} % fits at best, by the {_target(result.scene)}'s size and angles",
+            f"{100.0 * design.score / ceiling:.0f} %",
+            f"{100.0 * ceiling:.0f} % fits at best, by the {_target(scene)}'s size and angles",
         ),
         Fact(
             "Length",
             f"{design.length_mm:.0f} mm",
-            f"{result.scene.source_name} to {_target(result.scene)}",
+            f"{scene.source_name} to {_target(scene)}",
         ),
     ]
     if math.isfinite(design.centre_score):
@@ -620,20 +623,20 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
     if design.cubes:
         facts.append(Fact("Cage cube", ", ".join(design.cubes), "the first turns the light"))
     first, *between, last = design.gaps_mm
-    source = result.scene.source
+    source = scene.source
     facts.append(
         Fact(
-            f"{result.scene.source_name.capitalize()} to first lens",
+            f"{scene.source_name.capitalize()} to first lens",
             f"{first:.1f} mm",
             f"from its {starts_at(source)}" if isinstance(source, PhantomSource) else "",
         )
     )
-    if result.scene.detector.numerical_aperture is None:
+    if scene.detector.numerical_aperture is None:
         facts.append(Fact("Last lens to detector", f"{last:.1f} mm", "to its active area"))
     else:
-        where = "the image of the back aperture" if result.scene.images_back else ""
+        where = "the image of the back aperture" if scene.images_back else ""
         facts.append(Fact("Last lens to light guide", f"{last:.1f} mm", where))
-    spacers = (design.scene or result.scene).spacers
+    spacers = (design.scene or scene).spacers
     for number, cubes in enumerate(spacers, start=1):
         behind, before = between[2 * number - 2 : 2 * number]
         if cubes:
@@ -645,7 +648,7 @@ def _facts(design: FoundDesign, result: CollectionSearchResult) -> tuple[Fact, .
         Fact(
             "With all parts a little smaller",
             f"{100.0 * design.room_for_error:.0f} %",
-            f"lenses 10 % and the {_target(result.scene)} 20 %: the more is left, the more it forgives",
+            f"lenses 10 % and the {_target(scene)} 20 %: the more is left, the more it forgives",
         )
     )
     return tuple(facts)

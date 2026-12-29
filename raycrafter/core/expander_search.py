@@ -340,7 +340,7 @@ def _measured(
     )
     gaussian_through = 1.0 - math.exp(-2.0 * candidate.rim_room**2)
     state, measures, expander, spacing = measure_expander(
-        state, candidate.parts, catalog, request.one_spacing, gaussian_through
+        state, catalog, request.one_spacing, gaussian_through
     )
     notes = list(candidate.any_coating_notes)
     assert request.ratio is not None

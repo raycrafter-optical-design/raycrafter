@@ -67,8 +67,10 @@ def preferred_of(values: Values) -> str | None:
 
 
 def part_of(part_number: str, turned: bool, gap_after_mm: float | None) -> Part:
-    """A catalogue part as the window lists it."""
-    entry = load_catalog()[part_number]
+    """A part as the window lists it; one that no catalogue has by its number or name alone."""
+    entry = load_catalog().get(part_number)
+    if entry is None:
+        return Part(part_number, "", turned, "", "", gap_after_mm)
     kind = KINDS.get(entry.category, entry.category.lower().removesuffix("es").removesuffix("s"))
     coating = COATINGS.get(entry.coating, entry.coating)
     if entry.coating_range_nm is not None and "nm" not in coating:

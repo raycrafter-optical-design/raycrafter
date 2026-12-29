@@ -38,6 +38,7 @@ FOUND = "found"  # by the search
 SIMPLE = "simple"  # what a person would try first: the design to beat
 BOUGHT = "bought"  # a lens sold whole for the task
 PRESENT = "present"  # the design on the bench, when one of its lenses is to be swapped
+OWN = "own"  # a design of the user's, added to compare it with those found
 
 DRAWING_RAYS = 5  # of each field, in a design's drawing
 NO_VALUE = "\u2014"
@@ -239,7 +240,7 @@ class ReportedDesign:
     key : str
         Its name for the search (``Search.design``); no other design of the report has it.
     kind : str
-        ``FOUND``, ``SIMPLE``, ``BOUGHT`` or ``PRESENT``.
+        ``FOUND``, ``SIMPLE``, ``BOUGHT``, ``PRESENT`` or ``OWN``.
     parts : tuple of Part
         The lenses, in the order the light meets them.
     value : float or None
@@ -377,6 +378,9 @@ class SearchReport:
         try first at the top.
     beside : tuple of ReportedDesign
         What they are compared with: the simple design, a bought lens, the present design.
+    own : tuple of ReportedDesign
+        The user's own designs, in the order they were added (``own_design_adapter``). They are in no
+        ranking and change nothing in what is said of the others.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
     first_sizes : tuple of FirstSize
@@ -412,11 +416,12 @@ class SearchReport:
     stopped: bool = False
     why_nothing: str = ""
     try_instead: tuple[tuple[str, str], ...] = ()
+    own: tuple[ReportedDesign, ...] = ()
 
     @property
     def everything(self) -> tuple[ReportedDesign, ...]:
-        """The designs found, then those beside them."""
-        return self.designs + self.beside
+        """The designs found, then those beside them, then the user's own."""
+        return self.designs + self.beside + self.own
 
     def find(self, key: str) -> ReportedDesign | None:
         """The design of that key, if there is one."""
@@ -518,6 +523,23 @@ class RunningCurve(Protocol):
         ...
 
 
+class RunningJudge(Protocol):
+    """A design of the user's own, being judged as those of a search."""
+
+    def fraction(self) -> float:
+        """How much of it is done, 0 to 1."""
+        ...
+
+    def cancel(self) -> None:
+        """End it at once, with nothing."""
+        ...
+
+    def result(self) -> Any:
+        """What ``Search.add_own`` takes, with the ``ReportedDesign`` as its ``design``; None while
+        it is judged. Raises RuntimeError if it cannot be, with the reason for the user."""
+        ...
+
+
 class Search(Protocol):
     """One kind of search, for the window."""
 
@@ -535,6 +557,21 @@ class Search(Protocol):
 
     def curve(self, design: ReportedDesign) -> RunningCurve:
         """Start to work out what lies between the points of a design's curve."""
+        ...
+
+    def judge(
+        self,
+        own: OpticalState,
+        values: Mapping[str, Any],
+        bench: Mapping[str, Any] | None,
+        is_built: bool,
+    ) -> RunningJudge:
+        """Start to judge a design of the user's own as those of a search that has ended, which was
+        started with these values and this bench. Raises ValueError if too much runs already."""
+        ...
+
+    def add_own(self, key: str, judged: Any, bench: Mapping[str, Any] | None) -> None:
+        """Keep what a ``RunningJudge`` gave, with the designs of the last report."""
         ...
 
     def design(self, key: str) -> OpticalState:
@@ -675,6 +712,16 @@ def report_to_plain(report: SearchReport) -> dict:
 def report_from_plain(plain: dict) -> SearchReport:
     """The report that ``report_to_plain`` was given."""
     return _from_plain(SearchReport, plain)
+
+
+def design_to_plain(design: ReportedDesign) -> dict:
+    """One design as plain data (see ``report_to_plain``)."""
+    return _to_plain(design)
+
+
+def design_from_plain(plain: dict) -> ReportedDesign:
+    """The design that ``design_to_plain`` was given."""
+    return _from_plain(ReportedDesign, plain)
 
 
 def drawing_to_plain(drawing: FoldedDrawing) -> dict:

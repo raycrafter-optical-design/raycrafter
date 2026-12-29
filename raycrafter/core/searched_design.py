@@ -193,7 +193,7 @@ def reported_fields(light: Light) -> tuple[float, ...]:
     return REPORTED_FIELDS if light.field_deg > 0.0 else REPORTED_FIELDS[:1]
 
 
-def _set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
+def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
     """Give a model the task's beams: one field per reported angle and wavelength, defined in
     the pupil, ``pupil_distance_mm`` in front of the first lens."""
     model.set_source_gap_locked(False)
@@ -259,7 +259,7 @@ def build_design(
             model.flip_lens(model.state.elements.index(lens))
     for index, gap_mm in enumerate(gaps_mm):
         model.set_gap(index, float(gap_mm))
-    _set_light(model, light, pupil_distance_mm)
+    set_light(model, light, pupil_distance_mm)
     model.set_image_z(_last_glass_z(model.state) + float(image_behind_mm))
     return model.state
 
@@ -284,7 +284,7 @@ def build_bought_lens(
         # A black-box tube lens is placed for light that comes from its image side
         # (``whitebox.is_usually_flipped``); here the light comes from the objective.
         model.flip_lens(0)
-    _set_light(model, light, pupil_distance_mm)
+    set_light(model, light, pupil_distance_mm)
     model.autofocus(move_source=False, criterion=focusing.FOCUS_ON_WAVEFRONT)
     return model.state
 
@@ -318,14 +318,14 @@ def refocus(state: OpticalState, light: Light) -> float:
 
 def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Callable) -> list[float]:
     """Per reported field, the worst of its wavelengths. The fields are ordered by position,
-    then by wavelength (``_set_light``)."""
+    then by wavelength (``set_light``)."""
     table = np.asarray(values, dtype=float).reshape(-1, wavelength_count)
     return [float(worst(row)) for row in table]
 
 
 def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
     """What RayCrafter's analyses say of a design built by ``build_design`` or
-    ``build_bought_lens`` (its fields must be those ``_set_light`` gives)."""
+    ``build_bought_lens`` (its fields must be those ``set_light`` gives)."""
     wavelength_count = len(light.wavelengths_nm)
     field_count = len(reported_fields(light))
     # The focal length is that of the selected beam's wavelength: the middle one

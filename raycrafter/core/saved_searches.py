@@ -237,6 +237,19 @@ def save_search(saved: SavedSearch, result: Mapping[str, Any]) -> SavedSearch | 
     return replace(saved, file=folder / name)
 
 
+def rewrite_search(saved: SavedSearch, result: Mapping[str, Any]) -> bool:
+    """Write a saved search again in its own file, with another ``result``; False if it was removed
+    meanwhile or cannot be written."""
+    if saved.file is None or not saved.file.exists():
+        return False
+    try:
+        _write(saved.file, saved, result)
+    except (OSError, ValueError, TypeError) as problem:
+        logger.warning("The search was not saved again: %s", problem)
+        return False
+    return True
+
+
 def _write(target: Path, saved: SavedSearch, result: Mapping[str, Any]) -> None:
     """Write to a file beside it first, so that nobody ever sees half of one."""
     head = asdict(saved)

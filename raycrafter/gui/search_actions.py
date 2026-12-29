@@ -86,6 +86,7 @@ class SearchActions:
             searches,
             first_page_drawings(),
             past=PastSearches(searches, lambda: self.window.model.state, self.jobs),
+            own_source=lambda: (self.window.model.state, self.window.model.named_designs),
         )
         self.search_window.setStyleSheet(style_sheet())  # it is no child of the main window
         self.search_window.fit_to_screen()
@@ -128,6 +129,7 @@ class SearchActions:
     def stop(self) -> None:
         """End the search and every process, and close the window: RayCrafter ends."""
         if self.search_window is not None and self.jobs is not None:
+            self.search_window.own.stop()
             self.jobs.close()
             self.search_window.comparison.stop()
             self.search_window.cancel()
