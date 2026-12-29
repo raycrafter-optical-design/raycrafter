@@ -16,7 +16,6 @@ from raycrafter.core.collimation import (
     GAUSSIAN_WIDTH,
     PARTLY_CUT,
     compute_collimation,
-    launched_diameter_mm,
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import collimation_text, collimation_tooltip
@@ -239,9 +238,3 @@ def test_the_galvo_pair_shows_the_beam_as_wide_as_its_box():
     assert result.output_diameter_mm == pytest.approx(3.004 * typed_mm, rel=1e-3)
     assert "at 1/e²" in collimation_text(result) and "at 1/e²" in collimation_tooltip(result)
     assert DesignTools(model).get_collimation()["width_is"] == result.width_is
-
-
-def test_the_whole_launched_beam_whatever_cuts_it():
-    model = telescope()
-    measured(model, (20.0, 6.0), diameter_mm=30.0)
-    assert launched_diameter_mm(model.state) == pytest.approx(30.0)

@@ -11,6 +11,7 @@ import pytest
 
 from raycrafter.core import assemblies, examples, gap_search, gaps, return_pass
 from raycrafter.core.analysis import trace_spot
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_check import DesignCheck, TargetResult, best_of, check_design
 from raycrafter.core.design_request import (
     COLLIMATE_SOURCE,
@@ -803,3 +804,24 @@ def test_more_designs_are_checked_where_the_best_ends_fail_the_full_check(catalo
     result = optimise_gaps(state, request)
     assert refused and result.improved
     assert result.after.task.met
+
+
+@pytest.mark.parametrize(
+    "bench", [examples.galvo_pair_scan_tube_catalogue, examples.relay_4f_galvos_catalogue]
+)
+def test_a_scanned_beam_is_widened_as_the_check_says(bench):
+    """The search and the final check measure one magnification: that of the beam the scanners
+    turn least, by its 1/e^2 width. The check took a corner of the scan, 3.23 for 3.00 with the
+    galvo pair, and the search all the rays, which the galvo cuts, 2.73."""
+    state = bench()
+    centre = len(state.fields) // 2
+    assert state.fields[centre].scan_angles_deg == (0.0, 0.0)
+    ratio = compute_collimation(replace(state, selected_field_index=centre)).diameter_ratio
+
+    gap_index = len(state.elements) - 3  # between the scan and the tube lens
+    request = DesignRequest(EXPAND, (gap_index,), magnification=3.0)
+    assert check_design(state, request).magnification == pytest.approx(ratio)
+    gap_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
+    trial = GapTrials(state, request, frozenset()).evaluate(np.array([gap_mm]))
+    percent = request.magnification_tolerance_percent
+    assert 3.0 * (1.0 + trial.magnification_miss * percent / 100.0) == pytest.approx(ratio)

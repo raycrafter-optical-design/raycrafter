@@ -279,21 +279,50 @@ def _width_is(state: OpticalState, light: AnyField, contour_through: np.ndarray)
     return GAUSSIAN_WIDTH if np.sum(contour_through) == CONTOUR_RAYS else PARTLY_CUT
 
 
-def launched_diameter_mm(state: OpticalState) -> float:
-    """The diameter (mm) at the source plane of the selected beam's rays as launched, to the edge
-    of the outermost, whatever cuts them further on; NaN for an object point. For ratios to
-    ``output_diameter_mm`` of rays that nothing has cut."""
-    light = state.selected_field
-    if not isinstance(light, BeamField):
-        return float("nan")
-    pattern = spot_pupil()
-    (rays,) = launch_fields(state, [light], build_optic(state), pattern.x, pattern.y)
-    launched = np.asarray(rays.i, dtype=float) > 0
-    launched &= ray_weights(state, light, pattern.x, pattern.y) > 0.0  # not beside a scanner (#507)
-    if not launched.any():
-        return float("nan")
-    along = _directions(rays)[launched]
-    return _diameter_mm(_at_source_plane(state, _crossing(rays)[launched], along), along)
+class BeamWidening:
+    """How much wider the selected beam leaves the last lens than it enters, for its rays traced
+    again and again by a caller that changes the bench behind the source plane (``gap_trials``).
+
+    It is the ``diameter_ratio`` of ``compute_collimation``: both widths are of the same rays,
+    a Gaussian beam's those inside its 1/e^2 radius. The rays are those of ``spot_pupil`` alone,
+    whose outermost ring inside that radius may be short of it, and the caller says which of them
+    count, so that rims can be seen through.
+    """
+
+    def __init__(self, state: OpticalState) -> None:
+        light, pattern = state.selected_field, spot_pupil()
+        (rays,) = launch_fields(state, [light], build_optic(state), pattern.x, pattern.y)
+        launched = np.asarray(rays.i, dtype=float) > 0
+        # (not beside a scanner, #507)
+        launched &= ray_weights(state, light, pattern.x, pattern.y) > 0.0
+        self._counted = _inside_gaussian_radius(state, light, pattern.x, pattern.y, launched)
+        self._along = _directions(rays)
+        self._at_source = _at_source_plane(state, _crossing(rays), self._along)
+
+    def ratio(self, state: OpticalState, rays, own: np.ndarray, through: np.ndarray) -> float:
+        """The beam's width where it leaves the last lens over its width at the source plane.
+
+        Parameters
+        ----------
+        state : OpticalState
+            The bench the rays were traced on.
+        rays : RealRays
+            Rays traced to the image plane; ``own`` are the numbers of this beam's.
+        through : numpy.ndarray
+            Which of all the rays to count, a mask.
+
+        Returns
+        -------
+        float
+            NaN if fewer than two rays count.
+        """
+        counted = self._counted & through[own]
+        if np.count_nonzero(counted) < 2:
+            return float("nan")
+        behind = np.zeros_like(through, dtype=bool)
+        behind[own[counted]] = True
+        leaving_mm = _diameter_mm(_at_last_lens(state, rays, behind), _directions(rays)[behind])
+        return leaving_mm / _diameter_mm(self._at_source[counted], self._along[counted])
 
 
 def _crossing(rays) -> np.ndarray:
@@ -326,12 +355,6 @@ def _at_last_lens(state: OpticalState, rays, through: np.ndarray) -> np.ndarray:
     back_mm = state.focusing_elements[-1].back_z - state.image_z
     at_image = np.column_stack([rays.x, rays.y])[through]
     return at_image + back_mm * direction[:, :2] / direction[:, 2:]
-
-
-def output_diameter_mm(state: OpticalState, rays, through: np.ndarray) -> float:
-    """The diameter (mm) of rays already traced where they leave the last lens, to the edge of
-    the outermost (not a Gaussian beam's 1/e^2 width); ``through`` marks those to count."""
-    return _diameter_mm(_at_last_lens(state, rays, through), _directions(rays)[through])
 
 
 def _directions(rays) -> np.ndarray:

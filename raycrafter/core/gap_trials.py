@@ -19,7 +19,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import gaps, optic_builder
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.collimation import launched_diameter_mm, output_diameter_mm
+from raycrafter.core.collimation import BeamWidening
 from raycrafter.core.design_check import (
     COLLIMATED_DIVERGENCE_URAD,
     FOCUS_FACTOR,
@@ -182,10 +182,10 @@ class GapTrials:
         self.whole_beam = float(self.pattern.drawn.sum())
         self.least_light = np.zeros(len(state.fields))
         self.rim_limits_mm: np.ndarray | float = 0.0  # how far over a rim each beam may reach
-        self.input_diameter_mm = math.nan
+        self.widening: BeamWidening | None = None
         if request.task == EXPAND and request.magnification is not None:
             nearest = replace(self.state, selected_field_index=field_nearest_axis(state))
-            self.input_diameter_mm = launched_diameter_mm(nearest)
+            self.widening = BeamWidening(nearest)
 
     def require_light(self, start: Trial) -> None:
         """From now on, a trial may let no less light through than ``start``. A beam may reach as
@@ -257,13 +257,8 @@ class GapTrials:
             index = image_index(trial, trial.fields[field_nearest_axis(trial)].wavelength_nm)
             sine = abs(float(np.asarray(rays.M)[-1])) * index
             reached = PARAXIAL_NA / sine if sine > 0.0 else math.nan
-        elif request.magnification is not None:
-            own = rows[field_nearest_axis(trial)]
-            lit = np.zeros_like(met_all)
-            lit[own[self.pattern.drawn]] = True
-            lit &= met_all
-            if lit.sum() > 1:
-                reached = output_diameter_mm(trial, rays, lit) / self.input_diameter_mm
+        elif self.widening is not None:
+            reached = self.widening.ratio(trial, rays, rows[field_nearest_axis(trial)], met_all)
         length_mm = total_length_mm(trial, request)
         limits_mm = [
             np.where(np.isneginf(over_rims_mm), -1.0, over_rims_mm - self.rim_limits_mm).ravel(),
