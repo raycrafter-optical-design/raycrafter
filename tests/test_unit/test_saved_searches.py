@@ -332,6 +332,9 @@ def test_a_damaged_file_is_passed_over(private_saved_searches, caplog):
     (folder / "20990101T000000_000002-aaaaaaaa.json.gz").write_bytes(b"")
     other = gzip.compress(json.dumps({"format": 99}).encode())
     (folder / "20990101T000000_000003-aaaaaaaa.json.gz").write_bytes(other)
+    for number, first_line in enumerate(('"text"', "3", "null"), start=4):  # JSON, but no search
+        packed = gzip.compress(f"{first_line}\n{{}}".encode())
+        (folder / f"20990101T000000_00000{number}-aaaaaaaa.json.gz").write_bytes(packed)
     assert "good" in [each.question for each in saved_searches.saved_searches()]
     assert caplog.records
     with pytest.raises(ValueError, match="cannot be read"):

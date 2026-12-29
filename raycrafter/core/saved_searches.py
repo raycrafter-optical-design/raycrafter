@@ -264,8 +264,8 @@ def saved_searches() -> list[SavedSearch]:
     return found
 
 
-def _saved_from(head: dict[str, Any], path: Path) -> SavedSearch:
-    if head.pop("format") != FILE_FORMAT:
+def _saved_from(head: Any, path: Path) -> SavedSearch:
+    if not isinstance(head, dict) or head.pop("format") != FILE_FORMAT:
         raise ValueError("another RayCrafter wrote it in another way")
     known = {each.name for each in fields(SavedSearch)}
     if set(head) != known - {"file"} or not isinstance(head["values"], dict):
