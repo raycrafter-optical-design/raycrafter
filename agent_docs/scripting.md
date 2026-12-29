@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aberrated_lens_methods` `raycrafter.objective_methods` `raycrafter.instrument_methods` `raycrafter.scanner_methods` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.lens_swap_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.collar_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.phantom_methods` `raycrafter.fold_mirror_methods` `raycrafter.obstruction_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.gap_search_methods` `raycrafter.lens_swap_methods` `raycrafter.search_results_methods` `raycrafter.tube_lens_methods` `raycrafter.collection_search_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.cylinder_methods` `raycrafter.return_pass_methods` `raycrafter.plate_tilt_methods` `raycrafter.lens_coating_methods` `raycrafter.collar_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `raycrafter.claude_connect` `raycrafter.codex_connect` `ct.*` `m.*` (so `ct.design_download`, `ct.past_searches`: bench.md). Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_lens_swap_jobs` `test_tube_lens_jobs` `test_collection_search` (collection.md) `test_tolerance_report_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_mcp_unknown_arguments` `test_agent_link` `test_fold_mirror_api` `test_scanner_api` `test_obstruction_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_gap_search_jobs` `test_lens_swap_jobs` `test_tube_lens_jobs` `test_collection_search` (collection.md) `test_tolerance_report_view` `test_search_results_view` `test_summary_evaluation_plane` `test_claude_connect` `test_claude_connect_edit` `test_codex_connect` `test_design_download` (`test_mcp_tools` and `test_api` cover instruments, #377);
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -244,6 +244,15 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `atexit`) kills every worker. `run_tolerance_analysis` stays synchronous for runs under
   about 30 s (a client's timeout is often 60 s). Progress is a fraction, not builds done:
   the core reports a fraction of all work. Not done: MCP progress notifications.
+- The open search results (#608): `get_open_search_results(search, include_curves, include_past)` (`ct.search_results_tools`
+  `SearchResultsTools`; read-only, instant, not background; `Bench.open_search_results` in `raycrafter.search_results_methods`).
+  `ct.search_results_view`: a front end gives a `SearchSnapshot` (`FinishedSearch`, `RunningNow`, `FailedSearch`) through
+  `DesignTools.search_source`, and `describe_open_searches` makes the answer: what is on the screen, or else the newest, whole
+  (`plain_report`: `SearchReport` without drawings; a new field of it comes through by itself), and `available`, all there is.
+  Window: `g.open_searches`. No window: `of_jobs`, the newest finished job of each `BackgroundJobs` that the server has, but
+  the tolerance jobs; its `report` is that job's `result`, not a `SearchReport`. `stale` (`is_another_bench`) only for a search
+  that began with the bench: neither that bench nor one of its designs is there now. Past searches (bench.md) only with
+  `include_past`, their files read only when one is chosen by its `id`.
 - The open tolerance report (#295): `ct.tolerance_report_view` (`OpenToleranceReport`, `ReportSnapshot`,
   `describe_open_report`, `without_builds`, `design_changes`) and `get_open_tolerance_report(include_builds)`
   (`ToleranceTools`; read-only, instant, not background; `Bench.open_tolerance_report`). The answer is

@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import html
 import math
-from dataclasses import dataclass
+import time
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt, QTimer
@@ -141,6 +142,35 @@ class _GapRow:
     found: QLabel
 
 
+@dataclass
+class GapsSearch:
+    """A search as agents are told of it (``raycrafter.gui.open_searches``), whatever the form and
+    the table show by then.
+
+    Attributes
+    ----------
+    asked : str
+        What was asked, in one line.
+    values : dict
+        The ``DesignRequest``.
+    result : dict or None
+        ``gap_search_tools.result_to_plain``'s, once there is one.
+    failure : str
+        Why it failed, if it did.
+    applied : str
+        The fingerprint of the bench with the gaps that were found, once they are set there.
+    ended_at : float
+        When, in seconds since 1970.
+    """
+
+    asked: str
+    values: dict
+    result: dict | None = None
+    failure: str = ""
+    applied: str = ""
+    ended_at: float = field(default_factory=time.time)
+
+
 class GapsWindow(ScrollingDialog):
     """The form, the search and its result (see the module docstring).
 
@@ -159,6 +189,9 @@ class GapsWindow(ScrollingDialog):
         self.job_id: str | None = None  # of the search under way
         self.asked: DesignRequest | None = None  # what the search, or its result, is for
         self.result: dict | None = None  # ``gap_search_tools.result_to_plain``'s
+        self.under_way: GapsSearch | None = None  # the search under way
+        self.last_found: GapsSearch | None = None  # the last one with a result
+        self.last_failed: GapsSearch | None = None  # that failed, until the next one starts
         self.last_words = ""  # how the last search or Apply ended, where there is no result
         self.words_are_new = False  # they hold until the bench changes after it next settles
         self.design = ""  # the fingerprint of the bench the form was filled from
@@ -170,7 +203,7 @@ class GapsWindow(ScrollingDialog):
         self.shared_reason: str | None = None  # why no gap can move, if it is one reason
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(POLL_MS)
-        self.poll_timer.timeout.connect(self._poll)
+        self.poll_timer.timeout.connect(self.poll)
         self._build_widgets()
 
     # ------------------------------------------------------------------ setup
@@ -642,6 +675,9 @@ class GapsWindow(ScrollingDialog):
         self.asked = self.request()
         names = {row.choice.index: row.choice.name for row in self.rows}
         self.job_id = self.jobs.start(state_to_dict(self._state), self.asked, names)
+        gaps = ", ".join(names[index] for index in self.asked.gap_indices)
+        self.under_way = GapsSearch(f"{TASK_NAMES[self.task]}: {gaps}", asdict(self.asked))
+        self.last_failed = None
         self.progress.setValue(0)
         self._say(STARTING)
         had_keyboard = self.optimise_button.hasFocus()
@@ -656,7 +692,7 @@ class GapsWindow(ScrollingDialog):
         for box in (self.magnification_box, self.longest_box, self.smallest_box):
             box.interpretText()
 
-    def _poll(self) -> None:
+    def poll(self) -> None:
         """Show how far the search is, and its result once there is one."""
         if self.job_id is None:
             self.poll_timer.stop()
@@ -668,14 +704,19 @@ class GapsWindow(ScrollingDialog):
                 begun = status["progress_percent"] > 0.0
                 self._say(status["doing"] if begun else STARTING)
             return
+        ended = self.under_way
+        assert ended is not None
+        ended.ended_at = time.time()
         if status["state"] == "done":
-            self.result = self.jobs.result(self.job_id)
+            self.result = ended.result = self.jobs.result(self.job_id)
+            self.last_found = ended
         else:
-            self.last_words = status.get("error", "")
+            self.last_words = ended.failure = status.get("error", "")
+            self.last_failed = ended
         self._search_ended()
 
     def _search_ended(self) -> None:
-        self.job_id = None
+        self.job_id = self.under_way = None
         self.poll_timer.stop()
         # Greyed out, Stop would hand the keyboard on to Close, where the space bar loses the result.
         had_keyboard = self.focusWidget() in (self.stop_button, self.message_area)
@@ -742,6 +783,8 @@ class GapsWindow(ScrollingDialog):
         if asked.goal == FOCUS:  # the gaps are for the image plane where they put it
             window.lock_focus_button.setChecked(False)
         window.request_update()
+        if self.last_found is not None and self.last_found.result is result:
+            self.last_found.applied = design_fingerprint(self._state)
         before, after = (_value_text(result[when], "quality") for when in ("before", "after"))
         self.last_words = (
             f"The gaps are set. {QUALITY_NAMES[asked.goal]}: {before} before, {after} now. "

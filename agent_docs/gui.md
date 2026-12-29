@@ -438,7 +438,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
 - `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Analyse > Optimise several gaps…
   and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
-  `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
+  `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; `last_found` and `last_failed` are kept for agents whatever the form shows, `open_searches`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
 - `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
@@ -467,7 +467,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `test_search_window` `test_housing_dialog`.
   Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
   change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
-  `search_compare` `ComparePage`. Tests `gui/test_past_searches`.
+  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. Tests `gui/test_past_searches`.
+  For agents (#608, scripting.md): `open_searches` `open_searches(MW)` gives what this window and `gaps_window` hold and run, closed or
+  not; `AgentLink` wires it. It reads `results` (each `ShownResult` has `asked`, what it was started with, and `ended_at`), `ended`,
+  `last_failure` (until the next start), and first calls `poll`, so that a search that has just ended is not told as under way. A new
+  search among `joined_searches` needs nothing there. Tests `gui/test_open_searches`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads

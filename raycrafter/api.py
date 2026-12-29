@@ -141,6 +141,7 @@ from raycrafter.return_pass_methods import ReturnPassMethods
 from raycrafter.scan_lens_methods import ScanLensMethods
 from raycrafter.scan_relay_methods import ScanRelayMethods
 from raycrafter.scanner_methods import ScannerMethods
+from raycrafter.search_results_methods import SearchResultsMethods
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
 from raycrafter.tolerance_methods import ToleranceMethods
@@ -502,6 +503,7 @@ class Bench(
     TubeLensMethods,
     ScanLensMethods,
     ScanRelayMethods,
+    SearchResultsMethods,
     BeamExpanderMethods,
     GlassMethods,
     FieldMethods,

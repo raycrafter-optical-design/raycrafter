@@ -56,9 +56,11 @@ class AskedSearch:
 
 @dataclass(frozen=True)
 class RecalledSearch:
-    """A saved search brought back: its report, and the ``Search`` that has its designs."""
+    """A saved search brought back: what it was started with, its report, and the ``Search`` that has
+    its designs."""
 
     saved: SavedSearch
+    asked: AskedSearch
     report: SearchReport
     search: Search
 
@@ -171,7 +173,10 @@ class PastSearches:
             bench = None if result["bench"] is None else state_from_dict(result["bench"])
             search = self._search_of(saved, bench)
             found = search.with_designs(result["designs"], saved.values, bench)
-            return RecalledSearch(saved, report_from_plain(result["report"]), found)
+            asked = AskedSearch(
+                saved.values, saved.asked, saved.said, saved.question, result["bench"], saved.lens
+            )
+            return RecalledSearch(saved, asked, report_from_plain(result["report"]), found)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError) as problem:
             # Another version may have written what this one does not know
             raise ValueError(CANNOT_BE_READ) from problem

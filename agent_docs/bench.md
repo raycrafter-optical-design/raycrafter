@@ -587,7 +587,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   catalogues). So a new adapter must: name the bench in `Search.starting_bench(values)` if it reads **anything** of it; read no value that
   its form hides, unless it begins with the bench; keep to seeded draws and no time limit. Code from outside `SEARCH_CODE` that a search
   comes to import fails a test. `ct.past_searches` `PastSearches` joins the two to the searches; the list is
-  `g.past_searches_page`; words `c.past_search_words`.
+  `g.past_searches_page`; words `c.past_search_words`. Agents read them with `get_open_search_results(include_past=True)` (scripting.md).
 - `c.design_fingerprint` `whole_fingerprint(OS)`: everything on the bench but the ids. `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.

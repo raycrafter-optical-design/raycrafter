@@ -14,15 +14,15 @@ the bench changes until a design is opened, which the main window does
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QCloseEvent, QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
+from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QCloseEvent, QKeyEvent, QResizeEvent
 from PyQt6.QtWidgets import (
     QDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -33,7 +33,6 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from raycrafter import palette
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
@@ -50,6 +49,14 @@ from raycrafter.gui.search_list import (
     compared_names,
 )
 from raycrafter.gui.search_pages import ChoosePage, NothingPage, RunningPage, time_left_text
+from raycrafter.gui.search_trail import (
+    CHOOSE,
+    COMPARE,
+    SEARCHING,
+    VALUES,
+    RunningBar,
+    StepTrail,
+)
 from raycrafter.gui.search_values import FOLD_ICON_PX, ValuesPage, fold_icon
 from raycrafter.gui.style import section_label
 from raycrafter.report.comparison import ComparedDesign
@@ -57,8 +64,6 @@ from raycrafter.report.comparison import ComparedDesign
 if TYPE_CHECKING:
     from raycrafter.control.past_searches import AskedSearch, PastSearches
 
-STEPS = ("What to build", "Values", "Search", "Compare")
-CHOOSE, VALUES, SEARCHING, COMPARE = range(4)
 USUAL_SIZE = QSize(1180, 720)
 SMALLEST_SIZE = QSize(720, 400)
 UNSCROLLED_SIZE = QSize(1040, 640)  # below it the pages scroll, never the buttons
@@ -93,99 +98,28 @@ class ShownResult:
         Where it was brought back from the disk.
     is_from_list : bool
         True if the form does not have its values yet, as it was chosen among the past searches.
+    asked : AskedSearch or None
+        What it was started with; the form may have been changed since.
+    ended_at : float
+        When, in seconds since 1970.
     """
 
     report: SearchReport
     search: Search
     saved: SavedSearch | None = None
     is_from_list: bool = False
+    asked: AskedSearch | None = None
+    ended_at: float = field(default_factory=time.time)
 
 
-class StepTrail(QWidget):
-    """The four steps, the one in hand in ink; one that was passed can be clicked to go back.
+@dataclass(frozen=True)
+class Failure:
+    """Why the last search failed: kept until another one is started."""
 
-    Signals
-    -------
-    step_wanted(int)
-    """
-
-    step_wanted = pyqtSignal(int)
-    DOT_PX = 20
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.step = CHOOSE
-        self.buttons: list[QPushButton] = []
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        for number, name in enumerate(STEPS):
-            if number:
-                row.addWidget(_Dash())
-            button = QPushButton(f"{number + 1}  {name}")
-            button.setObjectName("stepButton")
-            button.setAutoDefault(False)
-            button.clicked.connect(lambda _checked, step=number: self.step_wanted.emit(step))
-            row.addWidget(button)
-            self.buttons.append(button)
-
-    def show_step(self, step: int, open_steps: set[int]) -> None:
-        """Mark the step in hand; those in ``open_steps`` can be gone to."""
-        self.step = step
-        for number, button in enumerate(self.buttons):
-            button.setProperty("now", number == step)
-            button.setEnabled(number in open_steps and number != step)
-            style = button.style()
-            assert style is not None
-            style.unpolish(button)
-            style.polish(button)
-
-
-class _Dash(QWidget):
-    """The short line from one step to the next."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setFixedSize(16, 20)
-
-    def paintEvent(self, event: QPaintEvent | None) -> None:
-        """A fine line."""
-        painter = QPainter(self)
-        painter.setPen(QPen(QColor(palette.BORDER), 1.0))
-        painter.drawLine(QPointF(1, 10), QPointF(15, 10))
-        painter.end()
-
-
-class RunningBar(QFrame):
-    """A line that stands over every other page while a search goes on, and once it has ended, so
-    that nobody loses it.
-
-    Signals
-    -------
-    wanted()
-        Its button was pressed: go to that search.
-    """
-
-    wanted = pyqtSignal()
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setObjectName("searchPaper")
-        self.words = QLabel()
-        self.button = QPushButton("Show")
-        self.button.setObjectName("slimButton")
-        self.button.setAutoDefault(False)
-        self.button.clicked.connect(self.wanted)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14, 5, 6, 5)
-        row.addWidget(self.words, 1)
-        row.addWidget(self.button)
-        self.hide()
-
-    def say(self, name: str, words: str, button: str) -> None:
-        """What the search of that name does, and what the button is called."""
-        self.words.setText(f"{name}: {words}")
-        self.button.setText(button)
+    search: Search
+    asked: AskedSearch | None
+    words: str
+    ended_at: float = field(default_factory=time.time)
 
 
 class Pages(QStackedWidget):
@@ -257,6 +191,7 @@ class SearchWindow(QDialog):
             None  # its result, which takes the last one's place once seen
         )
         self.failure = ""  # why it failed, if it did
+        self.last_failure: Failure | None = None  # the same, also once it was seen
         self.values_pages: dict[str, ValuesPage] = {}
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(POLL_MS)
@@ -599,6 +534,13 @@ class SearchWindow(QDialog):
                 self.show_page(self.values_page)
                 self.message.setText(failure)
 
+    @property
+    def seen_result(self) -> ShownResult | None:
+        """The result that the user is looking at, if it is one."""
+        is_seen = self.isVisible() and not self.isMinimized()
+        on_page = self.page in (self.compare_page, self.close_page, self.nothing_page)
+        return self.result if is_seen and on_page else None
+
     def _show_running_bar(self) -> None:
         """Say on every other page how far the search is, or that it has ended."""
         away = self.running is not None and self.page is not self.running_page
@@ -717,7 +659,9 @@ class SearchWindow(QDialog):
             return
         key = saved.search
         self.search = self.searches.get(key, found.search)
-        self.results[key] = ShownResult(found.report, found.search, saved, is_from_list)
+        self.results[key] = ShownResult(
+            found.report, found.search, saved, is_from_list, found.asked
+        )
         self._show_report(found.report)
 
     def change_saved(self, saved: SavedSearch) -> None:
@@ -779,7 +723,7 @@ class SearchWindow(QDialog):
         self.running_search, self.is_finishing = self.search, False
         self.running_asked, self.asked_search = self.search.form.asked(values), asked
         self._take_ended()
-        self.failure = ""
+        self.failure, self.last_failure = "", None
         self.compare_page.designs.clear_ticks()
         self.show_page(self.running_page)
         self.poll()
@@ -810,10 +754,12 @@ class SearchWindow(QDialog):
         run, search, was_watched = self.running, self.running_search, self.page is self.running_page
         assert run is not None and search is not None
         self._end_search()
-        self.ended = None if report is None else ShownResult(report, run.search)
+        asked = self.asked_search
+        self.ended = None if report is None else ShownResult(report, run.search, asked=asked)
         self.ended_unseen, self.failure = search.form.key, failure
-        if report is not None and self.past is not None and self.asked_search is not None:
-            self.past.keep(self.asked_search, run, report)
+        self.last_failure = Failure(search, asked, failure) if failure else None
+        if report is not None and self.past is not None and asked is not None:
+            self.past.keep(asked, run, report)
         if was_watched:
             self.show_running()
         else:
