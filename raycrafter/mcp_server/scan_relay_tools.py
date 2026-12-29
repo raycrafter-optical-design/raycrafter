@@ -161,11 +161,12 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         and adjustments, as scan_lens_search_result describes them. The focus stands for the
         distance between scan lens and tube lens.
 
-        symmetry: pass this on where it is not empty (the beam keeps its width): what a relay whose
-        second half is the first turned round costs, or that the first design is one.
+        Where the beam keeps its width, the best relay whose second half is the first turned round is
+        ranked with the designs, as one more if need be: is_symmetric is true, and different_lenses
+        says how many different ones there are to buy, often fewer. symmetry: pass this on where it is
+        not empty: what symmetry costs, or that the first design is symmetric.
 
-        To compare with: symmetric, the best such relay, with fewer different lenses to buy;
-        apart; bought_lens and others_to_buy, pairs of a scan lens and a tube lens
+        To compare with: apart; bought_lens and others_to_buy, pairs of a scan lens and a tube lens
         to buy, each at its own magnification (notes say how far the beam then fills the back
         aperture); plossls, the best two Plossl pairs of achromats, what one would build without a
         search; where the beam keeps its width, scan_lens_twice, a scan lens to buy and the same

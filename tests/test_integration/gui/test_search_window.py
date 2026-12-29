@@ -264,6 +264,13 @@ def test_long_names_run_on_in_the_second_line(application):
     assert metrics.horizontalAdvance(first) <= width
 
 
+def test_what_sets_a_design_found_apart_is_named_first_in_its_row(application):
+    design = example_report(forms.TUBE_LENS).designs[0]
+    marked = dataclasses.replace(design, title="Symmetric, 1 kind of lens")
+    first, second = two_lines(marked, 400, QFontMetrics(application.font()))
+    assert first == marked.title and second.startswith(design.name)
+
+
 def test_a_very_long_name_does_not_widen_the_window(opened, application):
     window, searches = opened
     search = searches[forms.TUBE_LENS]

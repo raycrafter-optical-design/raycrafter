@@ -10,8 +10,8 @@ moved, and each lens exchanged for every other. More tube lenses of three are ma
 relays with two by adding a lens.
 
 ``found_apart`` is the comparison that says what all this gains: the best scan lenses and the best
-tube lenses, each chosen by itself, put together. A second comparison, for relays that keep the beam's
-width, is the best relay that is the same lenses twice (``relay_symmetric``). It has no Qt code.
+tube lenses, each chosen by itself, put together. For relays that keep the beam's width the best that
+are the same lenses twice are found apart from the others (``relay_symmetric``). It has no Qt code.
 """
 
 from __future__ import annotations

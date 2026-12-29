@@ -249,6 +249,7 @@ def compare_lens_counts(
     impossible: dict[int, str] | None = None,
     counts: Sequence[int] = LENS_COUNTS,
     most_possible: int | None = None,
+    first: FoundDesign | None = None,
 ) -> None:
     """Fill in a result's best design with each number of lenses, the advice, and what lenses
     without a coating for the wavelengths gain.
@@ -257,7 +258,7 @@ def compare_lens_counts(
     ----------
     result : TubeLensResult
         Changed.
-    judged, searched, impossible, counts
+    judged, searched, impossible, counts, first
         As ``lens_counts.quality_by_lens_count``.
     beside : sequence of (FoundDesign or None, str)
         The simple designs it is compared with, those there are.
@@ -271,7 +272,7 @@ def compare_lens_counts(
         result.covered.append(result.other_coatings)
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
-        judged, known, searched, impossible, result.designs, counts, result.stopped
+        judged, known, searched, impossible, result.designs, counts, result.stopped, first=first
     )
     rows = result.by_lens_count
     if result.stopped and sum(row.strehl is not None for row in rows) < 2:

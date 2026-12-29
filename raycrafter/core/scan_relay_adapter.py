@@ -35,7 +35,6 @@ from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
     PLOSSLS_KEY,
     RELAY_ROOM,
-    SYMMETRIC_KEY,
     TWICE_KEY,
     WANDER,
     angle_at_mirror_deg,
@@ -229,7 +228,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
 
     def on_better(design: FoundDesign) -> None:
         built = design.measures.as_built is not None
-        teller.best = reporter.design(design, "best", FOUND, 1, built)
+        teller.best = reporter.design(design, "best", FOUND, 1, built, _title(design))
         teller.measure = reporter.measure([teller.best], built)
 
     asked = asked_in_words(values)
@@ -260,7 +259,6 @@ def _bounds() -> dict[str, tuple[float, float]]:
 def _beside(result: RelayResult) -> list[Beside]:
     """What the designs are compared with, in the order of the list."""
     beside = [
-        Beside(result.symmetric, SYMMETRIC_KEY, SIMPLE, "Best symmetric"),
         Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone"),
     ]
     bought = result.bought_lens
@@ -271,9 +269,15 @@ def _beside(result: RelayResult) -> list[Beside]:
     return beside
 
 
+def _title(design: FoundDesign) -> str:
+    """What marks a design found in the list: that it is symmetric, and how few lenses that takes."""
+    assert isinstance(design, RelayDesign)
+    return design.symmetric_words
+
+
 def _with_notes(report: SearchReport, result: RelayResult, request: RelayRequest) -> SearchReport:
-    """The report with what the user must check in the notes of every design, and the other lenses to
-    buy in those of the one shown."""
+    """The report with what the user must check in the notes of every design, the other lenses to buy
+    in those of the one shown, and the symmetric designs marked."""
     others = [
         f"{each.name} (fills {_share(each)}"
         + (
@@ -298,7 +302,10 @@ def _with_notes(report: SearchReport, result: RelayResult, request: RelayRequest
 
     return replace(
         report,
-        designs=tuple(map(noted, report.designs)),
+        designs=tuple(
+            replace(noted(shown), title=_title(design))
+            for shown, design in zip(report.designs, result.designs, strict=True)
+        ),
         beside=tuple(map(noted, report.beside)),
     )
 
@@ -440,16 +447,10 @@ def _twice_words(result: RelayResult) -> str:
 
 def _symmetry_words(result: RelayResult) -> str:
     """What symmetry costs, or that the best design is symmetric; empty where the beam's width
-    changes. Why there is no symmetric relay is said with what was searched."""
-    best, symmetric = result.designs[0], result.symmetric
-    assert isinstance(best, RelayDesign)
-    if symmetric is None and not best.is_mirror_pair:
+    changes. Why no design is symmetric is said with what was searched."""
+    if result.symmetric is None:
         return ""
-    said = result.symmetry.replace(" as built", " in practice").replace(" on paper", "")
-    names = [design.name for design in result.designs]
-    if symmetric is not None and symmetric.name in names:  # it has no entry of its own then
-        said += f" It is number {names.index(symmetric.name) + 1} in the list."
-    return said
+    return result.symmetry.replace(" as built", " in practice").replace(" on paper", "")
 
 
 def _housing_words(request: RelayRequest) -> str:
@@ -463,12 +464,11 @@ def _housing_words(request: RelayRequest) -> str:
 
 
 def _searched(result: RelayResult) -> list[str]:
-    """What the engine says of the lists it made, without the sentences for scripts, and why there is
-    no symmetric relay to compare with."""
+    """What the engine says of the lists it made, without the sentences for scripts, and why no
+    design is symmetric."""
     said = [said for said in result.covered if said.startswith(("The lists were", "Their wave"))]
-    best = result.designs[0]
-    if result.symmetric is None and isinstance(best, RelayDesign) and not best.is_mirror_pair:
-        said += [result.symmetry] if result.symmetry else []
+    if result.symmetric is None and result.symmetry:
+        said.append(result.symmetry)
     return said
 
 

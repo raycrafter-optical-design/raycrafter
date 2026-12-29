@@ -1,11 +1,11 @@
-"""The best MIRROR-SYMMETRIC relay, to compare the others with (#608).
+"""The best MIRROR-SYMMETRIC relay, for the list of a 1:1 relay (#608).
 
 A relay that keeps the beam's width may be the same lenses twice, the second half turned round. That
 halves the number of different parts to buy and mount, and the second half then undoes the first
 one's coma, distortion and lateral colour. What the two halves do to spherical aberration,
 astigmatism, field curvature and axial colour adds up, and there two different halves can do better.
-So nothing makes the search itself (``relay_lists``) keep to symmetry, and what symmetry costs is
-said beside its result.
+So nothing makes the search itself (``relay_lists``) keep to symmetry: ``relay_search`` ranks the best
+symmetric relay with the designs found, by the same figure, and says what symmetry costs.
 
 ``mirror_pairs`` makes the best such relays of one focal length: every scan lens of the lists with
 its own mirror image as the tube lens, then each lens of the best exchanged for every other, in both

@@ -194,6 +194,7 @@ def quality_by_lens_count(
     counts: Sequence[int] = LENS_COUNTS,
     ended: bool = False,
     rule: CountRule = STREHL_RULE,
+    first: Any = None,
 ) -> list[Any]:
     """The best design of each number of lenses.
 
@@ -215,6 +216,9 @@ def quality_by_lens_count(
     ended : bool, optional
         True if the search was ended early: a number of lenses without a design may well have one.
     rule : CountRule, optional
+    first : FoundDesign, optional
+        One of ``designs`` to take for its number of lenses if none has a higher figure, though a
+        shorter one may be as good.
 
     Returns
     -------
@@ -245,6 +249,8 @@ def quality_by_lens_count(
             and rule.score(each)[1] >= highest[1] - rule.as_good
         ]
         best = min(as_good, key=lambda each: (id(each) not in positions, rule.length_mm(each)))
+        if any(each is first for each in known) and rule.score(first) == highest:
+            best = first
         note = next((what for each, what in extra if each is best), "")
         if not was_searched:
             note = f"not searched: this is {note}"

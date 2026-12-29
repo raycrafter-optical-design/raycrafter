@@ -265,7 +265,8 @@ class ReportedDesign:
     notes : tuple of str
         What to know before building it.
     title : str
-        For a design beside the list, what it is: "Best single lens". Empty for one found.
+        For a design beside the list, what it is: "Best single lens". For one found, what sets it apart
+        from the others: "Symmetric, 2 different lenses"; most have none.
     also : str
         Another lens to buy that this design stands for, as the two have the same optics.
     doubt : str

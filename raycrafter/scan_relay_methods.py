@@ -132,8 +132,9 @@ class ScanRelayMethods:
         RelayResult
             ``gain``: what searching for both together gains at most, in a sentence. ``designs``: best
             first, each with ``relay`` (magnification, wander, lateral colour, lengths) and
-            ``light_sentence()``; ``symmetric``, where the beam keeps its width: the best relay whose
-            second half is the first turned round, and ``symmetry``, what that costs, in a sentence;
+            ``light_sentence()``. Where the beam keeps its width the best relay whose second half is
+            the first turned round is one of them, as one more than ``designs`` asks for if need be:
+            ``symmetric`` is that design, and ``symmetry`` says what symmetry costs;
             ``apart``, the best two found apart; ``bought_lens`` and
             ``others_to_buy``, pairs to buy, each at its own magnification; ``plossls``, the best two
             Plossl pairs of achromats; ``scan_lens_twice`` and ``other_scan_lenses_twice``, where the

@@ -568,7 +568,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 - Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made
   follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
   `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
-  for the objective, and no places "in the image"). Beside the designs: at 1:1 the best symmetric relay and the best scan lens bought twice, always two Plössl pairs (#608), `apart` and the first pair to buy, with how much of
+  for the objective, and no places "in the image"). At 1:1 the best symmetric relay is one of the designs, marked by its `title` (`SYMMETRIC_KEY` beside them is only in past searches). Beside the designs: at 1:1 the best scan lens bought twice, always two Plössl pairs (#608), `apart` and the first pair to buy, with how much of
   the back aperture it fills. Those in `LIST_ONLY_KEYS` have no tile in the strip (`CountStrip`), which has no room, and are named in their row of the list instead (`two_lines`). The same code makes a second form and entry, *Relay one scan mirror onto the next* (`MIRROR_RELAY`;
   `scan_and_tube_form(to_mirror=True)`, `joined_form(to_mirror=True)`): the beam's width on that mirror in place of the objective's
   rows; no text of it may speak of an objective (a test looks). `run` is one for both: the values say which (`onto_mirror`: only

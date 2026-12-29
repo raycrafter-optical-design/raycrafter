@@ -227,8 +227,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - `c.relay_symmetric` (#608): `mirror_pairs`, at magnification 1 only (`SAME_MAGNIFICATION`), for 2 + 2 and 3 + 3: the scan lens lists
     with their own mirror image as tube lens, lenses exchanged two at a time, gaps tied (`polish(mirrored=True)`);
-    `is_mirror_pair` (same part numbers, gaps within `SAME_GAP_MM`; the two mirrors' distances may differ a little). ONLY a
-    comparison (`RelayResult.symmetric`, `symmetry`): the ranked designs are the same to the last bit with and without it. `SearchedRelays.symmetric`.
+    `is_mirror_pair` (same part numbers, gaps within `SAME_GAP_MM`; the two mirrors' distances may differ a little). `SearchedRelays.symmetric`.
+    `c.relay_search` ranks the best with the designs (`_with_symmetric`: one row more than asked for; none if the list has the same relay,
+    `_same_relay`, or a symmetric one as good), judged last of them by the same builds: the others keep figures and order. `RelayDesign.is_mirror_pair`,
+    `symmetric_words` (its mark), `RelayResult.symmetric` (that design), `symmetry`. If it is first, `compare_lens_counts(first=)` names it.
   - `c.relay_plossl` (#608): `best_plossls`: two Plössl pairs, each one achromat twice as `plossl.face_as_plossl` puts them; all scan
     x tube pairs of about the ratio (`RATIO_REACH`, `FOCAL_REACH`: first that gives any), only the mirror moved (`RelayTask.settled`). `RelayResult.plossls`.
   - `c.relay_to_buy`: `_pairs_to_buy` (scan lens + tube lens) and at magnification 1 `scan_lenses_twice` (the second `reversed`; both

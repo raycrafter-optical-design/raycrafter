@@ -486,7 +486,7 @@ def _in_brief(design: ReportedDesign) -> dict:
         "places": {where: value for where, value in design.places},
         "facts": {fact.name: fact.value for fact in design.facts[:FACTS_IN_BRIEF]},
         **({"new_lens": design.swapped.part_number} if design.swapped else {}),
-        **({"notes": list(design.notes)} if design.title else {}),
+        **({} if design.tie_group else {"notes": list(design.notes)}),
     }
 
 

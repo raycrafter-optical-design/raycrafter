@@ -268,9 +268,9 @@ aperture they fill. W: no pair in the catalogue magnifies 5 x; a beam that is to
 D: the scanner is on the bench only in a second, named design. W: a relay is judged with the source plane at the mirror's middle.
 N: not tried: more than three lenses in either part; a third focus or a field lens at the image.
 
-### 261228 The best symmetric relay is a comparison, not a choice or a constraint (#608)
-D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own and
-shown beside the designs. The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
+### 261228 The search is not kept to symmetry, and there is no choice (#608)
+D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own
+(shown: 261229 below). The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
 choice in the form. W: people expect a 1:1 relay to be symmetric and found the results odd; but the second half cancels only the
 first's coma, distortion and lateral colour, while spherical aberration, astigmatism, field curvature and axial colour add up, and two
 different halves can cancel some of those. For 4 mm at 13 deg, 920 to 1040 nm (merit in waves): 2 + 2 symmetric 0.087, which the search
@@ -408,3 +408,11 @@ W: Thorlabs' file stops at 14.5 deg, before any light is lost; all of a 6 mm bea
 (`BOX_VENDOR_FIELD_DEG`).
 D: a box's caveats go in `whitebox.BOX_NOTES` (the entry's `notes`), not in the stated clear aperture of #145. W: `c.clear_aperture` leaves out black boxes, and the drawing's
 35.4 mm is of one end only. The LSM54-850 has the same optics in Thorlabs' files (Zemax's rays are identical), so the two are listed apart only for their image planes and wavelengths.
+
+### 261229 The best symmetric relay is ranked with the designs (#608)
+D: it takes its place in the list by the same figure and builds, as one row more than asked for, marked with its different lenses to buy.
+Supersedes 261228, where it stood beside the designs. W: with a small catalogue it came out slightly ahead, 0.72 against 0.70, and yet
+the advice named another. One row more, so that it pushes no design out; judged last, so that the others' figures stay the same.
+D: the same relay is the same lenses with the gaps in each half within what a mount holds; the found one then stays and is marked. W: the
+search may find the same lenses at gaps millimetres off, as good but not symmetric: that is another design.
+D: if it is first, the advice names it for its number of lenses, though a shorter one is as good; whether more lenses are worth it is judged as before.
