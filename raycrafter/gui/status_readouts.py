@@ -23,6 +23,7 @@ from raycrafter.core.detector_parts import (
     housing_warnings,
     short_housing_warning,
 )
+from raycrafter.core.glass_path import extrapolated_index_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
@@ -31,6 +32,7 @@ from raycrafter.core.plate_tilt import tilted_plates
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     collimation_status_texts,
+    collimation_tooltip,
     f_number_text,
     focal_length_text,
     image_point_text,
@@ -161,14 +163,6 @@ def paint_readouts(widget: QLabel | QPushButton) -> None:
         painter.drawText(x, baseline, MORE_MARK)
 
 
-COLLIMATED_TOOLTIP = (
-    "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
-    "little.\nShown for the selected field after the last lens: RMS divergence, with the "
-    "diffraction angle as the limit;\nbeam diameter (output over input); angular "
-    "magnification."
-)
-
-
 class StatusReadouts(QLabel):
     """One line of readouts: those of the image at the image plane or, while the
     output is collimated and they mean little, of the output; then any stop warnings.
@@ -179,7 +173,8 @@ class StatusReadouts(QLabel):
     the stop does not: it names an element, which the change may have removed. Nor do the
     black-box warnings, which name a box: they take a build and a trace of every field, so are
     worked out at each change but not during a drag, which moves elements but removes none. So
-    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium, and those of
+    are the immersion warnings (``immersion_warnings``): a drag changes no gap's medium, those of a
+    glass beyond its formula's wavelengths (``extrapolated_index_warnings``), those of
     lenses in one another's way at a beam splitter cube (``arm_clashes``, #592), and of elements
     inside a named detector's housing (``detector_parts``, #593). The light
     outside a lens's stated clear aperture (#145) is weighed when no drag is on, and only if the
@@ -205,6 +200,7 @@ class StatusReadouts(QLabel):
         self._black_box_notes: list[BoxNote] = []  # a box used beyond its fit (#575)
         self._immersion_warnings: list[str] = []  # objectives whose water is missing (#318)
         self._scanner_warnings: list[str] = []  # two fast scanners (#451)
+        self._index_warnings: list[str] = []  # a glass beyond its formula's wavelengths
         self._clashes: list[tuple[int, int]] = []  # lenses in one another's way at a cube (#592)
         self._in_housing: list[int] = []  # elements inside a named detector's housing (#593)
         self._outside_clear: list[LightOutside] = []  # beyond a stated clear aperture (#145)
@@ -254,6 +250,7 @@ class StatusReadouts(QLabel):
             self._black_box_notes = black_box_notes(model.state)
             self._immersion_warnings = immersion_warnings(model.state)
             self._scanner_warnings = scanner_warnings(model.state)
+            self._index_warnings = extrapolated_index_warnings(model.state)
             self._clashes = clashes(model.state)
             self._in_housing = elements_in_housing(model.state)
             lit_outside = bool(fast_trace.lit_outside_clear)
@@ -286,7 +283,9 @@ class StatusReadouts(QLabel):
         self._output = model.compute_collimation()
         self._f_number = None
         self._sections = model.compute_section_summaries()
-        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal()
+        self._nearly_afocal = not self._output.is_collimated and model.is_nearly_afocal(
+            self._output
+        )
         if not self._output.is_collimated and not self._nearly_afocal:
             sections = self._sections
             if sections is None:
@@ -325,10 +324,10 @@ class StatusReadouts(QLabel):
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
-        readouts += self._immersion_warnings + self._scanner_warnings
+        readouts += self._immersion_warnings + self._scanner_warnings + self._index_warnings
         self.setText(READOUT_SEPARATOR.join(readouts))
-        if collimated:
-            tip = COLLIMATED_TOOLTIP
+        if output is not None and collimated:
+            tip = collimation_tooltip(output)
         else:
             tip = F_NUMBER_HELP if self._f_number is not None else ""
         in_full = [note.full for note in self._black_box_notes]

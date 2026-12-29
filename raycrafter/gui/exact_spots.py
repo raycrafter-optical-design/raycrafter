@@ -109,7 +109,9 @@ class ExactSpots:
         self.drawn_design = drawn_design
         self.show_fresh = show_fresh
         self.failed = failed
-        self.is_paused: Callable[[], bool] = lambda: False  # the main window's is_dragging
+        # While something is dragged, or the window is still at its slower plots, which a second
+        # thread would hold up
+        self.is_paused: Callable[[], bool] = lambda: False
         self.took_ms = 0.0  # the last pass handed to ``show``
         self.generation = 0  # bumped by every change; older results are dropped
         self._wait_ms = STILL_MS
@@ -149,8 +151,8 @@ class ExactSpots:
         self.timer.start(self._wait_ms)
 
     def _start(self) -> None:
-        if self.is_paused():  # something is held, though it has not moved yet
-            self.timer.start(self._wait_ms)
+        if self.is_paused():  # e.g. something is held, though it has not moved yet
+            self.timer.start(HELD_BACK_MS)  # ask again soon, not after the whole wait
             return
         if self._is_running:
             self._is_due = True

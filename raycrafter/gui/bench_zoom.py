@@ -7,6 +7,10 @@ anything with the middle one. The view of the whole design (``SideView.fitted_z_
 ``fitted_y_range``) is the furthest out; there, scrolling does nothing, so a stray swipe cannot
 move the bench. "Fit" (``gui.view_buttons``, and View > Zoom to fit) goes back to it.
 
+"1:1" (the same pill, and View > True scale) draws z and y at the same scale, so that a lens on a
+long bench is not squeezed: the whole height is shown, and as much of the axis as then fits. It is a
+kind of zoom too: scrolling moves along the bench, zooming in keeps it, and "Fit" leaves it.
+
 ``BenchZoom`` holds what is on screen while zoomed in; an edit of the design leaves that alone.
 Zooming and panning only redraw: nothing optical is worked out.
 """
@@ -48,6 +52,16 @@ def limited_shift(shown: AxisRange, fitted: AxisRange, shift: float) -> AxisRang
     return new_low, new_low + length
 
 
+def brought_back(shown: AxisRange, fitted: AxisRange) -> AxisRange:
+    """``shown`` as it is if any of ``fitted`` is in it, else moved to the nearer end of that."""
+    length = shown[1] - shown[0]
+    if shown[0] >= fitted[1]:
+        return fitted[1] - length, fitted[1]
+    if shown[1] <= fitted[0]:
+        return fitted[0], fitted[0] + length
+    return shown
+
+
 def zoomed_range(shown: AxisRange, fitted: AxisRange, factor: float, anchor: float) -> AxisRange:
     """``shown`` zoomed in by ``factor`` (below 1: out) with ``anchor`` (mm) kept where it is on
     screen, as far as ``fitted`` allows; ``fitted`` itself once all of it would show."""
@@ -87,12 +101,15 @@ class BenchZoom(QObject):
     """
 
     zoomed_changed = pyqtSignal(bool)  # zoomed in (True), or back to the whole view (False)
+    true_scale_changed = pyqtSignal(bool)
 
     def __init__(self, view: SideView) -> None:
         super().__init__(view)
         self.view = view
         # The z and y ranges on screen while zoomed in; None while the whole view is shown.
         self.ranges: tuple[AxisRange, AxisRange] | None = None
+        self.true_scale = False  # z and y are drawn at the same scale
+        self._whole_height = True  # the y range on screen is all of the fitted one
         self.is_moving = False  # during a gesture: many rays are then drawn quickly
         self._fitted_number_width_px = 0.0  # see _hold_plot_width
         self._scrolling_zooms = False  # what the scroll that may now coast on was doing
@@ -101,10 +118,11 @@ class BenchZoom(QObject):
         self._settle_timer.setInterval(SETTLE_MS)
         self._settle_timer.timeout.connect(self._on_settled)
         view.getPlotItem().vb.dragged.connect(self.pan)
+        view.getPlotItem().vb.sigResized.connect(self._keep_true_scale)
 
     @property
     def is_zoomed(self) -> bool:
-        """True while less than the whole view is shown."""
+        """True while something else than the whole view is shown, true scale included."""
         return self.ranges is not None
 
     # ------------------------------------------------------------------ changing the view
@@ -120,11 +138,11 @@ class BenchZoom(QObject):
         # A pointer over the axis numbers counts as at the edge of the plot.
         anchor_z = min(max(point.x(), z_range[0]), z_range[1])
         anchor_y = min(max(point.y(), y_range[0]), y_range[1])
-        self._show(
-            zoomed_range(z_range, self.view.fitted_z_range, factor, anchor_z),
-            zoomed_range(y_range, self.view.fitted_y_range, factor, anchor_y),
-            by_gesture=True,
-        )
+        new_y_range = zoomed_range(y_range, self.view.fitted_y_range, factor, anchor_y)
+        if self.true_scale:  # the whole height is the furthest out, also along z
+            factor = (y_range[1] - y_range[0]) / (new_y_range[1] - new_y_range[0])
+        new_z_range = zoomed_range(z_range, self.view.fitted_z_range, factor, anchor_z)
+        self._show(new_z_range, new_y_range, by_gesture=True)
 
     def pan(self, moved_px: QPointF) -> None:
         """Move the picture by this much on screen, if zoomed in and nothing is dragged."""
@@ -140,19 +158,72 @@ class BenchZoom(QObject):
 
     def fit(self) -> None:
         """Go back to the view of the whole design."""
+        was_true_scale, self.true_scale = self.true_scale, False
         if self.is_zoomed:
             self._show(self.view.fitted_z_range, self.view.fitted_y_range)
+        if was_true_scale:
+            self.true_scale_changed.emit(False)
+
+    def show_true_scale(self, centre_z: float | None = None) -> None:
+        """Show the whole height with z at the same scale: about ``centre_z`` (mm), or what is in
+        the middle of a zoomed view, or else from the start of the bench."""
+        if self.true_scale or self.view.is_dragging():
+            return
+        (low, high), fitted = self._shown()[0], self.view.fitted_z_range
+        length = self._true_length(self.view.fitted_y_range)
+        if centre_z is None:
+            centre_z = 0.5 * (low + high) if self.is_zoomed else fitted[0] + 0.5 * length
+        self.true_scale = True
+        inside = (fitted[0], fitted[0] + length)
+        self._show(
+            limited_shift(inside, fitted, centre_z - 0.5 * length - fitted[0]),
+            self.view.fitted_y_range,
+        )
+        self.true_scale_changed.emit(True)
+
+    def set_true_scale(self, on: bool) -> None:
+        """Draw z and y at the same scale, or fit the whole bench again."""
+        if on:
+            self.show_true_scale()
+        else:
+            self.fit()
+
+    def _true_length(self, y_range: AxisRange) -> float:
+        """The length of the axis (mm) that fits across the plot at the scale of ``y_range``."""
+        plot = self.view.getPlotItem().vb
+        return (y_range[1] - y_range[0]) * plot.width() / max(plot.height(), 1.0)
+
+    def _at_true_scale(self, z_range: AxisRange, y_range: AxisRange) -> AxisRange:
+        """``z_range`` made as long as true scale takes, about its middle; a bench that is shorter
+        stands in the middle of the view."""
+        fitted = self.view.fitted_z_range
+        length = self._true_length(y_range)
+        if length >= fitted[1] - fitted[0]:
+            low = 0.5 * (sum(fitted) - length)
+            return low, low + length
+        if abs(length - (z_range[1] - z_range[0])) < 1e-9 * length:
+            return z_range
+        inside = (fitted[0], fitted[0] + length)
+        return limited_shift(inside, fitted, 0.5 * (sum(z_range) - length) - fitted[0])
+
+    def _keep_true_scale(self, *_args) -> None:
+        """The plot has another size now."""
+        if self.true_scale:
+            self._show(*self._shown())
 
     def follow_fitted_ranges(self) -> None:
         """The design's own ranges have changed. While zoomed in, what is on screen stays, so
         that an edit does not make the view jump; only an axis of which more is shown than the
-        whole view now has goes back to that."""
+        whole view now has goes back to that. A view that the design is no longer in, as another
+        one is much shorter, moves to the end of it."""
         z_range, y_range = (
-            fitted if shown[1] - shown[0] >= fitted[1] - fitted[0] else shown
+            fitted if shown[1] - shown[0] >= fitted[1] - fitted[0] else brought_back(shown, fitted)
             for shown, fitted in zip(
                 self._shown(), (self.view.fitted_z_range, self.view.fitted_y_range)
             )
         )
+        if self.true_scale and self._whole_height:
+            y_range = self.view.fitted_y_range  # a taller part shows whole
         self._show(z_range, y_range)
 
     def end_z_at(self, z_mm: float) -> None:
@@ -177,8 +248,12 @@ class BenchZoom(QObject):
 
     def _show(self, z_range: AxisRange, y_range: AxisRange, by_gesture: bool = False) -> None:
         was_zoomed = self.is_zoomed
+        if self.true_scale:
+            z_range = self._at_true_scale(z_range, y_range)
+        self._whole_height = y_range == self.view.fitted_y_range
         whole_view = (self.view.fitted_z_range, self.view.fitted_y_range)
-        self.ranges = None if (z_range, y_range) == whole_view else (z_range, y_range)
+        is_whole = (z_range, y_range) == whole_view and not self.true_scale
+        self.ranges = None if is_whole else (z_range, y_range)
         if by_gesture:
             self._settle_timer.start()
             if not self.is_moving:
@@ -248,8 +323,11 @@ class BenchZoom(QObject):
         moved_px = QPointF(event.pixelDelta())  # a trackpad's; a mouse wheel has none
         if moved_px.isNull():
             moved_px = QPointF(event.angleDelta()) * (PAN_PER_NOTCH_PX / WHEEL_NOTCH)
-        holds_shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        if holds_shift and moved_px.x() == 0.0:  # along the axis, for a wheel that only goes
+            along = self._whole_height  # a wheel has nowhere else to go
+        else:
+            along = False
+        along |= bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if along and moved_px.x() == 0.0:  # along the axis, for a wheel that only goes
             moved_px = QPointF(moved_px.y(), 0.0)  # up and down (macOS swaps them itself)
         self.pan(moved_px)
 

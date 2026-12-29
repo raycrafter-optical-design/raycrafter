@@ -45,6 +45,7 @@ read.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -120,6 +121,8 @@ OBSTRUCTION = "obstruction"
 MOUNT = "mount"  # a cage cube's body (#450)
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
+_AROUND = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
+COS_AROUND, SIN_AROUND = np.cos(_AROUND), np.sin(_AROUND)
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
 SIDE_STEPS = 16  # each side of a rectangular lens is drawn as this many straight pieces
 RAY_RINGS = 3  # each field shows its central ray and this many rings of rays about it
@@ -227,27 +230,34 @@ def _revolve(profile_radius: np.ndarray, profile_z: np.ndarray) -> Mesh:
     out to the rim, across to the back surface and in to its middle: that is, towards -z
     where the profile moves away from the axis.
     """
-    angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
     # One ring of AROUND_STEPS vertices for each point of the profile. A point on the axis
     # gives a ring of coincident vertices, which draws as the middle of a fan.
-    x = np.outer(profile_radius, np.cos(angles))
-    y = np.outer(profile_radius, np.sin(angles))
+    x = np.outer(profile_radius, COS_AROUND)
+    y = np.outer(profile_radius, SIN_AROUND)
     z = np.repeat(profile_z[:, np.newaxis], AROUND_STEPS, axis=1)
     vertices = np.stack([x, y, z], axis=-1).reshape(-1, 3)
+    return Mesh(vertices, _faces_between_rings(tuple((profile_radius > 0.0).tolist())))
 
-    numbers = np.arange(vertices.shape[0]).reshape(profile_radius.size, AROUND_STEPS)
+
+@functools.lru_cache(maxsize=64)
+def _faces_between_rings(off_axis: tuple[bool, ...]) -> np.ndarray:
+    """The triangles of ``_revolve``, which are the same for every profile of as many points;
+    ``off_axis`` says which points are not on the axis. Read-only, as many meshes share them."""
+    numbers = np.arange(len(off_axis) * AROUND_STEPS).reshape(-1, AROUND_STEPS)
     next_around = np.roll(numbers, -1, axis=1)
     faces = []
-    for ring in range(profile_radius.size - 1):
+    for ring in range(len(off_axis) - 1):
         here, here_next = numbers[ring], next_around[ring]
         there, there_next = numbers[ring + 1], next_around[ring + 1]
         # The quadrilateral between two rings as two triangles; on the axis one of the two
         # has no area and is left out.
-        if profile_radius[ring] > 0.0:
+        if off_axis[ring]:
             faces.append(np.column_stack([here, here_next, there_next]))
-        if profile_radius[ring + 1] > 0.0:
+        if off_axis[ring + 1]:
             faces.append(np.column_stack([here, there_next, there]))
-    return Mesh(vertices, np.concatenate(faces))
+    joined = np.concatenate(faces)
+    joined.flags.writeable = False
+    return joined
 
 
 def disc(radius_mm: float, z_mm: float) -> Mesh:
@@ -996,7 +1006,9 @@ def build_scene(state: OpticalState, show_cube_ways: bool = True) -> Scene:
         default=MINIMUM_PLANE_RADIUS_MM,
     )
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
-    open_diameters_mm = trace_fast(state).aperture_open_diameters_mm
+    # How wide an open aperture is comes from the light: a trace that nothing else here needs.
+    has_apertures = any(isinstance(element, PlacedAperture) for element in state.elements)
+    open_diameters_mm = trace_fast(state).aperture_open_diameters_mm if has_apertures else {}
     objects = []
     mirrors_before = 0  # an element is on the leg after the mirrors in front of it in the order
     for index, element in enumerate(state.elements):

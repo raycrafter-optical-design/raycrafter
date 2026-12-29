@@ -59,6 +59,7 @@ from raycrafter.control.tool_names import (
 )
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import DesignTools
+from raycrafter.gui.open_searches import open_searches
 from raycrafter.gui.safety_net import run_part_guarded
 
 # The tools that do what File > New, Open and Import do: the design then counts as saved.
@@ -163,6 +164,7 @@ class AgentLink(QObject):
         self.sender_name = sender
         self.tools = DesignTools(window.model)
         self.tools.report_source = lambda: window.tolerancing.report_snapshot()  # #295
+        self.tools.search_source = lambda: open_searches(window)  # #608
         self.tools.image_plane_placed = self._note_image_plane_placed
         self._image_plane_placed = False  # by the edit under way
         self._state_before = window.model.state  # a copy from before the edit under way

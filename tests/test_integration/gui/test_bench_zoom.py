@@ -124,7 +124,7 @@ def test_the_view_is_the_fitted_one_until_zoomed(window):
     zoom_in(window, 200.0, notches=-5)  # and there is nothing further out
     assert shown_ranges(window) == approx_ranges(fitted)
     assert not view.zoom.is_zoomed
-    assert not window.view_buttons.fit_button.isVisible()
+    assert window.view_buttons.fit_button.text() == "1:1"
     assert not window.zoom_to_fit_action.isEnabled()
 
 
@@ -261,7 +261,7 @@ def test_the_ways_back_give_the_view_there_was(window, way_back):
     others = [buttons.section_button.geometry(), view.geometry()]
 
     zoom_in(window, 20.0)
-    assert buttons.fit_button.isVisible() and window.zoom_to_fit_action.isEnabled()
+    assert buttons.fit_button.text() == "Fit" and window.zoom_to_fit_action.isEnabled()
     assert [buttons.section_button.geometry(), view.geometry()] == others  # nothing moved
     if way_back == "button":
         buttons.fit_button.click()
@@ -272,10 +272,97 @@ def test_the_ways_back_give_the_view_there_was(window, way_back):
     QApplication.processEvents()
 
     assert shown_ranges(window) == approx_ranges(before)
-    assert not buttons.fit_button.isVisible() and not window.zoom_to_fit_action.isEnabled()
+    assert buttons.fit_button.text() == "1:1" and not window.zoom_to_fit_action.isEnabled()
     for label, place in zip(labels, label_places):
         assert label.pos().x() == pytest.approx(place.x(), abs=0.5)
     assert all(label.held_at_edge for label in view.plane_labels())
+
+
+def mm_per_pixel_along_over_across(window) -> float:
+    along, across = window.side_view.getPlotItem().vb.viewPixelSize()
+    return along / across
+
+
+def settle() -> None:
+    for _ in range(5):
+        QApplication.processEvents()
+
+
+def length_of(axis_range) -> float:
+    return axis_range[1] - axis_range[0]
+
+
+def test_true_scale_shows_the_whole_height_and_scrolls_along_the_bench(window):
+    view, button = window.side_view, window.view_buttons.fit_button
+    before, others = shown_ranges(window), [button.geometry(), view.geometry()]
+    assert mm_per_pixel_along_over_across(window) > 1.2  # squeezed along the axis
+    button.click()
+    settle()
+    assert mm_per_pixel_along_over_across(window) == pytest.approx(1.0, abs=1e-3)
+    z_range, y_range = shown_ranges(window)
+    assert tuple(y_range) == pytest.approx(view.fitted_y_range)
+    assert z_range[0] == pytest.approx(view.fitted_z_range[0])  # from the start of the bench
+    assert button.text() == "Fit" and window.true_scale_action.isChecked()
+    assert [button.geometry(), view.geometry()] == others
+
+    scroll(window, 30.0, QPoint(0, -120))  # a plain mouse wheel has only the axis to go along
+    assert shown_ranges(window)[0][0] > z_range[0]
+    assert tuple(shown_ranges(window)[1]) == pytest.approx(view.fitted_y_range)
+    for _ in range(100):
+        scroll(window, sum(shown_ranges(window)[0]) / 2, QPoint(0, -120))
+    room = EDGE_ROOM_FRACTION * length_of(z_range)
+    end = shown_ranges(window)[0][1]
+    assert view.fitted_z_range[1] - 1e-6 <= end <= view.fitted_z_range[1] + room
+
+    button.click()
+    settle()
+    assert shown_ranges(window) == approx_ranges(before)
+    assert not window.true_scale_action.isChecked()
+
+
+def test_true_scale_stays_through_zooming_resizing_and_edits(window):
+    view = window.side_view
+    window.true_scale_action.setChecked(True)
+    settle()
+    whole_length = length_of(shown_ranges(window)[0])
+    zoom_in(window, 40.0, notches=4)
+    assert mm_per_pixel_along_over_across(window) == pytest.approx(1.0, abs=1e-3)
+    assert length_of(shown_ranges(window)[0]) < 0.5 * whole_length
+    zoom_in(window, 40.0, notches=-20)  # no further out than the whole height
+    assert length_of(shown_ranges(window)[0]) == pytest.approx(whole_length)
+    window.resize(1000, 700)
+    settle()
+    assert mm_per_pixel_along_over_across(window) == pytest.approx(1.0, abs=1e-3)
+    window.model.add_lens("LA1050")  # taller than what there is
+    view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    settle()
+    assert mm_per_pixel_along_over_across(window) == pytest.approx(1.0, abs=1e-3)
+    assert tuple(shown_ranges(window)[1]) == pytest.approx(view.fitted_y_range)
+    window.zoom_to_fit_action.trigger()
+    assert not window.true_scale_action.isChecked()
+
+
+def test_true_scale_starts_at_the_selected_lens(window):
+    view = window.side_view
+    window.resize(700, 900)
+    settle()
+    view.set_selected_element(1)
+    window.view_buttons.fit_button.click()
+    settle()
+    lens = window.model.state.elements[1]
+    low, high = shown_ranges(window)[0]
+    assert low < lens.z and lens.back_z < high
+
+
+def test_a_bench_shorter_than_the_view_stands_in_its_middle_at_true_scale(window):
+    view = window.side_view
+    view.fitted_z_range = (0.0, 20.0)
+    view.zoom.show_true_scale()
+    settle()
+    assert mm_per_pixel_along_over_across(window) == pytest.approx(1.0, abs=1e-3)
+    low, high = shown_ranges(window)[0]
+    assert high - low > 20.0 and 0.5 * (low + high) == pytest.approx(10.0)
 
 
 def test_another_design_is_shown_whole_but_an_undo_keeps_the_view(window):
@@ -290,6 +377,25 @@ def test_another_design_is_shown_whole_but_an_undo_keeps_the_view(window):
     window.files.show_replaced_design()
     window.finish_pending_redraw()
     assert not view.zoom.is_zoomed
+
+
+def test_a_zoomed_view_follows_to_a_design_that_ends_before_it(window):
+    """A design kept with the project was switched to while the end of a longer one was zoomed in
+    on: the bench was empty, with no hint of where the design had gone."""
+    view = window.side_view
+    for name, image_z in (("short", 200.0), ("long", 900.0)):
+        window.model.state.image_z = image_z
+        window.recompute_and_redraw()
+        window.model.add_named_design(name, "")
+    zoom_in(window, 850.0)
+    low, high = view.shown_z_range
+    assert low > 500.0
+    window.design_bar.choose("short")
+    window.finish_pending_redraw()
+    assert view.zoom.is_zoomed
+    assert view.shown_z_range == pytest.approx(
+        (view.fitted_z_range[1] - (high - low), view.fitted_z_range[1])
+    )
 
 
 # ------------------------------------------------------------------------ editing while zoomed

@@ -51,6 +51,7 @@ from raycrafter.control.polarisation_tools import PolarisationTools, plate_prope
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
 from raycrafter.control.scanner_tools import ScannerTools
+from raycrafter.control.search_results_tools import SearchResultsTools
 from raycrafter.control.singlet_tools import SingletTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
@@ -238,6 +239,7 @@ class DesignTools(
     PlateTiltTools,
     GapSearchTools,
     LensSwapTools,
+    SearchResultsTools,
     FieldTools,
     UserPartTools,
     FileTools,

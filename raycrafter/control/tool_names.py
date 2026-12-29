@@ -59,6 +59,7 @@ READ_ONLY_TOOL_NAMES = [
     "compare_designs",
     "get_tolerances",
     "get_open_tolerance_report",
+    "get_open_search_results",
     "run_tolerance_analysis",
     "evaluate_errors",
     "write_tolerance_report",

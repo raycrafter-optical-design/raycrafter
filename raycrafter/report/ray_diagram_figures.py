@@ -70,7 +70,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import linking
-from raycrafter.report.cube_ways_figure import draw_cube_ways
+from raycrafter.report.cube_ways_figure import Words, clear_cube_words, draw_cube_ways
 from raycrafter.report.figures import new_axes
 from raycrafter.report.tag_placement import place_tag
 
@@ -248,7 +248,7 @@ def draw_mirror_tags(
     """The tags of the mirrors (``mirror_tags``), each clear of the other tags, the light and the
     lenses (``tag_placement``). Everything else must be drawn already."""
     drawn = drawn_state(state, section)
-    axis_lines = tuple(line for line in axes.lines if line.get_gid() == OPTICAL_AXIS_ID)
+    axis_lines = optical_axis_lines(axes)
     for tag in mirror_tags(state, section, turns_shown):
         parts = [drawn.elements[index] for index in tag.indices]
         mirrors = [each for each in parts if isinstance(each, PlacedMirror)]  # all of them
@@ -567,8 +567,11 @@ def draw_ray_diagram(
     if scattered is not None:
         draw_scattered_light(axes, scattered)
     colours = field_colours(state)
-    draw_bench(axes, state, fast_trace, colours, range(len(colours)), section, annotations, stamps)
+    words = draw_bench(
+        axes, state, fast_trace, colours, range(len(colours)), section, annotations, stamps
+    )
     draw_mirror_tags(axes, state, section)
+    clear_cube_words(axes, words, optical_axis_lines(axes))
     return figure
 
 
@@ -581,7 +584,7 @@ def draw_bench(
     section: str = Y_SECTION,
     annotations: Annotations | None = None,
     stamps: bool = True,
-) -> None:
+) -> list[Words]:
     """Everything of a side view but the mirrors' tags, on axes whose limits are set.
 
     Parameters
@@ -602,6 +605,11 @@ def draw_bench(
         The teaching overlays (y-z section only).
     stamps : bool
         False to write no name across a black box.
+
+    Returns
+    -------
+    list of Words
+        A cube's shares, for ``clear_cube_words`` once the mirrors' tags are drawn.
     """
     field_paths = drawn_paths(drawn_light(state, fast_trace.paths, section), section)
     state = drawn_state(state, section)
@@ -623,7 +631,7 @@ def draw_bench(
                 alpha=ray_alpha,
                 gid=f"field-{field_index}",
             )
-    draw_cube_ways(axes, state, field_paths, ray_alpha, colours)
+    cube_words = draw_cube_ways(axes, state, field_paths, ray_alpha, colours)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
     for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
@@ -705,6 +713,12 @@ def draw_bench(
         zorder=6,
         bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
     )
+    return cube_words
+
+
+def optical_axis_lines(axes) -> tuple:
+    """The line of the optical axis, which a tag may cover."""
+    return tuple(line for line in axes.lines if line.get_gid() == OPTICAL_AXIS_ID)
 
 
 def draw_annotations(

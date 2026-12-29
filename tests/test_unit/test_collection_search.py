@@ -459,6 +459,30 @@ def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     json.dumps(collection_results.result_to_plain(found))  # plain data
 
 
+def test_a_first_try_that_the_search_finds_too_is_one_design_with_one_figure(found):
+    """The same two lenses stood in the list twice, with two different figures."""
+    lenses = [(design.lenses, design.turned) for design in found.designs]
+    tried = found.first_try
+    assert len(set(lenses)) == len(lenses)
+    assert found.first_try_is_listed == ((tried.lenses, tried.turned) in lenses)
+    listed, best = found.designs[-1], found.designs[0]
+    for difference, better in (
+        (0.01, 0),
+        (-0.01, 1),
+    ):  # the first try's arrangement, or the search's
+        first = replace(listed, ranking=listed.ranking + difference, rank=0)
+        designs, one = collection_results._first_try_once([best, listed], first)
+        assert one is (first, listed)[better] and designs[0] is best and designs[1] is one
+    turned = replace(listed, turned=tuple(not each for each in listed.turned))
+    assert collection_results._first_try_once([best, listed], turned) == ([best, listed], turned)
+    short = replace(listed, scene=replace(listed.scene, longest_mm=listed.length_mm - 5.0))
+    assert collection_results._first_try_once([best, short], short)[0][1] is short
+
+    once = replace(found, first_try=listed)
+    report = collection_adapter.report_of("", once).report
+    assert once.first_try_is_listed and not report.beside
+
+
 @pytest.mark.usefixtures("quick_search")
 def test_several_wavelengths_are_searched_together_and_agree_with_collection():
     scene = replace(KEPT, wavelengths_nm=(480.0, 650.0))

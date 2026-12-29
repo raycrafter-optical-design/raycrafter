@@ -22,10 +22,12 @@ from raycrafter.core import (
     scan_relay_adapter,
     tube_lens_adapter,
 )
+from raycrafter.core.build_fingerprint import made_with_now
 from raycrafter.core.search_curve import strehl_by_angle
 from raycrafter.core.search_forms import (
     BETTER_LENS,
     EXPANDER,
+    MIRROR_RELAY,
     ONTO_DETECTOR,
     SCAN_AND_TUBE,
     SCAN_LENS,
@@ -45,6 +47,7 @@ RUN: dict[str, Callable[..., SearchResult]] = {
     TUBE_LENS: tube_lens_adapter.run,
     SCAN_LENS: scan_lens_adapter.run,
     SCAN_AND_TUBE: scan_relay_adapter.run,
+    MIRROR_RELAY: scan_relay_adapter.run,  # the values say which of the two it is
     EXPANDER: expander_adapter.run,
     ONTO_DETECTOR: collection_adapter.run,
 }
@@ -56,7 +59,8 @@ RUN_ON_BENCH: dict[str, Callable[..., SearchResult]] = {
 
 
 def _answer(request: dict, replies: TextIO) -> dict:
-    """Run one search, sending its progress, and reply with its result."""
+    """Run one search, sending its progress, and reply with its result, and with the code that this
+    process runs: in a checkout it may be newer than that of the window."""
     if "curve_of" in request:
         return _answer_curve(request)
     sent: list[ReportedDesign | None] = [None]  # the best design that was sent last
@@ -83,7 +87,9 @@ def _answer(request: dict, replies: TextIO) -> dict:
         for key, each in result.on_bench.items()
     }
     report = report_to_plain(result.report)
-    return {"result": {"report": report, "benches": benches, "versions": versions}}
+    made_with = asdict(made_with_now())
+    result_of = {"report": report, "benches": benches, "versions": versions}
+    return {"result": {**result_of, "made_with": made_with}}
 
 
 def _answer_curve(request: dict) -> dict:
@@ -101,4 +107,5 @@ def serve(requests: TextIO, replies: TextIO) -> None:
 
 
 if __name__ == "__main__":
+    made_with_now()  # read now: the files may be changed while a search runs
     run_worker(serve)

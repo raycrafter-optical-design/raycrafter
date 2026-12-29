@@ -4,7 +4,7 @@
 `c.zmx_insert` `c.optiland_json`
 `c.project_file` `c.project_elements` `c.project_fields` `c.project_values` `c.zmx_import` `c.zmx_import_grouping` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_stop` `c.zmx_import_object` `c.zmx_import_media`
-`c.zmx_import_catalogue` `c.zmx_emitter_points` `c.zmx_media` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
+`c.zmx_import_catalogue` `c.zmx_emitter_points` `c.zmx_media` `c.zmx_glass_range` `c.zmx_errors` `c.zmx_optiland_text` `c.zmx_fold_outline` `c.zmx_fold_angles` `c.zmx_return_tilt` `c.zmx_cube` `c.zmx_galvo` `c.zmx_scanner` `c.zmx_configurations` `c.zmx_plate` `c.zmx_export` `c.zmx_export_fields` `c.zmx_fold_export` `c.zmx_obstructions`
 `c.zmx_curved_mirror` `c.zmx_off_axis_mirror` `c.zmx_toroid` `c.zmx_cylinders` `c.zmx_reimport` `c.zmx_out_of_order`
 `c.zmx_virtual_stop` `c.zmx_thickness_solves` `c.zmx_system_lines`
 `c.zmx_plate_export`; the Bench file methods are
@@ -12,7 +12,7 @@
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_lens_sizes` (#145) `test_zmx_import_object` `test_zmx_front_stop_aiming`
-`test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
+`test_zmx_media` `test_zmx_glass_range` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`
 `test_zmx_curved_mirror` `test_zmx_off_axis_mirror` `test_zmx_export_fields` `test_zmx_scanner` `test_zmx_out_of_order` `test_zmx_configurations` `test_zmx_system_lines`
 `test_plate_tilt_files`, `test_zmx_cube` (its independent trace of a file, rims included: `tests/zmx_in_space.py`), `test_zmx_insert`, `test_zmx_thickness_solves`, `test_obstructions` (ZMX section); gui `test_files`.
 
@@ -148,6 +148,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `uses_named_medium` / `has_coated_window` / `has_coated_lens` (for `left_out_of_zmx`); reading: `medium_for_glass`,
   `aperture_for_face` (round or rectangular, #23), `window_from_plate` (round or rectangular; the
   rectangle must be on both faces). Its docstring says what a medium becomes.
+- `c.zmx_glass_range`: `zemax_range_um` / `refused_wavelengths_um`: where Zemax traces a catalogue glass (it stops at a
+  wavelength outside the formula's limits; OL carries the formula on). Zemax's own limits where OL's data have others
+  (most Ohara glasses, LF7): `material_data/zemax_glass_ranges.json`, made by `scripts/make_zemax_glass_ranges.py`. A
+  glass refused at any of the design's wavelengths (`zmx_media.written_as_index`) is written as a model glass
+  (`index_fit_for`), marked with `MATERIAL_MARKER` and read back by name (`marked_material`), as water is;
+  `glasses_written_as_index` tells the user (`left_out_of_zmx`). The fit need not be like the glass from F to C (unlike
+  `model_glass_for`): within 1e-6 at up to three wavelengths, 1e-5 to 3e-4 for more (the miss is said). A
+  glass within its limits is written by name, byte for byte as before.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
   in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
@@ -441,7 +449,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (the SP stays at that front, the beams fill the stop there, #556). A source plane on a surface
   in front of the first lens (gap 0, a cube's entry face) gets the marked surface too (#552).
   Beams that all pivot at one
-  `pivot_z_mm` off the source plane, collimated (#433; not the OAP-face case, #406): that surface is
+  `pivot_z_mm` off the source plane, or whose offsets have them all cross the axis at one place
+  (`_common_pivot_z`), collimated (#433; not the OAP-face case, #406): that surface is
   written even at gap 0 (or on an aperture in front of the source plane), and after the folds and
   spiders (before `write_scanners`) a virtual STOP goes in as surface 1 at the pivot, DISZ = z of
   that written surface - pivot (negative behind it), flat, no

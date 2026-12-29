@@ -5,14 +5,15 @@ they stay while one view replaces the other:
 
 - **y/z** (or **x/z**): names the section the side view shows; clicking it shows the other
   (``gui.section_switch``). Greyed while folded, if a fold leaves the other section.
-- **Fold** / **Unfold**: to its left, only while the design has fold mirrors (most designs have
+- **1:1** / **Fit**: to its left. 1:1 draws the bench at the same scale along and across, Fit goes back
+  to the whole of it, also from a zoomed view (``gui.bench_zoom``). Greyed over the folded view, which
+  is always at one scale.
+- **Fold** / **Unfold**: left of that, only while the design has fold mirrors (most designs have
   none, and show nothing there). It does what View > Folded side view does, and the two always
   agree.
-- **Fit**: left of the room of Fold, only while the side view is zoomed in (``gui.bench_zoom``);
-  it goes back to the view of the whole bench.
 
-The y/z pill is anchored to the corner and never moves; Fold and Fit pop in and out beside it, in
-room that is kept for them (CLAUDE.md "A control appearing or disappearing moves nothing else").
+The first two are anchored to the corner and never move; Fold pops in and out beside them
+(CLAUDE.md "A control appearing or disappearing moves nothing else").
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ FOLD_TIP = "Draw the bench folded"  # brief labels (CLAUDE.md "Tooltips")
 UNFOLD_TIP = "Draw the bench straight"
 FIT_WIDTH_PX = 38  # as the y/z pill
 FIT_TIP = "Show the whole bench"
+TRUE_SCALE_TIP = "Same scale along and across; scroll to move"
+FOLDED_SCALE_TIP = "The folded bench is always 1:1"
 
 
 class ViewButtons(QObject):
@@ -60,19 +63,18 @@ class ViewButtons(QObject):
         self.fold_button.hide()
         self.fold_button.clicked.connect(window.folded.action.toggle)
         window.folded.action.toggled.connect(self._label_fold_button)
-        self.fit_button = QPushButton("Fit", self.stack)
+        self.fit_button = QPushButton("1:1", self.stack)
         self.fit_button.setObjectName("viewPill")
         self.fit_button.setFixedWidth(FIT_WIDTH_PX)
-        self.fit_button.setToolTip(FIT_TIP)
-        self.fit_button.hide()
-        self.fit_button.clicked.connect(window.side_view.zoom.fit)
-        window.side_view.zoom.zoomed_changed.connect(self._show_fit_button)
+        self.fit_button.clicked.connect(self._change_scale)
+        window.side_view.zoom.zoomed_changed.connect(self._label_fit_button)
         for plot in (window.side_view.getPlotItem(), window.folded.view.getPlotItem()):
             plot.vb.sigResized.connect(self.place)
         self.stack.currentChanged.connect(self.place)
-        self.stack.currentChanged.connect(self._show_fit_button)
+        self.stack.currentChanged.connect(self._label_fit_button)
         self.stack.installEventFilter(self)  # the stack's own resizes
         self.section_button.show()
+        self._label_fit_button()
         window.side_view.gap_dimensions.buttons_px = self.room_px
         self.place()
 
@@ -92,11 +94,27 @@ class ViewButtons(QObject):
         if was_shown == self.fold_button.isHidden():
             self.window.side_view.gap_dimensions.place()  # clear of the pill, or back
 
-    def _show_fit_button(self, *_args) -> None:
-        """Show Fit while the side view is there and zoomed in."""
-        zoomed = self.window.side_view.zoom.is_zoomed
-        self.fit_button.setVisible(zoomed and not self.window.folded.is_shown())
-        self.window.side_view.gap_dimensions.place()
+    def _change_scale(self) -> None:
+        """Fit a zoomed or true-scale view; else show true scale, about the selected element."""
+        view = self.window.side_view
+        if view.zoom.is_zoomed:
+            view.zoom.fit()
+            return
+        elements, selected = self.window.model.state.elements, view.selected_index
+        if selected is None or selected >= len(elements):
+            view.zoom.show_true_scale()
+        else:
+            element = elements[selected]
+            view.zoom.show_true_scale(0.5 * (element.z + element.back_z))
+
+    def _label_fit_button(self, *_args) -> None:
+        """Name what the pill will do."""
+        folded = self.window.folded.is_shown()
+        fits = self.window.side_view.zoom.is_zoomed and not folded
+        self.fit_button.setText("Fit" if fits else "1:1")
+        tip = FIT_TIP if fits else TRUE_SCALE_TIP
+        self.fit_button.setToolTip(FOLDED_SCALE_TIP if folded else tip)
+        self.fit_button.setEnabled(not folded)
 
     def _label_fold_button(self, folded: bool) -> None:
         self.fold_button.setText("Unfold" if folded else "Fold")
@@ -104,14 +122,13 @@ class ViewButtons(QObject):
 
     def room_px(self) -> tuple[float, float]:
         """The width and height that the pills take of the data area's bottom-right corner."""
-        shown = [pill for pill in (self.fold_button, self.fit_button) if not pill.isHidden()]
-        left = min([self.section_button.x(), *(pill.x() for pill in shown)])
+        left = (self.fit_button if self.fold_button.isHidden() else self.fold_button).x()
         right = self.section_button.x() + self.section_button.width()
         return right - left + CORNER_GAP_PX, self.section_button.height() + CORNER_GAP_PX
 
     def place(self, *_args) -> None:
         """Put the y/z pill just inside the bottom-right corner of the plot's data area (that of
-        the view shown), the Fold pill to its left, and Fit left of that."""
+        the view shown), 1:1 or Fit to its left, and the Fold pill left of that."""
         plot_widget: QWidget = self.stack.currentWidget()
         data_area = plot_widget.getPlotItem().vb.geometry()
         corner = QPointF(data_area.right() - CORNER_GAP_PX, data_area.bottom() - CORNER_GAP_PX)
@@ -121,10 +138,10 @@ class ViewButtons(QObject):
         right, bottom = on_screen.x(), on_screen.y()
         section = self.section_button
         section.move(right - section.width(), bottom - section.height())
-        fold = self.fold_button
-        fold.move(section.x() - PILL_GAP_PX - fold.width(), bottom - fold.height())
         fit = self.fit_button
-        fit.move(fold.x() - PILL_GAP_PX - fit.width(), bottom - fit.height())
+        fit.move(section.x() - PILL_GAP_PX - fit.width(), bottom - fit.height())
+        fold = self.fold_button
+        fold.move(fit.x() - PILL_GAP_PX - fold.width(), bottom - fold.height())
         section.raise_()
         fold.raise_()
         fit.raise_()

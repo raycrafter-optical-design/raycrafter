@@ -2,12 +2,12 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
-`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_design_form` `test_undo` `test_unsaved_changes`
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_saved_searches` `test_past_searches` `test_design_form` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_rectangular_apertures` `test_fold_mirrors` `test_mirror_polygon` `test_scanner_parts` `test_scanner_warnings_behind_power` `test_obstructions` `test_curved_mirror` `test_windows` `test_polarisation` `test_polarisation_in_space` (analyses.md) `test_beam_splitter_cube` (every topic of a cube; the independent trace in space: `tests/cube_in_space.py`) `test_media` `test_medium_on_empty_bench` `test_immersion` `test_correction_collar` `test_aperture_in_locked_gap` `test_detector` `test_detector_parts` `test_own_housing` `test_image_surface` `test_image_asphere` `test_image_steep_rays` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_remote_focusing` (#603; gui `test_remote_focusing_window`) `test_labels`
+`test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_remote_focusing` (#603: a double pass through real parts, `tests/remote_focus_benches.py`; gui `test_remote_focusing_window`) `test_labels`
 `test_evaluation_plane` `test_summary_evaluation_plane` `test_instruments` `test_newtonian` `test_refractor` `test_eyepieces` `test_telescope_fields` `test_retired_instruments` (#453: files and parts of the removed kinds, data `tests/data/retired_instruments`) `test_parabolic_scan_engine` (the instrument, and what a kind with scanners, light and an image medium does) `test_parabolic_scan_engine_paper` (the PSE example against Holdsworth et al. 2011, an independent trace and Zemax-bound ZMX) `test_hand_built_oap_relays` (#495: the PSE and Z built by hand from catalogue OAPs and plain or real galvo scanners) `test_hand_built_lens_relays` (#483: a GVS002 pair with scan and tube lens, and a 4f relay between two single galvos, built by hand by key-plane snapping, held to ideal-lens relays); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector` `test_instruments`. Also unit `test_placing_beside_apertures` `test_tolerance_set` `test_phantom_settings` `test_emitter_points`.
 
@@ -568,9 +568,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 - Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made
   follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
   `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
-  for the objective, and no places "in the image"). Beside the designs: `apart` and the first pair to buy, with how much of
-  the back aperture it fills. *The light goes to: the next mirror* (`goes_to`, `onto_mirror`) asks for the beam's width there and
-  hides the objective's rows; no text may then speak of an objective (a test looks). Tests `test_scan_relay_adapter`.
+  for the objective, and no places "in the image"). Beside the designs: at 1:1 the best symmetric relay and the best scan lens bought twice, always two Plössl pairs (#608), `apart` and the first pair to buy, with how much of
+  the back aperture it fills. Those in `LIST_ONLY_KEYS` have no tile in the strip (`CountStrip`), which has no room, and are named in their row of the list instead (`two_lines`). The same code makes a second form and entry, *Relay one scan mirror onto the next* (`MIRROR_RELAY`;
+  `scan_and_tube_form(to_mirror=True)`, `joined_form(to_mirror=True)`): the beam's width on that mirror in place of the objective's
+  rows; no text of it may speak of an objective (a test looks). `run` is one for both: the values say which (`onto_mirror`: only
+  that form has `next_mm`; values from when one form did both have `goes_to`). Tests `test_scan_relay_adapter`.
 - The search for a better lens in the window (#593): begins with the bench, so it is not on the first page but in the lens's
   menu (`g.search_actions` `show_better_lens` -> `SearchWindow.offer`). `c.better_lens_form`: the form, made for the bench;
   its rows for free space (`SPACE_PLACES`) and pulses go to the request as in the other forms (`request_limits`).
@@ -578,7 +580,15 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   it is by then: refused once its fingerprint is neither the searched one nor one of the designs found). `lens_search_worker.RUN_ON_BENCH`,
   `lens_search_jobs.BetterLensSearch`. Its figure is the spot or the angle, never Strehl, and has no range, so rules 2, 4 and 7
   do not all apply. `BestSoFar` has `flipped` and `changes` so that the best so far can be drawn. Tests `test_lens_swap_adapter`.
-- `c.design_fingerprint` `design_fingerprint(OS)`: the same for designs that send the light the same way
+- **Past searches** (#593): each search that ends is saved (`c.saved_searches`: a compressed JSON file of about 30 kB in
+  `~/.raycrafter/searches`, or `RAYCRAFTER_SAVED_SEARCHES`; two lines, first what the list shows, then report, designs and
+  bench; at most 50) and offered in place of a new one **only if nothing differs** (`SavedSearch.answers`): the question
+  (`question_of`: form, values, bench) and the program (`c.build_fingerprint` `MadeWith`: version, all code a search uses,
+  catalogues). So a new adapter must: name the bench in `Search.starting_bench(values)` if it reads **anything** of it; read no value that
+  its form hides, unless it begins with the bench; keep to seeded draws and no time limit. Code from outside `SEARCH_CODE` that a search
+  comes to import fails a test. `ct.past_searches` `PastSearches` joins the two to the searches; the list is
+  `g.past_searches_page`; words `c.past_search_words`. Agents read them with `get_open_search_results(include_past=True)` (scripting.md).
+- `c.design_fingerprint` `whole_fingerprint(OS)`: everything on the bench but the ids. `design_fingerprint(OS)`: the same for designs that send the light the same way
   (`OS.optics_alone`, without colours, locks, assemblies and ids). `apply_optimised_gaps` refuses a result whose
   `design` is not the bench's. A new state field counts unless it is left out in one of these two.
 - `c.focusing`: where the IP belongs. Moved by hand: `image_z_within_limits` (side view and
@@ -643,8 +653,6 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   (`show_opening_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
   example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
   `laser_power_control`: linear light, a half-wave plate 22.5 degrees off it, a polarising cube, the card.
-  `remote_focusing` and `remote_focusing_olympus` (#603) share `_remote_focusing`: polarising cube, quarter-wave plate, 354240-B, mirror sent back, a 1:1 relay
-  from the remote lens's front focal plane (as seen through the glass) to the sample lens's. The Olympus is no stop there: the beam keeps its width.
   Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench

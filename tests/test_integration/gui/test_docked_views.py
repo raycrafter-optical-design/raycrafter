@@ -1,8 +1,9 @@
 """The bench and 3D views docked in place of the middle and right plots (#499)."""
 
 from PyQt6.QtCore import QSettings, Qt
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QKeySequence
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QWidget
 
 from raycrafter import palette
 from raycrafter.gui.docked_views import SHOWN_KEY, DockedView
@@ -267,3 +268,169 @@ def test_a_new_design_gets_the_opening_3d_view_wherever_the_camera_was_left(appl
     assert view.gl_view.opts["distance"] > 1.0  # fitted again to the new design
     assert view.gl_view.opts["elevation"] != 80.0
     window.close()
+
+
+def detached_window(application) -> MainWindow:
+    """A window whose 3D view has been detached with the view's own button."""
+    window = shown_window(application)
+    window.docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    window.docked.view_3d.detach_button.click()
+    application.processEvents()
+    return window
+
+
+def test_the_3d_views_buttons_are_shaped_as_bench_and_3d(application):
+    window = shown_window(application)
+    window.docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    view = window.docked.view_3d
+    bench = window.docked.buttons.buttons[DockedView.BENCH]
+    for button in (*view.view_buttons.values(), view.detach_button):
+        assert button.height() == bench.height()
+        assert button.objectName() == bench.objectName()
+        assert button.property("position") == bench.property("position")
+        assert not button.property("docked")  # uncoloured
+    detach = view.detach_button
+    assert detach.mapTo(view, detach.rect().topRight()).x() >= view.width() - 3
+    assert detach.mapTo(view, detach.rect().topRight()).y() <= 3
+    window.close()
+
+
+def test_detaching_uncovers_the_plots_and_keeps_the_same_view(application, private_window_settings):
+    window = shown_window(application)
+    docked = window.docked
+    docked.show_view(DockedView.VIEW_3D)
+    application.processEvents()
+    view = docked.view_3d
+    view.gl_view.interacted.emit()  # the camera placed by hand
+    view.gl_view.setCameraPosition(distance=321.0, azimuth=-60.0, elevation=25.0)
+    camera = ("distance", "azimuth", "elevation")
+
+    view.detach_button.click()
+    application.processEvents()
+    assert docked.detached and docked.view_3d is view
+    assert docked.view_window.isVisible() and view.window() is docked.view_window
+    assert not docked.view_window.isModal()
+    assert docked.view_window.windowTitle() == "3D view"
+    assert view.detach_button.accessibleName().startswith("Attach:")
+    assert docked.shown is DockedView.PLOTS and not docked.area.isVisible()
+    assert window.middle_tabs.isVisible() and window.bottom_right.isVisible()
+    assert not docked.covers(window.middle_tabs)
+    assert window.is_in_front(window.middle_tabs.currentWidget())
+    assert not docked.buttons.buttons[DockedView.VIEW_3D].isChecked()
+    assert [view.gl_view.opts[key] for key in camera] == [321.0, -60.0, 25.0]
+    # Detaching is not remembered: the next session starts with the view docked.
+    settings = QSettings(str(private_window_settings), QSettings.Format.IniFormat)
+    assert settings.value(SHOWN_KEY) == "3d"
+
+    view.detach_button.click()  # attach
+    application.processEvents()
+    assert not docked.detached and docked.shown is DockedView.VIEW_3D
+    assert not docked.view_window.isVisible()
+    assert view.window() is window and view.isVisible() and docked.area.isVisible()
+    assert view.detach_button.accessibleName().startswith("Detach:")
+    assert [view.gl_view.opts[key] for key in camera] == [321.0, -60.0, 25.0]
+    window.close()
+
+
+def test_closing_the_detached_window_attaches_the_view_again(application):
+    window = detached_window(application)
+    docked, view = window.docked, window.docked.view_3d
+
+    def press_escape() -> None:  # sent to the window, as a real key press is
+        docked.view_window.activateWindow()
+        application.processEvents()
+        QTest.keyClick(docked.view_window.windowHandle(), Qt.Key.Key_Escape)
+
+    for close in (docked.view_window.close, press_escape):
+        if not docked.detached:
+            view.detach_button.click()
+        close()
+        application.processEvents()
+        assert not docked.detached and docked.view_3d is view
+        assert view.window() is window and view.isVisible()
+        assert not docked.view_window.isVisible()
+    window.close()
+
+
+def test_a_detached_view_follows_edits_and_leaves_bench_to_the_main_window(
+    application, monkeypatch
+):
+    window = detached_window(application)
+    docked = window.docked
+    scenes = []
+    monkeypatch.setattr(docked.view_3d, "show_scene", scenes.append)
+    window.model.add_field()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert scenes
+
+    docked.buttons.buttons[DockedView.BENCH].click()
+    application.processEvents()
+    assert docked.shown is DockedView.BENCH and docked.bench_viewer.isVisible()
+    assert docked.detached and docked.view_window.isVisible()
+
+    # The 3D button brings the window forward, without a second view or lighting up.
+    three_d = docked.buttons.buttons[DockedView.VIEW_3D]
+    view = docked.view_3d
+    three_d.click()
+    assert docked.view_3d is view and docked.detached
+    assert docked.shown is DockedView.BENCH and not three_d.isChecked()
+    window.close()
+
+
+def test_closing_the_main_window_closes_the_detached_view(application):
+    window = detached_window(application)
+    window.close()
+    application.processEvents()
+    assert not window.isVisible()
+    assert not window.docked.view_window.isVisible()
+
+
+def test_the_detached_view_undoes_the_design(application):
+    window = detached_window(application)
+    fields = len(window.model.state.fields)
+    window.model.add_field()
+    window.recompute_and_redraw()
+    window.docked.view_window.activateWindow()
+    QTest.keySequence(window.docked.view_window.windowHandle(), QKeySequence.StandardKey.Undo)
+    application.processEvents()
+    assert len(window.model.state.fields) == fields
+    window.close()
+
+
+def test_escape_attaches_the_view_again_once_its_picture_was_clicked(application):
+    """The picture then has the keys, and pyqtgraph kept every one to itself."""
+    window = detached_window(application)
+    docked, picture = window.docked, window.docked.view_3d.gl_view
+    picture.setFocus()
+    QTest.keyClick(picture, Qt.Key.Key_Escape)
+    application.processEvents()
+    assert not docked.detached and docked.shown is DockedView.VIEW_3D
+    window.close()
+
+
+def test_the_3d_views_buttons_are_whole_or_left_out(application):
+    """Beside an instrument's panel in a window 911 px wide the view had 95 px, and four blank
+    buttons."""
+    from raycrafter.gui.style import style_sheet
+    from raycrafter.gui.view_3d import View3D
+
+    holder = QWidget()  # by itself the view would not get narrower than its buttons
+    holder.setStyleSheet(style_sheet())
+    holder.resize(500, 300)
+    view = View3D(holder)
+    holder.show()
+    buttons, counts = list(view.view_buttons.values()), []
+    for width in (400, 95, 180, 400):
+        view.setGeometry(0, 0, width, 200)
+        application.processEvents()
+        shown = [button for button in buttons if button.isVisible()]
+        assert shown == buttons[: len(shown)]
+        assert all(button.width() >= button.sizeHint().width() for button in shown)
+        assert view.detach_button.isVisible()
+        assert view.detach_button.geometry().right() < width
+        counts.append(len(shown))
+    assert counts[0] == counts[3] == 4 and counts[1] < counts[2] < 4
+    holder.close()

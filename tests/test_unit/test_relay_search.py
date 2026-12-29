@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import relay_search
+from raycrafter.core import relay_search, relay_to_buy
 from raycrafter.core.adjustments import relay_advice
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.relay_combinations import (
@@ -25,7 +25,7 @@ from raycrafter.core.relay_measures import (
     share_inside,
     spacing_per_focus,
 )
-from raycrafter.core.relay_request import RelayRequest, checked_relay, objective_sentences
+from raycrafter.core.relay_request import RelayRequest, checked_relay, light_of, objective_sentences
 from raycrafter.core.relay_result import BETWEEN_PARTS, gain_sentence, no_relay
 from raycrafter.core.relay_search import find_scan_relays, lens_counts_of
 from raycrafter.core.searched_design import AsBuilt, PlacedPart
@@ -181,7 +181,7 @@ def test_a_beam_that_does_not_fit_the_back_aperture(result, beam_mm, fills):
         np.array([found.gaps_mm]),
         np.array([found.pupil_distance_mm]),
     )
-    light = relay_search._light(request)
+    light = light_of(request)
     state = build_relay(
         small_relay_catalog(),
         found.parts,
@@ -234,6 +234,15 @@ def test_pairs_to_buy_are_set_up_for_parallel_light(result):
         assert objective.z - tube.back_z == pytest.approx(each.objective_distance_mm, abs=1e-6)
 
 
+def test_a_pair_to_buy_says_that_its_beam_moves_more_than_asked():
+    request, catalog = checked_relay(ASKED), small_relay_catalog()
+    lenses = [catalog.find(name) for name in ("Thorlabs SL50-2P2", "Thorlabs TL200-2P2")]
+    strict = replace(request, wander_limit_percent=0.02)
+    for asked, times in ((request, 0), (strict, 1)):
+        notes = relay_to_buy._pair_to_buy(*lenses, asked, catalog).notes
+        assert sum("over the scan, more than the" in note for note in notes) == times
+
+
 def test_a_pair_that_needs_no_new_distance_still_has_its_objective_moved():
     """The bench is built with the objective a focal length behind; it must not stay there."""
     request, catalog = checked_relay(ASKED), small_relay_catalog()
@@ -241,10 +250,10 @@ def test_a_pair_that_needs_no_new_distance_still_has_its_objective_moved():
         PlacedPart(whitebox.VENDOR_NAME, name)
         for name in ("Thorlabs SL50-2P2", "Thorlabs TL200-2P2")
     ]
-    _, gap_mm, first_mm = relay_search._collimated(
+    _, gap_mm, first_mm = relay_to_buy._collimated(
         catalog, parts, 250.0, 38.0, request, 50.0, 200.0
     )
-    state, again_mm, second_mm = relay_search._collimated(
+    state, again_mm, second_mm = relay_to_buy._collimated(
         catalog, parts, gap_mm, 38.0, request, 50.0, 200.0
     )
     assert again_mm == pytest.approx(gap_mm, abs=0.05)

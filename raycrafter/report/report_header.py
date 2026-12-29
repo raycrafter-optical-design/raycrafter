@@ -22,6 +22,7 @@ from raycrafter.core.availability import AFOCAL_PHANTOM
 from raycrafter.core.cylinder_focus import SectionSummaries
 from raycrafter.core.plot_geometry import (
     f_number_text,
+    field_of_view_size_texts,
     field_of_view_sizes_mm,
     focal_length_text,
     magnification_text,
@@ -565,7 +566,7 @@ def field_of_view_tile(footprint) -> tuple[str, str]:
     sizes = field_of_view_sizes_mm(footprint)
     if not np.isfinite(sizes).any():
         return value, "chief ray blocked"
-    x, y = (f"{size:.3g}" if np.isfinite(size) else "blocked" for size in sizes)
+    x, y = field_of_view_size_texts(footprint)
     if x == y:
         return value, f"{x} mm image field"
     return value, f"x {x} × y {y} mm image field"

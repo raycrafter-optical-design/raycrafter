@@ -256,3 +256,37 @@ def test_a_change_not_yet_told_of_is_not_taken_for_one_of_the_next_instrument(
     choose(window, monkeypatch, 0)
     application.processEvents()
     assert panel.rows["mirror_mm"].limits[1] > 20.0  # those of the one now shown
+
+
+def test_a_system_of_fewer_parts_keeps_one_of_its_own_selected(application, window, monkeypatch):
+    """With the last part selected the number of a part that was no longer there stayed selected,
+    and the panel closed."""
+    choose(window, monkeypatch, MATCHED)
+    part_count = len(window.model.state.elements)
+    for change_system in (
+        lambda: choose(window, monkeypatch, 0),
+        lambda: change(application, window.instrument_panel, "system", remote_focusing.RUPPRECHT_1),
+    ):
+        window.side_view.set_selected_element(part_count - 1)
+        change_system()
+        application.processEvents()
+        assert len(window.model.state.elements) < part_count
+        assert window.side_view.selected_index == len(window.model.state.elements) - 1
+        assert not window.instrument_drawer.isHidden()
+        choose(window, monkeypatch, MATCHED)
+
+
+def test_the_shares_of_a_cube_stay_clear_of_the_gap_labels(application, window, monkeypatch):
+    """The 3.00 mm behind the first cube shows only while the cube is selected: "5%" lay on it."""
+    window.resize(1400, 900)
+    choose(window, monkeypatch, MATCHED)
+    window.finish_pending_redraw()
+    view = window.side_view
+    labels = view.gap_dimensions.labels
+    view.set_selected_element(None)
+    before = sum(label.isVisible() for label in labels)
+    view.set_selected_element(0)
+    assert sum(label.isVisible() for label in labels) > before
+    assert [label.text for label in view.cube_ways.labels] == ["5%", "95%", "<1%", ">99%"]
+    for share in view.cube_ways.labels:
+        assert not any(share.rect.intersects(box) for box in view.cube_ways._captions_px())

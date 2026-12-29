@@ -87,3 +87,18 @@ ranking on paper is already an answer.
 D: without `save_folder` the files are in a temporary folder that `TubeLensJobs.close` removes, but for a project written
 again since (its time differs from `as_found.json`). W: a window's Save writes to the file it opened, and that work must
 outlast the server.
+
+### 261229 Agents read what the user's searches found (#608)
+D: `get_open_search_results`, one read-only tool for every search of the window and for several gaps, after `get_open_tolerance_report`. It
+gives the result on the screen, or else the newest, and lists the others. W: the user asks about what they see; that may be an older
+result, or one brought back from the past searches.
+D: `running` and `failed` are lists. W: the search window and "Optimise several gaps" can each run one at the same time.
+D: a "better lens" result goes when that form is opened anew for the bench as it is (`SearchWindow.offer`), for the tool as for the
+user; it is still among the past searches, and then `stale` says that the bench is another.
+D: past searches are listed only with `include_past`. W: up to 50 of them would bury what the user asks about.
+D: the tool polls the windows before it answers. W: the timer asks every 0.2 s, and between a search's end and that the answer would be
+"100 %, under way".
+D: the default answer has two designs in full and the others as the window's list shows them. W: whole, five designs of a relay search
+were 37,000 characters and ten would be 48,000 or more, most of it parts, repeated notes and what was searched; an agent mostly needs one design.
+D: with no window a job's own `result` is passed on, in brief if it is long. W: the agent knows that form from the `..._result` tool, and a
+`SearchReport` is made only by the window's adapters.

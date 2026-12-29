@@ -483,3 +483,16 @@ def test_a_curved_mirror_is_a_closed_solid_with_sharp_rims(kind, folded_first):
     for vertex in range(len(mesh.vertices)):
         touching = normals[np.any(mesh.faces == vertex, axis=1)]
         assert np.all(touching @ touching[0] > np.cos(np.radians(30.0))), vertex
+
+
+def test_a_scene_traces_the_light_again_only_for_an_open_aperture(monkeypatch):
+    """How wide an open aperture is drawn is all that the scene takes from that trace."""
+    model = act508_model()
+    traced = []
+    original = scene.trace_fast
+    monkeypatch.setattr(scene, "trace_fast", lambda state: traced.append(1) or original(state))
+    scene.build_scene(model.state)
+    assert not traced
+    model.insert_element(model.make_aperture(50.0))
+    scene.build_scene(model.state)
+    assert traced == [1]

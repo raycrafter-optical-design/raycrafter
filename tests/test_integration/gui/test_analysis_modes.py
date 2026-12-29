@@ -88,7 +88,7 @@ def test_each_stage_puts_its_main_plots_side_by_side(application, mode, labels):
     for panel in window.panes.front_panels():
         assert window.is_in_front(panel)
     if mode == Mode.WAVEFRONT:
-        assert window.right_tabs.heading.value.text() == window.field_position()
+        assert window.right_tabs.heading.value.full_text == window.field_position()
         assert "Strehl" in window.psf_panel.plot_widget.getPlotItem().titleLabel.text
     window.close()
 
@@ -110,7 +110,7 @@ def test_a_double_click_in_summary_opens_that_tabs_stage_with_it_in_front(applic
     left.tabBarDoubleClicked.emit(left.indexOf(window.ray_fan_panel))
     assert window.panes.mode == Mode.RAYS
     assert window.middle_tabs.currentWidget() is window.ray_fan_panel
-    assert window.middle_tabs.heading.value.text() == window.field_position()
+    assert window.middle_tabs.heading.value.full_text == window.field_position()
 
     # Outside Summary a double click switches nothing.
     window.left_tabs.tabBarDoubleClicked.emit(0)
@@ -314,7 +314,7 @@ def test_compact_plot_chooser_follows_modes_and_remembers_the_choice(application
     actions[pane.indexOf(window.ray_fan_panel)].trigger()
     assert pane.currentWidget() is window.ray_fan_panel
     assert heading.selector.text() == "Ray fan"
-    assert heading.value.text() == window.field_position()
+    assert heading.value.full_text == window.field_position()
     window.set_analysis_mode(Mode.FIELD)
     heading.populate()
     assert [a.text() for a in heading.choices.actions()] == tab_labels(window)[0]

@@ -16,6 +16,7 @@ from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
+from raycrafter.core.glass_path import extrapolated_index_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
 from raycrafter.core.plot_geometry import outside_clear_warnings
@@ -194,6 +195,7 @@ def compute_design_summary(
         warnings=black_box_warnings(evaluated)
         + immersion_warnings(state)
         + scanner_warnings(state)
+        + extrapolated_index_warnings(state)
         + clash_warnings(state)
         + housing_warnings(state)
         + polarisation_warnings(evaluated)

@@ -13,7 +13,6 @@ from typing import Any
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPolygonF
 from PyQt6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFrame,
@@ -34,6 +33,7 @@ from raycrafter.core.detector_parts import (
 )
 from raycrafter.core.state import Detector, DetectorHousing, DetectorShape, HousingOpening
 from raycrafter.gui.bar_controls import drop_down, number_box
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label
 
 BOX_WIDTH_PX = 92
@@ -166,7 +166,7 @@ class HousingDrawing(QWidget):
         self.labels.append((box, side | Qt.AlignmentFlag.AlignVCenter, words))
 
 
-class HousingDialog(QDialog):
+class HousingDialog(ScrollingDialog):
     """The drawing and the sizes of a detector with a housing.
 
     Parameters
@@ -253,11 +253,11 @@ class HousingDialog(QDialog):
         beside.addSpacing(6)
         beside.addWidget(self.words)
         beside.addStretch(1)
-        beside.addWidget(self.buttons)
-        layout = QHBoxLayout(self)
+        layout = QHBoxLayout()
         layout.setSpacing(16)
         layout.addWidget(paper, 1)
         layout.addLayout(beside)
+        self.lay_out(layout, self.buttons)
         self._typed()
 
     def _heading(self, words: str) -> None:

@@ -616,3 +616,8 @@ budget the refit is affordable, and the pattern of a cut beam can be far off its
 D: 15 mm of dashed light with an arrow, fading with its share, and both shares in whole percent beside the cube; of the light at the diagonal, so they add up to 100 on each pass. A range of more than 10 points is given by its ends ("0 to 95%"), a smaller one as "about 25%".
 W: it says what the cube does where one looks for it, without the clutter of an arm that is not there. In the folded view the shares of the way back say "back"; the straight view has each pass at its own cube.
 X: percentages of the light sent in: on the way back they would not add up to anything one can check by eye. Words in the 3D views: neither viewer draws text.
+
+### 261228 The slow path takes its parts one per event-loop turn
+D: `slow_timer` runs one part, then starts itself again at 0 ms; a redraw starts them all afresh. `update_slow_plots` still does all at once.
+W: together they held the window for 0.6 s on a bench of 120 surfaces, and for 0.25 s once each was quicker.
+X: a worker thread for them: they draw as they go, and Python's lock would hold the window up all the same (which is why `exact_spots` waits for them).

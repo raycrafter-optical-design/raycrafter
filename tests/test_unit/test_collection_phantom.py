@@ -223,6 +223,13 @@ def test_the_bench_agrees_with_the_search_from_other_photons(found):
     assert 0.0 < best.edge_score <= best.centre_score + 0.05
 
 
+@pytest.mark.parametrize(("error", "shown"), [(0.00003, "0.1"), (0.0008, "0.1"), (0.004, "0.4")])
+def test_a_figure_counted_on_photons_is_never_shown_without_an_error(found, error, shown):
+    design = replace(found.designs[0], checked=0.842, checked_error=error)
+    facts = {fact.name: fact.value for fact in collection_adapter._facts(design, found)}
+    assert facts["As the bench shows it"] == f"84.2 \u00b1 {shown} %"
+
+
 def test_the_design_stands_behind_the_users_own_objective_and_phantom(found, light):
     state = found.designs[0].state
     theirs = collection_phantom.bench_of(light)

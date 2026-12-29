@@ -21,6 +21,7 @@ from raycrafter.core.tolerance_advice import (
     CARE,
     CARE_FACTOR,
     DIFFRACTION_LIMITED_STREHL,
+    LEAST_STREHL_TO_JUDGE,
     MUST,
     RELAXED,
     HolderAdvice,
@@ -72,7 +73,13 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         else "on the axis"
     )
     strehl = f"{advice.nine_in_ten_strehl:.2f}"
-    if not advice.from_monte_carlo:
+    if advice.design_is_blurred:
+        finding = (
+            "The design is blurred before any build error: its Strehl ratio "
+            f"{'falls to' if result.grid.max_angle_deg else 'is'} {advice.design_strehl:.2f} "
+            f"{field.replace('everywhere in', 'within')}"
+        )
+    elif not advice.from_monte_carlo:
         finding = (
             f"A real build should have a Strehl ratio of about {strehl} {field} (an estimate: "
             "no builds were simulated)"
@@ -202,7 +209,20 @@ def _design_card(result: ToleranceResult, advice: ToleranceAdvice, state: Optica
 
 def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     """The verdict: the build's quality in plain terms, then three columns of what to do."""
-    if advice.from_monte_carlo:
+    if advice.design_is_blurred:
+        quality = (
+            f"The design itself is <b>already blurred</b>, without any build error: its worst "
+            f"Strehl ratio in the field is {advice.design_strehl:.3f}, where "
+            f"{DIFFRACTION_LIMITED_STREHL:g} is diffraction-limited. "
+            + (
+                "Build errors have next to nothing left to spoil"
+                if advice.design_strehl < LEAST_STREHL_TO_JUDGE
+                else "An error is allowed to cost "
+                f"{result.tolerance_set['strehl_drop']:g} here, more than there is to lose"
+            )
+            + ", so this analysis cannot say which of them matter."
+        )
+    elif advice.from_monte_carlo:
         quality = (
             f"A real build will be <b>{advice.quality}</b>: 9 builds in 10 have a worst Strehl "
             f"ratio of at least {advice.nine_in_ten_strehl:.2f} (the design itself: "
@@ -217,7 +237,7 @@ def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
             f"less the root-sum-square of each error's loss at its tolerance gives "
             f"{advice.median_strehl:.2f}. Run the Monte Carlo for the spread over real builds."
         )
-    drivers = ", ".join(_drivers(result))
+    drivers = "" if advice.design_is_blurred else ", ".join(_drivers(result))
     if drivers:
         quality += f" The losses come mostly from {html.escape(drivers)}."
     must, care, relaxed, also = _tiers(result, advice)
@@ -284,6 +304,11 @@ def _tiers(
             )
             + gain
         )
+    if advice.design_is_blurred:
+        must.append(
+            "Improve the design first, or judge it over a smaller field or with a narrower beam, "
+            "and run the analysis again."
+        )
     if not must:
         must.append("Nothing: every error is within what its holder or vendor allows.")
 
@@ -298,18 +323,27 @@ def _tiers(
         for holder in advice.of_status(CARE)
     ]
     if not care_items:
-        care_items.append("Nothing close to its limit.")
+        care_items.append(
+            "Not known: the design is too blurred to tell."
+            if advice.design_is_blurred
+            else "Nothing close to its limit."
+        )
 
     relaxed_items = []
     relaxed = advice.of_status(RELAXED)
-    if relaxed:
+    if advice.design_is_blurred:
+        relaxed_items.append(
+            "Not known: that no error lowers the Strehl ratio here does not mean that any holder "
+            "will do."
+        )
+    elif relaxed:
         relaxed_items.append(
             f"{len(relaxed)} other errors take at least {CARE_FACTOR:g} times their tolerance "
             "before the image suffers: standard holders and catalogue parts will do (see the "
             "holder spec)."
         )
     relaxed_items += [_needless_shim_text(shim, advice) for shim in advice.shims if not shim.helps]
-    if not result.compensator_gaps and result.gap_pick_scores:
+    if not result.compensator_gaps and result.gap_pick_scores and not advice.design_is_blurred:
         relaxed_items.append(
             "No gap is worth shimming: refocusing takes up the costliest focal-length errors as "
             "well as any gap would."

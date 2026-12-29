@@ -128,12 +128,9 @@ SOURCE_GAP_MM = 60.0  # the light is seen arriving at the scanners
 
 LICENCE = "CC BY 4.0"
 LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/"
-# The page that compares it with Zemax: for now the authors' own file. This instrument's design there
-# will be "from_raycrafter/twinkle"; change it here, with the sentence, once that page exists.
-VALIDATION = "from_zemax/twinkle_excitation"
-VALIDATION_TEXT = (
-    "The authors' own Zemax file, with its ideal objective, traced in Zemax and in RayCrafter."
-)
+# The page that compares it with Zemax
+VALIDATION = "from_raycrafter/twinkle"
+VALIDATION_TEXT = "This instrument, traced in Zemax and in RayCrafter at 25 scan positions."
 
 
 def _scanner_pair(scan_deg: float) -> list[PlacedMirror]:
@@ -325,6 +322,9 @@ KIND = InstrumentKind(
             "a field about 1 mm wide.",
             "RayCrafter shows the path of its 920 nm laser from the scanners to the sample. The Nikon "
             "16x/0.8 objective is taken from a patent, so it may differ a little from the real one.",
+            "It warns of light outside the clear aperture of the tube lens. That is true of the "
+            "published parts: at the corners of the field about a third of the beam passes near the "
+            "rim of these 2 inch lenses.",
         ),
         authors=(
             "M.\u00a0Schottdorf, P.\u00a0D.\u00a0Rich, E.\u00a0M.\u00a0Diamanti, A.\u00a0Lin, "

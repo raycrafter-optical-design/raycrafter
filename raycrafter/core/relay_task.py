@@ -297,8 +297,16 @@ class RelayTask:
         if tube.shape[1] == 1:  # its focal length is what it is, so the scan lens follows it
             focal_mm = self.focal_length(tube, in_tube) / self.magnification
         in_scan = self.with_scan_focal_length(scan, in_scan, focal_mm)
-        focal_mm = self.focal_length(scan, in_scan)
+        focal_mm = self.focal_length(scan, in_scan)  # not always the one asked for
         in_tube = self.with_tube_focal_length(tube, in_tube, self.magnification * focal_mm)
+        return self.settled(combination, in_scan, in_tube)
+
+    def settled(self, combination: np.ndarray, in_scan: np.ndarray, in_tube: np.ndarray) -> Settled:
+        """Relays whose gaps inside the scan lens and inside the tube lens are what they are: the
+        distance between the two set for parallel light, and which relays are allowed."""
+        scan_count = in_scan.shape[1] + 1
+        scan, tube = combination[:, :scan_count], combination[:, scan_count:]
+        focal_mm = self.focal_length(scan, in_scan)
         first, second = self.matrix(scan, in_scan), self.matrix(tube, in_tube)
         with np.errstate(all="ignore"):
             behind_scan = -first[:, 0] / first[:, 2]  # from each lens to the image between them
@@ -439,11 +447,14 @@ def polish(
     rounds: int,
     stop: Stop | None = None,
     only_mirror: bool = False,
+    mirrored: bool = False,
 ) -> Relays:
     """Move all that is free in each relay (the scan lens's focal length, the mirror, and the gaps
     that do not follow from these) for the best merit by real rays, best first: a pattern search
     over all of them at once, as ``lens_search.refine``. ``only_mirror``: the scan lens and the
-    tube lens stay as they are, and only where the mirror and the back aperture stand moves."""
+    tube lens stay as they are, and only where the mirror and the back aperture stand moves.
+    ``mirrored``: the tube lens is the scan lens turned round, and each of its gaps moves with the
+    same one there (``relay_symmetric``)."""
     count, scan_count = len(relays), relays.scan_count
     if not count:
         return relays
@@ -451,10 +462,14 @@ def polish(
     lens_count = combination.shape[1]
     follow = {scan_count - 2, scan_count - 1, scan_count}  # gaps set by ``complete``
     free = [place for place in range(lens_count - 1) if place not in follow]
+    if mirrored:
+        free = [place for place in free if place < scan_count]
 
     def cost(parameters: np.ndarray) -> tuple[np.ndarray, ...]:
         gaps = np.zeros((count, lens_count - 1))
         gaps[:, free] = parameters[:, 2:]
+        if mirrored:
+            gaps[:, [lens_count - 2 - place for place in free]] = parameters[:, 2:]
         settled = task.complete(combination, gaps, scan_count, parameters[:, 0])
         mirror = np.clip(parameters[:, 1], settled.nearest_mm, settled.furthest_mm)
         mirror = np.where(np.isfinite(mirror), mirror, task.mirror_range_mm[0])

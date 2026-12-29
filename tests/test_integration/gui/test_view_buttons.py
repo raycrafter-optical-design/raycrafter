@@ -48,9 +48,10 @@ def test_fold_pill_is_there_only_with_fold_mirrors(application):
     window.close()
 
 
-@pytest.mark.parametrize("width_px", [1000, 1150, 1300])
+@pytest.mark.parametrize("width_px", [1070, 1150, 1300])
 def test_the_pills_cover_no_gaps_label(application, width_px):
-    """The Fold pill lay over the label of the last gap but one."""
+    """The Fold pill lay over the label of the last gap but one. In a window narrower than these
+    there may be no free place left for a label."""
     bench = Bench(empty=True)
     for front_z_mm in (60.0, 440.0, 470.0):
         bench.add_lens("LB1471", front_z_mm=front_z_mm)
@@ -62,7 +63,7 @@ def test_the_pills_cover_no_gaps_label(application, width_px):
     assert buttons.fold_button.isVisible()
     pills = [
         QRectF(view.mapToScene(view.mapFrom(buttons.stack, pill.pos())), QSizeF(pill.size()))
-        for pill in (buttons.fold_button, buttons.section_button)
+        for pill in (buttons.fold_button, buttons.fit_button, buttons.section_button)
     ]
     labels = [label for label in view.gap_dimensions.labels if label.isVisible()]
     assert len(labels) >= 4
@@ -78,6 +79,7 @@ def test_fold_pill_and_menu_item_stay_in_step(application):
     window.recompute_and_redraw()
     assert window.folded.is_shown() and window.folded.action.isChecked()
     assert buttons.fold_button.text() == "Unfold"
+    assert not buttons.fit_button.isEnabled() and buttons.fit_button.text() == "1:1"
 
     window.folded.action.setChecked(False)  # from the menu
     assert buttons.fold_button.text() == "Fold" and not window.folded.is_shown()

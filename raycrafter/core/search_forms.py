@@ -1,5 +1,6 @@
-"""The forms of the searches for lenses (#593): tube lens, scan lens, both together, beam expander,
-light onto a small detector. That of a better lens for the present design is ``better_lens_form``.
+"""The forms of the searches for lenses (#593): tube lens, scan lens, beam expander, light
+onto a small detector. A scan lens and a tube lens together, into an objective or onto a next scanning
+mirror, are in ``scan_relay_form``, and a better lens for the present design is in ``better_lens_form``.
 
 The people who fill them in build microscopes and need not know optics. So a form asks few things,
 in their words, each with a starting value; the words beside a value say what it means for them
@@ -72,9 +73,11 @@ from raycrafter.core.state import Detector
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 from raycrafter.optomech import part_numbers
 
-# The searches, in the order of the first page
-TUBE_LENS, SCAN_LENS, SCAN_AND_TUBE = "tube lens", "scan lens", "scan and tube lens"
-EXPANDER, ONTO_DETECTOR, BETTER_LENS = "beam expander", "onto detector", "better lens"
+# The searches, in the order of the first page, and the one that is not on it
+TUBE_LENS, SCAN_LENS, EXPANDER = "tube lens", "scan lens", "beam expander"
+SCAN_AND_TUBE = "scan and tube lens"  # into an objective
+MIRROR_RELAY = "mirror relay"  # the same two lenses, onto a next scanning mirror
+ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"
 
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False

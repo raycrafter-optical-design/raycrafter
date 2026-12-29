@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 
+from raycrafter import Bench
 from raycrafter.core import fold_path
 from raycrafter.core.analysis import trace_fast, trace_ray_bundles
 from raycrafter.core.cube_ways import (
@@ -19,6 +23,8 @@ from raycrafter.core.cube_ways import (
     ways_drawing,
 )
 from raycrafter.core.scene import build_scene
+from raycrafter.report import figures
+from raycrafter.report.tag_placement import tag_box
 from tests.test_unit.test_light_on_target import by_malus, example
 from tests.test_unit.test_polarisation import double_pass
 
@@ -141,3 +147,39 @@ def test_the_stubs_in_space_agree_with_the_drawing() -> None:
 def test_dashes_cover_a_line_with_gaps() -> None:
     pieces = dashes(np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 10.0]]), on_mm=2.0, off_mm=1.0)
     assert [(piece[0, 2], piece[-1, 2]) for piece in pieces] == [(0, 2), (3, 5), (6, 8), (9, 10)]
+
+
+# ------------------------------------------------------------------------- the report's words
+
+
+def labels_of(figure) -> list:
+    """Each view's labels (the shares and the tags) with the pixels they take."""
+    renderer = FigureCanvasAgg(figure).get_renderer()
+    return [
+        [(text, tag_box(text, renderer)) for text in axes.texts if text.get_text()]
+        for axes in figure.axes
+    ]
+
+
+@pytest.mark.parametrize("system", ["rupprecht_2", "same_objective", "matched_pair"])
+def test_no_label_is_written_over_another_on_a_long_bench(system) -> None:
+    """On a bench of 2 m the cube is drawn so small that its two shares lay over each other."""
+    bench = Bench(empty=True)
+    bench.add_instrument("remote_focusing", system=system)
+    views = labels_of(figures.draw_named_plot(state_of(bench), "ray_diagram"))
+    assert views
+    for labels in views:
+        assert sum(text.get_text().endswith("%") for text, _ in labels) == 4  # two passes
+        for (one, box), (other, other_box) in itertools.combinations(labels, 2):
+            assert not box.overlaps(other_box), (one.get_text(), other.get_text())
+
+
+def test_the_words_of_a_large_cube_stay_where_they_are_written() -> None:
+    (labels,) = labels_of(figures.draw_named_plot(state_of(example(22.5)), "ray_diagram"))
+    shares = [text for text, _ in labels if text.get_text().endswith("%")]
+    assert sorted(text.get_text() for text in shares) == ["48%", "52%"]
+    for text in shares:
+        assert text.get_position() == (0.0, 0.0)  # not moved from its place by the cube
+        assert not text.arrow_patch.get_visible()
+    for (_, box), (_, other_box) in itertools.combinations(labels, 2):
+        assert not box.overlaps(other_box)

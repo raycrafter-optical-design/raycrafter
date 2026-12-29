@@ -8,6 +8,12 @@ one before it, with a dotted leader back to its gap (``place_labels``). A label 
 whether the gap can be typed; a locked gap's label is also boxed. Where a plane is on a lens's
 focal point, or close to it, the label says so ("= F", or on an orange ground "9.2 off F"; "scan
 plane" for a scanner before a black-box scan lens; see ``core.focal_links``).
+
+A gap inside an assembly cannot be typed, and its label stands in the lowest row only: where
+there is no room there it is left out, with its lines, the shortest gap first
+(``fit_in_lowest_row``), unless it is a warning. It shows again when there is room, while the
+pointer is over the gap, or while a part at one end of it is selected. The other labels are
+placed first and are always shown.
 ``GapDimensions.update`` runs on every change, including each step of a drag, so
 all the lines are one plot item and a label's text is set only when it changes.
 """
@@ -37,6 +43,8 @@ ARROW_LENGTH_PX = 6
 ARROW_HALF_HEIGHT_PX = 3
 LABEL_FONT_SCALE = 0.85
 LABEL_Z_VALUE = 70  # above the lenses, their drag regions and the image line
+KEEP_HIDDEN_PX = 3  # extra room a left-out label needs to return, so that it does not flicker
+HOVER_HALF_WIDTH_PX = 5  # the pointer finds a left-out gap this far from its middle, at least
 MAX_TYPED_GAP_MM = 100000.0
 EDITOR_WIDTH_PX = 100
 
@@ -49,6 +57,90 @@ LABEL_COLOURS = {
     FIXED: palette.GAP_FIXED,
     LOCKED: palette.GAP_LOCKED,
 }
+
+
+def _centre_in_view(
+    middle_px: float, width_px: float, view_left_px: float, view_right_px: float
+) -> float:
+    """A label's centre: on its gap's middle, or moved in from the edge of the view (#303)."""
+    lowest_px = view_left_px + VIEW_EDGE_MARGIN_PX + 0.5 * width_px
+    highest_px = view_right_px - VIEW_EDGE_MARGIN_PX - 0.5 * width_px
+    if lowest_px > highest_px:  # wider than the view: centre it there
+        return 0.5 * (view_left_px + view_right_px)
+    return min(max(middle_px, lowest_px), highest_px)
+
+
+def _is_clear(
+    centre_px: float, width_px: float, taken: Sequence[tuple[float, float]], space_px: float
+) -> bool:
+    """True if a label here keeps ``space_px`` from each (left, right) already taken."""
+    left_px, right_px = centre_px - 0.5 * width_px, centre_px + 0.5 * width_px
+    return all(
+        left_px >= other_right + space_px or right_px <= other_left - space_px
+        for other_left, other_right in taken
+    )
+
+
+def fit_in_lowest_row(
+    middles_px: list[float],
+    widths_px: list[float],
+    lengths_mm: list[float],
+    was_hidden: list[bool],
+    view_left_px: float,
+    view_right_px: float,
+    clear_right_px: float,
+    taken: Sequence[tuple[float, float]],
+) -> list[float | None]:
+    """Which of the labels that may be left out stand in the lowest row, and where.
+
+    The longest gap is placed first (of equal ones, the first along the axis), each centred on
+    its gap, or moved left of the buttons from ``clear_right_px``. One that would overlap a
+    label placed before it, or one of ``taken`` (the (left, right) of the labels that are always
+    shown), or has no room left of the buttons, is left out. One left out before
+    (``was_hidden``) needs a little more room to return.
+
+    Returns
+    -------
+    list of float or None
+        Each label's centre (px along the view), or None if it is left out.
+    """
+    taken = list(taken)
+    centres: list[float | None] = [None] * len(middles_px)
+    # Lengths are rounded so that equal gaps do not change places over a rounding error.
+    for index in sorted(range(len(middles_px)), key=lambda i: (-round(lengths_mm[i], 6), i)):
+        width_px = widths_px[index]
+        centre_px = _centre_in_view(middles_px[index], width_px, view_left_px, view_right_px)
+        centre_px = min(centre_px, clear_right_px - 0.5 * width_px)
+        space_px = LABEL_SPACE_PX + (KEEP_HIDDEN_PX if was_hidden[index] else 0)
+        if centre_px - 0.5 * width_px >= view_left_px and _is_clear(
+            centre_px, width_px, taken, space_px
+        ):
+            centres[index] = centre_px
+            taken.append((centre_px - 0.5 * width_px, centre_px + 0.5 * width_px))
+    return centres
+
+
+def place_above(
+    middle_px: float,
+    width_px: float,
+    view_left_px: float,
+    view_right_px: float,
+    clear_right_px: Sequence[float],
+    taken_by_row: list[list[tuple[float, float]]],
+) -> tuple[float, int]:
+    """Where a label goes that must show although there is no room for it: the lowest row,
+    above ``ROW_COUNT`` if need be, in which it overlaps none of ``taken_by_row``. It is added
+    to that row; no other label moves."""
+    row = 0
+    while True:
+        if row == len(taken_by_row):
+            taken_by_row.append([])
+        clear_px = clear_right_px[row] if row < len(clear_right_px) else np.inf
+        centre_px = _centre_in_view(middle_px, width_px, view_left_px, min(view_right_px, clear_px))
+        if _is_clear(centre_px, width_px, taken_by_row[row], LABEL_SPACE_PX):
+            taken_by_row[row].append((centre_px - 0.5 * width_px, centre_px + 0.5 * width_px))
+            return centre_px, row
+        row += 1
 
 
 def place_labels(
@@ -64,9 +156,9 @@ def place_labels(
     width, in pixels on one scale with the view's edges. A label is centred on its gap where
     it fits inside the view, and moved in from the edge where it does not (#303). It takes the
     lowest row in which it clears the label before it and the buttons in the view's corner,
-    which start at ``clear_right_px`` in each row; once every row is taken, it goes beside
-    the label that ends furthest left, unless that would push it out of the view. Only then may
-    two labels overlap, or a button cover one.
+    which start at ``clear_right_px`` in each row. Once every row is taken, it moves left of the
+    buttons if there is room, else beside the label that ends furthest left, unless that would
+    push it out of the view. Only then may two labels overlap, or a button cover one.
     """
     row_right_edges_px = [-np.inf] * ROW_COUNT
     places = []
@@ -74,10 +166,7 @@ def place_labels(
         half_width_px = 0.5 * width_px
         lowest_px = view_left_px + VIEW_EDGE_MARGIN_PX + half_width_px
         highest_px = view_right_px - VIEW_EDGE_MARGIN_PX - half_width_px
-        if lowest_px > highest_px:  # wider than the view: centre it there
-            centre_px = 0.5 * (view_left_px + view_right_px)
-        else:
-            centre_px = min(max(middle_px, lowest_px), highest_px)
+        centre_px = _centre_in_view(middle_px, width_px, view_left_px, view_right_px)
 
         free_rows = [
             row
@@ -85,8 +174,18 @@ def place_labels(
             if centre_px - half_width_px >= right_edge + LABEL_SPACE_PX
             and centre_px + half_width_px <= clear_right_px[row]
         ]
+        # Moved left, just clear of the buttons, by row
+        beside_buttons = [
+            (clear_px - half_width_px, row)
+            for row, (right_edge, clear_px) in enumerate(zip(row_right_edges_px, clear_right_px))
+            if np.isfinite(clear_px)
+            and clear_px - half_width_px < centre_px
+            and clear_px - width_px >= max(right_edge + LABEL_SPACE_PX, lowest_px - half_width_px)
+        ]
         if free_rows:
             row = free_rows[0]
+        elif beside_buttons:
+            centre_px, row = beside_buttons[0]
         else:  # every row is taken here: beside the label that ends furthest left
             row = int(np.argmin(row_right_edges_px))
             beside_px = row_right_edges_px[row] + LABEL_SPACE_PX + half_width_px
@@ -112,7 +211,13 @@ class GapDimensions:
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         self.plot_item = plot_item
-        self.gaps: list[AirGap] = []  # those drawn, in the order of the labels
+        self.gaps: list[AirGap] = []  # those dimensioned, in the order of the labels
+        # The element_index of each gap whose label may be left out for lack of room, of those
+        # for which there is none, and of the one of these under the pointer.
+        self.may_hide: set[int] = set()
+        self.crowded_out: set[int] = set()
+        self.hovered_gap: int | None = None
+        self.selected_index: Callable[[], int | None] = lambda: None  # the selected element
         self.labels: list[pg.TextItem] = []  # a pool: only the first len(gaps) are shown
         # The width and height (px) that buttons take of the view's bottom-right corner.
         self.buttons_px: Callable[[], tuple[float, float]] = lambda: (0.0, 0.0)
@@ -146,6 +251,12 @@ class GapDimensions:
         to add about focal points, by the gap's index.
         """
         self.gaps = gaps
+        self.may_hide = {
+            gap.element_index
+            for gap in gaps
+            if gap.in_assembly
+            and not (gap.element_index in notes and notes[gap.element_index].is_warning)
+        }
         while len(self.labels) < len(gaps):
             self.labels.append(self._new_label())
         for label in self.labels[len(gaps) :]:
@@ -171,33 +282,17 @@ class GapDimensions:
                 shown.append((gap, label))
             else:  # at the edge its gap is beyond, for the box if this gap is being typed
                 label.setPos(min(max(gap.start_z, view_left_z), view_right_z), bottom_y)
-        buttons_width_px, buttons_height_px = self.buttons_px()
-        beside_buttons_px = view_right_z / mm_per_px_z - buttons_width_px
-        # A label goes on the middle of the part of its gap that is in view.
-        places = place_labels(
-            [
-                0.5
-                * float(np.clip((gap.start_z, gap.end_z), view_left_z, view_right_z).sum())
-                / mm_per_px_z
-                for gap, _label in shown
-            ],
-            [label.boundingRect().width() for _gap, label in shown],
-            view_left_z / mm_per_px_z,
-            view_right_z / mm_per_px_z,
-            [
-                beside_buttons_px
-                if BOTTOM_MARGIN_PX + row * ROW_HEIGHT_PX < buttons_height_px
-                else np.inf
-                for row in range(ROW_COUNT)
-            ],
-        )
+        places = self._places(shown, mm_per_px_z, view_left_z, view_right_z)
 
         lines_z, lines_y, extensions_z, extensions_y = [], [], [], []
         leaders_z, leaders_y = [], []
-        for (gap, label), (centre_px, row) in zip(shown, places):
+        for (gap, label), (centre_px, row, is_shown) in zip(shown, places):
             line_y = bottom_y + (BOTTOM_MARGIN_PX + row * ROW_HEIGHT_PX) * mm_per_px_y
             centre_z = centre_px * mm_per_px_z
             label.setPos(centre_z, line_y)
+            label.setVisible(is_shown)
+            if not is_shown:  # nor its lines
+                continue
 
             # A leader where the label no longer stands over any visible part of its gap.
             half_width_z = 0.5 * label.boundingRect().width() * mm_per_px_z
@@ -229,6 +324,128 @@ class GapDimensions:
         self._set_curve(self.line_curve, lines_z, lines_y)
         self._set_curve(self.extension_curve, extensions_z, extensions_y)
         self._set_curve(self.leader_curve, leaders_z, leaders_y)
+
+    def _places(
+        self,
+        shown: list[tuple[AirGap, pg.TextItem]],
+        mm_per_px_z: float,
+        view_left_z: float,
+        view_right_z: float,
+    ) -> list[tuple[float, int, bool]]:
+        """For each of the gaps in view: its label's centre (px along the view), its row, and
+        whether it is shown."""
+        buttons_width_px, buttons_height_px = self.buttons_px()
+        view_left_px, view_right_px = view_left_z / mm_per_px_z, view_right_z / mm_per_px_z
+        clear_right_px = [
+            view_right_px - buttons_width_px
+            if BOTTOM_MARGIN_PX + row * ROW_HEIGHT_PX < buttons_height_px
+            else np.inf
+            for row in range(ROW_COUNT)
+        ]
+        # A label goes on the middle of the part of its gap that is in view.
+        middles_px = [
+            0.5
+            * float(np.clip((gap.start_z, gap.end_z), view_left_z, view_right_z).sum())
+            / mm_per_px_z
+            for gap, _label in shown
+        ]
+        widths_px = [label.boundingRect().width() for _gap, label in shown]
+        places: list[tuple[float, int, bool]] = [(0.0, 0, False)] * len(shown)
+        always: list[int] = []
+        hideable: list[int] = []
+        for position, (gap, _label) in enumerate(shown):
+            (hideable if gap.element_index in self.may_hide else always).append(position)
+
+        taken_by_row: list[list[tuple[float, float]]] = [[] for _ in range(ROW_COUNT)]
+        for position, (centre_px, row) in zip(
+            always,
+            place_labels(
+                [middles_px[i] for i in always],
+                [widths_px[i] for i in always],
+                view_left_px,
+                view_right_px,
+                clear_right_px,
+            ),
+        ):
+            places[position] = (centre_px, row, True)
+            half_px = 0.5 * widths_px[position]
+            taken_by_row[row].append((centre_px - half_px, centre_px + half_px))
+
+        centres = fit_in_lowest_row(
+            [middles_px[i] for i in hideable],
+            [widths_px[i] for i in hideable],
+            [shown[i][0].width_mm for i in hideable],
+            [shown[i][0].element_index in self.crowded_out for i in hideable],
+            view_left_px,
+            view_right_px,
+            clear_right_px[0],
+            taken_by_row[0],
+        )
+        for position, fitted_px in zip(hideable, centres):
+            if fitted_px is not None:
+                places[position] = (fitted_px, 0, True)
+                half_px = 0.5 * widths_px[position]
+                taken_by_row[0].append((fitted_px - half_px, fitted_px + half_px))
+
+        self.crowded_out = {
+            shown[i][0].element_index for i, centre in zip(hideable, centres) if centre is None
+        }
+        selected = self.selected_index()
+        for position, fitted_px in zip(hideable, centres):
+            if fitted_px is not None:
+                continue
+            index = shown[position][0].element_index
+            # A part at either end: the gap behind element i is between i and i + 1.
+            asked_for = index == self.hovered_gap or (
+                selected is not None and selected in (index, index + 1)
+            )
+            if asked_for:
+                places[position] = (
+                    *place_above(
+                        middles_px[position],
+                        widths_px[position],
+                        view_left_px,
+                        view_right_px,
+                        clear_right_px,
+                        taken_by_row,
+                    ),
+                    True,
+                )
+            else:  # not shown, but where it would be, for label_scene_centre
+                places[position] = (middles_px[position], 0, False)
+        return places
+
+    def set_pointer(self, scene_position: QPointF | None) -> bool:
+        """Show the label left out for room of the gap the pointer is over, if it is over one
+        in the strip where the labels stand (None: the pointer has left). True if that changed
+        which labels are shown."""
+        hovered = None if scene_position is None else self._crowded_gap_at(scene_position)
+        if hovered == self.hovered_gap:
+            return False
+        self.hovered_gap = hovered
+        self.place()
+        return True
+
+    def _crowded_gap_at(self, scene_position: QPointF) -> int | None:
+        """The element_index of the left-out gap at this point; None if there is none."""
+        on_label = self.gap_at(scene_position)
+        if on_label is not None and on_label.element_index == self.hovered_gap:
+            return self.hovered_gap  # on the label itself, which may stand beyond its gap
+        if not self.crowded_out:
+            return None
+        view_box = self.plot_item.vb
+        mm_per_px_z, mm_per_px_y = view_box.viewPixelSize()
+        point = view_box.mapSceneToView(scene_position)
+        height_px = (point.y() - view_box.viewRange()[1][0]) / mm_per_px_y
+        if not 0.0 <= height_px <= BOTTOM_MARGIN_PX + ROW_COUNT * ROW_HEIGHT_PX:
+            return None
+        found, nearest_mm = None, np.inf
+        for gap in self.gaps:
+            off_mm = abs(point.x() - 0.5 * (gap.start_z + gap.end_z))
+            reach_mm = max(0.5 * gap.width_mm, HOVER_HALF_WIDTH_PX * mm_per_px_z)
+            if gap.element_index in self.crowded_out and off_mm <= min(reach_mm, nearest_mm):
+                found, nearest_mm = gap.element_index, off_mm
+        return found
 
     def gap_at(self, scene_position: QPointF) -> AirGap | None:
         """The gap whose label is under the pointer, if any."""

@@ -64,6 +64,7 @@ from optiland.optic import Optic
 
 from raycrafter.core.aim_memory import AimMemory
 from raycrafter.core.beam_profile import ray_weights, root_of_mean_square, weighted_mean
+from raycrafter.core.compiled_trace import trace_through
 from raycrafter.core.field_launch import transmitted
 from raycrafter.core.grid_trace import GridTrace, apertures_seen_through
 from raycrafter.core.pupil_grid_map import SPOKES, spoke_angles
@@ -198,7 +199,7 @@ def _traced_at(
     )
     rays = join_rays(bundles)
     with apertures_seen_through(optic):
-        optic.surfaces.trace(rays)
+        trace_through(optic, rays)
     if not transmitted(rays).all():
         return None
     return np.array([np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"])

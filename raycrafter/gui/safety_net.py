@@ -90,15 +90,29 @@ def collected_failures(window: MainWindow) -> Iterator[None]:
         yield
         return
     failures: list[Exception] = []
+    with keeping_failures(window, failures):
+        yield
+    report_together(window, failures)
+
+
+@contextmanager
+def keeping_failures(window: MainWindow, failures: list[Exception]) -> Iterator[None]:
+    """Add the parts that fail inside this block to ``failures``, and report nothing: for an update
+    done in several turns, which ends with ``report_together``."""
     window.part_failures = failures
     try:
         yield
     finally:
         window.part_failures = None
-        different = {error_summary(error): error for error in failures}
-        message = failure_message if window.redraw_failed else part_failure_message
-        for error in different.values():
-            report_failure(window, error, message(failures[0]))
+
+
+def report_together(window: MainWindow, failures: list[Exception]) -> None:
+    """Log each different error once, with one message in the status bar for them all. Re-raises
+    the first when ``window.reraise_errors`` is set (the tests)."""
+    different = {error_summary(error): error for error in failures}
+    message = failure_message if window.redraw_failed else part_failure_message
+    for error in different.values():
+        report_failure(window, error, message(failures[0]))
     if failures and window.reraise_errors:
         raise failures[0]
 

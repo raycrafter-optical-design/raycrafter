@@ -248,7 +248,9 @@ def test_the_photons_do_not_depend_on_the_unscattered_rays():
         .places
         for each in (state, other)
     ]
-    assert shares[0] == shares[1]
+    # As text: a share that does not exist is nan, and from Python 3.13 on two dataclasses that
+    # hold the same nan are no longer equal.
+    assert repr(shares[0]) == repr(shares[1])
 
 
 def test_the_state_keeps_the_points_through_the_agent_link():

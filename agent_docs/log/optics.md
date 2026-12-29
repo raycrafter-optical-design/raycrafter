@@ -529,3 +529,9 @@ W: with none, a point 2 mm off axis was imaged by an f 9 mm, NA 0.7 objective. T
 ### 261227 The Cousa's best collar setting on the galvo pair is real (#599)
 D: `best_setting` is left as it is; each bench has its own value in the tests. 0.5 mm glass: 5.750 mm, 0.096 waves on the 3 x 3 galvo scan; 5.769 mm, 0.066 with three beams tilted at one point. On axis both 5.757 mm, 0.003. The rest of the RMS: the corners (3 x 3 from one point: 0.091). The rest of the gap: the mirrors stand 4.9 mm either side of the scan lens's focus (5.81 and 5.72 mm for x and y alone), and the Gaussian is not cut at 5 mm.
 W: with a 5 mm edge in front, each mirror's beam gives the tilted beam's setting to 0.003 mm and 0.0005 waves; mirrors 3 x larger, 17 to 65 rays, and a weighted fit of our own change nothing. No fault in `best_setting`, the weights or the cut pupil.
+
+### 261228 Every trace of a design goes through `c.compiled_trace` (remote focusing bench)
+D: `trace_through` in place of `optic.surfaces.trace`: the same numbers and records, one numba loop over the plain surfaces, the rays
+shared between up to 4 short-lived threads where there are many.
+W: 120 surfaces cost 20 ms of Python per trace, some 20 times per change. Fourteen benches compared before and after: identical to the last bit.
+X: fewer rays, or remembering more results: neither was needed. Kept threads: a process forked later would miss them.

@@ -59,6 +59,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.black_box import is_black_box
+from raycrafter.core.compiled_trace import trace_through
 from raycrafter.core.grid_trace import Crossing, apertures_seen_through, grid_pupil
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
@@ -167,7 +168,7 @@ def diffracting_rims(state: OpticalState, lights: Sequence[AnyField]) -> list[li
     pupil_y = np.concatenate([[0.0, 0.0, NEAR_CHIEF], grid_y])
     bundles, _unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
     with apertures_seen_through(optic) as crossings:
-        optic.surfaces.trace(join_rays(bundles))
+        trace_through(optic, join_rays(bundles))
     # (surfaces, rays, 3): where each ray met each surface, in the system's coordinates.
     points = np.stack([np.asarray(getattr(optic.surfaces, axis), float) for axis in "xyz"], axis=-1)
     at_first_lens = first_lens_landing(state, optic)

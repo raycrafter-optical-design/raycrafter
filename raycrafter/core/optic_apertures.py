@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from optiland.optic import Optic
@@ -71,6 +72,42 @@ def plain_rim_radius_mm(aperture: BaseAperture | None) -> float | None:
     if type(aperture) is _InclusiveRadial and "clip" not in vars(aperture):
         return float(aperture._widened.r_max)
     return None
+
+
+@dataclass(frozen=True)
+class Crossing:
+    """Where each ray of a trace crossed one rim or obstruction: x and y (mm) in the
+    surface's own coordinates, as its ``aperture`` tests them (``tested_points``)."""
+
+    aperture: BaseAperture
+    x: np.ndarray
+    y: np.ndarray
+
+    @property
+    def is_obstruction(self) -> bool:
+        """True for an obstruction (#374), False for a rim (an opening)."""
+        return isinstance(self.aperture, ObstructionAperture)
+
+
+class SeenThrough:
+    """What stands in for an aperture's ``clip`` while it stops no ray
+    (``grid_trace.apertures_seen_through``): it keeps in ``crossings`` where the rays crossed it.
+
+    ``plain_radius_mm`` is the radius of an ordinary round rim, as ``plain_rim_radius_mm`` gives
+    it; None for any other opening."""
+
+    def __init__(self, aperture: BaseAperture, crossings: list[Crossing]) -> None:
+        self.aperture, self.crossings = aperture, crossings
+        self.plain_radius_mm = plain_rim_radius_mm(aperture)
+
+    def __call__(self, rays: RealRays) -> None:
+        self.crossings.append(Crossing(self.aperture, *tested_points(self.aperture, rays)))
+
+    @staticmethod
+    def on(aperture: BaseAperture | None) -> SeenThrough | None:
+        """What stands in for this aperture's ``clip`` now; None if nothing of this kind does."""
+        stand_in = None if aperture is None else vars(aperture).get("clip")
+        return stand_in if isinstance(stand_in, SeenThrough) else None
 
 
 class _InclusiveRectangle(_InclusiveRim, RectangularAperture):

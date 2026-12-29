@@ -268,6 +268,39 @@ aperture they fill. W: no pair in the catalogue magnifies 5 x; a beam that is to
 D: the scanner is on the bench only in a second, named design. W: a relay is judged with the source plane at the mirror's middle.
 N: not tried: more than three lenses in either part; a third focus or a field lens at the image.
 
+### 261228 The best symmetric relay is a comparison, not a choice or a constraint (#608)
+D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own and
+shown beside the designs. The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
+choice in the form. W: people expect a 1:1 relay to be symmetric and found the results odd; but the second half cancels only the
+first's coma, distortion and lateral colour, while spherical aberration, astigmatism, field curvature and axial colour add up, and two
+different halves can cancel some of those. For 4 mm at 13 deg, 920 to 1040 nm (merit in waves): 2 + 2 symmetric 0.087, which the search
+finds by itself; 3 + 3 symmetric 0.067 (from the lists of 71 mm; 0.073, 0.084 and 0.086 from 84, 100 and 60) against 0.055 of any kind. Symmetric starts for
+the main search gained at most 0.003, and once made it worse.
+D: each scan lens of the lists is mirrored with the mirror at its front focal point only. W: the best of the other `MIRROR_SHIFTS`
+were at most 0.0004 waves better, at 4 focal lengths with 25,000 to 38,000 pairs and 2,000 to 10,000 triples, for seven times the time.
+D: symmetric means the same part numbers and gaps, not mirrors at the same distance. W: the second stands where the beam moves
+least, a few mm off (spherical aberration of the pupil), and moving it back would only make it worse.
+
+### 261228 Two Plössl pairs, and one bought scan lens twice, to compare a relay with (#608)
+D: of a scan lens bought twice each mirror stands at half the sum of the maker's distance and the place behind the second where the
+beam then moves least (LSM54-850, 4 mm at 13 deg: 19.8 mm). W: with the maker's 17.8 mm on both sides the
+beam moves 23 % of its width on the second mirror, so that part of it misses the ideal lens there, 1.2 x as wide as the beam (none is lost
+in the lenses); with 17.8 in front the second must stand at 21.9. At half the sum it moves 2 %, and there are the 18 mm of room asked for.
+Checked with the box's forward map alone, the turned one solved by reciprocity: the same Strehl ratios (0.95, 0.99, 0.94) and wander.
+D: "do better than every design found" is said only where all the light gets through, and with what it does not keep of the limits. W: every
+design found passes all the light and keeps them; the Strehl ratio is of the light that is left.
+D: the best is chosen by lowest Strehl ratio x light through x light that stays on the next mirror; the others are named in its
+notes. W: the LSM04-BB and the SL50-2P2 have fair Strehl ratios at 13 deg of the light that is left, 78 to 83 %.
+D: the pairs of Plössls are chosen by the ranking's own error on paper, the gap inside a pair fixed. W: it is what one would build
+without a search; found with the gaps free it would be another search.
+D: all that is shown beside a 1:1 relay (#608) adds 14 % to the time of its search (14.0 to 16.0 min on one Mac), a third of it
+the symmetric relays and a third the builds.
+D: the summary over the designs of a relay is short: whether two bought lenses do better, how many lenses to take, what symmetry
+costs. The parts, the figures of each number of lenses and together against alone stand under "What was searched"; the housing
+check is the first note of every design. W: all of it at the top was five lines, and nobody reads those.
+D: with no design found, what there is to compare with is in the report and a click away, unless the search was ended early. W: it
+was worked out anyway, and may be all there is; ended early, the ones judged as built and those not would stand side by side.
+
 ### 261226 What to make adjustable, and is another lens worth it (#593)
 D: the choices are compared on a model of the builds' wavefronts (`c.build_model`), not by tracing each. W: a traced build
 costs 0.3 to 0.5 s; 300 builds of some 10 choices, with travel and fineness, would take hours; the model takes some 5 s a design and

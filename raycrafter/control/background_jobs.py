@@ -19,13 +19,22 @@ import atexit
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from typing import Any
 
 from raycrafter.worker_process import WorkerProcess, worker_command
 
 MAX_RUNNING_JOBS = 2  # each takes a core for minutes
+# What a worker is fed that is not what the user or the agent asked for
+NO_INPUTS = {"state", "gap_names", "save_folder", "is_temporary", "designs_folder", "stop_file"}
 MAX_KEPT_JOBS = 20  # finished jobs kept for ``result``; the oldest are forgotten
+
+
+def _now() -> str:
+    """ISO 8601, local time."""
+    return datetime.now().isoformat(timespec="seconds")
 
 
 @dataclass
@@ -35,7 +44,7 @@ class Job:
     job_id: str
     worker: WorkerProcess
     design: dict  # the design it was started on (``state_to_dict`` data), before this run's changes
-    started_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+    started_at: str = field(default_factory=_now)
     started: float = field(default_factory=time.monotonic)
     finished: float | None = None
     state: str = "running"  # running, done, failed or cancelled
@@ -45,6 +54,8 @@ class Job:
     news: dict = field(default_factory=dict)  # what else the progress lines said, by name
     result: dict | None = None
     error: str | None = None
+    asked: Mapping[str, Any] = field(default_factory=dict)  # what it was started with, in short
+    finished_at: str = ""  # as ``started_at``
 
 
 class BackgroundJobs:
@@ -117,7 +128,8 @@ class BackgroundJobs:
                     f"({self.status_tool}) or cancel one ({self.cancel_tool})"
                 )
             ready, self._ready = self._ready, None
-            job = Job(uuid.uuid4().hex[:8], ready or self._new_worker(), design)
+            asked = {name: value for name, value in request.items() if name not in NO_INPUTS}
+            job = Job(uuid.uuid4().hex[:8], ready or self._new_worker(), design, asked=asked)
             self._jobs[job.job_id] = job
             for old in [j for j in self._jobs.values() if j.state != "running"][:-MAX_KEPT_JOBS]:
                 del self._jobs[old.job_id]
@@ -153,6 +165,11 @@ class BackgroundJobs:
         with self._lock:
             return dict(self._job(job_id).news)
 
+    def kept_jobs(self) -> list[Job]:
+        """Every job that is still known, in the order they were started, as they are now."""
+        with self._lock:
+            return [replace(job) for job in self._jobs.values()]
+
     def result(self, job_id: str) -> dict:
         """What a finished job's worker replied.
 
@@ -181,6 +198,7 @@ class BackgroundJobs:
             job = self._job(job_id)
             if job.state == "running":
                 job.state, job.finished, job.error = "cancelled", time.monotonic(), "cancelled"
+                job.finished_at = _now()
         job.worker.close()  # outside the lock: it waits for the process to be gone
         return self.status(job_id)
 
@@ -237,6 +255,6 @@ class BackgroundJobs:
         with self._lock:
             if job.state == "running":  # not cancelled meanwhile
                 job.state, job.result, job.error = state, result, error
-                job.finished = time.monotonic()
+                job.finished, job.finished_at = time.monotonic(), _now()
                 if state == "done":
                     job.fraction, job.text = 1.0, "Done"

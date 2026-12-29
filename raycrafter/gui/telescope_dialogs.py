@@ -17,7 +17,6 @@ from collections.abc import Mapping
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -39,6 +38,7 @@ from raycrafter.core.state import InstrumentInput
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_control import EyepieceControl
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label
 from raycrafter.gui.telescope_sketch import (
     ASPHERE,
@@ -70,7 +70,7 @@ SKETCH_VIEWS = {
 }
 
 
-class TelescopeDialog(QDialog):
+class TelescopeDialog(ScrollingDialog):
     """The refractor's, the SCT's or the Hubble's inputs, with the telescope designed from them.
 
     Parameters
@@ -152,9 +152,6 @@ class TelescopeDialog(QDialog):
         columns.setSpacing(24)
         columns.addLayout(self.form)
         columns.addLayout(right)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.addLayout(columns)
         footer = QHBoxLayout()
         hint = QLabel("The drawing is schematic.")
         hint.setStyleSheet(f"color: {palette.TEXT_SECONDARY};")
@@ -171,7 +168,7 @@ class TelescopeDialog(QDialog):
         buttons.rejected.connect(self.reject)
         buttons.button(QDialogButtonBox.StandardButton.Reset).clicked.connect(self._reset)
         footer.addWidget(buttons)
-        layout.addLayout(footer)
+        self.lay_out(columns, footer, (20, 16, 20, 16))
         own_boxes = self.eyepiece_control.findChildren(QWidget)
         self._defaults = [
             (box, box.currentData())

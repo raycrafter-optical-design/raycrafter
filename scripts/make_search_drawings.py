@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from raycrafter.core import cage_cubes
@@ -21,12 +22,13 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.search_forms import (
     BETTER_LENS,
     EXPANDER,
+    MIRROR_RELAY,
     ONTO_DETECTOR,
     SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
 )
-from raycrafter.core.search_report import drawing_of, drawing_to_plain
+from raycrafter.core.search_report import drawing_of, drawing_to_plain, levelled
 
 DRAWINGS = Path(__file__).parents[1] / "raycrafter/gui/assets/search_drawings.json.gz"
 FIRST_Z_MM = 100.0
@@ -90,6 +92,22 @@ def scan_and_tube() -> OpticalModel:
     return model
 
 
+def mirror_relay() -> OpticalModel:
+    """A scanner relayed onto a next mirror by two equal lenses that share a focus (4f): the beam
+    is as wide on the second mirror, and the parallel beams of the scan cross there."""
+    model = bench(4.0)
+    model.add_scanner("CRS 8 kHz")
+    model.set_mirror_scan(0, max_angle_deg=10.0)
+    model.set_field_values(0, {"diameter_mm": 3.6})  # the whole beam stays on the mirror
+    to_focus_mm = 43.4  # from the flatter face of the lens to its focus, where the mirrors are
+    first = put(model, "AC254-050-A", model.state.elements[-1].z + to_focus_mm, turned=True)
+    put(model, "AC254-050-A", model.state.elements[first].z + 111.0)
+    mirror_z = model.state.elements[-1].back_z + to_focus_mm
+    model.insert_element(model.make_mirror(mirror_z, diameter_mm=10.0))
+    model.state.image_z = mirror_z + 30.0
+    return model
+
+
 def beam_expander() -> OpticalModel:
     """A diverging lens and an achromat."""
     model = bench(7.0)
@@ -138,12 +156,17 @@ def main() -> None:
         (TUBE_LENS, tube_lens, None),
         (SCAN_LENS, scan_lens, None),
         (SCAN_AND_TUBE, scan_and_tube, None),
+        (MIRROR_RELAY, mirror_relay, None),
         (EXPANDER, beam_expander, None),
         (ONTO_DETECTOR, onto_detector, None),
         (BETTER_LENS, better_lens, 0),
     ):
-        ends_parallel = key in (SCAN_AND_TUBE, EXPANDER, BETTER_LENS)
+        ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS)
         drawing = drawing_of(make().state, with_image=not ends_parallel)
+        if key == MIRROR_RELAY:  # its lenses lie level, not what leaves the second mirror
+            assert drawing.axis is not None
+            along, up = drawing.axis
+            drawing = levelled(replace(drawing, axis=(along[:-1], up[:-1])))
         plain[key] = {"drawing": drawing_to_plain(drawing), "chosen": chosen}
     data = json.dumps(plain, separators=(",", ":")).encode()
     DRAWINGS.write_bytes(gzip.compress(data, mtime=0))

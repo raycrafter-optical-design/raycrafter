@@ -27,6 +27,7 @@ from raycrafter.core.plot_geometry import (
     field_of_view_sizes_mm,
     field_of_view_text,
     field_of_view_title,
+    field_position_text,
     footprint_view_half_width_mm,
 )
 from raycrafter.core.state import BeamField, ObjectPoint, state_to_dict
@@ -48,6 +49,19 @@ def paraxial_camera(focal_length_mm: float, beam_diameter_mm: float = 10.0) -> O
         BeamField(diameter_mm=beam_diameter_mm, angle_deg=2.0),
     ]
     model.state.image_z = LENS_Z_MM + focal_length_mm
+    return model
+
+
+def scanned_camera(turns_deg: tuple[float, ...]) -> OpticalModel:
+    """A beam off a scanner for each turn direction, 5 degrees each way, and a paraxial lens."""
+    model = OpticalModel(empty=True)
+    for number, turn_deg in enumerate(turns_deg):
+        model.insert_element(model.make_mirror(LENS_Z_MM - 60.0 + 20.0 * number, turn_deg=turn_deg))
+    model.insert_element(model.make_paraxial_lens(100.0, LENS_Z_MM, 50.0))
+    model.state.fields = [BeamField(diameter_mm=2.0)]
+    model.state.image_z = LENS_Z_MM + 100.0
+    for number in range(len(turns_deg)):
+        model.set_mirror_scan(number, max_angle_deg=5.0, angle_count=3)
     return model
 
 
@@ -341,6 +355,42 @@ def test_the_agent_tools_give_json_with_null_for_blocked_light():
 def test_a_field_of_view_that_is_zero_to_rounding_shows_as_zero(sizes, shown):
     result = SimpleNamespace(field_of_view_x_mm=sizes[0], field_of_view_y_mm=sizes[1])
     assert field_of_view_sizes_mm(result) == shown
+
+
+@pytest.mark.parametrize("turns_deg", [(0.0, 270.0), (90.0, 0.0)])
+def test_the_field_of_view_is_right_whichever_way_the_fast_scanner_turns(turns_deg):
+    """With the fast scanner along x (Twinkle) both sizes were rounding noise, 3e-05 mm."""
+    model = scanned_camera(turns_deg)
+    result = compute_footprint(model.state)
+    expected_mm = pytest.approx(200.0 * tan_deg(5.0), rel=0.01)
+    assert result.field_of_view_x_mm == expected_mm
+    assert result.field_of_view_y_mm == expected_mm
+
+
+@pytest.mark.parametrize("turn_deg, text", [(0.0, "x 17.5, y not"), (90.0, "x not scanned, y 17")])
+def test_a_single_scanner_scans_one_direction_and_the_other_is_not_called_blocked(turn_deg, text):
+    result = compute_footprint(scanned_camera((turn_deg,)).state)
+    assert field_of_view_text(result).startswith(text)
+
+
+@pytest.mark.parametrize("turn_deg", [30.0, 45.0, 60.0])
+def test_the_field_of_view_of_scanners_turned_by_an_odd_angle(turn_deg):
+    """One such scanner does move the light along x and along y, of which one read "not scanned";
+    of two, the sides of the turned square were read as their shadows, 12.4 mm for 17.5 at 45."""
+    side_mm, turn = 200.0 * tan_deg(5.0), math.radians(turn_deg)
+    one = compute_footprint(scanned_camera((turn_deg,)).state)
+    assert one.field_of_view_x_mm == pytest.approx(side_mm * math.cos(turn), rel=0.01)
+    assert one.field_of_view_y_mm == pytest.approx(side_mm * math.sin(turn), rel=0.01)
+    two = compute_footprint(scanned_camera((turn_deg, turn_deg + 90.0)).state)
+    assert two.field_of_view_x_mm == pytest.approx(side_mm, rel=0.01)
+    assert two.field_of_view_y_mm == pytest.approx(side_mm, rel=0.01)
+
+
+def test_a_scan_position_is_named_by_its_scan_angles():
+    """All 25 fields of Twinkle's report were "+0.0 deg", the angle in front of the scanners."""
+    names = [field_position_text(light) for light in scanned_camera((0.0, 270.0)).state.fields]
+    assert len(set(names)) == len(names) == 9
+    assert names[0] == "scan -5, -5 deg" and "scan 0, 0 deg" in names
 
 
 def test_the_texts_of_a_scan_that_stays_on_one_point_give_no_size():

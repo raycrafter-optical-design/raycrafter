@@ -35,6 +35,21 @@ def test_black_box_warnings_are_not_worked_out_during_a_drag(application, monkey
     assert "the box's warning" in readouts.text()  # the last ones stay on show
 
 
+def test_the_status_line_says_that_a_glass_is_used_beyond_its_formula(application):
+    """The Nikon patent objective's E-FKH1 has a formula for 400 to 700 nm."""
+    model = act508_model()
+    model.add_lens("NIKON-CFI75-LWD16XW-JP2005189732-EX1")
+    readouts = StatusReadouts()
+
+    model.set_field_value(0, "wavelength_nm", 550.0)
+    readouts.show_trace(model, model.trace_fast(), dragging=False)
+    assert "extrapolated" not in readouts.text()
+
+    model.set_field_value(0, "wavelength_nm", 920.0)
+    readouts.show_trace(model, model.trace_fast(), dragging=False)
+    assert "920 nm: outside the dispersion formula of E-FKH1" in readouts.text()
+
+
 def test_the_glass_readout_gives_the_gdd_of_a_black_box_and_says_why_there_is_no_transmission(
     application,
 ):

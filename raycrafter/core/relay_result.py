@@ -17,16 +17,22 @@ from raycrafter.core.relay_lists import MIRROR_SHIFTS, RelayCoverage
 from raycrafter.core.relay_measures import RelayMeasures
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.scan_lens_result import written_beside
+from raycrafter.core.searched_design import PlacedPart
 from raycrafter.core.tube_lens_result import (
     FoundDesign,
     TubeLensResult,
     are_tied,
     comparison,
 )
+from raycrafter.core.tube_lens_search import _name
+from raycrafter.lenscatalog import whitebox
 
 FOUND_APART = "found apart"
+SYMMETRIC = "symmetric"
+PLOSSLS = "two Plossls"
 BETWEEN_PARTS = " / "  # in a relay's name, between its scan lens and its tube lens
 WANDER_ROUNDING_PERCENT = 0.2  # more than asked that RayCrafter's own numbers may give
+ALL_THE_LIGHT = 0.999  # from this share on, no light is lost at a rim
 NEAR_THE_LIMIT = 0.85  # from this share of the limit on wander, a design says that it is on it
 
 
@@ -49,6 +55,8 @@ class RelayDesign(FoundDesign):
         The objective it has on the bench; None while the search runs, and with a ``next_mirror``.
     next_mirror : str or None
         ``RelayRequest.next_mirror``.
+    is_mirror_pair : bool
+        True if its tube lens is its scan lens turned round: the same lenses and the same gaps.
     """
 
     scan_count: int = 1
@@ -57,6 +65,7 @@ class RelayDesign(FoundDesign):
     mounting_loss_waves: float | None = None
     objective: BenchObjective | None = None
     next_mirror: str | None = None
+    is_mirror_pair: bool = False
 
     @property
     def scan_lens(self) -> str:
@@ -66,6 +75,11 @@ class RelayDesign(FoundDesign):
     @property
     def tube_lens(self) -> str:
         return self.name.split(BETWEEN_PARTS)[-1]
+
+    @property
+    def different_lenses(self) -> int:
+        """How many different parts there are to buy."""
+        return len({(part.vendor, part.part_number) for part in self.parts})
 
     @property
     def lenses_apart_mm(self) -> float:
@@ -132,15 +146,43 @@ class RelayResult(TubeLensResult):
         The other pairs of a scan lens and a tube lens to buy.
     gain : str
         What the search for both together gains over ``apart``, in words.
+    symmetric : RelayDesign or None
+        Where the beam keeps its width: the best relay whose second half is the first turned round.
+        None if the first design is one itself, or if there is none.
+    symmetry : str
+        What symmetry costs, that the first design is symmetric itself, or why ``symmetric`` is
+        missing, in words; empty at any other magnification.
+    plossls : RelayDesign or None
+        The best relay of two Plossl pairs, each one achromat twice (``relay_plossl``).
+    scan_lens_twice : RelayDesign or None
+        Where the beam keeps its width: the best scan lens to buy twice, the second turned round.
+    other_scan_lenses_twice : list of RelayDesign
+        The others, best first.
+    bought_twice : str
+        How ``scan_lens_twice`` compares with the first design, in words.
     """
 
     apart: RelayDesign | None = None
     others_to_buy: list[RelayDesign] = field(default_factory=list)
     gain: str = ""
+    symmetric: RelayDesign | None = None
+    symmetry: str = ""
+    plossls: RelayDesign | None = None
+    scan_lens_twice: RelayDesign | None = None
+    other_scan_lenses_twice: list[RelayDesign] = field(default_factory=list)
+    bought_twice: str = ""
 
     def compared(self) -> Iterator[RelayDesign]:
         """The relays that the found ones are compared with, those there are."""
-        for design in (self.apart, self.bought_lens, *self.others_to_buy):
+        for design in (
+            self.symmetric,
+            self.apart,
+            self.bought_lens,
+            *self.others_to_buy,
+            self.plossls,
+            self.scan_lens_twice,
+            *self.other_scan_lenses_twice,
+        ):
             if design is not None:
                 assert isinstance(design, RelayDesign)
                 yield design
@@ -172,7 +214,9 @@ class RelayResult(TubeLensResult):
                 f"{relay.lateral_colour_airy:>8.1f}{design.pupil_distance_mm:>8.0f}"
                 f"{measures.room_behind_mm:>6.0f}{relay.relay_length_mm:>6.0f}{gdd:>7}  {design.name}"
             )
-        return "\n".join(lines) + (f"\n{self.gain}" if self.gain else "")
+        return "\n".join(
+            [*lines, *(said for said in (self.gain, self.symmetry, self.bought_twice) if said)]
+        )
 
     def to_plain(self) -> dict:
         plain = super().to_plain()
@@ -180,19 +224,29 @@ class RelayResult(TubeLensResult):
         return {
             **plain,
             "gain": self.gain,
+            "symmetry": self.symmetry,
+            "symmetric": self.symmetric and self.symmetric.to_plain(),
             "apart": self.apart and self.apart.to_plain(),
             "others_to_buy": [design.to_plain() for design in self.others_to_buy],
+            "plossls": self.plossls and self.plossls.to_plain(),
+            "scan_lens_twice": self.scan_lens_twice and self.scan_lens_twice.to_plain(),
+            "other_scan_lenses_twice": [each.to_plain() for each in self.other_scan_lenses_twice],
+            "bought_twice": self.bought_twice,
         }
 
     def save_projects(self, folder: str | Path) -> list[Path]:
-        """As ``TubeLensResult.save_projects``, with the relay found apart and the other pairs to
-        buy too."""
+        """As ``TubeLensResult.save_projects``, with all that the designs are compared with."""
         written = super().save_projects(folder)
-        for design in (self.apart, *self.others_to_buy):
-            if design is not None:
+        for design in self.compared():
+            if design is not self.bought_lens:  # which is saved already
                 stem = f"{design.kind} {design.safe_name}"
                 written.append(design.save_project(written_beside(folder, stem)))
         return written
+
+
+def relay_name(parts: list[PlacedPart], scan_count: int) -> str:
+    """The parts from the mirror to the objective: scan lens / tube lens."""
+    return _name(parts[:scan_count]) + BETWEEN_PARTS + _name(parts[scan_count:])
 
 
 def gain_sentence(
@@ -256,6 +310,33 @@ def gain_sentence(
     return text + "."
 
 
+def symmetry_sentence(best: RelayDesign | None, symmetric: RelayDesign | None, why: str) -> str:
+    """What a relay whose second half is the first turned round costs or gains against the first
+    design, or that the first is one. ``why``: why there is none to compare with."""
+    if best is not None and best.is_mirror_pair:
+        return (
+            "The best design is symmetric itself: its second half is the first turned round, with "
+            f"{_to_buy(best)} to buy."
+        )
+    if symmetric is None:
+        return f"{why}." if why else ""
+    if best is None:
+        return ""
+    judged = best.measures.as_built is not None and symmetric.measures.as_built is not None
+    ours, theirs = (_as_written(each, judged) for each in (best, symmetric))
+    how = "as built" if judged else "on paper"
+    close = " (too close to tell apart)" if are_tied(best, symmetric) else ""
+    text = f"The best symmetric relay: {theirs:.2f} {how} against {ours:.2f}{close}, with "
+    if symmetric.different_lenses == best.different_lenses:
+        return text + f"as many different lenses to buy ({best.different_lenses})."
+    return text + f"{_to_buy(symmetric)} to buy instead of {best.different_lenses}."
+
+
+def _to_buy(design: RelayDesign) -> str:
+    count = design.different_lenses
+    return f"{count} different lenses" if count > 1 else "only 1 kind of lens"
+
+
 def _as_written(design: FoundDesign, judged: bool) -> float:
     """The design's Strehl ratio as a comparison writes it: as built if both are ``judged``."""
     built = design.measures.as_built
@@ -290,6 +371,55 @@ def pair_sentence(best: RelayDesign, bought: RelayDesign, limits: str = "") -> s
     through = bought.measures.light_through
     if through < 0.999:
         text += f", and at full scan it passes {100.0 * through:.0f} % of the light"
+    if limits:
+        text += f". {limits}"
+    return text + "."
+
+
+def beats_the_best(best: RelayDesign, twice: RelayDesign) -> bool:
+    """True if a scan lens bought twice does better than the first design, even after losing as much in
+    its own making as the design does (``comparison``), and all the light gets through it, as through
+    every design. (Its Strehl ratio is that of the light that does.)"""
+    is_better = comparison(best, twice, unknown_loss=True)[0] == "not as good as"
+    return is_better and twice.measures.light_through >= ALL_THE_LIGHT
+
+
+def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: str = "") -> str:
+    """How a scan lens bought twice compares with the first design, plainly where it is the better.
+    ``limits``: what it does not keep of what was asked."""
+    if twice is None:
+        return ""
+    name = whitebox.short_name(twice.parts[0].part_number)
+    judged = twice.measures.as_built is not None and (
+        best is None or best.measures.as_built is not None
+    )
+    how = "as built" if judged else "on paper"
+    theirs = f"{_as_written(twice, judged):.2f} {how}"
+    through = twice.measures.light_through
+    if best is None:
+        does_it = through >= ALL_THE_LIGHT and not limits
+        start = (
+            "Two bought scan lenses can do it"
+            if does_it
+            else "Two bought scan lenses, to compare with"
+        )
+        text = f"{start}: two {name} back to back, {theirs}"
+    else:
+        theirs += f" against {_as_written(best, judged):.2f}"
+        if beats_the_best(best, twice):
+            text = (
+                f"TWO BOUGHT SCAN LENSES DO BETTER THAN EVERY DESIGN FOUND: two {name} back to back, "
+                f"{theirs}"
+            )
+        else:
+            verdict = comparison(best, twice, unknown_loss=True)[0]
+            if verdict == "not as good as":
+                text = f"Two bought {name} back to back are sharper but lose light: {theirs}"
+            else:
+                text = f"The first design is {verdict} two bought {name} back to back: {theirs}"
+    text += ". What the bought lenses lose in their own making is not known and not counted"
+    if through < ALL_THE_LIGHT:
+        text += f". At full scan {100.0 * through:.0f} % of the light gets through them"
     if limits:
         text += f". {limits}"
     return text + "."

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, transmitted_beam
-from raycrafter.core.analysis import compute_f_number
+from raycrafter.core.analysis import compute_f_number, stop_clipped_by
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.stop import set_stop
 from raycrafter.core.transmitted_beam import EDGE_PRECISION, transmitted_beam_diameter
@@ -21,13 +21,13 @@ EDGE_MM = 2.0 * EDGE_PRECISION * BEAM_DIAMETER_MM / 2.0  # how closely a diamete
 def traces(monkeypatch) -> list[int]:
     """The number of rays in each trace the search makes, in order."""
     counts: list[int] = []
-    trace = transmitted_beam.trace_reference_rays
+    trace = transmitted_beam.trace_to_image
 
-    def counted(optic, rays):
+    def counted(optic, rays, wavelength_um):
         counts.append(np.size(rays.x))
-        return trace(optic, rays)
+        return trace(optic, rays, wavelength_um)
 
-    monkeypatch.setattr(transmitted_beam, "trace_reference_rays", counted)
+    monkeypatch.setattr(transmitted_beam, "trace_to_image", counted)
     return counts
 
 
@@ -96,6 +96,63 @@ def test_a_rectangle_gives_the_circle_of_its_area(width_mm, height_mm):
     expected_mm = equal_area_diameter(width_mm * height_mm)
     assert result.beam_is_clipped
     assert result.transmitted_beam_diameter == pytest.approx(expected_mm, rel=1e-3)
+
+
+@pytest.mark.parametrize("round_mm, side_mm", [(15.0, 14.802), (3.0, 2.85), (1.0, 0.82)])
+def test_a_square_just_inside_a_round_rim_is_not_missed(round_mm, side_mm):
+    """Its edges are between the same two rays as the rim on every line, so it stops none that the
+    rim lets through. The beam was then taken to be round, and as wide as the square."""
+    bench = bench_with_aperture(round_mm)
+    bench.insert_element(bench.make_aperture(70.0, rectangle_mm=(side_mm, side_mm)))
+    radius_mm, half_mm = round_mm / 2.0, side_mm / 2.0
+    half_angle = math.acos(half_mm / radius_mm)
+    beyond_one_side_mm2 = radius_mm**2 * (half_angle - math.sin(half_angle) * math.cos(half_angle))
+    area_mm2 = math.pi * radius_mm**2 - 4.0 * beyond_one_side_mm2
+    result = bench.compute_f_number()
+    assert result.transmitted_beam_diameter == pytest.approx(
+        equal_area_diameter(area_mm2), rel=2e-4
+    )
+
+
+@pytest.mark.parametrize("tilt_deg", [(60.0, 0.0), (0.0, 60.0)])
+def test_a_tilted_window_that_keeps_light_from_the_stop_is_named(tilt_deg):
+    """Seen as 16 by 8 mm in front of a filled 12 mm stop: turned about y it cuts the light in x
+    alone, which went unsaid."""
+    bench = lens_bench()
+    bench.insert_element(bench.make_window(16.0, thickness_mm=0.01, z=50.0))
+    bench.insert_element(bench.make_aperture(80.0, 12.0))
+    bench.set_plate_tilt(0, *tilt_deg)
+    set_stop(bench.state, 1)
+    bench.state.fields_fill_stop = True
+    assert stop_clipped_by(bench.state) == 0
+
+
+def test_a_mirror_just_inside_a_round_rim_is_not_missed():
+    """As for the square: a round mirror at 45 degrees, seen as 4.0 by 2.84 mm, in the light of a
+    3 mm rim; and one so large that it cuts nothing."""
+    rim_mm, long_mm, short_mm = 1.5, 1.42 / math.cos(math.pi / 4.0), 1.42
+    angle = np.linspace(0.0, 2.0 * np.pi, 3600, endpoint=False)
+    ellipse_mm = 1.0 / np.hypot(np.cos(angle) / long_mm, np.sin(angle) / short_mm)
+    expected_mm = 2.0 * np.sqrt(np.mean(np.minimum(ellipse_mm, rim_mm) ** 2))
+    for mirror_mm, passed_mm in ((2.0 * long_mm, expected_mm), (25.0, 2.0 * rim_mm)):
+        bench = bench_with_mirror(shape="round", diameter_mm=mirror_mm)
+        bench.insert_element(bench.make_aperture(30.0, 2.0 * rim_mm))
+        result = bench.compute_f_number()
+        assert result.transmitted_beam_diameter == pytest.approx(passed_mm, rel=2e-4)
+
+
+@pytest.mark.parametrize("tilt_deg", [(60.0, 0.0), (0.0, 60.0)])
+def test_a_tilted_window_gives_the_same_whichever_way_it_is_turned(tilt_deg):
+    """A thin round window, 16 mm across, seen at 60 degrees: 16 by 8 mm. It read 8 mm, or
+    16 mm turned the other way."""
+    bench = lens_bench()
+    bench.insert_element(bench.make_window(16.0, thickness_mm=0.01, z=50.0))
+    clear_mm = bench.state.elements[0].semi_aperture * 2.0
+    bench.set_plate_tilt(0, *tilt_deg)
+    result = bench.compute_f_number()
+    assert result.beam_is_clipped
+    expected_mm = clear_mm * math.sqrt(math.cos(math.radians(60.0)))
+    assert result.transmitted_beam_diameter == pytest.approx(expected_mm, rel=2e-3)
 
 
 @pytest.mark.parametrize("turn_deg", [0.0, 37.0])

@@ -4,7 +4,8 @@
 beam) and returns relays that truly differ, each an ordinary RayCrafter design measured with
 RayCrafter's own analyses. Beside them stand the best scan lens and the best tube lens found APART
 and put together, and pairs that can be bought. Only the light that arrives at the objective
-counts: what one lens does wrong the other may undo.
+counts: what one lens does wrong the other may undo. Where the beam keeps its width, the best relay
+that is the same lenses twice stands there too (``relay_symmetric``).
 
 **How.** ``relay_lists`` finds the promising relays with its own fast rays. The best that truly
 differ are built (``relay_measures.build_relay``) and measured here; the most promising of those are
@@ -24,12 +25,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.optimize import minimize_scalar
 
-from raycrafter.core import focusing
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
 from raycrafter.core.build_model import imaging_model
-from raycrafter.core.fast_trace import Light
 from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
@@ -37,8 +35,6 @@ from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.oriented_lenses import SearchLenses
 from raycrafter.core.relay_lists import SearchedRelays, searched_relays
 from raycrafter.core.relay_measures import (
-    PERFECT_OBJECTIVE_F_NUMBER,
-    beam_wander,
     build_relay,
     focus_relay,
     ideal_lens_label,
@@ -46,6 +42,7 @@ from raycrafter.core.relay_measures import (
     spacing_per_focus,
     without_objective,
 )
+from raycrafter.core.relay_plossl import best_plossls
 from raycrafter.core.relay_request import (
     FEWEST_OF_SCAN_LENS,
     MOST_LENSES,
@@ -53,12 +50,14 @@ from raycrafter.core.relay_request import (
     PLAIN,
     RelayRequest,
     checked_relay,
+    light_of,
     objective_sentences,
     scanner_sentences,
 )
 from raycrafter.core.relay_result import (
-    BETWEEN_PARTS,
     FOUND_APART,
+    PLOSSLS,
+    SYMMETRIC,
     WANDER_ROUNDING_PERCENT,
     RelayDesign,
     RelayResult,
@@ -68,14 +67,22 @@ from raycrafter.core.relay_result import (
     over_the_wander_limit,
     pair_sentence,
     relay_coverage_sentences,
+    relay_name,
+    symmetry_sentence,
+    twice_sentence,
     where_it_stands,
 )
+from raycrafter.core.relay_symmetric import is_mirror_pair
 from raycrafter.core.relay_task import Relays, RelayTask
+from raycrafter.core.relay_to_buy import (
+    SAME_MAGNIFICATION,
+    _pairs_to_buy,
+    caveats_of_twice,
+    not_kept_by_bought,
+    scan_lenses_twice,
+)
 from raycrafter.core.scan_lens_combinations import twins_of
-from raycrafter.core.scan_lens_measures import field_at_a_glance
-from raycrafter.core.scan_lens_request import less_mirror_room
 from raycrafter.core.scan_lens_result import poor_sentence
-from raycrafter.core.scan_lens_search import _covers
 from raycrafter.core.search_finish import (
     BestSoFar,
     adjustments_share,
@@ -92,10 +99,8 @@ from raycrafter.core.search_limits import (
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
-    PlacedPart,
     Stopped,
 )
-from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_analyses import error_terms
 from raycrafter.core.tolerancing import field_grid
 from raycrafter.core.tube_lens_result import (
@@ -104,7 +109,6 @@ from raycrafter.core.tube_lens_result import (
     FoundDesign,
     give_ranks,
     left_out_sentence,
-    same_optics_note,
     tie_sentence,
     tolerance_sentence,
 )
@@ -118,7 +122,6 @@ from raycrafter.core.tube_lens_search import (
     _Candidate,
     _candidates,
     _lenses_for,
-    _name,
     _truly_different,
     _wholly_of,
     as_built_wavelengths,
@@ -126,11 +129,7 @@ from raycrafter.core.tube_lens_search import (
     rms_error_waves,
     with_coated,
 )
-from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
-    SCAN_LENSES,
-    TUBE_LENSES,
-    CatalogEntry,
     LensCatalog,
 )
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -139,16 +138,8 @@ MOUNTING_LOSS_WEIGHT = 1.2
 MEASURED_PER_DESIGN = 2.0  # relays that RayCrafter measures, for each that is wanted
 EXTRA_AS_BUILT = 0
 MODEL_BUILDS = 300
+SYMMETRIC_MEASURED = 3  # mirror pairs that RayCrafter measures, to choose the best
 COMPARED_BUILDS = 20  # of each pair to buy, as in the scan lens search
-PAIRS_TO_BUY = 3
-MAGNIFICATION_REACH = 0.3  # a pair to buy magnifies within this of what is asked
-SAME_MAGNIFICATION = 0.02
-COLLIMATING_STEPS = 8
-MOST_COLLIMATING_STEP_MM = 40.0
-# How far from the image of the mirror the objective may stand, as a share of its distance
-OBJECTIVE_REACH = 0.25
-# Where a bought scan lens's mirror is tried, from its maker's place, in its focal lengths
-MIRROR_TRIALS = (-0.1, 0.0, 0.1)
 # Shares of the whole time: the lists, RayCrafter's check; the builds and the advice have the rest
 SEARCH_SHARE, CHECK_SHARE, ADVICE_SHARE = 0.78, 0.09, 0.06
 
@@ -164,20 +155,11 @@ class _RelayCandidate(_Candidate):
     focal_lengths_mm: tuple[float, float] = (0.0, 0.0)
     mounting_loss_waves: float = 0.0
     twins: tuple[int, ...] = ()
+    is_mirror_pair: bool = False
 
     @property
     def glasses(self) -> list[tuple]:
         return [(twin,) for twin in self.twins]
-
-
-def _light(request: RelayRequest) -> Light:
-    assert request.beam_diameter_mm is not None and request.field_deg is not None
-    return Light(
-        request.beam_diameter_mm / 2.0,
-        request.field_deg,
-        request.wavelengths_nm,
-        request.colours_together,
-    )
 
 
 def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
@@ -188,7 +170,7 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
     assert request.back_aperture_mm is not None
     return RelayTask(
         lenses=lenses.oriented,
-        light=_light(request),
+        light=light_of(request),
         magnification=request.magnification,
         scan_focal_mm=request.scan_focal_mm,
         mirror_range_mm=(request.least_mirror_room_mm, request.most_mirror_distance_mm),
@@ -214,11 +196,6 @@ def lens_counts_of(request: RelayRequest) -> list[tuple[int, int]]:
     ]
 
 
-def relay_name(parts: list[PlacedPart], scan_count: int) -> str:
-    """The parts from the mirror to the objective: scan lens / tube lens."""
-    return _name(parts[:scan_count]) + BETWEEN_PARTS + _name(parts[scan_count:])
-
-
 def _of_relays(
     task: RelayTask, relays: Relays, lenses: SearchLenses, request: RelayRequest
 ) -> list[_RelayCandidate]:
@@ -235,6 +212,7 @@ def _of_relays(
     stands_for_it = twins_of(task.lenses)
     _, first_way = np.unique(task.lenses.shape_index, return_index=True)
     twins = stands_for_it[first_way][task.lenses.shape_index]
+    mirror_pair = is_mirror_pair(task, relays)
     nothing = np.zeros(len(relays))
     found = Found(
         relays.combination, relays.gaps_mm, relays.merit, nothing, traced.rms_waves, nothing
@@ -248,6 +226,7 @@ def _of_relays(
             focal_lengths_mm=(float(focal[row]), float(tube[row])),
             mounting_loss_waves=float(losses[row]),
             twins=tuple(twins[relays.combination[row]].tolist()),
+            is_mirror_pair=bool(mirror_pair[row]),
         )
         for row, candidate in enumerate(_candidates(found, lenses, request))
     ]
@@ -264,7 +243,7 @@ def _measured(
         If RayCrafter cannot place the lenses like this.
     """
     assert request.back_aperture_mm is not None
-    light = _light(request)
+    light = light_of(request)
     state = build_relay(
         catalog,
         candidate.parts,
@@ -304,6 +283,7 @@ def _measured(
         objective_distance_mm=candidate.objective_mm,
         relay=relay,
         mounting_loss_waves=candidate.mounting_loss_waves,
+        is_mirror_pair=candidate.is_mirror_pair,
     )
 
 
@@ -325,7 +305,7 @@ def _why_not(design: RelayDesign, request: RelayRequest) -> str:
 def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
     """Give each design its scan mirror and an objective of a real one's size, or the next mirror,
     for the bench."""
-    light = _light(request)
+    light = light_of(request)
     assert request.back_aperture_mm is not None
     for design in designs:
         assert design.relay is not None
@@ -393,243 +373,6 @@ def _to_build(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDe
     return with_coated(chosen, designs, request)
 
 
-# ------------------------------------------------------------------ to buy
-
-
-def _collimated(
-    catalog: LensCatalog,
-    parts: list[PlacedPart],
-    gap_mm: float,
-    mirror_mm: float,
-    request: RelayRequest,
-    scan_focal_mm: float,
-    tube_focal_mm: float,
-) -> tuple[OpticalState, float, float]:
-    """A pair of lenses with the distance between them set for parallel light on the axis, and the
-    objective where the mirror is imaged: the bench, that distance and the objective's.
-
-    Raises
-    ------
-    ValueError
-        If no distance makes the light parallel.
-    """
-    assert request.back_aperture_mm is not None and request.free_space_mm is not None
-    light = _light(request)
-    ideal_mm = PERFECT_OBJECTIVE_F_NUMBER * request.back_aperture_mm
-    objective_mm = tube_focal_mm
-    magnification = tube_focal_mm / scan_focal_mm
-    for _ in range(COLLIMATING_STEPS):
-        state = build_relay(
-            catalog,
-            parts,
-            [gap_mm],
-            mirror_mm,
-            objective_mm,
-            light,
-            request.back_aperture_mm,
-            magnification,
-        )
-        state.image_z = focusing.focus_z(state, focusing.FOCUS_ON_WAVEFRONT)
-        behind_mm = state.image_z - state.elements[-1].z
-        # The curvature of the light in front of the ideal lens, and what takes it out
-        step_mm = -(1.0 / behind_mm - 1.0 / ideal_mm) * tube_focal_mm**2
-        pupil_z = focusing.source_image_z(without_objective(state))
-        built_mm = objective_mm  # where it stands in ``state``
-        if pupil_z is not None:
-            objective_mm = max(pupil_z - state.elements[-2].back_z, request.free_space_mm)
-        if abs(step_mm) < 0.01 and abs(objective_mm - built_mm) < 0.1:
-            return state, gap_mm, built_mm
-        gap_mm += float(np.clip(step_mm, -MOST_COLLIMATING_STEP_MM, MOST_COLLIMATING_STEP_MM))
-    raise ValueError("no distance between the two makes the light parallel")
-
-
-def _where_the_beam_stays(
-    catalog: LensCatalog,
-    parts: list[PlacedPart],
-    gap_mm: float,
-    mirror_mm: float,
-    objective_mm: float,
-    request: RelayRequest,
-    magnification: float,
-) -> tuple[OpticalState, float]:
-    """The relay with the objective where the beam wanders least, near ``objective_mm``, and that
-    distance: found relays have it there too, and a user can put it there."""
-    assert request.back_aperture_mm is not None and request.free_space_mm is not None
-    light, back_aperture_mm = _light(request), request.back_aperture_mm
-
-    def built(distance_mm: float) -> OpticalState:
-        return build_relay(
-            catalog,
-            parts,
-            [gap_mm],
-            mirror_mm,
-            float(distance_mm),
-            light,
-            back_aperture_mm,
-            magnification,
-            ideal_lens_label(request.next_mirror),
-        )
-
-    nearest = max(request.free_space_mm, (1.0 - OBJECTIVE_REACH) * objective_mm)
-    found = minimize_scalar(
-        lambda distance_mm: beam_wander(built(distance_mm), light)[1],
-        bounds=(nearest, max(nearest + 1.0, (1.0 + OBJECTIVE_REACH) * objective_mm)),
-        method="bounded",
-        options={"xatol": 0.5},
-    )
-    state = built(found.x)
-    focus_relay(state, light)
-    return state, float(found.x)
-
-
-def _pair_to_buy(
-    scan: CatalogEntry, tube: CatalogEntry, request: RelayRequest, catalog: LensCatalog
-) -> RelayDesign:
-    """A scan lens and a tube lens to buy, for the same light, the mirror near its maker's place
-    where the image is best.
-
-    Raises
-    ------
-    ValueError
-        If they cannot be set up for this light.
-    """
-    assert request.back_aperture_mm is not None and request.magnification is not None
-    light = _light(request)
-    parts = [PlacedPart(each.vendor, each.part_number) for each in (scan, tube)]
-    makers_mm = whitebox.scan_mirror_distance_mm(scan.part_number) or request.least_mirror_room_mm
-    best = None
-    focal_lengths_mm = float(scan.focal_length), float(tube.focal_length)
-    gap_mm = sum(focal_lengths_mm)
-    for share in MIRROR_TRIALS:
-        mirror_mm = makers_mm + share * scan.focal_length
-        if mirror_mm < min(makers_mm, request.least_mirror_room_mm):
-            continue
-        state, gap_mm, objective_mm = _collimated(
-            catalog, parts, gap_mm, mirror_mm, request, *focal_lengths_mm
-        )
-        focus_relay(state, light)
-        lowest, through, _ = field_at_a_glance(state)
-        if best is None or lowest * through > best[0]:
-            best = (lowest * through, state, gap_mm, mirror_mm, objective_mm)
-    assert best is not None
-    _, _, gap_mm, mirror_mm, objective_mm = best
-    state, objective_mm = _where_the_beam_stays(
-        catalog,
-        parts,
-        gap_mm,
-        mirror_mm,
-        objective_mm,
-        request,
-        focal_lengths_mm[1] / focal_lengths_mm[0],
-    )
-    measures, relay = measure_relay(
-        state, light, catalog, request.back_aperture_mm, focal_lengths_mm
-    )
-    notes = [
-        f"The mirror is {mirror_mm:.1f} mm in front of it; its maker's distance is {makers_mm:.1f} mm"
-    ]
-    notes += dict.fromkeys(each.split(": ", 1)[-1] for each in measures.warnings)
-    if abs(relay.magnification / request.magnification - 1.0) > SAME_MAGNIFICATION:
-        notes.append(
-            f"It magnifies {relay.magnification:.2f} x, not {request.magnification:.2f} x: the same "
-            f"beam at the mirror arrives {relay.beam_mm:.1f} mm wide and fills "
-            f"{100.0 * relay.fills:.0f} % of "
-            + (
-                "the back aperture's diameter"
-                if request.next_mirror is None
-                else "the width asked for on the next mirror"
-            )
-        )
-    if measures.light_through < 0.999:
-        notes.append(
-            f"Only {100.0 * measures.light_through:.0f} % of the light at full scan gets through it"
-        )
-    for each in (scan, tube):
-        if each.vendor == whitebox.VENDOR_NAME:
-            made_for = whitebox.surrogate(each.part_number).vendor_field_deg
-            if each is scan and made_for is not None and light.field_deg > made_for:
-                notes.append(f"{each.part_number} is made for {made_for:g} deg")
-    notes.append(
-        "As built counts only errors in how each whole lens is mounted. Its maker's own tolerances "
-        "and its transmission are not known"
-    )
-    space = space_and_pulse(without_objective(state), request)
-    notes += less_mirror_room(mirror_mm, request.least_mirror_room_mm)
-    notes += compared_notes(space, request)
-    return RelayDesign(
-        kind=BOUGHT,
-        name=relay_name(parts, 1),
-        parts=parts,
-        part_focal_lengths_mm=list(focal_lengths_mm),
-        coatings=[scan.coating, tube.coating],
-        gaps_mm=[gap_mm],
-        pupil_distance_mm=mirror_mm,
-        suppliers=sorted({scan.vendor, tube.vendor}),
-        merit_waves=None,
-        spherical_sizes_waves=None,
-        measures=measures,
-        notes=notes,
-        space_and_pulse=space,
-        state=state,
-        scan_count=1,
-        objective_distance_mm=objective_mm,
-        relay=relay,
-    )
-
-
-def _pairs_to_buy(
-    request: RelayRequest, catalog: LensCatalog, stop: Stop
-) -> tuple[list[RelayDesign], list[str]]:
-    """Pairs of the catalogue's scan lenses and tube lenses that cover the wavelengths and magnify
-    about as asked, each scan lens once, nearest first; and why any is missing."""
-    low, high = min(request.wavelengths_nm), max(request.wavelengths_nm)
-    span = f"{low:g} nm" if low == high else f"{low:g} to {high:g} nm"
-
-    magnification = request.magnification
-    assert magnification is not None
-
-    def off(scan: CatalogEntry, tube: CatalogEntry) -> float:
-        return abs(math.log(tube.focal_length / scan.focal_length / magnification))
-
-    known = [entry for entry in catalog.values() if _covers(entry, low, high)]
-    tubes = [entry for entry in known if entry.category == TUBE_LENSES]
-    scans = whitebox.one_of_each(
-        [entry for entry in known if entry.category == SCAN_LENSES], 0.5 * (low + high)
-    )
-    same_optics = {scan.part_number: same for scan, same in scans if same}
-    pairs = [
-        min(((scan, tube) for tube in tubes), key=lambda pair: (off(*pair), pair[1].part_number))
-        for scan, _same in scans
-        if tubes
-    ]
-    pairs = sorted(pairs, key=lambda pair: (off(*pair), pair[0].part_number))
-    pairs = [pair for pair in pairs if off(*pair) <= MAGNIFICATION_REACH]
-    if not pairs:
-        return [], [
-            f"No scan lens and tube lens of the catalogue that cover {span} magnify by about "
-            f"{request.magnification:.3g}"
-        ]
-    bought: list[RelayDesign] = []
-    said = []
-    for scan, tube in pairs:
-        if len(bought) == PAIRS_TO_BUY or stop():
-            break
-        try:
-            design = _pair_to_buy(scan, tube, request, catalog)
-            if scan.part_number in same_optics:
-                design.same_optics = same_optics[scan.part_number]
-                scans_named = f"{scan.part_number} or {design.same_optics}"
-                design.name = f"{scans_named}{BETWEEN_PARTS}{tube.part_number}"
-                design.notes.insert(0, same_optics_note(scan.part_number, design.same_optics))
-            bought.append(design)
-        except ValueError as reason:
-            said.append(
-                f"{scan.part_number} with {tube.part_number} could not be set up for this light: "
-                f"{reason}"
-            )
-    return bought, said
-
-
 # ------------------------------------------------------------------ the search
 
 
@@ -684,7 +427,9 @@ def _judge_as_built(
 
         found = number < len(designs)
         few = min(request.as_built_builds, COMPARED_BUILDS)
-        asked = replace(request, as_built_builds=few) if design.kind == BOUGHT else request
+        asked = (
+            replace(request, as_built_builds=few) if design.kind in (BOUGHT, PLOSSLS) else request
+        )
         try:
             _add_as_built(design, asked, tell, stop, best if found else None)
         except Stopped:
@@ -790,6 +535,67 @@ def _apart(
     return design, ""
 
 
+def _symmetric(
+    task: RelayTask,
+    searched: SearchedRelays,
+    lenses: SearchLenses,
+    request: RelayRequest,
+    catalog: LensCatalog,
+    counts: list[tuple[int, int]],
+) -> tuple[RelayDesign | None, str]:
+    """The best mirror pair as a design that keeps all that was asked, or why there is none. Of the
+    most promising the one that a fast model of the builds puts first, as for the designs."""
+    if not any(scan == tube for scan, tube in counts):
+        return None, (
+            "A symmetric relay needs 4 or 6 lenses, which is not within the numbers asked for"
+        )
+    candidates = [
+        each
+        for relays in searched.symmetric
+        for each in _of_relays(task, relays.best(SYMMETRIC_MEASURED), lenses, request)
+    ]
+    candidates.sort(key=lambda each: each.merit_waves)
+    designs = []
+    for candidate in _truly_different(candidates, SYMMETRIC_MEASURED):
+        try:
+            design = _measured(candidate, request, catalog, SYMMETRIC)
+        except ValueError:
+            continue
+        if not _why_not(design, request):
+            designs.append(design)
+    if not designs:
+        return None, "No symmetric relay that keeps all that was asked was found"
+    return min(designs, key=lambda each: _expected_error(each, request)), ""
+
+
+def _plossls(
+    task: RelayTask, lenses: SearchLenses, request: RelayRequest, catalog: LensCatalog
+) -> tuple[RelayDesign | None, str]:
+    """The best relay of two Plossl pairs as a design, or why there is none."""
+    relays, note = best_plossls(task, lenses)
+    if not len(relays):
+        return None, note
+    (candidate,) = _of_relays(task, relays, lenses, request)
+    try:
+        design = _measured(candidate, request, catalog, PLOSSLS)
+    except ValueError as reason:
+        return None, f"Two Plossl pairs could not be set up for this light: {reason}"
+    assert design.space_and_pulse is not None and design.relay is not None
+    first, second = (candidate.parts[place].part_number for place in (0, 2))
+    which = f"four {first}" if first == second else f"two {first}, then two {second}"
+    design.notes = [
+        f"Two Plossl pairs, each one achromat twice with the crowns facing: {which}",
+        *([note] if note else []),
+        *design.notes,
+        *over_the_wander_limit(design.relay, request),
+        *compared_notes(design.space_and_pulse, request),
+    ]
+    through = design.measures.light_through
+    if through < 0.999:
+        design.notes.append(f"Only {100.0 * through:.0f} % of the light at full scan gets through")
+    return design, ""
+
+
 def _not_kept(design: RelayDesign, request: RelayRequest) -> str:
     """Which of the limits a relay to compare with does not keep, in words."""
     assert design.relay is not None and design.space_and_pulse is not None
@@ -867,7 +673,9 @@ def find_scan_relays(
     task = _task(request, lenses)
     best_so_far = BestSoFar(on_better)
     early = _EarlyBest(task, lenses, request, catalog, best_so_far) if on_better else None
-    searched = searched_relays(task, counts, part(0.0, SEARCH_SHARE), stop, early)
+    assert request.magnification is not None
+    same_width = abs(request.magnification - 1.0) <= SAME_MAGNIFICATION
+    searched = searched_relays(task, counts, part(0.0, SEARCH_SHARE), stop, early, same_width)
     covered += relay_coverage_sentences(searched.coverage, counts)
     candidates = [
         each
@@ -881,8 +689,18 @@ def find_scan_relays(
     checking = part(SEARCH_SHARE, CHECK_SHARE)
     checking(0.0, "Relays to compare with")
     apart, apart_note = _apart(task, searched, lenses, request, catalog)
+    symmetric, why_none = None, ""
+    if same_width:
+        symmetric, why_none = _symmetric(task, searched, lenses, request, catalog, counts)
     bought, notes = _pairs_to_buy(request, catalog, stop)
-    comparison_notes = [note for note in (apart_note, *notes) if note]
+    plossls, plossl_note = None, ""
+    twice: list[RelayDesign] = []
+    if not stop():
+        plossls, plossl_note = _plossls(task, lenses, request, catalog)
+    if same_width:
+        twice, twice_notes = scan_lenses_twice(request, catalog, stop)
+        notes += twice_notes
+    comparison_notes = [note for note in (apart_note, *notes, plossl_note) if note]
     designs, dropped = _checked_designs(
         shortlist, request, catalog, lambda f, text: checking(0.2 + 0.8 * f, text), stop
     )
@@ -898,7 +716,8 @@ def find_scan_relays(
     stopped = stop()
     if request.as_built and not stopped:
         chosen = _to_build(designs, request)
-        compared = [each for each in (apart, *bought) if each is not None]
+        others = (symmetric, apart, *bought, plossls, *twice)
+        compared = [each for each in others if each is not None]
         stopped = _judge_as_built(
             chosen,
             compared,
@@ -964,19 +783,38 @@ def find_scan_relays(
             stop,
             has_image=False,
         )
-    _put_on_bench([*designs, *(each for each in (apart, *bought) if each is not None)], request)
+    if stopped and request.as_built:  # one not judged would look as good as those that are
+        if symmetric is not None and symmetric.measures.as_built is None:
+            symmetric, why_none = None, "Stopped before the best symmetric relay was judged"
+        if plossls is not None and plossls.measures.as_built is None:
+            plossls = None
+        twice = [each for each in twice if each.measures.as_built is not None]
+    symmetry = ""
+    if same_width:
+        symmetry = symmetry_sentence(designs[0] if designs else None, symmetric, why_none)
+        if designs and designs[0].is_mirror_pair:
+            symmetric = None  # it is the first design, or a worse one like it
+    beside = (symmetric, apart, *bought, plossls, *twice)
+    _put_on_bench([*designs, *(each for each in beside if each is not None)], request)
     as_many, not_kept = None, ""
     if apart is not None:
         not_kept = _not_kept(apart, request)
         as_many = next((each for each in judged if each.lens_count <= apart.lens_count), None)
+    bought_twice = ""
+    if twice:
+        best = designs[0] if designs else None
+        bought_twice = twice_sentence(best, twice[0], caveats_of_twice(twice[0], request))
+    if symmetry:
+        covered.insert(0, symmetry)
     gain = gain_sentence(designs[0] if designs else None, apart, as_many, not_kept)
     if gain:
         covered.insert(0, gain)
+    if bought_twice:
+        covered.insert(0, bought_twice)
     for each in bought if designs else []:
-        assert each.space_and_pulse is not None
-        less_room = less_mirror_room(each.pupil_distance_mm, request.least_mirror_room_mm)
-        limits = ". ".join([*less_room, *compared_notes(each.space_and_pulse, request)])
-        covered.append(pair_sentence(designs[0], each, limits))
+        covered.append(
+            pair_sentence(designs[0], each, ". ".join(not_kept_by_bought(each, request)))
+        )
     report(1.0, "Done")
     result = RelayResult(
         request=request,
@@ -991,6 +829,12 @@ def find_scan_relays(
         apart=apart,
         others_to_buy=bought[1:],
         gain=gain,
+        symmetric=symmetric,
+        symmetry=symmetry,
+        plossls=plossls,
+        scan_lens_twice=twice[0] if twice else None,
+        other_scan_lenses_twice=twice[1:],
+        bought_twice=bought_twice,
     )
     totals = sorted({scan + tube for scan, tube in counts})
     compare_lens_counts(result, judged, [], totals, counts=totals, most_possible=MOST_LENSES)

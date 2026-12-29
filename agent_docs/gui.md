@@ -217,7 +217,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `view_buttons` (#498): `ViewButtons` (`MW.view_buttons`), over the stack of the SV and the folded
   view, bottom-right of the data area: the y/z pill (anchored, never moves)
   and, to its left, "Fold"/"Unfold" (shown only while View > Folded side view is enabled, i.e. with
-  a fold mirror; its room is kept; left of that room, "Fit", only while zoomed in, #303; it toggles the same `FoldedViewSwitch.action`). `refresh` runs
+  a fold mirror; it toggles the same `FoldedViewSwitch.action`). Between them one pill that never moves: "1:1" while the whole bench is
+  shown, "Fit" while zoomed in or at 1:1 (`bench_zoom`); greyed "1:1" over the folded view. `refresh` runs
   after `folded.update`. `InstrumentKind.opens_folded` (SCT, Newtonian, Hubble) makes
   `InstrumentActions.add` call `folded.show_folded()`.
 - `folded_tags` (#588): `FoldedTags` (tags "image", "return mirror") and `MirrorBack` (hatching), drawn by `folded_view`.
@@ -254,7 +255,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   Light on the detector: `collection_readout` (`CollectionReadout`) says "On the detector 77%" ("At the image" without one) for beams (`c.light_on_target`, `says_something`), "Light delivered" for object points; `refresh` traces (slow path),
   `refresh_polarisation` does not and runs beside the glass readout's. Its breakdown: `LightDeliveredDialog.show_target`. `source_power_row` (`SourcePowerRow`): the power, under the polarisation; 0 = not given. The detector panel's title is of rays alone.
   Light leaving a cube the other way: `cube_ways_marks` (`CubeWaysMarks`, one item in screen pixels on the SV and the folded view; View menu, `CUBE_WAYS_TEXT`, `SHOWN_KEY`) draws `c.cube_ways` (report3d.md) at every redraw;
-  words go where they cover least (`_beside`, `_place_label`) or are left out; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
+  words go where they cover least (`_beside`, `_place_label`) or are left out, gap labels counted: after `gap_dimensions.place` call `cube_ways.place`; "back 25%" in the folded view, where one cube has both passes. Tests: gui `test_cube_ways_gui`. Tests: gui `test_polarisation_gui`.
 - `lens_turn_settings` (#365, #403): the context bar's page for a selected cylindrical or
   rectangular lens (`LensTurnSettings`: "turned =" drop-down of 0°/90°, and "power in y/x");
   `ToolActions.on_lens_rotation_changed` -> OM `set_lens_rotation` (one undo step per choice). With
@@ -437,14 +438,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
 - `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Analyse > Optimise several gaps…
   and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
-  `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; its worker stands by while it is
+  `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; `last_found` and `last_failed` are kept for agents whatever the form shows, `open_searches`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
   it is stale once `design_fingerprint` differs. Apply for relay/focus turns "Lock focus" off, as an agent's does (#515).
 - `parts_list_window` (#594): `PartsListWindow` (`MW.parts_window`, made by `MW.show_parts_window`; View > Parts
   list…): one table of `c.parts_list`; a row click selects its element (the next of the row on a further
   click: the side view selects one), the Page column opens the link; Enter does the same. Listed again by `bench_settled`
   (the slow path) while visible.
-- `search_window` (#593): `SearchWindow(searches, drawings)`: the one window that searches the catalogue, in four steps
+- `search_window` (#593): `SearchWindow(searches, drawings, past)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
   not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
   (`MW.lens_searches`; Analyse > Lens optimiser…) makes it, without a parent so that either window can be in front, with
@@ -460,9 +461,17 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
-  side view. The first page's drawings are made by `scripts/make_search_drawings.py`: run it again when
+  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row (the two relays side
+  by side), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.
+  Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
+  change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
+  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. Tests `gui/test_past_searches`.
+  For agents (#608, scripting.md): `open_searches` `open_searches(MW)` gives what this window and `gaps_window` hold and run, closed or
+  not; `AgentLink` wires it. It reads `results` (each `ShownResult` has `asked`, what it was started with, and `ended_at`), `ended`,
+  `last_failure` (until the next start), and first calls `poll`, so that a search that has just ended is not told as under way. A new
+  search among `joined_searches` needs nothing there. Tests `gui/test_open_searches`.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125; Picture box:
   Chessboard, `BUILT_IN_PICTURES` by name, then files loaded): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
@@ -603,16 +612,22 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`). Labels stay inside the view; once the 3 rows are full a label goes
   beside another, with a dotted leader back to its gap (`place_labels`, #303). They keep clear of
-  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). Tab / Shift+Tab in
+  the pills in the corner (`buttons_px`, from `ViewButtons.room_px`). No gap that repeats one of
+  the way there is dimensioned (`c.return_pass.ReturnPassLayout.repeats_a_gap`). Gaps inside an
+  assembly without a warning (`may_hide`) get the lowest row only, longest first
+  (`fit_in_lowest_row`; `KEEP_HIDDEN_PX` against flicker); those left out (`crowded_out`, still in
+  `gaps`, label invisible) show above the rest while hovered (`set_pointer`) or a neighbour is
+  selected (`place_above`). Tab / Shift+Tab in
   the box accept it and open the next / previous typeable gap's box along the axis, none past the
   ends (`SV.open_next_gap_editor`); zoomed in, a gap out of view is panned to first.
 - `bench_zoom` (#303): `BenchZoom` (`SV.zoom`): pinch or Cmd/Ctrl + scroll zooms about the pointer, same
   factor in z and y, never further out than the whole view; scroll, or a drag of empty space (middle
   button: of anything), pans while zoomed. Way back: "Fit" pill, View > Zoom to fit (Ctrl+0), or zooming
-  out. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
+  out. True scale (`show_true_scale`, "1:1" pill, View > True scale): z at the scale of y, whole height, kept through zooming, resizing
+  and edits (`_at_true_scale` in `_show`), and `is_zoomed`; a mouse wheel alone then scrolls along the axis. RULES: `SV.fitted_z_range`/`fitted_y_range` = what fits the design (limits of dragging and placing,
   `image_max_z`); `shown_z_range`/`shown_y_range` = on screen (`zoom.ranges`, None = whole view). Never set
-  the plot's range yourself: `apply_shown_ranges`. An edit or undo leaves a zoomed view alone; a new, opened
-  or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
+  the plot's range yourself: `apply_shown_ranges`. An edit, an undo or another named design leaves a zoomed view alone,
+  unless nothing of the design is in it any more (`brought_back`); a new, opened or lesson design calls `zoom.fit()`. Anything placed or sized in pixels must be moved in
   `SV.place_screen_items`, which redraws only (no optics, no model calculation; a test checks it).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
@@ -640,7 +655,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `FieldCurvatureResult.axial_shift_mm`; the report stays from the image plane, SVG export follows
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
-  `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
+  `make_tabs`, `grey_out_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
   `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.
@@ -686,7 +701,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`; Import ZMX and Open Recent of a file with several configurations ask which one, `zmx_configuration_dialog.ask_configuration`, #524), and the example submenus of Help (`EXAMPLE_MENUS`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `svg_export_dialog`: `SvgExportDialog`, File > Export > Export SVG (`picker_order` lists the checkboxes: `FIRST_KINDS`, a separator, the rest by name; `EXAMPLES` supplies captions on hover or keyboard focus, overwrite prompt; writes in the report worker held by `FileActions.svg_process`, stopped by `FileActions.stop`; see report3d.md `r.svg_figures`). `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
-  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked.
+  dialogs. `report_actions`: live report. `view_3d`: `View3D`, the 3D view (draws `c.scene`), docked or detached; its buttons are
+  `bar_controls.rounded_button` with property `plain` (shaped as Bench and 3D, uncoloured); the last of them are left out where the view is too narrow (`resizeEvent`).
 - `return_pass_actions`, `return_pass_marks` (#588): return_pass.md, "Window".
 - `docked_views` (#499): `DockedViews` (`MW.docked`) shows the bench list or the 3D view (one at a
   time, `DockedView`) in place of the middle and right panes; the left pane stays. Its `area` is
@@ -701,6 +717,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the plots back; on hiding, the middle and right panes are updated. Costs: bench list refreshed
   on the fast path only while shown (`refresh_bench`), 3D scene on the slow path only while shown
   (`refresh_3d`); the 3D view (OpenGL) made on first show. Remembered (`SHOWN_KEY`).
+  Detach (the view's top right button) moves the same `View3D` into `View3DWindow` (non-modal
+  QDialog, own undo keys): `detached` is True and `shown` is not VIEW_3D, so `covers` is False
+  while `refresh_3d` goes on. Close or Escape there attaches; 3D raises the window;
+  `close_view_window` when MW closes. Not remembered. The GL items survive the move only with
+  `AA_ShareOpenGLContexts`, set in `gui.app` before the application is made.
 - `bench_viewer`: `BenchViewer`, docked (`docked_views`); its tree keeps Delete/Backspace from
   `MW`'s delete-under-pointer shortcut (`eventFilter`, ShortcutOverride). List of lenses/flds with API indices (Index header's tooltip); the asm or live
   instrument an element is in (`assembly_text`, #398) in its Details; an element's
@@ -722,6 +743,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.agent_link` (set by `AgentLink.start`) so Help > Comparison with Zemax (web) can put the port and browser token
   in the URL fragment (`about_dialog.evaluation_url_with_link`); without the link (`--no-agent-link`) it opens the plain
   address. Test: `test_open_from_browser`.
+- `elided_label`: labels that never show part of a number (one that lost its first digits reads as another):
+  `ElidedLabel` ends in "…" (`shortened`, also for `CurrentFirstComboBox`), `WholeLabel` (a plot heading's
+  readout) shows all or nothing.
+- `scrolling_dialog`: `ScrollingDialog`, the base of any dialog that may be larger than a small screen (911 x 512 px):
+  `lay_out(content, footer)`, the content scrolls, the buttons stay; it opens at the size its text needs, not at Qt's
+  two thirds of the screen, and grows with its content until the user resizes it. The scroll area never takes the focus
+  (a dialog's first box must be ready for typing). `ContentScroller` alone for a window
+  (`SearchWindow`) or a panel (`InstrumentPanel`).
 - `aberration_settings`: `AberrationPanel` (#323), framed, at the right of SV in the top row
   (`IPythonMode.add_beside_view`; SV shrinks, its axes are not refitted): header row: tick box (terms on/off),
   full field, wavelength, close (the lens name is the panel's tooltip); per term name and
@@ -796,7 +825,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: focus guides, f-number and
+4. Slow path, the parts `MW._slow_path_parts` lists, each in an event-loop turn of its own (`MW._update_next_slow_part`; the window answers in between, so **keep a part under ~0.1 s** on a bench of 120 surfaces; `slow_timer` is active until the last), after `SLOW_PLOT_DELAY_MS` (120) or on release. Start it with `MW.start_slow_path` (from the first part), never `slow_timer.start`; `MW.update_slow_plots` does all of it at once (tests, scripts). `g.exact_spots` waits while it is under way. The parts: focus guides, f-number and
    collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
    rays antialiased, live report, 3D view (if docked and shown), plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, given the selected spot of
@@ -808,7 +837,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
    field about 200 ms on the telescope examples.
 
 5. Safety net (#277, #517): the fast path runs through `g.safety_net.run_guarded`, each part of the slow path
-   (a line in `update_slow_plots`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
+   (a line in `_slow_path_parts`' list) and each plot (`MW.update_panel`) through `run_part_guarded`. A new slot
    that computes should be called from them, or accept that only `install_excepthook` catches it. A specific
    refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
    the fallback for what no rule refuses yet.
@@ -850,7 +879,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Tool icons are drawn in code; the app icon is an image file. Where splash, icons, colours and fonts live:
   `branding.md`.
-- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+- The window can be made as small as 1366 x 768 at 150 % (911 x 512 px, `test_small_screens`): `PLOT_MIN_SIZE_PX` is small for
+  it, and the tool palette's icons shrink in a low window (`ToolPalette.fit_icons`).
+- Everything must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
   wider or push tool settings into the context bar overflow. A long label needs `setMinimumWidth(1)`; each analysis heading opens the plot choices.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.

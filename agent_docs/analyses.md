@@ -27,7 +27,7 @@ choose, as Zemax's plot, else -1 to 1) and
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.transmitted_beam`: how much of the on-axis beam gets through, for `compute_f_number`:
   `probe_transmitted_beam` -> `BeamProbe` (widest, equal-area and launched diameter). One line of rays
-  where every edge is round, else `spoke_points`; where the light is cut, `_Lines.edges` sends small batches
+  where every edge is round, else `_Spokes` (a mirror or rectangle that ends the light elsewhere than without it, `_ends_elsewhere`; any cut with a tilted plate on the bench); where the light is cut, `_Lines.edges` sends small batches
   between the last ray through and the next one, to `EDGE_PRECISION` (1e-5 of the beam's radius); an uncut beam costs
   no more rays. `transmitted_beam_diameter` is the widest.
 - `c.spots`: `SpotResult` and its measures: `spot_from_rays`, the refits of cut spots
@@ -402,8 +402,18 @@ choose, as Zemax's plot, else -1 to 1) and
   behind a collimating lens, a focus 4 f lambda / (pi D), w(z) at 1 and 3 zR, a bare fibre (0.2
   mm, NA 0.22, 22 mm) round and within 2 % of its true profile.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
-  divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
-  and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
+  divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle (from the width
+  of all the light), output and input diameter across the beam, angular magnification;
+  `is_collimated` below 1 mrad (#39). Slow path only (the window calls it once changes settle).
+  **A beam's width, everywhere it is shown**: of the light that gets through, in front as behind (the
+  same rays, as launched and at the last lens), so the ratio is the lenses' own however the beam is
+  cut. Gaussian: the 1/e^2 diameter, not the edge of the drawn rays (1.5 x that when scanned),
+  or to the hard edge where it is cut closer in; `width_is` says which (`EDGE`,
+  `GAUSSIAN_WIDTH`, `PARTLY_CUT`, `CUT_EDGE`). Shown by a ring of unweighted rays at the 1/e^2 radius in the
+  one trace. Rays only: not a waist's width near a focus. `BeamWidening`: the same ratio for rays that
+  `c.gap_trials` traces; both take `design_check.field_nearest_axis` (scanned: the beam turned least). `BeamCrossingResult.beam_diameter_mm` keeps the
+  same rule by `light_fill_factor`. Not beam widths, so rays' edges: footprint ranges (as Zemax),
+  the f-number's "beam clipped to".
   With a cylinder (#365): `x_section`, `y_section` (`SectionBeam`: output/input width along x or y,
   `width_ratio`, angular magnification of a tilt in that section) in place of the diameter and
   magnification (NaN); the diffraction angle is of the narrower width.
@@ -426,7 +436,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
   `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
-  `formula_range_notes`). Absorption data are used only near their
+  `formula_range_notes`; `extrapolated_index_warnings`: the same at the design's own wavelengths, among the
+  bench's warnings: status line, `DesignSummary`, report). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
   `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
   `absorption_data` (water's k from Hale, `c.materials.absorption_source`). `CentralRayPath.black_boxes`
@@ -456,7 +467,7 @@ choose, as Zemax's plot, else -1 to 1) and
   after the face (Snell in vectors), no surface needed. Every model = `normal_reflectance` head-on.
 - `c.ray_losses` (#540): `design_losses(state, wavelength_nm, catalog, leave_out)` -> `DesignLosses`: the `Face`s (`design_faces`, from
   `glass_path.surface_crossings` and `transmission.normal_reflection`) and the `GlassRun`s (`glass_runs`: absorption per mm up to
-  a surface). `RayLosses(losses, rays).trace(number, surface, rays)` in place of the surface's own trace keeps `passed`
+  a surface). `RayLosses(losses, rays).trace_in_turn(surfaces, rays, first)`, a surface at a step, keeps `passed`
   (3 x rays), `faces_passed` and `by_element`. Black boxes and polarisation stay the central ray's (counted once). Used by `c.collection` and `c.scattered_collection` (collection.md), never on the fast path.
 - `c.polarisation` (#592): the light's Jones vector behind each wave plate, polariser, cube and mirror, per wavelength:
   `compute_polarisation` -> `PolarisationResult` (`steps`, `share`, `warnings`, `notes`), `compute_all_wavelengths`, `share_spectrum`. No ray is traced.
@@ -840,7 +851,7 @@ so with one that clips nothing every result equals the bench without it
 - A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) lays
   the outline over the rays after the turn (`c.image_shadows`) where a mirror clips any of the light, found with
   16 directions round the axis, mirrors in and out (`_mirrors_cut_light`). The transmitted beam (`c.transmitted_beam`: f-number) is found from
-  72 lines (144 directions) where a mirror, or a rectangular lens, window or aperture (#23, no cylinder on the bench), clips (within 0.1 %; the f-number from the circle of the same area); a
+  72 lines (144 directions) where a mirror, or a rectangular lens, window or aperture or a tilted plate (#23, no cylinder on the bench), clips (within 0.1 %; the f-number from the circle of the same area); a
   bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
   with the turn (and a pivot at a mirror, #169, counts).
 

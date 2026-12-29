@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from raycrafter.core import availability, collimation
 from raycrafter.gui import exact_spots, phantom_results
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.docked_views import DockedView
@@ -268,3 +269,68 @@ def test_a_phantom_job_drops_the_waiting_run_during_a_drag_and_can_be_asked_agai
     assert job.request("C", lambda: "C")
     finish()
     assert shown == ["A", "A", "C"]
+
+
+# ------------------------------------------------------- the slow path, a part at a time
+
+
+def slow_parts(window, monkeypatch, count=4):
+    """Give the slow path these parts, and return the list of those it has done."""
+    done = []
+    parts = [lambda number=number: done.append(number) for number in range(count)]
+    monkeypatch.setattr(window, "_slow_path_parts", lambda: list(parts))
+    return done
+
+
+def take_a_turn(window):
+    """What the event loop does when the slow path's timer runs out."""
+    window.slow_timer.stop()
+    window.slow_timer.timeout.emit()
+
+
+def test_the_window_answers_between_the_parts_of_the_slow_path(window, monkeypatch):
+    done = slow_parts(window, monkeypatch)
+    window.start_slow_path(0)
+    for number in range(4):
+        assert window.slow_timer.isActive()  # until the last is done
+        take_a_turn(window)
+        assert done == list(range(number + 1))
+    assert not window.slow_timer.isActive()
+    assert not window.is_slow_path_under_way()
+
+
+def test_a_redraw_starts_the_slow_path_again_from_its_first_part(window, monkeypatch):
+    done = slow_parts(window, monkeypatch)
+    window.start_slow_path(0)
+    take_a_turn(window)
+    take_a_turn(window)
+    assert window.exact_spots.is_paused()  # it would compete with the parts still to do
+    window.recompute_and_redraw()
+    assert not window.is_slow_path_under_way()
+    while window.slow_timer.isActive():
+        take_a_turn(window)
+    assert done == [0, 1, 0, 1, 2, 3]
+
+
+def test_nothing_of_the_slow_path_runs_while_a_redraw_is_due(window, monkeypatch):
+    """It would show the new design beside the rays of the old one."""
+    done = slow_parts(window, monkeypatch)
+    window.start_slow_path(0)
+    take_a_turn(window)
+    window.request_update()
+    take_a_turn(window)
+    assert done == [0]
+
+
+def test_the_collimation_is_worked_out_once_for_the_readouts(window, monkeypatch):
+    calls = []
+    original = collimation.compute_collimation
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(collimation, "compute_collimation", counted)
+    monkeypatch.setattr(availability, "compute_collimation", counted)
+    window.status_label.show_settled(window.model)
+    assert len(calls) == 1

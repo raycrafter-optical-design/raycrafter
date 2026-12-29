@@ -115,13 +115,16 @@ class BeamCrossingResult:
         return float(np.nanmax(np.abs(self.centre_at(z_mm))))
 
     def beam_diameter_mm(self, z_mm: float) -> float:
-        """The width of the on-axis beam on the plane at ``z_mm``."""
+        """The width of the on-axis beam on the plane at ``z_mm``: a Gaussian beam's 1/e^2 diameter,
+        or to the edge of the light where something cuts it closer in."""
         spot, offset_mm = self.on_axis, z_mm - self.image_z_mm
         assert spot is not None  # set whenever there is a result
         x = spot.position_x + spot.slope_x * offset_mm
         y = spot.position_y + spot.slope_y * offset_mm
         from_x, from_y = weighted_mean(x, spot.weight), weighted_mean(y, spot.weight)
-        return float(2.0 * np.hypot(x - from_x, y - from_y).max())
+        width_mm = float(2.0 * np.hypot(x - from_x, y - from_y).max())
+        # The rays of a scanned Gaussian beam go beyond its 1/e^2 radius (``scanners``).
+        return width_mm * min(1.0, spot.light_fill_factor or 1.0)
 
     @property
     def crossing_z_mm(self) -> np.ndarray:
@@ -202,10 +205,10 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
             weights=weights[number],
             drawn=pattern.drawn,
-            gaussian_radii=None,  # no Airy radius is asked of these spots
+            gaussian_radii=pattern.gaussian_radii(state, light),  # for the beam's width
             image_index=image_index(state, selected.wavelength_nm),
         )
-        for number in range(angles.size)
+        for number, light in enumerate(swung)
     ]
     # Everything here is about planes: carry the rays back from a curved image.
     spots = [_on_vertex_plane(state, spot) for spot in spots]

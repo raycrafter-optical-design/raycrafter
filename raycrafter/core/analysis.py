@@ -45,6 +45,7 @@ from raycrafter.core.beam_profile import (
     ray_weights,
 )
 from raycrafter.core.clear_aperture import lenses_lit_outside
+from raycrafter.core.compiled_trace import trace_through
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.detector_parts import clears_housing
 from raycrafter.core.field_launch import (
@@ -93,7 +94,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.transmitted_beam import (
     PUPIL_PROBE_RAYS,
-    has_rectangles,
+    has_edges_not_round,
     probe_transmitted_beam,
     spoke_points,
 )
@@ -288,13 +289,20 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     to the plane of the mirror's face, but not outside the stretch of path the face takes up.
     """
     # Optiland keeps the per-surface ray positions of the most recent trace on its surfaces.
-    z_local = np.array(optic.surfaces.z[:, which], dtype=float)
-    x_local = np.array(optic.surfaces.x[:, which], dtype=float)
-    y_local = np.array(optic.surfaces.y[:, which], dtype=float)
-    direction_z = np.asarray(optic.surfaces.N[:, which], dtype=float)
-    slope_x = np.asarray(optic.surfaces.L[:, which], dtype=float) / direction_z
-    slope_y = np.asarray(optic.surfaces.M[:, which], dtype=float) / direction_z
-    intensity = np.asarray(optic.surfaces.intensity[:, which], dtype=float)
+    # Only these rays' are read: Optiland's own ``optic.surfaces.x`` copies those of every ray of
+    # the trace, for each field again.
+    z_local, x_local, y_local, direction_z, direction_x, direction_y, intensity = (
+        np.array(
+            [
+                getattr(surface, name)[which]
+                for surface in optic.surfaces.surfaces
+                if np.size(getattr(surface, name))
+            ],
+            dtype=float,
+        )
+        for name in ("z", "x", "y", "N", "L", "M", "intensity")
+    )
+    slope_x, slope_y = direction_x / direction_z, direction_y / direction_z
 
     # Optiland stops a blocked ray where it meets the surface's mathematical continuation
     # beyond the rim (and gives NaN if the sphere does not reach that far). Instead, end it
@@ -607,7 +615,7 @@ def trace_fast(
         # Traced with the rims seen through as well, for the grids; the chief rays are still
         # stopped by them, as an ordinary reference trace would (``trace_reference_rays``).
         with grid_trace.apertures_seen_through(optic) as crossings:
-            optic.surfaces.trace(reference)
+            trace_through(optic, reference)
         field_count = len(state.fields)
         reference_through = transmitted(reference)
         reference_through &= ~grid_trace.stopped_by_rims(crossings, reference_through.size)
@@ -886,8 +894,8 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     optic = build_optic(state)
     # An obstruction (#374) is not an edge that limits the light: it does not count.
     pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
-    if has_rectangles(state) and not has_cylinders(state):
-        # A rectangle may cut the light in x alone, or at its corners alone (#23).
+    if has_edges_not_round(state) and not has_cylinders(state):
+        # A rectangle or a tilted plate may cut the light in x alone, or at corners alone (#23).
         spokes_x, spokes_y = spoke_points()
         pupil_x, pupil_y = np.append(pupil_x, spokes_x), np.append(pupil_y, spokes_y)
     with obstructions_seen_through(optic):

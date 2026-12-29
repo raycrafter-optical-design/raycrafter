@@ -43,9 +43,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
-- The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D,
-  brought up to date with the slower plots, once nothing is being dragged. Either is shown in
-  place of the middle and right plots (``raycrafter.gui.docked_views``, #499).
+- The Bench button (Ctrl+B) lists the lenses and fields; the 3D button shows the bench in 3D.
+  Either covers two panes of plots, and 3D can be detached (``raycrafter.gui.docked_views``).
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
   Open and Import clear the history.
 - The plots below the side view are in three panes whose tabs follow the analysis mode
@@ -81,6 +80,7 @@ import dataclasses
 import time
 import webbrowser
 from collections.abc import Callable, Hashable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pyqtgraph as pg
@@ -141,7 +141,13 @@ from raycrafter.gui.parts_list_window import PartsListWindow
 from raycrafter.gui.redraw_budget import RedrawBudget
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.return_pass_actions import ReturnPassActions
-from raycrafter.gui.safety_net import collected_failures, run_guarded, run_part_guarded
+from raycrafter.gui.safety_net import (
+    collected_failures,
+    keeping_failures,
+    report_together,
+    run_guarded,
+    run_part_guarded,
+)
 from raycrafter.gui.search_actions import SearchActions
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.tolerance_actions import ToleranceActions
@@ -260,7 +266,9 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         # The slower plots are redrawn only after changes have stopped for a moment.
         self.slow_timer = QTimer(self)
         self.slow_timer.setSingleShot(True)
-        self.slow_timer.timeout.connect(self.update_slow_plots)
+        self.slow_timer.timeout.connect(self._update_next_slow_part)
+        self._slow_parts: list[Callable[[], object]] | None = None  # still to do; None: all
+        self._slow_failures: list[Exception] = []  # of the parts done
         # Lightly cut spots, measured exactly once the bench is still (``gui.exact_spots``).
         self.exact_spots = ExactSpots(
             self.model.evaluated_state,
@@ -269,7 +277,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.show_fresh_traces,
             self.measure_spots_in_redraw,
         )
-        self.exact_spots.is_paused = self.is_dragging
+        self.exact_spots.is_paused = lambda: self.is_dragging() or self.is_slow_path_under_way()
         # Where a redraw takes too long, cut spots wait for that pass (``gui.redraw_budget``).
         self.redraw_budget = RedrawBudget()
 
@@ -460,6 +468,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()
+            self.docked.close_view_window()
             self.lessons.stop()
             self.ipython.stop()
             self.exact_spots.changed()  # no exact pass after the window has gone
@@ -715,7 +724,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         else:
             # Spots held back come first: the plots would keep the window busy meanwhile.
             held_back = evaluated_trace.spots_held_back
-            self.slow_timer.start(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
+            self.start_slow_path(PLOTS_AFTER_SPOTS_MS if held_back else SLOW_PLOT_DELAY_MS)
             # They follow a plate being turned (#592)
             self.glass_readout.refresh_polarisation()
             self.collection_readout.refresh_polarisation()
@@ -770,7 +779,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self._draw_rays(fresh.drawn)
             self._show_stop_values(fresh.drawn)
             self.tools.show_selected_aperture(fresh.drawn.aperture_open_diameters_mm)
-            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # it says that the rays have settled
+            self.start_slow_path(SLOW_PLOT_DELAY_MS)  # it says that the rays have settled
         self._show_settled_traces(evaluated, fresh.drawn, fresh.evaluated)
 
     def show_exact_spots(self, evaluated: OpticalState, exact: FastTrace) -> None:
@@ -805,7 +814,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.redraw_budget.took(
                 dragging=False, traces_ms=self.exact_spots.took_ms, held_back=False
             )
-            self.slow_timer.start(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
+            self.start_slow_path(SLOW_PLOT_DELAY_MS)  # the plots, which waited for these spots
 
     def measure_spots_in_redraw(self) -> None:
         """Redraw with every spot measured in the redraw itself, as the pass in a thread that
@@ -911,15 +920,54 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             fade.setEnabled(faded)
         self.scattered_light.set_faded(faded)
 
+    def start_slow_path(self, delay_ms: int) -> None:
+        """Bring the slower plots and readouts up to date after a delay, from the first of them
+        on, whatever is still to do of an earlier time."""
+        self._slow_parts = None
+        self.slow_timer.start(delay_ms)
+
+    def is_slow_path_under_way(self) -> bool:
+        """Whether some of the slower plots and readouts are done and others still to do."""
+        return self._slow_parts is not None and self.slow_timer.isActive()
+
+    def _update_next_slow_part(self) -> None:
+        """Bring the next of the slower plots and readouts up to date (``_slow_path_parts``).
+
+        Each has a turn of its own, so that the window answers between two of them: together they
+        take some tenths of a second on a design of many surfaces. ``slow_timer`` stays active
+        until the last is done. A redraw starts them all again (``start_slow_path``).
+        """
+        if self.is_dragging():
+            return  # they are recomputed when the drag ends (``start_slow_path``)
+        if self._slow_parts is None:
+            self._slow_parts, self._slow_failures = self._slow_path_parts(), []
+        elif self.update_timer.isActive():
+            return  # the redraw that is due starts them again
+        part = self._slow_parts.pop(0)
+        if self._slow_parts:
+            self.slow_timer.start(0)
+        with quick_light_cuts(), keeping_failures(self, self._slow_failures):
+            run_part_guarded(self, part)
+        if not self._slow_parts and not self.slow_timer.isActive():
+            self._slow_parts = None
+            report_together(self, self._slow_failures)
+
     def update_slow_plots(self) -> None:
-        """Recompute the slower plots and readouts (run once changes have settled) and un-fade
-        them. Quick for lightly cut spots, as ``recompute_and_redraw`` is.
+        """Bring all the slower plots and readouts up to date now, in one go.
 
         Each part is guarded on its own, so that one that fails does not keep the others from
         updating (#517).
         """
         if self.is_dragging():
             return  # they are recomputed when the drag ends
+        with quick_light_cuts(), collected_failures(self):
+            for part in self._slow_path_parts():
+                run_part_guarded(self, part)
+
+    def _slow_path_parts(self) -> list[Callable[[], object]]:
+        """What the slow path does (once changes have settled), in its order: the slower readouts,
+        then the plots, which it un-fades. Quick for lightly cut spots, as
+        ``recompute_and_redraw`` is."""
         parts: list[Callable[[], object]] = [
             lambda: self.side_view.set_rays_settled(True),
             self.update_focus_guides,
@@ -951,11 +999,10 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         parts += [
             self.instruments.refresh_results,  # the warnings of the instruments on the bench
             self.update_tab_availability,  # before the tabs: it may change which is in front
-            self.update_shown_plots,
+            *(partial(self.update_pane, pane) for pane in self.panes.panes),
+            lambda: self.set_slow_plots_faded(False),
         ]
-        with quick_light_cuts(), collected_failures(self):
-            for part in parts:
-                run_part_guarded(self, part)
+        return parts
 
     def _show_settled_readouts(self) -> None:
         """The status bar's slower readouts, and the notice that goes by one of them."""

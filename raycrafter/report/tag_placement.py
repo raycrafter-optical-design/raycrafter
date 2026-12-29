@@ -6,6 +6,9 @@ the axes. A tag that had to go further out is joined to its element by a thin le
 place is clear (a crowded bench), the one over the least is taken, tags counting most.
 
 A tag's place is kept in points from its element, so it stays beside it if the axes change size.
+
+``move_if_covered`` does the same for words that have a place of their own (a beam splitter cube's
+shares): they stay there unless another tag is in the way.
 """
 
 from __future__ import annotations
@@ -22,6 +25,13 @@ STEP_PT = 9.0  # between one try and the next further out
 STEPS = 9
 LEADER_FROM_PT = 9.0  # a tag further out than this gets a leader line
 TAG_COST, LINE_COST, BODY_COST = 1000.0, 10.0, 5.0  # of covering a tag, a line, a filled body
+TAG_SIDEWAYS = (0.0, -0.3, 0.3, -0.6, 0.6)  # places tried to the sides, in tag widths
+WORDS_SIDEWAYS = (0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8)  # small words go further to get clear
+# Words stay close to what they are of, to be seen to belong to it: a line or a body under them
+# matters little (they have paper behind them), a shift to the side or to the other side more
+WORDS_CLUTTER = 0.02  # of a tag's cost of covering a line or a body
+WORDS_SIDEWAYS_COST = 0.5  # per width of shift
+OTHER_SIDE_COST = 2.0  # of putting words on the side they do not belong to
 
 
 def crosses(box: Bbox, points: np.ndarray) -> bool:
@@ -48,7 +58,9 @@ class DrawnThings:
 
     def __init__(self, axes, renderer, ignored: tuple = ()) -> None:
         self.tags = [
-            tag_box(text, renderer) for text in axes.texts if text.get_visible() and text.get_text()
+            tag_box(text, renderer)
+            for text in axes.texts
+            if text not in ignored and text.get_visible() and text.get_text()
         ]
         self.lines = [
             line.get_transform().transform(np.column_stack(line.get_data()).astype(float))
@@ -61,11 +73,11 @@ class DrawnThings:
             if isinstance(patch, Patch) and patch.get_facecolor()[3] > 0.0
         ]
 
-    def cost(self, box: Bbox) -> float:
-        """How bad it is to put a tag at ``box``; 0 if it is clear of everything."""
-        return (
-            TAG_COST * sum(box.overlaps(each) for each in self.tags)
-            + LINE_COST * sum(crosses(box, each) for each in self.lines)
+    def cost(self, box: Bbox, clutter: float = 1.0) -> float:
+        """How bad it is to put a tag at ``box``; 0 if it is clear of everything. ``clutter``
+        weighs what is not a tag."""
+        return TAG_COST * sum(box.overlaps(each) for each in self.tags) + clutter * (
+            LINE_COST * sum(crosses(box, each) for each in self.lines)
             + BODY_COST * sum(box.overlaps(each) for each in self.bodies)
         )
 
@@ -103,7 +115,6 @@ def place_tag(
         Lines a tag may cover (the optical axis).
     """
     renderer = FigureCanvasAgg(axes.figure).get_renderer()  # to measure the text
-    pixels_per_pt = axes.figure.dpi / 72.0
     drawn = DrawnThings(axes, renderer, ignored)
     tag = axes.annotate(
         text,
@@ -121,19 +132,74 @@ def place_tag(
     )  # fmt: skip
     tag.arrow_patch.set_visible(False)
     size = tag_box(tag, renderer)
-    width_pt = size.width / pixels_per_pt
+    _move_to_best(axes, tag, size, drawn, z_mm, extent_mm, TAG_SIDEWAYS)
+
+
+def move_if_covered(
+    axes,
+    words: Annotation,
+    z_mm: float,
+    extent_mm: tuple[float, float],
+    above_first: bool,
+    ignored: tuple = (),
+) -> None:
+    """Move words to a clear place by what they are of, if another tag is over them where they are.
+
+    Parameters
+    ----------
+    axes : matplotlib.axes.Axes
+        The side view, everything else drawn and its limits set.
+    words : matplotlib.text.Annotation
+        With its offset in points and an ``arrow_patch`` for the leader line.
+    z_mm : float
+        Where along the axis what the words are of is.
+    extent_mm : tuple of float
+        Its lowest and highest point (mm).
+    above_first : bool
+        True if the words belong above it, False below.
+    ignored : tuple
+        Lines the words may cover (the optical axis).
+    """
+    renderer = FigureCanvasAgg(axes.figure).get_renderer()  # to measure the text
+    drawn = DrawnThings(axes, renderer, (*ignored, words))
+    size = tag_box(words, renderer)
+    if not any(size.overlaps(each) for each in drawn.tags):
+        return
+    words.set_horizontalalignment("center")
+    _move_to_best(axes, words, size, drawn, z_mm, extent_mm, WORDS_SIDEWAYS, above_first)
+
+
+def _move_to_best(
+    axes,
+    tag: Annotation,
+    size: Bbox,
+    drawn: DrawnThings,
+    z_mm: float,
+    extent_mm: tuple[float, float],
+    sideways: tuple[float, ...],
+    above_first: bool | None = None,
+) -> None:
+    """Put ``tag``, which takes ``size``, where it covers least by an element, nearest first;
+    ``above_first`` None if above and below are as good."""
+    renderer = FigureCanvasAgg(axes.figure).get_renderer()
+    width_pt = size.width * 72.0 / axes.figure.dpi
     view = axes.get_window_extent(renderer)
     best: tuple[float, float, float, bool] | None = None
     for step in range(STEPS):
         out_pt = CLEAR_PT + step * STEP_PT
-        for sideways_pt in (0.0, -0.3 * width_pt, 0.3 * width_pt, -0.6 * width_pt, 0.6 * width_pt):
-            for above in (True, False):
+        for sideways_pt in (share * width_pt for share in sideways):
+            for above in (above_first is not False, above_first is False):
                 box = _box_at(axes, size, z_mm, extent_mm, sideways_pt, out_pt, above)
                 if not (view.x0 <= box.x0 and box.x1 <= view.x1):
                     continue
                 if not (view.y0 <= box.y0 and box.y1 <= view.y1):
                     continue
-                cost = drawn.cost(box) + 0.1 * step + 0.02 * abs(sideways_pt) / width_pt
+                shift = abs(sideways_pt) / width_pt
+                if above_first is None:
+                    cost = drawn.cost(box) + 0.1 * step + 0.02 * shift
+                else:  # words
+                    cost = drawn.cost(box, WORDS_CLUTTER) + 0.1 * step + WORDS_SIDEWAYS_COST * shift
+                    cost += OTHER_SIDE_COST * (above != above_first)
                 if best is None or cost < best[0]:
                     best = (cost, sideways_pt, out_pt, above)
         if best is not None and best[0] < BODY_COST:
@@ -144,7 +210,8 @@ def place_tag(
     tag.xy = (z_mm, extent_mm[1] if above else extent_mm[0])
     tag.set_position((sideways_pt, out_pt if above else -out_pt))
     tag.set_verticalalignment("bottom" if above else "top")
-    tag.arrow_patch.set_visible(out_pt >= LEADER_FROM_PT)
+    far_aside = above_first is not None and abs(sideways_pt) > width_pt
+    tag.arrow_patch.set_visible(out_pt >= LEADER_FROM_PT or far_aside)
 
 
 def _box_at(

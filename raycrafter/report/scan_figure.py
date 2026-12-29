@@ -37,6 +37,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     PlacedObstruction,
 )
+from raycrafter.report.cube_ways_figure import Words, clear_cube_words
 from raycrafter.report.figures import style_axes
 from raycrafter.report.ray_diagram_figures import (
     FIGURE_WIDTH_IN,
@@ -46,6 +47,7 @@ from raycrafter.report.ray_diagram_figures import (
     draw_bench,
     draw_mirror_tags,
     fitted_z_range,
+    optical_axis_lines,
 )
 
 TRACED_RAYS = 61  # across each beam, of which the edges and the middle are drawn
@@ -94,13 +96,14 @@ def draw_scan_diagram(state: OpticalState, collimated: bool = False) -> Figure:
         axes.set_ylabel(f"{view.section} (mm)")
         if row == last:
             axes.set_xlabel("z (mm)")
-        _draw_view(axes, view, trace)
+        words = _draw_view(axes, view, trace)
         draw_mirror_tags(axes, state, view.section, turns_shown=last > 0)
+        clear_cube_words(axes, words, optical_axis_lines(axes))
         _title(axes, view)
     return figure
 
 
-def _draw_view(axes, view: ScanView, trace: FastTrace) -> None:
+def _draw_view(axes, view: ScanView, trace: FastTrace) -> list[Words]:
     """The bench and the light of one view: the rest position over the others, so that the light
     they share, in front of the scanner, has its colour."""
     order = sorted(range(len(view.angles_deg)), key=lambda place: -abs(view.angles_deg[place]))
@@ -121,7 +124,7 @@ def _draw_view(axes, view: ScanView, trace: FastTrace) -> None:
                 zorder=2.9,
                 gid=f"field-{number}",
             )
-    draw_bench(axes, state, through, colours, numbers, view.section)
+    return draw_bench(axes, state, through, colours, numbers, view.section)
 
 
 def edges_and_middle(paths: RayPaths) -> tuple[RayPaths, list[int], list[int]]:

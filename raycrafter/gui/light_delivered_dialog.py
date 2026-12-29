@@ -23,6 +23,7 @@ from raycrafter.core.collection import CollectionResult, WavelengthCollection, r
 from raycrafter.core.light_on_target import LightOnTarget, share_rows
 from raycrafter.core.plot_geometry import percent_text
 from raycrafter.core.transmission import TransmissionResult
+from raycrafter.gui.app import resize_within_screen
 from raycrafter.gui.style import section_label
 from raycrafter.report.collection_report import counted_text, headline_text, uncertainty_text
 from raycrafter.report.glass_report import coating_text
@@ -109,7 +110,7 @@ class LightDeliveredDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(DELIVERED_TITLE)
-        self.resize(680, 760)
+        resize_within_screen(self, 680, 760)
         self.heading = QLabel()
         self.shares = _Table(("", "Share"))
         self.places_title = section_label("Rays lost")

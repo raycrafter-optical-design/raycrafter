@@ -52,9 +52,10 @@ class ComparisonOpener(QObject):
         self._fetched.connect(self._on_fetched)
         self._shown.connect(self._on_shown)
 
-    def open(self, designs: list[ComparedDesign]) -> None:
-        """Build the page of these designs, a column each, then open it in the web browser."""
-        request = comparison_request(designs)
+    def open(self, designs: list[ComparedDesign], searched_for: str = "") -> None:
+        """Build the page of these designs, a column each, then open it in the web browser.
+        ``searched_for`` is the name of the search that found them, if one did."""
+        request = comparison_request(designs, searched_for)
         words = f"Building the comparison page of {len(designs)} designs"
         # The light each delivers is traced again, which is slow (65 to 80 s for four)
         slow = any(is_detector_design(each.state) for each in designs)

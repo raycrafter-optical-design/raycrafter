@@ -133,15 +133,6 @@ RUPPRECHT = Publication(
     journal="Biomed. Opt. Express 7, 1656 (2016)",
     url="https://doi.org/10.1364/BOE.7.001656",
 )
-# No comparison with Zemax of these very systems is published yet. The nearest is of a simpler one.
-RUPPRECHT = replace(
-    RUPPRECHT,
-    validation="from_raycrafter/remote_focusing",
-    validation_text=(
-        "Not this system itself: a simpler one with a cube, a wave plate and a moving mirror, at "
-        "three positions of the mirror."
-    ),
-)
 BOTCHERBY = Publication(
     introduction=(),
     authors="E.\u00a0J.\u00a0Botcherby, R.\u00a0Juškaitis, M.\u00a0J.\u00a0Booth and T.\u00a0Wilson",
@@ -149,6 +140,22 @@ BOTCHERBY = Publication(
     journal="Opt. Lett. 32, 2007 (2007)",
     url="https://doi.org/10.1364/OL.32.002007",
 )
+
+
+def _checked(publication: Publication, page: str, text: str) -> Publication:
+    """``publication`` with the page that compares the system with Zemax, and what was compared."""
+    return replace(
+        publication, validation=f"from_raycrafter/remote_focusing_{page}", validation_text=text
+    )
+
+
+def _checked_itself(publication: Publication, page: str, mirror_moved: str) -> Publication:
+    return _checked(
+        publication,
+        page,
+        "This system, traced in Zemax and in RayCrafter at nine scan positions, with the mirror at "
+        f"rest and {mirror_moved} mm nearer.",
+    )
 
 
 # ------------------------------------------------------------------------ from the inputs
@@ -601,7 +608,11 @@ PRESETS = (
             ("Magnification", "4"),
             ("Focus per mm of mirror", "about 14 \u00b5m"),
         ),
-        RUPPRECHT,
+        _checked(
+            RUPPRECHT,
+            "rupprecht_2x",
+            "Not this system itself, but the same one with a 2x telescope, at nine scan positions.",
+        ),
     ),
     _preset(
         RUPPRECHT_2,
@@ -612,7 +623,7 @@ PRESETS = (
             ("Magnification", "2"),
             ("Focus per mm of mirror", "about 58 \u00b5m"),
         ),
-        RUPPRECHT,
+        _checked_itself(RUPPRECHT, "rupprecht_2x", "1.00"),
     ),
     _preset(
         SAME_OBJECTIVE,
@@ -623,7 +634,7 @@ PRESETS = (
             ("Magnification", "2 (it should be 1)"),
             ("Sharp range", "about 100 \u00b5m"),
         ),
-        RUPPRECHT,
+        _checked_itself(RUPPRECHT, "same_objective", "0.05"),
     ),
     _preset(
         MATCHED_PAIR,
@@ -634,11 +645,7 @@ PRESETS = (
             ("Magnification", "1"),
             ("Sharp range", "about 530 \u00b5m"),
         ),
-        replace(
-            BOTCHERBY,
-            validation=RUPPRECHT.validation,
-            validation_text=RUPPRECHT.validation_text,
-        ),
+        _checked_itself(BOTCHERBY, "matched_pair", "0.10"),
     ),
     InstrumentPreset(
         "Try it yourself",

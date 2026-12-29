@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter.core.field_sweep import compute_rms_vs_field
 from raycrafter.core.model import OpticalModel
-from raycrafter.report import comparison_charts, comparison_metrics, comparison_rays
+from raycrafter.report import comparison, comparison_charts, comparison_metrics, comparison_rays
 from raycrafter.report.chart_specs import rms_vs_field_chart
 from raycrafter.report.charts import DASHED
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
@@ -153,3 +153,23 @@ def test_the_curve_is_dashed_where_the_beam_is_cut_or_the_black_box_is_extrapola
     solid, dashed = chart.series
     assert solid.label == dashed.label and dashed.style == DASHED
     assert np.isnan(solid.y[doubtful]).all() and np.isfinite(dashed.y[doubtful]).all()
+
+
+def test_the_field_curvatures_all_start_at_0_however_the_designs_are_focused():
+    states = [singlet(image_mm=image_mm).state for image_mm in (200.0, 203.0)]
+    for state in states:
+        state.fields[0].angle_deg = 5.0
+    row = comparison._row_figures(states, "field_curvature")
+
+    lines = [figure.axes[0].lines for figure in row]
+    curves = [
+        [line.get_xdata() for line in each if line.get_label() in ("tangential", "sagittal")]
+        for each in lines
+    ]
+    for tangential, sagittal in curves:
+        assert (tangential[0] + sagittal[0]) / 2.0 == pytest.approx(0.0, abs=1e-9)
+        assert abs(tangential[-1]) > 0.1
+    assert curves[0][0] == pytest.approx(curves[1][0]) and curves[0][1] == pytest.approx(
+        curves[1][1]
+    )
+    assert "own focus on the axis" in comparison._field_curvature_key(row)

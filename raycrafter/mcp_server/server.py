@@ -22,6 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.background_jobs import BackgroundJobs
 from raycrafter.control.beam_expander_jobs import BeamExpanderJobs
 from raycrafter.control.collection_search_jobs import CollectionSearchJobs
 from raycrafter.control.gap_search_jobs import GapSearchJobs
@@ -30,6 +31,7 @@ from raycrafter.control.lens_swap_jobs import LensSwapJobs
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.scan_lens_jobs import ScanLensJobs
 from raycrafter.control.scan_relay_jobs import ScanRelayJobs
+from raycrafter.control.search_results_view import of_jobs
 from raycrafter.control.tolerance_jobs import ToleranceJobs
 from raycrafter.control.tool_names import OWN_WORKER_TOOL_NAMES, TOOL_NAMES
 from raycrafter.control.tools import DesignTools
@@ -505,6 +507,12 @@ def build_server(
     for job_tool in beam_expander_job_tools(beam_expander_searches):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.beam_expander_jobs = beam_expander_searches  # type: ignore[attr-defined]
+    search_jobs = [
+        jobs
+        for jobs in vars(server).values()
+        if isinstance(jobs, BackgroundJobs) and not isinstance(jobs, ToleranceJobs)
+    ]  # so that a new kind of search is not forgotten
+    tools.search_source = lambda: of_jobs(search_jobs, tools.model.state)  # as above (#608)
     return server
 
 

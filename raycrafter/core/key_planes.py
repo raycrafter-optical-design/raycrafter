@@ -39,6 +39,7 @@ It has no Qt code.
 from __future__ import annotations
 
 import copy
+from collections import deque
 from dataclasses import dataclass, fields, replace
 
 import numpy as np
@@ -95,6 +96,9 @@ NO_GAP_MM = 1e-6  # a source gap this small is none
 # rounding or a little colour (#459); its lenses are looked at only past NEARLY_AFOCAL_FROM_MM.
 NEARLY_AFOCAL_RATIO = 1000.0
 NEARLY_AFOCAL_FROM_MM = 10_000.0
+
+# ``_paraxial_foci`` of the last few benches, each with its bench.
+_known_foci: deque[tuple[OpticalState, tuple[float, float, float]]] = deque(maxlen=8)
 
 
 @dataclass(frozen=True)
@@ -253,15 +257,12 @@ def _focal_planes(state: OpticalState, indices: tuple[int, ...], section: str) -
         rear_z = first.z + medium_index(first.medium_after, wavelength_nm) * focal_length_mm
     else:
         alone = lenses_alone(glass, wavelength_nm, in_front)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            paraxial = build_optic(alone).paraxial
-            # Optiland gives the front focal point relative to the first surface, and the
-            # rear one relative to the image surface.
-            front_z = first.z + float(np.squeeze(paraxial.F1()))
-            rear_z = alone.image_z + float(np.squeeze(paraxial.F2()))
-            focal_length_mm = float(np.squeeze(paraxial.f2()))
-            if is_afocal(focal_length_mm):
-                return []
+        # Optiland gives the front focal point relative to the first surface, and the rear one
+        # relative to the image surface.
+        front_mm, rear_mm, focal_length_mm = _paraxial_foci(alone)
+        front_z, rear_z = first.z + front_mm, alone.image_z + rear_mm
+        if is_afocal(focal_length_mm):
+            return []
         if is_nearly_afocal(glass, focal_length_mm, wavelength_nm, in_front):
             return []
     if len(indices) == 1:
@@ -283,6 +284,25 @@ def _focal_planes(state: OpticalState, indices: tuple[int, ...], section: str) -
         KeyPlane(rear_z, REAR_FOCAL, indices, owner, rear_z - last.back_z, section),
     ]
     return [plane for plane in found if np.isfinite(plane.z_mm)]
+
+
+def _paraxial_foci(alone: OpticalState) -> tuple[float, float, float]:
+    """Optiland's F1, F2 and f2 (mm) of lenses on a bench of their own (``lenses_alone``).
+
+    Remembered for the last few such benches: the side view asks for those of the lens selected
+    at every redraw, and several times for one change, mostly of the same lenses."""
+    for bench, foci in list(_known_foci):
+        if bench == alone:
+            return foci
+    with np.errstate(divide="ignore", invalid="ignore"):
+        paraxial = build_optic(alone).paraxial
+        foci = (
+            float(np.squeeze(paraxial.F1())),
+            float(np.squeeze(paraxial.F2())),
+            float(np.squeeze(paraxial.f2())),
+        )
+    _known_foci.append((alone, foci))  # copies of the lenses, which nobody else has
+    return foci
 
 
 def one_section(planes: list[KeyPlane]) -> list[KeyPlane]:

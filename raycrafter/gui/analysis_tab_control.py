@@ -42,6 +42,7 @@ from raycrafter.gui.focus_guide_lines import remember_guides_shown
 from raycrafter.gui.footprint_diagram_panel import surface_key
 from raycrafter.gui.safety_net import collected_failures, run_part_guarded
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
+from raycrafter.gui.tool_palette import Tool
 
 # After the title of a light guide's core image while it is of its centre and rim only (#330)
 QUICK_CORE_IMAGE_NOTE = " (centre and rim)"
@@ -217,6 +218,9 @@ class AnalysisTabControl(_MainWindowPart):
         self.update_shown_plots()
         if view.view_3d:
             self.docked.show_view(DockedView.VIEW_3D)
+        if view.selected_element is not None:
+            self.tools.choose_tool(Tool.MOVE)
+            self.tools.select_element(state.elements[view.selected_element])
 
     def is_in_front(self, panel: QWidget) -> bool:
         """True if ``panel`` is the tab in front of its pane, and the pane is not covered by a

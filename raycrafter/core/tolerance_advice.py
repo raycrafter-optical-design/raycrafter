@@ -22,6 +22,10 @@ diffraction-limited builds, over the same builds with refocus alone. Where many 
 the end of the range it may be set in, its range is that limit, not what they need
 (``ShimAdvice.runs_to_limit``).
 
+**A design blurred before any error** (``ToleranceAdvice.design_is_blurred``): below
+``LEAST_STREHL_TO_JUDGE``, or the allowed loss, its Strehl ratio has nothing left to lose, so no
+error reaches a limit and every one comes out relaxed. That says nothing of the errors.
+
 It has no Qt code.
 """
 
@@ -36,6 +40,8 @@ from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, TWIN_OF, HolderLi
 
 DIFFRACTION_LIMITED_STREHL = 0.8  # Marechal's criterion
 CARE_FACTOR = 2.0  # a limit within this many times the tolerance needs care
+# Below this the image is far from its diffraction limit, and the ratio says little of its quality.
+LEAST_STREHL_TO_JUDGE = 0.1
 # The words for the quality of the 9-in-10 build: at least each Strehl ratio.
 QUALITY_WORDS = (
     (0.9, "excellent"),
@@ -96,6 +102,9 @@ class ToleranceAdvice:
     diffraction_limited_share: float | None  # None without a Monte Carlo
     from_monte_carlo: bool
     quality: str  # a word of QUALITY_WORDS
+    # True: too blurred without any error for a loss of Strehl ratio to say which errors matter, so
+    # the holders' statuses mean nothing
+    design_is_blurred: bool = False
     holders: list[HolderAdvice] = field(default_factory=list)
     shims: list[ShimAdvice] = field(default_factory=list)
     focal_tilt_90_mrad: float = float("nan")
@@ -137,6 +146,8 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         diffraction_limited_share=share,
         from_monte_carlo=share is not None,
         quality=next(word for lowest, word in QUALITY_WORDS if p10 >= lowest),
+        design_is_blurred=design.worst_strehl
+        < max(LEAST_STREHL_TO_JUDGE, result.tolerance_set["strehl_drop"]),
         holders=_holders(result),
         focal_flatness_design_um=design.focal_flatness_um,
         half_field_mm=design.half_field_mm,

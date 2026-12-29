@@ -250,6 +250,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.focus_guides = FocusGuideLines(side)  # likewise, on the slow path (#495)
         self.gap_dimensions = GapDimensions(side)
+        self.gap_dimensions.selected_index = lambda: self.selected_index
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.media = MediumGraphics(self)  # immersion media in the gaps
@@ -586,15 +587,20 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     def update_gap_dimensions(self) -> None:
         """Redraw the dimension of every air gap, and of the gap from the source plane.
 
+        A gap met again on the way back of a return pass is left out, as it repeats one of the
+        way there.
+
         The source gap is left out while it is locked at 0 mm (the fields are then simply
         defined at the first lens).
         """
         state = self.model.state
         # The gaps inside a cage cube are how it is built, not distances the user sets.
+        places = return_pass.layout(state)
         shown_gaps = [
             gap
             for gap in self.model.air_gaps()
             if not (gap.in_assembly and single_part_indices(state, gap.element_index))
+            and not (places is not None and places.repeats_a_gap(gap.element_index))
         ]
         source_gap = self.model.source_gap()
         if source_gap is not None and not (source_gap.locked and source_gap.width_mm == 0.0):
@@ -793,6 +799,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             return True
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
             self.set_hovered_element(None)
+            self.point_at_gaps(None)
             self.update_plane_labels_hover(None)
             self.detector.set_hovered(False)
             if self.detector.placing:

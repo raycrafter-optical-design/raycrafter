@@ -88,6 +88,7 @@ GAP_DRAWS_STREAM = 1
 MOST_LIMIT_FACTOR = 16.0
 LIMIT_PRECISION = 1.03  # it stops once the limit is known to within 3 %
 MOST_LIMIT_STEPS = 8
+HOLDER_SPEC_BUILDS = 10  # about how many builds one limit takes: its share of the progress bar
 PERCENTILES = (10, 50, 90)
 # While the Monte Carlo runs, the result so far is handed out every this many builds (a report
 # that fills in as it goes, #252).
@@ -573,7 +574,7 @@ def run_tolerance_analysis(
     work = _Work(
         report,
         2 * len(alone) * (2 if not builds_only and (chosen_gaps or settings.auto_pick_gap) else 1)
-        + (0 if builds_only else 10 * len(terms))
+        + (0 if builds_only else HOLDER_SPEC_BUILDS * len(terms))
         + 2 * builds
         + 1,
     )
@@ -689,15 +690,15 @@ class _Work:
 
     def __init__(self, report: Progress, total: int) -> None:
         self.report, self.total, self.done, self.text = report, max(total, 1), 0, ""
+        self.most = self.total  # ``done`` stops here until the next part of the work
 
     def say(self, text: str) -> None:
         self.text = text
         self.report(min(1.0, self.done / self.total), text)
 
     def count(self, builds: int = 1) -> None:
-        self.done += builds
-        if self.done % 5 == 0:
-            self.report(min(1.0, self.done / self.total), self.text)
+        self.done = min(self.done + builds, self.most)
+        self.report(min(1.0, self.done / self.total), self.text)
 
 
 def _evaluate(state, grid, errors, gaps) -> BuildResult | None:
@@ -805,7 +806,11 @@ def _holder_spec(state, grid, terms, sensitivity, gaps, nominal, work) -> list[H
     round_design = is_round(state, grid)
     found: dict[tuple[int, str], float | None] = {}
     limits = []
-    for term, row in zip(terms, sensitivity, strict=True):
+    start = work.done
+    for number, (term, row) in enumerate(zip(terms, sensitivity, strict=True)):
+        # Each error has its share of the bar, however many builds its limit takes.
+        work.done = start + HOLDER_SPEC_BUILDS * number
+        work.most = work.done + HOLDER_SPEC_BUILDS
         twin = TWIN_OF.get(term.error)
         if round_design and twin is not None and (term.element_index, twin) in found:
             limits.append(HolderLimit(term, found[(term.element_index, twin)], from_twin=True))
@@ -815,6 +820,7 @@ def _holder_spec(state, grid, terms, sensitivity, gaps, nominal, work) -> list[H
         )
         found[(term.element_index, term.error)] = limit
         limits.append(HolderLimit(term, limit))
+    work.done, work.most = start + HOLDER_SPEC_BUILDS * len(terms), work.total
     return limits
 
 

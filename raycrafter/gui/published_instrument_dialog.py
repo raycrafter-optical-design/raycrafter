@@ -14,17 +14,16 @@ from html import escape
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QFrame,
     QLabel,
-    QLayout,
     QVBoxLayout,
     QWidget,
 )
 
 from raycrafter import palette
 from raycrafter.core.instrument_kinds import InstrumentKind
+from raycrafter.gui.scrolling_dialog import ScrollingDialog
 from raycrafter.gui.style import section_label
 
 TEXT_WIDTH_PX = 430
@@ -36,7 +35,7 @@ def link_text(url: str, text: str) -> str:
     return f'<a href="{escape(url)}" style="color: {palette.ACCENT_DARK};">{escape(text)}</a>'
 
 
-class PublishedInstrumentDialog(QDialog):
+class PublishedInstrumentDialog(ScrollingDialog):
     """Introduces a published instrument, with OK and Cancel.
 
     Parameters
@@ -54,8 +53,7 @@ class PublishedInstrumentDialog(QDialog):
             raise ValueError(f"The {kind.title} does not come from a paper")
         self.kind = kind
         self.setWindowTitle(kind.title)
-        self.rows = QVBoxLayout(self)
-        self.rows.setContentsMargins(26, 20, 26, 18)
+        self.rows = QVBoxLayout()
         self.rows.setSpacing(10)
         self.rows.addWidget(section_label(kind.title, TITLE_SIZE_PX))
         for paragraph in publication.introduction:
@@ -86,15 +84,13 @@ class PublishedInstrumentDialog(QDialog):
                 f"{escape(publication.validation_text)} "
                 f"{link_text(publication.validation_url, 'See the comparison')}"
             )
-        self.rows.addSpacing(6)
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        self.rows.addWidget(self.buttons)
-        # As high as its text needs in the font in use, whatever the system.
-        self.rows.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        self.rows.addStretch()
+        self.lay_out(self.rows, self.buttons, (26, 20, 26, 18), spacing=16)
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setFocus()  # not the first link
 
     def _add_text(self, rich_text: str) -> QLabel:

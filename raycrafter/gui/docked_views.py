@@ -16,7 +16,13 @@ was (it only rewrites the text of its rows); the 3D view gets a new scene only o
 path, never during a drag, as before (building a scene traces the design). The 3D view is
 made, and OpenGL loaded, only when it is first shown.
 
-Which view is shown is remembered between sessions (``SHOWN_KEY``).
+The 3D view can be detached to a window of its own (``View3DWindow``), which leaves the plots
+uncovered; it is then not ``shown`` here (``detached`` says so) but is still kept up to date. It
+is the same widget, moved: the camera goes with it, and its OpenGL items survive the move as
+long as the application shares contexts (``gui.app``). Closing that window attaches it again.
+
+Which view is shown is remembered between sessions (``SHOWN_KEY``); detaching is not, so the
+next session starts with the 3D view attached.
 """
 
 from __future__ import annotations
@@ -25,18 +31,21 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QKeySequence
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QPushButton,
     QStackedWidget,
     QTabWidget,
+    QVBoxLayout,
     QWidget,
 )
 
 from raycrafter.gui import analysis_modes
-from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, CONTROL_GAP_PX
+from raycrafter.gui.bar_controls import CONTROL_GAP_PX, rounded_button
 from raycrafter.gui.bench_viewer import BenchViewer
+from raycrafter.gui.window_switching import bring_to_front
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -59,6 +68,8 @@ BUTTON_SHORTCUTS = {DockedView.BENCH: "Ctrl+B", DockedView.VIEW_3D: None}
 
 
 PANEL_GAP_PX = 14  # between an instrument's panel and the view beside it
+VIEW_WINDOW_TITLE = "3D view"
+VIEW_WINDOW_MARGIN_PX = 8  # round the detached view
 
 
 class DockedViews(QObject):
@@ -77,6 +88,8 @@ class DockedViews(QObject):
         self.shown = DockedView.PLOTS
         self.bench_viewer: BenchViewer | None = None  # each made when first shown
         self.view_3d: View3D | None = None
+        self.detached = False  # the 3D view is in its own window, ``view_window``
+        self.view_window: View3DWindow | None = None  # made when first detached, then kept
 
         # The views' area: paper behind them, so the plots' column rules do not show through.
         self.area = QStackedWidget()
@@ -168,6 +181,7 @@ class DockedViews(QObject):
             from raycrafter.gui.view_3d import View3D
 
             self.view_3d = View3D()
+            self.view_3d.detach_toggled.connect(self.toggle_detached)
             self.area.addWidget(self.view_3d)
         return self.view_3d
 
@@ -175,14 +189,25 @@ class DockedViews(QObject):
 
     def set_shown(self, view: DockedView, shown: bool) -> None:
         """Show ``view``, or the plots if ``shown`` is False and ``view`` is the one shown
-        (the buttons)."""
-        if shown:
+        (the buttons). The 3D button brings a detached view's window to the front."""
+        if view is DockedView.VIEW_3D and self.detached:
+            assert self.view_window is not None
+            bring_to_front(self.view_window)
+            self._show_choice()  # the click lit the button: it stays unlit
+        elif shown:
             self.show_view(view)
         elif self.shown is view:
             self.show_view(DockedView.PLOTS)
 
-    def show_view(self, view: DockedView) -> None:
-        """Show one view in place of the right-hand plots, or the plots again (PLOTS)."""
+    def show_view(self, view: DockedView, remember: bool = True) -> None:
+        """Show one view in place of the right-hand plots, or the plots again (PLOTS). A
+        detached 3D view is not docked for this: its window is raised. ``remember`` False
+        leaves what the next session shows as it is."""
+        if view is DockedView.VIEW_3D and self.detached:
+            assert self.view_window is not None
+            self.view_window.raise_()
+            self._show_choice()
+            return
         if view is self.shown:
             self._show_choice()
             return
@@ -197,7 +222,8 @@ class DockedViews(QObject):
             widget.show()
         self.arrange()
         self._show_choice()
-        analysis_modes.window_settings().setValue(SHOWN_KEY, view.value)
+        if remember:
+            analysis_modes.window_settings().setValue(SHOWN_KEY, view.value)
         window = self.window
         if view is DockedView.PLOTS:
             # They were not kept up to date while covered.
@@ -206,6 +232,53 @@ class DockedViews(QObject):
         else:
             self.refresh_bench()
             self.refresh_3d()
+
+    # ------------------------------------------------------------------ detaching
+
+    def toggle_detached(self) -> None:
+        """The 3D view's own button: detach it, or attach it again."""
+        if self.detached:
+            self.attach()
+        else:
+            self.detach()
+
+    def detach(self) -> None:
+        """Move the 3D view to a window of its own and bring the plots back."""
+        view = self.view_3d
+        if view is None or self.detached:
+            return
+        if self.view_window is None:
+            self.view_window = View3DWindow(self)
+        size = view.size()
+        self.area.removeWidget(view)
+        self.view_window.layout().addWidget(view)
+        view.show()
+        view.set_detached(True)
+        self.detached = True
+        self.show_view(DockedView.PLOTS, remember=False)
+        # The view keeps its size, and so its camera its fit.
+        margins = 2 * VIEW_WINDOW_MARGIN_PX
+        self.view_window.resize(size.width() + margins, size.height() + margins)
+        self.view_window.show()
+        self.view_window.raise_()
+        self.view_window.activateWindow()
+
+    def attach(self) -> None:
+        """Put the detached 3D view back over the plots."""
+        if not self.detached:
+            return
+        assert self.view_3d is not None and self.view_window is not None
+        self.detached = False
+        self.view_window.hide()
+        self.view_3d.set_detached(False)
+        self.area.addWidget(self.view_3d)
+        self.show_view(DockedView.VIEW_3D)
+        self.window.activateWindow()
+
+    def close_view_window(self) -> None:
+        """The main window is closing: take the detached view's window with it."""
+        if self.view_window is not None:
+            self.view_window.hide()
 
     def _show_choice(self) -> None:
         """Light the button of the view shown, and no other."""
@@ -254,10 +327,39 @@ class DockedViews(QObject):
             self.view_3d.frame_next_scene()
 
     def refresh_3d(self) -> None:
-        """Bring the 3D view up to date, if it is shown. Not for the fast path (it traces)."""
-        if self.shown is DockedView.VIEW_3D and self.view_3d is not None:
+        """Bring the 3D view up to date, if it is shown, docked or detached. Not for the fast
+        path (it traces)."""
+        if (self.shown is DockedView.VIEW_3D or self.detached) and self.view_3d is not None:
             switched_on = self.window.side_view.cube_ways.switched_on
             self.view_3d.show_scene(self.window.model.build_scene(switched_on))
+
+
+class View3DWindow(QDialog):
+    """The window of the detached 3D view. Not modal; closing it (or Escape) attaches the view
+    again, so it is never lost.
+
+    Parameters
+    ----------
+    docked : DockedViews
+        Whose view it holds, and whose main window it belongs to.
+    """
+
+    def __init__(self, docked: DockedViews) -> None:
+        super().__init__(docked.window)
+        self.docked = docked
+        self.setWindowTitle(VIEW_WINDOW_TITLE)
+        self.setWindowFlags(Qt.WindowType.Window)  # minimise and maximise, as a window has
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(*[VIEW_WINDOW_MARGIN_PX] * 4)
+        # The main window's own keys do not reach this one.
+        window = docked.window
+        for action, step in ((window.undo_action, window.undo), (window.redo_action, window.redo)):
+            for keys in action.shortcuts():
+                QShortcut(keys, self, activated=step)
+
+    def reject(self) -> None:
+        """Closed by its close button or Escape: attach the view (which hides the window)."""
+        self.docked.attach()
 
 
 class DockedViewButtons(QWidget):
@@ -277,12 +379,9 @@ class DockedViewButtons(QWidget):
         layout.setSpacing(CONTROL_GAP_PX)
         self.buttons: dict[DockedView, QPushButton] = {}
         for view, text in BUTTON_TEXTS.items():
-            button = QPushButton(text)
-            button.setObjectName("modeButton")
-            button.setProperty("position", "alone")  # rounded all round
+            button = rounded_button(text)
             button.setProperty("docked", True)  # dark blue, unlike the analysis modes
             button.setCheckable(True)
-            button.setFixedHeight(BOX_HEIGHT_PX)
             button.setToolTip(BUTTON_TIPS[view])
             if BUTTON_SHORTCUTS[view] is not None:
                 button.setShortcut(QKeySequence(BUTTON_SHORTCUTS[view]))

@@ -185,3 +185,22 @@ def test_a_large_opd_is_written_out_so_that_its_title_stays_narrow():
     assert opd_fan_title(fan).endswith("P-V 5460 λ")
     fan.tangential_waves = [np.array([0.0, 0.12345])]
     assert opd_fan_title(fan).endswith("P-V 0.123 λ")
+
+
+def test_rounding_noise_is_drawn_and_written_as_a_perfect_wavefront(application):
+    """A fan of 3e-9 waves filled its plot, under "P-V 2.87e-09 λ"."""
+    pupil = np.linspace(-1.0, 1.0, 5)
+    noise = np.array([[1e-9, -1e-9, 0.0, 2e-9, -9e-10]])
+    result = OpdFanResult(
+        field_index=0,
+        wavelengths_nm=[550.0],
+        pupil=pupil,
+        sagittal_pupil=pupil,
+        tangential_waves=noise,
+        sagittal_waves=noise,
+    )
+    assert opd_fan_title(result).endswith("P-V 0 λ")
+    fan = OpdFanPanel()
+    fan.show_result(result)
+    low, high = fan.tangential_plot.getPlotItem().viewRange()[1]
+    assert high - low > 1e5 * np.ptp(noise)

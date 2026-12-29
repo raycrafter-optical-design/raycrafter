@@ -23,6 +23,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import aiming, obstructions, scanners
 from raycrafter.core.aim_memory import AimMemory, ChiefMemory
+from raycrafter.core.compiled_trace import trace_through
 from raycrafter.core.field_launch import launch_as_described, local_z
 from raycrafter.core.optic_apertures import obstructions_seen_through
 from raycrafter.core.optic_builder import build_optic
@@ -261,7 +262,7 @@ def trace_rays(optic: Optic, rays: RealRays) -> RealRays:
     Optiland keeps the per-surface positions of the most recent trace on its surfaces (read
     by ``analysis._ray_paths``), so read those before tracing anything else.
     """
-    optic.surfaces.trace(rays)
+    trace_through(optic, rays)
     return rays
 
 
@@ -270,7 +271,7 @@ def trace_reference_rays(optic: Optic, rays: RealRays) -> RealRays:
     the other rays that are references, not light (``optic_apertures.obstructions_seen_through``,
     #374)."""
     with obstructions_seen_through(optic):
-        optic.surfaces.trace(rays)
+        trace_through(optic, rays)
     return rays
 
 

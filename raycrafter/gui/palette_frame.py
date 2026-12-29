@@ -108,14 +108,14 @@ class PaletteFrame(QObject):
 
     def shortest_below_bar_px(self) -> int:
         """The least height below the context bar in which the palette shows all its buttons."""
-        self.tool_palette.ensurePolished()  # the buttons' size comes from the style sheet
-        return self.tool_palette.sizeHint().height() - TOOL_PALETTE_RISE_PX + FOOTER_SLIVER_PX
+        return self.tool_palette.shortest_px() - TOOL_PALETTE_RISE_PX + FOOTER_SLIVER_PX
 
     def place(self) -> None:
         """Put the palette at the window's left edge, from just inside the context bar to just
         above the window's bottom, with its shadow beneath it and both above everything else."""
         top = self.top_bar.geometry().bottom() + 1 - TOOL_PALETTE_RISE_PX
         height = self.window.height() - FOOTER_SLIVER_PX - top
+        self.tool_palette.fit_icons(height)
         self.tool_palette.setGeometry(0, top, PALETTE_WIDTH_PX, height)
         self.shadow.fit(PALETTE_WIDTH_PX, height)
         self.shadow.setGeometry(

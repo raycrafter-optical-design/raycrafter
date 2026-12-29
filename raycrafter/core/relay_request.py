@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+from raycrafter.core.fast_trace import Light
 from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
     WIDEST_LENS_MM,
@@ -383,3 +384,14 @@ def scanner_sentences(request: RelayRequest) -> list[str]:
         )
     mirror = mirror_sentence(request)  # type: ignore[arg-type]
     return [text, *([mirror] if mirror else [])]
+
+
+def light_of(request: RelayRequest) -> Light:
+    """The light at the scan mirror that a request (``checked_relay``) asks about."""
+    assert request.beam_diameter_mm is not None and request.field_deg is not None
+    return Light(
+        request.beam_diameter_mm / 2.0,
+        request.field_deg,
+        request.wavelengths_nm,
+        request.colours_together,
+    )

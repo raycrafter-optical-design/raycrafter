@@ -14,6 +14,16 @@ if TYPE_CHECKING:  # Qt is imported only once the user has been told it is being
 TITLE_BAR_ALLOWANCE_PX = 30  # the window's own title bar, above the size it is given
 
 
+def resize_within_screen(window: QWidget, width_px: int, height_px: int) -> None:
+    """Give a window that is not shown yet this size, or as much of it as its screen has."""
+    screen = window.screen()
+    if screen is not None:
+        room = screen.availableGeometry()
+        width_px = min(width_px, room.width())
+        height_px = min(height_px, room.height() - TITLE_BAR_ALLOWANCE_PX)
+    window.resize(width_px, height_px)
+
+
 def fit_to_screen(window: QWidget, available: QRect) -> None:
     """Shrink a window that would open larger than ``available``, the usable part of the
     screen, and put it inside that part: centred across, its title bar just below the top.
@@ -68,8 +78,12 @@ def main() -> None:
 
     progress = StartupProgress(raycrafter.__version__)
     progress.message("Starting RayCrafter: loading the GUI toolkit (Qt)...")
+    from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
 
+    # Else moving the 3D view to a window of its own would lose its OpenGL buffers and shaders
+    # (gui.docked_views). Must be set before the application is made.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)  # Qt ignores the options it does not know, e.g. --no-agent-link
     app.setApplicationName("RayCrafter")
     from raycrafter.gui.app_icon import make_app_icon

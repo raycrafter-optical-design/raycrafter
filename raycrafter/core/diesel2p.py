@@ -7,9 +7,12 @@ the microscope's two scan paths, the tube lens, the objective and the coverslip.
 into the tissue, for which sea water stands, as in the paper.
 
 It is placed with its light, so that the light is seen to arrive at the sample
-(``InstrumentLight``): one 910 nm beam, 8.0 mm wide. The paper does not state the beam's width: this is read
-from its drawings, in which the beam is 7.9 to 8.2 mm wide on the galvos. NA 0.54 would take 8.3 mm, at
-which less of the field is as sharp as the paper says.
+(``InstrumentLight``): one 910 nm laser beam, Gaussian, 5.33 mm wide (1/e^2), whose faint edge
+(``scanners.GAUSSIAN_CUTOFF_RADII``) is 8.0 mm wide. The paper does not state the beam's width: 8 mm
+is read from its drawings, in which the beam is 7.9 to 8.2 mm wide on the galvos. NA 0.54 would take
+8.3 mm, at which less of the field is as sharp as the paper says. A Gaussian beam of 8 mm (1/e^2)
+would lose 4% on the galvos, and its edge, at NA 0.64, is more than the objective is corrected for.
+The two-photon spot is 0.80 x 6.3 um (FWHM); the paper measured about 1 x 8 um with beads.
 
 **The galvos** are Thorlabs' QS10X-AG and QS10Y-AG, which take a 10 mm beam. The makers of the
 microscope used Cambridge Technology's 6220H, whose mirrors are not in the scanner catalogue. Both turn
@@ -41,7 +44,8 @@ from raycrafter.core.state import AnyElement, InstrumentInput, PlacedLens, Place
 from raycrafter.lenscatalog.scanners import find_scanner
 
 X_GALVO, Y_GALVO = "QS10X-AG", "QS10Y-AG"
-BEAM_DIAMETER_MM = 8.0  # read from the paper's drawings; 8.3 mm would fill NA 0.54
+BEAM_EDGE_MM = 8.0  # read from the paper's drawings; 8.3 mm would fill NA 0.54
+BEAM_DIAMETER_MM = BEAM_EDGE_MM / scanners.GAUSSIAN_CUTOFF_RADII  # 1/e^2
 DEFAULT_FIELD_MM = 2.5  # each way: the paper's 5 x 5 mm
 MAX_FIELD_MM = 2.9
 ANGLE_COUNT = 3  # of each galvo: both ends and the middle
@@ -99,12 +103,12 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """The NA of the beam it is placed with (0.52; the paper's 0.54 takes a beam of 8.3 mm), the
-    objective's focal length, the beam's width at its pupil and the galvos' angles."""
-    pupil_mm = abs(design.galvo_to_pupil_magnification()) * BEAM_DIAMETER_MM
+    """The NA at the edge of the beam it is placed with (0.52; the paper's 0.54 takes an edge of
+    8.3 mm), the objective's focal length, the edge's width at its pupil and the galvos' angles."""
+    pupil_mm = abs(design.galvo_to_pupil_magnification()) * BEAM_EDGE_MM
     focal_length_mm = design.objective_focal_length_mm()
     return [
-        InstrumentResult("numerical_aperture", "NA", pupil_mm / (2.0 * focal_length_mm)),
+        InstrumentResult("numerical_aperture", "NA (edge)", pupil_mm / (2.0 * focal_length_mm)),
         InstrumentResult("objective_focal_length_mm", "objective f", focal_length_mm, "mm"),
         InstrumentResult("pupil_mm", "pupil", pupil_mm, "mm"),
         InstrumentResult(
@@ -137,7 +141,9 @@ KIND = InstrumentKind(
     results=results,
     focus_behind_mm=lambda _inputs: design.TISSUE_MM,
     image_medium=design.TISSUE_MEDIUM,
-    light=InstrumentLight(BEAM_DIAMETER_MM, design.DESIGN_WAVELENGTH_NM, polarised=True),
+    light=InstrumentLight(
+        BEAM_DIAMETER_MM, design.DESIGN_WAVELENGTH_NM, polarised=True, gaussian=True
+    ),
     opening_view=SCAN_FOOTPRINT_VIEW,
     publication=Publication(
         introduction=(
@@ -145,6 +151,9 @@ KIND = InstrumentKind(
             "independent scan paths, each of which has a maximum FoV of 1.5 x 5 mm.",
             "RayCrafter shows a model of the Diesel2p using 910 nm excitation light and Thorlabs' QS10 "
             "galvos.",
+            "It warns that elements 6 and 8 overlap: at the printed widths and distances, the rims of "
+            "the two lenses beside the Y galvo meet in the corner of the fold. No light passes there. "
+            "The paper does not say how the real lenses keep clear of each other.",
         ),
         authors="C.-H.\u00a0Yu, J.\u00a0N.\u00a0Stirman, Y.\u00a0Yu, R.\u00a0Hira and S.\u00a0L.\u00a0Smith",
         paper_title=(
@@ -156,6 +165,9 @@ KIND = InstrumentKind(
         licence=design.LICENCE,
         licence_url=design.LICENCE_URL,
         validation="from_raycrafter/diesel2p",
-        validation_text="Traced in Zemax and in RayCrafter at nine scan positions.",
+        validation_text=(
+            "This instrument with its Gaussian beam, traced in Zemax and in RayCrafter at nine scan "
+            "positions."
+        ),
     ),
 )

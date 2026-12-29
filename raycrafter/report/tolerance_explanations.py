@@ -25,7 +25,9 @@ TOLERANCE_EXPLANATIONS = {
             "can afford, so the part needs a better holder, an adjustment, or a tighter spec; "
             "and any gap worth shimming. <b>Take care</b>: an error whose limit is within twice "
             "its tolerance, so a holder a little worse than assumed would be felt. "
-            "<b>Relaxed</b>: errors so harmless that an ordinary holder will do.",
+            "<b>Relaxed</b>: errors so harmless that an ordinary holder will do. A design that is "
+            "blurred before any error (a Strehl ratio below 0.1) has nothing left to lose, so "
+            "none of this can be told of it.",
             "While the simulated builds are still running, the numbers are those of the builds "
             "so far; the page reloads itself as more come in.",
             "The quality of a build is its <b>worst Strehl ratio</b> over the field: 1 is a "

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core import obstructions
+from raycrafter.core import collimation, obstructions
 from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.beam_profile import (
     airy_name,
@@ -336,6 +336,14 @@ def outside_clear_warnings(state: OpticalState, lights: list[LightOutside]) -> l
     ]
 
 
+# What a Gaussian beam's width is measured to (``CollimationResult.width_is``), as shown after it.
+WIDTH_WORDS = {
+    collimation.GAUSSIAN_WIDTH: " at 1/e²",
+    collimation.PARTLY_CUT: " at 1/e², partly cut",
+    collimation.CUT_EDGE: " to its cut edge",
+}
+
+
 def collimation_text(result: CollimationResult) -> str:
     """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
     (0.50x), angle -2.00x", or why there is none."""
@@ -347,13 +355,29 @@ def collimation_text(result: CollimationResult) -> str:
         f"(diffraction {result.diffraction_angle_urad:.0f}), "
     )
     if result.x_section is not None and result.y_section is not None:
-        return text + ", ".join(_section_beam_texts(result, 2))
-    text += f"Ø{result.output_diameter_mm:.2f} mm"
+        return text + ", ".join(_section_beam_texts(result, 2)) + _measured_to(result)
+    text += f"Ø{result.output_diameter_mm:.2f} mm{_measured_to(result)}"
     if np.isfinite(result.diameter_ratio):
         text += f" ({result.diameter_ratio:.2f}x)"
     if np.isfinite(result.angular_magnification):
         text += f", angle {result.angular_magnification:.2f}x"
     return text
+
+
+def _measured_to(result: CollimationResult) -> str:
+    """What a Gaussian beam's width is measured to, to follow it, e.g. " at 1/e²"; "" for
+    uniform light, whose width is to its edge."""
+    return WIDTH_WORDS.get(result.width_is, "")
+
+
+def collimation_tooltip(result: CollimationResult) -> str:
+    """The status bar's tooltip for ``collimation_status_texts``."""
+    return (
+        "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
+        "little.\nShown for the selected field after the last lens: RMS divergence, with the "
+        f"diffraction angle as the limit;\nbeam diameter{_measured_to(result)} (output over "
+        "input); angular magnification."
+    )
 
 
 def collimation_status_texts(result: CollimationResult) -> list[str]:
@@ -446,6 +470,17 @@ def field_of_view_sizes_mm(result: FootprintResult) -> list[float]:
     return [0.0 if abs(size) < rounding_mm else size for size in sizes]
 
 
+def field_of_view_size_texts(result: FootprintResult) -> tuple[str, str]:
+    """``field_of_view_sizes_mm`` in words, 3 significant figures: a size that is NaN is
+    "blocked", or "not scanned" where a single scanner scans only the other direction."""
+    sizes = field_of_view_sizes_mm(result)
+    missing = "blocked"
+    if np.isfinite(sizes).any() and not np.isfinite(sizes).all():
+        missing = "blocked" if result.grid_angles_deg.size else "not scanned"
+    x, y = (f"{size:.3g}" if np.isfinite(size) else missing for size in sizes)
+    return x, y
+
+
 def field_of_view_out_deg(distortions: list[DistortionResult]) -> tuple[float, float] | None:
     """The field of view (x, y) of light that leaves parallel, as the full angles (degrees) its
     chief rays leave over: every field of a scan relay lands on one point of the back aperture,
@@ -521,8 +556,9 @@ def field_of_view_title(result: FootprintResult, distortions: list[DistortionRes
 
 
 def field_of_view_text(result: FootprintResult) -> str:
-    """The field of view for display, e.g. "x 3.492, y 3.492 mm over ±2 deg", or why there
-    is none. A direction whose chief ray is blocked at an end says "blocked"."""
+    """The field of view for display, e.g. "x 3.49, y 3.49 mm over ±2 deg", or why there
+    is none. A direction whose chief ray is blocked at an end says so, as does one that no
+    scanner scans (``field_of_view_size_texts``)."""
     if result.unavailable_reason:
         return result.unavailable_reason
     angles = f"±{result.max_angle_deg:.4g} deg"
@@ -531,7 +567,7 @@ def field_of_view_text(result: FootprintResult) -> str:
         return f"chief ray blocked within {angles}"
     if not any(sizes):
         return f"every angle of {angles} lands on one point"
-    x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
+    x, y = field_of_view_size_texts(result)
     return f"x {x}, y {y} mm over {angles}"
 
 
@@ -661,7 +697,13 @@ def field_position_text(light: AnyField) -> str:
     A beam that leans in x too gives both angles, e.g. "x = -1.9, y = +8.0 deg".
 
     An object point off the y axis gives both heights, e.g. "x = +0.30, y = -0.20 mm".
+
+    A scan position gives the angle of each scanning mirror, in the order the light meets them,
+    e.g. "scan -8, +4 deg": the beam itself, in front of them, is the same for all.
     """
+    if light.scan_angles_deg:
+        angles = ", ".join(f"{angle:+.3g}" if angle else "0" for angle in light.scan_angles_deg)
+        return f"scan {angles} deg"
     if isinstance(light, BeamField):
         if light.angle_x_deg != 0.0:
             return f"x = {light.angle_x_deg:+.1f}, y = {light.angle_deg:+.1f} deg"
@@ -836,6 +878,22 @@ def ray_fan_limit_um(largest_error_mm: float) -> float:
     a zoomed-in plot of numerical noise.
     """
     return max(largest_error_mm * 1000.0 * 1.15, 1.0)
+
+
+# An optical path difference below this (waves) is rounding: a path of 10 m is 2e7 waves, known to
+# some 1e-9 of a wave.
+ROUNDING_WAVES = 1e-6
+LEAST_OPD_LIMIT_WAVES = 0.01  # so a perfect system is not zoomed into noise
+
+
+def without_rounding_waves(waves: float) -> float:
+    """An optical path difference for display: 0 where it is only rounding (NaN stays)."""
+    return 0.0 if abs(waves) < ROUNDING_WAVES else waves
+
+
+def opd_fan_limit_waves(largest_waves: float) -> float:
+    """Half-height (waves) of the zero-centred OPD fan plot, as ``ray_fan_limit_um``."""
+    return max(1.15 * largest_waves, LEAST_OPD_LIMIT_WAVES)
 
 
 FIELD_CURVATURE_PADDING = 1.2  # the axis reaches 20% beyond the largest shift

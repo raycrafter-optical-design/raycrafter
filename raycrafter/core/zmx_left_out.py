@@ -11,6 +11,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from raycrafter.core.fields import pivoted
 from raycrafter.core.named_designs import NamedDesign
@@ -35,7 +36,12 @@ from raycrafter.core.zmx_cube import with_diagonals
 from raycrafter.core.zmx_export import file_pivot_z_mm
 from raycrafter.core.zmx_export_fields import loses_a_side
 from raycrafter.core.zmx_fold_export import ascii_comment
-from raycrafter.core.zmx_media import has_coated_lens, has_coated_window, uses_named_medium
+from raycrafter.core.zmx_media import (
+    glasses_written_as_index,
+    has_coated_lens,
+    has_coated_window,
+    uses_named_medium,
+)
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -133,6 +139,7 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
             "RayCrafter's name (it is a model glass fitted to RayCrafter's index at the design's "
             "wavelengths: Zemax's index agrees there, and is within about 1e-4 between them)"
         )
+    left_out += glasses_written_as_index(state)
     if has_coated_window(state):
         left_out.append("the coatings of windows")
     if has_coated_lens(state):
@@ -263,14 +270,14 @@ def _pivots_off_the_written_pupil(state: OpticalState) -> bool:
 
 def _has_own_offset(state: OpticalState, beam: BeamField) -> bool:
     """True if a beam is offset other than by its pivot (``fields.pivoted``), which the file
-    keeps where it keeps the pivot (``_pivots_off_the_written_pupil`` says when not)."""
-    expected_y = expected_x = 0.0
-    if beam.pivot_z_mm is not None:
-        expected = pivoted(state, beam)
-        expected_y, expected_x = expected.offset_mm, expected.offset_x_mm
+    keeps where it keeps the pivot (``_pivots_off_the_written_pupil`` says when not); for a beam
+    without one, other than by where the file's beams pivot."""
+    if beam.pivot_z_mm is None:
+        beam = replace(beam, pivot_z_mm=file_pivot_z_mm(state))
+    expected = pivoted(state, beam)
     return (
-        abs(beam.offset_mm - expected_y) > _SAME_PLACE_MM
-        or abs(beam.offset_x_mm - expected_x) > _SAME_PLACE_MM
+        abs(beam.offset_mm - expected.offset_mm) > _SAME_PLACE_MM
+        or abs(beam.offset_x_mm - expected.offset_x_mm) > _SAME_PLACE_MM
     )
 
 

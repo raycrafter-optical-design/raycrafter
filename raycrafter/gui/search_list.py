@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS
 from raycrafter.core.search_report import (
     LIGHT_IN_A_MOUNT,
     Measure,
@@ -96,7 +97,8 @@ def bold_font(font: QFont) -> QFont:
 
 def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) -> tuple[str, str]:
     """A design in two lines: its part numbers, over both where they need it, then how long it is.
-    Where one lens was swapped, that one and what it is."""
+    Where one lens was swapped, that one and what it is. What has no tile in the strip above is
+    named here instead."""
     length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
     swapped = design.swapped
     if swapped is not None:
@@ -104,6 +106,8 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
         # The warning before the rest, as the last words go where there is no room (``fitted``)
         words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
         return swapped.part_number + turned, DOT.join(word for word in words if word)
+    if design.key in LIST_ONLY_KEYS:
+        return design.title, " + ".join(part.part_number for part in design.parts)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
         first.append(rest.pop(0))
@@ -486,8 +490,8 @@ class DesignList(QListWidget):
             self._add_tick_box(item, design)
         self._show_ticks()
         self._fit()
-        if report.designs:
-            self.choose(report.designs[0].key)
+        if report.everything:
+            self.choose(report.everything[0].key)
             self.scrollToTop()
 
     def _add_tick_box(self, item: QListWidgetItem, design: ReportedDesign) -> None:
@@ -783,7 +787,8 @@ class _Tile(QAbstractButton):
 
 
 class CountStrip(QWidget):
-    """The best with each number of lenses, and what they are compared with, side by side.
+    """The best with each number of lenses, and what they are compared with, side by side: what has
+    no room here (``LIST_ONLY_KEYS``) is in the list alone.
 
     Signals
     -------
@@ -815,7 +820,7 @@ class CountStrip(QWidget):
         if not report.lens_counts and report.designs:
             self._add("Best found", report.measure, report.designs[0], "")
         for design in report.beside:
-            if design.key not in self.tiles:
+            if design.key not in self.tiles and design.key not in LIST_ONLY_KEYS:
                 self._add(design.title, report.measure, design, "")
 
     def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:
