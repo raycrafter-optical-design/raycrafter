@@ -205,7 +205,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
   tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
-  fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
+  fields' rays; a folded design's straight on, as the diagram; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
   from 0, as the report's Parts table and the window.

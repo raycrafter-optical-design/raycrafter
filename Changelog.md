@@ -89,6 +89,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- **A tissue phantom's scattered light is drawn for designs with fold mirrors or cubes that turn the light** too, in the side view and in the report's ray diagram. It was left out there, and nothing said why. It is not yet drawn in the folded side view.
 - **Benches of many surfaces react several times faster**, e.g. the remote focusing instruments, Twinkle and Diesel2p: placing one, changing it and dragging on it. The readouts and plots that follow a change come one after another, and the window answers in between. The numbers are the same.
 - **The tolerance analysis' progress bar moves after every error** it has looked at, where it stood still for up to minutes on a slow design.
 - **Zemax refused an exported file with a glass used outside the wavelengths of its formula**, as the Twinkle microscope's E-FKH1 at 920 nm ("not within valid range of dispersion formula"). Such a glass is now written as a model glass with RayCrafter's index at the design's wavelengths, and its name in the surface's comment. The message after the export says which glass and why, and RayCrafter reads it back as the glass itself. Files whose glasses are all within their formulas are unchanged.

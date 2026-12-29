@@ -58,7 +58,7 @@ def phantom_result(state: OpticalState) -> ScatteredCollection | None:
 def scattered_light_paths(state: OpticalState) -> ScatteredPaths | None:
     """Where the phantom's light goes through the design, for the ray diagram (the same band
     and sample rays as the window draws); None without a phantom, or if the design cannot show
-    it (fold mirrors)."""
+    it (``ScatteredPaths.unavailable_reason``)."""
     if state.tissue_phantom is None:
         return None
     phantom, emitter = design_phantom(state)

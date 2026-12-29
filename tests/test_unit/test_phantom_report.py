@@ -209,13 +209,14 @@ def test_the_ray_diagram_draws_the_scattered_light_as_the_window_does():
     assert palette.SCATTERED_LIGHT.lstrip("#") in ray_diagram_svg(page).lower()
     paths = phantom_report.scattered_light_paths(state)
     assert paths is not None and paths.ray_y_mm.shape[1] == 100
-    # a design with fold mirrors is not drawn (as in the window), nor one without a phantom
+    # a design with a fold mirror is drawn too, straight on; one without a phantom is not
     from raycrafter.core import fold_mirrors
 
     folded = examples.phantom_relay()
     folded.elements.append(fold_mirrors.make_mirror(120.0, diameter_mm=100.0, turn_deg=0.0))
     folded.elements.sort(key=lambda element: element.z)
-    assert phantom_report.scattered_light_paths(folded) is None
+    folded_paths = phantom_report.scattered_light_paths(folded)
+    assert folded_paths is not None and folded_paths.collected == paths.collected
     plain = OpticalModel()
     plain.state = examples.basic_microscope()
     assert palette.SCATTERED_LIGHT.lstrip("#") not in ray_diagram_svg(build_report_html(plain))
