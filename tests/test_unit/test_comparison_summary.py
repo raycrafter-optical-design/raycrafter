@@ -69,6 +69,8 @@ def test_the_summary_marks_the_better_spot_and_gives_the_delta(focused_model):
     assert "Effective focal length" in summary and 'class="best-mark"' not in re.search(
         r"<tr><th>Effective focal length.*?</tr>", summary, re.S
     ).group(0)
+    note = re.search(r'<p class="summary-note">.*?</p>', page, re.S).group(0)
+    assert "selected field" not in note  # the spot's row is of the worst field
 
 
 def test_overlays_put_every_design_on_one_axes_in_its_own_colour_with_sagittal_dashed():
