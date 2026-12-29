@@ -83,6 +83,19 @@ _OPTILAND_SOURCES = {
     CARGILLE_FF: MaterialSource(file=MATERIAL_DATA_FOLDER / "cargille_type_ff.yml"),
 }
 
+# The crystals of wave plates and polarisers (#592): name -> the material of its ordinary and of its
+# extraordinary ray.
+QUARTZ, MGF2_CRYSTAL = "quartz", "magnesium fluoride"
+CRYSTALS = {QUARTZ: ("QUARTZ-O", "QUARTZ-E"), MGF2_CRYSTAL: ("MGF2-O", "MGF2-E")}
+CALCITE_E = "CALCITE-E"
+_OPTILAND_SOURCES |= {
+    "QUARTZ-O": MaterialSource("SiO2", "Ghosh-o"),
+    "QUARTZ-E": MaterialSource("SiO2", "Ghosh-e"),  # Ghosh 1999: 198 to 2053 nm
+    "MGF2-O": MaterialSource("MgF2", "Dodge-o"),
+    "MGF2-E": MaterialSource("MgF2", "Dodge-e"),  # Dodge 1984: 200 to 7000 nm
+    CALCITE_E: MaterialSource("CaCO3", "Ghosh-e"),  # Ghosh 1999: 204 to 2172 nm
+}
+
 # Materials whose absorption comes from another data set than their index. Daimon's water
 # formula has no absorption; Hale and Querry's tables (1973, 0.2 to 200 um) have it.
 _ABSORPTION_SOURCES = {
@@ -141,7 +154,17 @@ IMMERSION_MEDIA = (
 )
 # Media of the glass catalogues that are not in the short list, but are named there in capitals.
 OTHER_MEDIA = (NamedMaterial("SEAWATER", "Sea water"),)
-_NAMED_MATERIALS = WINDOW_MATERIALS + CUBE_MATERIALS + IMMERSION_MEDIA + OTHER_MEDIA
+# What wave plates and polarisers are made of beside glass (#592)
+PLATE_MATERIALS = (
+    *WINDOW_MATERIALS,
+    NamedMaterial("QUARTZ-O", "Crystal quartz", "The index of the ordinary ray is used."),
+    NamedMaterial("MGF2-O", "Magnesium fluoride", "The index of the ordinary ray is used."),
+    NamedMaterial(
+        CALCITE_E, "Calcite", "The index of the extraordinary ray, which a Glan prism passes."
+    ),
+)
+
+_NAMED_MATERIALS = PLATE_MATERIALS + CUBE_MATERIALS + IMMERSION_MEDIA + OTHER_MEDIA
 
 
 def optiland_source(name: str) -> MaterialSource | None:

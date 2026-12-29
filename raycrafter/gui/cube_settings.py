@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 
 from raycrafter.core.beam_splitter_cube import side_deg
 from raycrafter.core.materials import CUBE_MATERIALS
+from raycrafter.core.polarisation_parts import part_of
 from raycrafter.core.state import CubeKind, PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
 from raycrafter.gui.aperture_settings import show_value
@@ -23,6 +24,7 @@ from raycrafter.gui.bar_controls import (
     group,
     number_box,
     page_row,
+    show_coating,
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.material_choice import MaterialChoice
@@ -168,6 +170,15 @@ class CubeSettings(QWidget):
     def show_cube(self, cube: PlacedLens) -> None:
         """Show a cube's settings, without emitting ``settings_changed``."""
         assert cube.cube is not None and cube.window is not None, "only a cube has cube settings"
+        is_custom = part_of(cube) is None  # of a catalogue part only the ways are the user's
+        for control in (
+            self.size_box,
+            self.kind_box,
+            self.share_slot,
+            self.material_choice,
+            self.coating_box,
+        ):
+            control.setEnabled(is_custom)
         show_value(self.size_box, cube.thickness)
         self.kind_box.setCurrentIndex(self.kind_box.findData(cube.cube.kind))
         self.share_slot.setCurrentIndex(
@@ -185,7 +196,7 @@ class CubeSettings(QWidget):
         self.coating_box.setFixedWidth(
             NARROW_COATING_BOX_WIDTH_PX if self.material_choice.is_custom else COATING_BOX_WIDTH_PX
         )
-        self.coating_box.setCurrentIndex(max(self.coating_box.findData(cube.window.coating), 0))
+        show_coating(self.coating_box, cube.window.coating, len(WINDOW_COATINGS) + 1)
         self.coating_box.setToolTip(
             f"Anti-reflection coating of the outer faces\n{self.coating_box.currentText()}"
         )

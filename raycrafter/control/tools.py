@@ -47,6 +47,7 @@ from raycrafter.control.parts_list_tools import PartsListTools
 from raycrafter.control.phantom_tools import PhantomTools, phantom_properties
 from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.plate_tilt_tools import PlateTiltTools, tilt_properties
+from raycrafter.control.polarisation_part_tools import PolarisationPartTools
 from raycrafter.control.polarisation_tools import PolarisationTools, plate_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.return_pass_tools import ReturnPassTools, return_pass_properties
@@ -229,6 +230,7 @@ class DesignTools(
     WavefrontTools,
     WindowTools,
     CubeTools,
+    PolarisationPartTools,
     PolarisationTools,
     PolychromaticTools,
     ImageTools,

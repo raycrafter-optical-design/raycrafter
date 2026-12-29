@@ -29,6 +29,9 @@ def cube_properties(element: AnyElement) -> dict | None:
         "turns_back": element.cube.turns_back,
         **sharing_of(element.cube),
         "kind": str(element.cube.kind),
+        # Of a catalogue cube; null for all the rest of the light
+        "p_turned": element.cube.p_turned,
+        "s_transmitted": element.cube.s_transmitted,
     }
 
 

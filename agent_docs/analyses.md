@@ -475,6 +475,8 @@ choose, as Zemax's plot, else -1 to 1) and
   on both passes, and only the hand of circular light needs the number of folds. Unpolarised light = two columns that do not interfere.
   `transmission.total` is multiplied by the share (after the losses of `leave_out`), so light delivered has it too. `is_followed` is False for unpolarised
   light with none of these parts: nothing is calculated and every number is what it was. Never let it touch a ray.
+  Catalogue parts (`c.polarisation_parts`, bench.md): `retardance_waves` follows the crystal's dispersion and the whole number of waves of a maker's plate, and is constant for an achromatic one (warned about outside its wavelengths);
+  `straight_shares` and `turned_shares` of a maker's cube need not add up to 1, what is missing is the step's `absorbed`.
   **Unknown phases** (a coating's, s against p): a mirror met at an angle (`_delays_s`; head-on there is no s and p, on a curved one either) and a split add none, with a warning where s and p are in step (`_s_p_coherence`, > 0.05) and a share further on depends on it (`_matters_behind`; else a note); what a polariser or polarising
   cube leaks is out of step with the rest (`_out_of_step`), the middle of what is possible. `share_range`, `leaves_range` (steps, result): least and most over 4096 random sets of phases,
   one per coating or polariser from the first that matters on (`_coatings_from_first_of`, `_possible_shares`; same way through a cube twice = same phase); shown beside the share if > 0.5 points apart (`share_words`), warned about at the end of the design if > 2.

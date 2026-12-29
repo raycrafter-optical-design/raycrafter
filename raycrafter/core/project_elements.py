@@ -27,6 +27,7 @@ from raycrafter.core.apertures import make_aperture
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import make_lens, make_objective
+from raycrafter.core.polarisation_parts import cube_of, part_of, plate_of
 from raycrafter.core.prescription import (
     LensSurface,
     unsupported_asphere_reason,
@@ -57,6 +58,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.lenscatalog import mirrors, whitebox
 from raycrafter.lenscatalog import scanners as scanner_catalogue
+from raycrafter.lenscatalog.polarisation_parts import find_polarisation_part
 
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # The key of a glass lens's part written only where its glass is larger than what lets light
@@ -185,6 +187,9 @@ ADDED_BEAM_SPLITTER_CUBE_KEYS: dict[str, object] = {
     "p_transmitted": 0.95,
     "s_turned": 0.995,
 }
+# A catalogue part is made again from its number (#592, ``raycrafter.core.polarisation_parts``).
+CUBE_PART_KEYS = ["type", "front_z_mm", "part_number", "turn_deg", "turns", "turns_back"]
+PLATE_PART_KEYS = ["type", "front_z_mm", "part_number", "axis_deg"]
 # A wave plate or polariser (#592, ``raycrafter.core.polarisation_plates``).
 POLARISATION_PLATE_KEYS = [
     "type",
@@ -349,6 +354,22 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "part_number": element.black_box,
             "flipped": element.flipped,
         }
+    elif element.cube is not None and part_of(element) is not None:
+        data = {
+            "type": "beam_splitter_cube_part",
+            "front_z_mm": element.z,
+            "part_number": element.part_number,
+            "turn_deg": element.cube.turn_deg,
+            "turns": element.cube.turns,
+            "turns_back": element.cube.turns_back,
+        }
+    elif element.polarisation is not None and part_of(element) is not None:
+        data = {
+            "type": "polarisation_plate_part",
+            "front_z_mm": element.z,
+            "part_number": element.part_number,
+            "axis_deg": element.polarisation.axis_deg,
+        }
     elif element.cube is not None and element.window is not None:
         # Made again from these (``beam_splitter_cube``), as a window is from its spec
         data = {
@@ -474,6 +495,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "window": WINDOW_KEYS,
         "beam_splitter_cube": BEAM_SPLITTER_CUBE_KEYS,
         "polarisation_plate": POLARISATION_PLATE_KEYS,
+        "beam_splitter_cube_part": CUBE_PART_KEYS,
+        "polarisation_plate_part": PLATE_PART_KEYS,
         "black_box": BLACK_BOX_KEYS,
         "objective": OBJECTIVE_KEYS,
     }
@@ -511,6 +534,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _beam_splitter_cube_from_dict(data, where)
     elif element_type == "polarisation_plate":
         element = _polarisation_plate_from_dict(data, where)
+    elif element_type in ("beam_splitter_cube_part", "polarisation_plate_part"):
+        element = _polarisation_part_from_dict(data, where)
     elif element_type == "black_box":
         element = _black_box_from_dict(data, where)
     elif element_type == "objective":
@@ -671,6 +696,25 @@ def _polarisation_plate_from_dict(data: dict, where: str) -> PlacedLens:
     try:
         return polarisation_plates.make_plate(
             z=read_number(data["front_z_mm"], f"{where} front_z_mm"), **settings
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _polarisation_part_from_dict(data: dict, where: str) -> PlacedLens:
+    """A catalogue cube, or plate, with its maker's figures as the catalogue has them now."""
+    part_number = read_text(data["part_number"], f"{where} part_number")
+    front_z_mm = read_number(data["front_z_mm"], f"{where} front_z_mm")
+    try:
+        part = find_polarisation_part(part_number)
+        if "axis_deg" in data:
+            return plate_of(part, read_number(data["axis_deg"], f"{where} axis_deg"), front_z_mm)
+        return cube_of(
+            part,
+            front_z_mm,
+            turn_deg=read_number(data["turn_deg"], f"{where} turn_deg"),
+            turns=read_boolean(data["turns"], f"{where} turns"),
+            turns_back=read_boolean(data["turns_back"], f"{where} turns_back"),
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error

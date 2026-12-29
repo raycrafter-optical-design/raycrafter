@@ -111,6 +111,16 @@ def drop_down(width_px: int) -> CurrentFirstComboBox:
     return box
 
 
+def show_coating(box: CurrentFirstComboBox, coating: str, offered_count: int) -> None:
+    """Show a coating by its key. One that is not among the ``offered_count`` first (a catalogue
+    part's own, #592) goes behind them, in place of the one added before."""
+    while box.count() > offered_count:
+        box.removeItem(box.count() - 1)
+    if box.findData(coating) < 0:
+        box.addItem(coating, coating)
+    box.setCurrentIndex(box.findData(coating))
+
+
 def group(*widgets: QWidget | str) -> QWidget:
     """A label and the controls it names, held together; a string becomes a label.
 

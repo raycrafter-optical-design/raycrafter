@@ -11,7 +11,8 @@ from __future__ import annotations
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 
-from raycrafter.core.materials import WINDOW_MATERIALS
+from raycrafter.core.materials import PLATE_MATERIALS
+from raycrafter.core.polarisation_parts import part_of
 from raycrafter.core.polarisation_plates import KIND_NAMES, WAVELENGTH_RANGE_NM, is_wave_plate
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
@@ -23,6 +24,7 @@ from raycrafter.gui.bar_controls import (
     group,
     number_box,
     page_row,
+    show_coating,
 )
 from raycrafter.gui.cube_settings import NARROW_COATING_BOX_WIDTH_PX
 from raycrafter.gui.material_choice import MaterialChoice
@@ -96,7 +98,7 @@ class PolarisationPlateSettings(QWidget):
         self._report(self.thickness_box, "thickness_mm")
         layout.addWidget(group("t", self.thickness_box))
 
-        self.material_choice = MaterialChoice(WINDOW_MATERIALS, "The plate's glass", compact=True)
+        self.material_choice = MaterialChoice(PLATE_MATERIALS, "The plate's glass", compact=True)
         self.material_choice.set_box_width(MATERIAL_BOX_WIDTH_PX)
         self.material_choice.material_changed.connect(
             lambda material: self.settings_changed.emit({"material": material})
@@ -118,9 +120,25 @@ class PolarisationPlateSettings(QWidget):
         """Report a number typed or stepped to as ``setting``."""
         box.valueChanged.connect(lambda value: self.settings_changed.emit({setting: value}))
 
-    def show_plate(self, lens: PlacedLens) -> None:
+    def _lock(self, lens: PlacedLens, placing: bool) -> None:
+        """Of a catalogue part only the axis is the user's. While one is being placed the kind can be
+        chosen too: it starts another plate."""
+        is_custom = part_of(lens) is None
+        for control in (
+            self.wavelength_box,
+            self.extinction_box,
+            self.diameter_box,
+            self.thickness_box,
+            self.material_choice,
+            self.coating_box,
+        ):
+            control.setEnabled(is_custom)
+        self.kind_box.setEnabled(is_custom or placing)
+
+    def show_plate(self, lens: PlacedLens, placing: bool = False) -> None:
         """Show a plate's settings, without emitting ``settings_changed``."""
         plate, spec = lens.polarisation, lens.window
+        self._lock(lens, placing)
         assert plate is not None and spec is not None, "only a polarisation plate has these"
         self.kind_box.setCurrentIndex(self.kind_box.findData(plate.kind))
         show_value(self.axis_box, plate.axis_deg)
@@ -140,7 +158,7 @@ class PolarisationPlateSettings(QWidget):
         self.coating_box.setFixedWidth(
             NARROW_COATING_BOX_WIDTH_PX if self.material_choice.is_custom else COATING_BOX_WIDTH_PX
         )
-        self.coating_box.setCurrentIndex(max(self.coating_box.findData(spec.coating), 0))
+        show_coating(self.coating_box, spec.coating, len(WINDOW_COATINGS) + 1)
         self.coating_box.setToolTip(
             f"Anti-reflection coating on both faces\n{self.coating_box.currentText()}"
         )

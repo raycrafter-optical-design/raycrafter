@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
+`c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.polarisation_parts` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
@@ -136,6 +136,14 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   Turned round (alone or in an asm) the axis goes a -> 180 - a (`PolarisationPlate.turned_round`). On the way back the axis is the same number: `return_pass.mirrored` leaves it.
   Its axis, what it is made for and a cube's shares are not in `optics_alone`: gaps found (#593) stay good when they change.
   `OS.source_polarisation` (`SourcePolarisation`, `c.polarisation.set_source`): one for all flds.
+- `c.polarisation_parts` (#592): catalogue plates, polarisers, cubes (`l.polarisation_parts`, catalog.md) on the bench: the plate or cube
+  with `vendor` + `part_number` (a custom one has vendor None: `part_of(element)` tells). `make_part`, `add_part` (OM `make_polarisation_part`,
+  `add_polarisation_part`), `plate_of`, `cube_of`; OM's `set_cube` and `set_polarisation_plate` go through its `set_cube`, `set_plate`: of a part only
+  `PLATE_SETTINGS` (axis) or `CUBE_SETTINGS` (side, ways) can be set, the rest raises. A variable beam splitter = plate + cube in an asm, both with its number (the plate has a label), one row in the parts list.
+  Project files: `beam_splitter_cube_part`, `polarisation_plate_part` hold the number and those settings; the figures are read from the catalogue again, so never drop a part from it.
+  Extra fields a custom one leaves empty: `PolarisationPlate.waves`, `crystal`, `achromatic_nm`; `BeamSplitterCube.p_turned`, `s_transmitted` (shares need not add up to 1: the rest is lost).
+  Coatings are keys such as "AR 0.25% 627-639 nm" (`c.windows.stated_coating`). Plates: the mount's clear aperture is `semi_aperture`, the glass `outside_diameter_mm`; cubes: `clear_aperture` warns.
+  Crystals are one ray's index (`c.materials.CRYSTALS`, `CALCITE_E`): ZMX gets model glasses, as Zemax's names for them mean both rays. Tests: unit `test_polarisation_parts`, gui `test_polarisation_parts_gui`.
 - `c.arm_clashes.clash_warnings(state)` (#592): glass on different legs that overlaps in space, only on a bench with a cube: the hulls
   of what the 3D view draws, parted by a plane or not (`linprog`). A warning, never a refusal: report, `DesignSummary.warnings`, and in the status bar in short
   (`short_clash_text`) before the other readouts, as the line cuts off its end; in full in its tooltip.

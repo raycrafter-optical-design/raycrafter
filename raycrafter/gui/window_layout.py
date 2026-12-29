@@ -88,6 +88,8 @@ from raycrafter.gui.palette_frame import PaletteFrame
 from raycrafter.gui.parts_list_window import MENU_ENTRY as PARTS_ENTRY
 from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
+from raycrafter.gui.polarisation_parts_browser import DRAWER_SHARE as POLARISATION_DRAWER_SHARE
+from raycrafter.gui.polarisation_parts_browser import PolarisationPartsBrowser
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
@@ -289,6 +291,7 @@ class WindowLayout(_MainWindowPart):
         self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
         self.instrument_panel = InstrumentPanel()  # an instrument to be played with (#605)
         self.scanner_browser = ScannerBrowser()  # the catalogue scanners (#487)
+        self.polarisation_browser = PolarisationPartsBrowser()  # wave plates, cubes (#592)
         # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
         self.singlet_form = SingletForm(
             self.model.state.selected_field.wavelength_nm,
@@ -496,6 +499,9 @@ class WindowLayout(_MainWindowPart):
         )
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
+        )
+        self.polarisation_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.polarisation_browser, POLARISATION_DRAWER_SHARE
         )
         self.instrument_drawer = CatalogueDrawer(
             central,

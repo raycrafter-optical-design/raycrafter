@@ -90,6 +90,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.cube_tools`: `DesignTools` mixin: `add_beam_splitter_cube`, `set_beam_splitter_cube` (#592); `cube_properties` gives
   `get_design` a cube's `beam_splitter_cube` (null for others; `is_window` is true too). Bench side: `raycrafter.cube_methods`,
   `ElementInfo.beam_splitter_cube`.
+- `ct.polarisation_part_tools`: `DesignTools` mixin: `search_polarisation_parts`, `add_polarisation_part` (#592, `c.polarisation_parts`). Bench side: `raycrafter.polarisation_part_methods` (`find_polarisation_parts`, `add_polarisation_part`, a list of snapshots).
 - `ct.polarisation_tools`: `DesignTools` mixin: `add_polarisation_plate`, `set_polarisation_plate`, `set_source_polarisation`, `get_polarisation`, `set_source_power`, `get_light_on_target` (#592);
   `plate_properties` gives `get_design` a plate's `polarisation_plate`. Bench side: `raycrafter.polarisation_methods` (`polarisation()`, `source_polarisation`, `light_on_target()`, `source_power_mw`),
   `ElementInfo.polarisation_plate`. `ct.cube_tools` turns extinction ratios into shares, and tells the kind from the shares given.

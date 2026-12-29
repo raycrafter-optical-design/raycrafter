@@ -2,7 +2,7 @@
 
 ## Scope
 `l.catalog` `l.vendors` `l.thorlabs` `l.thorlabs_apertures` `l.outside_sizes` `l.edmund_optics` `l.other` `l.cousa` `l.whitebox` `l.selection` `l.scanners`
-`l.off_axis_parabolas` `l.mirrors`
+`l.off_axis_parabolas` `l.mirrors` `l.polarisation_parts` (`scripts/make_polarisation_catalogue.py`, `polarisation_parts.json.gz`)
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
@@ -354,6 +354,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   given on the command line, needs OCP, finds each shaft as the line with the most cylindrical
   face area and the plate beside it, and prints what it could not find); packaged by
   `make_catalogs.py --scanners`. Not shipped: STEP files, housings.
+- `l.polarisation_parts` (#592): Thorlabs' polarising cubes (bare, 16 and 30 mm cage), variable beam splitters, Glan-Laser and Glan-Taylor polarisers and mounted wave plates.
+  Not in `LensCatalog`. `load_polarisation_parts()`, `find_polarisation_part` (takes the "/M" number too: one entry for both), `search_polarisation_parts(text, wavelengths_nm, kind)`; `PolarisationPart` with `PlateData` and / or `CubeData`.
+  Made by `scripts/make_polarisation_catalogue.py` from the saved text of the product pages (not shipped; the pages' robots.txt asks for 30 s between them). Its docstring says how limits, extinction ratios and thicknesses are used:
+  a multi-order plate's waves are the whole number (+ 1/4, 1/2, 3/4) nearest what its thickness of quartz gives, and the script stops if none is near. Left out: the dual-wavelength plates (their order is not stated), unmounted plates, the high-transmission high-ER polarisers (Rob), non-polarising cubes.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts; a singlet or doublet with `SQAP` gets `rectangle_mm`
   and its height as its clear diameter. `--vendor` remakes only the named ones. A tuple

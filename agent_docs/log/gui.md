@@ -605,6 +605,10 @@ X: one drop-down for both ways through the cube, to save room (it would change t
 D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
 W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
 
+### 261229 Catalogue wave plates, polarisers and cubes are chosen with their tools, not in the lens catalogue (#592, operator)
+D: a drawer beside the Wave plate / polariser and the Beam splitter cube tools lists Thorlabs' parts, "Custom" first; a part fills the bar and only its axis or ways stay the user's.
+W: the lens catalogue holds lenses, and these parts have tools already.
+
 ### 261226 A slow redraw draws the rays first, the cut spots follow (evaluation#318 Job 32)
 D: (the operator, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
 them in a thread once the bench is still for 0.2 s. An edit shows at once on any design and machine.

@@ -74,6 +74,8 @@ from optiland.optic import Optic
 from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.materials import (
     AIR,
+    CALCITE_E,
+    CRYSTALS,
     DIAMOND,
     IMMERSION_MEDIA,
     WATER,
@@ -113,8 +115,11 @@ FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this muc
 ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 
 # Window materials written as a model glass: Zemax's catalogues do not hold them under RayCrafter's
-# name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files).
-WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset({DIAMOND, "BOROFLOAT33"})
+# name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files; one ray's
+# index of a crystal, #592: Zemax's own names for crystals mean both rays).
+WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset(
+    {DIAMOND, "BOROFLOAT33", CALCITE_E, *(ordinary for ordinary, _ in CRYSTALS.values())}
+)
 
 # The Zemax catalogues a file must list for each window material: those the vendors' own files for
 # lenses of it name (GCAT: Thorlabs and Edmund Optics, N-BK7, fused silica, CaF2, B270 and

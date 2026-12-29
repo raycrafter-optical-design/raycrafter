@@ -32,11 +32,14 @@ A cube's diagonal is such a mirror for the light it turns, and glass for the lig
 
 - A wave plate delays the light along its slow axis by ``2 pi N`` (N = 1/2 or 1/4) at its design
   wavelength, and at another by that times design wavelength / wavelength: a zero-order plate, the change of
-  its birefringence with wavelength left out.
+  its birefringence with wavelength left out. A maker's plate may say more: how many whole waves it has
+  too (a multi-order plate), its crystal, whose birefringence is then followed, or the wavelengths
+  over which an achromatic one keeps its N (outside them N is used all the same, with a warning).
 - A polariser passes all the light along its axis and 1 / extinction ratio of that across it, its
   leak, and absorbs the rest. Its glass and coatings are counted as any window's.
 - A cube's diagonal turns a share of p light (the field in the plane of the turn, along the side it
-  turns to) and a share of s light (across it), and lets the rest straight on: it loses none.
+  turns to) and a share of s light (across it), and lets the rest straight on: it loses none, but for a
+  maker's cube (``polarisation_parts``), whose shares need not add up to 1.
   A split turns the same share of both.
 
 **What is not known.** A real mirror's or cube's coating delays s against p by an amount its maker rarely
@@ -70,6 +73,8 @@ import numpy as np
 
 from raycrafter.core.beam_splitter_cube import SIDE_NAMES
 from raycrafter.core.fold_path import folds_path
+from raycrafter.core.glass_path import refractive_index
+from raycrafter.core.materials import CRYSTALS
 from raycrafter.core.polarisation_plates import axis_text, is_wave_plate
 from raycrafter.core.state import (
     AnyElement,
@@ -107,7 +112,20 @@ AXIS_NOTE = (
 WAVE_PLATE_NOTE = (
     "Wave plates are taken as zero-order: their retardance goes as design wavelength / wavelength"
 )
+MAKERS_PLATE_NOTE = (
+    "{names}: the retardance at other wavelengths is worked out from the crystal and the number of "
+    "whole waves, not measured"
+)
+ACHROMATIC_NOTE = "{names}: taken to keep its retardance exactly over the maker's wavelengths"
+OUTSIDE_ACHROMATIC = (
+    "{name} is made for {low:g} to {high:g} nm: its retardance at {wavelength:g} nm is not known, "
+    "and is taken as unchanged"
+)
 CUBE_NOTE = "A beam splitter cube's diagonal is taken to lose nothing: what it does not let straight on it turns"
+MAKERS_CUBE_NOTE = (
+    "{names}: the maker's figures are limits or averages, taken as they are; light they do not "
+    "account for is taken as lost"
+)
 TILTED_PLATE_NOTE = "Tilted plates are taken to pass s and p alike, though they reflect s more"
 LEAK_NOTE = (
     "{names}: the phase of the little light of the other polarisation it leaks is unknown, so it is "
@@ -182,7 +200,7 @@ class PolarisationStep:
     leaves_state : PolarisationState or None
         And its state.
     absorbed : float
-        The share a polariser absorbs.
+        The share a polariser absorbs, or a maker's cube loses.
     """
 
     element_index: int
@@ -305,7 +323,26 @@ def _along_and_across(angle_deg: float) -> tuple[np.ndarray, np.ndarray]:
 def retardance_waves(plate: PolarisationPlate, wavelength_nm: float | np.ndarray):
     """By how many waves a wave plate delays its slow axis at a wavelength (module docstring)."""
     at_design = 0.5 if plate.kind == PolarisationPlateKind.HALF_WAVE else 0.25
-    return at_design * plate.design_wavelength_nm / wavelength_nm
+    if plate.achromatic_nm is not None:
+        return at_design + 0.0 * wavelength_nm
+    if plate.waves is not None:
+        at_design = plate.waves
+    waves = at_design * plate.design_wavelength_nm / wavelength_nm
+    if plate.crystal:
+        waves = waves * (
+            _birefringence(plate.crystal, wavelength_nm)
+            / _birefringence(plate.crystal, plate.design_wavelength_nm)
+        )
+    return waves
+
+
+def _birefringence(crystal: str, wavelength_nm: float | np.ndarray):
+    """The index of a crystal's extraordinary ray less that of its ordinary one."""
+    ordinary, extraordinary = CRYSTALS[crystal]
+    difference = refractive_index(extraordinary, wavelength_nm) - refractive_index(
+        ordinary, wavelength_nm
+    )
+    return difference if np.ndim(wavelength_nm) else float(difference[0])
 
 
 def _plate_matrices(plate: PolarisationPlate, wavelengths_nm: np.ndarray) -> np.ndarray:
@@ -319,18 +356,29 @@ def _plate_matrices(plate: PolarisationPlate, wavelengths_nm: np.ndarray) -> np.
 
 
 def turned_shares(cube: BeamSplitterCube) -> tuple[float, float]:
-    """The shares of p light and of s light a cube's diagonal turns; the rest goes straight on."""
+    """The shares of p light and of s light a cube's diagonal turns."""
     if cube.kind == CubeKind.SPLIT:
         return cube.turned_share, cube.turned_share
-    return 1.0 - cube.p_transmitted, cube.s_turned
+    rest = 1.0 - cube.p_transmitted
+    return rest if cube.p_turned is None else cube.p_turned, cube.s_turned
+
+
+def straight_shares(cube: BeamSplitterCube) -> tuple[float, float]:
+    """The shares of p light and of s light it lets straight on: all it does not turn, unless it
+    absorbs some."""
+    if cube.kind == CubeKind.SPLIT:
+        return 1.0 - cube.turned_share, 1.0 - cube.turned_share
+    rest = 1.0 - cube.s_turned
+    return cube.p_transmitted, rest if cube.s_transmitted is None else cube.s_transmitted
 
 
 def _cube_matrices(cube: BeamSplitterCube) -> tuple[np.ndarray, np.ndarray]:
     """What a cube does to the light going the design's way, and to the light leaving the other."""
     p_light, s_light = _along_and_across(cube.turn_deg)
-    p_share, s_share = turned_shares(cube)
-    turned = math.sqrt(p_share) * p_light + math.sqrt(s_share) * s_light
-    straight = math.sqrt(1.0 - p_share) * p_light + math.sqrt(1.0 - s_share) * s_light
+    turned, straight = (
+        math.sqrt(p_share) * p_light + math.sqrt(s_share) * s_light
+        for p_share, s_share in (turned_shares(cube), straight_shares(cube))
+    )
     return (turned, straight) if cube.turns else (straight, turned)
 
 
@@ -697,7 +745,17 @@ def _followed(
             plate = element.polarisation
             action = axis_text(plate)
             if is_wave_plate(plate):
-                action += f", {retardance_waves(plate, wavelength_nm):.3g} waves"
+                action += f", {retardance_waves(plate, wavelength_nm):.4g} waves"
+                made_for = plate.achromatic_nm
+                if made_for is not None and not made_for[0] <= wavelength_nm <= made_for[1]:
+                    result.warnings.append(
+                        OUTSIDE_ACHROMATIC.format(
+                            name=element.name,
+                            low=made_for[0],
+                            high=made_for[1],
+                            wavelength=wavelength_nm,
+                        )
+                    )
             absorbed = max(float(_power(before) - _power(behind)), 0.0)
             step = replace(step, action=action, absorbed=absorbed)
             if not is_wave_plate(plate):
@@ -714,6 +772,9 @@ def _followed(
             step = replace(
                 step,
                 action=f"turned to {side}" if cube.turns else "straight on",
+                absorbed=max(
+                    float(_power(before) - _power(behind) - _power(passage.aside[0])), 0.0
+                ),
                 leaves=float(_power(passage.aside[0])),
                 leaves_to="straight on" if cube.turns else side,
                 # Turned light is reflected once, the other light not at all
@@ -874,11 +935,24 @@ def _other_way_note(which: str, cube: BeamSplitterCube) -> str:
 def _notes(state: OpticalState, leaky: list[str]) -> list[str]:
     """What is assumed about the parts this design has."""
     notes = [AXIS_NOTE]
-    plates = [lens.polarisation for lens in state.lenses if lens.polarisation is not None]
-    if any(is_wave_plate(plate) for plate in plates):
+    waves = [
+        (lens.name, lens.polarisation)
+        for lens in state.lenses
+        if lens.polarisation is not None and is_wave_plate(lens.polarisation)
+    ]
+    if any(not plate.crystal and plate.achromatic_nm is None for _, plate in waves):
         notes.append(WAVE_PLATE_NOTE)
-    if any(is_beam_splitter_cube(element) for element in state.elements):
+    for note, names in (
+        (MAKERS_PLATE_NOTE, [name for name, plate in waves if plate.crystal]),
+        (ACHROMATIC_NOTE, [name for name, plate in waves if plate.achromatic_nm is not None]),
+    ):
+        if names:
+            notes.append(note.format(names=", ".join(dict.fromkeys(names))))
+    cubes = [(lens.name, lens.cube) for lens in state.lenses if lens.cube is not None]
+    if any(cube.s_transmitted is None for _, cube in cubes):
         notes.append(CUBE_NOTE)
+    if makers := [name for name, cube in cubes if cube.s_transmitted is not None]:
+        notes.append(MAKERS_CUBE_NOTE.format(names=", ".join(dict.fromkeys(makers))))
     if leaky:
         notes.append(LEAK_NOTE.format(names=", ".join(dict.fromkeys(leaky))))
     typical = [element.name for element in state.elements if _has_typical_shares(element)]

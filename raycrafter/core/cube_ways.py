@@ -133,7 +133,7 @@ def way_text(share: float, limits: tuple[float, float] | None = None) -> str:
 def _ahead_and_aside(step: PolarisationStep) -> tuple[float, float]:
     """Of the light that reaches a cube, the two shares; 0 and 0 where none does."""
     assert step.leaves is not None  # as at every cube
-    reaching = step.share + step.leaves  # the diagonal loses none
+    reaching = step.share + step.leaves + step.absorbed  # only a maker's cube loses some
     if reaching < NO_LIGHT:
         return 0.0, 0.0
     return step.share / reaching, step.leaves / reaching
