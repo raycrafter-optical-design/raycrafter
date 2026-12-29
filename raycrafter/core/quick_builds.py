@@ -41,12 +41,8 @@ from raycrafter.core.build_model import (
 from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.state import OpticalState
-from raycrafter.core.tolerance_analyses import (
-    AUTO_PICK_GAIN,
-    FOCAL_TERMS_FOR_PICK,
-    ErrorTerm,
-    error_terms,
-)
+from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, FOCAL_TERMS_FOR_PICK
+from raycrafter.core.tolerance_terms import ErrorTerm, error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,

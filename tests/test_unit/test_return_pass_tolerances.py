@@ -18,10 +18,10 @@ from raycrafter.core.perturbation import ElementErrors, PerturbedState, perturbe
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import (
     RETURN_PASS_NOTE,
-    error_terms,
     evaluate_errors,
     run_tolerance_analysis,
 )
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import compensator_gap_indices, tolerance_set_summary
 from raycrafter.core.tolerancing import tolerancing_unavailable_reason
 from tests.return_pass_benches import double_pass_bench, tools_for_empty_bench

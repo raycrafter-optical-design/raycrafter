@@ -22,7 +22,7 @@ from raycrafter.core import (
     return_pass,
     return_pass_edits,
     step_export,
-    tolerance_analyses,
+    tolerance_terms,
     tolerances,
 )
 from raycrafter.core.analysis import trace_ray_bundles
@@ -452,7 +452,7 @@ def test_a_cube_has_no_errors_but_its_gap():
         tools.set_element_tolerances(0, tilt_deg=0.1)
     with pytest.raises(ValueError, match="only the gap"):
         perturbed(state, {0: ElementErrors(tilt_x_deg=0.1)})
-    terms = tolerance_analyses.error_terms(state, [])
+    terms = tolerance_terms.error_terms(state, [])
     assert {term.error for term in terms if term.element_index == 0} == {"gap_mm"}
 
 

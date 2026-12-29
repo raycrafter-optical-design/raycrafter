@@ -161,11 +161,11 @@ class ToleranceDialog(ScrollingDialog):
         self.mount_support.setObjectName("hintLabel")
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
-        self.decentre.setToolTip("The most each lens may sit off the axis in its holder")
+        self.decentre.setToolTip("The most each lens or mirror may be out of its place")
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
         self.tilt.setToolTip(
-            "The most each lens may be tipped in its holder, in arcminutes (1′ = 1/60 of a degree)"
+            "The most each lens or mirror may be tipped in its holder, in arcminutes (1′ = 1/60°)"
         )
         self.gap = number_box(BOX_WIDTH_PX, (0.0, 10.0), 3, " mm")
         self.gap.setValue(tolerances.gap_mm)
@@ -279,8 +279,9 @@ class ToleranceDialog(ScrollingDialog):
         intro.setWordWrap(True)
         note = QLabel(
             "Each lens also has its vendor's manufacturing tolerances (focal length, centre "
-            "thickness, wedge), and a cylindrical lens a turn. Set any per lens from a script "
-            "or an AI agent. The report is saved beside the design file."
+            "thickness, wedge), and a cylindrical lens a turn. Mirrors and scanners are taken as "
+            "placed as well as the lenses. Set any per part from a script or an AI agent. "
+            "The report is saved beside the design file."
         )
         note.setWordWrap(True)
         note.setObjectName("hint")

@@ -50,7 +50,7 @@ class ToleranceMethods:
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
     def tolerances(self) -> dict:
-        """The design's tolerance set, every lens's tolerances resolved with their basis
+        """The design's tolerance set, every lens's and mirror's tolerances resolved with their basis
         (see the agent tool ``get_tolerances``)."""
         return self._call("get_tolerances")
 

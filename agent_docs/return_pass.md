@@ -152,7 +152,7 @@ alone 100 um.
 The mirror that sends the light back has a tilt (x and y, as a lens's):
 `ToleranceSet.return_mirror_tilt_deg`, 10', of the included kind `tilt_deg`; `set_element_tolerances` of the
 mirror takes `tilt_deg` alone, to the same value. Written to a file only with a return pass or when not
-the default. In a build it is a `Misalignment` of the mirror: `mirror_optiland.give_tilted_mirror` reflects
+the default. In a build it is a `MirrorMisalignment` (tolerancing.md, #613): `mirror_optiland.displace_mirror` reflects
 at the tilted face, then mirrors through the plane square to the axis, so the light turns by twice the tilt
 and what is behind stays put; it adds to the mirror's own `tilt_deg`. Checked against the same surfaces traced folded in space, and 2 t f with the
 mirror at a focus.

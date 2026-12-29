@@ -14,7 +14,7 @@ at -V f^2, so ``PupilWave.focus_parabola`` gives, without another trace, the V t
 lens is then really moved, and the rays traced again.
 
 **As built** (``expander_as_built``): random builds with the design's default tolerances
-(``tolerance_analyses.error_terms``, the same as for every other design), in each the spacing set
+(``tolerance_terms.error_terms``, the same as for every other design), in each the spacing set
 again, and the worst Strehl ratio of the wavelengths. The tolerance analysis itself refocuses an
 image plane, and there is none here. It has no Qt code.
 """
@@ -55,7 +55,7 @@ from raycrafter.core.searched_design import (
     median_error,
 )
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
 from raycrafter.core.wavefront_results import compute_psf

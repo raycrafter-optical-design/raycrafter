@@ -32,6 +32,10 @@ keeps, so fields at different angles are still traced together. Rays without it 
 the system) see the mirror at rest, as the paraxial trace does: pupils, focal lengths and
 f-numbers are those of the scanners at rest.
 
+In a build whose scanner is off its place (``mirror_optiland.displace_mirror``, #613) the face at
+rest, its pivot and its scan are all moved with it, and step 3 mirrors the rays through the plane
+where the design has the face at rest (``plane_normal``, ``plane_point``).
+
 It has no Qt code.
 """
 
@@ -53,6 +57,24 @@ def ray_scan_angles_deg(rays: Any, element_id: str) -> np.ndarray | None:
     if not angles:
         return None
     return angles.get(element_id)
+
+
+def unfold_through_plane(rays: Any, normal: np.ndarray, point: np.ndarray) -> None:
+    """Mirror each ray, point and direction, through the plane with this unit ``normal`` through
+    ``point`` (mm; both in the surface's own axes, as the rays are)."""
+    a, b, c = normal
+    across = (rays.x - point[0]) * a + (rays.y - point[1]) * b + (rays.z - point[2]) * c
+    rays.x, rays.y, rays.z = (
+        rays.x - 2 * across * a,
+        rays.y - 2 * across * b,
+        rays.z - 2 * across * c,
+    )
+    turning = rays.L * a + rays.M * b + rays.N * c
+    rays.L, rays.M, rays.N = (
+        rays.L - 2 * turning * a,
+        rays.M - 2 * turning * b,
+        rays.N - 2 * turning * c,
+    )
 
 
 class ScanningMirrorModel(BaseInteractionModel):
@@ -90,6 +112,10 @@ class ScanningMirrorModel(BaseInteractionModel):
         self.element_id = element_id
         self.pivot_depth_mm = float(pivot_depth_mm)
         self.outline = outline
+        # The plane the rays are mirrored through: the face at rest, unless the mirror is off its
+        # place (``mirror_optiland.displace_mirror``); None for the face at rest.
+        self.plane_normal: np.ndarray | None = None
+        self.plane_point = np.zeros(3)
 
     def flip(self) -> None:
         """Not supported: the mirror faces the light that comes along +z."""
@@ -99,8 +125,12 @@ class ScanningMirrorModel(BaseInteractionModel):
         """Reflect each ray at the face turned by its own angle, then unfold it (local frame)."""
         angles_deg = ray_scan_angles_deg(rays, self.element_id)
         if angles_deg is None or not np.any(angles_deg):
-            # At rest the mirror is a fold mirror: only its outline acts.
+            # At rest the mirror is a fold mirror: only its outline acts, unless it is off its
+            # place, when it turns the light as any mirror does.
             self._clip(rays, rays.x, rays.y)
+            if self.plane_normal is not None:
+                rays.N = -rays.N  # reflected at the face, z = 0
+                unfold_through_plane(rays, self.plane_normal, self.plane_point)
             return rays
         # The face turns by half the optical angle, about its own +x (across the tilt). With
         # this sign a positive angle turns the light towards the mirror's turn direction
@@ -122,10 +152,15 @@ class ScanningMirrorModel(BaseInteractionModel):
         rays.opd = rays.opd + step * self.parent_surface.material_pre.n(rays.w)
         # Reflect at the turned face, then mirror through the face at rest (z -> -z).
         twice_along_normal = 2.0 * towards_face
-        rays.x, rays.y, rays.z = hit_x, hit_y, -hit_z
         rays.L = L
         rays.M = M - twice_along_normal * normal_y
-        rays.N = -(N - twice_along_normal * normal_z)
+        if self.plane_normal is None:
+            rays.x, rays.y, rays.z = hit_x, hit_y, -hit_z
+            rays.N = -(N - twice_along_normal * normal_z)
+        else:
+            rays.x, rays.y, rays.z = hit_x, hit_y, hit_z
+            rays.N = N - twice_along_normal * normal_z
+            unfold_through_plane(rays, self.plane_normal, self.plane_point)
         # Where the ray met the turned face, in that face's own axes (its outline's).
         across_face = hit_x
         along_face = hit_y * cos_phi + (hit_z - depth) * sin_phi

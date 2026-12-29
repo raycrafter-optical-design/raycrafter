@@ -28,15 +28,15 @@ from raycrafter.core.tolerance_advice import (
     ShimAdvice,
     ToleranceAdvice,
 )
-from raycrafter.core.tolerance_analyses import (
-    ERROR_WORDS,
-    MOST_LIMIT_FACTOR,
-    SOURCE_ERROR_WORDS,
-    TWIN_OF,
-    ToleranceResult,
-)
+from raycrafter.core.tolerance_analyses import MOST_LIMIT_FACTOR, TWIN_OF, ToleranceResult
+from raycrafter.core.tolerance_terms import ERROR_WORDS, SOURCE_ERROR_WORDS
 from raycrafter.core.tolerancing import GAP_SEARCH_SPAN_MM, MIN_COMPENSATOR_GAP_MM
-from raycrafter.report import chart_specs, tolerance_charts, tolerance_figures
+from raycrafter.report import (
+    chart_specs,
+    tolerance_charts,
+    tolerance_checked,
+    tolerance_figures,
+)
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_figures import tolerance_text
@@ -93,7 +93,8 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     settings = result.tolerance_set
     assumed = []
     if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
-        held = f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm"
+        parts = "lenses and mirrors" if settings.get("mirrors") else "lenses"
+        held = f"{parts} held to ±{settings['decentre_mm'] * 1000:.0f} µm"
         # The kind of mount (#259); None for the user's own values, and a report made before
         # there was a choice does not say
         mount = settings.get("mount")
@@ -113,6 +114,9 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         f"The perfect design: {advice.design_strehl:.3g}; diffraction-limited: "
         f"{DIFFRACTION_LIMITED_STREHL:g}. Assumes {listed}."
     )
+    if unchecked := result.unchecked_optics:
+        count = len(unchecked)
+        finding += f" ({count} {'part' if count == 1 else 'parts'} not checked)"
     return finding, context
 
 
@@ -199,12 +203,13 @@ def _design_card(result: ToleranceResult, advice: ToleranceAdvice, state: Optica
     if any(status == CARE for status in lens_status.values()):
         marks.append("orange: a holder needs care")
     if shims:
-        marks.append("the arrow: the gap to make adjustable")
-    subtitle = "The lenses and rays" + (
+        marks.append("the arrow over a gap: make it adjustable")
+    subtitle = "Every part, and how far it was moved in the simulated builds" + (
         f" &middot; {html.escape('; '.join(marks))}" if marks else ""
     )
-    figure = tolerance_figures.draw_design(state, lens_status, shims)
-    return card_html("tol_design", "The design", subtitle, figure_to_inline_svg(figure), "span-6")
+    figure = tolerance_checked.draw_checked(state, result.checked_parts, lens_status, shims)
+    body = figure_to_inline_svg(figure) + tolerance_checked.checked_table_html(result.checked_parts)
+    return card_html("tol_design", "What was checked", subtitle, body, "span-6")
 
 
 def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
@@ -440,9 +445,12 @@ def _kpi(value: str, label: str, hero: bool = False) -> str:
     )
 
 
+SAME_LOSS = 0.0005  # of Strehl ratio: the same in the three decimals shown
+
+
 def _drivers(result: ToleranceResult, count: int = 3) -> list[str]:
-    """The costliest errors in words, an x and y pair named once (e.g. "AC300-100-B:
-    decentre (−0.013 each)")."""
+    """The costliest errors in words, an x and y pair that costs the same named once (e.g.
+    "AC300-100-B: decentre (−0.013 each)"); a mirror's x and y seldom do (#613)."""
     words: list[str] = []
     seen: set[tuple[int, str]] = set()
     for row in result.ranked():
@@ -451,13 +459,15 @@ def _drivers(result: ToleranceResult, count: int = 3) -> list[str]:
         error = TWIN_OF.get(row.term.error, row.term.error)
         if (row.term.element_index, error) in seen:
             continue
-        seen.add((row.term.element_index, error))
         paired = error in BOTH_AXES_WORDS and any(
             other.term.element_index == row.term.element_index
-            and TWIN_OF.get(other.term.error) == error
+            and other.term.error != row.term.error
+            and TWIN_OF.get(other.term.error, other.term.error) == error
+            and abs(other.strehl_change - row.strehl_change) < SAME_LOSS
             for other in result.sensitivity
         )
         if paired:
+            seen.add((row.term.element_index, error))
             lens = result.name_of(row.term.element_index)
             words.append(
                 f"{lens}: {BOTH_AXES_WORDS[error]} (−{-row.strehl_change:.3f} each in x and y)"

@@ -21,11 +21,15 @@ taken to fall (uniformly, in the Monte Carlo):
   beam or the object. Its decentre (in x and y), tilt (about x and y) and its distance to the
   first lens, one value each for the design (``ToleranceSet.source_decentre_mm`` ...). They
   are one kind, ``SOURCE_KIND``, in ``included_tolerances``.
+- **Mirrors** (#613), flat, scanning, curved or off-axis: decentre (in x, in y and along the axis),
+  tilt and the gap behind, with the lenses' mounting tolerances unless a mirror has its own; the turn
+  about the axis, by default the tilt; and the focal length of a curved one
+  (``tolerances.mirror_tolerances``).
 - **The mirror that sends the light back** (#588): its tilt (about x and about y),
   ``ToleranceSet.return_mirror_tilt_deg``, of the kind ``tilt_deg``. It means nothing for a design
   without a return pass.
 
-A lens's own values (``ElementTolerances``) are kept by its element id, which is not saved:
+A lens's or mirror's own values (``ElementTolerances``) are kept by its element id, which is not saved:
 the file keeps them by element index. Only this module knows the file's form of them.
 
 It has no Qt code and imports nothing of RayCrafter's, so ``state`` can hold it.
@@ -91,11 +95,17 @@ ERRORS_OF_TOLERANCE = {
     "wedge_deg": ("wedge_x_deg", "wedge_y_deg"),
     "turn_deg": ("turn_deg",),
 }
+# A mirror's decentre is also one along the axis (#613): the light leaves the axis then, as it does
+# not at a lens, whose place along the axis is in the gap errors.
+MIRROR_ERRORS_OF_TOLERANCE = {
+    **ERRORS_OF_TOLERANCE,
+    "decentre_mm": ("decentre_x_mm", "decentre_y_mm", "decentre_z_mm"),
+}
 
 
 @dataclass
 class ElementTolerances:
-    """One lens's own tolerances (± each); None where it takes the default.
+    """One lens's or mirror's own tolerances (± each); None where it takes the default.
 
     Attributes
     ----------
@@ -112,7 +122,7 @@ class ElementTolerances:
     wedge_deg : float or None
         Of its back surface against its front (centring), about x and about y each.
     turn_deg : float or None
-        About the axis (a cylindrical or rectangular lens's, #402).
+        About the axis (a cylindrical or rectangular lens's, #402, or a mirror's, #613).
     """
 
     decentre_mm: float | None = None
@@ -136,9 +146,9 @@ class ToleranceSet:
     Attributes
     ----------
     decentre_mm, tilt_deg, gap_mm : float
-        The mounting tolerances of every lens without its own.
+        The mounting tolerances of every lens and mirror without its own.
     element_tolerances : dict
-        By element id, the lenses' own tolerances (``ElementTolerances``).
+        By element id, the lenses' and mirrors' own tolerances (``ElementTolerances``).
     compensator_gaps : list of str
         The element ids of the elements whose gap behind is set at assembly (shimmed) for the
         best image, as well as the image plane, which is always refocused.

@@ -112,9 +112,13 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert '<ul class="footnotes">' in page and "<sup>*</sup>" in page
     # One lens's own tolerances are for the AI assistant (#255).
     assert 'class="ask-ai"' in page
-    # The source's placing is not in this run's included kinds, so it has no row.
-    visible = re.sub(r'<script type="application/json" id="tolerance-data">.*?</script>', "", page)
-    assert "Input beam" not in visible  # the page's data does name it (#296)
+    # The source's placing is not in this run's included kinds: it has no row in the holder table,
+    # and the table of what was checked says so (#614).
+    holders = re.search(r'holder-table">.*?</table>', page, re.S)
+    checked = re.search(r'checked-table">.*?</table>', page, re.S)
+    assert holders is not None and "Input beam" not in holders.group()
+    assert checked is not None and "Input beam" in checked.group()
+    assert "left out of this analysis" in checked.group() and "not tried" in checked.group()
 
 
 @pytest.mark.parametrize(

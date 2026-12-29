@@ -14,7 +14,7 @@ from raycrafter.core.expander_measures import adjusted_gap, set_spacing, strehl_
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY
 from raycrafter.core.quick_builds import errors_of
 from raycrafter.core.searched_design import Stopped
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import with_tolerances
 from raycrafter.core.tolerancing import field_grid
 
