@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -414,13 +415,21 @@ class InstrumentActions:
         if index is None:
             return False
         try:
-            self.window.model.set_instrument_inputs(index, values)
+            index = self._rebuild(index, values)
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self.show_for(index)
             return False
         self._redraw_with_selected(index, undo_merge_key)
         return True
+
+    def _rebuild(self, element_index: int, values: Mapping[str, InstrumentInput]) -> int:
+        """Rebuild the instrument of this element and return which element to select then: the same
+        one, or the instrument's last where it has fewer elements now."""
+        state = self.window.model.state
+        first = assembly_indices(state, element_index)[0]
+        self.window.model.set_instrument_inputs(element_index, values)
+        return min(element_index, assembly_indices(state, first)[-1])
 
     def edit_selected_inputs(self) -> None:
         """Open the selected instrument's inputs in a dialog (for a kind with more inputs than
@@ -480,11 +489,11 @@ class InstrumentActions:
         if index is None:
             return
         try:
-            self.window.model.set_instrument_inputs(index, inputs)
+            rebuilt_index = self._rebuild(index, inputs)
         except ValueError as error:
             self.panel.show_refusal(str(error))
             return
-        self._redraw_with_selected(index, ("instrument input", index, name))
+        self._redraw_with_selected(rebuilt_index, ("instrument input", index, name))
         self._show_in_panel(self.selected_index())
 
     def close_panel(self) -> None:
