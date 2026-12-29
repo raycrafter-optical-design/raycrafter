@@ -295,10 +295,6 @@ class AberrationPanel(QFrame):
         self.note_label.set_full_text(NO_LENS_TEXT)
         self._show_values(False, LensAberrations())
 
-    def show_note(self, note: str) -> None:
-        """Show the line on how much of the lens the design uses ("" for none)."""
-        self.note_label.set_full_text(note)
-
     def show_colour_by_height(self, available: bool, reason: str = "") -> None:
         """Enable "Colour by height", or grey it out (and untick it, quietly) with the
         reason as its tooltip."""

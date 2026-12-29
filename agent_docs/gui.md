@@ -655,7 +655,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `FieldCurvatureResult.axial_shift_mm`; the report stays from the image plane, SVG export follows
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
-  `make_tabs`, `grey_out_tabs`, `note_on_tabs`.
+  `make_tabs`, `grey_out_tabs`.
 - `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
   `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.

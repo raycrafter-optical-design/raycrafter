@@ -111,6 +111,7 @@ Each release also has a release message on
 - **The field of view of light that leaves parallel is in degrees**, e.g. *3.3 × 3.3° out, ±5° in* for a galvo pair with its scan and tube lens. It was in mm, where every beam lands on the one back aperture and only rounding was left (*16 × 2.17e-15 mm*). It now stands beside the plot's name.
 - **RMS spot against field angle, for light that leaves parallel**, says that there is no spot to judge and points to the wavefront error. It gave the width of the beam as a spot, beside an Airy radius of many millimetres.
 - **Elements are numbered from 0 in the report's *Parts* table**, as in the window, in every message, and for scripts and agents. It counted from 1, so its element 3 was element 2 everywhere else.
+- **A zoomed bench is never empty after you switch to a shorter design**: the view moves to the part of it that is there.
 - **Lengths of gaps are no longer hidden under the *Fold* button** in the corner of the bench.
 - **Diameters have one sign everywhere**, Ø, where some places had ⌀. Sea water is no longer written in capitals, and lens names in the tolerance report's drawing have no white boxes.
 - **Long titles of plots go on to a second line** instead of being cut off at both ends.
