@@ -15,8 +15,9 @@ the bench changes until a design is opened, which the main window does
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, pyqtSignal
@@ -40,6 +41,7 @@ from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
+from raycrafter.gui import trash
 from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.own_designs import AddedDesign, BenchSource, OwnDesigns, join_own_designs
@@ -90,7 +92,12 @@ SEARCH, SHOW_RESULTS, SEARCH_AGAIN = "Search", "Show results", "Search again"
 PAST_SEARCHES = "Past searches"
 NONE_SAVED = "No search has been run yet"
 PAST_WORDS = "Click a search to see what it found."
-CLEAR_QUESTION = "Remove all saved searches? This cannot be undone."
+CLEAR_QUESTION = "Delete all saved searches? This cannot be undone."
+CLEAR_TO_TRASH_QUESTION = f"Move all saved searches to the {trash.TRASH_NAME}?"
+REMOVE_QUESTION = "Delete this saved search? This cannot be undone."
+IN_THE_TRASH = (
+    f"Moved to the {trash.TRASH_NAME}. Put it back from there to have it in this list again."
+)
 NOT_REMOVED = "It could not be removed: RayCrafter may not write to the folder it is in."
 NOT_ALL_FILLED = "Some of its values could not be filled in: look through them."
 BENCH_CHANGED = "your bench has changed since: a design opens with the bench as it was then"
@@ -753,20 +760,36 @@ class SearchWindow(QDialog):
             self.message.setText(NOT_ALL_FILLED)
 
     def remove_saved(self, saved: SavedSearch) -> None:
-        """Remove one of the past searches."""
+        """Move one of the past searches to the Trash; where there is none, delete it after asking."""
         assert self.past is not None
-        removed = self.past.remove(saved)
+        if not trash.THERE_IS_ONE:
+            question = f"{REMOVE_QUESTION}\n\n{saved.name}: {saved.asked}"
+            answer = QMessageBox.question(self, PAST_SEARCHES, question)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        removed = self.past.remove(saved, self._discard)
         self._list_past()
-        self.message.setText("" if removed else NOT_REMOVED)
+        self.message.setText(self._removed_words(removed))
 
     def clear_saved(self) -> None:
-        """Remove them all, after asking."""
+        """Remove them all in the same way, after asking."""
         assert self.past is not None
-        answer = QMessageBox.question(self, PAST_SEARCHES, CLEAR_QUESTION)
+        question = CLEAR_TO_TRASH_QUESTION if trash.THERE_IS_ONE else CLEAR_QUESTION
+        answer = QMessageBox.question(self, PAST_SEARCHES, question)
         if answer == QMessageBox.StandardButton.Yes:
-            cleared = self.past.clear()
+            cleared = self.past.clear(self._discard)
             self._list_past()
-            self.message.setText("" if cleared else NOT_REMOVED)
+            self.message.setText(self._removed_words(cleared))
+
+    @property
+    def _discard(self) -> Callable[[Path], bool] | None:
+        """How a saved search is taken away: None to delete it."""
+        return trash.move_to_trash if trash.THERE_IS_ONE else None
+
+    def _removed_words(self, removed: bool) -> str:
+        if not removed:
+            return NOT_REMOVED
+        return IN_THE_TRASH if trash.THERE_IS_ONE else ""
 
     # ------------------------------------------------------------------ files of the user's
 

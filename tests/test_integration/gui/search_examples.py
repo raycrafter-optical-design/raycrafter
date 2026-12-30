@@ -43,11 +43,11 @@ from raycrafter.gui.search_window import SearchWindow
 EXAMPLES = Path(__file__).with_name("search_examples.json.gz")
 NOTHING = "nothing"
 STAGES = (
-    "Read the lenses",
-    "Try single lenses",
-    "Try pairs",
-    "Try groups of three",
-    "Check the best in full",
+    "Reading the lenses",
+    "Trying single lenses",
+    "Trying pairs",
+    "Trying groups of three",
+    "Checking the best in full",
     "Tolerancing the best designs",
 )
 

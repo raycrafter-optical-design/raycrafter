@@ -310,7 +310,6 @@ class RunningPage(QWidget):
 
         left = QVBoxLayout()
         left.setSpacing(10)
-        left.addWidget(section_label("What it does", 17))
         left.addWidget(self.stages)
         left.addStretch(1)
         left.addWidget(self.own_designs)

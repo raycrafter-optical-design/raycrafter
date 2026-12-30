@@ -879,6 +879,8 @@ def parts_tables(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     for each in designs:
         rows, behind_z = [], float(each.state.source_z)
         for element in each.state.elements:
+            if scene.ends_at_mirror and getattr(element, "is_ideal_thin_lens", False):
+                continue  # stands there only to show the light
             name = getattr(element, "part_number", None) or element.name
             if isinstance(element, PlacedMirror):
                 name = element.name or "Mirror"
@@ -887,7 +889,7 @@ def parts_tables(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
                 maker = f"{maker}, turned round".lstrip(", ")
             rows.append((str(name), maker, float(element.z) - behind_z))
             behind_z = float(element.back_z)
-        if not (scene.is_parallel or scene.leaves_parallel):
+        if not (scene.is_parallel or scene.leaves_parallel or scene.ends_at_mirror):
             rows.append(("Image plane", "", float(each.state.image_z) - behind_z))
         body = "".join(
             f"<tr><td>{html.escape(name)}<small>{html.escape(maker)}</small></td><td>{air:.2f}</td></tr>"
@@ -973,7 +975,10 @@ def sections(
         )
     )
     if more:
-        found.append(("plots", "Side by side", "plots in a row share their scales", more))
+        reading = "plots in a row share their scales"
+        if scene.ends_at_mirror:
+            reading = f"behind the ideal lens at the {scene.goes_onto}; {reading}"
+        found.append(("plots", "Side by side", reading, more))
     return found
 
 

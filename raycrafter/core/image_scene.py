@@ -71,6 +71,12 @@ class ImageScene:
         return self.key in RELAYS
 
     @property
+    def ends_at_mirror(self) -> bool:
+        """What there is to build ends at the next mirror: no image plane, nor the ideal lens that the bench
+        may have behind it."""
+        return self.key == MIRROR_RELAY
+
+    @property
     def is_scanned(self) -> bool:
         return self.source_name == FROM_SCANNER
 

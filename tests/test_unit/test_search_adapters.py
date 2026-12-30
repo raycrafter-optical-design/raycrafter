@@ -17,7 +17,9 @@ from raycrafter.core import (
     collection_results,
     expander_adapter,
     lens_search,
+    lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     search_adapter,
     search_finish,
     search_forms,
@@ -613,3 +615,14 @@ def test_a_space_next_to_a_cube_needs_one():
     with pytest.raises(ValueError, match="kept free at one of"):
         check_scene(recipe_a(free_space_mm=5.0, free_space_at="somewhere"))
     assert scene_from_plain(scene_to_plain(scene)) == scene
+
+
+def test_every_step_of_the_progress_pages_says_what_is_being_done():
+    steps = [
+        *strehl_adapter.STAGE_NAMES.values(),
+        *collection_adapter.STAGES,
+        *(name for _start, name in lens_swap_adapter.STAGES),
+        *scan_relay_adapter.NAMES.values(),
+        *scan_relay_adapter.MIRROR_NAMES.values(),
+    ]
+    assert not [step for step in steps if not step.split()[0].endswith("ing")]

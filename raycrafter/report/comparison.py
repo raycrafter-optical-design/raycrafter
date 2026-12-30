@@ -665,8 +665,8 @@ def _imaging_page(designs: list[ComparedDesign], searched_for: str, scene: Image
     names = [f"{each.letter}: {each.name}" for each in studied]
     heads = "".join(f"<th>{each.heading}</th>" for each in studied)
 
-    def side_by_side(plots: Sequence[tuple[str, str]]) -> str:
-        rows = "".join(_plot_rows(names, states, plots))
+    def side_by_side(plots: Sequence[tuple[str, str]], shown: list[OpticalState]) -> str:
+        rows = "".join(_plot_rows(names, shown, plots))
         if not rows:
             return ""
         return f'<div class="compare"><table><thead><tr>{heads}</tr></thead>{rows}</table></div>'
@@ -675,8 +675,11 @@ def _imaging_page(designs: list[ComparedDesign], searched_for: str, scene: Image
     others = [each for each in COMPARED_PLOTS[1:] if each[0] not in SHOWN_TOGETHER]
     if scene.is_parallel or scene.leaves_parallel:
         others = []  # plots of an image, and there is none
+    imaged = states
+    if scene.ends_at_mirror:  # as the search judged them, with an ideal lens that makes an image
+        imaged = [each.judged or each.state for each in designs]
     parts = comparison_imaging.sections(
-        studied, scene, side_by_side(COMPARED_PLOTS[:1]), side_by_side(others)
+        studied, scene, side_by_side(COMPARED_PLOTS[:1], states), side_by_side(others, imaged)
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     title = f"{searched_for[:1].upper()}{searched_for[1:]}: designs compared"
@@ -789,19 +792,23 @@ def build_comparison_html(
         + ([("overlay", "Overlay")] if overlays else [])
         + [("plots", "Side by side")]
     )
-    unbuilt = all(
-        each.figures is not None
-        and not each.figures.builds
-        and each.figures.practice is None
-        and each.figures.light_percent is None
-        for each in designs
+    shown = [each.figures for each in designs if each.figures is not None]
+    has_practice = any(each.practice is not None for each in shown)
+    unbuilt = len(shown) == count and all(
+        not each.builds and each.practice is None and each.light_percent is None for each in shown
     )
-    no_builds = (
-        ""
-        if scene is None and not unbuilt
-        else '<p class="when"><b>No builds were simulated for this search:</b> every figure is for parts '
-        "that are exactly in their places.</p>"
-    )
+    if scene is None and not unbuilt:
+        no_builds = ""
+    elif not has_practice:
+        no_builds = (
+            '<p class="when"><b>No builds were simulated for this search:</b> every figure is for parts '
+            "that are exactly in their places.</p>"
+        )
+    else:
+        no_builds = (
+            '<p class="when"><b>These results are from an older RayCrafter,</b> which did not keep its '
+            "simulated builds. Search again for the page that shows them.</p>"
+        )
     searched = (
         f'<p class="when">Lens optimiser: {html.escape(searched_for)}</p>' if searched_for else ""
     )

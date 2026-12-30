@@ -132,7 +132,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     request = checked_imaging(request_of(values))
     reporter = reporter_of(request)
-    steps = Steps(TIMES, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    steps = Steps(TIMES, shares_of(request), news, {FEW: "Trying every single lens and pair"})
     asked = imaging_form().asked(values)
     try:
         result = find_imaging_lenses(

@@ -129,11 +129,11 @@ HARDLY_MORE_PERCENT = 1.0  # than the best: what a pair that was ruled out could
 MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
 STAGES = (
-    "Read the lenses",
-    "Work out what each lens can do at best",
-    "Set the gaps of the likeliest",
-    "Set the gaps of the best finely",
-    "Check and build the best",
+    "Reading the lenses",
+    "Working out what each lens can do at best",
+    "Setting the gaps of the likeliest",
+    "Setting the gaps of the best finely",
+    "Checking and building the best",
 )
 # About what share of the time each takes with one kind of cube, by the number of lenses. Four
 # lenses have no bounds to work out

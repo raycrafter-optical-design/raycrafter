@@ -74,12 +74,12 @@ READ, FEW, THREES, CHECK, BUILD, ADJUST = "read", "few", "threes", "check", "bui
 FOURS, FIVES = "fours", "fives"
 LARGER = {"Three lenses": (3, THREES), "Four lenses": (4, FOURS), "Five lenses": (5, FIVES)}
 STAGE_NAMES = {
-    READ: "Read the lenses",
-    FEW: "Try every pair",
-    THREES: "Try groups of three",
-    FOURS: "Add a fourth lens",
-    FIVES: "Add a fifth lens",
-    CHECK: "Check the best in full",
+    READ: "Reading the lenses",
+    FEW: "Trying every pair",
+    THREES: "Trying groups of three",
+    FOURS: "Adding a fourth lens",
+    FIVES: "Adding a fifth lens",
+    CHECK: "Checking the best in full",
     BUILD: "Tolerancing the best designs",
     ADJUST: "Looking for compensators",
 }

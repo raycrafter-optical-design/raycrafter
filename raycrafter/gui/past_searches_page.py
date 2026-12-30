@@ -32,6 +32,7 @@ from raycrafter.core.past_search_words import (
     when_in_list,
 )
 from raycrafter.core.saved_searches import SavedSearch
+from raycrafter.gui import trash
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX
 from raycrafter.gui.result_files import OPEN_RESULTS, OPEN_TIP
 from raycrafter.gui.search_detail import words_label
@@ -106,7 +107,11 @@ class PastRow(QFrame):
         self.cross.setFlat(True)
         self.cross.setAutoDefault(False)
         self.cross.setFixedSize(QSize(CROSS_PX, CROSS_PX))
-        self.cross.setToolTip("Remove this search")
+        self.cross.setToolTip(
+            f"Move this search to the {trash.TRASH_NAME}"
+            if trash.THERE_IS_ONE
+            else "Delete this search"
+        )
         self.cross.setAccessibleName(f"Remove {saved.name}, {saved.asked}")
         self.setAccessibleName(
             ", ".join(

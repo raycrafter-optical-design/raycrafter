@@ -97,7 +97,11 @@ TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 230.0, BUILD: 150.0, ADJUST: 166.0}
 # the first focal length takes longest, and the lists of single parts more than their share)
 SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
 SEARCH_TIME = (0.0, 0.2, 0.3, 0.51, 0.575, 0.66, 0.78, 0.845, 0.94, 1.0)
-NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
+NAMES = {**STAGE_NAMES, SEARCH: "Trying scan and tube lens pairs"}
+MIRROR_NAMES = {
+    **NAMES,
+    SEARCH: "Trying relay lens pairs",
+}  # between scan mirrors neither is a tube lens
 # What the engine is doing (the first words that fit), and how the window says it
 DOING = (
     ("same lenses", "the same lenses in both halves"),
@@ -107,6 +111,7 @@ DOING = (
     ("", "optimising each element"),
 )
 SET_PARALLEL = "the distance between scan lens and tube lens"
+SET_PARALLEL_TO_MIRROR = "the distance between the two relay lenses"
 
 
 # ---------------------------------------------------------------------------- the form
@@ -201,7 +206,8 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     request = checked_relay(request_of(values))
     reporter = reporter_of(request)
     keys = tuple(TIMES)
-    teller = Teller(tuple(NAMES[key] for key in keys), tuple(TIMES.values()), news)
+    names = MIRROR_NAMES if onto_mirror(values) else NAMES
+    teller = Teller(tuple(names[key] for key in keys), tuple(TIMES.values()), news)
     bounds = _bounds()
 
     def progress(fraction: float, text: str) -> None:
@@ -247,7 +253,7 @@ def reporter_of(request: RelayRequest) -> Reporter:
         lambda design: _facts(design, request),
         "at the worst scan angle and the worst colour",
         shown_as=_up_to_the_objective,
-        set_parallel=SET_PARALLEL,
+        set_parallel=SET_PARALLEL if request.next_mirror is None else SET_PARALLEL_TO_MIRROR,
     )
 
 
@@ -348,7 +354,9 @@ def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResul
     if result.stopped:
         why = "You ended the search before it had found a design."
     else:
-        why = "No scan lens and tube lens of the catalogue do all this together."
+        pair = "scan lens and tube lens" if request.next_mirror is None else "pair of relay lenses"
+        verb = "do" if request.next_mirror is None else "does"
+        why = f"No {pair} of the catalogue {verb} all this together."
         twice = result.scan_lens_twice
         if twice is not None:
             through = twice.measures.light_through >= ALL_THE_LIGHT
@@ -512,7 +520,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         Fact(
             "Focal lengths",
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
-            "scan lens and tube lens",
+            "scan lens and tube lens"
+            if request.next_mirror is None
+            else "first and second relay lens",
         ),
         Fact("Length", f"{relay.relay_length_mm:.0f} mm", f"scanner to {goal}"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),

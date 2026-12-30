@@ -24,7 +24,7 @@ from raycrafter.core.saved_searches import (
     saved_searches,
 )
 from raycrafter.core.search_report import report_to_plain
-from raycrafter.gui import search_window
+from raycrafter.gui import search_window, trash
 from raycrafter.gui.search_window import (
     NONE_SAVED,
     SEARCH,
@@ -306,6 +306,44 @@ def test_a_better_lens_without_its_lens_opens_but_cannot_be_changed(make_window,
     assert not row.change_button.isEnabled() and row.change_button.toolTip() == LENS_GONE
     row.opened.emit()
     assert window.page is window.compare_page
+
+
+def test_a_removed_search_is_in_the_trash_and_can_be_put_back(
+    make_window, private_trash, private_saved_searches
+):
+    window, _searches = make_window()
+    for focal_mm in (100.0, 150.0):
+        run(window, TUBE, focal_mm=focal_mm)
+    window.show_past()
+    name = window.past_page.rows[0].saved.name
+    window.past_page.rows[0].cross.click()
+    assert "Put it back" in window.message.text()
+    (removed,) = private_trash.iterdir()
+    assert name in removed.name  # it can be told from the others there
+    removed.rename(private_saved_searches / removed.name)
+    assert [each.values["focal_mm"] for each in saved_searches()] == [150.0, 100.0]
+
+
+def test_where_there_is_no_trash_removing_one_asks_first(make_window, monkeypatch):
+    monkeypatch.setattr(trash, "THERE_IS_ONE", False)
+    window, _searches = make_window()
+    run(window, TUBE)
+    window.show_past()
+    for button, left in ((QMessageBox.StandardButton.No, 1), (QMessageBox.StandardButton.Yes, 0)):
+        monkeypatch.setattr(QMessageBox, "question", lambda *_words, button=button: button)
+        window.past_page.rows[0].cross.click()
+        assert len(window.past_page.rows) == len(saved_searches()) == left
+
+
+def test_one_that_cannot_go_to_the_trash_stays_under_its_own_name(make_window, monkeypatch):
+    monkeypatch.setattr(trash, "move_to_trash", lambda _path: False)
+    window, _searches = make_window()
+    run(window, TUBE)
+    window.show_past()
+    before = window.past_page.rows[0].saved.file
+    window.past_page.rows[0].cross.click()
+    assert "could not be removed" in window.message.text()
+    assert [each.file for each in saved_searches()] == [before]
 
 
 def test_the_cross_removes_a_row_and_clear_all_asks_once(make_window, monkeypatch):

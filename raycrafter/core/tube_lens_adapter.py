@@ -103,7 +103,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     times = TIMES
     if request.farthest_pupil_distance_mm is not None:
         times = {**TIMES, READ: READ_WITH_DISTANCES}
-    steps = Steps(times, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    steps = Steps(times, shares_of(request), news, {FEW: "Trying every single lens and pair"})
     asked = tube_lens_form().asked(values)
     try:
         result = find_tube_lenses(

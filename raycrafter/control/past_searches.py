@@ -20,6 +20,7 @@ from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.past_search_words import best_of, said_values
 from raycrafter.core.saved_searches import (
     CANNOT_BE_READ,
+    Discard,
     SaidValue,
     SavedSearch,
     clear_searches,
@@ -276,15 +277,15 @@ class PastSearches:
 
     # ------------------------------------------------------------------ removing
 
-    def remove(self, saved: SavedSearch) -> bool:
-        """Remove one; False if that is not possible."""
-        removed = remove_search(saved)
+    def remove(self, saved: SavedSearch, discard: Discard | None = None) -> bool:
+        """Remove one; False if that is not possible. ``discard``: how, as ``remove_search``."""
+        removed = remove_search(saved, discard)
         self.refresh()
         return removed
 
-    def clear(self) -> bool:
-        """Remove them all; False if that is not possible."""
-        cleared = clear_searches()
+    def clear(self, discard: Discard | None = None) -> bool:
+        """Remove them all; False if that is not possible. ``discard``: how, as ``remove_search``."""
+        cleared = clear_searches(discard)
         self.refresh()
         return cleared
 

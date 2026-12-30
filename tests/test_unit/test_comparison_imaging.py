@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
 
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.search_forms import PHANTOM_PATH, SCAN_AND_TUBE, SCAN_LENS, TUBE_LENS
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.search_forms import (
+    MIRROR_RELAY,
+    PHANTOM_PATH,
+    SCAN_AND_TUBE,
+    SCAN_LENS,
+    TUBE_LENS,
+)
 from raycrafter.core.source_forms import COLLIMATOR
 from raycrafter.report import comparison_imaging
 from raycrafter.report.comparison import (
@@ -77,6 +85,7 @@ def test_the_page_leads_with_the_builds_and_the_curves_over_the_scan(scan_page):
 
 def test_a_search_without_builds_says_so_and_a_collimator_has_no_plots_of_an_image():
     bare = design("one", "AC254-100-A", builds=())
+    bare = replace(bare, figures=replace(bare.figures, practice=None))
     said = page([bare, bare], replace(SCENE, key=COLLIMATOR, source_name="Source"))
     assert "This search simulates no builds" in said and "Spot diagram" not in said
     assert "No builds were simulated" in page([bare, bare], SCENE)
@@ -105,6 +114,23 @@ def test_light_missing_the_back_aperture_is_said_of_a_relay():
     made = comparison_imaging.ImagingDesign("one", "", "A", "#123456", None, figures, None)
     assert made.light_kept(1.0, 20.0) is None  # no beam was looked at
     assert comparison_imaging._light_line([made], replace(SCENE, key=SCAN_AND_TUBE)) == ""
+
+
+def test_a_relay_onto_a_mirror_shows_no_image_plane_to_build_and_old_results_say_why():
+    one = design("one", "AC254-100-A")
+    model = OpticalModel(empty=True)
+    model.state = deepcopy(one.state)
+    model.state.elements.append(make_paraxial_lens(50.0, z=model.state.image_z + 10.0))
+    model.state.image_z += 60.0
+    ends = replace(one, state=model.state, judged=one.state)
+    scene = replace(SCENE, key=MIRROR_RELAY)
+    said = page([ends, ends], scene)
+    parts = said[said.index("Parts and distances") :].split("Along the axis")[0]
+    assert "AC254-100-A" in parts and "Paraxial" not in parts and "Image plane" not in parts
+    assert "behind the ideal lens at the next mirror" in said
+    old = replace(one, figures=SearchFigures(practice=0.8))
+    said = page([old, old], scene)
+    assert "older RayCrafter" in said and "No builds were simulated" not in said
 
 
 def test_only_searches_judged_by_an_image_have_a_scene():

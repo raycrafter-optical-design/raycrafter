@@ -466,7 +466,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.
   Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
-  change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
+  change of a value, and again at the click), `trash` (removed ones go to the system's Trash; on Linux deleted after asking; tests use the fixture `private_trash`), `results` (what is shown for each search, `ShownResult`: each with its own designs).
   `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. `own_designs` (#609; judging gives way to a new search and starts again after it; a result opened again keeps its `ShownResult` while a design is on its way to it): `OwnDesignButton` (menu: bench, named designs,
   file), `OwnDesignPanel` (on `RunningPage`), `JudgingLine` (keeps its room), `OwnDesigns` (queue, one job at a time; writes the past search again).
   A report with one more design: `ComparePage.update_report`, which keeps ticks and selection. Tests `gui/test_own_designs`. Tests `gui/test_past_searches`.

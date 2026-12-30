@@ -30,7 +30,7 @@ import tempfile
 import time
 import uuid
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +43,7 @@ from raycrafter.core.search_forms import ONTO_DETECTOR, PHANTOM_PATH
 from raycrafter.core.state import OpticalState
 
 logger = logging.getLogger(__name__)
+Discard = Callable[[Path], bool]  # takes a file away; False if it cannot
 
 SAVED_SEARCHES_VARIABLE = "RAYCRAFTER_SAVED_SEARCHES"
 MOST_KEPT = 50
@@ -381,14 +382,43 @@ def read_result(saved: SavedSearch) -> dict[str, Any]:
     return result
 
 
-def remove_search(saved: SavedSearch) -> bool:
-    """Delete it; False if that is not possible."""
-    return saved.file is None or _remove_file(saved.file)
+def remove_search(saved: SavedSearch, discard: Discard | None = None) -> bool:
+    """Remove it; False if that is not possible. ``discard`` takes a file away, for instance to the system's
+    Trash, and says whether it could: the file is given a name first that says which search it is, and one
+    that is put back is listed again. Without it the file is deleted."""
+    if saved.file is None:
+        return True
+    if discard is None:
+        return _remove_file(saved.file)
+    return _discard(saved.file, saved.name, discard)
 
 
-def clear_searches() -> bool:
-    """Delete them all, also those that cannot be read; False if one is left."""
-    return all([_remove_file(path) for path in _files()])
+def clear_searches(discard: Discard | None = None) -> bool:
+    """Remove them all, also those that cannot be read, as ``remove_search``; False if one is left."""
+    if discard is None:
+        return all([_remove_file(path) for path in _files()])
+    names = {saved.file: saved.name for saved in saved_searches()}
+    return all([_discard(path, names.get(path, ""), discard) for path in _files()])
+
+
+def _discard(path: Path, name: str, discard: Discard) -> bool:
+    """Give a file a name that people can tell, and discard it; under its own name again if it stays."""
+    start = path.name.removesuffix(ENDING)  # when it was saved: the list is in this order
+    named = path if not name or name in start else path.with_name(f"{start} {name}{ENDING}")
+    try:
+        if named != path and path.exists():
+            path.rename(named)
+    except OSError as problem:
+        logger.warning("A saved search cannot be renamed: %s", problem)
+        named = path
+    if discard(named):
+        return True
+    if named != path:
+        try:
+            named.rename(path)
+        except OSError as problem:
+            logger.warning("A saved search keeps its new name: %s", problem)
+    return False
 
 
 def _files() -> list[Path]:

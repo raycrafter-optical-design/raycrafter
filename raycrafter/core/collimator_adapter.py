@@ -537,7 +537,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     reporter = reporter_of(values)
     request = reporter.request
-    steps = Steps(TIMES, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    steps = Steps(TIMES, shares_of(request), news, {FEW: "Trying every single lens and pair"})
     asked = collimator_form().asked(values)
     try:
         result = find(values, None, steps, stop, lambda design: steps.show_best(reporter, design))
