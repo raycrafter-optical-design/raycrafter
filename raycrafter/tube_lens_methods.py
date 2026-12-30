@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import shutil
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.core.build_limits import BuildLimits, limits_given
 from raycrafter.core.tube_lens_request import SUPPLIERS, TubeLensRequest, as_list
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult, made_folder
 from raycrafter.core.tube_lens_search import find_tube_lenses
@@ -64,6 +65,7 @@ class TubeLensMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
+        build_errors: Mapping[str, float] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -132,6 +134,10 @@ class TubeLensMethods:
         adjustments : bool
             False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        build_errors : dict, optional
+            How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
+            axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
+            the beam ``source_mm`` and ``source_along_mm`` (0.1 and 0.5).
         save_folder : str or Path, optional
             Where to save every design as a project (``TubeLensResult.save_projects``).
         progress : callable, optional
@@ -204,6 +210,7 @@ class TubeLensMethods:
             as_built=as_built,
             as_built_builds=as_built_builds,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, BuildLimits()),
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

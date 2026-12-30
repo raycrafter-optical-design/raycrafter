@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter.control.collimator_jobs import CollimatorJobs
+from raycrafter.core.build_limits import SOURCE_LIMITS, limits_given
 from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.tube_lens_request import SUPPLIERS
 
@@ -45,6 +46,7 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
         pulse_wavelength_nm: float | None = None,
         as_built: bool = True,
         adjustments: bool = True,
+        build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that make the light of a fibre, an
@@ -65,6 +67,10 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
         largest_gdd_fs2, or pulse_fs with longest_pulse_fs (FWHM in front and behind), at
         pulse_wavelength_nm (the middle one). as_built false skips the tolerance analysis of each
         design and adjustments false the search for compensators: quicker, ranked on paper only.
+        build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
+        they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
+        what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
+        "source_along_mm" for the source (0.1 and 0.5).
 
         Then collimator_search_status(job_id) now and then, and collimator_search_result(job_id) once it is
         done. finish_collimator_search(job_id) ends it early with the best so far;
@@ -93,6 +99,7 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
             pulse_wavelength_nm=pulse_wavelength_nm,
             as_built=as_built,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, SOURCE_LIMITS),
         )
         return jobs.status(jobs.start(request, save_folder))
 

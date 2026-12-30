@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter.control.beam_expander_jobs import BeamExpanderJobs
+from raycrafter.core.build_limits import BuildLimits, limits_given
 from raycrafter.core.expander_request import ExpanderRequest
 from raycrafter.core.tube_lens_request import SUPPLIERS
 
@@ -52,6 +53,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a beam expander or reducer made of 2 or 3 catalogue lenses (Thorlabs, Edmund
@@ -76,6 +78,10 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         use; designs: how many to return (10). as_built false skips the simulated builds: a
         quick look, ranked on paper only.
         adjustments false skips looking for compensators in each design (a minute in all).
+        build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
+        they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
+        what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
+        "source_along_mm" for the beam (0.1 and 0.5).
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "between" any
@@ -119,6 +125,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
             designs=designs,
             as_built=as_built,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, BuildLimits()),
         )
         return jobs.status(jobs.start(request, save_folder))
 

@@ -7,10 +7,11 @@ runs here, in this process, neither uses nor changes the design on the bench, an
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.core.build_limits import SCANNER_LIMITS, limits_given
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.relay_result import RelayResult
 from raycrafter.core.relay_search import find_scan_relays
@@ -65,6 +66,7 @@ class ScanRelayMethods:
         as_built: bool = True,
         as_built_builds: int = 30,
         adjustments: bool = True,
+        build_errors: Mapping[str, float] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -121,6 +123,10 @@ class ScanRelayMethods:
             of its diameter.
         fewest_lenses, most_lenses : int
             Of the two together, 3 to 6: the scan lens has 2 or 3 and the tube lens 1 to 3.
+        build_errors : dict, optional
+            How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
+            axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
+            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1).
         suppliers, preferred_supplier, preference_margin_percent, smallest_diameter_mm,
         largest_diameter_mm, any_coating, leave_out, largest_gdd_fs2, pulse_fs, longest_pulse_fs,
         pulse_wavelength_nm, designs, as_built, as_built_builds, adjustments, save_folder,
@@ -201,6 +207,7 @@ class ScanRelayMethods:
             as_built=as_built,
             as_built_builds=as_built_builds,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, SCANNER_LIMITS),
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

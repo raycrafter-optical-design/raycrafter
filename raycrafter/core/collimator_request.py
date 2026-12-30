@@ -5,8 +5,9 @@ no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from raycrafter.core.build_limits import SOURCE_LIMITS, BuildLimits
 from raycrafter.core.search_limits import SearchLimits
 from raycrafter.core.tube_lens_request import SUPPLIERS
 
@@ -54,3 +55,4 @@ class CollimatorRequest(SearchLimits):
     leave_out: tuple[str, ...] = ()
     as_built: bool = True
     adjustments: bool = True
+    build_limits: BuildLimits = field(default=SOURCE_LIMITS, kw_only=True)

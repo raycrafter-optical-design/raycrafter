@@ -220,7 +220,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   project of a design of either scan search has the scanner on the bench, and the fixed beams as second named design (`bench_designs`).
 - A beam expander (#593, `c.expander_search`, catalog.md): the same again: `ct.beam_expander_jobs` `BeamExpanderJobs`,
   `ct.beam_expander_worker`, `m.beam_expander_tools` (`BEAM_EXPANDER_TOOL_NAMES`), `raycrafter.beam_expander_methods`
-  `find_beam_expander`. The tube lens, scan lens, expander and lens swap searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and all but the lens swap `adjustments=False` to leave out what to make adjustable.
+  `find_beam_expander`. The tube lens, scan lens, expander and lens swap searches take the limits of `c.search_limits` as flat arguments (requests cross as `asdict`), and all but the lens swap `adjustments=False` to leave out what to make adjustable. All searches judged by builds take `build_errors` (a dict, `build_limits.limits_given`), as the light collection searches do.
 - A source collimated and an object imaged (#618, bench.md): as the tube lens search: `ct.collimator_jobs` `CollimatorJobs`, `ct.collimator_worker`,
   `m.collimator_tools` (`COLLIMATOR_TOOL_NAMES`); `ct.imaging_lens_jobs` `ImagingLensJobs`, `ct.imaging_lens_worker`, `m.imaging_lens_tools`
   (`IMAGING_LENS_TOOL_NAMES`). Tests `test_finite_source_jobs`. `raycrafter.finite_source_methods`

@@ -7,9 +7,10 @@ and neither use nor change the design on the bench; ``open_found_design`` opens 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from raycrafter.core.build_limits import OBJECT_LIMITS, SOURCE_LIMITS, limits_given
 from raycrafter.core.collimator_adapter import find_collimators
 from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.imaging_request import ImagingRequest
@@ -39,6 +40,7 @@ class FiniteSourceMethods:
         least_room_at_source_mm: float | None = None,
         suppliers: Sequence[str] = SUPPLIERS,
         any_coating: bool = False,
+        build_errors: Mapping[str, float] | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
     ) -> TubeLensResult:
@@ -67,6 +69,8 @@ class FiniteSourceMethods:
             "Thorlabs", "Edmund Optics" or both.
         any_coating : bool
             False: only parts sold with a coating made for all the wavelengths.
+        build_errors : dict, optional
+            As for ``find_tube_lens``; ``source_mm`` and ``source_along_mm`` are the source's.
         progress, stop : callable, optional
             As for ``find_tube_lens``.
 
@@ -102,6 +106,7 @@ class FiniteSourceMethods:
             least_room_at_source_mm=least_room_at_source_mm,
             suppliers=tuple(as_list(suppliers)),
             any_coating=any_coating,
+            build_limits=limits_given(build_errors, SOURCE_LIMITS),
         )
         return find_collimators(request, self._catalog, progress, stop)
 
@@ -125,6 +130,7 @@ class FiniteSourceMethods:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        build_errors: Mapping[str, float] | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
     ) -> TubeLensResult:
@@ -151,6 +157,8 @@ class FiniteSourceMethods:
             1 to 3; with three it takes about twice as long.
         free_space_mm : float, optional
             A length kept free between two of the lenses.
+        build_errors : dict, optional
+            As for ``find_tube_lens``; ``source_mm`` and ``source_along_mm`` are the object's.
         suppliers, preferred_supplier, any_coating, leave_out, largest_gdd_fs2, designs, as_built, \
 adjustments, progress, stop
             As for ``find_tube_lens``.
@@ -194,5 +202,6 @@ adjustments, progress, stop
             designs=designs,
             as_built=as_built,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, OBJECT_LIMITS),
         )
         return find_imaging_lenses(request, self._catalog, progress, stop)
