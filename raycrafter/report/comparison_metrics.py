@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from raycrafter.core import availability
+from raycrafter.core.availability import collects_light
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -24,6 +25,7 @@ from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
+from raycrafter.report.phantom_report import phantom_result, usable
 from raycrafter.report.report_header import (
     airy_scale,
     ideal_lenses_only,
@@ -37,6 +39,7 @@ LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, 
 GUIDE_LIGHT_DELIVERED = "Light delivered (of all the guide sends)"  # with a light guide (#540)
 TRANSMISSION = "Glass and coating transmission (central ray)"
 STREHL = "Worst Strehl ratio over the field"
+BALLISTIC_COLLECTED = "Light collected (ballistic)"  # of a phantom that cannot be followed
 LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design's table calls it
 # What a search worked out and a design brings with it (``comparison.SearchFigures``)
 PRACTICE = "Strehl ratio in practice"
@@ -130,6 +133,7 @@ ROWS = (
     MetricRow(LIGHT_IN_A_MOUNT, "%", HIGHER, 0, as_shown=True),
     MetricRow(LIGHT_INTO_THE_GUIDE, "%", HIGHER, 0, as_shown=True),
     MetricRow(LIGHT_COLLECTED, "%", HIGHER, 1),
+    MetricRow(BALLISTIC_COLLECTED, "%", HIGHER, 1),
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
     MetricRow("f-number", "", None, 2),
@@ -159,14 +163,6 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
         metrics[PRACTICE_LOW], metrics[PRACTICE_HIGH] = found.low, found.high
 
 
-def is_detector_design(state: OpticalState) -> bool:
-    """True if the design is there to bring light onto a detector, not to make an image: the
-    light of a guide or of tissue, and a detector. A spot radius says nothing of it."""
-    return state.detector is not None and (
-        state.light_guide is not None or state.tissue_phantom is not None
-    )
-
-
 def design_metrics(state: OpticalState) -> dict[str, float]:
     """The table's numbers for one design, by row name; a number the design has none of is
     left out (an afocal system has no focal length, a design with no lens has nothing)."""
@@ -187,12 +183,19 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     collection = model.compute_collection()
     if not collection.unavailable_reason:
         name = GUIDE_LIGHT_DELIVERED if collection.is_of_all_light else LIGHT_DELIVERED
-        if is_detector_design(state):
+        delivered = collection.delivered
+        if collects_light(state):
             name = LIGHT_COLLECTED
             if collection.is_of_all_light:
                 values[OF_ALL_THE_GUIDE_SENDS] = 1.0
-        values[name] = 100.0 * collection.delivered
-    collects = is_detector_design(state)
+            scattered = phantom_result(state)  # not the fields' rays, which are ballistic
+            if usable(scattered):
+                assert scattered is not None
+                delivered = scattered.depths[0].last_share
+            elif scattered is not None:
+                name = BALLISTIC_COLLECTED
+        values[name] = 100.0 * delivered
+    collects = collects_light(state)
     if collects:  # figures of an image say nothing of it
         for name in ("Effective focal length", "Back focal length", "f-number"):
             values.pop(name, None)
@@ -235,7 +238,9 @@ def best_columns(row: MetricRow, values: list[float | None]) -> set[int]:
     best = pick(value for _index, value in found)
     if all(value == best for _index, value in found):
         return set()  # all alike: none is better
-    return {index for index, value in found if math.isclose(value, best, rel_tol=1e-9)}
+    best = round(best, row.decimals)  # as shown: nothing is better that reads the same
+    alike = {index for index, value in found if round(value, row.decimals) == best}
+    return set() if len(alike) == len(found) else alike
 
 
 def delta_text(row: MetricRow, value: float, reference: float) -> str:

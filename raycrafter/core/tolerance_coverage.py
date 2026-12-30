@@ -46,7 +46,7 @@ from raycrafter.core.tolerances import (
 EXCLUDED = "left out of this analysis"
 SET_TO_ZERO = "its tolerance is set to 0"
 SHIMMED = "adjusted at assembly"
-STOP_ONLY = "it only blocks light: not moved"
+STOP_ONLY = "not moved, although a stop off centre changes which light is used"
 CAGE_CUBE = "a cage cube is not moved"
 # The bases of a tolerance the user may set: at 0 it was turned off, not without meaning.
 USERS_BASES = (

@@ -57,6 +57,7 @@ from raycrafter.core.two_photon import two_photon_reason
 # With a collimated output, an effective focal length more than this many times the longest of
 # the lenses' own is what is left of their powers cancelling, not a focal length.
 NEARLY_AFOCAL_RATIO = 10.0
+LEAST_NA = 1e-6  # of a section whose light converges at all (as ``spots.airy_ring_of``)
 COLLIMATED_MTF_REASON = "No MTF: the output is collimated"
 AFOCAL_PHANTOM = "afocal design imaging a tissue phantom"
 AFOCAL_PHANTOM_REASON = f"No image to judge: an {AFOCAL_PHANTOM}"
@@ -271,6 +272,24 @@ def mtf_reason(state: OpticalState, wave: PupilWave | None = None) -> str:
     ):
         return COLLIMATED_MTF_REASON
     return ""
+
+
+def collects_light(state: OpticalState) -> bool:
+    """True if the design is there to bring light onto a detector, not to make an image: the
+    light of a guide or of tissue, and a detector. How sharp it is says nothing of it. The reports,
+    the comparison of designs and the tolerance analysis all ask this (#611)."""
+    return state.detector is not None and (
+        state.light_guide is not None or state.tissue_phantom is not None
+    )
+
+
+def is_line_focus(state: OpticalState, spot: SpotResult) -> bool:
+    """True if a cylindrical lens brings the light to a line: it converges in one section only, so
+    there is no round spot, and no Strehl ratio of a point, to judge."""
+    if not has_cylinders(state) or not spot.has_light:
+        return False
+    apertures = (spot.numerical_aperture_x, spot.numerical_aperture_y)
+    return min(apertures) < LEAST_NA <= max(apertures)
 
 
 def is_afocal_phantom(state: OpticalState, collimated: bool | None = None) -> bool:

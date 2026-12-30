@@ -9,9 +9,9 @@ integration `test_tolerance_run` (Monte Carlo, report).
 ## Map
 - `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points, 5 for one scanner:
   axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
-  wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
+  wavelengths); `tolerancing_unavailable_reason` (no lens, a design that collects light, a line focus: said before the dialog, #611); `evaluate_build(OS, grid, errors, gaps)` ->
   `BuildResult` (judged at the EP when it is separate, #253; `image_z_mm` and `refocus_mm` are of
-  that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  that plane; `_plane_moved` keeps the EP in its gap): in a design that magnifies (`FieldGrid.sets_object`, `magnifies_object`, #611) the object put at its best distance after them with the IP held (`object_change_mm`), the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching; put at an end of that range: `BuildResult.gaps_at_limit`), then the IP refocused on the build's own focus
   (waves from `judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)

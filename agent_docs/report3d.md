@@ -171,7 +171,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   lengths and f-number). With the light a search ranks by (`LIGHT_IN_A_MOUNT`: within the stated clear apertures) that row has the "best", not
   `LIGHT_COLLECTED` (the bench's, whole glass; `WHOLE_GLASS_NOTE` says why). A search passes what its list and card show with each design (`SearchFigures`,
   `g.search_list.compared_figures`): the rows Strehl ratio in practice (range under it), Length, Telecentric to within.
-  A detector design (`is_detector_design`: a light guide or tissue, and a detector) has Light collected first (of a
+  A detector design (`collects_light`: a light guide or tissue, and a detector) has Light collected first (of a
   guide: "of all the guide sends", #540) and no spot radius. `r.comparison_collection`: the page for designs of a phantom path (`comparison_request(..., scene)`): which to build, what has to be right,
   where the light goes, what to build; no Strehl ratio, MTF or distortion. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
   heights stretched if they would be too low, one under the other at page width for very long benches; no black box

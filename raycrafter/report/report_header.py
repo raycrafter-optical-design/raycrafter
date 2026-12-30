@@ -105,6 +105,9 @@ class HeaderFacts:
     phantom: bool = False
     # An afocal design imaging a phantom: no spot, focus or Strehl ratio to judge (#335)
     afocal_phantom: bool = False
+    # It brings the light of tissue or a guide onto a detector (``availability.collects_light``):
+    # what does not apply is left out, not listed as not assessed (#611)
+    collects: bool = False
     cylinders: bool = False  # a cylindrical lens: the Airy ring is an ellipse (#477)
 
     @property
@@ -303,11 +306,11 @@ def spot_indicator(
     with a cylindrical lens, against its Airy ring's mean radius (``airy_scale``)."""
     airy_mm, airy_name_text = airy_scale(spot, cylinders)
     if not has_image or airy_mm is None:
+        why = "the output is parallel, so there is no spot"
+        if has_image:
+            why = "the light comes to a line, so there is no round spot"
         return Indicator(
-            "Spot size",
-            UNASSESSED,
-            "Spot size against the Airy radius: the output is parallel, so there is no spot to compare.",
-            "spot",
+            "Spot size", UNASSESSED, f"Spot size against the Airy radius: {why} to compare.", "spot"
         )
     if not spot.has_light:
         return Indicator("Spot size", BEYOND, "No ray reaches the plane" + plane_note + ".", "spot")
@@ -435,6 +438,7 @@ def ideal_lenses_only(state) -> bool:
 
 AFOCAL_PHANTOM_REASON = AFOCAL_PHANTOM  # the grey indicators' reason (``core.availability``)
 BALLISTIC_SENTENCE = " This is of the ballistic light."
+NOT_OF_COLLECTED_LIGHT = ("Spot size", "Focus", "Wavefront", "Light through")
 BALLISTIC_JUDGED = ("Spot size", "Focus", "Wavefront")
 PHANTOM_LIGHT_THROUGH = (
     "Light through not assessed on the ballistic rays: with a tissue phantom the share of the "
@@ -471,6 +475,12 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
     """The indicators of the header, in order. Each says so where its question means nothing.
     With a phantom the verdicts on the fields' rays say they are of the ballistic light."""
     judged = _indicators(facts)
+    if facts.collects:
+        return [
+            each
+            for each in judged
+            if each.name not in NOT_OF_COLLECTED_LIGHT and each.status != UNASSESSED
+        ]
     if not facts.phantom:
         return judged
     # The fields' rays say nothing of the scattered light's losses, so the ballistic verdict
@@ -625,6 +635,7 @@ def key_numbers(
     section_note: str = "",
     cylinders: bool = False,
     objective_left_out: bool = False,
+    collects: bool = False,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -642,9 +653,16 @@ def key_numbers(
     are of the ballistic light (#334). ``afocal_phantom``: no spot or Strehl tile (#335).
     ``section_note``: said of the focal length and f-number when they are of one section only
     (a design with a cylindrical lens, #365), e.g. "of the y-z section". ``cylinders``: the
-    spot is judged against its Airy ring's mean radius (``airy_scale``, #477).
+    spot is judged against its Airy ring's mean radius (``airy_scale``, #477). ``collects``: a design
+    to collect light (``availability.collects_light``) has the light first, and no numbers of an image.
     """
     tiles = []
+    if collects:
+        summary = f_number = footprint = None
+        afocal_phantom = True
+        if delivered is not None:
+            tiles.append(kpi_html("Light delivered", html.escape(delivered[0]), delivered[1]))
+            delivered = None
     of_ballistic = ["of the ballistic light"] if ballistic else []
     if summary is not None and math.isfinite(summary.effective_focal_length):
         back = focal_length_text(summary.back_focal_length)

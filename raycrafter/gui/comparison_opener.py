@@ -15,10 +15,10 @@ import webbrowser
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
+from raycrafter.core.availability import collects_light
 from raycrafter.core.collection_scene import CollectionScene
 from raycrafter.core.image_scene import ImageScene
 from raycrafter.report.comparison import ComparedDesign, comparison_request
-from raycrafter.report.comparison_metrics import is_detector_design
 from raycrafter.report.page_server import PageServer
 from raycrafter.report.report_process import ReportProcess
 
@@ -66,7 +66,7 @@ class ComparisonOpener(QObject):
         request = comparison_request(designs, searched_for, scene)
         words = f"Building the comparison page of {len(designs)} designs"
         # The light each delivers is traced again, which is slow (65 to 80 s for four)
-        slow = any(is_detector_design(each.state) for each in designs)
+        slow = any(collects_light(each.state) for each in designs)
         self._tell(words + (SLOW_TEXT if slow else "\u2026"), BUILDING_TEXT)
 
         def build() -> None:

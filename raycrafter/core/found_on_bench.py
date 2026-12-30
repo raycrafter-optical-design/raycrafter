@@ -46,6 +46,8 @@ from raycrafter.lenscatalog.scanners import find_scanner
 from raycrafter.lenscatalog.vendors import load_catalog
 
 SOURCE_BEFORE_SCANNER_MM = 50.0
+# Of a ``ToleranceSet``: how far off parts and source may be (``build_limits.BuildLimits.put_on``)
+HOW_HELD = ("decentre_mm", "tilt_deg", "gap_mm", "source_decentre_mm", "source_gap_mm")
 SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
 PLAIN_MIRROR = "Scan mirror"
 PLAIN_NEXT_MIRROR = "Next scan mirror"
@@ -168,6 +170,16 @@ def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> Opti
         (number,) = model.insert_scanner(
             scanner, mirror_z, mirror_index=len(entry.mirrors) - 1 if entry.is_pair else None
         )
+    # How far off the search took the scanner to be is the mirror's now, not the beam's in front (#611)
+    asked, usual = model.state.tolerances, OpticalState().tolerances
+    model.set_element_tolerances(
+        number, decentre_mm=asked.source_decentre_mm, gap_mm=asked.source_gap_mm
+    )
+    model.state.tolerances = replace(
+        model.state.tolerances,
+        source_decentre_mm=usual.source_decentre_mm,
+        source_gap_mm=usual.source_gap_mm,
+    )
     model.set_mirror_scan(number, max_angle_deg=light.field_deg, angle_count=SCAN_ANGLES)
     # A new scanner gets the Gaussian beam that fills it; the design was judged with this one
     model.state.beam_profile = BeamProfile(profile)
@@ -334,7 +346,12 @@ def put_between_mirrors(
             )
     mirror_z = model.state.elements[-1].z  # of the ideal lens that the relay was judged with
     model.delete_element(len(model.state.elements) - 1)
-    model.state.tolerances = OpticalState().tolerances
+    # The ideal lens's own go with it; how the parts are held stays as it was asked for
+    held = model.state.tolerances
+    model.state.tolerances = replace(
+        OpticalState().tolerances,
+        **{name: getattr(held, name) for name in HOW_HELD},
+    )
     size_mm = plain_mirror_mm(beam_mm, light.field_deg)
     model.insert_element(
         make_mirror(mirror_z, diameter_mm=size_mm, label=next_scanner or PLAIN_NEXT_MIRROR)

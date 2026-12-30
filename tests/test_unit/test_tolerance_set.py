@@ -186,7 +186,8 @@ def test_every_mount_can_be_told_from_the_others_and_supports_every_number():
         assert set(preset.support) == set(MOUNTING_TOLERANCE_NAMES)
         assert {kind for kind, _reason in preset.support.values()} <= set(SUPPORT_KINDS)
     assert (
-        MOUNT_PRESETS["thorlabs_parts"].support_summary == "Derived: decentre, tilt. Judged: gap."
+        MOUNT_PRESETS["thorlabs_parts"].support_summary
+        == "Worked out from stated sizes: decentre, tilt. Our estimate: gap."
     )
 
 

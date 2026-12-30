@@ -389,6 +389,8 @@ def _method_html(result: ToleranceResult) -> str:
     wavelengths = ", ".join(f"{value:g} nm" for value in grid.wavelengths_nm)
     if result.evaluation_z_mm is None:
         compensators = "the image plane, refocused for each build"
+        if result.grid.sets_object:
+            compensators = "the object's distance and the image plane, set for each build"
     else:  # the plane every build is judged at (#253)
         compensators = (
             f"the evaluation plane (z = {result.evaluation_z_mm:.1f} mm, where every build is "
@@ -453,8 +455,11 @@ def _method_html(result: ToleranceResult) -> str:
         f"tolerance for where the worst Strehl ratio has dropped by {settings['strehl_drop']:g}. "
         "On a round design a y error costs what the same x error does, so only x is searched.",
         "<b>Left out</b>: surface form (irregularity, λ/4 for Thorlabs), glass index and its "
-        "homogeneity, decentre between the two halves of a cemented doublet, coatings and mount "
-        "stress. Allow some margin for them.",
+        "homogeneity, decentre between the two halves of a cemented doublet, coatings, mount stress "
+        "and temperature; the detector's tilt; a stop off centre; a wave plate or polariser turned "
+        "from its angle; and an assembly moving as one body (its lenses move one by one). Allow some "
+        "margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
+        "are taken as put in place, not as aligned afterwards.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (

@@ -690,7 +690,7 @@ class WindowLayout(_MainWindowPart):
         self.find_lenses_action = menu.addAction(SEARCH_ENTRY)
         self.find_lenses_action.triggered.connect(self.lens_searches.show)
         self.optimise_gaps_action = menu.addAction(GAPS_ENTRY)
-        self.optimise_gaps_action.triggered.connect(self.show_gaps_window)
+        self.optimise_gaps_action.triggered.connect(lambda: self.show_gaps_window())
         menu.addSeparator()
         self.ipython.add_menu_action(menu)
 

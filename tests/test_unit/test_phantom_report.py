@@ -327,8 +327,7 @@ def test_the_afocal_phantom_report_has_the_phantom_cards_and_none_of_the_left_ou
     for key in ("phantom", "phantom-loss", "phantom-detector", "phantom-angle"):
         assert key in keys
     assert not set(keys) & set(LEFT_OUT_CARDS)
-    assert "afocal design imaging a tissue phantom" in page  # the grey indicators' reason
-    assert page.count("not assessed: afocal design imaging a tissue phantom") == 3
+    assert "not assessed" not in page  # what does not apply is left out (#611)
     assert phantom_report.AFOCAL_NOTE in page.replace("&#x27;", "'")
     for tile in ("Worst Strehl ratio", "RMS spot radius"):
         assert f'<span class="l">{tile}</span>' not in page

@@ -27,6 +27,7 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_GAP_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
+    DEFAULT_SOURCE_TILT_DEG,
     DEFAULT_TILT_DEG,
 )
 
@@ -105,10 +106,13 @@ class BuildLimits:
     @property
     def words(self) -> str:
         """All of them in one line: "lenses \u00b1 0.15 mm off centre, ..."."""
+        turned = ""
+        if self.source_name in (FROM_BEAM, FROM_SCANNER):  # a light source itself is not tilted
+            turned = f", tilted \u00b1 {DEFAULT_SOURCE_TILT_DEG * ARCMIN_PER_DEG:g}\u2032"
         return (
             f"lenses \u00b1 {self.lens_mm:g} mm off centre, \u00b1 {self.lens_along_mm:g} mm along the axis, "
             f"tilted \u00b1 {self.tilt_arcmin:g}\u2032; {self.source_name.lower()} "
-            f"\u00b1 {self.source_mm:g} mm off centre, \u00b1 {self.source_along_mm:g} mm along the axis"
+            f"\u00b1 {self.source_mm:g} mm off centre, \u00b1 {self.source_along_mm:g} mm along the axis{turned}"
         )
 
 

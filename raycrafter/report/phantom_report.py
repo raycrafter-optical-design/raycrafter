@@ -87,8 +87,16 @@ AFOCAL_NOTE = (
 )
 
 
+COLLECTED_NOTE = (
+    "This design brings a tissue phantom's light onto a detector, so this page shows where that light "
+    "goes. Spot, focus, wavefront and MTF plots are left out: they say nothing of how much light "
+    "arrives. They are in RayCrafter's window."
+)
+
+
 def without_left_out_cards(cards: list[str]) -> list[str]:
-    """The cards (HTML) of the afocal phantom's page: those not in ``AFOCAL_LEFT_OUT``."""
+    """The cards (HTML) of the page of a phantom's light onto a detector: those not in
+    ``AFOCAL_LEFT_OUT``."""
     kept = []
     for card in cards:
         key = re.search(r'data-card="([^"]+)"', card)

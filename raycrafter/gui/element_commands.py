@@ -362,7 +362,7 @@ class ElementCommands(_MainWindowPart):
         else:
             menu.addSeparator()
         action = menu.addAction(GAPS_ENTRY)
-        action.triggered.connect(self.show_gaps_window)
+        action.triggered.connect(lambda: self.show_gaps_window(element_index))
         return menu
 
     def add_guide_rays_menu(self, menu: QMenu) -> None:

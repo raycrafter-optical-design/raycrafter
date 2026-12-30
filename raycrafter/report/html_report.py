@@ -215,6 +215,11 @@ def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
     return chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
 
 
+def counted(number: int, thing: str) -> str:
+    """E.g. "1 element", "2 elements"."""
+    return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
 def build_report_from_data(state_data: dict) -> str:
     """The report of a design given as ``state_to_dict`` data, e.g. sent from another process;
     an entry ``report_title`` (not part of the state) is the page's title.
@@ -284,6 +289,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     # A collimated design imaging a phantom (#335): no image to judge, the phantom's light only.
     # The window greys its tabs by the same test (#348).
     afocal_phantom = availability.is_afocal_phantom(state, collimation.is_collimated)
+    # The same page for one that is not parallel at its end but brings the light onto a detector (#611)
+    collects = availability.collects_light(state)
+    only_light = afocal_phantom or (collects and phantom_light is not None)
     # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
     # (#283), saying so; the image plane's are then in the section on that plane.
     at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
@@ -528,7 +536,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     polarised = polarisation_card(model)
     if polarised is not None:
         cards.append(card_html(**polarised))
-    if afocal_phantom:
+    if only_light:
         cards = phantom_report.without_left_out_cards(cards)
     cards.append(parts_list_report.parts_list_card(model))
 
@@ -541,6 +549,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     collimated_note = ""
     if afocal_phantom:
         collimated_note = f'<p class="when">{html.escape(phantom_report.AFOCAL_NOTE)}</p>'
+    elif only_light:
+        collimated_note = f'<p class="when">{html.escape(phantom_report.COLLECTED_NOTE)}</p>'
     elif collimation.is_collimated:
         collimated_note = (
             '<p class="when">The output is collimated, so image-plane plots say little: see '
@@ -556,7 +566,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         else DEFAULT_TITLE
     )
     readings = {
-        "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
+        "layout": f"{counted(len(state.elements), 'element')}, {counted(len(state.fields), 'field')}",
         "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
@@ -594,10 +604,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         light_guide=state.light_guide is not None,
         phantom=phantom_run is not None,
         afocal_phantom=afocal_phantom,
+        collects=collects,
         cylinders=has_cylinders(state),
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
-    parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
+    parts, part_names = report_sections.parts_html(
+        cards,
+        readings,
+        evaluation_section,
+        report_sections.LIGHT_FIRST if collects else report_sections.SECTIONS,
+    )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
         page_title,
@@ -625,6 +641,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             core_rms_um=core_rms_um,
             ballistic=phantom_run is not None,
             afocal_phantom=afocal_phantom,
+            collects=collects,
             section_note="of the y-z section" if sections is not None else "",  # (#365)
             cylinders=facts.cylinders,
         ),

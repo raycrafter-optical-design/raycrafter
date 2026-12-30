@@ -46,8 +46,8 @@ SUPPORT_KINDS = (STATED, DERIVED, JUDGED)
 # The kinds in ``MountPreset.support_summary``, which has no room to say who states a number.
 SUMMARY_WORDS = {
     STATED: "Stated (not by a vendor)",
-    DERIVED: "Derived",
-    JUDGED: "Judged",
+    DERIVED: "Worked out from stated sizes",
+    JUDGED: "Our estimate",
 }
 # The mounting tolerances in a few words, in ``MountPreset.support_summary``.
 SHORT_NAMES = {"decentre_mm": "decentre", "tilt_deg": "tilt", "gap_mm": "gap"}
@@ -83,8 +83,8 @@ class MountPreset:
 
     @property
     def support_summary(self) -> str:
-        """Which numbers are stated, derived or judged, in one line, e.g. "Derived: decentre,
-        tilt. Judged: gap."."""
+        """Which numbers are stated, derived or judged, in one line, e.g. "Worked out from
+        stated sizes: decentre, tilt. Our estimate: gap."."""
         parts = []
         for kind in SUPPORT_KINDS:
             names = [SHORT_NAMES[n] for n in MOUNTING_TOLERANCE_NAMES if self.support[n][0] == kind]

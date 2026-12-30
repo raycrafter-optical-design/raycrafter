@@ -202,6 +202,12 @@ class BuildModel:
         waves = self.parts[0]
         return _peak(waves, self.tilts, self.share, _brightest_tilt(waves, self.tilts, self.share))
 
+    @property
+    def mean_square_as_it_is(self) -> float:
+        """The mean over the lights of the square of the design's own wavefront error (waves), its focus
+        left alone."""
+        return float(np.mean(np.sum(self.share * self.parts[0] ** 2, axis=1)))
+
     def _focused(
         self, errors: np.ndarray, focus_error_mm: np.ndarray | None = None
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:

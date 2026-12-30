@@ -20,6 +20,8 @@ SECTIONS = (
     ("glass", "Glass"),
     ("buy", "Parts list"),
 )
+# A design to collect light (``availability.collects_light``): where its light goes comes first (#611)
+LIGHT_FIRST = (SECTIONS[0], ("pupils", "Light and detector"), *SECTIONS[1:6], *SECTIONS[7:])
 # The order follows the way a design is read (#346): where the rays land, how that changes
 # across the field, the wavefront, then the image it makes. Within a section the cards are
 # in the order listed here.

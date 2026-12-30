@@ -31,7 +31,7 @@ from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.glass_path import dispersion_range_nm, refractive_index
 from raycrafter.core.model_glass import D_LINE_UM
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount, mount_preset
-from raycrafter.core.perturbation import SOURCE_INDEX
+from raycrafter.core.perturbation import SOURCE_INDEX, glass_count, is_known_only_as_a_whole
 from raycrafter.core.return_pass import layout, part_index
 from raycrafter.core.state import (
     BeamField,
@@ -54,7 +54,6 @@ from raycrafter.core.tolerance_set import (
     ElementTolerances,
     ToleranceSet,
 )
-from raycrafter.lenscatalog import cousa
 
 THORLABS = "Thorlabs"
 EDMUND = "Edmund Optics"
@@ -184,6 +183,8 @@ TYPICAL_TOLERANCES = {
     ),
 }
 IDEAL_BASIS = "an ideal lens has no glass"
+# Its plain map breaks the sine condition, so a tilt gives blur that no real lens has (#611)
+IDEAL_TILT_BASIS = "an ideal lens says nothing of how a real one takes a tilt"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
@@ -299,17 +300,6 @@ def _centring_index(material: str) -> float:
     return float(refractive_index(material, wavelength_nm)[0])
 
 
-def glass_count(lens: PlacedLens) -> int:
-    """How many glasses a lens is made of: 1 for a singlet, 2 for a doublet; 0 if ideal."""
-    return sum(surface.material_after != "air" for surface in lens.surfaces[:-1])
-
-
-def is_known_only_as_a_whole(lens: PlacedLens) -> bool:
-    """True for a lens whose insides are not toleranced, only how it is mounted: a black box, and the
-    objective from its published lenses (``cousa``), which is bought as one aligned body."""
-    return lens.is_black_box or cousa.is_cousa(lens.part_number)
-
-
 def _whole_basis(lens: PlacedLens) -> str:
     return BLACK_BOX_BASIS if lens.is_black_box else BOUGHT_OBJECTIVE_BASIS
 
@@ -352,6 +342,8 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         "wedge_deg": fixed if ideal else _wedge(lens, vendor),
         "turn_deg": (DEFAULT_TURN_DEG, TURN_BASIS) if is_shaped(lens) else (0.0, ROUND_TURN_BASIS),
     }
+    if lens.is_paraxial and lens.objective is None:
+        defaults["tilt_deg"] = (0.0, IDEAL_TILT_BASIS)
     values, basis = {}, {}
     if is_beam_splitter_cube(lens):  # its diagonal would turn the light (#592): only its gap
         for name in TOLERANCE_NAMES:

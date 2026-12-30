@@ -334,11 +334,15 @@ class GapsWindow(ScrollingDialog):
 
     # --------------------------------------------------------- the form and the bench
 
-    def open_on_bench(self) -> None:
-        """Show the window. Unless it was filled in for the bench as it is, it starts anew."""
+    def open_on_bench(self, element_index: int | None = None) -> None:
+        """Show the window. Unless it was filled in for the bench as it is, it starts anew. The gap
+        behind ``element_index``, whose menu opened it, is ticked."""
         self.main_window.finish_pending_redraw()
         if not self.is_running and self.design != design_fingerprint(self._state):
             self._start_anew()
+        for row in self.rows if not self.is_running else []:
+            if row.choice.index == element_index and row.choice.problem is None:
+                row.tick.setChecked(True)
         self.show()
         self.raise_()
         self.activateWindow()
