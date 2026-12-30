@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from types import SimpleNamespace
+
 import pytest
 
 from raycrafter import Bench
 from raycrafter.core.availability import collects_light
 from raycrafter.core.found_on_bench import with_scanner
+from raycrafter.core.gap_search import GapChange, GapsOptimisation
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, is_known_only_as_a_whole
 from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
 from raycrafter.core.tolerances import lens_tolerances
@@ -119,3 +123,25 @@ def test_nothing_is_best_where_the_numbers_read_the_same():
     assert best_columns(row, [2.501, 2.504]) == set()
     assert best_columns(row, [2.501, 2.504, 2.6]) == {0, 1}
     assert best_columns(row, [2.5, 2.6]) == {0}
+
+
+def test_the_gap_optimiser_says_when_the_detector_gets_less_light():
+    """The sharpest spot halved a light guide's light on a photomultiplier, and nothing said so."""
+    check = SimpleNamespace(missed=[], task=SimpleNamespace(met=True), rays_through=(1,))
+    result = GapsOptimisation(
+        request=None,
+        changes=(GapChange(0, "", 1.0, 2.0),),
+        before=check,
+        after=check,
+        stopped=False,
+        starting_points=1,
+        same_design=1,
+        unsettled_gaps=(),
+        gaps_at_limit=(),
+        trials=1,
+        design="",
+        light_on_detector=(0.957, 0.532),
+    )
+    assert result.notes()[0].startswith("Less light on the detector: 53.2 %")
+    better = replace(result, light_on_detector=(0.5, 0.6))
+    assert better.notes() == ["60.0 % of the light reaches the detector, and 50.0 % before"]

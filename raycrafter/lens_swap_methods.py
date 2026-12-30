@@ -42,7 +42,7 @@ class LensSwapMethods:
         same_kind: bool = False,
         focal_lengths_mm: tuple[float, float] | None = None,
         largest_diameter_mm: float | None = None,
-        known_coatings_only: bool = False,
+        known_coatings_only: bool = True,
         allow_discontinued: bool = False,
         designs: int = DESIGNS_LISTED,
         magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT,
@@ -92,7 +92,8 @@ class LensSwapMethods:
         largest_diameter_mm : float, optional
             Of the glass.
         known_coatings_only : bool
-            True to leave out parts whose coating's range is not known; they are marked otherwise.
+            True (the default) to leave out parts whose coating's range is not known; they are
+            marked otherwise.
         allow_discontinued : bool
             True to try parts that are no longer sold too; they are marked.
         designs : int

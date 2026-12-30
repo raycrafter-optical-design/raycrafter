@@ -13,11 +13,17 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 from raycrafter.core import light_guide
-from raycrafter.core.adjustments import GAP, ORDINALS, AdjustmentAdvice, advice_sentence
+from raycrafter.core.adjustments import (
+    GAP,
+    ORDINALS,
+    AdjustmentAdvice,
+    advice_sentence,
+    imaging_advice,
+)
 from raycrafter.core.assemblies import turned_round
 from raycrafter.core.back_aperture import clear_radius_mm
 from raycrafter.core.model import OpticalModel
@@ -133,3 +139,24 @@ def adjustments_turned(advice: AdjustmentAdvice, lens_count: int) -> AdjustmentA
         focus_what="moving the source",
     )
     return replace(turned, advice=advice_sentence(turned))
+
+
+def advice_for_collimator(
+    focusing: OpticalState,
+    request: TubeLensRequest,
+    progress: Callable[[float, str], None],
+    stop: Callable[[], bool],
+) -> AdjustmentAdvice:
+    """What to make adjustable in a collimator, from the same bench as its builds (``to_judge``). Lenses
+    and gaps are counted as in the design that focuses, as everything else the search says is."""
+    judged = to_judge(focusing, request)
+    ideal = judged.elements[-1]
+    image_mm = float(judged.image_z - ideal.back_z)
+    advice = imaging_advice(
+        judged,
+        [float(each) for each in request.wavelengths_nm],
+        progress=progress,
+        stop=stop,
+        source_per_focus=(request.focal_length_mm / image_mm) ** 2,
+    )
+    return adjustments_turned(advice, len(focusing.elements))

@@ -666,6 +666,7 @@ def imaging_advice(
     builds: int = BUILDS,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    source_per_focus: float | None = None,
 ) -> AdjustmentAdvice:
     """What to make adjustable in a design with an image (module docstring).
 
@@ -679,6 +680,9 @@ def imaging_advice(
         How many are compared.
     progress, stop : callable, optional
         As ``searched_design.as_built``.
+    source_per_focus : float, optional
+        For a collimator in front of an ideal lens (``turned_design.to_judge``), whose light is set
+        parallel by moving the source: how far that moves for each mm of the image plane.
 
     Raises
     ------
@@ -698,18 +702,22 @@ def imaging_advice(
             return float(strehl_of_build(state, grid, errors).min())
 
         def focal_length(design: OpticalState) -> float:
-            return float(compute_design_summary(design).effective_focal_length_mm or math.nan)
+            seen = compute_design_summary(design)
+            if source_per_focus is not None:  # the ideal lens's over the collimator's
+                return 1.0 / abs(float(seen.magnification or math.nan))
+            return float(seen.effective_focal_length_mm or math.nan)
 
         return _advice(
             state,
             model,
-            "the distance to the image",
+            "the distance to the image" if source_per_focus is None else "moving the source",
             None,
             traced,
             focal_length,
             builds,
             report,
             stop or (lambda: False),
+            1.0 if source_per_focus is None else source_per_focus,
         )
 
     return _collected(work)

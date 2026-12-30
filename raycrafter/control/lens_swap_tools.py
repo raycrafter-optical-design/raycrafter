@@ -50,7 +50,7 @@ def swap_request_for(
     same_kind: bool = False,
     focal_lengths_mm: Sequence[float] | None = None,
     largest_diameter_mm: float | None = None,
-    known_coatings_only: bool = False,
+    known_coatings_only: bool = True,
     allow_discontinued: bool = False,
     designs: int = DESIGNS_LISTED,
     free_space_mm: float | None = None,

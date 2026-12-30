@@ -100,7 +100,8 @@ class LensSwapRequest(SearchLimits):
     largest_diameter_mm : float or None
         Of the glass.
     known_coatings_only : bool
-        True to leave out parts whose coating's range is not known; otherwise they are marked.
+        True, as in the other searches, to leave out parts whose coating's range is not known (a
+        zinc selenide lens for 10 um was offered at 850 nm, #611); otherwise they are marked.
     allow_discontinued : bool
         True to try parts that are no longer sold too; they are marked. The present lens is
         listed in any case.
@@ -124,7 +125,7 @@ class LensSwapRequest(SearchLimits):
     same_kind: bool = False
     focal_lengths_mm: tuple[float, float] | None = None
     largest_diameter_mm: float | None = None
-    known_coatings_only: bool = False
+    known_coatings_only: bool = True
     allow_discontinued: bool = False
     designs: int = DESIGNS_LISTED
     free_space_gaps: tuple[int, ...] | None = None
