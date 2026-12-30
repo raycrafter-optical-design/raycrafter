@@ -356,6 +356,11 @@ class WorkerSearch:
         versions = self.kept.get(key)
         return state_from_dict(versions[0]["state"] if versions else self.benches[key])
 
+    def judged(self, key: str) -> OpticalState:
+        """That design as the search judged it, which the bench to open may not be: of a relay it has the ideal
+        lens that every figure is for, not the objective."""
+        return state_from_dict(self.benches[key])
+
     def versions(self, key: str) -> list[NamedDesign]:
         """That design's versions, the one to open first, named after the design too; empty if it
         has only the one."""

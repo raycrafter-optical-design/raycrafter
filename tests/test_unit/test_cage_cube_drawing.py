@@ -12,6 +12,15 @@ from raycrafter.core.cage_cubes import DICHROIC_PASSES, INSERTS, KIND_NAME, MIRR
 from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scene import MOUNT, build_scene
+from raycrafter.core.search_report import (
+    FOUND,
+    Measure,
+    ReportedDesign,
+    SearchReport,
+    drawing_of,
+    drawn_straight,
+    is_bent,
+)
 from raycrafter.core.svg_export import save_svg
 from raycrafter.optomech import FACES, load_part, part_numbers
 from raycrafter.report import ray_diagram_figures, report_linked
@@ -228,6 +237,20 @@ def test_the_folded_view_draws_the_real_cube_once():
     points = np.concatenate([np.column_stack(body) for body in cubes[0].bodies])
     span = points.max(axis=0) - points.min(axis=0)
     assert span[0] == pytest.approx(span[1], rel=0.05)
+
+
+def test_a_search_draws_the_path_straight_and_a_saved_bent_drawing_again():
+    bench = bench_with_a_fold_cube().state
+    bent, straight = drawing_of(bench), drawing_of(bench, straight=True)
+    assert is_bent(bent) and not is_bent(straight)
+    np.testing.assert_allclose(straight.axis[1], 0.0, atol=1e-12)
+    assert straight.axis[0][-1] == pytest.approx(max(bench.image_z, bench.last_back_z()))
+    assert [bool(each.bodies) for each in straight.elements if each.kind == "cube"] == [True, False]
+    design = ReportedDesign("a", FOUND, (), 90.0, None, None, drawing=bent)
+    report = SearchReport("asked", Measure("Light", "", "", 0.0, 100.0), (design,))
+    (again,) = drawn_straight(report, {"a": bench}.__getitem__).designs
+    np.testing.assert_allclose(again.drawing.axis, straight.axis)
+    assert again.value == design.value
 
 
 def test_a_triangle_across_the_side_views_plane_is_clipped_not_dropped():

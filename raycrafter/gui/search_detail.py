@@ -48,7 +48,7 @@ CURVE_PX = 300  # the figure beside the drawing
 PAPER_MARGIN_PX = 18
 FACTS_BESIDE = 6
 FACT_COLUMNS = 3
-NOTHING_TO_ADJUST = "Nothing needs to be adjustable: fixed mounts will do."
+NOTHING_TO_ADJUST = "No compensator is needed: fixed mounts will do."
 FIXED_MOUNTS = "Fixed mounts will do for the rest."
 
 
@@ -233,7 +233,7 @@ def build_words(design: ReportedDesign, brief: bool) -> str:
     was not worked out."""
     if not design.adjustments_known:
         return ""
-    first = "Make adjustable: " if brief else ""
+    first = "Compensator: " if brief else ""
     chosen = design.adjustments[:1] if brief else design.adjustments
     lines = [first + adjustment_words(each) + f" {escape(each.gain)}" for each in chosen]
     advice = [escape(each) for each in design.advice]

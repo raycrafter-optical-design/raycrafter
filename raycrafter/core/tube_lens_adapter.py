@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_BEAM
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
@@ -73,7 +74,7 @@ def request_of(values: Values) -> TubeLensRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_BEAM),
     )
 
 
@@ -102,7 +103,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     times = TIMES
     if request.farthest_pupil_distance_mm is not None:
         times = {**TIMES, READ: READ_WITH_DISTANCES}
-    steps = Steps(times, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    steps = Steps(times, shares_of(request), news, {FEW: "Trying every single lens and pair"})
     asked = tube_lens_form().asked(values)
     try:
         result = find_tube_lenses(

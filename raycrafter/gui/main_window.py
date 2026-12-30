@@ -987,7 +987,6 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.design_bar.refresh,  # whether the bench is now an edited design
             lambda: self.side_view.set_glass_hatching(self.glass_readout.refresh()),
             self.collection_readout.refresh,
-            self.phantom_readout.refresh,
             self.phantom_results.refresh,  # the phantom's light, in a thread
             self.field_editor.follow_phantom,
             self.scattered_light.refresh,

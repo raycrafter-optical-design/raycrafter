@@ -28,7 +28,11 @@ from typing import NamedTuple
 import numba
 import numpy as np
 
+from raycrafter.core.face_reflection import VARIANTS
+
 NO_LOSSES = -1  # in place of a variant of ``face_reflection``: only rims and openings count
+# In ``PathData.detector``: where the detector's window, what that passes and the rims begin
+WINDOW_AT, PASSES_AT = 4, 7
 COSINE_STEPS = 64  # the reflectance tables have this many steps in the cosine, from 0 to 1
 OUTLINE_ANGLES = 360  # an opening's outline has a radius at each degree about the axis
 ASPHERE_ITERATIONS = 12
@@ -38,6 +42,7 @@ RIM_TOLERANCE_MM2 = 1e-9
 # that matter in closer ones, for this many levels
 FIRST_STEPS, CLOSER_STEPS, LEVELS = 48, 6, 4
 MOST_STRETCHES = 6000
+RIMS_AT = PASSES_AT + VARIANTS * (COSINE_STEPS + 1)
 SPACER_STEP_MM = 1.0
 COLOUR_SEED = 5
 
@@ -88,10 +93,11 @@ class PathData(NamedTuple):
     first_plane : (spacers + 1,) int
         Spacer k has the planes ``first_plane[k]`` up to ``first_plane[k + 1]``.
     spacer_length_mm : (spacers,)
-    detector : (4 + 2 H,)
+    detector : (RIMS_AT + 2 H,)
         Half the width and half the height of the active area (for a round one both are its
-        radius), 1.0 if it is rectangular, an unused 0, then for each of the H rims of the
-        housing its distance in front of the active area and its radius.
+        radius), 1.0 if it is rectangular, the steepest slope it takes (0 for any), its window
+        (``detector_window.window_data``), then for each of the H rims of the housing its distance
+        in front of the active area and its radius.
     """
 
     plane_depth_mm: np.ndarray
@@ -228,25 +234,50 @@ def _through_spacer(path, spacer, distance_mm, x, y, L, M, N):  # noqa: N803
 
 
 @numba.njit(cache=True, error_model="numpy", nogil=True)
-def _on_detector(detector, soft_mm, x, y, slope_x, slope_y):
-    """What a ray counts that meets the detector's plane at x, y: 1 on the active area and 0
-    beside it or where the housing stops it. With ``soft_mm`` the area's edge is a ramp that
+def _through_window(detector, x, y, slope_x, slope_y):
+    """Where a ray lands that would meet the detector's plane at x, y if no window were in front:
+    a flat window brings it nearer to where it was."""
+    thickness = detector[WINDOW_AT]
+    if thickness <= 0.0:
+        return x, y
+    index2 = detector[WINDOW_AT + 2] ** 2
+    slope2 = slope_x * slope_x + slope_y * slope_y
+    # 1 less the ratio of the slopes in the glass and in air
+    shift = thickness * (1.0 - 1.0 / math.sqrt(index2 * (1.0 + slope2) - slope2))
+    return x - slope_x * shift, y - slope_y * shift
+
+
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def _on_detector(detector, variant, soft_mm, x, y, slope_x, slope_y):
+    """What a ray counts that would meet the detector's plane at x, y if no window were in front:
+    what the window passes (all of it for ``variant`` -1) on the active area, and 0 beside it
+    or where the housing stops it. With ``soft_mm`` the area's edge is a ramp that
     wide either side, which gives a search something to climb. ``detector[3]``: the steepest slope that
     it takes, for a light guide's NA; 0 for any."""
     if detector[3] > 0.0 and slope_x * slope_x + slope_y * slope_y > detector[3] * detector[3]:
         return 0.0
-    for rim in range(4, len(detector), 2):
-        rim_x = x - slope_x * detector[rim]
-        rim_y = y - slope_y * detector[rim]
+    lands_x, lands_y = _through_window(detector, x, y, slope_x, slope_y)
+    for rim in range(RIMS_AT, len(detector), 2):
+        is_behind = detector[rim] <= detector[WINDOW_AT + 1]  # the window
+        rim_x = (lands_x if is_behind else x) - slope_x * detector[rim]
+        rim_y = (lands_y if is_behind else y) - slope_y * detector[rim]
         if rim_x * rim_x + rim_y * rim_y > detector[rim + 1] * detector[rim + 1]:
             return 0.0
     if detector[2] > 0.0:
-        outside = max(abs(x) - detector[0], abs(y) - detector[1])
+        outside = max(abs(lands_x) - detector[0], abs(lands_y) - detector[1])
     else:
-        outside = math.sqrt(x * x + y * y) - detector[0]
+        outside = math.sqrt(lands_x * lands_x + lands_y * lands_y) - detector[0]
     if soft_mm > 0.0:
-        return min(1.0, max(0.0, 0.5 - outside / (2.0 * soft_mm)))
-    return 1.0 if outside <= 0.0 else 0.0
+        share = min(1.0, max(0.0, 0.5 - outside / (2.0 * soft_mm)))
+    else:
+        share = 1.0 if outside <= 0.0 else 0.0
+    if share > 0.0 and variant >= 0 and detector[WINDOW_AT] > 0.0:
+        place = COSINE_STEPS / math.sqrt(1.0 + slope_x * slope_x + slope_y * slope_y)
+        low = min(int(place), COSINE_STEPS - 1)
+        part = place - low
+        at = PASSES_AT + variant * (COSINE_STEPS + 1) + low
+        share *= (1.0 - part) * detector[at] + part * detector[at + 1]
+    return share
 
 
 @numba.njit(cache=True, error_model="numpy", nogil=True)
@@ -275,7 +306,7 @@ def _design_score(lenses, path, rays, variant, soft_mm, chosen, gaps):
             along = gaps[2 * slots - 1] / N
             x += L * along
             y += M * along
-            total += weight * _on_detector(path.detector, soft_mm, x, y, L / N, M / N)
+            total += weight * _on_detector(path.detector, variant, soft_mm, x, y, L / N, M / N)
     return total
 
 
@@ -601,3 +632,16 @@ def gap_moves(slot_count: int) -> np.ndarray:
         slide[2 * spacer + 1], slide[2 * spacer + 2] = 1.0, -1.0
         moves.append(slide)
     return np.array(moves)
+
+
+@numba.njit(cache=True, error_model="numpy", nogil=True)
+def light_landed(detector, variant, x, y, slope_x, slope_y, weight):
+    """The weight that lands on the active area, of rays that were traced elsewhere: where each meets
+    the detector's plane with no window in front, and its slopes there. ``detector`` as
+    ``PathData.detector``; ``variant`` of its window's losses, -1 for none."""
+    total = 0.0
+    for ray in range(len(x)):
+        total += weight[ray] * _on_detector(
+            detector, variant, 0.0, x[ray], y[ray], slope_x[ray], slope_y[ray]
+        )
+    return total

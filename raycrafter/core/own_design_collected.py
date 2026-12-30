@@ -19,7 +19,7 @@ import numpy as np
 from raycrafter.core import cage_cubes, focusing
 from raycrafter.core.collection_phantom import PhantomSource, start_z_mm
 from raycrafter.core.collection_problem import Prepared, least_gaps, prepare
-from raycrafter.core.collection_results import FoundDesign, _check, scored_designs
+from raycrafter.core.collection_results import FoundDesign, _check, build, scored_designs
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
@@ -34,6 +34,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.design_check import DesignCheck, check_design
 from raycrafter.core.design_request import FOCUS
+from raycrafter.core.detector_parts import is_own_window
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.gap_optimisation import COLLIMATE, apply_gap, optimise_gap
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -88,6 +89,8 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
     ValueError
         If they cannot be judged, with the reason in words for the user.
     """
+    if own.elements and is_own_window(own.elements[-1], scene.detector.part, own.bench.image_z):
+        own = replace(own, elements=own.elements[:-1])  # it is part of the detector
     if len(own.lenses) > MOST_LENS_SLOTS:
         raise ValueError(f"It has {len(own.lenses)} lenses, and the search takes {MOST_LENS_SLOTS}")
     parts, gaps_mm = _chain(own)
@@ -107,16 +110,21 @@ def collection_judged(own: OwnLenses, scene: CollectionScene, to_lens_mm: float)
         notes.append(
             f"It is {design.length_mm:.0f} mm long, more than the {scene.longest_mm:g} mm asked for"
         )
-    asked, has = (sum(isinstance(each, CageCube) for each in some) for some in (scene.parts, parts))
-    if asked != has:
-        notes.append(
-            f"Between its lenses it has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for"
-        )
+    notes += cubes_note(scene, sum(isinstance(each, CageCube) for each in parts))
     if own.ideal_behind:
         notes.append(IDEAL_BEHIND)
     design.notes = [*own.notes, *notes, *design.notes]
     _check(design)
+    build(design, scene)
     return design
+
+
+def cubes_note(scene: CollectionScene, has: int) -> list[str]:
+    """What to say of a design with ``has`` cage cubes, if the search was asked for more or fewer."""
+    asked = sum(isinstance(each, CageCube) for each in scene.parts)
+    if asked == has:
+        return []
+    return [f"Between its lenses it has {_cubes(has)}, not the {_cubes(asked, 'none')} asked for"]
 
 
 def _cubes(count: int, none: str = "no cage cube") -> str:

@@ -625,3 +625,6 @@ X: percentages of the light sent in: on the way back they would not add up to an
 D: `slow_timer` runs one part, then starts itself again at 0 ms; a redraw starts them all afresh. `update_slow_plots` still does all at once.
 W: together they held the window for 0.6 s on a bench of 120 surfaces, and for 0.25 s once each was quicker.
 X: a worker thread for them: they draw as they go, and Python's lock would hold the window up all the same (which is why `exact_spots` waits for them).
+261229 D: list: histogram + dashed line only, drawings larger, "x in practice" (Rob: squished, black line dominated).
+261229 D: the searches for light draw designs straight, not folded (Rob: folded takes too much height); saved ones are redrawn as they are opened.
+261229 D: a removed past search goes to the Trash (macOS, Windows), renamed so that it can be told there; Linux asks, then deletes (Rob).

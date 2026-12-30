@@ -30,7 +30,7 @@ from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
 from raycrafter.core.clear_aperture import USUAL_CLEAR_SHARE, clear_diameter_in_mount
-from raycrafter.core.collection_phantom import PhantomSource, phantom_rays, width_mm
+from raycrafter.core.collection_phantom import PhantomSource, figure_rays, phantom_rays, width_mm
 from raycrafter.core.collection_scene import (
     CageCube,
     CollectionScene,
@@ -67,6 +67,7 @@ from raycrafter.core.state import PlacedCubeSection
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
 from raycrafter.lenscatalog.vendors import load_catalog
 
+SCORING_RAYS, SCORING_SEED = 16384, 51  # of the figure given for a design
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
 LOOK_RAYS = 64  # for ``first_look``
@@ -236,6 +237,13 @@ def source_rays(
     return guide_rays(source, wavelength_count, count, seed)
 
 
+def scoring_rays(scene: CollectionScene) -> Rays:
+    """The rays of the figure that is given for a design, which the search did not use."""
+    if isinstance(scene.source, PhantomSource):
+        return figure_rays(scene.source)
+    return source_rays(scene.source, len(scene.wavelengths_nm), SCORING_RAYS, SCORING_SEED)
+
+
 def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     """Make a scene ready (``collection_scene.check_scene`` has passed it, and every cube is
     named: ``collection_scene.cube_choices``).
@@ -319,7 +327,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     outer_mm = np.array([0.5 * shape.outer_diameter_mm for shape in shapes])
     front_sag = _sag_range(arrays, every, np.zeros_like(count), outer_mm)
     back_sag = _sag_range(arrays, every, count - 1, outer_mm)
-    detector, depth_mm = detector_array(scene.detector)
+    detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)
     # A single lens has nothing behind it, which the trace takes as a spacer with no opening
     spacers = [_spacer_planes(cubes) for cubes in scene.spacers or ((),)]
     front_mm = np.maximum(0.0, -front_sag[0])

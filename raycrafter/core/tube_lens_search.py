@@ -46,6 +46,7 @@ import numpy as np
 
 from raycrafter.core import fast_trace
 from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
+from raycrafter.core.build_limits import FROM_SOURCE
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
@@ -563,15 +564,36 @@ def _add_as_built(
         If the search was stopped meanwhile: the design then has no quality as built.
     """
     assert design.state is not None
+    limits = request.build_limits
+    design.state = limits.put_on(design.state)
+    both = 0.5 if limits.can_set_source else 1.0
     try:
-        design.measures.as_built = as_built(
-            design.state,
+        judged = design.state
+        if limits.source_name == FROM_SOURCE:  # a collimator, looked for the other way round
+            from raycrafter.core.turned_design import to_judge
+
+            assert isinstance(request, TubeLensRequest)
+            judged = to_judge(judged, request)
+        built = as_built(
+            judged,
             as_built_wavelengths(request),
             request.as_built_builds,
-            progress,
+            lambda fraction, text: progress(both * fraction, text),
             stop,
             lambda so_far: _is_behind(so_far, best),
         )
+        if limits.can_set_source:  # the same builds, as the random numbers are the same
+            built.each_with_source_set = as_built(
+                limits.with_source_set().put_on(design.state),
+                as_built_wavelengths(request),
+                built.builds,
+                lambda fraction, text: progress(both * (1.0 + fraction), text),
+                stop,
+            ).each
+        if judged is not design.state and built.adjusted_gap is not None:
+            number = len(design.parts) - built.adjusted_gap  # counted from the other end
+            built = replace(built, adjusted_gap=number or None)
+        design.measures.as_built = built
     except ValueError as reason:
         design.notes.append(f"Not judged as built: {reason}")
 
@@ -1022,7 +1044,7 @@ def find_tube_lenses(
             f"for a design clearly behind the best. A build counts by its worst point of the "
             f"field at its worst wavelength of "
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
-            f"{GOOD_STREHL:g}. " + tolerance_sentence()
+            f"{GOOD_STREHL:g}. " + tolerance_sentence(request.build_limits)
         )
 
     def advise(

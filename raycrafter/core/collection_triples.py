@@ -190,6 +190,7 @@ def _sift(
                                 reach = to_detector_mm[last, z]
                                 landed[z] += _on_detector(
                                     path.detector,
+                                    -1,  # the lenses' losses are left out here too
                                     soft_mm,
                                     x + slope_x * reach,
                                     y + slope_y * reach,

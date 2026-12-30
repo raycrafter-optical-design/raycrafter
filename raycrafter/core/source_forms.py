@@ -10,6 +10,7 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_OBJECT, FROM_SOURCE, limit_rows
 from raycrafter.core.search_form import (
     AT_LEAST,
     EXACTLY,
@@ -93,6 +94,13 @@ def spot_mm(values: Values) -> float:
     """The width of the diffraction spot of light of the source's NA, at the middle colour."""
     wavelengths = wavelengths_of(values)
     return 1.22 * wavelengths[len(wavelengths) // 2] * 1e-6 / values[NA]
+
+
+NO_BUILDS = (
+    "No builds are simulated",
+    "The figures are those of the design with every part in its place. What parts off their places cost, the "
+    "tolerance analysis says once the design is on the bench.",
+)
 
 
 def is_wide(values: Values) -> bool:
@@ -190,6 +198,8 @@ def collimator_form() -> SearchForm:
                 "good design many times with the usual errors, and the list is in that order.",
             )
         lines = [first, colours_words(values), time_words(_minutes(values))]
+        if is_wide(values):
+            lines.insert(1, NO_BUILDS)
         if values[NA] > 0.3:
             lines.insert(
                 1,
@@ -244,6 +254,7 @@ def collimator_form() -> SearchForm:
             ),
             space_row((BETWEEN,), 20.0, SPACE_NAMES),
             pulse_row(),
+            *limit_rows(FROM_SOURCE, lambda values: not is_wide(values)),
         ),
         sketch=_collimator_sketch,
         asked=lambda values: (
@@ -426,6 +437,7 @@ def imaging_form() -> SearchForm:
             ),
             space_row((BETWEEN,), 20.0, SPACE_NAMES),
             pulse_row(),
+            *limit_rows(FROM_OBJECT),
         ),
         sketch=_imaging_sketch,
         asked=lambda values: (

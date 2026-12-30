@@ -43,14 +43,13 @@ from raycrafter.gui.search_window import SearchWindow
 EXAMPLES = Path(__file__).with_name("search_examples.json.gz")
 NOTHING = "nothing"
 STAGES = (
-    "Read the lenses",
-    "Try single lenses",
-    "Try pairs",
-    "Try groups of three",
-    "Check the best in full",
+    "Reading the lenses",
+    "Trying single lenses",
+    "Trying pairs",
+    "Trying groups of three",
+    "Checking the best in full",
     "Tolerancing the best designs",
 )
-GUIDE_CEILING = 0.945  # the real one for a 5 mm guide of NA 0.59 and the PDA45
 
 
 @lru_cache(maxsize=1)
@@ -165,6 +164,10 @@ class ExampleSearch:
         """In place of the design, its key."""
         return key
 
+    def judged(self, key: str) -> str:
+        """As ``design``."""
+        return self.design(key)
+
     def versions(self, _key: str) -> list:
         """None: there is only the one."""
         return []
@@ -198,7 +201,7 @@ def example_searches() -> list[ExampleSearch]:
         ExampleSearch(scan_and_tube_form(to_mirror=True), tube),
         ExampleSearch(joined_phantom_form(phantom_bench), example_report(forms.ONTO_DETECTOR)),
         ExampleSearch(
-            forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
+            forms.onto_detector_form(sketch_of),
             example_report(forms.ONTO_DETECTOR),
         ),
         ExampleSearch(collimator_form(), tube),

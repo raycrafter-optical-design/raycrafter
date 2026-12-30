@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_SCANNER
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.scan_lens_request import (
     MOST_LENSES,
@@ -106,7 +107,7 @@ def request_of(values: Values) -> ScanLensRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_SCANNER),
     )
 
 

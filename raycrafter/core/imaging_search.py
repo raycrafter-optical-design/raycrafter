@@ -462,7 +462,7 @@ def find_imaging_lenses(
     if not designs:
         covered.append(_nothing_found(coverage, request, stopped))
     elif request.as_built and not stopped:
-        covered.append(tolerance_sentence())
+        covered.append(tolerance_sentence(request.build_limits))
 
     # 4. What to make adjustable
     if not stopped:

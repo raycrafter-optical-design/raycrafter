@@ -27,7 +27,7 @@ Fourier plane (the relay's back aperture) the shape barely changes with scatteri
 (image) the halo grows.
 
 ### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
-D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
+D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric. At a mirror the radius is that on the plane through its middle, not on its tilted face, where the photons' z spreads by the beam's width. Agent's choice, open to change.
 W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.
 
 ### 261212 Focus measured about the ideal image of each photon's emission point (#339, #336)
@@ -119,3 +119,15 @@ the guide's face, or by a short 4f pair that images the back aperture onto it.
 D: the pair's guide always stands in the first-order image; only lenses and their spacing are searched. W: otherwise the search trades the image away for light, and it is no 4f.
 D: a rule of thumb (few photons, then more), no bound. W: with one free gap all pairs can be looked at: 341,000 in 20 s, with the same ten designs as 64 photons for every pair.
 W: 12.5 mm, NA 0.8 water, 0.8 mm field, 5 mm NA 0.59 guide, Thorlabs: one lens 79 %, a pair 86 %.
+
+### 261229 Simulated builds in place of room for error behind a phantom, and a comparison page about light
+D (Rob): 200 builds with limits on the form: objective 1 mm off centre; lenses 0.15 mm, 10', 0.5 mm along the axis; detector 0.5 mm in x, y, z. Agent's
+additions: focal length 1 %, mirrors tilt 10'. Near-ties are ordered by what nine builds in ten reach. The comparison leaves out image quality.
+W: room for error (lenses at 90 %, detector at 80 % of its size) had no reason behind its numbers, was said nowhere, and cannot stand for an objective off
+centre or a part off along the axis. N: one path fell from 89 to 78 % as placed and kept 90 % with its detector set, so the page gives both.
+The light guide's search keeps room for error until Rob decides.
+
+### 261229 The PDA45's window counts in every design (Rob)
+D: part of the detector in the searches, A-coated (Rob's choice; the maker states borosilicate, n = 1.52, and no coating). W: a user's path had the window
+and those found had not, so the comparison was unfair. N: bare, the window costs 6 to 7 points of light at these angles, coated about 0.5.
+261229 N: the PDA45 window bends steep light, so the size x NA ceiling of the fibre form went from 94.5 to 100 %.

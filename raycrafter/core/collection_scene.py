@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 from dataclasses import MISSING, asdict, dataclass, fields, replace
 from numbers import Real
 from typing import Any
@@ -27,13 +28,16 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
+from raycrafter.core.collection_build_errors import GUIDE_ERRORS, BuildErrors, errors_problem
 from raycrafter.core.collection_phantom import PhantomSource, most_light_in, wavelength_nm
+from raycrafter.core.collection_trace import PASSES_AT, RIMS_AT, WINDOW_AT
 from raycrafter.core.detector_parts import (
     DetectorPart,
     check_housing,
     housing_from_plain,
     part_of,
 )
+from raycrafter.core.detector_window import window_data
 from raycrafter.core.glass_path import AIR
 from raycrafter.core.light_guide import check_settings
 from raycrafter.core.state import Detector, DetectorShape
@@ -206,6 +210,9 @@ class CollectionScene:
     free_space_at : str
         Where: ``BEFORE_CUBES`` (between a lens and the first cube), ``BEHIND_CUBES`` (the last cube
         and a lens) or ``BEFORE_DETECTOR`` (the last lens and the detector's housing).
+    build_errors : BuildErrors
+        Behind an objective: how far the parts may be off their places in the simulated builds
+        (``collection_builds``). They do not change what is searched.
     """
 
     source: GuideSource | PhantomSource
@@ -221,6 +228,7 @@ class CollectionScene:
     images_back: bool = False
     free_space_mm: float = 0.0
     free_space_at: str = BEFORE_DETECTOR
+    build_errors: BuildErrors = BuildErrors()
 
     def _air_mm(self, is_there: bool) -> float:
         return max(self.clearance_mm, self.free_space_mm) if is_there else self.clearance_mm
@@ -279,6 +287,8 @@ def check_scene(scene: CollectionScene) -> None:
     ValueError
         With the reason, in words for the user.
     """
+    if problem := errors_problem(scene.build_errors):
+        raise ValueError(problem)
     _check_numbers(scene)
     source = scene.source
     if isinstance(source, PhantomSource):
@@ -548,15 +558,19 @@ def lens_diameter_range_mm(scene: CollectionScene, number: int) -> tuple[float, 
     return narrowest_mm, widest_mm
 
 
-def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
+def detector_array(
+    detector: DetectorChoice, wavelengths_nm: Sequence[float]
+) -> tuple[np.ndarray, float]:
     """The detector as ``collection_trace.PathData.detector`` has it, and how far its active
     area lies behind the front of its housing (0 for one with no housing)."""
     part = detector.part
+    window = window_data(part, wavelengths_nm)
     if part is None:
         half_mm = 0.5 * detector.size_mm
         sine = detector.numerical_aperture
         steepest = 0.0 if sine is None else sine / math.sqrt(1.0 - sine**2)
-        return np.array([half_mm, half_mm, float(detector.shape == SQUARE), steepest]), 0.0
+        sizes = [half_mm, half_mm, float(detector.shape == SQUARE), steepest]
+        return np.array(sizes + window), 0.0
     if part.diameter_mm is not None:
         sizes = [0.5 * part.diameter_mm, 0.5 * part.diameter_mm, 0.0, 0.0]
     else:
@@ -566,7 +580,7 @@ def detector_array(detector: DetectorChoice) -> tuple[np.ndarray, float]:
     for opening in part.openings:
         for depth_mm in (opening.from_mm, opening.to_mm):
             rims += [part.active_depth_mm - depth_mm, 0.5 * opening.diameter_mm]
-    return np.array(sizes + rims), part.active_depth_mm
+    return np.array(sizes + window + rims), part.active_depth_mm
 
 
 def detector_samples(
@@ -607,10 +621,16 @@ def detector_samples(
     L, M = sine * np.cos(turn), sine * np.sin(turn)  # noqa: N806
     N = np.sqrt(1.0 - sine**2)  # noqa: N806
     gets_out = np.ones(count, dtype=bool)
-    for rim in range(4, len(detector), 2):
-        rim_x, rim_y = x + L / N * detector[rim], y + M / N * detector[rim]
+    # In front of the window the ray is as if it came straight from a place a little beside
+    thickness_mm, behind_mm, index = detector[WINDOW_AT:PASSES_AT]
+    shift = thickness_mm * (N / np.sqrt(index**2 - sine**2) - 1.0)
+    from_x, from_y = x + L / N * shift, y + M / N * shift
+    for rim in range(RIMS_AT, len(detector), 2):
+        is_behind = detector[rim] <= behind_mm
+        rim_x = (x if is_behind else from_x) + L / N * detector[rim]
+        rim_y = (y if is_behind else from_y) + M / N * detector[rim]
         gets_out &= np.hypot(rim_x, rim_y) <= detector[rim + 1]
-    start = np.array([x, y, L, M, N])[:, gets_out]
+    start = np.array([from_x, from_y, L, M, N])[:, gets_out]
     return start, most * area * float(gets_out.mean())
 
 
@@ -625,7 +645,7 @@ def ceiling(scene: CollectionScene) -> float:
     Of a phantom's light it is the share in the fullest part of that size x NA, counted from
     photons (``collection_phantom.most_light_in``), and so an estimate. Glass, coatings and the
     cubes are left out, so real designs stay below it."""
-    detector, _depth = detector_array(scene.detector)
+    detector, _depth = detector_array(scene.detector, scene.wavelengths_nm)
     _start, etendue = detector_samples(detector)
     if isinstance(scene.source, PhantomSource):
         return min(1.0, float(most_light_in(scene.source, etendue)))
@@ -731,6 +751,11 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     }
     source = plain["source"]
     kind = source.get("kind", GUIDE) if isinstance(source, dict) else GUIDE
+    start = GUIDE_ERRORS if kind == GUIDE else BuildErrors()
+    if "build_errors" in rest:
+        made(BuildErrors, rest["build_errors"], "The build errors")  # refuses what is wrong
+        start = replace(start, **rest["build_errors"])
+    rest["build_errors"] = start
     if kind not in (GUIDE, PHANTOM):
         raise ValueError(f"A source's kind is {GUIDE} or {PHANTOM}, not {kind!r}")
     if isinstance(source, dict):
@@ -772,7 +797,9 @@ def recipe_a(
     (``clearance_mm``, ``wavelengths_nm``, ``suppliers``, ``longest_mm``, ``free_space_mm``).
     """
     settings = {"any_placing": lenses > 2, **settings}
-    if source is not None:
+    if source is None:
+        settings.setdefault("build_errors", GUIDE_ERRORS)
+    else:
         settings.setdefault("wavelengths_nm", (wavelength_nm(source),))
     cube_parts = [CageCube(cube, REFLECTED), CageCube(cube, STRAIGHT)][:cubes]
     parts: list = [LensSlot()]

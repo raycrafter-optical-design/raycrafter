@@ -168,7 +168,13 @@ def _look_up_kernel(
                 for z in range(len(landed)):
                     reach = to_detector_mm[each, choice, z]
                     landed[z] += weight * _on_detector(
-                        path.detector, soft_mm, x + L / N * reach, y + M / N * reach, L / N, M / N
+                        path.detector,
+                        variant,
+                        soft_mm,
+                        x + L / N * reach,
+                        y + M / N * reach,
+                        L / N,
+                        M / N,
                     )
             z = np.argmax(landed)
             if landed[z] > best[each]:

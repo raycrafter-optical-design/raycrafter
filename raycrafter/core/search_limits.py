@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 import numpy as np
 
 from raycrafter.core import fast_trace, plate_tilt
+from raycrafter.core.build_limits import BuildLimits
 from raycrafter.core.dispersion import (
     broadened_pulse_fs,
     compute_dispersion,
@@ -90,6 +91,8 @@ class SearchLimits:
         The longest it may be behind the design. It needs ``pulse_fs``.
     pulse_wavelength_nm : float or None
         Where the dispersion is taken. None: the middle wavelength of the search.
+    build_limits : BuildLimits
+        How far the parts may be off in the simulated builds, for the searches that make them.
     """
 
     free_space_mm: float | None = None
@@ -98,6 +101,11 @@ class SearchLimits:
     pulse_fs: float | None = None
     longest_pulse_fs: float | None = None
     pulse_wavelength_nm: float | None = None
+    build_limits: BuildLimits = BuildLimits()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.build_limits, dict):  # as the search's own process is sent it
+            object.__setattr__(self, "build_limits", BuildLimits(**self.build_limits))
 
     @property
     def gdd_limit_fs2(self) -> float | None:

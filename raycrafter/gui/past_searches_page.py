@@ -32,7 +32,9 @@ from raycrafter.core.past_search_words import (
     when_in_list,
 )
 from raycrafter.core.saved_searches import SavedSearch
+from raycrafter.gui import trash
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX
+from raycrafter.gui.result_files import OPEN_RESULTS, OPEN_TIP
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.tool_icons import delete_icon
 
@@ -105,7 +107,11 @@ class PastRow(QFrame):
         self.cross.setFlat(True)
         self.cross.setAutoDefault(False)
         self.cross.setFixedSize(QSize(CROSS_PX, CROSS_PX))
-        self.cross.setToolTip("Remove this search")
+        self.cross.setToolTip(
+            f"Move this search to the {trash.TRASH_NAME}"
+            if trash.THERE_IS_ONE
+            else "Delete this search"
+        )
         self.cross.setAccessibleName(f"Remove {saved.name}, {saved.asked}")
         self.setAccessibleName(
             ", ".join(
@@ -205,12 +211,15 @@ class PastSearchesPage(QWidget):
         Remove this one.
     clear_wanted()
         Remove them all; the window asks first.
+    open_wanted()
+        Open results from a file.
     """
 
     opened = pyqtSignal(object)
     change_wanted = pyqtSignal(object)
     remove_wanted = pyqtSignal(object)
     clear_wanted = pyqtSignal()
+    open_wanted = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -242,7 +251,15 @@ class PastSearchesPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         layout.addWidget(paper, 1)
-        layout.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.open_button = QPushButton(OPEN_RESULTS)
+        self.open_button.setAutoDefault(False)
+        self.open_button.setToolTip(OPEN_TIP)
+        self.open_button.clicked.connect(self.open_wanted)
+        under = QHBoxLayout()
+        under.addWidget(self.open_button)
+        under.addStretch(1)
+        under.addWidget(self.clear_button)
+        layout.addLayout(under)
 
     def show_searches(
         self,

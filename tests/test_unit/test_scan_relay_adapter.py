@@ -89,6 +89,20 @@ def test_each_goal_has_a_form_of_its_own_with_no_row_to_choose_it():
     assert "next mirror" not in " ".join([to_objective.sentence, *rows])
 
 
+def test_between_mirrors_the_words_are_of_relay_lenses():
+    said = []
+
+    def stop():
+        return True
+
+    result = adapter.run(mirror_values(), said.append, stop)
+    assert "Trying relay lens pairs" in said[0].stages and "tube" not in " ".join(said[0].stages)
+    assert result.report.stopped
+    said.clear()
+    adapter.run(values_with(), said.append, stop)
+    assert "Trying scan and tube lens pairs" in said[0].stages
+
+
 @pytest.mark.parametrize("to_mirror", [False, True])
 def test_each_form_starts_with_the_room_and_length_of_its_own_goal(to_mirror):
     values = adapter.joined_form(to_mirror).starting_values()

@@ -610,6 +610,11 @@ D: `c.image_gives_way`: the edit is made with the IP out of the way, the IP then
 W: the IP follows the last lens, so as an obstacle it let a lens go only its gap to the IP - 1 mm with each mouse event (0.9 mm for a Nikon 16x).
 X: refocusing between small steps (one trace per mm); no obstacle for what does not focus (an iris would jump past a focus it cannot move).
 
+### 261229 A path with a phantom and an objective is measured as a whole bench
+D: not rebuilt from catalogue lenses; the search's photons are traced through it. The search takes air behind the objective.
+W: Rob: a valid design with a phantom and an objective should add, however it was built. Rebuilding counted the objective and windows as lenses (8 of 5)
+and refused. Water left behind an objective gave the search angles 1.33 times too small. X: lifting the limit of five lenses only.
+
 ### 261229 The user's own designs are judged as they made them (#609)
 D: (the operator) added from the bench, a project file or a named design, during a search or on its results; only the focus is set, the lenses and gaps stay.
 A design that misses what was asked is listed with a note of what differs; refused only if it cannot be judged. W: the question is how good the design
@@ -624,3 +629,4 @@ D: (the operator) an instrument from a paper may hold scanners: the parabolic sc
 D: a kind with a `Publication` is placed whole, with the paper's light, after a window that says what it is and links the paper. One input, the scan angle; Detach for anything else.
 W: #453's reasons were three builders beside the hand-built way, and mirrors unlike the real parts. Here the example and the instrument share one builder, and its results show no clip check of their own: the bench's do.
 D: Help's scanning examples keep the version from catalogue parts, renamed to say so. X: both there: the same thing twice.
+261229 D: results as one file + benches as an extra, not benches alone: they lose ranking, builds, settings (#620, Rob agreed).

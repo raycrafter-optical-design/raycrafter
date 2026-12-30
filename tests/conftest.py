@@ -33,6 +33,21 @@ def private_saved_searches(monkeypatch, tmp_path):
     return folder
 
 
+@pytest.fixture(autouse=True)
+def private_trash(monkeypatch, tmp_path):
+    """Keep what tests remove out of the user's own Trash. Returns the folder that stands for it."""
+    folder = tmp_path / "trash"
+
+    def move(path):
+        folder.mkdir(exist_ok=True)
+        path.rename(folder / path.name)
+        return True
+
+    monkeypatch.setattr("raycrafter.gui.trash.move_to_trash", move)
+    monkeypatch.setattr("raycrafter.gui.trash.THERE_IS_ONE", True)
+    return folder
+
+
 @pytest.fixture
 def focused_model() -> OpticalModel:
     """A bench with one ACT508-200-A (f = 200 mm), a 10 mm collimated beam, autofocused."""

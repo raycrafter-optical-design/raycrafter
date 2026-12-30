@@ -17,7 +17,9 @@ from raycrafter.core import (
     collection_results,
     expander_adapter,
     lens_search,
+    lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     search_adapter,
     search_finish,
     search_forms,
@@ -168,8 +170,8 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     )
     figures = " \u00b7 ".join(f"{value:.2f} {where}" for where, value in best.places)
     assert design_figures(measure, best) == figures
-    assert practice_words(measure, best) == f"tolerancing suggests {best.value:.2f} in practice"
-    assert report.order_words.startswith("In order of what tolerancing suggests in practice")
+    assert practice_words(measure, best) == f"{best.value:.2f} in practice"
+    assert report.order_words.startswith("In order of the Strehl ratio in practice")
     assert "Tolerancing the best designs" in told[-1].stages
     assert "built" not in report.summary and "worst place" in report.summary
     assert best.tie_group == 1 and best.low <= best.value <= best.high
@@ -351,7 +353,7 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))
     best = report.designs[0]
-    assert report.measure.mark == pytest.approx(94.5, abs=0.5)
+    assert report.measure.mark == pytest.approx(100.0, abs=0.5)  # its window lets a little more in
     assert best.low <= best.value <= best.high < report.measure.mark
     facts = {fact.name: fact.value for fact in best.facts}
     whole = float(facts["As the bench shows it"].removesuffix(" %"))
@@ -502,8 +504,7 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
     advice = adjustments.beside_as_built(advice, 0.79, 0.7, built.adjusted_gap)
     (told,) = strehl_adapter._adjustments(advice, built, True, set_gap)
     assert told.gain == (
-        f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
-        + said
+        f"With only the focus set, {before} in practice; with this too, {after}." + said
     )
     if before != 0.78:  # the sentence for scripts is written again with the numbers
         assert f"{before} \u2192 {after}" in advice.advice
@@ -523,8 +524,7 @@ def test_a_gap_that_is_set_in_the_list_but_not_worth_it_is_told():
     )
     *_, told = strehl_adapter._advice(advice, built, "the camera", 1)
     assert told == (
-        "The 0.79 above is with the first gap set too. With only the focus set, tolerancing "
-        "suggests 0.78."
+        "The 0.79 above is with the first gap set too. With only the focus set, 0.78 in practice."
     )
 
 
@@ -554,7 +554,7 @@ def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
     minutes."""
     values = collection_adapter.joined_form().starting_values()
     search = collection_adapter.SEARCH
-    for cubes, share in ((0, 0.68), (1, 0.08)):
+    for cubes, share in ((0, 0.52), (1, 0.05)):
         scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
         told = []
         progress = collection_adapter._Progress(scene, told.append)
@@ -615,3 +615,14 @@ def test_a_space_next_to_a_cube_needs_one():
     with pytest.raises(ValueError, match="kept free at one of"):
         check_scene(recipe_a(free_space_mm=5.0, free_space_at="somewhere"))
     assert scene_from_plain(scene_to_plain(scene)) == scene
+
+
+def test_every_step_of_the_progress_pages_says_what_is_being_done():
+    steps = [
+        *strehl_adapter.STAGE_NAMES.values(),
+        *collection_adapter.STAGES,
+        *(name for _start, name in lens_swap_adapter.STAGES),
+        *scan_relay_adapter.NAMES.values(),
+        *scan_relay_adapter.MIRROR_NAMES.values(),
+    ]
+    assert not [step for step in steps if not step.split()[0].endswith("ing")]

@@ -85,7 +85,9 @@ def test_a_design_made_to_collect_light_has_it_first_and_no_spot_radius():
     assert comparison_metrics.LIGHT_COLLECTED in values
     assert not any(name.startswith("RMS") for name in values)
     html = comparison_metrics.summary_table_html(["a"], [values])
-    assert html.index("Light collected") < html.index("Effective focal length")
+    assert "Light collected" in html
+    for imaging in ("Effective focal length", "f-number", "Strehl"):
+        assert imaging not in html
     assert "the spot is for" not in html
     assert not comparison_metrics.is_detector_design(singlet().state)
 

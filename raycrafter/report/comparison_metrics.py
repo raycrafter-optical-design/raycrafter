@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import math
 from dataclasses import dataclass, replace
+from typing import Any
 
 from raycrafter.core import availability
 from raycrafter.core.collimation import compute_collimation
@@ -70,6 +71,12 @@ class SearchFigures:
         Of lenses onto a detector, the light that the search ranks by.
     light_name : str
         What that is called (``search_report.LIGHT_NAMES``).
+    builds, builds_set : tuple of float
+        The Strehl ratio of every simulated build, and of the same ones with the scanner set.
+    wavelengths_nm : tuple of float
+        The colours that the search judged.
+    facts : tuple of (str, str, str)
+        What else the search says of the design: a name, the figure, and what it is of.
     """
 
     practice: float | None = None
@@ -80,6 +87,20 @@ class SearchFigures:
     colour_count: int = 0
     light_percent: float | None = None
     light_name: str = LIGHT_IN_A_MOUNT
+    builds: tuple[float, ...] = ()
+    builds_set: tuple[float, ...] = ()
+    wavelengths_nm: tuple[float, ...] = ()
+    facts: tuple[tuple[str, str, str], ...] = ()
+
+
+def figures_from_plain(plain: dict) -> SearchFigures:
+    """The figures that ``dataclasses.asdict`` was given, also once they went through JSON, which has no
+    tuples."""
+    kept: dict[str, Any] = {
+        key: tuple(value) if isinstance(value, list) else value for key, value in plain.items()
+    }
+    kept["facts"] = tuple(tuple(each) for each in plain.get("facts", ()))
+    return SearchFigures(**kept)
 
 
 @dataclass(frozen=True)
@@ -171,19 +192,27 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
             if collection.is_of_all_light:
                 values[OF_ALL_THE_GUIDE_SENDS] = 1.0
         values[name] = 100.0 * collection.delivered
+    collects = is_detector_design(state)
+    if collects:  # figures of an image say nothing of it
+        for name in ("Effective focal length", "Back focal length", "f-number"):
+            values.pop(name, None)
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
-    if spot.has_light and not collimation.is_collimated and not is_detector_design(state):
+    if spot.has_light and not collimation.is_collimated and not collects:
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
     # With every field on the axis the sweep goes to a default angle; only the axis counts then.
     off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
-    worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    worst = (
+        None
+        if collects
+        else worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
     # Without a microscope objective's own losses, as the design report has it (#429).

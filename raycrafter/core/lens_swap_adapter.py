@@ -100,13 +100,13 @@ CHANGED_BEFORE = "the design on the bench has changed. Use the lens's menu again
 PRESENT_KEY, TURNED_KEY = "present", "present turned"
 # Each stage: how its sentences begin, and its name
 STAGES = (
-    ("Checking the design", "Look at your design"),
-    ("The present lens", "Set the gaps again with your own lens"),
-    ("Choosing", "Choose the lenses to try"),
-    ("Lens ", "Try each lens, the most promising first"),
-    ("A second look", "Look again at the best"),
-    ("The full search", "Set the gaps of the best in full"),
-    ("Checking the best", "Check the best in full"),
+    ("Checking the design", "Looking at your design"),
+    ("The present lens", "Setting the gaps again with your own lens"),
+    ("Choosing", "Choosing the lenses to try"),
+    ("Lens ", "Trying each lens, the most promising first"),
+    ("A second look", "Looking again at the best"),
+    ("The full search", "Setting the gaps of the best in full"),
+    ("Checking the best", "Checking the best in full"),
 )
 
 

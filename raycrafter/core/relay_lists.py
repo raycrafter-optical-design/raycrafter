@@ -182,6 +182,7 @@ def part_task(task: RelayTask, focal_mm: float, is_tube: bool, alone: bool) -> S
         telecentric_limit_deg=APART_TELECENTRIC_DEG if alone else LIST_TELECENTRIC_DEG,
         scan_error_limit_percent=APART_SCAN_ERROR_PERCENT if alone else LIST_SCAN_ERROR_PERCENT,
         mounting_loss_weight=task.mounting_loss_weight,
+        mount=task.mount,
     )
 
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from raycrafter.core.collection_build_errors import errors_in_words
+from raycrafter.core.collection_builds import BUILDS
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
@@ -156,7 +158,7 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
             "share from its centre and from its edge is given beside the whole.",
             "The light is counted on photons, so each share has a statistical error. The bench's own "
             "figure follows other and more photons. Designs closer than these errors are about the same.",
-            "Lenses are taken as perfectly centred. What the objective's own glass takes is left out.",
+            "What the objective's own glass takes is left out.",
         ]
         if starts_at(source) == "back aperture" and source.to_first_lens_mm is None:
             taken.append(
@@ -174,9 +176,7 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
             taken.append(f"{source.room_mm:g} mm are kept free behind the objective.")
     else:
         warned_of = "point of the guide"
-        taken = [
-            "Lenses are taken as perfectly centred, the guide as even over its core and within its NA."
-        ]
+        taken = ["The guide is taken as even over its core and within its NA."]
     if scene.detector.numerical_aperture is not None:
         taken.append(
             f"The light guide takes what lands on its core within its NA of "
@@ -193,6 +193,12 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
             "The guide stands where the two lenses image the objective's back, to first order: the light "
             "stays in place there while the laser scans."
         )
+    target = "detector" if scene.detector.numerical_aperture is None else "light guide"
+    taken.append(
+        f"The shares are of the design as drawn. {BUILDS} builds of each are simulated too, each part off "
+        "its place by up to: "
+        f"{errors_in_words(scene.build_errors, target, scene.source_name)}."
+    )
     notes = [
         f"Lens mounts are not modelled: glass stays {scene.clearance_mm:g} mm clear of the "
         f"{scene.source_name}, "
@@ -205,7 +211,7 @@ def search_notes(outcome: SearchOutcome, designs: Sequence[FoundDesign]) -> list
         f"{warned_of} and counts light that misses the detector, so it can be far more than the two shares differ.",
         *taken,
         f"Designs with the same rank deliver within {100 * SAME_SHARE:g} point of each other: choose "
-        "among them by room for error (they are in that order), length or lenses to buy.",
+        "among them by what nine builds in ten reach (they are in that order), length or lenses to buy.",
     ]
     for prepared in outcome.prepared[:1]:
         for slot, left_out in enumerate(prepared.left_out):

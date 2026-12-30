@@ -452,14 +452,15 @@ def _advice(
     # Some of the builds traced: with the focus alone, and with all that is worth it
     left = comparison.as_set(chosen, travels, precisions)
 
-    def traced_builds(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
-        """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced."""
+    def traced_builds(jobs: list[np.ndarray], count: int, gone: float) -> list[np.ndarray]:
+        """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced; ``gone`` of the
+        progress was made before, and this is a fifth of it."""
         strehls = []
         for number, rows in enumerate(jobs):
             values = []
             for build in range(count):
                 tell(
-                    0.6 + 0.4 * (number + build / count) / len(jobs),
+                    gone + 0.2 * (number + build / count) / len(jobs),
                     f"Tracing build {build + 1} of {count}",
                 )
                 values.append(traced(errors_of(model.coordinates, rows[build])))
@@ -471,7 +472,7 @@ def _advice(
     differences = [
         float(np.mean(seen - modelled[:count]))
         for seen, (_, modelled) in zip(
-            traced_builds([rows for rows, _ in ends], count), ends, strict=True
+            traced_builds([rows for rows, _ in ends], count, 0.6), ends, strict=True
         )
     ]
     model_error = abs(differences[-1] - differences[0])
@@ -481,7 +482,7 @@ def _advice(
             comparison.as_set(chosen[:number], travels[:number], precisions[:number])
             for number in range(len(chosen) + 1)
         ]
-        ladder = traced_builds(rungs, count)
+        ladder = traced_builds(rungs, count, 0.8)
         gains = np.diff([np.median(each) for each in ladder])
         worth = next(
             (number for number, gain in enumerate(gains) if gain < WORTH_STREHL), len(gains)

@@ -172,7 +172,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `LIGHT_COLLECTED` (the bench's, whole glass; `WHOLE_GLASS_NOTE` says why). A search passes what its list and card show with each design (`SearchFigures`,
   `g.search_list.compared_figures`): the rows Strehl ratio in practice (range under it), Length, Telecentric to within.
   A detector design (`is_detector_design`: a light guide or tissue, and a detector) has Light collected first (of a
-  guide: "of all the guide sends", #540) and no spot radius. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
+  guide: "of all the guide sends", #540) and no spot radius. `r.comparison_collection`: the page for designs of a phantom path (`comparison_request(..., scene)`): which to build, what has to be right,
+  where the light goes, what to build; no Strehl ratio, MTF or distortion. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
   heights stretched if they would be too low, one under the other at page width for very long benches; no black box
   stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
   `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
@@ -205,7 +206,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
   tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
   and `draw_scattered_light` (the window's 90 % band and sample rays from `c.scattered_paths`, `palette.SCATTERED_*`, under the
-  fields' rays; none for folded designs; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
+  fields' rays; a folded design's straight on, as the diagram; the report calls `phantom_report.scattered_light_paths`). `fitted_z_range(state, range,
   collimated)`: a collimated output without a detector ends behind the last lens, not at a far image plane (#334).
 - `r.parts_list_report` (#594): `parts_list_card`, the "Parts list" section (`c.parts_list`); element numbers
   from 0, as the report's Parts table and the window.
@@ -321,3 +322,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 
 ## Log
 In `log/report3d.md`: read it only before changing or reversing a decision; add new entries there.
+
+- `r.comparison_parts`: letters, cards, tables and `builds_strips` (every build a dot), shared by the two pages of
+  the searches, `r.comparison_collection` (light) and `r.comparison_imaging` (image; #622). `r.comparison` picks: a
+  `CollectionScene`, an `ImageScene` with builds (or a collimator), else the plain page.

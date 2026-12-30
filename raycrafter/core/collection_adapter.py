@@ -7,7 +7,6 @@ tissue phantom on the bench. ``run`` is the search from the values of either to 
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -27,11 +26,14 @@ from raycrafter.core.collection_bench_form import (
     PAIR,
     TO_LENS,
     Bench,
+    build_rows,
     into_guide_form,
     is_into_guide,
     phantom_form,
     source_of,
 )
+from raycrafter.core.collection_build_errors import GUIDE_ERRORS, errors_in_words, errors_of
+from raycrafter.core.collection_builds import BUILDS, TRAVEL_MM
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
@@ -55,7 +57,6 @@ from raycrafter.core.collection_scene import (
     into_guide,
     recipe_a,
 )
-from raycrafter.core.collection_scene import ceiling as ceiling_of
 from raycrafter.core.collection_search import Candidate, search_collection
 from raycrafter.core.collection_words import free_words, placing_lines
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm
@@ -80,6 +81,7 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_forms import (
     COLOURS,
     FREE_SPACE,
+    ONTO_DETECTOR,
     OWN_DETECTOR,
     PULSE,
     USUAL_CUBE,
@@ -107,7 +109,7 @@ from raycrafter.core.search_sketch import (
     onto_detector,
     pair_into_guide,
 )
-from raycrafter.core.state import OpticalState, detector_from_dict
+from raycrafter.core.state import OpticalState, detector_from_dict, state_from_dict
 from raycrafter.core.strehl_adapter import lens_counts_shown, why_not_the_first
 from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.optomech import load_part
@@ -118,6 +120,7 @@ FIRST_TRY_KEY = "first try"
 # In per cent of the light. The bench's error is the spread of a few runs, which agree by chance now
 # and then: a figure counted on photons is never shown as having none
 LEAST_ERROR_SHOWN = 0.1
+WORST_SHOWN_PERCENT = 3.0  # of the builds, the rest stand at the scale's end
 USUAL_CAGE = "30 mm cage"
 ROOM_FOR_LENSES_MM = 150.0  # of the longest design to start with, beside the cubes
 FOR_A_PAIR_MM = 100.0  # more for a 4f pair, whose light comes to a focus between the lenses
@@ -126,23 +129,23 @@ HARDLY_MORE_PERCENT = 1.0  # than the best: what a pair that was ruled out could
 MOST_ORDERS = 6  # of the lenses among the cubes, that the report lists with their best share
 READ, BOUNDS, SEARCH, TUNE, CHECK = range(5)
 STAGES = (
-    "Read the lenses",
-    "Work out what each lens can do at best",
-    "Set the gaps of the likeliest",
-    "Set the gaps of the best finely",
-    "Check the best in full",
+    "Reading the lenses",
+    "Working out what each lens can do at best",
+    "Setting the gaps of the likeliest",
+    "Setting the gaps of the best finely",
+    "Checking and building the best",
 )
 # About what share of the time each takes with one kind of cube, by the number of lenses. Four
 # lenses have no bounds to work out
 SHARES = {
-    2: (0.12, 0.53, 0.08, 0.23, 0.04),
-    3: (0.02, 0.10, 0.75, 0.10, 0.03),
-    4: (0.01, 0.0, 0.89, 0.08, 0.02),
-    5: (0.01, 0.0, 0.92, 0.05, 0.02),
+    2: (0.07, 0.30, 0.05, 0.13, 0.45),
+    3: (0.02, 0.08, 0.57, 0.08, 0.25),
+    4: (0.01, 0.0, 0.79, 0.07, 0.13),
+    5: (0.01, 0.0, 0.85, 0.04, 0.10),
 }
-SHARES_INTO_GUIDE = (0.1, 0.0, 0.6, 0.2, 0.1)
+SHARES_INTO_GUIDE = (0.06, 0.0, 0.34, 0.12, 0.48)
 # With no cube between two lenses nearly every pair could be the best, so none is ruled out early
-SHARES_OF_TWO_WITHOUT_CUBES = (0.07, 0.14, 0.68, 0.09, 0.02)
+SHARES_OF_TWO_WITHOUT_CUBES = (0.05, 0.10, 0.52, 0.07, 0.26)
 # How the engine's notes on a lens read here
 GLASS_NOTE = re.compile(r"^(.+): no absorption data for .+; taken as clear$")
 BENCH_NOTE = "The bench warns: "
@@ -150,8 +153,14 @@ ELEMENT = re.compile(r"\belement (\d+)\b")  # as the bench counts, which has the
 
 
 def joined_form() -> SearchForm:
-    """The form for the light of a guide, with only the rows the search takes."""
-    form = without_rows(onto_detector_form(ceiling, sketch_of), *NOT_TAKEN)
+    """The form for the light of a guide, with only the rows the search takes, and those for the limits
+    of the simulated builds."""
+    form = _form_without_builds()
+    return replace(form, rows=(*form.rows, *build_rows(source="Guide", start=GUIDE_ERRORS)))
+
+
+def _form_without_builds() -> SearchForm:
+    form = without_rows(onto_detector_form(sketch_of), *NOT_TAKEN)
     form = with_follower(form, "longest", usual_length_mm)
 
     def problem(values: Values) -> tuple[str, str]:
@@ -184,7 +193,7 @@ def joined_form() -> SearchForm:
 def joined_phantom_form(now: Bench) -> SearchForm:
     """The form for the light of the tissue phantom and the objective on the user's bench, which
     ``now`` gives as it is by then."""
-    form = phantom_form(joined_form(), now)
+    form = phantom_form(_form_without_builds(), now)
     return replace(form, sketch=lambda values: sketch_of(values, now()))
 
 
@@ -207,7 +216,7 @@ def joined_into_guide_form(now: Bench) -> SearchForm:
 @lru_cache(maxsize=1)
 def _guide_values() -> dict[str, float]:
     """What the form for a guide starts with in the rows that only a guide has."""
-    start = onto_detector_form(ceiling, sketch_of).starting_values()
+    start = onto_detector_form(sketch_of).starting_values()
     return {key: start[key] for key in ("source_mm", "aperture", FROM_NM, TO_NM)}
 
 
@@ -252,6 +261,7 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
             suppliers=suppliers_of(values),
             preferred_supplier=preferred_of(values),
             longest_mm=values["longest"],
+            build_errors=errors_of(values),
             **_free_of(values),
         )
     values = {**_guide_values(), **values}
@@ -268,8 +278,26 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
         **_free_of(values),
     )
     if source is None:  # a phantom's light has a colour of its own
-        scene = replace(scene, wavelengths_nm=wavelengths_of(values))
+        scene = replace(
+            scene,
+            wavelengths_nm=wavelengths_of(values),
+            build_errors=errors_of(values, GUIDE_ERRORS),
+        )
+    else:
+        scene = replace(scene, build_errors=errors_of(values))
     return replace(scene, detector=detector_of(values))
+
+
+def asked_scene(
+    key: str, values: Values, bench: Mapping[str, Any] | None
+) -> CollectionScene | None:
+    """What a search for a collection path (``key``: which search) was asked for, from the values it was
+    started with and the bench it began with (``state_to_dict`` data); None for any other search."""
+    if key == ONTO_DETECTOR:
+        return scene_of(values)
+    if bench is None or not is_phantom(values):
+        return None
+    return scene_of(values, source_of(values, state_from_dict(dict(bench))))
 
 
 def _sizes_of(values: Values) -> CollectionScene:
@@ -386,25 +414,6 @@ def _drawn_cube(cube: CageCube) -> str:
     return USUAL_CUBE if cube.part == ANY_CUBE else cube.part
 
 
-def ceiling(values: Values) -> float | None:
-    """The most of the light (0 to 1) that any lenses could bring to the detector; None behind an
-    objective, where the search itself has to count it."""
-    if is_phantom(values):
-        return None
-    return _ceiling(
-        values["source_mm"],
-        values["aperture"],
-        json.dumps({key: values[key] for key in ("detector", OWN_DETECTOR)}),
-    )
-
-
-@lru_cache(maxsize=64)  # it is asked for at each letter that is typed
-def _ceiling(source_mm: float, aperture: float, detector: str) -> float:
-    """``ceiling``, with the values of the detector as JSON, which the cache can tell apart."""
-    scene = recipe_a(source_mm, aperture, cubes=0)
-    return ceiling_of(replace(scene, detector=detector_of(json.loads(detector))))
-
-
 # ------------------------------------------------------------------- the progress
 
 
@@ -467,7 +476,7 @@ class _Progress:
             value=100.0 * candidate.score,
             low=None,
             high=None,
-            drawing=drawing_of(design_state(prepared, chosen, gaps)),
+            drawing=drawing_of(design_state(prepared, chosen, gaps), straight=True),
         )
         self.teller.measure = _measure(100.0, None, prepared.scene)
 
@@ -532,6 +541,12 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         benches[FIRST_TRY_KEY] = first.state
     has_ties = len(set(groups)) < len(groups)
     figures = [100.0 * design.score_range[0] for design in result.designs]
+    # The scale has room for all but the few worst builds of every design
+    figures += [
+        100.0 * float(np.percentile(design.builds.as_placed, WORST_SHOWN_PERCENT))
+        for design in result.designs
+        if design.builds is not None
+    ]
     report = SearchReport(
         asked=asked,
         measure=_measure(min(figures), 100.0 * result.ceiling, result.scene),
@@ -558,8 +573,8 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         ),
         order_words=(
             "Shares of the light that the objective collects. " * result.scene.from_objective
-            + "Equally good designs are in order of how much they forgive a lens off its place."
-            * has_ties
+            + "Equally good designs are in order of what nine builds in ten reach." * has_ties
+            + f" In the builds each part is off by up to: {_errors_words(result.scene)}."
         ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
@@ -578,7 +593,7 @@ def _measure(lowest: float, ceiling_percent: float | None, scene: CollectionScen
         explanation=(
             f"Share of {whose}, less what glass and coatings lose; light outside a lens's "
             "stated clear aperture is not counted, as a mount may block it. Every lens is taken as "
-            "perfectly centred"
+            "perfectly centred in the first figure"
         ),
         lowest=max(0.0, min(50.0, 10.0 * math.floor(lowest / 10.0))),
         highest=100.0,
@@ -614,12 +629,16 @@ def reported(
         value=100.0 * design.score,
         low=100.0 * low,
         high=100.0 * high,
-        drawing=drawing_of(design.state),
+        drawing=drawing_of(design.state, straight=True),
         tie_group=group,
         facts=_facts(design, scene, ceiling),
         adjustments_known=False,
         notes=tuple(_note(each, _lens_numbers(design)) for each in design.notes),
         title=title,
+        in_builds=None if design.builds is None else 100.0 * design.builds.at_least,
+        builds=()
+        if design.builds is None
+        else tuple(round(100.0 * float(each), 1) for each in design.builds.as_placed),
     )
 
 
@@ -683,14 +702,24 @@ def _facts(design: FoundDesign, scene: CollectionScene, ceiling: float) -> tuple
             facts.append(Fact(f"The cube to lens {number + 1}", f"{before:.1f} mm"))
         else:
             facts.append(Fact(f"Lens {number} to lens {number + 1}", f"{behind + before:.1f} mm"))
-    facts.append(
-        Fact(
-            "With all parts a little smaller",
-            f"{100.0 * design.room_for_error:.0f} %",
-            f"lenses 10 % and the {_target(scene)} 20 %: the more is left, the more it forgives",
-        )
-    )
+    if design.builds is not None:
+        facts[:0] = [
+            Fact(
+                "Nine builds in ten reach",
+                f"{100.0 * design.builds.at_least:.0f} %",
+                errors_in_words(design.builds.errors, _target(scene), scene.source_name),
+            ),
+            Fact(
+                f"Adjusting {_target(scene)} x/y/z",
+                f"{100.0 * design.builds.adjusted_at_least:.0f} %",
+                f"nine in ten, slid along x, y and z for most light, up to {TRAVEL_MM:g} mm",
+            ),
+        ]
     return tuple(facts)
+
+
+def _errors_words(scene: CollectionScene) -> str:
+    return errors_in_words(scene.build_errors, _target(scene), scene.source_name)
 
 
 def _target(scene: CollectionScene) -> str:
@@ -700,11 +729,12 @@ def _target(scene: CollectionScene) -> str:
 
 def _into_first(design: FoundDesign) -> Fact:
     """How much of the light gets into the first lens: the rest is what a wider one would catch."""
-    diameter_mm = load_catalog()[design.lenses[0]].outer_diameter_mm
+    entry = load_catalog().get(design.lenses[0])  # the user's own lens may be in no catalogue
+    wide = "" if entry is None else f"it is {entry.outer_diameter_mm:g} mm wide: "
     return Fact(
         "Into the first lens",
         f"{100.0 * design.into_first_lens:.0f} %",
-        f"it is {diameter_mm:g} mm wide: the rest passes beside its clear aperture",
+        f"{wide}the rest passes beside its clear aperture",
     )
 
 
@@ -774,6 +804,11 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
         )
     else:
         lines.append(result.statement)
+    if result.designs:
+        lines.append(
+            f"Each design was built {BUILDS} times on the computer, every part off its place by up to: "
+            f"{_errors_words(scene)}."
+        )
     if result.ceiling < 1.0:
         lines.append(_ceiling_words(result))
     if result.designs:
@@ -825,7 +860,10 @@ def _left_out(result: CollectionSearchResult) -> tuple[str, ...]:
         )
     if result.scene.detector.numerical_aperture is not None:
         lines.append("What the light guide's face reflects, and what is lost along it.")
-    lines.append("Errors in the building: every lens is taken as perfectly centred.")
+    lines.append(
+        "In the simulated builds: windows and the walls of cubes off their places, a tilted "
+        f"{result.scene.source_name} or {_target(result.scene)}."
+    )
     return tuple(lines)
 
 

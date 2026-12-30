@@ -31,7 +31,6 @@ from raycrafter.core.build_model import imaging_model
 from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
-from raycrafter.core.mount_presets import DEFAULT_MOUNT
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.oriented_lenses import SearchLenses
 from raycrafter.core.relay_lists import SearchedRelays, searched_relays
@@ -139,6 +138,7 @@ MEASURED_PER_DESIGN = 2.0  # relays that RayCrafter measures, for each that is w
 EXTRA_AS_BUILT = 0
 MODEL_BUILDS = 300
 SYMMETRIC_MEASURED = 3  # mirror pairs that RayCrafter measures, to choose the best
+SAME_GAP_MM = 0.1  # gaps this near each other count as the same
 COMPARED_BUILDS = 20  # of each pair to buy, as in the scan lens search
 # Shares of the whole time: the lists, RayCrafter's check; the builds and the advice have the rest
 SEARCH_SHARE, CHECK_SHARE, ADVICE_SHARE = 0.78, 0.09, 0.06
@@ -179,6 +179,7 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
         wander_limit=request.wander_limit_percent / 100.0,
         back_aperture_mm=request.back_aperture_mm,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
+        mount=request.build_limits.mount,
         gdd_fs2=(
             None if largest is None else gdd_of_lenses(lenses.oriented, request.pulse_wavelength_nm)
         ),
@@ -205,7 +206,7 @@ def _of_relays(
     count = relays.scan_count
     traced, _, _, _ = task.trace_at(relays.combination, relays.gaps_mm, relays.mirror_mm)
     losses = mounting_loss_waves(
-        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light
+        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light, task.mount
     )
     focal = task.focal_length(relays.combination[:, :count], relays.gaps_mm[:, : count - 1])
     tube = task.focal_length(relays.combination[:, count:], relays.gaps_mm[:, count:])
@@ -587,7 +588,7 @@ def _same_relay(symmetric: RelayDesign, designs: list[RelayDesign]) -> RelayDesi
 
     for design in designs:
         if (design.scan_count, design.parts) == (symmetric.scan_count, symmetric.parts) and all(
-            abs(one - other) <= DEFAULT_MOUNT.gap_mm
+            abs(one - other) <= SAME_GAP_MM
             for one, other in zip(in_the_halves(design), in_the_halves(symmetric), strict=True)
         ):
             return design
@@ -821,7 +822,8 @@ def find_scan_relays(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer for "
             "a relay clearly behind the best. A build counts by its worst scan angle at its worst "
             f"wavelength of {', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as "
-            f"good from {GOOD_STREHL:g}. " + tolerance_sentence(has_image=False)
+            f"good from {GOOD_STREHL:g}. "
+            + tolerance_sentence(request.build_limits, has_image=False)
         )
         covered.append(
             "In a relay that spacing is the distance between scan lens and tube lens"

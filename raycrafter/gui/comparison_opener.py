@@ -15,6 +15,8 @@ import webbrowser
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
+from raycrafter.core.collection_scene import CollectionScene
+from raycrafter.core.image_scene import ImageScene
 from raycrafter.report.comparison import ComparedDesign, comparison_request
 from raycrafter.report.comparison_metrics import is_detector_design
 from raycrafter.report.page_server import PageServer
@@ -52,10 +54,16 @@ class ComparisonOpener(QObject):
         self._fetched.connect(self._on_fetched)
         self._shown.connect(self._on_shown)
 
-    def open(self, designs: list[ComparedDesign], searched_for: str = "") -> None:
+    def open(
+        self,
+        designs: list[ComparedDesign],
+        searched_for: str = "",
+        scene: CollectionScene | ImageScene | None = None,
+    ) -> None:
         """Build the page of these designs, a column each, then open it in the web browser.
-        ``searched_for`` is the name of the search that found them, if one did."""
-        request = comparison_request(designs, searched_for)
+        ``searched_for`` is the name of the search that found them, if one did, and ``scene`` what a
+        search for a phantom's collection path was asked for."""
+        request = comparison_request(designs, searched_for, scene)
         words = f"Building the comparison page of {len(designs)} designs"
         # The light each delivers is traced again, which is slow (65 to 80 s for four)
         slow = any(is_detector_design(each.state) for each in designs)

@@ -7,6 +7,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from raycrafter.core.build_limits import FROM_BEAM
 from raycrafter.core.expander_measures import LARGEST_DECENTRE_MM
 from raycrafter.core.expander_request import (
     FOCUS_ALLOWED,
@@ -63,7 +64,7 @@ def request_of(values: Values) -> ExpanderRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_BEAM),
     )
 
 

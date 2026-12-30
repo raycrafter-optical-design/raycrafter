@@ -23,6 +23,7 @@ from dataclasses import fields, replace
 from typing import Any
 
 from raycrafter.core.adjustments import beside_as_built
+from raycrafter.core.build_limits import FROM_SOURCE
 from raycrafter.core.collimator_request import CollimatorRequest
 from raycrafter.core.lens_counts import (
     LENS_COUNTS,
@@ -124,7 +125,7 @@ def request_of(values: Values) -> TubeLensRequest:
         as_built=not wide,
         adjustments=not wide,
         fixed_na=True,
-        **request_limits(values),
+        **request_limits(values, FROM_SOURCE),
     )
 
 
@@ -536,7 +537,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     reporter = reporter_of(values)
     request = reporter.request
-    steps = Steps(TIMES, shares_of(request), news, {FEW: "Try every single lens and pair"})
+    steps = Steps(TIMES, shares_of(request), news, {FEW: "Trying every single lens and pair"})
     asked = collimator_form().asked(values)
     try:
         result = find(values, None, steps, stop, lambda design: steps.show_best(reporter, design))

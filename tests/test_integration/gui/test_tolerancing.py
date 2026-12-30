@@ -134,7 +134,7 @@ def test_the_mount_chosen_is_shown_again_when_the_dialog_is_reopened(application
     assert dialog.mount.currentIndex() == -1 and dialog.gap.value() == 0.5
     assert dialog.decentre.value() == 50.0
     dialog.mount.setCurrentIndex(dialog.mount.findData("custom_machined"))
-    assert dialog.gap.value() == 0.05
+    assert dialog.gap.value() == 0.1
 
 
 def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(application):

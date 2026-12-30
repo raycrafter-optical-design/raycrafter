@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.design_fingerprint import plain_values
 from raycrafter.core.detector_parts import own_plain
+from raycrafter.core.search_coverage import coverage_words
 from raycrafter.core.search_form import (
     CHOICE,
     HOUSING,
@@ -584,7 +585,10 @@ class ValuesPage(QWidget):
         self.outlook.setText(
             "".join(
                 f'<p style="margin: 6px 0px 0px 0px;"><b>{heading}.</b> {words}</p>'
-                for heading, words in self.form.outlook(values)
+                for heading, words in (
+                    coverage_words(self.form.key, values),
+                    *self.form.outlook(values),
+                )
             )
         )
         self.ready_changed.emit(not wrong)

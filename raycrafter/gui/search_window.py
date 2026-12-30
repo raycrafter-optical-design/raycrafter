@@ -15,8 +15,9 @@ the bench changes until a design is opened, which the main window does
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, pyqtSignal
@@ -33,14 +34,25 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.collection_adapter import asked_scene
+from raycrafter.core.collection_scene import CollectionScene
 from raycrafter.core.folded_drawing import FoldedDrawing
+from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.past_search_words import found_words, when_in_sentence
 from raycrafter.core.saved_searches import SavedSearch
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
+from raycrafter.gui import trash
 from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.elided_label import ElidedLabel
 from raycrafter.gui.own_designs import AddedDesign, BenchSource, OwnDesigns, join_own_designs
 from raycrafter.gui.past_searches_page import PastSearchesPage
+from raycrafter.gui.result_files import (
+    ask_for_folder,
+    ask_what_to_open,
+    ask_where_to_save,
+    day,
+    export_benches,
+)
 from raycrafter.gui.scrolling_dialog import ContentScroller
 from raycrafter.gui.search_compare import ComparePage, SearchedPanel
 from raycrafter.gui.search_curve import CurveAsker
@@ -80,7 +92,16 @@ SEARCH, SHOW_RESULTS, SEARCH_AGAIN = "Search", "Show results", "Search again"
 PAST_SEARCHES = "Past searches"
 NONE_SAVED = "No search has been run yet"
 PAST_WORDS = "Click a search to see what it found."
-CLEAR_QUESTION = "Remove all saved searches? This cannot be undone."
+CLEAR_QUESTION = "Delete all saved searches? This cannot be undone."
+CLEAR_TO_TRASH_QUESTION = f"Move all saved searches to the {trash.TRASH_NAME}?"
+REMOVE_QUESTION = "Delete this saved search? This cannot be undone."
+IN_THE_TRASH = (
+    f"Moved to the {trash.TRASH_NAME}. To have it back, take it out of there and choose "
+    "\u201cOpen results\u2026\u201d."
+)
+NO_TRASH_QUESTION = (
+    f"It could not be moved to the {trash.TRASH_NAME}. Delete it instead? This cannot be undone."
+)
 NOT_REMOVED = "It could not be removed: RayCrafter may not write to the folder it is in."
 NOT_ALL_FILLED = "Some of its values could not be filled in: look through them."
 BENCH_CHANGED = "your bench has changed since: a design opens with the bench as it was then"
@@ -317,6 +338,9 @@ class SearchWindow(QDialog):
         self.past_page.change_wanted.connect(self.change_saved)
         self.past_page.remove_wanted.connect(self.remove_saved)
         self.past_page.clear_wanted.connect(self.clear_saved)
+        self.past_page.open_wanted.connect(self.open_results)
+        self.compare_page.save_button.results_wanted.connect(self.save_results)
+        self.compare_page.save_button.benches_wanted.connect(self.export_benches)
         self.nothing_page.change_wanted.connect(self.change_value)
         self.nothing_page.beside_wanted.connect(lambda: self.show_page(self.compare_page))
         self.compare_page.look_closer.connect(self.look_closer)
@@ -655,7 +679,6 @@ class SearchWindow(QDialog):
 
     def _show_past_button(self) -> None:
         has_some = self.past is not None and bool(self.past.listed)
-        self.past_button.setEnabled(has_some)
         self.past_button.setToolTip("" if has_some else NONE_SAVED)
 
     def _saved_words(self) -> str:
@@ -741,20 +764,93 @@ class SearchWindow(QDialog):
             self.message.setText(NOT_ALL_FILLED)
 
     def remove_saved(self, saved: SavedSearch) -> None:
-        """Remove one of the past searches."""
+        """Move one of the past searches to the Trash; where there is none, delete it after asking."""
         assert self.past is not None
-        removed = self.past.remove(saved)
-        self._list_past()
-        self.message.setText("" if removed else NOT_REMOVED)
+        if not trash.THERE_IS_ONE:
+            question = f"{REMOVE_QUESTION}\n\n{saved.name}: {saved.asked}"
+            answer = QMessageBox.question(self, PAST_SEARCHES, question)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        past = self.past
+        self._say_removed(past.remove(saved, self._discard), lambda: past.remove(saved))
 
     def clear_saved(self) -> None:
-        """Remove them all, after asking."""
+        """Remove them all in the same way, after asking."""
         assert self.past is not None
-        answer = QMessageBox.question(self, PAST_SEARCHES, CLEAR_QUESTION)
+        question = CLEAR_TO_TRASH_QUESTION if trash.THERE_IS_ONE else CLEAR_QUESTION
+        answer = QMessageBox.question(self, PAST_SEARCHES, question)
         if answer == QMessageBox.StandardButton.Yes:
-            cleared = self.past.clear()
-            self._list_past()
-            self.message.setText("" if cleared else NOT_REMOVED)
+            past = self.past
+            self._say_removed(past.clear(self._discard), past.clear)
+
+    @property
+    def _discard(self) -> Callable[[Path], bool] | None:
+        """How a saved search is taken away: None to delete it."""
+        return trash.move_to_trash if trash.THERE_IS_ONE else None
+
+    def _say_removed(self, removed: bool, delete: Callable[[], bool]) -> None:
+        """Show the list without what was removed. ``delete`` is for what the Trash did not take, as that
+        of a drive on the network may not: it is done if the user agrees."""
+        words = IN_THE_TRASH if trash.THERE_IS_ONE else ""
+        if not removed:
+            words = NOT_REMOVED
+            if trash.THERE_IS_ONE:
+                answer = QMessageBox.question(self, PAST_SEARCHES, NO_TRASH_QUESTION)
+                if answer != QMessageBox.StandardButton.Yes or delete():
+                    words = ""
+        self._list_past()
+        self.message.setText(words)
+
+    # ------------------------------------------------------------------ files of the user's
+
+    def save_results(self) -> None:
+        """Write the result that shows to a file that the user names."""
+        result = self.result
+        if self.past is None or result is None or result.asked is None:
+            return
+        when = result.ended_at if result.saved is None else result.saved.saved_at
+        path = ask_where_to_save(self, result.search.form.name, when)
+        if path is None:
+            return
+        try:
+            self.past.export(result.file, result.asked, result.search, result.report, path)
+        except (OSError, ValueError, TypeError) as problem:
+            self.message.setText(f"The results were not saved: {problem}")
+            return
+        self.message.setText(f"Saved as {path.name}")
+
+    def open_results(self) -> None:
+        """Show the results in a file that the user chooses; they are then among the past searches."""
+        path = None if self.past is None else ask_what_to_open(self)
+        if self.past is None or path is None:
+            return
+        try:
+            saved = self.past.bring_in(path)
+        except ValueError as problem:
+            self.message.setText(str(problem))
+            return
+        self._list_past()
+        self.show_saved(saved)
+
+    def export_benches(self, only_ticked: bool) -> None:
+        """Write the benches of the designs, or of those ticked, to a new folder."""
+        result = self.result
+        if result is None:
+            return
+        listed = [design.key for design in result.report.everything]
+        ticked = self.compare_page.designs.ticked_keys
+        keys = [key for key in listed if key in ticked] if only_ticked else listed
+        folder = ask_for_folder(self) if keys else None
+        if folder is None:
+            return
+        name = f"{result.search.form.name} {day(result.ended_at if result.saved is None else result.saved.saved_at)}"
+        try:
+            place = export_benches(result.search, result.report, keys, folder, name)
+        except (OSError, ValueError) as problem:
+            self.message.setText(f"The benches were not all saved: {problem}")
+            return
+        count = f"{len(keys)} bench{'' if len(keys) == 1 else 'es'}"
+        self.message.setText(f"Saved {count} in the folder \u201c{place.name}\u201d")
 
     # ------------------------------------------------------------------ the search
 
@@ -934,10 +1030,19 @@ class SearchWindow(QDialog):
         for key, (name, note), state, others in zip(keys, names, states, versions):
             # The bench with a scan mirror has one colour; the version beside it has them all
             benches = [state, *(each.state for each in others)]
-            colours = len({light.wavelength_nm for each in benches for light in each.fields})
-            figures = compared_figures(report, key, colours)
-            compared.append(ComparedDesign(name, note, state, figures))
-        self.comparison.open(compared, self.search.form.name)
+            colours = {light.wavelength_nm for each in benches for light in each.fields}
+            figures = compared_figures(report, key, sorted(colours))
+            # Not the bench to open: a real objective behind a relay takes up its errors differently
+            judged = search.judged(key)
+            compared.append(ComparedDesign(name, note, state, figures, judged))
+        asked = self.result.asked
+        key = self.search.form.key
+        scene: CollectionScene | ImageScene | None = None
+        if asked is not None:
+            scene = asked_scene(key, asked.values, asked.bench) or asked_image_scene(
+                key, asked.values, report.asked
+            )
+        self.comparison.open(compared, self.search.form.name, scene)
 
     def _comparison_stage(self, message: str, button_text: str | None) -> None:
         self.compare_page.set_comparing(button_text)

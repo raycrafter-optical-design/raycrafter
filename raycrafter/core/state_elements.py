@@ -761,6 +761,18 @@ class HousingOpening:
 
 
 @dataclass(frozen=True)
+class HousingWindow:
+    """A round, flat window in a detector's housing: where its front is behind the housing's, its size,
+    glass and coating (as ``WindowSpec``)."""
+
+    from_mm: float
+    thickness_mm: float
+    diameter_mm: float
+    material: str
+    coating: str
+
+
+@dataclass(frozen=True)
 class DetectorHousing:
     """The housing the user gave a detector of their own (see ``detector_parts``).
 
@@ -772,11 +784,14 @@ class DetectorHousing:
         How wide the front is drawn.
     openings : tuple of HousingOpening
         From the front to the active area; the light must pass through each.
+    window : HousingWindow or None
+        The detector's own window. Only the searches for light on it count it (``detector_window``).
     """
 
     active_depth_mm: float
     front_width_mm: float
     openings: tuple[HousingOpening, ...]
+    window: HousingWindow | None = None
 
 
 @dataclass(frozen=True)

@@ -75,7 +75,6 @@ def test_choosing_the_phantom_sets_the_preset_and_undo_takes_it_away(application
     assert window.model.state.has_finite_object  # the phantom's light needs object points
     assert editor.isVisible() and light_box.currentData() == PHANTOM_LIGHT
     assert window.model.has_unsaved_changes()
-    assert window.phantom_readout.isVisible()  # the status bar's line (#16)
 
     window.undo()
     settle(window, application)
@@ -89,7 +88,7 @@ def test_choosing_the_phantom_sets_the_preset_and_undo_takes_it_away(application
     choose_light(window, True)  # object points: the phantom goes, the fields stay
     settle(window, application)
     assert window.model.state.tissue_phantom is None and window.model.state.has_finite_object
-    assert not editor.isVisible() and not window.phantom_readout.isVisible()
+    assert not editor.isVisible()
     window.close()
 
 
@@ -453,7 +452,8 @@ def test_the_phantoms_light_follows_the_scattering_length(application):
     wait_for_phantom_light(window, application)
     readout = window.collection_readout
     assert readout.isVisible() and readout.text().startswith("Image plane: ")
-    assert readout.text().endswith("% of collected light")
+    assert "% of collected light" in readout.text()
+    assert readout.text().endswith("excl. transmission losses")
     table = editor.results
     ballistic_scattering = float(table.values[0].text().split("%")[0].split()[0])
     assert table.values[1].text().endswith("%")
@@ -461,8 +461,14 @@ def test_the_phantoms_light_follows_the_scattering_length(application):
     # The shares at every place are in the breakdown window, not in a long tooltip (#429)
     assert len(readout.toolTip()) < 30
     readout.click()
-    assert "photons emitted" in readout.dialog.heading.text()
-    assert readout.dialog.shares.item(0, 0).text() == "Leave the tissue top"
+    # First what the optics are judged by, then, below a line, the shares of all that is emitted
+    assert readout.dialog.heading.text() == "Of the light the objective collects:"
+    shares = readout.dialog.shares
+    assert "excluding those losses" in shares.item(1, 0).text()
+    assert shares.item(1, 1).font().bold() and not shares.item(0, 1).font().bold()
+    below = shares.section_rule.row
+    assert "photons emitted" in shares.item(below, 0).text()
+    assert shares.item(below + 1, 0).text() == "Leave the tissue top"
     assert not readout.dialog.places.isVisible()
     readout.dialog.hide()
 

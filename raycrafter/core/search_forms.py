@@ -17,6 +17,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_BEAM, FROM_SCANNER, limit_rows
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
@@ -105,8 +106,6 @@ SCANNED_FIELD = "field_mm"  # its width in the tissue
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
 USUAL_CUBE = "DFM1/M"
-
-Ceiling = Callable[[Values], float | None]
 
 
 # ------------------------------------------------------------------- shared rows
@@ -614,6 +613,7 @@ def tube_lens_form() -> SearchForm:
             ),
             space_row((BEFORE, BETWEEN, BEHIND), 50.0),
             pulse_row(),
+            *limit_rows(FROM_BEAM),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -739,6 +739,7 @@ def scan_lens_form() -> SearchForm:
             longest_row(120.0, "from the first glass to the image"),
             space_row((BEFORE, BETWEEN, BEHIND), 25.0),
             pulse_row(),
+            *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -827,6 +828,7 @@ def expander_form() -> SearchForm:
             coating_row(),
             space_row((BETWEEN,), 30.0),
             pulse_row(),
+            *limit_rows(FROM_BEAM),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -895,15 +897,12 @@ def detector_name(values: Values) -> str:
     return "your own detector" if is_own else values["detector"]
 
 
-def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
+def onto_detector_form(sketch: Callable[[Values], Sketch]) -> SearchForm:
     """Light from a fibre or a light guide onto a small detector. ``collection_bench_form`` makes the
     form for the light of a tissue phantom from it.
 
     Parameters
     ----------
-    ceiling : callable
-        From the values, the most of the light (0 to 1) that any lenses could bring to the
-        detector; None if it is not known.
     sketch : callable
         The drawing, from the values: made from what the search itself is given
         (``collection_adapter.sketch_of``), so that the two cannot differ.
@@ -928,11 +927,6 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         lines = [colours_words(values), time_words(_minutes_onto_detector(values))]
         if values["cubes"]:
             lines.insert(1, _placings(values))
-        most = ceiling(values)
-        if most is not None:
-            best = f"At best {100.0 * most:.0f} % of the light can land"
-            why = "No lens can squeeze light into less space and angle than the detector takes."
-            lines.insert(0, (best, why))
         return lines
 
     return SearchForm(

@@ -525,7 +525,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   the whole interface: a search is a `Search` (`form`, `start(values)` -> `RunningSearch`: `progress`, `finish_now`,
   `cancel`, `report`; `design(key)` -> the `OS` to open; `curve(design)` -> `RunningCurve`) and hands back a `SearchReport`: one `Measure`, about ten
   `ReportedDesign` by `tie_group`, what stands `beside` them, `LensCount`, `Adjustment`, what was searched and left out,
-  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`c.folded_drawing`, turned so that the light ends to the
+  or `why_nothing`. `drawing_of(OS)` makes a design's drawing (`straight=True`, the searches for light: unfolded; `drawn_straight` redraws old saved ones; `c.folded_drawing`, turned so that the light ends to the
   right); `report_to_plain` for another process or a file. `ReportedDesign.curve` (`Curve`): the measure against the angle
   or the wavelength, for the figure beside a design: what the search knows, with the builds at each place
   (`AsBuilt.by_place`); `c.search_curve` works out the angles between with `compute_wavefront_vs_field`, in the worker,
@@ -557,7 +557,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   4. A wavelength range, from and to; one wavelength only on purpose, and its consequence is said.
   5. The drawing shows what is searched, from the same scene: every lens place, cube and housing.
   6. A limit follows what it depends on until the user types one, and what is already used up is shown.
-  7. The design's own figure first, with where it is taken, then "tolerancing suggests ... in practice"
+  7. The design's own figure first, with where it is taken, then "0.61 in practice"
      (`design_figures`, `practice_words` of `c.search_report`: the only words for it, in few words in a narrow place). Never the worst alone.
      The light onto a detector and a swapped lens are not toleranced: their explanation says so. The bench opens at
      the colour the figures are for (`strehl_adapter.Reporter._as_opened`), so that it shows the same ones.
@@ -596,7 +596,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 - **Light from a finite distance** (#618): one card (`source_forms.FINITE`), two forms (`collimator_form`, `imaging_form`).
   *Collimate a source*: the tube lens search with the light turned round (`c.collimator_adapter`): f = beam width / (2 NA), found and
   built as a lens that focuses onto the source, since a wavefront error is the same both ways. `turned` turns what is said of a design,
-  `c.turned_design` `collimating` its bench, `adjustments_turned` the advice; so whatever counts parts or gaps must go through them. A source wider than
+  `c.turned_design` `collimating` its bench, `to_judge` what its simulated builds are made of (source really off its place, ideal lens behind; as the comparison page judges it), `adjustments_turned` the advice; so whatever counts parts or gaps must go through them. A source wider than
   `is_wide` allows is judged by `parallel_share` (the source's own spread over the whole spread), with no simulated builds. `find_collimators(CollimatorRequest)` (`c.collimator_request`): for scripts and agents.
   `TubeLensRequest.fixed_na`: the source's NA is what is fixed, so a design (or one's own) of another focal length is measured with its own
   beam, 2 f NA (`tube_lens_search._light_at`), never the one asked for.
@@ -616,6 +616,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   versions for the bench). Only the focus is set, or the one gap for parallel light, a relay's only if > 1.5 mm off. Scan lens = the
   lenses in front of the last focus between them. `c.own_design_collected`: `collection_judged` (`own_lenses(with_cubes=True)`; without a
   detector the last gap is set), `swap_judged` (whole bench in the light of the bench the search began with).
+  `c.own_design_phantom` `path_judged`: a bench with a phantom and an objective, in the phantom searches. Nothing is rebuilt or refused for
+  how it is made: the search's `figure_rays` go through the bench itself (`collection._behind_objective`), in clear apertures, on the search's detector
+  (where most light arrives if the bench has none; a housing that does not fit is said). Tests in `test_collection_phantom`.
   `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.
   Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
   the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
@@ -890,3 +893,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 
 ## Log
 In `log/bench.md`: read it only before changing or reversing a decision; add new entries there.
+
+- `c.search_coverage.coverage_words(key, values)`: how thorough a search is, first in the form's outlook (#620). Change it
+  with the engine: it is a claim about it. `c.saved_searches.export_search` / `import_search`: a `.raysearch` file is the
+  saved result under another name; an imported one becomes a past search.
