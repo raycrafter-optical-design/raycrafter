@@ -12,7 +12,7 @@ from raycrafter.core.collection_build_errors import KINDS, MOVES, BuildErrors
 from raycrafter.core.collection_builds import BUILDS
 from raycrafter.core.mount_presets import MOUNT_PRESETS
 from raycrafter.gui.bar_controls import drop_down, number_box
-from raycrafter.gui.scrolling_dialog import ScrollingDialog
+from raycrafter.gui.scrolling_dialog import ScrollingDialog, form_between
 
 BOX_WIDTH_PX = 96
 CHOICE_WIDTH_PX = 260
@@ -54,7 +54,6 @@ class LightToleranceDialog(ScrollingDialog):
         self.mount.setToolTip("Fills in the three limits of the lenses")
         self.boxes: dict[str, QDoubleSpinBox] = {}
         layout = QFormLayout()
-        layout.addRow(intro)
         layout.addRow("Lenses held in", self.mount)
         for kind in KINDS:
             box = number_box(BOX_WIDTH_PX, (0.0, kind.most), kind.decimals, kind.unit)
@@ -78,7 +77,7 @@ class LightToleranceDialog(ScrollingDialog):
         run.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        self.lay_out(layout, buttons)
+        self.lay_out(form_between(intro, layout), buttons)
 
     def errors(self) -> BuildErrors:
         """The limits in the boxes; one left as it was keeps every decimal."""

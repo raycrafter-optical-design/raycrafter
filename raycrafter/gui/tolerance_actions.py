@@ -62,7 +62,7 @@ from raycrafter.core.tolerances import (
 from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.light_tolerance_dialog import LightToleranceDialog
-from raycrafter.gui.scrolling_dialog import ScrollingDialog
+from raycrafter.gui.scrolling_dialog import ScrollingDialog, form_between
 from raycrafter.report.bench_tolerance import FEWEST_BUILDS
 from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
@@ -329,7 +329,6 @@ class ToleranceDialog(ScrollingDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QFormLayout()
-        layout.addRow(intro)
         layout.addRow("Mount", self.mount)
         layout.addRow("", self.mount_support)
         layout.addRow("Max decentre", self.decentre)
@@ -355,8 +354,7 @@ class ToleranceDialog(ScrollingDialog):
             layout.addRow("Wavelength judged", self.wavelengths)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
-        layout.addRow(note)
-        self.lay_out(layout, buttons)
+        self.lay_out(form_between(intro, layout, note), buttons)
 
     def _mounting_values(self) -> tuple[float, float, float]:
         """The decentre (mm), tilt (degrees) and gap (mm) in the boxes."""

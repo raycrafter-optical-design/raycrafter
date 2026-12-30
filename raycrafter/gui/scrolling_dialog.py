@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFormLayout,
     QFrame,
     QLayout,
     QScrollArea,
@@ -29,6 +30,17 @@ from raycrafter.gui.app import TITLE_BAR_ALLOWANCE_PX
 VALUE_BOXES = (QAbstractSpinBox, QComboBox, QSlider)  # what the wheel would change
 TAKES_WHEEL_PROPERTY = "takesFocusFromTheWheel"  # on a box that did before it was in a scroller
 LEAST_SIZE = QSize(240, 120)  # of the part that scrolls
+
+
+def form_between(intro: QWidget, form: QFormLayout, note: QWidget | None = None) -> QVBoxLayout:
+    """A form with a text above it, and perhaps one below. As rows of the form, two wrapped texts can
+    get each other's height, which cuts the lines of one."""
+    rows = QVBoxLayout()
+    rows.addWidget(intro)
+    rows.addLayout(form)
+    if note is not None:
+        rows.addWidget(note)
+    return rows
 
 
 class Shrinkable(QWidget):
@@ -163,6 +175,11 @@ class ScrollingDialog(QDialog):
         """
         holder = QWidget()
         holder.setLayout(content)
+        for form in (content, *content.findChildren(QFormLayout)):
+            if isinstance(form, QFormLayout):
+                # On a Mac a form keeps its fields to the width they ask for, but reckons the height
+                # of wrapped text by the width of the whole column: its lines were cut
+                form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         content.setContentsMargins(0, 0, 0, 0)
         self.scroller = ContentScroller(holder)
         holder.installEventFilter(self)
