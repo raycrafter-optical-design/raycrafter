@@ -21,7 +21,7 @@ from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import FOCAL_WITHIN, profile_of, scan_lens_form
+from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -72,8 +72,8 @@ def joined_form() -> SearchForm:
             scanner = find_scanner(values["scanner"])
             widest_mm = widest_beam_mm(scanner, values["angle_deg"])
             words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            if values["beam_mm"] > widest_mm:
-                words["beam"] = "wider than the mirror takes: the rest is lost"
+            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
+            words["beam"] = fill_words(values) + too_wide
         return words
 
     def problem(values: Values) -> tuple[str, str]:

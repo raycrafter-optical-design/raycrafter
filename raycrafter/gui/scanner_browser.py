@@ -98,6 +98,7 @@ def spec_rows(entry: ScannerEntry, mirror_index: int | None) -> list[tuple[str, 
         ("Datasheet", f"{sign}{datasheet['value']:g}\u00b0 {words}"),
         ("Widest beam", _beam_text(entry, mirror_index)),
         ("Face", per_mirror(lambda m: _face_text(m))),
+        ("Clear aperture", per_mirror(_clear_text)),
         ("Thickness", per_mirror(lambda m: f"{m.thickness_mm:g} mm")),
         ("Shaft depth", per_mirror(lambda m: f"{m.pivot_depth_mm:g} mm behind the face")),
     ]
@@ -128,6 +129,14 @@ def _face_text(mirror) -> str:
     u0, u1, v0, v1 = outline_bounds_mm(mirror)
     shape = "ellipse" if mirror.outline.kind == "ellipse" else "polygon"
     return f"{shape}, {u1 - u0:.2f} \u00d7 {v1 - v0:.2f} mm"
+
+
+def _clear_text(mirror) -> str:
+    """What of the face the maker vouches for; the fill and the light lost are of the whole face."""
+    if mirror.clear_aperture_mm is None:
+        return "not stated"
+    first_mm, second_mm = mirror.clear_aperture_mm
+    return f"{first_mm:g} \u00d7 {second_mm:g} mm"
 
 
 class ScannerBrowser(DrawerPage):

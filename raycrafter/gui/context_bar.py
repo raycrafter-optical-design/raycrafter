@@ -571,6 +571,7 @@ class ContextBar(QToolBar):
         the bar."""
         if self.collapsible is None:
             return
+        self._fit_beam_fill()
         rest = self._width_of_the_rest()
         available = self.width() - rest
         compact = self.collapsible.width_when(False) > available
@@ -584,6 +585,25 @@ class ContextBar(QToolBar):
             self._fitted = fitted
             layout.invalidate()
             layout.activate()  # now, not at the next event: the bar may be painted before that
+
+    def _fit_beam_fill(self) -> None:
+        """Hide how the beam fills a scanning mirror where the bar has no room for it beside the
+        mirror's settings and the named designs."""
+        assert self.collapsible is not None
+        controls = self.mirror_settings.beam_fill
+        if (
+            controls.fill is None
+            or self.pages.currentWidget() is not self.mirror_page.parentWidget()
+        ):
+            return
+        layout = self.mirror_settings.layout()
+        assert layout is not None
+        group_px = controls.minimumWidth() + layout.spacing()
+        others_px = self._width_of_the_rest() - (0 if controls.isHidden() else group_px)
+        has_room = others_px + group_px + self.collapsible.width_when(True) <= self.width()
+        if has_room != controls.has_room:
+            controls.set_has_room(has_room)
+            layout.activate()
 
     def _width_of_the_rest(self) -> int:
         """The width of everything but the named designs (px),

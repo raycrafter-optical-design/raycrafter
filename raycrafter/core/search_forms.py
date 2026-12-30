@@ -28,6 +28,7 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
+from raycrafter.core.scanner_parts import part_beam_fill
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -130,8 +131,19 @@ def profile_of(values: Values) -> str:
 
 
 def profile_words(values: Values) -> str:
-    """The profile in the line of what is asked."""
-    return "Gaussian" if profile_of(values) == GAUSSIAN else "evenly lit"
+    """The profile in the line of what is asked, and how the beam fills the scanner."""
+    kind = "Gaussian" if profile_of(values) == GAUSSIAN else "evenly lit"
+    return ", ".join(filter(None, [kind, fill_words(values)]))
+
+
+def fill_words(values: Values) -> str:
+    """How the beam fills the scanner chosen, as the bench has it (#635); "" with none."""
+    if not values.get("scanner"):
+        return ""
+    fill = part_beam_fill(values["scanner"], values["beam_mm"], profile_of(values))
+    if fill is None:
+        return ""
+    return f"fill {fill.fill_percent} %, power {fill.power_percent} %"
 
 
 def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> Row:

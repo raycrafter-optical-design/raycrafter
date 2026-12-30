@@ -136,6 +136,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     weights and shape covariances for `fast_trace`, `mounting_loss`, `relay_combinations`; `radial_rule` for the expander's fan.
     Requests have `beam_profile` and `lit_diameter_mm`; `searched_design.set_light` puts both on the bench, `found_on_bench`
     turns them back to the 1/e^2 width in front of a scanner. Report `beam_mm`, compute with the lit width.
+    The forms and the line of what is asked give fill and power too (`search_forms.fill_words`, by `scanner_parts.part_beam_fill`, the bench's own
+    `beam_fill` of the part alone, so that both agree, #635): of the whole face, not the clear aperture.
     `searched_design.shares_through`: light lost is counted by power for a Gaussian beam. Test `test_search_pupil`.
   - `c.lens_search`: `search(SearchTask, lens_count 1..3, progress, stop)` -> (`Found` best first, `Coverage`). All
     pairs traced; all triples (first gap at `FIRST_GAP_SHARES`, last from the focal length) summed, the best

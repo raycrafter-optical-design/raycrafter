@@ -611,6 +611,31 @@ def passing_beam_mm(
     return math.floor(low_mm * 10.0 + 1e-9) / 10.0
 
 
+@functools.lru_cache(maxsize=256)
+def part_beam_fill(part_number: str, beam_mm: float, profile: str) -> scanners.BeamFill | None:
+    """How a beam would fill a catalogue scanner: ``scanners.beam_fill`` of a bench with the part
+    alone (#635), so that a lens search and the bench say the same of the same beam.
+
+    Parameters
+    ----------
+    part_number : str
+    beam_mm : float
+        Its width, a Gaussian beam's at 1/e^2.
+    profile : str
+        A ``BeamProfile``.
+    """
+    bench = OpticalState(elements=[], fields=[BeamField()], image_z=310.0)
+    insert_scanner(bench, scanner_catalogue.find_scanner(part_number), 30.0)
+    # Placing the scanner gave the beam the width and the profile that suit it
+    bench.beam_profile = BeamProfile(profile)
+    bench.fields = [
+        replace(light, diameter_mm=beam_mm)
+        for light in bench.fields
+        if isinstance(light, BeamField)
+    ]
+    return scanners.beam_fill(bench)
+
+
 PASSING_RINGS = 8  # rings of rays across the beam, the rim among them
 
 

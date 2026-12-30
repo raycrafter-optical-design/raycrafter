@@ -6,7 +6,7 @@ from PyQt6.QtCore import Qt
 from raycrafter.core.scanners import beam_fill
 from raycrafter.core.state import MirrorShape
 
-from .helpers import WIDEST_MINIMUM_PX
+from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX
 from .test_fold_mirrors import mirror_of, window_with_a_placed_mirror
 
 
@@ -149,4 +149,22 @@ def test_a_plain_scanning_mirror_shows_how_the_beam_fills_it(application):
     settings.quick_scan.scans_box.setChecked(False)
     window.recompute_and_redraw()
     assert not controls.isVisible()
+    window.close()
+
+
+def test_the_beam_fill_gives_way_to_the_designs_in_a_narrow_window(application):
+    """#635: the mirror's settings already fill the bar of the narrowest screen."""
+    window = window_with_a_placed_mirror(application, z_mm=30.0)
+    window.model.add_named_design("A design with a fairly long name", "")
+    window.design_bar.refresh()
+    settings = window.context_bar.mirror_settings
+    settings.quick_scan.scans_box.setChecked(True)
+    window.recompute_and_redraw()
+    for width_px in (NARROW_SCREEN_PX, 1600, NARROW_SCREEN_PX, 1600):
+        window.resize(width_px, 800)
+        for _ in range(3):
+            application.processEvents()
+        assert window.context_bar.pages.isVisible() and window.design_bar.isVisible()
+        assert settings.beam_fill.isVisible() == (width_px > NARROW_SCREEN_PX)
+    window.model.is_modified = False
     window.close()

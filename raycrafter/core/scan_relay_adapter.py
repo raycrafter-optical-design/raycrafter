@@ -56,7 +56,7 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE, profile_of
+from raycrafter.core.search_forms import PULSE, fill_words, profile_of
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -132,8 +132,8 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
         if values["scanner"]:
             widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
             words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            if values["beam_mm"] > widest_mm:
-                words["beam"] = "wider than the mirror takes: the rest is lost"
+            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
+            words["beam"] = fill_words(values) + too_wide
         if onto_mirror(values) and values["next_mirror"] != PLAIN:
             widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
             words["next"] += f"; takes {widest_mm:.1f} mm"

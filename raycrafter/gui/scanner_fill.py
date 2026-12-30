@@ -9,10 +9,12 @@ the box: the face as the beam sees it at rest, with the beam on it, and beside i
 profile across the face. Light that falls beyond the face is lost, and is drawn faintly in both.
 The numbers are those of ``raycrafter.core.scanners.beam_fill``.
 
-The mirror page has less room: there the power is in the pictures' tooltip (``is_compact``), and
+The mirror page has less room: there the width in mm and the power are in the pictures' tooltip (``is_compact``), and
 beside a rectangular mirror's two sizes the face's picture stands alone.
 
-The group keeps its room while nothing is shown, so that nothing else on the bar moves.
+On the scanner page the group keeps its room while nothing is shown, so that nothing else on the bar
+moves. On the mirror page it is last, so nothing moves either way: there it takes no room while hidden, and
+is hidden in a window too narrow for it (``set_has_room``, called by ``ContextBar.fit_to_width``).
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ PROFILE_FACE_SHARE = 0.5  # of its width the face's bar takes: room for the tail
 PICTURES_GAP_PX = 2  # the two pictures read as one
 PICTURE_MARGIN_PX = 3
 POWER_LABEL_WIDTH_PX = 80  # holds "power 100 %" in the bar's serif
+WIDTH_LABEL_WIDTH_PX = 56  # holds "12.5 mm"
 SPILL_ALPHA = 0.28  # how strongly the light beyond the face is drawn
 PROFILE_REACH = 1.5  # a Gaussian's profile is drawn out to 1.5 of its 1/e^2 widths, at most
 PROFILE_STEPS = 48  # points along the profile's curve
@@ -49,7 +52,12 @@ def power_text(fill: BeamFill | None) -> str:
     use than the brightness at its edge). Rounded down, so that "100 %" means all of it."""
     if fill is None:
         return ""
-    return f"power {math.floor(100.0 * fill.power_caught + 1e-9):.0f} %"
+    return f"power {fill.power_percent} %"
+
+
+def width_text(fill: BeamFill) -> str:
+    """ "4.0 mm": the beam's width, which the lens searches ask for (#635)."""
+    return f"{fill.beam_mm:.1f} mm"
 
 
 class FillPicture(QWidget):
@@ -244,18 +252,29 @@ class ScannerFillControls(QWidget):
         self.power_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.pictures = pictures
         self.fill_label = QLabel("Fill")
-        parts = [self.fill_label, self.fill_box, pictures]
+        self.width_label = QLabel()
+        self.width_label.setFixedSize(WIDTH_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
+        self.width_label.setToolTip("Beam width (Gaussian: at 1/e\u00b2)")
         if is_compact:
+            parts = [self.fill_label, self.fill_box, pictures]
             self.power_label.hide()
+            self.width_label.hide()
         else:
-            parts.append(self.power_label)
+            parts = [self.fill_label, self.fill_box, self.width_label, pictures, self.power_label]
         layout.addWidget(group(*parts))
+        self.has_room = True
+        self.fill: BeamFill | None = None
         # Its size is fixed, and kept while nothing is shown: nothing else on the bar moves.
         self.setFixedSize(self.layout().sizeHint())
         policy = self.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
+        policy.setRetainSizeWhenHidden(not is_compact)
         self.setSizePolicy(policy)
         self.show_fill(None)
+
+    def set_has_room(self, has_room: bool) -> None:
+        """Say whether the bar has room for the group; without it, it is hidden."""
+        self.has_room = has_room
+        self.setVisible(has_room and self.fill is not None)
 
     def show_picture_alone(self, is_alone: bool) -> None:
         """Leave out all but the face's picture, where there is no room for more."""
@@ -273,15 +292,17 @@ class ScannerFillControls(QWidget):
     def show_fill(self, fill: BeamFill | None) -> None:
         """Show how the beam fills the scanner (None: it does not, and the group is hidden),
         without emitting signals."""
-        self.setVisible(fill is not None)
+        self.fill = fill
+        self.setVisible(self.has_room and fill is not None)
         if fill is None:
             return
         self.fill_box.blockSignals(True)
         self.fill_box.setValue(100.0 * fill.fraction)
         self.fill_box.blockSignals(False)
         self.power_label.setText(power_text(fill))
+        self.width_label.setText(width_text(fill))
         if self.is_compact:
-            share = f"Fill {100.0 * fill.fraction:.0f} %, {power_text(fill)}"
+            share = f"{width_text(fill)}, fill {fill.fill_percent} %, {power_text(fill)}"
             self.pictures.setToolTip(share)
         self.picture.show_fill(fill)
         self.profile.show_fill(fill)
