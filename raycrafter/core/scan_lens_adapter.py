@@ -21,7 +21,7 @@ from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import FOCAL_WITHIN, scan_lens_form
+from raycrafter.core.search_forms import FOCAL_WITHIN, profile_of, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -96,6 +96,7 @@ def request_of(values: Values) -> ScanLensRequest:
     return ScanLensRequest(
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
+        beam_profile=profile_of(values),
         field_deg=values["angle_deg"],
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),

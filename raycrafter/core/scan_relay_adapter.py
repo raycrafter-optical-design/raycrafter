@@ -56,7 +56,7 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE
+from raycrafter.core.search_forms import PULSE, profile_of
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -180,6 +180,7 @@ def request_of(values: Values) -> RelayRequest:
         scanner=values["scanner"] or None,
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
+        beam_profile=profile_of(values),
         wavelengths_nm=three_wavelengths(values),
         least_mirror_room_mm=values["to_lens_mm"],
         longest_mm=values["longest"],

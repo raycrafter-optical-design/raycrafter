@@ -232,6 +232,8 @@ def _task(request: ExpanderRequest, lenses: OrientedLenses) -> ExpanderTask:
         with_focus=request.focus != NO_FOCUS,
         one_spacing=request.one_spacing,
         width_factor=request.lens_width_factor,
+        lit_share=2.0 * request.light.semi_diameter_mm / request.beam_in_mm,
+        fill_factor=request.light.fill_factor,
         limits=task_limits(request, lenses),
     )
 
@@ -335,9 +337,7 @@ def _measured(
     ValueError
         If RayCrafter cannot place the lenses like this or no light gets through.
     """
-    state = build_expander(
-        catalog, candidate.parts, candidate.gaps_mm, request.beam_in_mm, request.wavelengths_nm
-    )
+    state = build_expander(catalog, candidate.parts, candidate.gaps_mm, request.light)
     gaussian_through = 1.0 - math.exp(-2.0 * candidate.rim_room**2)
     state, measures, expander, spacing = measure_expander(
         state, catalog, request.one_spacing, gaussian_through

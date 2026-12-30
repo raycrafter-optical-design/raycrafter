@@ -22,14 +22,15 @@ from dataclasses import asdict, dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import focusing
-from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.design_summary import DesignSummary, compute_design_summary
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.quick_builds import Builds, Setter, simulated_builds
 from raycrafter.core.scanner_figures import ScannerFigures
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
 from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf
@@ -206,7 +207,8 @@ def reported_fields(light: Light) -> tuple[float, ...]:
 
 def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
     """Give a model the task's beams: one field per reported angle and wavelength, defined in
-    the pupil, ``pupil_distance_mm`` in front of the first lens."""
+    the pupil, ``pupil_distance_mm`` in front of the first lens. A Gaussian beam is as wide as its
+    light goes, with the 1/e^2 width as its fill factor."""
     model.set_source_gap_locked(False)
     model.set_source_gap(float(pupil_distance_mm))
     while len(model.state.fields) > 1:
@@ -227,6 +229,9 @@ def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> No
     if len(light.wavelengths_nm) > 1:
         model.set_field_wavelengths([float(w) for w in light.wavelengths_nm])
     model.select_field(0)
+    is_even = light.fill_factor is None
+    model.set_beam_profile(BeamProfile.UNIFORM if is_even else BeamProfile.GAUSSIAN)
+    model.set_gaussian_fill_factor(1.0 if light.fill_factor is None else light.fill_factor)
 
 
 def _last_glass_z(state: OpticalState) -> float:
@@ -334,6 +339,25 @@ def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Calla
     return [float(worst(row)) for row in table]
 
 
+def shares_through(
+    state: OpticalState, summary: DesignSummary, fractions: Sequence[float] | None = None
+) -> list[float]:
+    """The share of each field's light that gets through: of its rays in even light; of the power
+    of a Gaussian beam, whose outer rays have little (#632). ``fractions``: the wavefronts'
+    ``fraction_through`` of every field, if they are known."""
+    if not is_gaussian(state):
+        return [
+            passed / launched if launched else 0.0
+            for passed, launched in zip(
+                summary.rays_transmitted, summary.rays_launched, strict=True
+            )
+        ]
+    if fractions is None:
+        waves = judged_waves(state, list(state.fields), SEARCH_PUPIL_SAMPLES)
+        fractions = [wave.fraction_through for wave in waves]
+    return [float(np.nan_to_num(each)) for each in fractions]
+
+
 def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
     """What RayCrafter's analyses say of a design built by ``build_design`` or
     ``build_bought_lens`` (its fields must be those ``set_light`` gives)."""
@@ -374,10 +398,7 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
         gap.width_mm + closest_sag_difference_mm(front, back)
         for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
     ]
-    through = [
-        passed / launched if launched else 0.0
-        for passed, launched in zip(summary.rays_transmitted, summary.rays_launched, strict=True)
-    ]
+    through = shares_through(state, summary, [psf.fraction_through for psf in psfs])
     reference_field = light.reference
     return DesignMeasures(
         focal_length_mm=float(summary.effective_focal_length_mm or float("nan")),

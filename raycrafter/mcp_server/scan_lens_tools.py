@@ -58,6 +58,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
@@ -96,6 +97,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
         adjustments false skips looking for compensators in each design (a minute in all).
+        beam_profile: "gaussian" (default; the beam's width is then that at 1/e^2) or "uniform" (evenly lit).
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
@@ -121,6 +123,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             wavelengths_nm=tuple(wavelengths_nm or ScanLensRequest.wavelengths_nm),
             colours_together=colours_together,
             least_mirror_room_mm=least_mirror_room_mm,

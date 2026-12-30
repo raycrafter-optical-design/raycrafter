@@ -20,6 +20,7 @@ from raycrafter.core.searched_design import (
     _plain,
     _selected,
     reported_fields,
+    shares_through,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
@@ -97,10 +98,10 @@ def field_at_a_glance(state: OpticalState) -> tuple[float, float, float]:
     gets through, and the largest angle to the axis of a chief ray at the image."""
     strehls = [compute_psf(each, with_picture=False).strehl for each in _each_field(state)]
     summary = compute_design_summary(state)
-    through = np.array(summary.rays_transmitted) / np.array(summary.rays_launched)
+    through = shares_through(state, summary)
     last = _selected(state, len(state.fields) - 1)
     angle_deg = compute_incident_angles(last).largest_chief_angle_deg
-    return float(np.nan_to_num(strehls).min()), float(through.min()), angle_deg
+    return float(np.nan_to_num(strehls).min()), min(through), angle_deg
 
 
 def scan_measures(
@@ -124,6 +125,7 @@ def scan_measures(
         for focus in (measures.tangential_focus_mm, measures.sagittal_focus_mm)
         if focus is not None and np.isfinite(focus)
     ]
+    through = shares_through(state, summary)
     brightness: float | None = 1.0
     for number in range(wavelength_count):
         shares = []
@@ -131,8 +133,7 @@ def scan_measures(
             passed = compute_transmission(state, field_index, catalog)
             if passed.unavailable_reason or not np.isfinite(passed.total):
                 break
-            through = summary.rays_transmitted[field_index] / summary.rays_launched[field_index]
-            shares.append(passed.total * through)
+            shares.append(passed.total * through[field_index])
         if len(shares) < 2 or not shares[0]:
             brightness = None
             break

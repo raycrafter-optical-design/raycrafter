@@ -19,6 +19,7 @@ from raycrafter.core.search_limits import (
     checked_limits,
     fewest_with_space,
 )
+from raycrafter.core.search_pupil import EVEN, checked_profile, lit_width_mm
 from raycrafter.lenscatalog import edmund_optics, thorlabs
 
 SUPPLIERS = (thorlabs.VENDOR_NAME, edmund_optics.VENDOR_NAME)
@@ -123,6 +124,10 @@ class TubeLensRequest(SearchLimits):
     adjustments : bool
         True to say for each design what to make adjustable (``adjustments``): some 5 s each. It
         needs ``as_built``.
+    beam_profile : str
+        "gaussian" (a laser beam; ``beam_diameter_mm`` is then its diameter at 1/e^2) or "uniform", evenly
+        lit up to an edge. A Gaussian beam is judged out to where something cuts it
+        (``lit_diameter_mm``).
     fixed_na : bool
         True where the light has a fixed NA at the focus and a fixed width there, as that of a source
         that is collimated (``collimator_adapter``): a design is then measured with a beam in
@@ -152,7 +157,13 @@ class TubeLensRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 60
     adjustments: bool = True
+    beam_profile: str = EVEN
     fixed_na: bool = False
+
+    @property
+    def lit_diameter_mm(self) -> float:
+        """How wide the light is that the designs are judged with (``search_pupil.lit_width_mm``)."""
+        return lit_width_mm(self.beam_diameter_mm, self.beam_profile)
 
     @property
     def clear_diameter_needed_mm(self) -> float:
@@ -160,7 +171,7 @@ class TubeLensRequest(SearchLimits):
         moves it over the pupil distance (which must be set: ``checked`` does that)."""
         assert self.pupil_distance_mm is not None
         shift_mm = self.pupil_distance_mm * math.tan(math.radians(self.field_deg))
-        return self.beam_diameter_mm + 2.0 * shift_mm
+        return self.lit_diameter_mm + 2.0 * shift_mm
 
 
 def _positive(name: str, value: float | None, zero_too: bool = False) -> None:
@@ -250,6 +261,7 @@ def checked(request: TubeLensRequest, most_possible: int = MOST_LENSES) -> TubeL
     _positive("focal length", request.focal_length_mm)
     _positive("beam diameter", request.beam_diameter_mm)
     _positive("field angle", request.field_deg, zero_too=True)
+    request = replace(request, beam_profile=checked_profile(request.beam_profile))
     if request.field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The field angle must be at most {LARGEST_FIELD_DEG:g} degrees")
     wavelengths = checked_wavelengths(request.wavelengths_nm)

@@ -18,11 +18,13 @@ from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
     WIDEST_LENS_MM,
     _scanner,
+    face_width_mm,
     mirror_reach_mm,
     mirror_sentence,
     widest_beam_mm,
 )
 from raycrafter.core.search_limits import BEHIND, SearchLimits, check_numbers, checked_limits
+from raycrafter.core.search_pupil import GAUSSIAN, checked_profile, fill_factor, lit_width_mm
 from raycrafter.core.tube_lens_request import (
     LARGEST_FIELD_DEG,
     MOST_DESIGNS,
@@ -76,6 +78,11 @@ class RelayRequest(SearchLimits):
         peak). None: the scanner's largest.
     beam_diameter_mm : float or None
         At the mirror. None: the back aperture over ``magnification``, or 4 mm without that.
+    beam_profile : str
+        "gaussian" (a laser beam; ``beam_diameter_mm`` is then its diameter at 1/e^2) or "uniform", evenly
+        lit up to an edge. A Gaussian beam is judged out to where something cuts it
+        (``lit_diameter_mm``): the scanner's face, and the
+        back aperture or the face of the next scanner.
     magnification : float or None
         The beam at the back aperture over that at the mirror: the tube lens's focal length over
         the scan lens's. None: what makes the beam fill the back aperture.
@@ -110,6 +117,7 @@ class RelayRequest(SearchLimits):
     scanner: str | None = DEFAULT_SCANNER
     field_deg: float | None = None
     beam_diameter_mm: float | None = None
+    beam_profile: str = GAUSSIAN
     magnification: float | None = None
     wavelengths_nm: tuple[float, ...] = (920.0, 980.0, 1040.0)
     colours_together: bool = False
@@ -156,11 +164,25 @@ class RelayRequest(SearchLimits):
         return float(widest_beam_mm(find_scanner(self.next_mirror), 0.0))
 
     @property
+    def lit_diameter_mm(self) -> float:
+        """How wide the light at the mirror is that the designs are judged with
+        (``search_pupil.lit_width_mm``). What the back aperture or the next scanner cuts off
+        reaches no focus, so it does not count either."""
+        assert self.beam_diameter_mm is not None and self.magnification is not None
+        cuts = [None if self.scanner is None else face_width_mm(_scanner(self.scanner))]
+        if self.next_mirror is None:
+            assert self.back_aperture_mm is not None
+            cuts.append(self.back_aperture_mm / self.magnification)
+        elif self.next_mirror != PLAIN:
+            cuts.append(face_width_mm(_scanner(self.next_mirror)) / self.magnification)
+        return lit_width_mm(self.beam_diameter_mm, self.beam_profile, cuts)
+
+    @property
     def clear_diameter_needed_mm(self) -> float:
         """The width of the light at the first lens, with the mirror as near as it may be."""
-        assert self.field_deg is not None and self.beam_diameter_mm is not None
+        assert self.field_deg is not None
         shift_mm = self.least_mirror_room_mm * math.tan(math.radians(self.field_deg))
-        return self.beam_diameter_mm + 2.0 * shift_mm
+        return self.lit_diameter_mm + 2.0 * shift_mm
 
     @property
     def angle_at_objective_deg(self) -> float:
@@ -309,6 +331,7 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
         back_aperture_mm=aperture_mm,
         field_deg=float(field_deg),
         beam_diameter_mm=float(beam_mm),
+        beam_profile=checked_profile(request.beam_profile),
         magnification=float(magnification),
         wavelengths_nm=wavelengths,
         suppliers=suppliers,
@@ -404,8 +427,11 @@ def light_of(request: RelayRequest) -> Light:
     """The light at the scan mirror that a request (``checked_relay``) asks about."""
     assert request.beam_diameter_mm is not None and request.field_deg is not None
     return Light(
-        request.beam_diameter_mm / 2.0,
+        request.lit_diameter_mm / 2.0,
         request.field_deg,
         request.wavelengths_nm,
         request.colours_together,
+        fill_factor=fill_factor(
+            request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
+        ),
     )

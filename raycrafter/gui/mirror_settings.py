@@ -9,7 +9,8 @@ place of the drop-down, and its size and curvature greyed out (#481, #534). The 
 share one slot (a stack as wide as the widest), so changing the face moves nothing else. A flat
 mirror that sends the light back through its lenses (#588) has its small tilt in the box of the
 angle of incidence, which is then 0. A flat mirror has a "Scan ±" box (#375) that makes it
-scan, with the range and the number of angles beside it (``scan_settings``).
+scan, with the range and the number of angles beside it (``scan_settings``), and while it scans how the
+beam fills the first scanner (``scanner_fill``, #633).
 The limits are those of ``raycrafter.core.fold_mirrors``.
 """
 
@@ -36,6 +37,7 @@ from raycrafter.core.fold_mirrors import (
     curved_settings,
     flat_settings,
 )
+from raycrafter.core.scanners import BeamFill
 from raycrafter.core.state import MirrorShape, PlacedMirror
 from raycrafter.gui.bar_controls import (
     BOX_HEIGHT_PX,
@@ -47,6 +49,7 @@ from raycrafter.gui.bar_controls import (
 )
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.scan_settings import QuickScanBoxes
+from raycrafter.gui.scanner_fill import ScannerFillControls
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 106  # holds "1000.0 mm", with room for Linux's wider serif
@@ -108,9 +111,12 @@ class MirrorSettings(QWidget):
     settings_changed(dict)
         The user changed a setting: keyword arguments for ``OpticalModel.set_mirror`` (a scan
         is ``{"scan": MirrorScan or None}``).
+    fill_changed(float)
+        The user typed another beam fill, as ``ScannerSettings.fill_changed``.
     """
 
     settings_changed = pyqtSignal(dict)
+    fill_changed = pyqtSignal(float)
 
     def __init__(self) -> None:
         super().__init__()
@@ -156,6 +162,9 @@ class MirrorSettings(QWidget):
         self.face_settings.addWidget(curved_page)
         self.face_settings.addWidget(off_axis_page)
         layout.addWidget(self.face_settings)
+        self.beam_fill = ScannerFillControls(is_compact=True)
+        self.beam_fill.fill_changed.connect(self.fill_changed)
+        layout.addWidget(self.beam_fill)  # last: it moves nothing
 
         self.radius_box = self._spin_box(
             "radius_mm", (-RADIUS_RANGE_MM[1], RADIUS_RANGE_MM[1]), " mm", RADIUS_BOX_WIDTH_PX
@@ -278,12 +287,16 @@ class MirrorSettings(QWidget):
         mirror: PlacedMirror,
         held: str = "",
         sends_back: bool = False,
+        beam_fill: BeamFill | None = None,
     ) -> None:
         """Show a mirror's settings, without emitting ``settings_changed``.
 
         ``held`` says why the mirror must stay flat and still, for one the light of a return pass
         meets (#588); one that ``sends_back`` the light has its tilt in the angle box.
+        ``beam_fill``: how the beam fills the first scanner, for a mirror that scans.
         """
+        self.beam_fill.show_picture_alone(mirror.shape == MirrorShape.RECTANGLE)
+        self.beam_fill.show_fill(beam_fill)
         self._hold(held)
         self.quick_scan.show_scan(mirror.scan)
         choice = face_of(mirror) if mirror.is_curved else mirror.shape

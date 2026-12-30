@@ -91,6 +91,7 @@ from raycrafter.core.search_limits import (
     space_and_pulse,
     task_limits,
 )
+from raycrafter.core.search_pupil import light_sentence
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -794,6 +795,7 @@ def _what_was_searched(request: ScanLensRequest, lenses: SearchLenses, light: Li
         f"Telecentric to within {request.telecentric_limit_deg:g} deg (the middle of the beam at "
         f"every scan angle), and the spot is within {request.scan_error_limit_percent:g} % of {law}: designs "
         "over these limits are left out.",
+        light_sentence(request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm),
         *filter(None, [mirror_sentence(request)]),
         *limit_sentences(request),
     ]

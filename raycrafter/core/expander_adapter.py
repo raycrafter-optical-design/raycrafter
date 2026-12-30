@@ -19,7 +19,7 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import find_beam_expanders, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import OUT_WITHIN, expander_form
+from raycrafter.core.search_forms import OUT_WITHIN, expander_form, profile_of
 from raycrafter.core.search_report import SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -55,6 +55,7 @@ def request_of(values: Values) -> ExpanderRequest:
     """What the form asks for."""
     return ExpanderRequest(
         beam_in_mm=values["in_mm"],
+        beam_profile=profile_of(values),
         wavelengths_nm=wavelengths_of(values),
         beam_out_mm=values["out_mm"],
         ratio_tolerance_percent=values[OUT_WITHIN],

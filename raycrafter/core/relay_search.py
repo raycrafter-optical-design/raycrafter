@@ -95,6 +95,7 @@ from raycrafter.core.search_limits import (
     space_and_pulse,
     why_over_limits,
 )
+from raycrafter.core.search_pupil import light_sentence
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -312,10 +313,10 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
         if request.next_mirror is not None:
             part = None if request.next_mirror == PLAIN else request.next_mirror
             put_between_mirrors(
-                design, light, request.scanner, part, design.relay.beam_mm, design.scan_count
+                design, light, request.scanner, part, design.relay.lit_mm, design.scan_count
             )
             continue
-        width_mm = max(request.back_aperture_mm, design.relay.beam_mm)
+        width_mm = max(request.back_aperture_mm, design.relay.lit_mm)
         design.objective = objective_for(
             width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
         )
@@ -460,6 +461,7 @@ def _advice_for_relay(
 def _what_was_searched(request: RelayRequest, lenses: SearchLenses) -> list[str]:
     """The first sentences of ``covered``: what is the user's to check, and what is held."""
     assert request.scan_focal_mm is not None and request.tube_focal_mm is not None
+    assert request.beam_diameter_mm is not None
     return [
         *scanner_sentences(request),
         *objective_sentences(request),
@@ -474,6 +476,7 @@ def _what_was_searched(request: RelayRequest, lenses: SearchLenses) -> list[str]
         f"focal length and the tube lens {request.magnification:.3g} times that "
         f"({request.tube_focal_mm[0]:.3g} to {request.tube_focal_mm[1]:.3g} mm), within 1 %. From "
         f"the mirror to {request.arrives_at} is at most {request.longest_mm:.0f} mm.",
+        light_sentence(request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm),
         where_it_stands(request) + " All angles and colours are judged in ONE focus.",
         *limit_sentences(request),
     ]

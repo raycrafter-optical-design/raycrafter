@@ -1,4 +1,5 @@
-"""How a beam fills the scanner: a box for the fill and a picture of it (scanner page).
+"""How a beam fills the scanner: a box for the fill and a picture of it (on the
+scanner page, and on the mirror page for a plain mirror that scans, #633).
 
 The fill is the beam's width over the face's width across the tilt, in per cent: 100 % is a beam
 as wide as the face. A Gaussian beam's width is its 1/e^2 diameter, so at 100 % some of it still
@@ -7,6 +8,9 @@ Two pictures follow
 the box: the face as the beam sees it at rest, with the beam on it, and beside it the beam's
 profile across the face. Light that falls beyond the face is lost, and is drawn faintly in both.
 The numbers are those of ``raycrafter.core.scanners.beam_fill``.
+
+The mirror page has less room: there the power is in the pictures' tooltip (``is_compact``), and
+beside a rectangular mirror's two sizes the face's picture stands alone.
 
 The group keeps its room while nothing is shown, so that nothing else on the bar moves.
 """
@@ -217,8 +221,9 @@ class ScannerFillControls(QWidget):
 
     fill_changed = pyqtSignal(float)
 
-    def __init__(self) -> None:
+    def __init__(self, is_compact: bool = False) -> None:
         super().__init__()
+        self.is_compact = is_compact
         layout = page_row(self)
         self.fill_box = number_box(FILL_BOX_WIDTH_PX, FILL_LIMITS_PERCENT, 0, " %")
         self.fill_box.setToolTip("Beam width over scanner width")
@@ -237,13 +242,33 @@ class ScannerFillControls(QWidget):
         self.power_label.setFixedSize(POWER_LABEL_WIDTH_PX, BOX_HEIGHT_PX)
         self.power_label.setToolTip("Beam power on the scanner")
         self.power_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        layout.addWidget(group("Fill", self.fill_box, pictures, self.power_label))
+        self.pictures = pictures
+        self.fill_label = QLabel("Fill")
+        parts = [self.fill_label, self.fill_box, pictures]
+        if is_compact:
+            self.power_label.hide()
+        else:
+            parts.append(self.power_label)
+        layout.addWidget(group(*parts))
         # Its size is fixed, and kept while nothing is shown: nothing else on the bar moves.
         self.setFixedSize(self.layout().sizeHint())
         policy = self.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.setSizePolicy(policy)
         self.show_fill(None)
+
+    def show_picture_alone(self, is_alone: bool) -> None:
+        """Leave out all but the face's picture, where there is no room for more."""
+        for each in (self.fill_label, self.fill_box, self.profile):
+            each.setVisible(not is_alone)
+        for layout in (
+            self.pictures.layout(),
+            self.pictures.parentWidget().layout(),
+            self.layout(),
+        ):
+            layout.invalidate()
+            layout.activate()
+        self.setFixedSize(self.layout().sizeHint())
 
     def show_fill(self, fill: BeamFill | None) -> None:
         """Show how the beam fills the scanner (None: it does not, and the group is hidden),
@@ -255,5 +280,8 @@ class ScannerFillControls(QWidget):
         self.fill_box.setValue(100.0 * fill.fraction)
         self.fill_box.blockSignals(False)
         self.power_label.setText(power_text(fill))
+        if self.is_compact:
+            share = f"Fill {100.0 * fill.fraction:.0f} %, {power_text(fill)}"
+            self.pictures.setToolTip(share)
         self.picture.show_fill(fill)
         self.profile.show_fill(fill)

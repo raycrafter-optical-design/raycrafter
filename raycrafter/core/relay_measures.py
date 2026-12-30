@@ -61,7 +61,9 @@ class RelayMeasures:
     scan_focal_length_mm, tube_focal_length_mm : float
         Of its two parts.
     beam_mm : float
-        The beam's diameter at the back aperture, on the axis.
+        The beam's diameter at the back aperture, on the axis: a Gaussian one's at 1/e^2.
+    lit_mm : float
+        How wide the light is there that it is judged with (``RelayRequest.lit_diameter_mm``).
     fills : float
         That over the back aperture's diameter.
     objective_angle_deg : float
@@ -90,6 +92,7 @@ class RelayMeasures:
     scan_focal_length_mm: float
     tube_focal_length_mm: float
     beam_mm: float
+    lit_mm: float
     fills: float
     objective_angle_deg: float
     wander_mm: float
@@ -232,9 +235,14 @@ def spacing_per_focus(state: OpticalState, tube_focal_mm: float) -> float:
     return (tube_focal_mm / ideal_mm) ** 2
 
 
-def share_inside(aperture_mm: float, beam_mm: float, wander_mm: float) -> float:
-    """The share of an evenly lit round beam that falls inside a round aperture whose middle it
-    misses by ``wander_mm``."""
+def share_inside(
+    aperture_mm: float, beam_mm: float, wander_mm: float, fill: float | None = None
+) -> float:
+    """The share of the light of a round beam that falls inside a round aperture whose middle it
+    misses by ``wander_mm``. The beam is evenly lit, or Gaussian of this fill factor
+    (``search_pupil.fill_factor``) and cut at ``beam_mm``."""
+    if fill is not None:
+        return _gaussian_share_inside(aperture_mm, beam_mm, wander_mm, fill)
     aperture, beam, off = aperture_mm / 2.0, beam_mm / 2.0, abs(wander_mm)
     if off <= abs(aperture - beam):
         return min(1.0, (aperture / beam) ** 2)
@@ -249,6 +257,22 @@ def share_inside(aperture_mm: float, beam_mm: float, wander_mm: float) -> float:
         * (off + beam + aperture)
     )
     return (first + second - corner / 2.0) / (math.pi * beam**2)
+
+
+def _gaussian_share_inside(
+    aperture_mm: float, lit_mm: float, wander_mm: float, fill: float
+) -> float:
+    """``share_inside`` for a Gaussian beam: a sum over rings, of each the part inside."""
+    count = 2000
+    radius = (np.arange(count) + 0.5) / count * lit_mm / 2.0
+    light = radius * np.exp(-2.0 * (radius / (fill * lit_mm / 2.0)) ** 2)
+    aperture, off = aperture_mm / 2.0, abs(wander_mm)
+    if off == 0.0:
+        inside = (radius <= aperture).astype(float)
+    else:
+        cosine = (radius**2 + off**2 - aperture**2) / (2.0 * radius * off)
+        inside = np.arccos(np.clip(cosine, -1.0, 1.0)) / math.pi
+    return float((light * inside).sum() / light.sum())
 
 
 def without_objective(state: OpticalState) -> OpticalState:
@@ -275,9 +299,11 @@ def measure_relay(
     objective = state.elements[-1]
     lenses = state.elements[:-1]
     wavelength_mm = light.wavelengths_nm[light.reference] * 1e-6
-    beam_mm, wander_mm = beam_wander(state, light)
+    lit_mm, wander_mm = beam_wander(state, light)
+    magnification = lit_mm / (2.0 * light.semi_diameter_mm)
+    beam_mm = magnification * light.beam_mm
     focal_mm = PERFECT_OBJECTIVE_F_NUMBER * aperture_mm
-    depth_mm = 2.0 * wavelength_mm * (focal_mm / beam_mm) ** 2
+    depth_mm = 2.0 * wavelength_mm * (focal_mm / min(beam_mm, lit_mm)) ** 2
     curvature = [
         abs(focus) / depth_mm
         for focus in (measures.tangential_focus_mm, measures.sagittal_focus_mm)
@@ -287,7 +313,6 @@ def measure_relay(
         _selected(state, edge + light.reference), grid_points=3, mapping="f-theta"
     )
     f_theta = np.asarray(distortion.f_theta_percent, dtype=float)
-    magnification = beam_mm / (2.0 * light.semi_diameter_mm)
     source_z = state.source_z
     airy_mm = 0.0 if not measures.airy_radius_um else measures.airy_radius_um
     relay = RelayMeasures(
@@ -295,14 +320,15 @@ def measure_relay(
         scan_focal_length_mm=focal_lengths_mm[0],
         tube_focal_length_mm=focal_lengths_mm[1],
         beam_mm=beam_mm,
+        lit_mm=lit_mm,
         fills=beam_mm / aperture_mm,
         objective_angle_deg=math.degrees(
             math.atan(math.tan(math.radians(light.field_deg)) / magnification)
         ),
         wander_mm=wander_mm,
         wander_share=wander_mm / aperture_mm,
-        edge_share=share_inside(aperture_mm, beam_mm, wander_mm)
-        / share_inside(aperture_mm, beam_mm, 0.0),
+        edge_share=share_inside(aperture_mm, lit_mm, wander_mm, light.fill_factor)
+        / share_inside(aperture_mm, lit_mm, 0.0, light.fill_factor),
         lateral_colour_airy=measures.lateral_colour_um / airy_mm if airy_mm else 0.0,
         curvature_depths=max(curvature) if curvature else None,
         f_theta_percent=float(np.nanmax(np.abs(f_theta))) if f_theta.size else 0.0,

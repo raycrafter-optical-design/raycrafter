@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+from raycrafter.core.fast_trace import Light
 from raycrafter.core.search_limits import (
     BEFORE,
     BEHIND,
@@ -18,6 +19,7 @@ from raycrafter.core.search_limits import (
     checked_limits,
     fewest_with_space,
 )
+from raycrafter.core.search_pupil import GAUSSIAN, checked_profile, fill_factor, lit_width_mm
 from raycrafter.core.tube_lens_request import (
     MOST_DESIGNS,
     SUPPLIERS,
@@ -51,6 +53,9 @@ class ExpanderRequest(SearchLimits):
     beam_in_mm : float
         The diameter of the parallel beam in front: of an evenly lit beam its whole diameter, of a
         Gaussian laser beam the diameter at 1/e^2 of the middle's brightness.
+    beam_profile : str
+        "gaussian" or "uniform" (evenly lit up to an edge). A Gaussian beam is judged out to 1.5 times
+        its width, which has 98.9 % of its power.
     wavelengths_nm : tuple of float
         One or more; the middle one is the reference.
     beam_out_mm : float or None
@@ -104,6 +109,16 @@ class ExpanderRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 60
     adjustments: bool = True
+    beam_profile: str = GAUSSIAN
+
+    @property
+    def light(self) -> Light:
+        """The parallel light in front, at the wavelengths asked for."""
+        # What the least clear lens lets past does not count
+        clear_mm = self.lens_width_factor * self.beam_in_mm
+        lit_mm = lit_width_mm(self.beam_in_mm, self.beam_profile, [clear_mm])
+        fill = fill_factor(self.beam_in_mm, self.beam_profile, lit_mm)
+        return Light(0.5 * lit_mm, 0.0, tuple(self.wavelengths_nm), False, fill_factor=fill)
 
     @property
     def clear_diameter_needed_mm(self) -> float:
@@ -198,6 +213,7 @@ def checked_expander(request: ExpanderRequest) -> ExpanderRequest:
     return replace(
         request,
         beam_out_mm=beam_out_mm,
+        beam_profile=checked_profile(request.beam_profile),
         ratio=ratio,
         wavelengths_nm=wavelengths,
         focus=_focus(request.focus),

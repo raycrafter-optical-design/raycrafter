@@ -211,7 +211,7 @@ class ScannerActions:
             window.model.set_field_value(state.selected_field_index, "diameter_mm", width_mm)
         except ValueError as error:
             window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-            self.show_selected()
+            self.tools.show_selected_mirror()  # on this page or the plain mirror's
             return
         window.request_update(undo_merge_key=("scanner beam fill",))
 

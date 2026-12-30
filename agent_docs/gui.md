@@ -163,7 +163,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (pictures) power 93 %" on the scanner page: the beam's width over the first
   scanner's, in per cent; `FillPicture` draws the face as the beam sees it (its true outline, `BeamFill.corners_mm`, #532) with the beam on it (brightness per pixel,
   `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
-  hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
+  hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Also last on the mirror page while a plain mirror scans
+  (#633, `is_compact`: the power is in the pictures' tooltip; `show_picture_alone` beside a rectangle's two sizes, for the 1150 px limit). Numbers: `c.scanners.beam_fill`.
 - Check boxes: always `style.check_box(text)`, not `QCheckBox(text)` (macOS cut the last letter; a test checks).
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the

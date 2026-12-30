@@ -28,7 +28,8 @@ PARTS = (
 )
 
 
-ASKED = ScanLensRequest(50.0, designs=3, as_built=False)
+# In even light, for which the figures of the tests are known
+ASKED = ScanLensRequest(50.0, designs=3, as_built=False, beam_profile="uniform")
 
 
 @functools.cache
