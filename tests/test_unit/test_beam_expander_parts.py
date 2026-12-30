@@ -131,6 +131,18 @@ def test_a_beam_outside_the_fit_is_refused_by_the_name_on_the_box():
         bench(wavelength_nm=555.0)
 
 
+@pytest.mark.parametrize("part", ["GBE02-A", "GBE05-B", "GBE20-C"])
+def test_it_passes_98_percent_by_the_makers_limit_for_its_coating(part):
+    result = bench(part=part).compute_transmission()
+    assert result.total == pytest.approx(0.995**4)  # one lens and one cemented achromat
+    assert any("Thorlabs' limit" in note and "absorbs is not" in note for note in result.notes)
+
+
+def test_its_transmission_is_not_known_outside_the_coatings_range():
+    result = bench(1064.0).compute_transmission()  # fitted there, but coated for 650 to 1050 nm
+    assert "outside its range (650 to 1050 nm)" in result.unavailable_reason
+
+
 def test_it_is_refused_in_water():
     model = OpticalModel(empty=True)
     model.state.fields = [BeamField(diameter_mm=8.5, wavelength_nm=780.0)]

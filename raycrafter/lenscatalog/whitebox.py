@@ -71,6 +71,9 @@ EXPANDER_RIMS_MM = {
     "GBE15": (4.0, 23.25),
     "GBE20": (4.0, 23.25),
 }
+# The range (nm) of each coating, and the least that a coated surface passes within it
+EXPANDER_COATINGS_NM = {"A": (400.0, 650.0), "B": (650.0, 1050.0), "C": (1050.0, 1650.0)}
+EXPANDER_SURFACE_PASSES = 0.995
 EXPANDER_NAMES = tuple(f"{size}-{coating}" for size in EXPANDER_RIMS_MM for coating in "ABC")
 # Their input and output groups, each a surrogate of its own because the focus ring changes the gap
 # between them. The groups are never listed as lenses (``load_lenses``):
@@ -119,8 +122,8 @@ class BoxTransmission:
         return np.where((wavelengths >= low) & (wavelengths <= high), passed, np.nan)
 
 
-# The measured transmission of whole black boxes, by part number: only those with a published
-# or measured value are here. Kept apart from the surrogates (``data/whitebox.json.gz``), which
+# The transmission of whole black boxes, by part number: only those with a published or measured
+# value, or a limit their maker states, are here. Kept apart from the surrogates (``data/whitebox.json.gz``), which
 # have none, and which are rebuilt from files that are not committed.
 BOX_TRANSMISSION = {
     # 86 % of 910 nm light went through the whole objective (91 % at 532 nm, outside its range);
@@ -131,6 +134,19 @@ BOX_TRANSMISSION = {
         (0.86, 0.86),
         "measured at 910 nm, Yu et al. 2024, Nature Methods (doi 10.1038/s41592-023-02098-1)",
     ),
+    # Thorlabs gives only a limit (#628): each coated surface reflects under 0.5 % over the coating's
+    # range. Each group is one lens (the output group a cemented achromat), so two such surfaces.
+    # What the few mm of glass absorb is not known and not counted.
+    **{
+        f"Thorlabs {name} {group} group": BoxTransmission(
+            EXPANDER_COATINGS_NM[name[-1]],
+            (EXPANDER_SURFACE_PASSES**2, EXPANDER_SURFACE_PASSES**2),
+            "from Thorlabs' limit for its coating, 0.5 % reflected at each of 2 surfaces; what the "
+            "glass absorbs is not counted",
+        )
+        for name in EXPANDER_NAMES
+        for group in ("input", "output")
+    },
 }
 
 
