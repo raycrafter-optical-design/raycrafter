@@ -20,11 +20,13 @@ stands where the beam moves least. It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 
 import numpy as np
 
 from raycrafter.core.relay_combinations import Group, traced_relays, turned
 from raycrafter.core.relay_task import Relays, RelayTask, no_relays, polish
+from raycrafter.core.state import OpticalState, PlacedLens
 
 Stop = Callable[[], bool]
 
@@ -37,6 +39,44 @@ TRIED_PER_PLACE = 6  # of all lenses tried in one place of one relay, those that
 ROUNDS = 8
 FINAL, FINAL_ROUNDS = 40, 12
 SAME_GAP_MM = 0.05  # gaps closer than this are the same: nobody sets them finer
+
+
+def is_symmetric_bench(state: OpticalState) -> bool:
+    """True if the second half of the lenses of a bench is the first half turned round, with the same gaps.
+    Mirrors, and the ideal lens that a relay is judged with, are passed over; so are the distances to the
+    mirrors at its two ends (see the module docstring)."""
+    lenses = [
+        each
+        for each in state.elements
+        if isinstance(each, PlacedLens) and not each.is_ideal_thin_lens
+    ]
+    gaps_mm = [behind.z - front.back_z for front, behind in pairwise(lenses)]
+    return (
+        len(lenses) > 1
+        and all(_is_turned(one, other) for one, other in zip(lenses, reversed(lenses)))
+        and all(abs(one - other) < SAME_GAP_MM for one, other in zip(gaps_mm, reversed(gaps_mm)))
+    )
+
+
+def _is_turned(one: PlacedLens, other: PlacedLens) -> bool:
+    """True if a lens is another turned round. Their surfaces are listed as the maker has them, and
+    ``flipped`` says which way round each stands."""
+    if one.black_box is not None or other.black_box is not None:
+        return one.black_box == other.black_box and one.flipped != other.flipped
+    if _shape(one) != _shape(other):
+        return False
+    curvatures, inside = _shape(one)
+    mirrored_curvatures = tuple(-each for each in reversed(curvatures))
+    alike_either_way = curvatures == mirrored_curvatures and inside == inside[::-1]
+    return one.flipped != other.flipped or alike_either_way
+
+
+def _shape(lens: PlacedLens) -> tuple[tuple, tuple]:
+    """A lens's curvatures (1/mm), and the thickness and glass behind each surface but the last."""
+    surfaces = lens.surfaces
+    curvatures = tuple(round(1.0 / each.radius, 9) if each.radius else 0.0 for each in surfaces)
+    inside = tuple((round(each.thickness_after, 6), each.material_after) for each in surfaces[:-1])
+    return curvatures, inside
 
 
 def mirrored(

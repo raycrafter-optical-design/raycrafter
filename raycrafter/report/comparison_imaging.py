@@ -29,6 +29,7 @@ from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.image_scene import F_THETA, ImageScene
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.relay_measures import PERFECT_OBJECTIVE_F_NUMBER, share_inside
+from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import SCAN_LENS, TUBE_LENS
 from raycrafter.core.single_errors import KIND, KINDS, Cost, SingleErrors, room
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
@@ -83,6 +84,7 @@ class ImagingDesign(Lettered):
     distortion: Any = None  # DistortionResult
     beams: Any = None  # BackApertureResult
     slants: Any = None  # IncidentAngleResult
+    is_symmetric: bool = False  # of a relay: its second half is the first one turned round
 
     @property
     def reach(self) -> float:
@@ -226,6 +228,7 @@ def _studied(
         _wanted(compute_incident_angles, whole)
         if is_wide and scene.key in (SCAN_LENS, TUBE_LENS)
         else None,
+        scene.is_relay and is_symmetric_bench(judged),
     )
 
 
@@ -292,7 +295,7 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
         lines.append("No single error within its limit costs any sharpness worth speaking of.")
     if minds:
         lines.append(f"The one error that costs the most: {'; '.join(minds)}.")
-    lines += filter(None, [_light_line(designs, scene)])
+    lines += filter(None, [_light_line(designs, scene), _symmetry_line(designs)])
     if all(each.reach_set is not None for each in designs):
         gaining = [each for each in designs if (each.reach_set or 0.0) - each.reach >= WORTH_SAYING]
         found = [
@@ -333,6 +336,21 @@ def _light_line(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     return (
         f"<b>Centre the scanner:</b> {off_mm:g} mm off, it moves the beam across the {scene.goes_onto}, and the light "
         f"that misses it is lost: {listed(found)}. The Strehl ratio does not show this."
+    )
+
+
+def _symmetry_line(designs: Sequence[ImagingDesign]) -> str:
+    """Of relays of which some are symmetric and some not: what the difference is good for."""
+    alike = [each.badge for each in designs if each.is_symmetric]
+    others = [each.badge for each in designs if not each.is_symmetric]
+    if not alike or not others:
+        return ""
+    are, halves = ("are", "their halves") if len(others) > 1 else ("is", "its halves")
+    return (
+        f"<b>Symmetric or not:</b> {listed(alike)} {'are' if len(alike) > 1 else 'is'} symmetric: the second half is "
+        "the first one turned round. Coma, distortion and lateral colour then cancel, but spherical aberration, "
+        f"astigmatism, field curvature and axial colour double. {listed(others)} {are} non-symmetric: nothing cancels "
+        f"by itself, but {halves} can correct some of each other\u2019s errors."
     )
 
 
@@ -436,6 +454,14 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
             ],
         )
     )
+    if any(each.is_symmetric for each in designs):
+        rows.append(
+            _row(
+                "Symmetry",
+                "is the second half the first one turned round?",
+                ["symmetric" if each.is_symmetric else "non-symmetric" for each in designs],
+            )
+        )
     return table(designs, rows + fact_rows(designs), "Strehl ratio, and what else decides")
 
 

@@ -11,6 +11,7 @@ import pytest
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import (
     MIRROR_RELAY,
     PHANTOM_PATH,
@@ -107,6 +108,42 @@ def test_builds_better_than_perfect_alignment_are_explained_and_only_gains_are_a
     assert "Some builds do better than that" in said and "Scanner position adjusted" in said
     advice = said[said.index("Mount the scanner so that it can be moved") :].split("</p>")[0]
     assert ">B</span>" in advice and ">A</span>" not in advice
+
+
+def test_symmetric_relays_are_told_from_others_and_explained_only_beside_them():
+    def relay(*parts: tuple[str, bool], gap_mm: float = 90.0) -> ComparedDesign:
+        model = OpticalModel(empty=True)
+        for number, (part, flipped) in enumerate(parts):
+            model.add_lens(part, "Thorlabs")
+            if flipped:
+                model.flip_lens(number)
+        for number in range(len(parts) - 1):
+            model.set_gap(number, gap_mm)
+        figures = SearchFigures(builds=BUILDS, wavelengths_nm=(587.6,))
+        return ComparedDesign("a relay", "", model.state, figures)
+
+    pair = relay(("AC254-100-A", True), ("AC254-100-A", False))
+    same_way = relay(("AC254-100-A", False), ("AC254-100-A", False))
+    other = relay(("AC254-100-A", True), ("AC254-150-A", False))
+    both_ways_alike = relay(("LB1676", False), ("LB1676", False))  # a biconvex lens
+    found = [is_symmetric_bench(each.state) for each in (pair, same_way, other, both_ways_alike)]
+    assert found == [True, False, False, True]
+    figures = SearchFigures(builds=BUILDS)
+
+    def line(*symmetric: bool) -> str:
+        return comparison_imaging._symmetry_line(
+            [
+                comparison_imaging.ImagingDesign(
+                    "one", "", letter, "#123456", None, figures, None, is_symmetric=each
+                )
+                for letter, each in zip("ABC", symmetric)
+            ]
+        )
+
+    assert line(True, True) == line(False, False) == ""
+    said = line(False, True, True)
+    assert said.index(">B<") < said.index("are symmetric") < said.index(">A<")
+    assert "Coma, distortion and lateral colour then cancel" in said
 
 
 def test_light_missing_the_back_aperture_is_said_of_a_relay():
