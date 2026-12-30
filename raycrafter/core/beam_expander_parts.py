@@ -183,6 +183,15 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     return found
 
 
+def collimated_inputs(
+    inputs: Mapping[str, InstrumentInput], wavelength_nm: float
+) -> dict[str, InstrumentInput]:
+    """The inputs with the focus that makes this wavelength (nm) leave parallel, to the 0.001 mm that
+    the window shows."""
+    focus_mm = round(collimating_focus_mm(str(inputs["part"]), wavelength_nm), 3)
+    return {**inputs, "focus_mm": focus_mm + 0.0}  # + 0.0: never "-0.000"
+
+
 def input_limits(inputs: Mapping[str, InstrumentInput]) -> dict[str, tuple[float, float]]:
     """The focus limits of the part chosen."""
     return {"focus_mm": PARTS[str(inputs["part"])].focus_limits_mm}
@@ -253,4 +262,5 @@ KIND = InstrumentKind(
     single_part=True,
     bar_inputs=("focus_mm",),
     input_limits=input_limits,
+    collimated_inputs=collimated_inputs,
 )

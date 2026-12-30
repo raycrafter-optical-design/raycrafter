@@ -366,7 +366,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   (Custom button, gui.md), `single_part` (`cage_cube_indices` where only a cube is meant), `bar_inputs`: Focus alone on the
   bar, applied at once. Another part: fit both groups in evaluation (one box at a time), add it to `EXPANDER_RIMS_MM`,
   `box_shells._EXPANDERS` and `_EXPANDER_PLANES_MM`, `PARTS`, `BEAM_MM`, `RANGES_NM`; Zemax's rays: `tests/beam_expander_rays.py`.
-  Transmission: 0.99 per group (`whitebox.BOX_TRANSMISSION`), from the maker's coating limit, not a measurement.
+  Placed focused for the selected beam; Collimate on the bar does it again (`InstrumentKind.collimated_inputs`); a change of
+  wavelength leaves the focus alone, as a real ring (Rob, 261230). Scripts and agents: focus 0 unless given. Transmission: 0.99 per group (`whitebox.BOX_TRANSMISSION`), from the maker's coating limit, not a measurement.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the
   corners), image at its focus. One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut).

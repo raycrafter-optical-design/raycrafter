@@ -251,6 +251,7 @@ class InstrumentActions:
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
         self.settings.part_adjusted.connect(self.adjust_selected_part)
+        self.settings.collimate_requested.connect(self.collimate_selected_part)
         self.settings.systems_requested.connect(self.choose_another)
         self.panel = window.instrument_panel
         self.panel.changed.connect(self.change_from_panel)
@@ -437,6 +438,18 @@ class InstrumentActions:
         """A box of a part's own page was changed (a beam expander's focus): apply it at once.
         Steps in a row are undone together."""
         self.rebuild_selected(values, ("part adjusted", self.selected_index()))
+
+    def collimate_selected_part(self) -> None:
+        """Focus the selected part (a beam expander) so that the selected beam leaves parallel."""
+        element_index = self.selected_index()
+        state = self.window.model.state
+        if element_index is None:
+            return
+        instrument = instruments.instrument_of(state, element_index)
+        collimated_inputs = instruments.kind_of(instrument.kind).collimated_inputs
+        if collimated_inputs is not None:
+            wavelength_nm = state.selected_field.wavelength_nm
+            self.rebuild_selected(collimated_inputs(instrument.inputs, wavelength_nm))
 
     def _rebuild(self, element_index: int, values: Mapping[str, InstrumentInput]) -> int:
         """Rebuild the instrument of this element and return which element to select then: the same

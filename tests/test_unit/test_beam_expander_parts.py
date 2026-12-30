@@ -107,6 +107,18 @@ def test_its_focus_limits_make_the_whole_range_parallel(part):
         beam_expander_parts.build({"part": part, "focus_mm": high_mm + 0.01})
 
 
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+def test_it_can_be_focused_for_any_wavelength_of_its_range(part):
+    for wavelength_nm in beam_expander_parts.RANGES_NM[part[-1]]:
+        inputs = beam_expander_parts.collimated_inputs(
+            {"part": part, "focus_mm": 0.0}, wavelength_nm
+        )
+        assert inputs["part"] == part
+        beam_expander_parts.build(inputs)  # within its limits
+        collimated_mm = beam_expander_parts.collimating_focus_mm(part, wavelength_nm)
+        assert inputs["focus_mm"] == pytest.approx(collimated_mm, abs=0.0006)
+
+
 def test_it_says_what_leaves_parallel():
     found = {each.name: each.value for each in instruments.instrument_results(bench().state, 0)}
     assert found["magnification"] == pytest.approx(1.977, abs=1e-3)

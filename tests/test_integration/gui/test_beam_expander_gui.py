@@ -71,6 +71,38 @@ def test_only_its_focus_is_on_the_bar_and_applies_at_once(window):
     assert back.z - front.back_z == pytest.approx(gap_mm + 0.01)
 
 
+def test_it_is_placed_focused_for_the_beam_and_collimate_does_it_again(window):
+    choose_the_tool(window, 980.0)
+    side_view = window.side_view
+    z_mm = window.model.state.elements[0].back_z + 60.0
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
+    window.recompute_and_redraw()
+
+    def focus_mm() -> float:
+        return instrument_of(window.model.state, 1).inputs["focus_mm"]
+
+    settings = window.instruments.settings
+    assert focus_mm() == settings.boxes["focus_mm"].value() == pytest.approx(0.112)
+
+    window.model.set_field_value(0, "wavelength_nm", 780.0)
+    window.recompute_and_redraw()
+    assert focus_mm() == pytest.approx(0.112)  # as a real ring, it stays where it is
+    settings.collimate_button.click()
+    assert focus_mm() == pytest.approx(0.0, abs=0.001)
+    assert settings.boxes["focus_mm"].value() == focus_mm()
+    window.model.undo()
+    assert focus_mm() == pytest.approx(0.112)
+
+
+def test_collimate_goes_by_the_selected_beam(window):
+    place(window)
+    window.model.add_field()
+    window.model.set_field_value(1, "wavelength_nm", 980.0)
+    window.model.select_field(1)
+    window.instruments.settings.collimate_button.click()
+    assert instrument_of(window.model.state, 1).inputs["focus_mm"] == pytest.approx(0.112)
+
+
 def test_it_is_deleted_as_one_part_and_is_not_in_the_instruments_menu(window):
     place(window)
     texts = [action.text() for action in build_element_menu(window, 1).actions()]

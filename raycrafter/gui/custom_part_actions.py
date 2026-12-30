@@ -144,14 +144,19 @@ class CustomPartActions:
             return
         kind = beam_expander_parts.KIND
         inputs = kind.checked_inputs({**kind.default_inputs(), "part": part})
-        elements = instruments.built_elements(kind, inputs, 0.0)
-        wavelengths_nm = [light.wavelength_nm for light in self.window.model.state.fields]
+        state = self.window.model.state
+        wavelengths_nm = [light.wavelength_nm for light in state.fields]
         try:
-            check_black_box_wavelengths(elements, wavelengths_nm)
+            check_black_box_wavelengths(
+                instruments.built_elements(kind, inputs, 0.0), wavelengths_nm
+            )
         except ValueError as error:
             self.tools._replace_placement(None)
             self.panel.show_refusal(f"{error}.")
             return
+        # Focused as one would turn its ring: the selected beam leaves it parallel
+        inputs = beam_expander_parts.collimated_inputs(inputs, state.selected_field.wavelength_nm)
+        elements = instruments.built_elements(kind, inputs, 0.0)
         self.tools.place_instrument(elements, Instrument(kind.name, inputs))
 
     def rename_part(self, name: str) -> None:

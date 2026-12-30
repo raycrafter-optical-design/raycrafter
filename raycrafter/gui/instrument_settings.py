@@ -91,6 +91,8 @@ class InstrumentSettings(QWidget):
         Detach was pressed.
     part_adjusted(dict)
         A box of a part's page was changed (``InstrumentKind.bar_inputs``): what the boxes show.
+    collimate_requested
+        Collimate was pressed (a part with ``InstrumentKind.collimated_inputs``).
     systems_requested
         "Systems…" was pressed (an instrument chosen from a list, ``InstrumentKind.presets``).
     """
@@ -99,6 +101,7 @@ class InstrumentSettings(QWidget):
     inputs_requested = pyqtSignal()
     detach_requested = pyqtSignal()
     part_adjusted = pyqtSignal(dict)
+    collimate_requested = pyqtSignal()
     systems_requested = pyqtSignal()
 
     def __init__(self) -> None:
@@ -115,6 +118,7 @@ class InstrumentSettings(QWidget):
         self.kind_shown: str | None = None
         self.boxes: dict[str, QDoubleSpinBox | CurrentFirstComboBox] = {}
         self.inputs_button: QPushButton | None = None
+        self.collimate_button: QPushButton | None = None
         self.eyepiece_bar: EyepieceBar | None = None
         self.inputs_in_dialog = False
 
@@ -144,6 +148,7 @@ class InstrumentSettings(QWidget):
                 item.widget().deleteLater()
         self.boxes = {}
         self.inputs_button = None
+        self.collimate_button = None
         self.eyepiece_bar = None
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
         in_panel = kind.explorer is not None  # its inputs are in ``InstrumentPanel`` (#605)
@@ -159,6 +164,15 @@ class InstrumentSettings(QWidget):
                     )
                     self.boxes[spec.name] = box
                     self.inputs_row.addWidget(group(f"{spec.label} =", box))
+            if kind.collimated_inputs is not None:
+                button = QPushButton("Collimate")
+                button.setToolTip("Focus it so that the selected beam leaves parallel")
+                button.setMinimumWidth(BUTTON_WIDTH_PX)  # wider where the font needs it
+                button.setFixedHeight(BOX_HEIGHT_PX)
+                button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                button.clicked.connect(lambda _checked: self.collimate_requested.emit())
+                self.collimate_button = button
+                self.inputs_row.addWidget(button)
         elif in_panel:
             button = QPushButton("Systems…")
             button.setToolTip("Choose another one")
