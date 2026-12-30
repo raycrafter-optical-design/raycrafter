@@ -8,7 +8,7 @@ Each release also has a release message on
 
 **New**
 
-- **Beam expanders you can buy** ([#628](https://github.com/raycrafter-optical-design/raycrafter/issues/628)): *Instruments > Beam expander…* puts Thorlabs' GBE02-B (2x, 620 to 1070 nm) on the bench as one part, in its housing. *Focus* does what its focus ring does, and the part says which wavelength leaves parallel at that setting. Its lenses are fitted to Thorlabs' Zemax file, and agree with Zemax at both of Thorlabs' focus settings. Its transmission is not known, and the limits of *Focus* are not those of the real ring.
+- **Beam expanders you can buy** ([#628](https://github.com/raycrafter-optical-design/raycrafter/issues/628)): *Instruments > Beam expander…* puts Thorlabs' GBE02-B (2x, 620 to 1070 nm) on the bench as one part, in its housing. It follows the pointer until you click, and goes on the bench you have, with your beams. *Focus* does what its focus ring does, and the part says which wavelength leaves parallel at that setting. Its lenses are fitted to Thorlabs' Zemax file, and agree with Zemax at both of Thorlabs' focus settings. Its transmission is not known, and the limits of *Focus* are not those of the real ring.
 
 
 ## [0.1.10](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.10) (2026-12-30)

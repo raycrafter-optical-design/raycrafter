@@ -362,7 +362,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   (`l.whitebox.EXPANDER_GROUPS`, catalog.md) and `focus_mm`, which changes only the gap; `collimating_focus_mm` by a ray
   at 3 mm. The front stays and the output group moves (the real ring moves the input group). One housing drawn as two
   shells (`box_shells`, `_OUTPUT_PLANE_MM`), stamped once, one row in the parts list. Tests `test_beam_expander_parts`
-  (Zemax's rays). Another part: fit both groups in evaluation (one box at a time), add them to `KNOWN_BLACK_BOXES`,
+  (Zemax's rays), `test_beam_expander_gui`. `InstrumentKind.joins_bench`: the menu places it on the bench there is, by a
+  click, where other kinds start a new design (at 555 nm, which it refuses). Another part: fit both groups in evaluation (one box at a time), add them to `KNOWN_BLACK_BOXES`,
   `EXPANDER_GROUPS`, `BOX_DRAWN_SEMI_APERTURE_MM`, `_SHELLS`, `_OUTPUT_PLANE_MM` and `PARTS`.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the

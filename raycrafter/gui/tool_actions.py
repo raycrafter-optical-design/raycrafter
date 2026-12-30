@@ -878,9 +878,12 @@ class ToolActions:
         kind = instruments.kind_of(cage_cubes.KIND_NAME)
         checked = kind.checked_inputs(inputs)
         new_elements = instruments.built_elements(kind, checked, 0.0)
-        self._replace_placement(
-            new_elements, kind.default_name(checked), Instrument(kind.name, checked)
-        )
+        self.place_instrument(new_elements, Instrument(kind.name, checked))
+
+    def place_instrument(self, new_elements: list[AnyElement], instrument: Instrument) -> None:
+        """Let an instrument's elements follow the pointer until a click puts it on the bench."""
+        name = instruments.kind_of(instrument.kind).default_name(instrument.inputs)
+        self._replace_placement(new_elements, name, instrument)
 
     # ------------------------------------------------------------------ replacing
 

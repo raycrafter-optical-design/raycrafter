@@ -162,4 +162,5 @@ KIND = InstrumentKind(
     build=build,
     results=results,
     assembly_name=lambda inputs: str(inputs["part"]),
+    joins_bench=True,
 )

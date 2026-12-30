@@ -416,6 +416,10 @@ class InstrumentKind:
     in_instruments_menu : bool
         False for a kind placed from a window of its own (cage cubes, from the optomechanics
         drawer) rather than from the Instruments menu.
+    joins_bench : bool
+        True for a part that is bought and used among others (a beam expander): from the
+        Instruments menu it follows the pointer and goes on the bench as it is, with its light,
+        where the user clicks. False: the menu starts a new design with it.
     single_part : bool
         True for a kind the user sees as one part, whose elements are only how it is built (a
         cage cube's openings and optic): it is listed, named and deleted as one, and cannot
@@ -460,6 +464,7 @@ class InstrumentKind:
     telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
+    joins_bench: bool = False
     single_part: bool = False
     opens_folded: bool = False
     opening_view: OpeningView | None = None

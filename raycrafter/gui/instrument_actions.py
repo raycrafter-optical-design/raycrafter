@@ -28,14 +28,16 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QMessageBox,
     QWidget,
 )
 
 from raycrafter import palette
 from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
 from raycrafter.core.assemblies import assembly_indices
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
-from raycrafter.core.state import InstrumentInput, OpticalState
+from raycrafter.core.state import Instrument, InstrumentInput, OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.eyepiece_control import EyepieceControl
 from raycrafter.gui.instrument_chooser import InstrumentChooser
@@ -287,7 +289,11 @@ class InstrumentActions:
     def add(self, kind: InstrumentKind) -> None:
         """Ask for the inputs of an instrument of ``kind``, then start a new design that holds
         it (offering to save the one on the bench) and select it. If the inputs are refused,
-        the reason is in the status bar and the dialog opens again with them."""
+        the reason is in the status bar and the dialog opens again with them. A kind that joins the
+        bench there is (``InstrumentKind.joins_bench``) is placed on it instead (``_join_bench``)."""
+        if kind.joins_bench:
+            self._join_bench(kind)
+            return
         values = None
         while True:
             dialog = self._input_dialog(kind, values)
@@ -302,6 +308,26 @@ class InstrumentActions:
             except ValueError as error:
                 self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
         self._place(kind, values)
+
+    def _join_bench(self, kind: InstrumentKind) -> None:
+        """Ask for the inputs of a kind that goes on the bench there is, then let it follow the
+        pointer until a click places it, as a cage cube does. If the bench's light cannot go through
+        it, a message says why, and nothing is placed."""
+        dialog = self._input_dialog(kind, None)
+        dialog.setWindowTitle(kind.title)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            inputs = kind.checked_inputs(dialog.input_values())
+            new_elements = instruments.built_elements(kind, inputs, 0.0)
+            check_black_box_wavelengths(
+                new_elements, [light.wavelength_nm for light in self.window.model.state.fields]
+            )
+        except ValueError as error:
+            QMessageBox.warning(self.window, kind.title, f"{error}.")
+            return
+        self.window.tools.choose_tool(Tool.MOVE)
+        self.window.tools.place_instrument(new_elements, Instrument(kind.name, inputs))
 
     def introduce(self, kind: InstrumentKind) -> None:
         """Say what a published instrument is and, on OK, start a new design that holds it at its
