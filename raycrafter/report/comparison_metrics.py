@@ -154,6 +154,14 @@ ROWS = (
     MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
 NAMES = [row.name for row in ROWS]
+# What says nothing of light that leaves parallel
+OF_AN_IMAGE = (
+    "Effective focal length",
+    "Back focal length",
+    "f-number",
+    "RMS spot radius (worst field)",
+    "RMS radius over the Airy radius",
+)
 
 
 def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:

@@ -615,7 +615,7 @@ def _collection_page(
     title, origin, said = (
         (
             "Collection paths compared",
-            f"Lens optimiser: {searched_for}. Generated {generated} by RayCrafter.",
+            f"Search: {searched_for}. Generated {generated} by RayCrafter.",
             "",
         )
         if own_notes is None
@@ -792,16 +792,26 @@ def build_comparison_html(
         for each in designs
     )
     summaries = [summary_rows(state) for state in states]
+    if isinstance(scene, ImageScene) and scene.is_parallel:
+        for each_summary in summaries:
+            for name in ("Spot radius (selected field)", "Focal lengths", "f-number"):
+                each_summary.pop(name, None)
     rows = [_readouts_row(summaries)]
     # Nothing of designs that are all there to collect light is judged as an image
     collects = all(collects_light(state) for state in states)
+    # ... nor of beam expanders, whose light leaves parallel
+    is_parallel = isinstance(scene, ImageScene) and scene.is_parallel
+    no_image = collects or is_parallel
     rows += _plot_rows(
-        [each.name for each in designs], states, COMPARED_PLOTS[:1] if collects else COMPARED_PLOTS
+        [each.name for each in designs], states, COMPARED_PLOTS[:1] if no_image else COMPARED_PLOTS
     )
 
     names = [each.name for each in designs]
     metrics = [comparison_metrics.design_metrics(each.state) for each in designs]
     for found, each in zip(metrics, designs):
+        if is_parallel:
+            for name in comparison_metrics.OF_AN_IMAGE:
+                found.pop(name, None)
         if each.figures is not None:
             comparison_metrics.add_search_figures(found, each.figures)
     overlays = "".join(
@@ -809,7 +819,7 @@ def build_comparison_html(
         f'<p class="sub">Every design on one pair of axes</p></div></div>'
         f"{chart_html(chart)}{_chart_notes(notes)}</div>"
         for title, chart, notes in (
-            [] if collects else comparison_charts.overlay_charts(names, states)
+            [] if no_image else comparison_charts.overlay_charts(names, states)
         )
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
@@ -865,9 +875,7 @@ def build_comparison_html(
             '<p class="when"><b>These results are from an older RayCrafter,</b> which did not keep its '
             "simulated builds. Search again for the page that shows them.</p>"
         )
-    searched = (
-        f'<p class="when">Lens optimiser: {html.escape(searched_for)}</p>' if searched_for else ""
-    )
+    searched = f'<p class="when">Search: {html.escape(searched_for)}</p>' if searched_for else ""
     header = f"""<header>
     <h1>Design comparison</h1>
     {searched}{no_builds}

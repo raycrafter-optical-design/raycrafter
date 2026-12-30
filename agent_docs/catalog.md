@@ -515,7 +515,8 @@ In `log/catalog.md`: read it only before changing or reversing a decision; add n
 - `c.single_errors.SingleErrors`: one error at a time, judged as the builds (`quick_builds.prepared`,
   `worst_strehls`; an expander by `expander_measures.strehl_of_build`). `curve` follows only the part and
   direction that `costs` found the worst: all of them took minutes for a relay.
-- `c.image_scene.ImageScene`: what the page needs of the form. `aperture_mm` is None for a relay onto a mirror that is not named: only `asked_mm`, the beam's width, is known, and nothing is said to miss it. `ComparedDesign.judged` is the design as the search
+- `c.image_scene.ImageScene`: what the page needs of the form. *A better lens* in a beam expander has that of an expander, with the limits of
+  the bench it was started with (`BuildLimits.of`); for its other tasks there is none, and the plain page. `aperture_mm` is None for a relay onto a mirror that is not named: only `asked_mm`, the beam's width, is known, and nothing is said to miss it. `ComparedDesign.judged` is the design as the search
   judged it (`Search.judged`, never one of `versions`: with the real objective, 2 % of the tube lens's focal length
   seemed to cost 0.20, not 0.02). NOT the bench: with a scan mirror on the bench, "the source" is the laser before the mirror, and moving
   it says nothing of the scanner's place.

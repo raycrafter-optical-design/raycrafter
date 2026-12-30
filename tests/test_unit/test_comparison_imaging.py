@@ -8,12 +8,14 @@ from dataclasses import replace
 
 import pytest
 
+from raycrafter.core.design_request import EXPAND, FOCUS_TO_SPOT
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.relay_request import PLAIN
 from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import (
+    BETTER_LENS,
     MIRROR_RELAY,
     PHANTOM_PATH,
     SCAN_AND_TUBE,
@@ -21,6 +23,7 @@ from raycrafter.core.search_forms import (
     TUBE_LENS,
 )
 from raycrafter.core.source_forms import COLLIMATOR
+from raycrafter.core.state import state_to_dict
 from raycrafter.report import comparison_imaging
 from raycrafter.report.comparison import (
     ComparedDesign,
@@ -213,3 +216,31 @@ def test_a_design_that_was_not_built_is_named_and_a_collimator_of_old_is_called_
     old = design("one", "AC254-100-A", ())
     said = page([old, old], replace(SCENE, key=COLLIMATOR, source_name="Source"))
     assert "older RayCrafter" in said and "simulates no builds" not in said
+
+
+def expander(builds: tuple[float, ...]) -> ComparedDesign:
+    model = OpticalModel(empty=True)
+    model.add_lens("AC127-050-A", "Thorlabs")
+    model.add_lens("AC254-200-A", "Thorlabs")
+    model.set_gap(0, 244.0)
+    model.set_field_values(0, {"diameter_mm": 3.0, "wavelength_nm": 587.6})
+    model.state.tolerances.decentre_mm = 0.07
+    figures = SearchFigures(practice=0.9, builds=builds, wavelengths_nm=(587.6,))
+    return ComparedDesign("one", "", model.state, figures)
+
+
+@pytest.mark.parametrize("builds", [BUILDS, ()])
+def test_a_better_lens_in_a_beam_expander_is_not_judged_by_spots(builds):
+    each = expander(builds)
+    bench = state_to_dict(each.state)
+    scene = asked_image_scene(BETTER_LENS, {"task": EXPAND}, "4x", bench)
+    assert scene.is_parallel and "\u00b1 0.07 mm off centre" in scene.limits
+    assert asked_image_scene(BETTER_LENS, {"task": FOCUS_TO_SPOT}, "", bench) is None
+    said = page([each, each], scene)
+    assert ("Sharpness, once built" in said) == bool(builds)
+    for of_an_image in ("Spot diagram", "Ray fan", "Spot radius", "RMS spot", "Back focal"):
+        assert of_an_image not in said, of_an_image
+    if (
+        not builds
+    ):  # the plain page of the same designs, not known to leave parallel light, has them
+        assert "Spot radius" in page([each, each], None)

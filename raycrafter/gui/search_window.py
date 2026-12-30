@@ -1040,7 +1040,7 @@ class SearchWindow(QDialog):
         scene: CollectionScene | ImageScene | None = None
         if asked is not None:
             scene = asked_scene(key, asked.values, asked.bench) or asked_image_scene(
-                key, asked.values, report.asked
+                key, asked.values, report.asked, asked.bench
             )
         self.comparison.open(compared, self.search.form.name, scene)
 

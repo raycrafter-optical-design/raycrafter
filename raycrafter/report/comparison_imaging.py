@@ -444,8 +444,7 @@ def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             lanes.append(Lane(after, each.figures.builds_set, each.reach_set))
         designed = each.designed if each.designed is not None else each.middle
         strips.append(Strip(each, designed, tuple(lanes)))
-    again = "the space between the lenses" if scene.is_parallel else "the focus"
-    note = f"Each dot is one simulated build, with {again} set anew. {PERFECT}"
+    note = f"Each dot is one simulated build, with {_set_anew(scene)} set anew. {PERFECT}"
     if any(max(each.figures.builds) > (each.designed or math.inf) for each in designs):
         note += BETTER_THAN_PERFECT
     if any(each.figures.builds_set and each.figures.scanner is None for each in designs):
@@ -486,14 +485,19 @@ def fact_rows(designs: Sequence[ImagingDesign], left_out: Sequence[str] = MADE_H
     return rows
 
 
-def figures_table(designs: Sequence[ImagingDesign]) -> str:
+def _set_anew(scene: ImageScene) -> str:
+    """What is set again in each build."""
+    return "the space between the lenses" if scene.is_parallel else "the focus"
+
+
+def figures_table(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     """The figures behind the picture, and all else that the search knows."""
     if not all(each.figures.builds for each in designs):
         return table(designs, fact_rows(designs), "What the search found")
     rows = [
         _row(
             "Nine builds in ten reach",
-            "Strehl ratio, the worst place and colour",
+            f"Strehl ratio, the worst {'colour' if scene.is_parallel else 'place and colour'}",
             [_strehl(each.reach) for each in designs],
             "main",
         ),
@@ -896,10 +900,10 @@ def costs_table(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             )
         rows.append(_row(KIND[key].name.format(scene.source_name), shared, cells))
     return table(designs, rows, "Strehl ratio lost") + (
-        '<p class="said">Each error alone, at the end of its limit and in the worse direction, with the focus set '
-        "anew and all else in its place: \u22120.05 takes 0.90 to 0.85. Of several lenses, the one that minds it "
-        "most is given. In the simulated builds every part has all of its errors at once, each drawn "
-        "evenly within its limit.</p>"
+        '<p class="said">Each error alone, at the end of its limit and in the worse direction, with '
+        f"{_set_anew(scene)} set anew and all else in its place: \u22120.05 takes 0.90 to 0.85. Of several "
+        "lenses, the one that minds it most is given. In the simulated builds every part has all of its "
+        "errors at once, each drawn evenly within its limit.</p>"
     )
 
 
@@ -922,7 +926,7 @@ def curve_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         furthest = max(float(each.curves[key][0][-1]) for each in shown)
         chart = Chart(
             f"off its place ({kind.unit})",
-            "Strehl ratio, worst place",
+            f"Strehl ratio, worst {'colour' if scene.is_parallel else 'place'}",
             (0.0, furthest),
             y_range,
             [
@@ -1061,7 +1065,7 @@ def sections(
             "verdict",
             "Which one to build" if len(designs) > 1 else "How sharp a real one is",
             "",
-            stack(*first, card("The figures", "", figures_table(designs))),
+            stack(*first, card("The figures", "", figures_table(designs, scene))),
         )
     ]
     over = field_charts(designs, scene)

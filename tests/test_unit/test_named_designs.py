@@ -169,7 +169,7 @@ def test_the_comparison_has_a_column_per_design_and_shared_scales(model):
     designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
     request = json.loads(json.dumps(comparison_request(designs, "Relay <one>")))
     page = build_comparison_from_data(request)
-    assert page.startswith("<!DOCTYPE html>") and "Lens optimiser: Relay &lt;one&gt;" in page
+    assert page.startswith("<!DOCTYPE html>") and "Search: Relay &lt;one&gt;" in page
     assert "<h2>Achromat</h2>" in page and "<h2>Singlet</h2>" in page
     assert "ACT508-200-A" in page and "LA1708-A" in page
     row = [figures.draw_named_plot(each.state, "spot_diagram") for each in designs]

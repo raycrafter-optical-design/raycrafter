@@ -38,6 +38,7 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_SOURCE_GAP_MM,
     DEFAULT_SOURCE_TILT_DEG,
     DEFAULT_TILT_DEG,
+    ToleranceSet,
 )
 
 SCANNER_ADJUSTED = "With the scanner adjusted"  # that figure in searches saved before #625
@@ -114,6 +115,19 @@ class BuildLimits:
             return self
         near = self.with_source_set()
         return near if self.source_moves == IN_XYZ else replace(self, source_mm=near.source_mm)
+
+    @classmethod
+    def of(cls, tolerances: ToleranceSet, source_name: str) -> BuildLimits:
+        """Those that a design's own tolerance set has."""
+        return cls(
+            lens_mm=tolerances.decentre_mm,
+            lens_along_mm=tolerances.gap_mm,
+            tilt_arcmin=round(ARCMIN_PER_DEG * tolerances.tilt_deg, 6),
+            source_mm=tolerances.source_decentre_mm,
+            source_along_mm=tolerances.source_gap_mm,
+            source_name=source_name,
+            source_tilt_arcmin=round(ARCMIN_PER_DEG * tolerances.source_tilt_deg, 6),
+        )
 
     def put_on(self, state: OpticalState) -> OpticalState:
         """The design with these as its tolerances; ``state`` itself is not changed."""

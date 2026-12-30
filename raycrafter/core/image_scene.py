@@ -14,11 +14,21 @@ from raycrafter.core.build_limits import (
     FROM_OBJECTIVE,
     FROM_SCANNER,
     FROM_SOURCE,
+    BuildLimits,
     limits_of,
 )
+from raycrafter.core.design_request import EXPAND
 from raycrafter.core.search_form import Values
-from raycrafter.core.search_forms import EXPANDER, MIRROR_RELAY, SCAN_AND_TUBE, SCAN_LENS, TUBE_LENS
+from raycrafter.core.search_forms import (
+    BETTER_LENS,
+    EXPANDER,
+    MIRROR_RELAY,
+    SCAN_AND_TUBE,
+    SCAN_LENS,
+    TUBE_LENS,
+)
 from raycrafter.core.source_forms import COLLIMATOR, IMAGING
+from raycrafter.core.state import state_from_dict
 
 SOURCES = {
     TUBE_LENS: FROM_OBJECTIVE,
@@ -97,9 +107,20 @@ class ImageScene:
         return F_THETA if self.is_scanned and not self.is_relay else F_TAN
 
 
-def asked_image_scene(key: str, values: Values, asked: str) -> ImageScene | None:
+def asked_image_scene(
+    key: str, values: Values, asked: str, bench: dict | None = None
+) -> ImageScene | None:
     """The scene of a search (``key``: which), from the values it was started with and its line on what was
-    asked for; None for a search that is not judged by an image."""
+    asked for; None for a search that is not judged by an image.
+
+    ``bench``: the design it was started with, for a better lens in a beam expander, whose builds have that
+    design's own tolerances."""
+    if key == BETTER_LENS and values.get("task") == EXPAND and bench is not None:
+        tolerances = state_from_dict(bench).tolerances
+        words = BuildLimits.of(tolerances, FROM_BEAM).words
+        if any(not each.is_empty for each in tolerances.element_tolerances.values()):
+            words += "; some parts have limits of their own"
+        return ImageScene(EXPANDER, asked, words, FROM_BEAM)
     if key not in SOURCES:
         return None
     aperture_mm = asked_mm = None

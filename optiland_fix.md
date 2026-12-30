@@ -14,7 +14,7 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. What to do at an Optiland release is in
 evaluation's [`upstream/FILING.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/upstream/FILING.md).
 
-Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-25
+Pinned version: **0.7.1** exactly (`pyproject.toml`). Last checked for a newer release: 2026-12-30
 (0.7.1, released 2026-12-22, is the latest). Entries that say "still 0.7.0"
 hold for 0.7.1 too (the four "still needs" tests and every `upstream/repro_*.py` of the evaluation
 repo were run on it; for the other entries its code was checked).

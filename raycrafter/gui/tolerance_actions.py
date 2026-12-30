@@ -329,7 +329,7 @@ class ToleranceDialog(ScrollingDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QFormLayout()
-        layout.addRow("Mount", self.mount)
+        layout.addRow("Lenses held in", self.mount)
         layout.addRow("", self.mount_support)
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)

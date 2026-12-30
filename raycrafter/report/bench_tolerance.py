@@ -80,15 +80,7 @@ def parallel_report(state: OpticalState, title: str, progress: Progress) -> tupl
         lambda share, text: progress(0.7 * share, f"Simulating builds: {text}"),
     )
     progress(0.7, "Trying each error by itself")
-    limits = BuildLimits(
-        lens_mm=tolerances.decentre_mm,
-        lens_along_mm=tolerances.gap_mm,
-        tilt_arcmin=60.0 * tolerances.tilt_deg,
-        source_mm=tolerances.source_decentre_mm,
-        source_along_mm=tolerances.source_gap_mm,
-        source_name=FROM_BEAM,
-        source_tilt_arcmin=60.0 * tolerances.source_tilt_deg,
-    )
+    limits = BuildLimits.of(tolerances, FROM_BEAM)
     figures = SearchFigures(
         practice=built.median_strehl,
         low=built.low_strehl,
