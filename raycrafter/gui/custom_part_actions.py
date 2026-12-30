@@ -225,7 +225,19 @@ class CustomPartActions:
             self.window.tool_palette.tool_actions[tool_before].trigger()
 
     def _fill_list(self, chosen_name: str | None = None) -> None:
+        if self.panel.kind == EXPANDER and chosen_name is None:
+            chosen_name = self._expander_for_the_beams()
         self.panel.set_parts(self.part_labels(self.panel.kind), chosen_name)
+
+    def _expander_for_the_beams(self) -> str | None:
+        """The beam expander chosen last, or, if the beams cannot go through it, the first that
+        they can; None if they can go through none."""
+        wavelengths_nm = [light.wavelength_nm for light in self.window.model.state.fields]
+        suitable = beam_expander_parts.parts_for(wavelengths_nm)
+        chosen = self.panel.chosen_part()
+        if chosen in suitable:
+            return chosen
+        return suitable[0] if suitable else None
 
     def _refresh(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""

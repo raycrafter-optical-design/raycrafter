@@ -358,14 +358,14 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   says before placing it, and `list_instrument_kinds`' `publication`).
   Scanners in an instrument: `set_inputs` ends with `scanners.sync_fields`; `_same_instrument` ignores a catalogue
   mirror's `outline_mm`, which `resync_parts` derives from the mirrors in front.
-- `c.beam_expander_parts` (#628): `KIND` "beam_expander", bought expanders (`PARTS`: GBE02-B) as two fitted groups
+- `c.beam_expander_parts` (#628): `KIND` "beam_expander", bought expanders (`PARTS`: Thorlabs' 18 GBE) as two fitted groups
   (`l.whitebox.EXPANDER_GROUPS`, catalog.md) and `focus_mm`, which changes only the gap; `collimating_focus_mm` by a ray
-  at 3 mm. The front stays and the output group moves (the real ring moves the input group). One housing drawn as two
+  at `ZONE` of the maker's beam; limits per part (`focus_limits_mm`, `InstrumentKind.input_limits`). The front stays and the output group moves (the real ring moves the input group). One housing drawn as two
   shells (`box_shells`, `_OUTPUT_PLANE_MM`), stamped once, one row in the parts list. Tests `test_beam_expander_parts`
   (Zemax's rays), `test_beam_expander_gui`. To the user a part, not an instrument (Rob, 261230): tool `ADD_BEAM_EXPANDER`
   (Custom button, gui.md), `single_part` (`cage_cube_indices` where only a cube is meant), `bar_inputs`: Focus alone on the
-  bar, applied at once. Another part: fit both groups in evaluation (one box at a time), add them to `KNOWN_BLACK_BOXES`,
-  `EXPANDER_GROUPS`, `BOX_DRAWN_SEMI_APERTURE_MM`, `_SHELLS`, `_OUTPUT_PLANE_MM` and `PARTS`.
+  bar, applied at once. Another part: fit both groups in evaluation (one box at a time), add it to `EXPANDER_RIMS_MM`,
+  `box_shells._EXPANDERS` and `_EXPANDER_PLANES_MM`, `PARTS`, `BEAM_MM`, `RANGES_NM`; Zemax's rays: `tests/beam_expander_rays.py`.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the
   corners), image at its focus. One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut).

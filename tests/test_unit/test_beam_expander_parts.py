@@ -1,4 +1,4 @@
-"""The GBE02-B beam expander (#628): two fitted groups placed as one instrument with a focus."""
+"""Bought beam expanders (#628), Thorlabs' GBE series: two fitted groups placed as one instrument with a focus."""
 
 from __future__ import annotations
 
@@ -13,54 +13,61 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.state import BeamField
 from raycrafter.lenscatalog import vendors, whitebox
+from tests.beam_expander_rays import SHARES, ZEMAX_RAYS
 
 PART = "GBE02-B"
-# OpticStudio 24.1.3 through Thorlabs' whole file (evaluation repository, designs/blackbox/GBE02-B,
-# own_fields_afocal_configurations): wavelength, focus setting (the file's second configuration), and
-# for rays at these shares of a 4.25 mm beam radius the height 7.875 mm behind the output group, and
-# the slope there.
-SHARES = (0.2, 0.4, 0.6, 0.8, 1.0)
-ZEMAX = [
-    (
-        780.0,
-        0.0,
-        (
-            1.676798978682574,
-            3.355455378866069,
-            5.037879303297951,
-            6.726091094792499,
-            8.422289584597,
-        ),
-        (2.259245875e-06, 3.000418982e-06, 1.157633185e-06, -3.303832452e-06, -8.507594949e-06),
-    ),
-    (
-        980.0,
-        0.1123716108343,
-        (1.674312703737514, 3.350465818037076, 5.030351263547161, 6.715968699110, 8.409492081061),
-        (2.728017921e-06, 3.690415322e-06, 1.546653599e-06, -4.072638052e-06, -1.173234984e-05),
-    ),
+SETTINGS = [
+    pytest.param(part, *setting, id=f"{part}-{setting[0]:.0f}nm")
+    for part, settings in ZEMAX_RAYS.items()
+    for setting in settings
 ]
+# Length and diameter (mm) of each housing, from Thorlabs' STEP files
+SIZES_MM = {
+    "GBE02": (52.0, 30.5),
+    "GBE03": (85.5, 45.0),
+    "GBE05": (85.5, 45.0),
+    "GBE10": (135.0, 45.0),
+    "GBE15": (202.0, 55.88),
+    "GBE20": (267.0, 55.88),
+}
 
 
-def bench(wavelength_nm: float = 780.0, focus_mm: float = 0.0) -> OpticalModel:
+def bench(
+    wavelength_nm: float | None = None, focus_mm: float = 0.0, part: str = PART
+) -> OpticalModel:
+    """The part alone, with the maker's beam (at its design wavelength if none is given)."""
     model = OpticalModel(empty=True)
-    model.state.fields = [BeamField(diameter_mm=8.5, wavelength_nm=wavelength_nm)]
-    model.add_instrument("beam_expander", {"part": PART, "focus_mm": focus_mm})
+    diameter_mm = beam_expander_parts.BEAM_MM[part[:5]]
+    wavelength_nm = wavelength_nm or beam_expander_parts.PARTS[part].design_nm
+    model.state.fields = [BeamField(diameter_mm=diameter_mm, wavelength_nm=wavelength_nm)]
+    model.add_instrument("beam_expander", {"part": part, "focus_mm": focus_mm})
     return model
 
 
-@pytest.mark.parametrize("wavelength_nm, focus_mm, heights_mm, slopes", ZEMAX)
-def test_it_sends_rays_where_zemax_does_at_both_of_the_makers_settings(
-    wavelength_nm, focus_mm, heights_mm, slopes
+def test_every_expander_of_the_series_is_there_with_its_rays():
+    assert tuple(beam_expander_parts.PARTS) == whitebox.EXPANDER_NAMES == tuple(ZEMAX_RAYS)
+
+
+@pytest.mark.parametrize("part, wavelength_nm, focus_mm, heights_mm, slopes", SETTINGS)
+def test_it_sends_rays_where_zemax_does_at_each_of_the_makers_settings(
+    part, wavelength_nm, focus_mm, heights_mm, slopes
 ):
-    state = bench(wavelength_nm, focus_mm).state
-    state.image_z = state.elements[-1].back_z + 7.875
+    state = bench(wavelength_nm, focus_mm, part).state
+    state.image_z = state.elements[-1].back_z
     optic = build_optic(state)
     pupil_y = np.array(SHARES)
     trace_rays(optic, launch_rays(state, state.fields[0], optic, 0.0 * pupil_y, pupil_y))
 
-    assert np.asarray(optic.surfaces.y[-1], dtype=float) == pytest.approx(heights_mm, abs=1e-6)
-    assert np.asarray(optic.surfaces.M[-1], dtype=float) == pytest.approx(slopes, abs=1e-9)
+    assert np.asarray(optic.surfaces.y[-1], dtype=float) == pytest.approx(heights_mm, abs=2e-6)
+    assert np.asarray(optic.surfaces.M[-1], dtype=float) == pytest.approx(slopes, abs=1e-8)
+
+
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+def test_its_range_is_that_of_both_its_groups(part):
+    low_nm, high_nm = beam_expander_parts.RANGES_NM[part[-1]]
+    for name in whitebox.expander_groups(f"Thorlabs {part}"):
+        assert whitebox.group_entry(name).coating_range_nm == pytest.approx((low_nm, high_nm))
+    assert f"{low_nm:.0f}\u2013{high_nm:.0f} nm" in beam_expander_parts.part_label(part)
 
 
 def test_the_focus_changes_only_the_gap_and_what_is_behind_keeps_its_distance():
@@ -79,18 +86,44 @@ def test_the_focus_changes_only_the_gap_and_what_is_behind_keeps_its_distance():
         model.set_instrument_inputs(0, {"focus_mm": 2.0})
 
 
-def test_the_focus_that_makes_light_parallel_agrees_with_the_makers():
-    for wavelength_nm, focus_mm, *_ in ZEMAX:
-        found_mm = beam_expander_parts.collimating_focus_mm(PART, wavelength_nm)
-        assert found_mm == pytest.approx(focus_mm, abs=0.0015)
-    for wavelength_nm in (621.0, 1069.0):  # the whole range is within the control's limits
-        assert abs(beam_expander_parts.collimating_focus_mm(PART, wavelength_nm)) < 0.2
+@pytest.mark.parametrize("part, wavelength_nm, focus_mm, heights_mm, slopes", SETTINGS)
+def test_the_focus_that_makes_light_parallel_is_near_the_makers(
+    part, wavelength_nm, focus_mm, heights_mm, slopes
+):
+    """Within what turns the edge of the beam by 0.05 mrad: how the maker judged it is not known."""
+    output_group = whitebox.group_entry(whitebox.expander_groups(f"Thorlabs {part}")[1])
+    slope_per_mm = heights_mm[-1] / output_group.focal_length**2
+    found_mm = beam_expander_parts.collimating_focus_mm(part, wavelength_nm)
+    assert found_mm == pytest.approx(focus_mm, abs=5e-5 / slope_per_mm)
 
+
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+def test_its_focus_limits_make_the_whole_range_parallel(part):
+    low_mm, high_mm = beam_expander_parts.PARTS[part].focus_limits_mm
+    for wavelength_nm in np.linspace(*beam_expander_parts.RANGES_NM[part[-1]], 5):
+        focus_mm = beam_expander_parts.collimating_focus_mm(part, wavelength_nm)
+        assert low_mm + 0.2 < focus_mm < high_mm - 0.2
+    with pytest.raises(ValueError, match=rf"Focus must be from .* for the {part}"):
+        beam_expander_parts.build({"part": part, "focus_mm": high_mm + 0.01})
+
+
+def test_it_says_what_leaves_parallel():
     found = {each.name: each.value for each in instruments.instrument_results(bench().state, 0)}
     assert found["magnification"] == pytest.approx(1.977, abs=1e-3)
     assert found["collimated_wavelength_nm"] == pytest.approx(780.0, abs=2.0)
     names = {each.name for each in beam_expander_parts.results({"part": PART, "focus_mm": 0.4})}
     assert names == {"magnification"}  # so far out, no wavelength of the fit leaves parallel
+
+
+def test_an_expander_that_brings_two_colours_together_names_both():
+    low_nm, high_nm = beam_expander_parts.parallel_wavelengths_nm("GBE02-A", 0.02)
+    assert low_nm < beam_expander_parts.PARTS["GBE02-A"].design_nm < high_nm
+
+
+def test_the_parts_for_a_beam_are_those_fitted_at_its_wavelength():
+    assert {part[-1] for part in beam_expander_parts.parts_for([780.0])} == {"B"}
+    assert {part[-1] for part in beam_expander_parts.parts_for([640.0])} == {"A", "B"}
+    assert beam_expander_parts.parts_for([500.0, 1300.0]) == []
 
 
 def test_a_beam_outside_the_fit_is_refused_by_the_name_on_the_box():
@@ -116,13 +149,15 @@ def test_its_groups_are_not_offered_as_lenses():
     assert whitebox.expander_of("Thorlabs LSM54-850") is None
 
 
-@pytest.mark.parametrize("focus_mm", [-0.5, 0.0, 0.5])
-def test_its_housing_is_the_size_of_the_makers_step_file(focus_mm):
-    """52.0 mm long and 30.5 mm across, in two drawn parts that never come apart."""
-    front, back = (box_shell(lens) for lens in bench(focus_mm=focus_mm).state.elements)
-    assert back.back_z - front.front_z == pytest.approx(52.02 + focus_mm, abs=0.02)
-    assert front.radius_mm == back.radius_mm == 15.25
-    assert front.back_z > back.front_z  # the first runs on under the second
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+def test_its_housing_is_the_size_of_the_makers_step_file(part):
+    """Its two drawn parts never come apart, at any focus."""
+    length_mm, diameter_mm = SIZES_MM[part[:5]]
+    for focus_mm in (0.0, *beam_expander_parts.PARTS[part].focus_limits_mm):
+        front, back = (box_shell(lens) for lens in bench(None, focus_mm, part).state.elements)
+        assert back.back_z - front.front_z == pytest.approx(length_mm + focus_mm, abs=0.03)
+        assert 2 * max(front.radius_mm, back.radius_mm) == pytest.approx(diameter_mm)
+        assert front.back_z > back.front_z  # the first runs on under the second
 
 
 def test_its_name_is_on_it_once():

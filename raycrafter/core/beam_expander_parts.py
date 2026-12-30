@@ -1,24 +1,25 @@
-"""Beam expanders bought as one part, with their focus ring (#628): the first is Thorlabs' GBE02-B.
+"""Beam expanders bought as one part, with their focus ring (#628): Thorlabs' GBE series, 2x to 20x,
+each with three coatings.
 
 The maker gives such an expander as a Zemax file of two black boxes, an input group that spreads
 the light and an output group that makes it parallel. Each has a surrogate of its own
 (``lenscatalog.whitebox``), so the air between them can change as the focus ring changes it. The two
 are never listed as lenses: they are placed together, as this live instrument
-(``raycrafter.core.instruments``), in one housing (``core.box_shells``).
+(``raycrafter.core.instruments``), in one housing (``core.box_shells``). To the user it is a part.
 
 ``focus_mm`` is how far the ring has moved the input group away from the output group, from where
-the maker's file has it at its first design wavelength. In the real part the housing stands still
+the maker's file has it for ``ExpanderPart.design_nm``. In the real part the housing stands still
 and the input group moves inside it. Here, as for any instrument, the front stays and the output
 group moves; the light cannot tell the difference, as it is parallel in front of the expander.
 
-Checked against Zemax's rays through the maker's whole file, at both of its focus settings
-(evaluation repository, ``designs/blackbox/GBE02-B``). This module has no Qt code.
+Checked against Zemax's rays through the maker's whole files, at each of their focus settings
+(evaluation repository, ``designs/blackbox/GBE*``). This module has no Qt code.
 """
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -29,13 +30,14 @@ from raycrafter.core.state import AnyElement, InstrumentInput
 from raycrafter.lenscatalog import whitebox
 
 KIND_NAME = "beam_expander"
-# Not the ring's real travel, which the maker's files do not give: enough to make light parallel
-# over the whole fitted range (-0.08 to +0.18 mm for the GBE02-B), and to defocus it a little.
-LARGEST_FOCUS_MM = 0.5
-# "Parallel" is judged by the ray this far from the axis, 0.7 of the radius of the 8.5 mm beam in the
-# maker's file, which balances the middle of the beam against its edge: it gives the maker's own two
-# settings to 0.001 mm (a ray at the axis is 0.01 mm off).
-ZONE_MM = 3.0
+# The diameter (mm) of the beam in the maker's file, by magnification
+BEAM_MM = {"GBE02": 8.5, "GBE03": 9.0, "GBE05": 5.0, "GBE10": 3.0, "GBE15": 2.5, "GBE20": 2.0}
+# "Parallel" is judged by the ray at this share of that beam's radius, which balances the middle of the
+# beam against its edge: it gives the maker's own settings to a few micrometres.
+ZONE = 0.7
+# The wavelengths (nm) each coating's expanders are fitted for: the coating's range and a little more
+RANGES_NM = {"A": (390.0, 670.0), "B": (620.0, 1070.0), "C": (1020.0, 1680.0)}
+NEARLY_PARALLEL_MM = 0.003  # a setting this near one that makes a wavelength parallel counts as it
 
 
 @dataclass(frozen=True)
@@ -49,13 +51,37 @@ class ExpanderPart:
         maker's setting for ``design_nm``.
     design_nm : float
         The wavelength (nm) that setting is for: ``focus_mm`` is 0 there.
+    focus_limits_mm : tuple of float
+        The smallest and largest ``focus_mm``. Not the ring's real travel, which the maker's files do
+        not give: enough to make light parallel over the whole fitted range, and to defocus it a
+        little (0.3 mm further, and at least 0.5 mm).
     """
 
     gap_mm: float
     design_nm: float
+    focus_limits_mm: tuple[float, float]
 
 
-PARTS = {"GBE02-B": ExpanderPart(gap_mm=27.94138791203, design_nm=780.0)}
+PARTS = {
+    "GBE02-A": ExpanderPart(27.82507908343, 543.0, (-0.5, 0.5)),
+    "GBE02-B": ExpanderPart(27.94138791203, 780.0, (-0.5, 0.5)),
+    "GBE02-C": ExpanderPart(28.10466415705, 1064.0, (-0.5, 0.8)),
+    "GBE03-A": ExpanderPart(58.64377506070, 543.0, (-0.5, 0.6)),
+    "GBE03-B": ExpanderPart(58.83771154763, 780.0, (-0.5, 0.7)),
+    "GBE03-C": ExpanderPart(59.16259075420, 1064.0, (-0.5, 1.3)),
+    "GBE05-A": ExpanderPart(59.12006150355, 543.0, (-0.5, 0.5)),
+    "GBE05-B": ExpanderPart(59.33089025189, 780.0, (-0.5, 0.7)),
+    "GBE05-C": ExpanderPart(59.66893474716, 1064.0, (-0.5, 1.3)),
+    "GBE10-A": ExpanderPart(108.97774221170, 543.0, (-0.5, 0.6)),
+    "GBE10-B": ExpanderPart(109.39925989510, 780.0, (-0.6, 0.9)),
+    "GBE10-C": ExpanderPart(110.00734633400, 1064.0, (-0.5, 2.1)),
+    "GBE15-A": ExpanderPart(173.67611223640, 543.0, (-0.5, 0.7)),
+    "GBE15-B": ExpanderPart(174.35983662170, 780.0, (-0.8, 1.3)),
+    "GBE15-C": ExpanderPart(175.32829347650, 1064.0, (-0.5, 3.1)),
+    "GBE20-A": ExpanderPart(239.73764389780, 543.0, (-0.5, 0.8)),
+    "GBE20-B": ExpanderPart(240.71728731080, 780.0, (-1.0, 1.7)),
+    "GBE20-C": ExpanderPart(242.05618803670, 1064.0, (-0.5, 4.1)),
+}
 
 
 def group_names(part: str) -> tuple[str, str]:
@@ -64,8 +90,15 @@ def group_names(part: str) -> tuple[str, str]:
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
-    """The two groups, the front of the first at z = 0."""
+    """The two groups, the front of the first at z = 0. Raises ``ValueError`` for a focus outside the
+    part's limits."""
     part = str(inputs["part"])
+    low_mm, high_mm = PARTS[part].focus_limits_mm
+    if not low_mm <= float(inputs["focus_mm"]) <= high_mm:
+        raise ValueError(
+            f"Focus must be from {low_mm:g} to {high_mm:g} mm for the {part}, "
+            f"not {float(inputs['focus_mm']):g}"
+        )
     front, back = (make_lens(whitebox.group_entry(name), 0.0) for name in group_names(part))
     back.z = front.back_z + PARTS[part].gap_mm + float(inputs["focus_mm"])
     return [front, back]
@@ -74,10 +107,11 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 @functools.lru_cache(maxsize=256)
 def _collimated(part: str, wavelength_nm: float) -> tuple[float, float]:
     """The focus setting (mm) at which a beam of this wavelength leaves parallel, and how many
-    times wider it then is, by a ray at ``ZONE_MM``."""
+    times wider it then is, by a ray at ``ZONE`` of the maker's beam."""
     front, back = (whitebox.surrogate(name) for name in group_names(part))
     wavelength_um = wavelength_nm / 1000.0
-    ray = np.array([[0.0, ZONE_MM, 0.0, 0.0]])
+    zone_mm = 0.5 * ZONE * BEAM_MM[part[:5]]
+    ray = np.array([[0.0, zone_mm, 0.0, 0.0]])
     ((_x, height, _l, slope),) = front.at(wavelength_um).transfer(ray)[0]
     per_mm = slope / np.sqrt(1.0 - slope**2)  # how much higher the ray is, each mm further on
 
@@ -92,7 +126,7 @@ def _collimated(part: str, wavelength_nm: float) -> tuple[float, float]:
         if there == other:
             break
         gap_mm, other_mm = gap_mm - there * (other_mm - gap_mm) / (other - there), gap_mm
-    return float(gap_mm - PARTS[part].gap_mm), float(behind(gap_mm)[1] / ZONE_MM)
+    return float(gap_mm - PARTS[part].gap_mm), float(behind(gap_mm)[1] / zone_mm)
 
 
 def collimating_focus_mm(part: str, wavelength_nm: float) -> float:
@@ -114,19 +148,44 @@ def _collimated_wavelengths(part: str) -> tuple[np.ndarray, np.ndarray]:
     return settings_mm, wavelengths_nm
 
 
-def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """Its magnification, and which wavelength the focus setting makes parallel."""
-    part, focus_mm = str(inputs["part"]), float(inputs["focus_mm"])
-    found = [InstrumentResult("magnification", "M", magnification(part, PARTS[part].design_nm))]
+def parallel_wavelengths_nm(part: str, focus_mm: float) -> list[float]:
+    """The wavelengths (nm) that leave parallel at a focus setting: none, one, or two where the lenses
+    bring two colours together (the A coatings, which are focused in the middle of their range)."""
     settings_mm, wavelengths_nm = _collimated_wavelengths(part)
-    if settings_mm[0] <= focus_mm <= settings_mm[-1]:
-        nm = float(np.interp(focus_mm, settings_mm, wavelengths_nm))
+    off_mm = settings_mm - focus_mm
+    found = [
+        float(np.interp(0.0, *zip(*sorted(zip(off_mm[i : i + 2], wavelengths_nm[i : i + 2])))))
+        for i in range(len(off_mm) - 1)
+        if (off_mm[i] < 0.0) != (off_mm[i + 1] < 0.0)
+    ]
+    nearest = int(np.argmin(np.abs(off_mm)))
+    if not found and abs(off_mm[nearest]) < NEARLY_PARALLEL_MM:
+        return [float(wavelengths_nm[nearest])]
+    return found
+
+
+def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
+    """Its magnification, and which wavelengths the focus setting makes parallel."""
+    part = str(inputs["part"])
+    found = [InstrumentResult("magnification", "M", magnification(part, PARTS[part].design_nm))]
+    parallel_nm = parallel_wavelengths_nm(part, float(inputs["focus_mm"]))
+    if parallel_nm:
+        text = " and ".join(f"{nm:.0f}" for nm in parallel_nm)
         found.append(
             InstrumentResult(
-                "collimated_wavelength_nm", "parallel at", nm, "nm", f"parallel at {nm:.0f} nm"
+                "collimated_wavelength_nm",
+                "parallel at",
+                parallel_nm[0],
+                "nm",
+                f"parallel at {text} nm",
             )
         )
     return found
+
+
+def input_limits(inputs: Mapping[str, InstrumentInput]) -> dict[str, tuple[float, float]]:
+    """The focus limits of the part chosen."""
+    return {"focus_mm": PARTS[str(inputs["part"])].focus_limits_mm}
 
 
 def nominal_magnification(part: str) -> int:
@@ -140,15 +199,19 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
     return ", ".join([f"{nominal_magnification(str(inputs['part']))}x beam expander", *parallel])
 
 
-def wavelength_range_nm(part: str) -> tuple[float, float]:
-    """The shortest and longest wavelength (nm) that both its groups are fitted for."""
-    ranges_um = [whitebox.surrogate(name).wavelength_range_um for name in group_names(part)]
-    return 1000.0 * max(low for low, _ in ranges_um), 1000.0 * min(high for _, high in ranges_um)
+def parts_for(wavelengths_nm: Iterable[float]) -> list[str]:
+    """The expanders whose coating's fitted range has all these wavelengths (nm)."""
+    wavelengths_nm = list(wavelengths_nm)
+    return [
+        part
+        for part in PARTS
+        if all(RANGES_NM[part[-1]][0] <= nm <= RANGES_NM[part[-1]][1] for nm in wavelengths_nm)
+    ]
 
 
 def part_label(part: str) -> str:
     """A line for a list of expanders, e.g. "GBE02-B  2x  620\u20131070 nm"."""
-    low_nm, high_nm = wavelength_range_nm(part)
+    low_nm, high_nm = RANGES_NM[part[-1]]
     return f"{part}  {nominal_magnification(part)}x  {low_nm:.0f}\u2013{high_nm:.0f} nm"
 
 
@@ -172,13 +235,13 @@ KIND = InstrumentKind(
             "Focus",
             0.0,
             "mm",
-            -LARGEST_FOCUS_MM,
-            LARGEST_FOCUS_MM,
+            min(part.focus_limits_mm[0] for part in PARTS.values()),
+            max(part.focus_limits_mm[1] for part in PARTS.values()),
             decimals=3,
             description=(
                 "How far the focus ring has moved the input lens away from the output lens, from "
-                "the maker's setting (0). More for longer wavelengths. The limits are not the "
-                "ring's real travel, which the maker does not state in the files used"
+                "the maker's setting (0). The limits, which depend on the part, are not the ring's "
+                "real travel, which the maker does not state in the files used"
             ),
         ),
     ),
@@ -189,4 +252,5 @@ KIND = InstrumentKind(
     in_instruments_menu=False,  # a part, like a lens: it has a tool of its own
     single_part=True,
     bar_inputs=("focus_mm",),
+    input_limits=input_limits,
 )

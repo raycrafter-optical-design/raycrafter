@@ -237,6 +237,9 @@ def main() -> None:
         if hasattr(vendor, "package"):  # its input is not a full catalogue (black boxes)
             input_path = arguments.full_catalogs / vendor.BUILD_INPUT_PATH
             _write(vendor, vendor.package(input_path), Counter())
+            for file_name, packaged in vendor.package_others(input_path).items():
+                (OUTPUT_FOLDER / file_name).write_bytes(_compressed(packaged))
+                print(f"{vendor.VENDOR_NAME}: wrote {file_name}")
             continue
         input_paths = vendor.BUILD_INPUT_PATH
         if isinstance(input_paths, str):
@@ -253,13 +256,16 @@ def main() -> None:
         _write(vendor, packaged, left_out)
 
 
+def _compressed(packaged: dict) -> bytes:
+    """A packaged file's bytes. mtime=0 keeps the gzip header free of a time stamp, so re-running
+    the script on the same input gives an identical file (and no spurious git change)."""
+    return gzip.compress(json.dumps(packaged, ensure_ascii=False).encode("utf-8"), mtime=0)
+
+
 def _write(vendor: ModuleType, packaged: dict, left_out: Counter) -> None:
     """Write one vendor's packaged file, and say what it holds and what was left out."""
-    # mtime=0 keeps the gzip header free of a time stamp, so re-running the script on the
-    # same input gives an identical file (and no spurious git change).
-    text = json.dumps(packaged, ensure_ascii=False)
     output_path = OUTPUT_FOLDER / vendor.CATALOG_FILE_NAME
-    output_path.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
+    output_path.write_bytes(_compressed(packaged))
 
     print(f"{vendor.VENDOR_NAME}: wrote {len(packaged['lenses'])} lenses to {output_path}")
     for reason, count in left_out.most_common():

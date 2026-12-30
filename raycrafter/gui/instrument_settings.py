@@ -31,7 +31,7 @@ CHOICE_BOX_MARGIN_PX = 40  # a drop-down's arrow and margins, beside its text
 # A kind with more inputs than this has them in a dialog, as the bar has no room for them at
 # 1150 px.
 MAX_INPUTS_ON_BAR = 4
-BAR_INPUT_STEPS = 100  # clicks of a part's box from one limit to the other
+BAR_INPUT_STEP = 0.01  # a click of a part's box (a focus, in mm)
 WIDE_TITLE_WIDTH_PX = 190  # holds "Schmidt-Cassegrain telescope" in Windows' wider serif
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
@@ -153,7 +153,7 @@ class InstrumentSettings(QWidget):
             for spec in kind.inputs:
                 if spec.name in kind.bar_inputs:
                     box = input_box(spec)
-                    box.setSingleStep((spec.maximum - spec.minimum) / BAR_INPUT_STEPS)
+                    box.setSingleStep(BAR_INPUT_STEP)
                     box.valueChanged.connect(
                         lambda _value: self.part_adjusted.emit(self.input_values())
                     )
@@ -205,7 +205,12 @@ class InstrumentSettings(QWidget):
         self.title_label.set_full_text(name)
         self.title_label.setToolTip(kind.title)
         self.detach_button.setVisible(not kind.single_part)  # a cage cube is one part
+        limits = {} if kind.input_limits is None else kind.input_limits(inputs)
         for input_name, box in self.boxes.items():
+            if input_name in limits and isinstance(box, QDoubleSpinBox):
+                box.blockSignals(True)
+                box.setRange(*limits[input_name])
+                box.blockSignals(False)
             set_box_value(box, inputs[input_name])
         if self.eyepiece_bar is not None:
             assert kind.telescope_optics is not None

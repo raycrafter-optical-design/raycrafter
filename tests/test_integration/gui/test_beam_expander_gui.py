@@ -2,6 +2,7 @@
 
 import pytest
 
+from raycrafter.core.beam_expander_parts import PARTS
 from raycrafter.core.instruments import instrument_of
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.main_window import MainWindow
@@ -82,8 +83,36 @@ def test_it_is_deleted_as_one_part_and_is_not_in_the_instruments_menu(window):
     assert not any("expander" in action.text() for action in menu.actions())
 
 
+def test_the_list_opens_on_one_that_suits_the_beam(window):
+    panel = window.custom_parts_panel
+    for wavelength_nm, part in ((555.0, "GBE02-A"), (780.0, "GBE02-B"), (1300.0, "GBE02-C")):
+        choose_the_tool(window, wavelength_nm)
+        assert panel.chosen_part() == part
+        assert panel.refusal_label.isHidden() and window.side_view.placement is not None
+        window.tool_palette.tool_actions[Tool.MOVE].trigger()
+
+    choose_the_tool(window, 1300.0)
+    assert panel.choose("GBE20-C")
+    window.tool_palette.tool_actions[Tool.MOVE].trigger()
+    choose_the_tool(window, 1300.0)
+    assert panel.chosen_part() == "GBE20-C"  # the last choice is kept while it suits
+
+
+def test_the_focus_box_has_the_limits_of_the_part(window):
+    choose_the_tool(window, 1064.0)
+    assert window.custom_parts_panel.choose("GBE20-C")
+    side_view = window.side_view
+    z_mm = window.model.state.elements[0].back_z + 60.0
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
+    window.recompute_and_redraw()
+    box = window.instruments.settings.boxes["focus_mm"]
+    assert (box.minimum(), box.maximum()) == PARTS["GBE20-C"].focus_limits_mm
+    assert box.maximum() > PARTS["GBE02-B"].focus_limits_mm[1]
+
+
 def test_the_drawer_says_why_a_beam_cannot_go_through_it(window):
     choose_the_tool(window, 555.0)
+    assert window.custom_parts_panel.choose("GBE02-B")
     refusal = window.custom_parts_panel.refusal_label
     assert not refusal.isHidden()
     assert "GBE02-B is known only from 620 to 1070 nm, and a beam is at 555 nm" in refusal.text()

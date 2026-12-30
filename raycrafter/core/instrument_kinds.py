@@ -423,6 +423,10 @@ class InstrumentKind:
     bar_inputs : tuple of str
         For a single-part kind, the inputs that the context bar shows, each applied as it is
         changed: what can be adjusted on the part itself, not which part it is.
+    input_limits : callable or None
+        ``input_limits(inputs)``: the smallest and largest value of some inputs, by name, where they
+        depend on the others (a beam expander's focus, by its part); within the ``InputSpec``'s own.
+        ``build`` refuses a value outside them. None if none do.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -465,6 +469,9 @@ class InstrumentKind:
     in_instruments_menu: bool = True
     single_part: bool = False
     bar_inputs: tuple[str, ...] = ()
+    input_limits: (
+        Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]] | None
+    ) = None
     opens_folded: bool = False
     opening_view: OpeningView | None = None
     image_medium: str = AIR

@@ -59,17 +59,31 @@ KNOWN_BLACK_BOXES = {
     "LSM54-1050": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "TL200-2P2": ("Thorlabs", TUBE_LENSES, "Tube lens"),
-    # The two halves of a beam expander: see ``EXPANDER_GROUPS``
-    "GBE02-B input group": ("Thorlabs", BEAM_EXPANDERS, "Beam expander"),
-    "GBE02-B output group": ("Thorlabs", BEAM_EXPANDERS, "Beam expander"),
 }
 
-# Beam expanders that are bought as one part, and their input and output groups, each a surrogate of
-# its own because the focus ring changes the gap between them (#628). The groups are never listed as
-# lenses (``load_lenses``): ``core.beam_expander_parts`` places the two together.
-EXPANDER_GROUPS = {
-    "Thorlabs GBE02-B": ("Thorlabs GBE02-B input group", "Thorlabs GBE02-B output group"),
+# Beam expanders that are bought as one part (#628), by magnification: the radius (mm) of the input
+# and of the output lens, in the maker's files. Each comes with three coatings.
+EXPANDER_RIMS_MM = {
+    "GBE02": (6.35, 11.0),
+    "GBE03": (6.35, 19.0),
+    "GBE05": (6.35, 19.0),
+    "GBE10": (4.0, 19.0),
+    "GBE15": (4.0, 23.25),
+    "GBE20": (4.0, 23.25),
 }
+EXPANDER_NAMES = tuple(f"{size}-{coating}" for size in EXPANDER_RIMS_MM for coating in "ABC")
+# Their input and output groups, each a surrogate of its own because the focus ring changes the gap
+# between them. The groups are never listed as lenses (``load_lenses``):
+# ``core.beam_expander_parts`` places the two together. Each expander has a packaged file of its own,
+# read when it is first used, as all of them together are larger than every other catalogue.
+EXPANDER_GROUPS = {
+    f"Thorlabs {name}": (f"Thorlabs {name} input group", f"Thorlabs {name} output group")
+    for name in EXPANDER_NAMES
+}
+EXPANDER_OF_GROUP = {
+    group: expander for expander, groups in EXPANDER_GROUPS.items() for group in groups
+}
+EXPANDER_FILE_NAME = "beam_expander_{}.json.gz"
 
 
 # What the lens browser lists a box as, where its part number alone would not tell it from another
@@ -199,8 +213,11 @@ BOX_DRAWN_SEMI_APERTURE_MM = {
     "Thorlabs LSM54-1050": 21.5,  # its housing, and its aperture in the vendor's file
     "Thorlabs SL50-2P2": 14.588,
     "Thorlabs TL200-2P2": 24.979,
-    "Thorlabs GBE02-B input group": 6.35,  # the lenses' own, in the vendor's file
-    "Thorlabs GBE02-B output group": 11.0,
+    **{
+        f"Thorlabs {name} {group} group": rim_mm
+        for name in EXPANDER_NAMES
+        for group, rim_mm in zip(("input", "output"), EXPANDER_RIMS_MM[name[:5]], strict=True)
+    },
 }
 
 
@@ -335,6 +352,13 @@ def _records() -> dict[str, dict]:
     return read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]
 
 
+@functools.cache
+def _expander_records(expander: str) -> dict[str, dict]:
+    """The packaged records of a beam expander's two groups, read once."""
+    file_name = EXPANDER_FILE_NAME.format(expander.partition(" ")[2])
+    return read_packaged_catalog(file_name)["lenses"]
+
+
 def body(part_number: str) -> tuple[float, float]:
     """The box's body length (mm), from its front to its output plane, and its drawn
     semi-aperture (mm). ``core.placement`` makes its two flat surfaces from these."""
@@ -345,7 +369,8 @@ def body(part_number: str) -> tuple[float, float]:
 
 def _record(part_number: str) -> dict:
     """One packaged record; a KeyError that says which boxes there are if it is not one."""
-    records = _records()
+    expander = expander_of(part_number)
+    records = _records() if expander is None else _expander_records(expander)
     if part_number not in records:
         known = ", ".join(sorted(records))
         raise KeyError(f"There is no black box {part_number!r}; RayCrafter has {known}.")
@@ -415,7 +440,6 @@ def load_lenses() -> dict[str, CatalogEntry]:
     return {
         part_number: entry_from_lens_record(part_number, record)
         for part_number, record in _records().items()
-        if expander_of(part_number) is None
     }
 
 
@@ -426,10 +450,7 @@ def expander_groups(expander: str) -> tuple[str, str]:
 
 def expander_of(part_number: str | None) -> str | None:
     """The beam expander that a black box is one group of; None for any other box or part."""
-    for expander, groups in EXPANDER_GROUPS.items():
-        if part_number in groups:
-            return expander
-    return None
+    return EXPANDER_OF_GROUP.get(part_number or "")
 
 
 def group_entry(part_number: str) -> CatalogEntry:
@@ -470,13 +491,32 @@ def package(input_folder: Path) -> dict:
     ValueError
         If a file is of a part not in ``KNOWN_BLACK_BOXES``.
     """
+    paths = sorted(input_folder.glob("*.json"))
+    return _packaged([path for path in paths if f"Thorlabs {path.stem}" not in EXPANDER_OF_GROUP])
+
+
+def package_others(input_folder: Path) -> dict[str, dict]:
+    """The packaged file of each beam expander in the same folder, by file name."""
+    packaged = {}
+    for name in EXPANDER_NAMES:
+        paths = [input_folder / f"{name} {group} group.json" for group in ("input", "output")]
+        if all(path.exists() for path in paths):
+            packaged[EXPANDER_FILE_NAME.format(name)] = _packaged(paths)
+    return packaged
+
+
+def _packaged(paths: list[Path]) -> dict:
+    """The contents of a packaged file that holds these surrogate files (``package``)."""
     from raycrafter.core.black_box import surrogate_from_dict  # see ``surrogate``
 
     lenses = {}
-    for path in sorted(input_folder.glob("*.json")):
-        if path.stem not in KNOWN_BLACK_BOXES:
+    for path in paths:
+        if f"Thorlabs {path.stem}" in EXPANDER_OF_GROUP:
+            maker, category, family = "Thorlabs", BEAM_EXPANDERS, "Beam expander"
+        elif path.stem in KNOWN_BLACK_BOXES:
+            maker, category, family = KNOWN_BLACK_BOXES[path.stem]
+        else:
             raise ValueError(f"{path.name}: add its maker and kind to KNOWN_BLACK_BOXES first.")
-        maker, category, family = KNOWN_BLACK_BOXES[path.stem]
         data = json.loads(path.read_text(encoding="utf-8"))
         fitted = surrogate_from_dict(data)
         low_um, high_um = fitted.wavelength_range_um
@@ -510,7 +550,8 @@ def package(input_folder: Path) -> dict:
 def entry_with_groups(part_number: str) -> CatalogEntry | None:
     """The entry of a packaged black box, or of one group of a beam expander, which a design file may
     hold; None if there is no such box."""
-    return group_entry(part_number) if part_number in _records() else None
+    is_known = part_number in _records() or expander_of(part_number) is not None
+    return group_entry(part_number) if is_known else None
 
 
 def one_of_each(
