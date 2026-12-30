@@ -276,6 +276,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.tolerance_data` (#296): `data_script` puts a tolerance page's numbers and design in it as JSON;
   `read_data` reads them back (None for a page without, or damaged). `FORMAT` goes up if the
   layout changes incompatibly.
+- `r.bench_tolerance` (#611): the tolerance report of a design with no image to judge, light on a detector or a beam expander (collection.md).
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
   from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,

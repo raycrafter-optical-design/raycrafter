@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING
 from raycrafter.control.lens_swap_tools import swap_request_for, swap_result_to_plain
 from raycrafter.core.design_request import MAGNIFICATION_TOLERANCE_PERCENT, SMALLEST_GAP_MM
 from raycrafter.core.lens_swap import find_better_lenses
-from raycrafter.core.lens_swap_request import DESIGNS_LISTED, PREFERENCE_MARGIN_PERCENT
+from raycrafter.core.lens_swap_request import (
+    DESIGNS_LISTED,
+    PREFERENCE_MARGIN_PERCENT,
+    SWAP_BUILDS,
+)
 from raycrafter.core.lens_swap_result import LensAlternative, LensSwapResult
 
 if TYPE_CHECKING:
@@ -45,6 +49,7 @@ class LensSwapMethods:
         known_coatings_only: bool = True,
         allow_discontinued: bool = False,
         designs: int = DESIGNS_LISTED,
+        builds: int = SWAP_BUILDS,
         magnification_tolerance_percent: float = MAGNIFICATION_TOLERANCE_PERCENT,
         smallest_gap_mm: float = SMALLEST_GAP_MM,
         preference_margin_percent: float = PREFERENCE_MARGIN_PERCENT,
@@ -59,8 +64,9 @@ class LensSwapMethods:
     ) -> LensSwapResult:
         """Find the catalogue lenses that do best in the place of one lens, either way round, with
         the gaps set again for each. It changes nothing, and takes from half a minute to
-        about ten minutes; ``apply_lens_swap`` puts one of them on the bench. All figures are for
-        lenses made and mounted perfectly, not as built.
+        about ten minutes; ``apply_lens_swap`` puts one of them on the bench. Near the
+        diffraction limit they are put in order by simulated builds, else by the spot or angle of
+        the perfect design.
 
         Parameters
         ----------
@@ -98,6 +104,9 @@ class LensSwapMethods:
             True to try parts that are no longer sold too; they are marked.
         designs : int
             How many lenses to list.
+        builds : int
+            How many builds of each to simulate, near the diffraction limit; 0 for none: the lenses
+            are then in the order of their spots.
         free_space_mm : float, optional
             A length that stays empty, for a dichroic, a cube or a mount, counted along the axis
             between the nearest glass, rims included. The search looks for the best lens with it.
@@ -160,6 +169,7 @@ class LensSwapMethods:
             known_coatings_only=known_coatings_only,
             allow_discontinued=allow_discontinued,
             designs=designs,
+            builds=builds,
             free_space_mm=free_space_mm,
             free_space_at=free_space_at,
             largest_gdd_fs2=largest_gdd_fs2,

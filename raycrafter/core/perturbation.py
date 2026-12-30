@@ -48,6 +48,9 @@ every object point here is on the one source plane (``tolerance_analyses`` says 
 **Light sent back through the same lenses** (#588): a lens met twice has one set of errors, given for
 its first pass, and the way back is made from the first pass as built (``return_pass_errors``).
 
+**An assembly** moved as one body (#611) has errors under a key of its own, given to its lenses first
+(``assembly_errors``).
+
 **Mirrors** (#613), flat, scanning, curved or off-axis, are moved and turned as one rigid body while
 the axis and the parts behind stay where they are, so an error steers the light (``mirror_errors``).
 
@@ -256,8 +259,10 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
         change it.
     """
     # Imported here: it needs the media, whose module needs ``optic_builder``, which needs this one
-    from raycrafter.core import return_pass_errors
+    from raycrafter.core import assembly_errors, return_pass_errors
     from raycrafter.core.return_pass import layout
+
+    errors = assembly_errors.spread(state, errors)
 
     if problem := return_pass_errors.misplaced_error(state, errors) or _error_problem(
         state, errors

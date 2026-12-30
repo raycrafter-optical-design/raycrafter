@@ -131,4 +131,4 @@ def test_a_scan_lens_and_an_expander_say_it_too():
     one, two, three = expander.by_lens_count
     assert one.strehl is None and "cannot expand" in one.note
     assert two.strehl is not None and three.strehl is not None
-    assert expander.lens_count_advice.startswith("Two lenses: ")
+    assert expander.lens_count_advice.startswith("Two lenses ")

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import (
@@ -36,6 +37,7 @@ from raycrafter.core.tolerances import (
     RETURN_MIRROR_OWN_BASIS,
     SOURCE_OWN_BASIS,
     LensTolerances,
+    body_tolerances,
     lens_tolerances,
     mirror_tolerances,
     return_mirror_tolerances,
@@ -46,6 +48,7 @@ from raycrafter.core.tolerances import (
 EXCLUDED = "left out of this analysis"
 SET_TO_ZERO = "its tolerance is set to 0"
 SHIMMED = "adjusted at assembly"
+STOP_IN_A_BODY = "it was left in its place while its assembly was moved as one body"
 STOP_ONLY = "not moved, although a stop off centre changes which light is used"
 CAGE_CUBE = "a cage cube is not moved"
 # The bases of a tolerance the user may set: at 0 it was turned off, not without meaning.
@@ -65,7 +68,7 @@ class CheckedPart:
     Attributes
     ----------
     element_index : int
-        Its index on the bench.
+        Its index on the bench, or the key of an assembly moved as one body (``assembly_errors``).
     name, kind : str
         What it is called, and what it is in a word or two, e.g. "Off-axis parabola".
     bends_light : bool
@@ -146,7 +149,14 @@ def checked_parts(
         )
     ]
     places = layout(state)
+    in_bodies = list(bodies_toleranced(state).values())
+    body_of_first = {members[0]: body for body, members in bodies_toleranced(state).items()}
     for index, element in enumerate(state.elements):
+        if (body := body_of_first.get(index)) is not None:
+            errors = tried.get(body, {})
+            left_out = _not_tried(state, body_tolerances(state, body), errors)
+            name = f"{body_name(state, body)}, as one body"
+            parts.append(CheckedPart(body, name, "Assembly", False, errors, left_out))
         if places is not None and places.is_return(index):
             continue
         errors = tried.get(index, {})
@@ -163,7 +173,7 @@ def checked_parts(
                 isinstance(element, PlacedLens | PlacedMirror),
                 errors,
                 left_out,
-                "" if moved else _reason(element),
+                "" if moved else _reason(element, any(index in each for each in in_bodies)),
             )
         )
     return parts
@@ -218,12 +228,12 @@ def _not_tried(
     return left_out
 
 
-def _reason(element: AnyElement) -> str:
-    """Why an element that was not moved was not."""
+def _reason(element: AnyElement, in_body: bool = False) -> str:
+    """Why an element that was not moved was not; ``in_body``: its assembly was, as one body."""
     if isinstance(element, PlacedLens) and is_beam_splitter_cube(element):
         return CUBE_BASIS
     if isinstance(element, PlacedLens | PlacedMirror):
         return "every error it could have was left out or set to 0"
     if isinstance(element, PlacedAperture | PlacedObstruction):
-        return STOP_ONLY
+        return STOP_IN_A_BODY if in_body else STOP_ONLY
     return CAGE_CUBE

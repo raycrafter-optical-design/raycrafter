@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from raycrafter.core.design_check import DesignCheck
 from raycrafter.core.gap_search import GapChange
 from raycrafter.core.lens_shapes import OTHER_KIND
+from raycrafter.core.lens_swap_builds import SAME_STREHL, SwapBuilds
 from raycrafter.core.lens_swap_limits import NOT_COUNTED, PARALLEL_LIGHT_SENTENCE
 from raycrafter.core.lens_swap_request import LensSwapRequest
 from raycrafter.core.search_limits import (
@@ -23,6 +24,10 @@ from raycrafter.core.search_limits import (
 SAME_RANK_PERCENT = 2.0  # designs whose light differs by no more share a rank in the list
 SHOWN_OFF_PERCENT = 0.1  # a magnification further off than this gets a note
 NEAR_END = 0.1  # the best lens this near an end of the range of focal lengths: a wider one is named
+BY_BUILDS = (
+    "In order of the middle one of many simulated builds of each, with the tolerances of your design: near "
+    "the diffraction limit the smallest spot is often not the best once it is built"
+)
 ON_PAPER = (
     "All figures are for lenses made and mounted perfectly; real ones do worse, and may come in "
     "another order: run the tolerance analysis on the design you choose"
@@ -98,6 +103,8 @@ class LensAlternative:
         the last) and does to a short pulse, as in the other searches.
     keeps_limits : bool
         False only for the present lens as it stands, which is listed in any case, last then.
+    builds : SwapBuilds or None
+        Its simulated builds, where the list is in their order.
     """
 
     rank: int
@@ -122,6 +129,7 @@ class LensAlternative:
     notes: tuple[str, ...]
     space_and_pulse: SpaceAndPulse
     keeps_limits: bool = True
+    builds: SwapBuilds | None = None
 
     @property
     def name(self) -> str:
@@ -198,6 +206,11 @@ class LensSwapResult:
     light_note: str = ""  # on a tissue phantom's rays (``emitter_points.held_cone_note``)
 
     @property
+    def is_by_builds(self) -> bool:
+        """True if the designs are in the order of their simulated builds, not of their spots."""
+        return self.designs[0].builds is not None
+
+    @property
     def wider_focal_lengths_mm(self) -> tuple[float, float] | None:
         """A wider range of focal lengths to try, if the best lens is within ``NEAR_END`` of an end
         of the one that was looked at; None if it is not. (Not for a range so narrow that every
@@ -234,7 +247,7 @@ class LensSwapResult:
                 "It was stopped before it was done: these are the best so far, from "
                 f"{self.candidates_searched} of {self.candidates} lenses"
             )
-        notes.append(ON_PAPER)
+        notes.append(BY_BUILDS if self.is_by_builds else ON_PAPER)
         if not present.searched_fully:
             notes.append("It was stopped before the present lens had its gaps set again")
         elif not present.keeps_limits:
@@ -267,7 +280,12 @@ class LensSwapResult:
             notes.append(
                 f"{first} {share} the first rank"
                 + (f", and at least {more} more lenses, not listed, are as good" if more else "")
-                + f": they differ by no more than {SAME_RANK_PERCENT:g} %, so choose by price, size "
+                + (
+                    f": the Strehl ratios of their builds differ by no more than {SAME_STREHL:g}"
+                    if self.is_by_builds
+                    else f": they differ by no more than {SAME_RANK_PERCENT:g} %"
+                )
+                + ", so choose by price, size "
                 "or what is in stock"
             )
         notes += [
@@ -323,6 +341,11 @@ class LensSwapResult:
         it costs in length, light and pulse stretching."""
         present, check = self.present, design.check
         said = [quality_text(check)]
+        if design.builds is not None:
+            said[0] = (
+                f"Strehl ratio {design.builds.middle:.2f} in the middle simulated build "
+                f"({design.builds.designed:.2f} with perfect alignment), " + said[0]
+            )
         if design is not present:
             change = _change_percent(check.quality, present.check.quality)
             if math.isfinite(change):

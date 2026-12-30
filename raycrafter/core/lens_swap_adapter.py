@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 
 from raycrafter.core.better_lens_form import (
@@ -37,6 +37,7 @@ from raycrafter.core.gap_optimisation import FOCUS
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.lens_swap_bench import apply_lens_swap
+from raycrafter.core.lens_swap_builds import SAME_STREHL, SwapBuilds
 from raycrafter.core.lens_swap_limits import PARALLEL_LIGHT_SENTENCE, numbered_lenses
 from raycrafter.core.lens_swap_request import (
     LensSwapRequest,
@@ -79,7 +80,13 @@ from raycrafter.core.search_report import (
     drawing_of,
 )
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
-from raycrafter.core.strehl_adapter import MOST_ADVICE, first_sentence, request_limits
+from raycrafter.core.strehl_adapter import (
+    MOST_ADVICE,
+    USUAL_LOWEST,
+    WORDS,
+    first_sentence,
+    request_limits,
+)
 from raycrafter.lenscatalog.vendors import load_catalog
 
 CHANGED = (
@@ -107,6 +114,7 @@ STAGES = (
     ("A second look", "Looking again at the best"),
     ("The full search", "Setting the gaps of the best in full"),
     ("Checking the best", "Checking the best in full"),
+    ("Simulating", "Simulating builds of the best"),
 )
 
 
@@ -273,6 +281,20 @@ def _measure(unit: str, qualities: list[float]) -> Measure:
     )
 
 
+def _measure_of_builds(designs: Sequence[SwapBuilds]) -> Measure:
+    """The Strehl ratio of the middle build."""
+    lowest = min(min(each.low, each.designed) for each in designs)
+    return Measure(
+        name="Strehl ratio",
+        explanation="1 is perfect. In practice: the middle one of many builds with the tolerances of your "
+        "design, at the worst place and colour.",
+        lowest=max(0.0, min(lowest, USUAL_LOWEST)),
+        highest=1.0,
+        words=WORDS,
+        in_practice=True,
+    )
+
+
 def _round_up(value: float) -> float:
     """The next number of two digits."""
     step = 10.0 ** (math.floor(math.log10(value)) - 1)
@@ -304,6 +326,7 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
             tuple(f"{in_plain_units(note)}." for note in design.notes) + _other_parts(design),
             title,
             _light_warning(design, result.present),
+            design.builds,
         )
 
     others = [design for design in result.designs if not design.is_present_lens]
@@ -321,11 +344,15 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
     ]
     report = SearchReport(
         asked=asked,
-        measure=_measure(unit, [each.value or 0.0 for each in (*found, *beside)]),
+        measure=_measure_of_builds([each.builds for each in result.designs if each.builds])
+        if result.is_by_builds
+        else _measure(unit, [each.value or 0.0 for each in (*found, *beside)]),
         designs=tuple(found),
         beside=tuple(beside),
         summary=_summary(result),
-        order_words=(
+        order_words=_order_by_builds(len(set(groups)) < len(groups))
+        if result.is_by_builds
+        else (
             f"In order of the {'spots' if _has_image(result.request) else 'spreads'} of the designs, "
             "the smallest first; in practice they are larger."
             + (
@@ -441,6 +468,14 @@ def _light_warning(design: LensAlternative, present: LensAlternative) -> str:
     return f"{said} if not coated" if design.coating_unknown else said
 
 
+def _order_by_builds(has_ties: bool) -> str:
+    return "In order of the Strehl ratio in practice, at the worst place and colour." + (
+        f" Equally good: no more than {SAME_STREHL:g} apart, so choose by price or size."
+        if has_ties
+        else ""
+    )
+
+
 def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
     present, check = result.present, design.check
     gained = "the same lens"
@@ -449,6 +484,7 @@ def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
         gained = f"{abs(percent):.0f} % {'smaller' if percent < 0.0 else 'larger'}"
     facts = [
         Fact("Against your lens", gained, "the light, with the gaps set for each"),
+        *_spot_fact(design),
         Fact("Length", f"{check.length_mm:.1f} mm", _length_words(check, present.check)),
         Fact("Focal length of the lens", f"{design.focal_length_mm:.1f} mm", "the maker's figure"),
     ]
@@ -485,6 +521,15 @@ def _facts(design: LensAlternative, result: LensSwapResult) -> tuple[Fact, ...]:
     return tuple(facts)
 
 
+def _spot_fact(design: LensAlternative) -> list[Fact]:
+    """The spot, or the spread of parallel light, where the list goes by the builds."""
+    if design.builds is None:
+        return []
+    check = design.check
+    name = "Spot radius" if check.quality_unit.endswith("m") else "Spread of the light"
+    return [Fact(name, f"{check.quality:.2f} {check.quality_unit}", "RMS, with perfect alignment")]
+
+
 def _length_words(check: DesignCheck, present: DesignCheck) -> str:
     longer_mm = check.length_mm - present.length_mm
     if abs(longer_mm) < 0.05:
@@ -515,6 +560,7 @@ def _reported(
     notes: tuple[str, ...] = (),
     title: str = "",
     warning: str = "",
+    builds: SwapBuilds | None = None,
 ) -> ReportedDesign:
     """One design; ``index`` is the element that is swapped, and ``has_image`` is False where the
     light leaves parallel, so that the image plane is anywhere."""
@@ -540,9 +586,11 @@ def _reported(
         key=key,
         kind=PRESENT if is_present else kind,
         parts=tuple(parts),
-        value=quality if math.isfinite(quality) else None,
-        low=None,
-        high=None,
+        value=builds.middle if builds else quality if math.isfinite(quality) else None,
+        low=builds.low if builds else None,
+        high=builds.high if builds else None,
+        places=(("perfect", builds.designed),) if builds else (),
+        builds=builds.each if builds else (),
         drawing=drawing_of(bench, bench.selected_field.wavelength_nm),
         tie_group=group,
         facts=facts,
@@ -573,6 +621,7 @@ def own_reported(own: OwnSwap, request: LensSwapRequest) -> ReportedDesign:
         _has_image(request),
         facts=tuple(facts),
         notes=tuple(f"{in_plain_units(note).rstrip('.')}." for note in own.notes),
+        builds=own.builds,
     )
 
 

@@ -131,3 +131,10 @@ The light guide's search keeps room for error until Rob decides.
 D: part of the detector in the searches, A-coated (Rob's choice; the maker states borosilicate, n = 1.52, and no coating). W: a user's path had the window
 and those found had not, so the comparison was unfair. N: bare, the window costs 6 to 7 points of light at these angles, coated about 0.5.
 261229 N: the PDA45 window bends steep light, so the size x NA ceiling of the fibre form went from 94.5 to 100 %.
+
+### 261230 Which mount the detector needs, and a tolerance report from the bench (#611)
+D (Rob): give what nine builds in ten reach with the detector fixed, slid along the axis, moved in x and y, and both; not everybody can move it, so the form asks and starts at "not at all", and designs are ordered by the user's own way.
+D: Tolerance analysis on a bench that collects light gives the comparison page for one design, with the builds of the searches, so the two agree. A beam expander is judged on the axis with its spacing set in every build, as its search does.
+N: a detector that is not at its best place gains from being moved even without errors, so nine in ten with it moved can be above "perfect alignment". A detector's acceptance angle is not known to these builds; the page says so.
+D: "most light" is no task of the gap optimiser: its warning names the search instead.
+N: a relay of scanned or tilted beams is no beam expander: judged on the axis alone, one with a Strehl ratio of 0.06 at the ends of its scan was called perfect. It is refused, as before.

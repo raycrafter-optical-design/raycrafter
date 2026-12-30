@@ -19,7 +19,7 @@ from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import draw_shim
 from raycrafter.report.tolerance_process import ToleranceProcess
 from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
-from raycrafter.report.tolerance_summary import LIVE_START, stopped_page
+from raycrafter.report.tolerance_summary import LIVE_START, headline, stopped_page
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
 BUILDS = 30
@@ -97,9 +97,11 @@ def test_the_report_says_what_to_do(shimmed_run):
     # The finding first, then what to read it against and what it assumes.
     assert '<h1 class="finding">9 builds in 10 should have a Strehl ratio of at least' in page
     assert "everywhere in the ±2° field</h1>" in page
-    assert '<p class="finding-context">The perfect design: ' in page
+    assert '<p class="finding-context">The perfectly built design has a Strehl ratio of ' in page
     # Decentre is not in this run, so no holder figure; the gap is shimmed.
-    assert "diffraction-limited: 0.8. Assumes the detector refocused after assembly and " in page
+    assert (
+        ". It will need refocusing after assembly. The design includes a compensator at the" in page
+    )
     assert 'class="tier must"' in page
     # This pair is as good with refocus alone, so its gap need not be adjustable.
     assert "Shim the gap" not in page and "need not be adjustable" in page
@@ -199,7 +201,19 @@ def test_a_gap_that_wins_nothing_need_not_be_adjustable(shimmed_run):
         assert "need not be adjustable: setting it wins nothing" in columns["relaxed"]
         assert ("it ran to the end of the range" in columns["relaxed"]) == at_limit
         assert "The only adjustment needed after assembly" in page
-        assert "shimmed (which wins nothing)" in page
+        assert "but adjusting this gains nothing." in page
+
+
+def test_a_gap_worth_setting_is_named_as_the_compensator(shimmed_run):
+    state, result = shimmed_run
+    shown = with_shim(result, 0.2, False)
+    _finding, context = headline(shown, advise(shown))
+    assert (
+        "The design includes a compensator (arrowed in the bench below) at the gap between "
+        in context
+    )
+    assert context.endswith("This can be shimmed or adjusted to improve performance.")
+    assert "detector" not in context and "diffraction" not in context
 
 
 def test_a_range_that_ended_at_its_limit_is_not_given_as_what_builds_need(shimmed_run):

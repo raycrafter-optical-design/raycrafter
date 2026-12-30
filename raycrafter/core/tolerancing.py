@@ -225,6 +225,8 @@ class BuildResult:
     half_field_mm : float
         Half the distance between the images of the full field in +y and -y (with scanners,
         the ends of the fast scanner's scan, in whichever direction it scans).
+    through : numpy.ndarray
+        The share of each field's light that no rim or aperture stops (0 to 1; #611).
     """
 
     strehl: np.ndarray
@@ -242,11 +244,17 @@ class BuildResult:
     axis_image_um: tuple[float, float] = (float("nan"), float("nan"))
     axis_angle_deg: float = float("nan")
     half_field_mm: float = float("nan")
+    through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def worst_strehl(self) -> float:
         """The lowest Strehl ratio over the fields and wavelengths."""
         return float(np.min(self.strehl))
+
+    @property
+    def worst_through(self) -> float:
+        """The smallest share of its light that a field gets past the rims (``through``)."""
+        return float(np.min(self.through)) if self.through.size else float("nan")
 
     def to_dict(self, grid: FieldGrid) -> dict:
         """The result in plain numbers, for scripts and agents."""
@@ -260,10 +268,12 @@ class BuildResult:
                     "wavelength_nm": grid.wavelengths_nm[number // len(grid.points)],
                     "strehl": float(self.strehl[number]),
                     "rms_wavefront_waves": float(self.rms_waves[number]),
+                    "light_through": float(self.through[number]),
                 }
                 for number in range(len(grid.lights))
             ],
             "vignetted": self.vignetted,
+            "worst_light_through": self.worst_through,
             "image_z_mm": self.image_z_mm,
             "refocus_mm": self.refocus_mm,
             **unconverged,
@@ -357,9 +367,8 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
         return "No tolerance analysis: there is no lens on the bench"
     if collects_light(state):
         return (
-            "This design collects light, so how sharp it is says nothing about it. To see its light "
-            "in simulated builds, search for such a light path in Optimise > A new design…, then "
-            "press “Add your own design…” in the results."
+            "This design collects light, so how sharp it is says nothing about it. Tolerance "
+            "analysis… in the window's Analyse menu shows its light in simulated builds."
         )
     reason = why_no_sweep(state)
     if reason:
@@ -709,6 +718,9 @@ def _measured(
         vignetted=any(wave.some_rays_cut or wave.unavailable_reason for wave in waves),
         image_z_mm=build.image_z,
         gap_changes_mm=list(gap_changes),
+        through=np.array(
+            [0.0 if wave.unavailable_reason else wave.fraction_through for wave in waves]
+        ),
     )
     first = waves[: len(grid.points)]  # at the first wavelength
     _measure_focal_surface(result, build, first)

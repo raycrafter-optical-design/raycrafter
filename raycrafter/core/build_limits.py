@@ -18,12 +18,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
+from raycrafter.core.mount_presets import (
+    CUSTOM_MACHINED,
+    DEFAULT_MOUNT,
+    MOUNT,
+    MOUNT_PRESETS,
+    OWN_MOUNT,
+    THORLABS_PARTS,
+    MountPreset,
+    lens_limits,
+)
 from raycrafter.core.search_form import CHOICE, Box, Row, Values, number
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
     DEFAULT_GAP_MM,
+    DEFAULT_OBJECTIVE_DECENTRE_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
     DEFAULT_SOURCE_TILT_DEG,
@@ -41,6 +51,7 @@ MOST_MM, MOST_ARCMIN = 5.0, 120.0
 LENS, LENS_ALONG, TILT = "off_lens_mm", "off_lens_along_mm", "off_tilt_arcmin"
 SOURCE, SOURCE_ALONG = "off_source_mm", "off_source_along_mm"
 FROM_BEAM, FROM_SCANNER, FROM_SOURCE, FROM_OBJECT = "Beam", "Scanner", "Source", "Object"
+FROM_OBJECTIVE = "Objective"
 
 
 @dataclass(frozen=True)
@@ -54,9 +65,11 @@ class BuildLimits:
     source_mm, source_along_mm : float
         What the light comes from: across the axis, and its distance to the first lens.
     source_name : str
-        What that is called: "Beam", "Scanner", "Source" or "Object".
+        What that is called: "Beam", "Objective", "Scanner", "Source" or "Object".
     source_moves : str
         Of a scanner: how it can be moved once all is built, one of ``MOVES``.
+    source_tilt_arcmin : float
+        Of a beam, scanner or objective; the forms do not ask for it, and it is only said.
     """
 
     lens_mm: float = DEFAULT_DECENTRE_MM
@@ -66,6 +79,7 @@ class BuildLimits:
     source_along_mm: float = DEFAULT_SOURCE_GAP_MM
     source_name: str = FROM_BEAM
     source_moves: str = FIXED_THERE
+    source_tilt_arcmin: float = DEFAULT_SOURCE_TILT_DEG * ARCMIN_PER_DEG
 
     @property
     def mount(self) -> MountPreset:
@@ -119,8 +133,12 @@ class BuildLimits:
     def words(self) -> str:
         """All of them in one line: "lenses \u00b1 0.15 mm off centre, ..."."""
         turned = ""
-        if self.source_name in (FROM_BEAM, FROM_SCANNER):  # a light source itself is not tilted
-            turned = f", tilted \u00b1 {DEFAULT_SOURCE_TILT_DEG * ARCMIN_PER_DEG:g}\u2032"
+        if self.source_name in (
+            FROM_BEAM,
+            FROM_OBJECTIVE,
+            FROM_SCANNER,
+        ):  # a light source itself is not tilted
+            turned = f", tilted \u00b1 {self.source_tilt_arcmin:g}\u2032"
         return (
             f"lenses \u00b1 {self.lens_mm:g} mm off centre, \u00b1 {self.lens_along_mm:g} mm along the axis, "
             f"tilted \u00b1 {self.tilt_arcmin:g}\u2032; {self.source_name.lower()} "
@@ -139,6 +157,7 @@ SCANNER_LIMITS = BuildLimits(
     source_name=FROM_SCANNER,
     source_moves=IN_XY,
 )
+OBJECTIVE_LIMITS = BuildLimits(source_mm=DEFAULT_OBJECTIVE_DECENTRE_MM, source_name=FROM_OBJECTIVE)
 SOURCE_LIMITS = BuildLimits(source_name=FROM_SOURCE)
 OBJECT_LIMITS = BuildLimits(source_name=FROM_OBJECT)
 # What a script or an agent may give (``build_errors``), and the most of each
@@ -188,13 +207,51 @@ def limits_of(values: Mapping[str, Any], source_name: str) -> BuildLimits:
     """Those that a form asks for."""
     asked = {**BEFORE_ROWS, **{key: values[key] for key in BEFORE_ROWS if key in values}}
     return BuildLimits(
-        asked[LENS],
-        asked[LENS_ALONG],
-        asked[TILT],
+        *lens_limits(values, asked[LENS], asked[LENS_ALONG], asked[TILT]),
         asked[SOURCE],
         asked[SOURCE_ALONG],
         source_name,
         values.get(SCANNER_MOVES, FIXED_THERE) if source_name == FROM_SCANNER else FIXED_THERE,
+    )
+
+
+SHORT_MOUNTS = {THORLABS_PARTS.key: "Thorlabs parts", CUSTOM_MACHINED.key: "Machined holders"}
+
+
+def _mount_words(mount: MountPreset) -> str:
+    """A kind of mount with its numbers, as they are nowhere else on the form."""
+    return (
+        f"{SHORT_MOUNTS[mount.key]}: \u00b1 {mount.decentre_mm:g} mm, along \u00b1 {mount.gap_mm:g} mm, "
+        f"\u00b1 {mount.tilt_deg * ARCMIN_PER_DEG:.0f}\u2032"
+    )
+
+
+def mount_rows(across: Box, along: Box, tilt: Box, shown: Any = None) -> tuple[Row, ...]:
+    """How the lenses are held, the same in every search: a kind of mount, or the user's own numbers in the
+    three boxes given, which are shown only then. The tolerance analysis offers the same mounts."""
+
+    def is_own(values: Values) -> bool:
+        return values[MOUNT] == OWN_MOUNT and (shown is None or shown(values))
+
+    choices = [(key, _mount_words(mount)) for key, mount in MOUNT_PRESETS.items()]
+    mounted = Box(
+        MOUNT,
+        CHOICE,
+        DEFAULT_MOUNT.key,
+        choices=(*choices, (OWN_MOUNT, "Your own values")),
+        tip="How far each lens may be off its place, across and along the axis, and tilted",
+        before=lambda values: OWN_MOUNT if across.key in values else DEFAULT_MOUNT.key,
+    )
+    return (
+        Row("build_mount_row", "Lenses held in", (mounted,), shown=shown),
+        Row(
+            "build_lenses",
+            "Lenses off by",
+            (across, along),
+            "across and along the axis",
+            shown=is_own,
+        ),
+        Row("build_tilt", "Lenses tilted by", (tilt,), shown=is_own),
     )
 
 
@@ -218,7 +275,9 @@ def limit_rows(source_name: str = FROM_BEAM, shown: Any = None) -> tuple[Row, ..
     def always(_values: Values) -> bool:
         return True
 
-    start = SCANNER_LIMITS if source_name == FROM_SCANNER else BuildLimits(source_name=source_name)
+    start = {FROM_SCANNER: SCANNER_LIMITS, FROM_OBJECTIVE: OBJECTIVE_LIMITS}.get(
+        source_name, BuildLimits(source_name=source_name)
+    )
     is_scanner = source_name == FROM_SCANNER
     scanner = Row(
         "scanner_moves",
@@ -235,21 +294,11 @@ def limit_rows(source_name: str = FROM_BEAM, shown: Any = None) -> tuple[Row, ..
         shown=shown or always,
     )
     return (
-        Row(
-            "build_lenses",
-            "Lenses off by",
-            (
-                _box(LENS, start.lens_mm, "Across the axis"),
-                _box(LENS_ALONG, start.lens_along_mm, "Along the axis", "along"),
-            ),
-            "0.1 mm along in a machined mount",
-            shown=shown or always,
-        ),
-        Row(
-            "build_tilt",
-            "Lenses tilted by",
-            (_box(TILT, start.tilt_arcmin, "Tilt"),),
-            shown=shown or always,
+        *mount_rows(
+            _box(LENS, start.lens_mm, "Across the axis"),
+            _box(LENS_ALONG, start.lens_along_mm, "Along the axis", "along"),
+            _box(TILT, start.tilt_arcmin, "Tilt"),
+            shown or always,
         ),
         Row(
             "build_source",

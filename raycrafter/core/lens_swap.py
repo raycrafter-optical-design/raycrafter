@@ -76,6 +76,7 @@ from raycrafter.core.gap_search import (
 from raycrafter.core.gap_trials import MARGIN_MM, Aims, GapTrials, Trial
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, put_lens
+from raycrafter.core.lens_swap_builds import PREFERRED_STREHL, SAME_STREHL, builds_of_designs
 from raycrafter.core.lens_swap_first_order import MOST_STARTS
 from raycrafter.core.lens_swap_limits import (
     SpaceKept,
@@ -85,7 +86,11 @@ from raycrafter.core.lens_swap_limits import (
     measured,
     stretches_mm,
 )
-from raycrafter.core.lens_swap_request import LensSwapRequest, complete_request
+from raycrafter.core.lens_swap_request import (
+    PREFERENCE_MARGIN_PERCENT,
+    LensSwapRequest,
+    complete_request,
+)
 from raycrafter.core.lens_swap_result import (
     SAME_RANK_PERCENT,
     BestSoFar,
@@ -323,7 +328,7 @@ class _LensSwap(LensSifting):
             self.search_all(own, sifted.candidates)
         except SearchStopped:
             stopped = True
-        self.report(0.98, "Checking the best designs in full")
+        self.report(0.9, "Checking the best designs in full")
         return self.result(own, sifted, stopped)
 
     def _can_be_turned(self) -> bool:
@@ -346,7 +351,7 @@ class _LensSwap(LensSifting):
             if self.on_best is not None and so_far != self.told_best:
                 self.told_best = so_far
                 self.on_best(so_far)
-        self.report(fraction, text)
+        self.report(0.9 * fraction, text)  # the last tenth is for the builds
 
     def _so_far(self, candidate: Candidate) -> BestSoFar:
         """What is said of the best while the search runs."""
@@ -443,6 +448,15 @@ class _LensSwap(LensSifting):
         """``DesignCheck.order``, a supplier that is not the preferred one set back a little."""
         assert candidate.check is not None
         task, others, quality = candidate.check.order
+        if candidate.builds is not None:
+            # By as much more as its spot would have to be smaller by
+            margin = self.request.preference_margin_percent / PREFERENCE_MARGIN_PERCENT
+            back = 0.0 if self._set_back(candidate) == 1.0 else PREFERRED_STREHL * margin
+            return (
+                task,
+                others,
+                back - candidate.builds.middle,
+            )
         return task, others, quality * self._set_back(candidate)
 
     # ------------------------------------------------------------------ one lens
@@ -673,11 +687,16 @@ class _LensSwap(LensSifting):
                 candidate.check = check
                 checks[id(candidate)] = check
         listed = self.best(listed, len(listed))
+        if self.request.builds and not stopped:
+            listed = self._by_builds(listed)
         designs = self._with_ranks(listed)
         as_good = [
             each
             for each in sifted.candidates
-            if each.check is not None and each not in listed and self._as_good(listed[0], each)
+            if listed[0].builds is None  # those not listed were not built
+            and each.check is not None
+            and each not in listed
+            and self._as_good(listed[0], each)
         ]
         searched = [each for each in sifted.candidates if each.searched]
         left_out = dict(sifted.left_out)
@@ -723,6 +742,23 @@ class _LensSwap(LensSifting):
             else tuple(self.limits_in_the_way()),
             light_note=held_cone_note(self.state),
         )
+
+    def _by_builds(self, listed: list[Candidate]) -> list[Candidate]:
+        """The list in the order of its simulated builds, if they are to decide
+        (``lens_swap_builds``)."""
+
+        def tell(number: int) -> None:
+            share = number / len(listed)
+            self.report(0.9 + 0.1 * share, f"Simulating builds, lens {number + 1} of {len(listed)}")
+
+        found = builds_of_designs(
+            [self._applied(each) for each in listed], self.request, tell, self.stop
+        )
+        if found is None:
+            return listed
+        for candidate, builds in zip(listed, found, strict=True):
+            candidate.builds = builds
+        return sorted(listed, key=lambda each: (each.over_limits, *self._order(each)))
 
     def _applied(self, candidate: Candidate) -> OpticalState:
         """The bench with a candidate's lens and gaps, as ``apply_lens_swap`` makes it.
@@ -772,6 +808,8 @@ class _LensSwap(LensSifting):
         if best.over_limits != other.over_limits:
             return False
         first, second = self._order(best), self._order(other)
+        if best.builds is not None:
+            return first[:2] == second[:2] and second[2] <= first[2] + SAME_STREHL
         share = 1.0 + SAME_RANK_PERCENT / 100.0
         return first[:2] == second[:2] and second[2] <= first[2] * share
 
@@ -823,4 +861,5 @@ class _LensSwap(LensSifting):
             + tuple(compared_notes(pulse, self.request)),
             space_and_pulse=pulse,
             keeps_limits=not candidate.over_limits,
+            builds=candidate.builds,
         )

@@ -19,8 +19,10 @@ Of several colours two stand for all in the builds, as each colour is traced apa
 ten reach came out within 0.3 points of that with five (three designs, 261229).
 Designs are compared fairly, as lens 1 of each has the same errors in the same build (``_draws``).
 
-Each build counts twice: **as placed**, and with the detector then **set for most light**: slid by
-hand along x, y and z within ``TRAVEL_MM``, as one does with a signal to look at. What is given is
+Each build counts **as placed**, and with the detector then **set for most light**: slid by hand
+within ``TRAVEL_MM``, as one does with a signal to look at, along the axis, in x and y, or in all three
+(``MOVES``): so one sees which mount is worth having. Designs are ordered by the way the user can
+move it. What is given is
 what nine builds in ten reach (``at_least``).
 
 ``one_at_a_time`` says which error matters: what is lost with one part at the end of one of its limits
@@ -41,7 +43,7 @@ from functools import cached_property
 
 import numpy as np
 
-from raycrafter.core.collection_build_errors import BuildErrors
+from raycrafter.core.collection_build_errors import ACROSS, ALL_WAYS, ALONG, FIXED, BuildErrors
 from raycrafter.core.collection_phantom import _objective_index, start_z_mm
 from raycrafter.core.collection_photons import Central, Light, Traced, central_losses, narrowed
 from raycrafter.core.collection_scene import CollectionScene, detector_array
@@ -72,13 +74,38 @@ class Builds:
     designed : float
         With every part in its place.
     as_placed, adjusted : tuple of float
-        Of each build: as it is, and once its detector is set for most light.
+        Of each build: as it is, and once its detector is set for most light in x, y and z.
+    along, across : tuple of float
+        The same with the detector slid along the axis only, and in x and y only.
+    moves : str
+        How the user can move it, one of ``MOVES``.
     """
 
     errors: BuildErrors
     designed: float
     as_placed: tuple[float, ...] = field(repr=False)
     adjusted: tuple[float, ...] = field(repr=False)
+    along: tuple[float, ...] = field(default=(), repr=False)
+    across: tuple[float, ...] = field(default=(), repr=False)
+    moves: str = FIXED
+
+    def shares(self, moves: str) -> tuple[float, ...]:
+        """Every build with its detector set in one of the ways of ``MOVES``."""
+        return {
+            FIXED: self.as_placed,
+            ALONG: self.along,
+            ACROSS: self.across,
+            ALL_WAYS: self.adjusted,
+        }[moves]
+
+    def reaches(self, moves: str) -> float:
+        """What nine builds in ten reach with the detector set in that way."""
+        return reached(self.shares(moves))
+
+    @property
+    def own_way(self) -> tuple[float, ...]:
+        """Every build with the detector set as the user can set it."""
+        return self.shares(self.moves)
 
     @property
     def at_least(self) -> float:
@@ -201,22 +228,28 @@ class BuildablePath:
     def _few_score(self) -> float:
         return self._few.score(self.detector)
 
-    def set_for_most(self, traced: Traced, start: tuple[float, float, float]) -> float:
+    def set_for_most(
+        self, traced: Traced, start: tuple[float, float, float], moves: str = ALL_WAYS
+    ) -> float:
         """What a build delivers with its detector slid from ``start`` (x, y, z) to where most
-        light lands."""
+        light lands, in the directions that it can be ``moves``."""
+        goes_along, goes_across = moves in (ALONG, ALL_WAYS), moves in (ACROSS, ALL_WAYS)
+        axes = (*((0, 1) if goes_across else ()), *((2,) if goes_along else ()))
         most, place = self.share(traced, start[:2], start[2]), np.array(start)
         there = traced.weight[ASSUMED] > 0.0
         if not there.any():
             return most
-        for along_mm in np.linspace(self.nearest_mm, TRAVEL_MM, 7):
-            x = float(np.median((traced.x + along_mm * traced.slope_x)[there]))
-            y = float(np.median((traced.y + along_mm * traced.slope_y)[there]))
-            x, y = (min(max(each, -TRAVEL_MM), TRAVEL_MM) for each in (x, y))
+        for along_mm in np.linspace(self.nearest_mm, TRAVEL_MM, 7) if goes_along else start[2:]:
+            x, y = start[:2]
+            if goes_across:
+                x = float(np.median((traced.x + along_mm * traced.slope_x)[there]))
+                y = float(np.median((traced.y + along_mm * traced.slope_y)[there]))
+                x, y = (min(max(each, -TRAVEL_MM), TRAVEL_MM) for each in (x, y))
             share = self.share(traced, (x, y), float(along_mm))
             if share > most:
                 most, place = share, np.array([x, y, along_mm])
         for step_mm in (0.3, 0.1):
-            for axis in (0, 1, 2):
+            for axis in axes:
                 for way in (-step_mm, step_mm):
                     tried = place.copy()
                     tried[axis] += way
@@ -245,8 +278,10 @@ def simulated(
     errors: BuildErrors,
     builds: int | None = None,
     threads: int = 1,
+    moves: str = FIXED,
 ) -> Builds:
-    """Build a design ``BUILDS`` times, or ``builds`` (see the module docstring)."""
+    """Build a design ``BUILDS`` times, or ``builds`` (see the module docstring). ``moves``: how the
+    user can move its detector."""
     builds = BUILDS if builds is None else builds
     objective = _draws(OBJECTIVE, 0, builds, 2) * errors.objective_mm
     limits = [errors.detector_mm, errors.detector_mm, errors.detector_along_mm]
@@ -255,7 +290,7 @@ def simulated(
     mirror_draws = [_draws(MIRROR, number, builds, 2) for number in range(len(path.mirrors))]
     path.share(path._few)  # worked out once, before the threads need it
 
-    def one(build: int) -> tuple[float, float]:
+    def one(build: int) -> tuple[float, float, float, float]:
         off = {
             place: _lens_errors(errors, draws[build])
             for place, draws in zip(path.lenses, lens_draws, strict=True)
@@ -267,11 +302,15 @@ def simulated(
         x, y, z = (float(each) for each in detector[build])
         placed = path.share(traced, (x, y), z)
         # No one leaves the detector at a place that gives less
-        return placed, max(placed, path.set_for_most(traced, (x, y, max(z, path.nearest_mm))))
+        start = x, y, max(z, path.nearest_mm)
+        along, across, both = (
+            max(placed, path.set_for_most(traced, start, way)) for way in (ALONG, ACROSS, ALL_WAYS)
+        )
+        return placed, max(both, along, across), along, across
 
     with ThreadPoolExecutor(threads) as pool:
-        as_placed, adjusted = zip(*pool.map(one, range(builds)), strict=True)
-    return Builds(errors, path.designed, as_placed, adjusted)
+        as_placed, adjusted, along, across = zip(*pool.map(one, range(builds)), strict=True)
+    return Builds(errors, path.designed, as_placed, adjusted, along, across, moves)
 
 
 def _draws(kind: str, number: int, builds: int, count: int) -> np.ndarray:

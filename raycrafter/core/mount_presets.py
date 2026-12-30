@@ -31,7 +31,9 @@ It has no Qt code and imports only ``tolerance_set``.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
@@ -40,6 +42,8 @@ from raycrafter.core.tolerance_set import (
     MOUNTING_TOLERANCE_NAMES,
 )
 
+# Among the values of a search's form: the kind of mount, and that for numbers of the user's own
+MOUNT, OWN_MOUNT = "build_mount", "own"
 # What a number rests on.
 STATED, DERIVED, JUDGED = "stated", "derived", "judged"
 SUPPORT_KINDS = (STATED, DERIVED, JUDGED)
@@ -156,3 +160,14 @@ def matching_mount(decentre_mm: float, tilt_deg: float, gap_mm: float) -> MountP
         if all(math.isclose(a, b) for a, b in zip(values, theirs, strict=True)):
             return preset
     return None
+
+
+def lens_limits(
+    values: Mapping[str, Any], across_mm: float, along_mm: float, tilt_arcmin: float
+) -> tuple[float, float, float]:
+    """How far lenses may be off across and along the axis, and tilted: those of the kind of mount that a
+    form asks for, else the three given, as in a search saved before it asked."""
+    mount = MOUNT_PRESETS.get(values.get(MOUNT, OWN_MOUNT))
+    if mount is None:
+        return across_mm, along_mm, tilt_arcmin
+    return mount.decentre_mm, mount.gap_mm, round(mount.tilt_deg * 60.0, 6)

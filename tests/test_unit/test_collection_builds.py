@@ -19,6 +19,7 @@ from raycrafter.core.collection_build_errors import (
 )
 from raycrafter.core.collection_builds import BuildablePath, one_at_a_time, simulated
 from raycrafter.core.collection_scene import scene_from_plain
+from raycrafter.core.mount_presets import MOUNT, OWN_MOUNT
 from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.own_design_phantom import path_judged
 from raycrafter.core.search_forms import PHANTOM_PATH
@@ -73,6 +74,7 @@ def test_an_own_path_is_built_with_the_limits_asked_for(setting):
     design = judge(PHANTOM_PATH, values, state, state).design
     assert design.in_builds is not None and 0.0 < design.in_builds <= design.value + 1.0
     exact = {**values, **{f"build_{name}": 0.0 for name in BuildErrors.__dataclass_fields__}}
+    exact[MOUNT] = OWN_MOUNT
     perfect = judge(PHANTOM_PATH, exact, state, state).design
     assert perfect.in_builds == pytest.approx(perfect.value, abs=0.2)
     assert design.in_builds < perfect.in_builds

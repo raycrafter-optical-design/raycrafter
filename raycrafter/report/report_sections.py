@@ -70,7 +70,7 @@ TOLERANCE_SECTIONS = (
 TOLERANCE_CARDS_OF_SECTION = {
     "verdict": ("tol_design", "tol_verdict", "tol_yield"),
     "errors": ("tol_ranked", "tol_holder"),
-    "builds": ("tol_focal", "tol_shim", "tol_other"),
+    "builds": ("tol_light", "tol_focal", "tol_shim", "tol_other"),
     "method": ("tol_method",),
 }
 _CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')

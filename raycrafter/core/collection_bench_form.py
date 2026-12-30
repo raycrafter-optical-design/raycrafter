@@ -13,7 +13,15 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
-from raycrafter.core.collection_build_errors import KIND, VALUE_PREFIX, BuildErrors
+from raycrafter.core.build_limits import mount_rows
+from raycrafter.core.collection_build_errors import (
+    DETECTOR_MOVES,
+    FIXED,
+    KIND,
+    MOVES,
+    VALUE_PREFIX,
+    BuildErrors,
+)
 from raycrafter.core.collection_builds import BUILDS
 from raycrafter.core.collection_phantom import (
     PhantomSource,
@@ -116,25 +124,28 @@ def build_rows(
             (_limit("objective_mm", start=start),),
             "across the axis",
         ),
-        Row(
-            "build_lenses",
-            "Lenses off by",
-            (
-                _limit("lens_mm"),
-                _limit("lens_along_mm", "along"),
-            ),
-        ),
-        Row(
-            "build_make",
-            "Tilts, focal lengths",
-            (_limit("tilt_arcmin"), _limit("focal_percent")),
-            "mirrors tilt too",
-        ),
+        *mount_rows(_limit("lens_mm"), _limit("lens_along_mm", "along"), _limit("tilt_arcmin")),
+        Row("build_make", "Focal lengths off by", (_limit("focal_percent"),)),
         Row(
             "build_target",
             f"{target} off by",
             (_limit("detector_mm"), _limit("detector_along_mm", "along")),
             f"for {BUILDS} simulated builds",
+        ),
+        Row(
+            "build_moves",
+            f"{target} can be moved",
+            (
+                Box(
+                    DETECTOR_MOVES,
+                    CHOICE,
+                    FIXED,
+                    choices=tuple(MOVES.items()),
+                    before=lambda _values: FIXED,
+                    tip="How you can move it once all is built, to find the most light: equally good "
+                    "designs are put in order by it",
+                ),
+            ),
         ),
     )
 

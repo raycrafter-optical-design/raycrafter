@@ -425,3 +425,18 @@ D: if it is first, the advice names it for its number of lenses, though a shorte
 D: the form asks how the scanner can be moved: nothing, x and y (default), or z too. Builds are ranked with it set by what is seen on the bench (beam centred on the back aperture; standing still while scanning), not to its drawn place. The light into the aperture stands beside the Strehl ratio; a design is labelled as needing x-y centring where that adds 0.02 or more, with a filter, not in lists apart.
 W: Rob: "adjust scanner" is too vague, and not all scanners can be moved. Of eight relays (5x, 13 deg, 1 mm off) x-y took the light from about 70 to 93-97 %, z added up to 5 %; the Strehl ratio gained up to 0.14 from x-y in three and nothing in five, nothing from z. Clipping raises the Strehl ratio, so it alone misleads.
 N: the relays to build in full were chosen by a model of the builds that disagreed with them; 15 quick builds replace it. A fixed scanner with the objective moved instead was not simulated.
+
+### 261230 A better lens is chosen by its builds near the diffraction limit (#626)
+D: the lenses listed (the best ten by their spots) get 40 builds each with the bench's own tolerances, and are put in order by the middle one, where one of the first three has a perfect Strehl ratio of 0.4 or more; elsewhere the spot stays the measure.
+W: LC1582-B + AC254-050-B, 14 mm: the lens with the smallest spot (4.35 um) came to 0.35 in builds, one with 11.5 um to 0.64. Far from the limit every Strehl ratio is near 0 and says nothing. About 2 s a lens.
+N: a lens that the spots leave out of the ten is not built. A beam expander is built on the axis only; a collimated source not at all.
+
+### 261230 One block for build errors, with the kind of mount (#611)
+D: every search asks "Lenses held in" (`build_limits.mount_rows`): the mounts of the tolerance analysis with their numbers in the entry, or own values, shown only then. An objective is 1 mm off everywhere: `ToleranceSet.objective_decentre_mm`, `OBJECTIVE_LIMITS` (the tube lens search, where the light comes from it), `BuildErrors`.
+W: it was 0.15 mm in the tolerance analysis, 0.1 in the tube lens search and 1 in light collection, so one design looked easy to build in one window and hard in another. 1 mm is Rob's estimate.
+N: values saved before have no mount: they count as own values (`Box.before`). Old project files take the 1 mm.
+
+### 261230 How results are worded, for every search (Rob)
+D: `lens_counts.lens_count_advice` makes the sentences for all: "Two lenses capture up to about 51 % of the light; adding a third is worthwhile, as it increases this to 59 %. Further lenses may gain more. Best design: ...". `CountRule.reach` has the words of each measure. "Best design with fewer lenses" where one with more is a little better.
+D: what the user chose on the form is not repeated under the list; the web page has it.
+D: the most that any lenses could do ("Best possible collection result") is shown only below 100 %.

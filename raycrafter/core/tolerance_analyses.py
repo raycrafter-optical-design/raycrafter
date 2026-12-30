@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
@@ -140,6 +141,8 @@ class SensitivityRow:
     refocus_um: float  # focus travel: the image plane moved from where the build put it
     image_shift_um: float  # where the image plane ends up, from the design's
     gap_changes_mm: list[float] = field(default_factory=list)
+    # Of the share of its light that the worst field gets past the rims, with the compensators
+    light_change: float = 0.0
 
     def to_dict(self) -> dict:
         """The row in plain numbers."""
@@ -155,6 +158,7 @@ class SensitivityRow:
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
             "gap_changes_mm": list(self.gap_changes_mm),
+            "light_change": self.light_change,
         }
 
 
@@ -209,6 +213,8 @@ class MonteCarloResult:
     unconverged_builds: int = 0
     # Builds x lights (``FieldGrid.lights``); 0 for a build that could not be judged.
     strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    # Of each build, the share of its light that the worst field gets past the rims
+    worst_through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -244,6 +250,7 @@ class MonteCarloResult:
             "field_scale_change_percent": self.scale_change_percent,
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
+            "worst_light_through": self.worst_through,
         }
         if self.refocus_only_worst_strehl is not None:
             quantities["refocus_only_worst_strehl"] = self.refocus_only_worst_strehl
@@ -301,6 +308,8 @@ class ToleranceResult:
     evaluation_z_mm: float | None = None
     # Every part on the bench with what was tried on it, and what was taken as perfect (#614)
     checked_parts: list[CheckedPart] = field(default_factory=list)
+    # Of the assemblies moved as one body, by the key of their errors (``assembly_errors``)
+    body_names: dict[int, str] = field(default_factory=dict)
 
     @property
     def unchecked_optics(self) -> list[CheckedPart]:
@@ -312,6 +321,8 @@ class ToleranceResult:
         the index up in ``element_names`` directly: -1 would give the last element's)."""
         if element_index == SOURCE_INDEX:
             return self.source_name
+        if element_index in self.body_names:
+            return self.body_names[element_index]
         return self.element_names[element_index]
 
     def ranked(self) -> list[SensitivityRow]:
@@ -566,6 +577,7 @@ def run_tolerance_analysis(
             source_name=source_name(state),
             evaluation_z_mm=evaluation_z_mm,
             checked_parts=checked_parts(state, terms, gaps),
+            body_names={index: body_name(state, index) for index in bodies_toleranced(state)},
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:
@@ -636,6 +648,10 @@ def _worst(result: BuildResult | None) -> float:
     return 0.0 if result is None else result.worst_strehl
 
 
+def _through(result: BuildResult | None) -> float:
+    return 0.0 if result is None else result.worst_through
+
+
 def _sensitivity_row(term, pair, pair_refocus_only, nominal, nominal_compensated) -> SensitivityRow:
     """One row of the sensitivity table (the worse of + and - for each number)."""
     lit = [result for result in pair if result is not None]
@@ -655,6 +671,7 @@ def _sensitivity_row(term, pair, pair_refocus_only, nominal, nominal_compensated
         scale_change_percent=largest(_scale_change_percent(r, nominal_compensated) for r in lit),
         refocus_um=largest(_travel_um(r, nominal_compensated) for r in lit),
         image_shift_um=largest((r.image_z_mm - nominal_compensated.image_z_mm) * 1e3 for r in lit),
+        light_change=min(_through(r) for r in pair) - nominal_compensated.worst_through,
         gap_changes_mm=[largest(changes) for changes in zip(*(r.gap_changes_mm for r in lit))],
     )
 
@@ -867,6 +884,7 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
             [[False] * len(gaps) if r is None else r.gaps_at_limit for r in results], dtype=bool
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
+        worst_through=np.array([_through(r) for r in results]),
         planned_builds=planned,
         unconverged_builds=sum(
             1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged

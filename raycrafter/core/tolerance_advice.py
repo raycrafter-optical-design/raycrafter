@@ -51,6 +51,7 @@ QUALITY_WORDS = (
 )
 # With more builds than this at the end of a gap's range, the 95 % range is that limit.
 MOST_AT_LIMIT = 0.05
+LIGHT_LOSS_TO_NAME = 0.01  # of the light: less than this is not worth a word
 MUST, CARE, RELAXED = "must", "care", "relaxed"
 
 
@@ -117,6 +118,16 @@ class ToleranceAdvice:
     # The focus travel (the image plane moved from where the build puts it) that 90 % need.
     refocus_range_90_um: tuple[float, float] = (float("nan"), float("nan"))
     half_field_mm: float = float("nan")
+    # The share of its light that the worst field gets past the rims: as designed, in the median
+    # build and in the one that 9 in 10 are at least as good as (#611).
+    design_through: float = float("nan")
+    median_through: float = float("nan")
+    nine_in_ten_through: float = float("nan")
+
+    @property
+    def loses_light(self) -> bool:
+        """True if real builds lose light at a rim that the design does not."""
+        return self.design_through - self.nine_in_ten_through >= LIGHT_LOSS_TO_NAME
 
     def of_status(self, status: str) -> list[HolderAdvice]:
         """The holders' advice of one status (MUST, CARE or RELAXED), costliest first."""
@@ -151,10 +162,13 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         holders=_holders(result),
         focal_flatness_design_um=design.focal_flatness_um,
         half_field_mm=design.half_field_mm,
+        design_through=design.worst_through,
     )
     if share is None or monte_carlo is None:
         return advice
     advice.shims = _shims(result)
+    advice.nine_in_ten_through = _percentile(monte_carlo.worst_through, 10)
+    advice.median_through = _percentile(monte_carlo.worst_through, 50)
     tilt = _largest_90(monte_carlo.focal_tilt_mrad)
     advice.focal_tilt_90_mrad = tilt
     advice.edge_defocus_90_um = tilt * design.half_field_mm  # mrad x mm = um

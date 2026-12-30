@@ -40,7 +40,7 @@ from raycrafter.core import instruments, light_guide, project_file
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collection import compute_collection
-from raycrafter.core.collection_build_errors import errors_in_words
+from raycrafter.core.collection_build_errors import FIXED, MOVES, errors_in_words
 from raycrafter.core.collection_builds import BUILDS, BuildablePath, Builds, simulated
 from raycrafter.core.collection_into_guide import is_into_guide, tuned_at_image
 from raycrafter.core.collection_phantom import (
@@ -207,9 +207,9 @@ class FoundDesign:
 
     @property
     def forgives(self) -> float:
-        """What equally good designs are ordered by: what nine builds in ten reach; 0 where no builds
-        were simulated."""
-        return 0.0 if self.builds is None else self.builds.at_least
+        """What equally good designs are ordered by: what nine builds in ten reach with the
+        detector set as the user can set it; 0 where no builds were simulated."""
+        return 0.0 if self.builds is None else self.builds.reaches(self.builds.moves)
 
     @property
     def parts_in_order(self) -> tuple[str, ...]:
@@ -325,11 +325,6 @@ def _light_row(
     )
 
 
-def _points(share: float) -> str:
-    points = f"{100.0 * share:.0f}"
-    return f"{points} point{'' if points == '1' else 's'}"
-
-
 # By points of light. A coating's unknown loss at an angle is about as large for each number of lenses
 LIGHT_RULE = CountRule(
     row=_light_row,
@@ -343,8 +338,7 @@ LIGHT_RULE = CountRule(
     needed=float("inf"),
     good=float("inf"),
     figure=lambda share: f"{100.0 * share:.0f} %",
-    gain=_points,
-    change=lambda before, now: f"{100.0 * before:.0f} \u2192 {100.0 * now:.0f} %",
+    reach=("captures up to about {} of the light", "capture up to about {} of the light"),
     how=("", ""),
 )
 
@@ -800,7 +794,9 @@ def build(design: FoundDesign, scene: CollectionScene, threads: int = 1) -> None
     assert design.state is not None
     try:
         path = BuildablePath(design.state, scene)
-        design.builds = simulated(path, scene.build_errors, threads=threads)
+        design.builds = simulated(
+            path, scene.build_errors, threads=threads, moves=scene.detector_moves
+        )
     except ValueError as reason:  # some part of the user's own cannot have such an error
         design.notes.append(f"Its builds were not simulated ({reason})")
 
@@ -947,6 +943,9 @@ def design_to_plain(design: FoundDesign) -> dict:
             else {
                 "nine_builds_in_ten_reach": number(design.builds.at_least),
                 "nine_in_ten_with_detector_set": number(design.builds.adjusted_at_least),
+                "nine_in_ten_with_detector_moved": {
+                    way: number(design.builds.reaches(way)) for way in MOVES if way != FIXED
+                },
             }
         ),
         **(

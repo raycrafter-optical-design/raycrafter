@@ -228,7 +228,7 @@ def test_the_summary_is_short_and_what_it_leaves_out_is_said_elsewhere(result):
     report = scan_relay_adapter._report("", result, reporter_of_the_window()).report
     summary = report.summary
     assert len(summary) < 420  # three lines of a window 1040 pixels wide
-    order = ["Two bought scan lenses do better", "Of the designs found, take "]
+    order = ["Two bought scan lenses do better", "Best design"]
     assert summary.startswith(order[0]) and order[1] in summary
     assert "errors in their own making not counted" in summary
     assert not any(each.part_number in summary for each in report.designs[0].parts)

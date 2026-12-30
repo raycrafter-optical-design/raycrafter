@@ -87,6 +87,13 @@ class Measure:
     words: tuple[tuple[float, str], ...] = ()
     in_practice: bool = False
 
+    @property
+    def limit(self) -> float | None:
+        """``mark`` where it says something: not where it reads as the end of the scale."""
+        if self.mark is None or self.text(self.mark) == self.text(self.highest):
+            return None
+        return self.mark
+
     def text(self, value: float | None) -> str:
         """The value with its unit; a dash if there is none."""
         if value is None or not np.isfinite(value):

@@ -66,6 +66,7 @@ from raycrafter.core.search_objective import AS_ANGLE
 from raycrafter.core.search_report import (
     BOUGHT,
     SIMPLE,
+    Measure,
     design_figures,
     practice_words,
     report_from_plain,
@@ -173,7 +174,7 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     assert practice_words(measure, best) == f"{best.value:.2f} in practice"
     assert report.order_words.startswith("In order of the Strehl ratio in practice")
     assert "Tolerancing the best designs" in told[-1].stages
-    assert "built" not in report.summary and "worst place" in report.summary
+    assert "built" not in report.summary and "worst place" in report.order_words
     assert best.tie_group == 1 and best.low <= best.value <= best.high
     assert best.adjustments_known and best.advice and report.summary
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
@@ -376,7 +377,7 @@ def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
     assert told[-1].best is not None and len(told[-1].best.parts) == 4
     counts = [row.lenses for row in result.report.lens_counts]
     assert counts == [2, 3, 4] == sorted({len(design.parts) for design in result.report.designs})
-    assert "A third lens" in result.report.summary and "Take " in result.report.summary
+    assert "dding a third" in result.report.summary and "Best design" in result.report.summary
     orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
     assert "2 lenses, DFM1/M, 2 lenses" in orders and "3 lenses, DFM1/M, 1 lens" in orders
 
@@ -626,3 +627,9 @@ def test_every_step_of_the_progress_pages_says_what_is_being_done():
         *scan_relay_adapter.MIRROR_NAMES.values(),
     ]
     assert not [step for step in steps if not step.split()[0].endswith("ing")]
+
+
+def test_a_limit_of_all_the_light_is_not_drawn():
+    """Rob: "the most that fits: 100 %" says nothing."""
+    measure = Measure("Light", "", 50.0, 100.0, 0, " %", mark=99.7)
+    assert measure.limit is None and replace(measure, mark=94.0).limit == 94.0

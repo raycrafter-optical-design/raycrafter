@@ -15,7 +15,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from raycrafter.core.tolerance_set import DEFAULT_RETURN_MIRROR_TILT_DEG
+from raycrafter.core.tolerance_set import (
+    DEFAULT_OBJECTIVE_DECENTRE_MM,
+    DEFAULT_RETURN_MIRROR_TILT_DEG,
+)
 
 NO_REPORT_MESSAGE = (
     "No tolerance report to read: no tolerance analysis has finished in this session, and no "
@@ -51,6 +54,14 @@ _CHANGE_WORDS = {
     "evaluation_plane_separate": "the evaluation plane",
     "evaluation_z": "the evaluation plane",
     "tolerances": "the tolerance set (get_tolerances)",
+}
+# What besides changes how much light a detector collects (``report.bench_tolerance``)
+LIGHT_JUDGED = "light on the detector"
+LIGHT_CHANGE_WORDS = {
+    "detector": "the detector",
+    "tissue_phantom": "the tissue phantom",
+    "emitter": "the emitter",
+    "light_guide": "the light guide",
 }
 # Of each element, its label and whether it is the back aperture change no number; nor does its
 # id, which is new each time the design is opened (the tolerance set's own entries are matched
@@ -123,7 +134,7 @@ def design_changes(then: dict, now: dict) -> list[str]:
 
 def stale_reason(changed: list[str]) -> str:
     """Why a report is out of date, in words, from ``design_changes``."""
-    parts = list(dict.fromkeys(_CHANGE_WORDS[key] for key in changed))
+    parts = list(dict.fromkeys((_CHANGE_WORDS | LIGHT_CHANGE_WORDS)[key] for key in changed))
     return "Changed since the report was made: " + "; ".join(parts) + "."
 
 
@@ -162,6 +173,10 @@ def describe_open_report(
             )
         return {"report_open": False, "message": message}
     changed = design_changes(report.design, design_now)
+    if report.result.get("judged_by") == LIGHT_JUDGED:
+        changed += [
+            key for key in LIGHT_CHANGE_WORDS if report.design.get(key) != design_now.get(key)
+        ]
     has_builds = (report.result.get("monte_carlo") or {}).get("per_build") is not None
     answer: dict = {
         "report_open": True,
@@ -205,6 +220,8 @@ def _comparable(design: dict) -> dict:
         comparable["tolerances"] = {
             # Missing from a report made before there was one (#588)
             "return_mirror_tilt_deg": DEFAULT_RETURN_MIRROR_TILT_DEG,
+            "objective_decentre_mm": DEFAULT_OBJECTIVE_DECENTRE_MM,
+            "assemblies_as_one": False,
             **tolerances,
             "element_tolerances": {
                 position[element_id]: values

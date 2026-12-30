@@ -161,7 +161,8 @@ class GapsOptimisation:
         elif self.detector_not_checked and self.improved:
             notes.append(
                 "The gaps were set for the sharpest spot, not for the most light on the detector: "
-                "compare the light collected before and after"
+                "compare the light collected before and after. For the most light, search in "
+                "Optimise > A new design\u2026, which looks for the lenses too"
             )
         notes += [f"Target not met: {target.describe()}" for target in self.after.missed]
         if self.after.task.met and self.after.missed:

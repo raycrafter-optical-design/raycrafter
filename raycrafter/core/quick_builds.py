@@ -44,6 +44,7 @@ from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_ligh
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, FOCAL_TERMS_FOR_PICK
 from raycrafter.core.tolerance_terms import ErrorTerm, error_terms
+from raycrafter.core.tolerances import compensator_gap_indices
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
@@ -254,6 +255,9 @@ def with_object_set(
 
 def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:
     """The gap that best takes up the costliest errors of focal length, if one is worth it."""
+    chosen = compensator_gap_indices(state)
+    if chosen and not grid.sets_object:
+        return chosen[0]  # the design's own choice; one gap is set here
     focal = [term for term in terms if term.error == "focal_length_percent"]
     gaps = [index for index, gap in enumerate(air_gaps(state)[:-1]) if not gap.in_assembly]
     if grid.sets_object or not focal or not gaps or not state.tolerances.auto_pick_gap:

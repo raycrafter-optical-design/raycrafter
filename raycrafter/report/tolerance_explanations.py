@@ -120,6 +120,17 @@ TOLERANCE_EXPLANATIONS = {
             "builds end there, the range shown is that limit, not what they need.",
         ],
     ),
+    "tol_light": (
+        "Light lost in real builds",
+        [
+            "A lens off the axis, or a beam that misses the middle of an aperture, cuts off part of "
+            "the light. The picture can stay sharp, even get sharper, while it grows dimmer: so read "
+            "this beside the Strehl ratio.",
+            "The first table is the share of its light that the field losing most still gets past "
+            "every rim, in the design and in the simulated builds. The second is what each error "
+            "costs alone, at its tolerance.",
+        ],
+    ),
     "tol_other": (
         "Other effects of the build errors",
         [

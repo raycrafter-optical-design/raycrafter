@@ -17,7 +17,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
-from raycrafter.core.build_limits import FROM_BEAM, FROM_SCANNER, limit_rows
+from raycrafter.core.build_limits import FROM_BEAM, FROM_OBJECTIVE, FROM_SCANNER, limit_rows
 from raycrafter.core.collection_scene import (
     BEFORE_CUBES,
     BEFORE_DETECTOR,
@@ -524,7 +524,7 @@ def tube_lens_form() -> SearchForm:
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
             "lenses": lens_number_words(
-                values, 3, "", "A third lens is often worth it.", _tube_minutes
+                values, 3, "", "A third lens is often worthwhile.", _tube_minutes
             ),
         }
 
@@ -613,7 +613,7 @@ def tube_lens_form() -> SearchForm:
             ),
             space_row((BEFORE, BETWEEN, BEHIND), 50.0),
             pulse_row(),
-            *limit_rows(FROM_BEAM),
+            *limit_rows(FROM_OBJECTIVE),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -687,7 +687,7 @@ def scan_lens_form() -> SearchForm:
             values,
             3,
             "4 or 5 help most over a wide range of colours.",
-            "A third lens is often worth it.",
+            "A third lens is often worthwhile.",
             _scan_minutes,
         )
         angle = f"scans a line {image_mm:.1f} mm long"
@@ -876,7 +876,7 @@ def detector_lens_words(values: Values) -> str:
         values,
         4,  # with one cube or two it brought 6 to 10 points of light in four scenes
         "A fifth helps most with two cubes.",
-        "A fourth lens is often worth it.",
+        "A fourth lens is often worthwhile.",
         _minutes_onto_detector,
     )
 

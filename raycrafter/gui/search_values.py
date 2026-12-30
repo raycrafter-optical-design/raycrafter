@@ -525,6 +525,8 @@ class ValuesPage(QWidget):
         have any more is left as it starts. False if any could not be set."""
         boxes = [box for row in self.rows.values() for box in row.boxes]
         for box in boxes:
+            if box.box.before is not None and box.box.key not in values:
+                values = {**values, box.box.key: box.box.before(values)}
             if box.box.key in values and not box.can_be(values[box.box.key]):
                 values = {key: value for key, value in values.items() if key != box.box.key}
         known = self.values().keys()

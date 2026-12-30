@@ -27,10 +27,16 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter.core import assembly_errors
 from raycrafter.core.cylinders import is_shaped
 from raycrafter.core.glass_path import dispersion_range_nm, refractive_index
 from raycrafter.core.model_glass import D_LINE_UM
-from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount, mount_preset
+from raycrafter.core.mount_presets import (
+    CUSTOM_MACHINED,
+    MOUNT_PRESETS,
+    matching_mount,
+    mount_preset,
+)
 from raycrafter.core.perturbation import SOURCE_INDEX, glass_count, is_known_only_as_a_whole
 from raycrafter.core.return_pass import layout, part_index
 from raycrafter.core.state import (
@@ -41,6 +47,7 @@ from raycrafter.core.state import (
     is_beam_splitter_cube,
 )
 from raycrafter.core.tolerance_set import (
+    DEFAULT_OBJECTIVE_DECENTRE_MM,
     DEFAULT_RETURN_MIRROR_TILT_DEG,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
@@ -54,6 +61,7 @@ from raycrafter.core.tolerance_set import (
     ElementTolerances,
     ToleranceSet,
 )
+from raycrafter.lenscatalog.whitebox import is_objective as is_boxed_objective
 
 THORLABS = "Thorlabs"
 EDMUND = "Edmund Optics"
@@ -225,6 +233,7 @@ TYPICAL_MIRROR_FOCAL_LENGTH_PERCENT = 1.0
 FLAT_MIRROR_BASIS = "a flat mirror has no focal length"
 SQUARE_MIRROR_BASIS = "a mirror square to the axis: turning it about the axis changes nothing"
 IMAGE_GAP_BASIS = "the gap to the image plane is refocused"
+OBJECTIVE_BASIS = "assumed: an objective up to 1 mm off in its own mount"
 RETURN_MIRROR_BASIS = "assumed: a mirror turned up to 10′ in its mount"
 RETURN_MIRROR_OWN_BASIS = "set for this mirror"
 NOT_A_LENS_BASIS = ""  # the source or a mirror has no focal length, thickness or wedge: no footnote
@@ -304,6 +313,18 @@ def _whole_basis(lens: PlacedLens) -> str:
     return BLACK_BOX_BASIS if lens.is_black_box else BOUGHT_OBJECTIVE_BASIS
 
 
+INSIDE_BASIS = "inside an assembly moved as one body: as machined holders, against each other"
+BODY_BASIS = "an assembly has a decentre and a tilt as one body; the rest is in its lenses"
+
+
+def is_objective(lens: PlacedLens) -> bool:
+    """True for an objective, from its datasheet, its published lenses or as a black box: it has a mount
+    of its own."""
+    if lens.is_black_box:
+        return is_boxed_objective(lens.part_number)
+    return lens.is_objective or is_known_only_as_a_whole(lens)
+
+
 def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     """The tolerances of one lens: its own where set, else the defaults (module docstring).
 
@@ -342,6 +363,20 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         "wedge_deg": fixed if ideal else _wedge(lens, vendor),
         "turn_deg": (DEFAULT_TURN_DEG, TURN_BASIS) if is_shaped(lens) else (0.0, ROUND_TURN_BASIS),
     }
+    if is_objective(lens):
+        defaults["decentre_mm"] = (
+            tolerances.objective_decentre_mm,
+            OBJECTIVE_BASIS
+            if tolerances.objective_decentre_mm == DEFAULT_OBJECTIVE_DECENTRE_MM
+            else MOUNTING_BASIS,
+        )
+    for body in assembly_errors.bodies_toleranced(state).values():
+        if element_index in body:  # its lenses are off against each other by less (#611)
+            for name in MOUNTING_TOLERANCE_NAMES:
+                inside = getattr(CUSTOM_MACHINED, name)
+                is_behind_it = name == "gap_mm" and element_index == body[-1]
+                if not is_behind_it and inside < defaults[name][0]:
+                    defaults[name] = (inside, INSIDE_BASIS)
     if lens.is_paraxial and lens.objective is None:
         defaults["tilt_deg"] = (0.0, IDEAL_TILT_BASIS)
     values, basis = {}, {}
@@ -364,6 +399,21 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         for name in TOLERANCE_NAMES:
             if name != "gap_mm" or element_index != places.last:
                 values[name], basis[name] = 0.0, MET_AGAIN_BASIS
+    return LensTolerances(**values, basis=basis)
+
+
+def body_tolerances(state: OpticalState, body: int) -> LensTolerances:
+    """The tolerances of an assembly moved as one body (its key): the mount's decentre and tilt; no
+    others. One with an objective in it is off centre as an objective is."""
+    tolerances = state.tolerances
+    values = {name: 0.0 for name in TOLERANCE_NAMES}
+    basis = {name: BODY_BASIS for name in TOLERANCE_NAMES}
+    for name in ("decentre_mm", "tilt_deg"):
+        values[name], basis[name] = getattr(tolerances, name), _mounting_basis(tolerances, name)
+    members = [state.elements[index] for index in assembly_errors.bodies(state)[body]]
+    if any(isinstance(each, PlacedLens) and is_objective(each) for each in members):
+        values["decentre_mm"] = tolerances.objective_decentre_mm
+        basis["decentre_mm"] = OBJECTIVE_BASIS
     return LensTolerances(**values, basis=basis)
 
 
@@ -493,6 +543,8 @@ def set_tolerances(
     source_gap_mm: float | None = None,
     mount: str | None = None,
     return_mirror_tilt_deg: float | None = None,
+    objective_decentre_mm: float | None = None,
+    assemblies_as_one: bool | None = None,
 ) -> None:
     """Change the design's tolerance set; each value left as None stays as it is.
 
@@ -523,6 +575,10 @@ def set_tolerances(
     mount : str, optional
         A kind of mount (a key of ``mount_presets.MOUNT_PRESETS``): sets decentre, tilt and gap
         to its values, but for any of them given too.
+    objective_decentre_mm : float, optional
+        How far an objective may be off the axis, in place of ``decentre_mm``.
+    assemblies_as_one : bool, optional
+        Move every assembly of lenses as one body, its lenses off by less against each other.
     return_mirror_tilt_deg : float, optional
         The tilt of the mirror that sends the light back (±, >= 0; ``return_mirror_tolerances``).
 
@@ -544,6 +600,7 @@ def set_tolerances(
         ("source_tilt_deg", source_tilt_deg),
         ("source_gap_mm", source_gap_mm),
         ("return_mirror_tilt_deg", return_mirror_tilt_deg),
+        ("objective_decentre_mm", objective_decentre_mm),
     ):
         if value is not None:
             setattr(tolerances, name, _checked_tolerance(name, value))
@@ -551,6 +608,8 @@ def set_tolerances(
         tolerances.compensator_gaps = [
             state.elements[index].element_id for index in _checked_gaps(state, compensator_gaps)
         ]
+    if assemblies_as_one is not None:
+        tolerances.assemblies_as_one = bool(assemblies_as_one)
     if auto_pick_gap is not None:
         tolerances.auto_pick_gap = bool(auto_pick_gap)
     if included_tolerances is not None:
@@ -748,6 +807,16 @@ def tolerance_set_summary(state: OpticalState) -> dict:
             **source_tolerances(state).to_dict(),
         },
         **return_mirror,
+        "assemblies_as_one": tolerances.assemblies_as_one,
+        "assemblies": [
+            {
+                "element": index,
+                "name": assembly_errors.body_name(state, index),
+                "elements": members,
+                **body_tolerances(state, index).to_dict(),
+            }
+            for index, members in assembly_errors.bodies_toleranced(state).items()
+        ],
         "lenses": [
             {"element": index, "name": element.name, **lens_tolerances(state, index).to_dict()}
             for index, element in enumerate(state.elements)

@@ -94,7 +94,8 @@ def test_the_next_best_lens_with_the_space_is_found():
     assert 0 < len(expected) < len(listed)
     asked = replace(ASKED, designs=20, free_space_mm=limit)
     result = find_better_lenses(expander(), asked, table=small_table())
-    assert names(others(result))[0] == names(expected)[0]
+    # By simulated builds, which set the gap anew, one that was moved to make room may come first (#626)
+    assert names(expected)[0] in names(others(result))[:2]
     assert set(names(others(result))) >= set(names(expected))
     for design in others(result):
         assert design.space_and_pulse.free_between_mm[0] >= limit - 1e-3

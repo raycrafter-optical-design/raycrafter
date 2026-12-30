@@ -15,6 +15,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any
 
+from raycrafter.core.mount_presets import lens_limits
+from raycrafter.core.tolerance_set import (
+    DEFAULT_DECENTRE_MM,
+    DEFAULT_GAP_MM,
+    DEFAULT_OBJECTIVE_DECENTRE_MM,
+    DEFAULT_TILT_DEG,
+)
+
+# How the detector (or the guide that the light goes into) can be moved once all is built
+FIXED, ALONG, ACROSS, ALL_WAYS = "none", "z", "xy", "xyz"
+MOVES = {
+    FIXED: "not at all",
+    ALONG: "along the axis",
+    ACROSS: "in x and y",
+    ALL_WAYS: "in x, y and z",
+}
+DETECTOR_MOVES = "detector_moves"  # the box of the form
 VALUE_PREFIX = "build_"  # of these limits among the values of the search's form
 
 
@@ -37,10 +54,10 @@ class BuildErrors:
     detector_mm, detector_along_mm : float
     """
 
-    objective_mm: float = 1.0
-    lens_mm: float = 0.15
-    tilt_arcmin: float = 10.0
-    lens_along_mm: float = 0.5
+    objective_mm: float = DEFAULT_OBJECTIVE_DECENTRE_MM
+    lens_mm: float = DEFAULT_DECENTRE_MM
+    tilt_arcmin: float = 60.0 * DEFAULT_TILT_DEG
+    lens_along_mm: float = DEFAULT_GAP_MM
     focal_percent: float = 1.0
     detector_mm: float = 0.5
     detector_along_mm: float = 0.5
@@ -85,7 +102,11 @@ def errors_of(values: Mapping[str, Any], start: BuildErrors = BuildErrors()) -> 
     """The limits among the values of a form; those of a search saved before there were any are
     ``start``'s."""
     given = {key: values[VALUE_PREFIX + key] for key in KIND if VALUE_PREFIX + key in values}
-    return replace(start, **{key: float(value) for key, value in given.items()})
+    errors = replace(start, **{key: float(value) for key, value in given.items()})
+    across_mm, along_mm, tilt_arcmin = lens_limits(
+        values, errors.lens_mm, errors.lens_along_mm, errors.tilt_arcmin
+    )
+    return replace(errors, lens_mm=across_mm, lens_along_mm=along_mm, tilt_arcmin=tilt_arcmin)
 
 
 def errors_in_words(

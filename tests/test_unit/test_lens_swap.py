@@ -21,6 +21,7 @@ from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import NO_LONGER_SOLD, LensShapeTable
 from raycrafter.core.lens_swap import _LensSwap, find_better_lenses
 from raycrafter.core.lens_swap_bench import DOES_NOT_FIT, apply_lens_swap, put_lens
+from raycrafter.core.lens_swap_builds import SAME_STREHL
 from raycrafter.core.lens_swap_first_order import (
     BenchFirstOrder,
     index_of,
@@ -32,6 +33,7 @@ from raycrafter.core.lens_swap_request import (
     complete_request,
     swap_problem,
 )
+from raycrafter.core.lens_swap_result import BY_BUILDS
 from raycrafter.core.lens_swap_sieve import QuickTraceUnavailable
 from raycrafter.core.lens_swap_sifting import (
     BEHIND_THE_LEADERS,
@@ -154,8 +156,9 @@ def test_it_finds_the_best_lens_of_a_small_table():
     result = expander_result()
     names = [each.name for each in result.designs]
     assert names[0] == "ACA254-150-A, turned round"
-    qualities = [each.check.quality for each in result.designs]
-    assert qualities == sorted(qualities) and qualities[0] == pytest.approx(22.45, rel=0.01)
+    assert result.designs[0].check.quality == pytest.approx(22.45, rel=0.01)
+    in_builds = [each.builds.middle for each in result.designs]  # near the diffraction limit (#626)
+    assert in_builds == sorted(in_builds, reverse=True)
     assert all(not each.check.missed for each in result.designs)
     assert result.left_out[WRONG_MAGNIFICATION] >= 2
     assert any("Tried" in note and "lens shapes" in note for note in result.notes())
@@ -364,7 +367,7 @@ def test_the_full_search_ends_once_it_gains_nothing(monkeypatch):
 def test_designs_as_good_share_a_rank():
     result = expander_result()
     first, second = result.designs[:2]
-    assert (second.rank == 1) == (second.check.quality <= 1.02 * first.check.quality)
+    assert (second.rank == 1) == (second.builds.middle >= first.builds.middle - SAME_STREHL)
     ranks = [each.rank for each in result.designs]
     assert ranks == sorted(ranks) and ranks[0] == 1
 
@@ -380,7 +383,7 @@ def test_more_lenses_as_good_as_those_listed_are_told_of():
 
 def test_a_design_in_words_says_what_it_gains_and_costs():
     result = expander_result()
-    assert any("made and mounted perfectly" in note for note in result.notes())
+    assert BY_BUILDS in result.notes()
     best = result.designs[0]
     said = result.in_words(best)
     less = 100.0 * (1.0 - best.check.quality / result.present.check.quality)

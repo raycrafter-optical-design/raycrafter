@@ -13,7 +13,6 @@ import pytest
 from raycrafter.control import lens_search_jobs
 from raycrafter.core import lens_swap_adapter as adapter
 from raycrafter.core.design_fingerprint import design_fingerprint
-from raycrafter.core.design_form import design_now
 from raycrafter.core.design_request import EXPAND, RELAY
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.placement import make_paraxial_lens
@@ -76,10 +75,10 @@ def test_the_report_has_the_other_lenses_and_ones_own_beside_them(searched):
     assert {each.kind for each in report.designs} == {FOUND}
     assert [each.kind for each in report.beside] == [PRESENT] * 2
     assert set(result.benches) == {each.key for each in report.everything}
-    for design in report.everything:  # the list has the bench's own figure
-        assert design.value == pytest.approx(design_now(result.benches[design.key], EXPAND).quality)
     values = [each.value for each in report.designs]
-    assert values == sorted(values) and not report.measure.higher_is_better
+    assert (
+        values == sorted(values, reverse=True) and report.measure.higher_is_better
+    )  # builds (#626)
     assert report.designs[0].parts[-1].gap_after_mm is None  # parallel light: any distance will do
     plain = json.loads(json.dumps(report_to_plain(report)))
     assert json.loads(json.dumps(report_to_plain(report_from_plain(plain)))) == plain

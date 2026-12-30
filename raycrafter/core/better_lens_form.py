@@ -105,9 +105,9 @@ def better_lens_form(
                 "Every lens is judged in the light and at the places that your design has.",
             ),
             (
-                "No builds are simulated",
-                "The figures are those of the design with every part in its place. What parts off their "
-                "places cost, the tolerance analysis says once the lens is on the bench.",
+                "Near the diffraction limit, builds decide",
+                "Many builds of the best are simulated, with the tolerances of your design. Further from it "
+                "they are in order of their spots.",
             ),
             (
                 "It can take much longer than a few minutes",

@@ -62,10 +62,10 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     """The finding in one sentence, and what to read it against, in plain text.
 
     The finding comes first, e.g. "9 builds in 10 should have a Strehl ratio of at least
-    0.86 everywhere in the ±5° field". The second part gives the perfect design's ratio and
-    the diffraction limit, then the assumptions: e.g. "The perfect design: 0.95;
-    diffraction-limited: 0.8. Assumes lenses held to ±150 µm (Thorlabs parts) and the detector refocused after
-    assembly." (Rob chose this wording: the result first, the conditions after.)
+    0.86 everywhere in the ±5° field". The second part gives the perfect design's ratio, what was
+    assumed, and what is to be set after assembly: "The perfectly built design has a Strehl ratio of
+    0.95. Assumes lenses held to ±150 µm (Thorlabs parts). It will need refocusing after assembly."
+    (Rob chose this wording: the result first, the conditions after.)
     """
     field = (
         f"everywhere in the ±{result.grid.max_angle_deg:.3g}° field"
@@ -104,29 +104,46 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         # there was a choice does not say
         mount = settings.get("mount")
         assumed.append(f"{held} ({MOUNT_PRESETS[mount].name})" if mount in MOUNT_PRESETS else held)
-    assumed.append(
-        (
-            "the object and the detector set for the best image after assembly"
-            if result.grid.sets_object
-            else "the detector refocused after assembly"
-        )
-        if result.evaluation_z_mm is None
-        else "the evaluation plane (where builds are judged) refocused after assembly"
-    )
-    if result.compensator_gaps:
-        gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
-        wins_nothing = advice.shims and not any(shim.helps for shim in advice.shims)
-        assumed.append(f"the gap {gaps} shimmed{' (which wins nothing)' if wins_nothing else ''}")
-    listed = assumed[0] if len(assumed) == 1 else ", ".join(assumed[:-1]) + " and " + assumed[-1]
+        if settings.get("assemblies"):
+            assumed.append("each assembly moved as one body")
     # Three figures, so that a design at 0.997 does not read as a perfect 1.00.
-    context = (
-        f"The perfect design: {advice.design_strehl:.3g}; diffraction-limited: "
-        f"{DIFFRACTION_LIMITED_STREHL:g}. Assumes {listed}."
-    )
+    said = [f"The perfectly built design has a Strehl ratio of {advice.design_strehl:.3g}."]
+    if assumed:
+        said.append(f"Assumes {' and '.join(assumed)}.")
+    if result.evaluation_z_mm is not None:
+        said.append(
+            "The evaluation plane, where builds are judged, will need refocusing after assembly."
+        )
+    elif result.grid.sets_object:
+        said.append("The object's distance and the focus will need setting after assembly.")
+    else:
+        said.append("It will need refocusing after assembly.")
+    said += _compensator_words(result, advice)
+    context = " ".join(said)
     if unchecked := result.unchecked_optics:
         count = len(unchecked)
         finding += f" ({count} {'part' if count == 1 else 'parts'} not checked)"
     return finding, context
+
+
+def _compensator_words(result: ToleranceResult, advice: ToleranceAdvice) -> list[str]:
+    """Which gaps are the design's compensators, and what they are for."""
+    if not result.compensator_gaps:
+        return []
+    names = [
+        result.gap_name(index).replace(" \u2192 ", " and ") for index in result.compensator_gaps
+    ]
+    where = f"at the gap between {names[0]}"
+    what, this = "a compensator", "This"
+    if len(names) > 1:
+        what, this = "compensators", "These"
+        where = f"at the gaps between {'; and between '.join(names)}"
+    if advice.shims and not any(shim.helps for shim in advice.shims):
+        return [f"The design includes {what} {where}, but adjusting {this.lower()} gains nothing."]
+    return [
+        f"The design includes {what} (arrowed in the bench below) {where}. {this} can be shimmed or "
+        "adjusted to improve performance."
+    ]
 
 
 def live_banner_html(result: ToleranceResult) -> str:
@@ -212,7 +229,7 @@ def _design_card(result: ToleranceResult, advice: ToleranceAdvice, state: Optica
     if any(status == CARE for status in lens_status.values()):
         marks.append("orange: a holder needs care")
     if shims:
-        marks.append("the arrow over a gap: make it adjustable")
+        marks.append("the arrow over a gap: a compensator")
     subtitle = "Every part, and how far it was moved in the simulated builds" + (
         f" &middot; {html.escape('; '.join(marks))}" if marks else ""
     )
@@ -364,6 +381,12 @@ def _tiers(
         )
 
     also = []
+    if advice.loses_light:
+        also.append(
+            f"Some light is lost too: 9 builds in 10 let at least "
+            f"{advice.nine_in_ten_through * 100:.0f} % through in the worst field, where the design "
+            f"lets {advice.design_through * 100:.0f} % through."
+        )
     if math.isfinite(advice.edge_defocus_90_um) and advice.edge_defocus_90_um > 0.0:
         also.append(
             f"The focal plane of 9 builds in 10 is tilted by up to {advice.focal_tilt_90_mrad:.1f} "
@@ -415,6 +438,14 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
             _kpi(
                 share_text(advice.diffraction_limited_share),
                 f"Builds diffraction-limited (Strehl ≥ {DIFFRACTION_LIMITED_STREHL:g}) everywhere",
+            )
+        )
+    if advice.loses_light:
+        kpis.append(
+            _kpi(
+                f"{advice.nine_in_ten_through * 100:.0f} %",
+                "Light that 9 builds in 10 let through in the worst field (design: "
+                f"{advice.design_through * 100:.0f} %)",
             )
         )
     needed = [shim for shim in advice.shims if shim.helps]

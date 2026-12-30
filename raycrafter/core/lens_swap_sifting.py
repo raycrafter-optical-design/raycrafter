@@ -25,6 +25,7 @@ from raycrafter.core.gap_search import SearchStopped
 from raycrafter.core.lens_shape_arrays import surface_arrays
 from raycrafter.core.lens_shapes import USUAL_KINDS, LensChoice, LensShape, LensShapeTable
 from raycrafter.core.lens_swap_bench import put_lens
+from raycrafter.core.lens_swap_builds import SwapBuilds
 from raycrafter.core.lens_swap_first_order import (
     BenchFirstOrder,
     FirstOrderFit,
@@ -94,6 +95,7 @@ class Candidate:
     has_room: bool = True  # for the space that is to stay free, with some gaps
     space_and_pulse: SpaceAndPulse | None = None  # of the whole design
     over_limits: bool = False  # for the present lens only: no other is kept then
+    builds: SwapBuilds | None = None  # where the list is in their order
 
     @property
     def is_present(self) -> bool:

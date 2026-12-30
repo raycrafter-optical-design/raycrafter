@@ -25,6 +25,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.lens_swap_request import (
     DESIGNS_LISTED,
     PREFERENCE_MARGIN_PERCENT,
+    SWAP_BUILDS,
     LensSwapRequest,
 )
 from raycrafter.core.lens_swap_result import BestSoFar, LensAlternative, LensSwapResult
@@ -53,6 +54,7 @@ def swap_request_for(
     known_coatings_only: bool = True,
     allow_discontinued: bool = False,
     designs: int = DESIGNS_LISTED,
+    builds: int = SWAP_BUILDS,
     free_space_mm: float | None = None,
     free_space_at: int | str = "between",
     largest_gdd_fs2: float | None = None,
@@ -82,6 +84,7 @@ def swap_request_for(
         known_coatings_only=known_coatings_only,
         allow_discontinued=allow_discontinued,
         designs=designs,
+        builds=builds,
         free_space_mm=free_space_mm,
         free_space_at=str(free_space_at),
         largest_gdd_fs2=largest_gdd_fs2,

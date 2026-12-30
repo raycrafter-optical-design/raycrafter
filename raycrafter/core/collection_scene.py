@@ -28,7 +28,13 @@ import numpy as np
 from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
-from raycrafter.core.collection_build_errors import GUIDE_ERRORS, BuildErrors, errors_problem
+from raycrafter.core.collection_build_errors import (
+    FIXED,
+    GUIDE_ERRORS,
+    MOVES,
+    BuildErrors,
+    errors_problem,
+)
 from raycrafter.core.collection_phantom import PhantomSource, most_light_in, wavelength_nm
 from raycrafter.core.collection_trace import PASSES_AT, RIMS_AT, WINDOW_AT
 from raycrafter.core.detector_parts import (
@@ -213,6 +219,9 @@ class CollectionScene:
     build_errors : BuildErrors
         Behind an objective: how far the parts may be off their places in the simulated builds
         (``collection_builds``). They do not change what is searched.
+    detector_moves : str
+        How the detector can be moved once all is built, one of ``MOVES``: equally good designs are in
+        the order of what their builds then reach.
     """
 
     source: GuideSource | PhantomSource
@@ -229,6 +238,7 @@ class CollectionScene:
     free_space_mm: float = 0.0
     free_space_at: str = BEFORE_DETECTOR
     build_errors: BuildErrors = BuildErrors()
+    detector_moves: str = FIXED
 
     def _air_mm(self, is_there: bool) -> float:
         return max(self.clearance_mm, self.free_space_mm) if is_there else self.clearance_mm
@@ -287,6 +297,10 @@ def check_scene(scene: CollectionScene) -> None:
     ValueError
         With the reason, in words for the user.
     """
+    if scene.detector_moves not in MOVES:
+        raise ValueError(
+            f"detector_moves is one of {', '.join(MOVES)}, not {scene.detector_moves!r}"
+        )
     if problem := errors_problem(scene.build_errors):
         raise ValueError(problem)
     _check_numbers(scene)
@@ -558,6 +572,18 @@ def lens_diameter_range_mm(scene: CollectionScene, number: int) -> tuple[float, 
     return narrowest_mm, widest_mm
 
 
+def _steepest_slope(own: Detector | None) -> float:
+    """The steepest slope that the user's own detector takes light at (0: any), by its NA and its angle."""
+    if own is None:
+        return 0.0
+    slopes = []
+    if own.acceptance_na is not None and own.acceptance_na < 1.0:
+        slopes.append(own.acceptance_na / math.sqrt(1.0 - own.acceptance_na**2))
+    if own.acceptance_half_angle_deg is not None and own.acceptance_half_angle_deg < 90.0:
+        slopes.append(math.tan(math.radians(own.acceptance_half_angle_deg)))
+    return min(slopes, default=0.0)
+
+
 def detector_array(
     detector: DetectorChoice, wavelengths_nm: Sequence[float]
 ) -> tuple[np.ndarray, float]:
@@ -571,11 +597,12 @@ def detector_array(
         steepest = 0.0 if sine is None else sine / math.sqrt(1.0 - sine**2)
         sizes = [half_mm, half_mm, float(detector.shape == SQUARE), steepest]
         return np.array(sizes + window), 0.0
+    steepest = _steepest_slope(detector.own)
     if part.diameter_mm is not None:
-        sizes = [0.5 * part.diameter_mm, 0.5 * part.diameter_mm, 0.0, 0.0]
+        sizes = [0.5 * part.diameter_mm, 0.5 * part.diameter_mm, 0.0, steepest]
     else:
         assert part.width_mm is not None and part.height_mm is not None
-        sizes = [0.5 * part.width_mm, 0.5 * part.height_mm, 1.0, 0.0]
+        sizes = [0.5 * part.width_mm, 0.5 * part.height_mm, 1.0, steepest]
     rims = []
     for opening in part.openings:
         for depth_mm in (opening.from_mm, opening.to_mm):

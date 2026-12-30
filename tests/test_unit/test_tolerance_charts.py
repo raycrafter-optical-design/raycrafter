@@ -56,7 +56,7 @@ def test_the_reports_top_names_the_mount_and_not_for_ones_own_values(run):
         if mount is None:
             settings["mount"] = None
         page = build_tolerance_report(replace(result, tolerance_set=settings), "P", state)
-        assert "lenses held to ±150 µm, ±10′ tilt and" in page
+        assert "lenses held to ±150 µm, ±10′ tilt. It will need" in page
 
 
 def test_the_tolerance_report_has_its_sections_and_every_card_is_in_one(run):

@@ -172,8 +172,10 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
         needed=math.inf,
         good=math.inf,
         figure=_percent,
-        gain=lambda gain: f"{100.0 * gain:.0f} %",
-        change=lambda before, now: f"{_percent(before)} \u2192 {_percent(now)}",
+        reach=(
+            "keeps the beam parallel to about {} of what the source allows",
+            "keep the beam parallel to about {} of what the source allows",
+        ),
         how=("", ""),
     )
     judged = sorted(result.designs, key=share, reverse=True)

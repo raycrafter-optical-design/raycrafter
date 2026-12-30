@@ -25,6 +25,11 @@ from raycrafter.core.searched_design import GOOD_STREHL, LIKELY_ERRORS, _plain
 LENS_COUNTS = (1, 2, 3)
 AS_GOOD_STREHL = 0.01
 WORTH_A_LENS = 0.05  # what a further lens must add to the Strehl ratio
+MORE_LENSES = "Further lenses may gain more."
+BEST = "Best design"
+BEST_OF_FEWER = (
+    "Best design with fewer lenses"  # one with more is a little better, but not worth it
+)
 SEARCHES_DIFFER = 0.01  # two searches of one question may find this much more or less
 A_NEEDED_LENS = 0.2  # from here, or where it makes the design good, it is said to be needed
 ENDED = "not known, as the search was ended before"
@@ -160,8 +165,10 @@ class CountRule:
         relied on, and is called "about the same".
     needed, good : float
         A lens that adds ``needed``, or brings the figure to ``good``, is called needed.
-    figure, gain, change : callable
-        The words for a figure, for what is gained, and for a change from one figure to another.
+    figure : callable
+        The words for a figure.
+    reach : (str, str)
+        What one lens, or several, do with it: "Two lenses" + this + the figure.
     how : (str, str)
         Behind a figure: as built, and on paper.
     """
@@ -177,8 +184,10 @@ class CountRule:
     needed: float = A_NEEDED_LENS
     good: float = GOOD_STREHL
     figure: Callable[[float], str] = lambda value: f"{value:.2f}"
-    gain: Callable[[float], str] = lambda value: f"{value:.2f}"
-    change: Callable[[float, float], str] = lambda before, now: f"{before:.2f} \u2192 {now:.2f}"
+    reach: tuple[str, str] = (
+        "reaches a Strehl ratio of about {}",
+        "reach a Strehl ratio of about {}",
+    )
     how: tuple[str, str] = (" as built", " on paper")
 
 
@@ -270,7 +279,7 @@ def lens_count_advice(
     rule : CountRule, optional
     most_possible : int, optional
         The most lenses that this kind of search can be asked for: if the last one that was allowed
-        was worth it, and more can be, the advice says to allow one more.
+        was worth it, and more can be, the advice says that more lenses may gain more.
     """
     known = [row for row in rows if row.figure is not None]
     if not known:
@@ -283,35 +292,45 @@ def lens_count_advice(
         assert figure is not None
         return figure
 
-    chosen = known[0]
-    said = [f"{COUNT_WORDS[chosen.lenses].capitalize()}: {rule.figure(value(chosen))}{how}."]
-    for row in known[1:]:
+    def one_more(row: Any) -> str:
+        """What the lens brings that makes ``row`` of ``chosen``."""
+        before, now = rule.figure(value(chosen)), rule.figure(value(row))
         gain = value(row) - value(chosen)
-        # What is said is the difference of the two numbers as they are written, so that they add up
-        said_gain = max(round(value(row), 2) - round(value(chosen), 2), 0.0)
         error = math.hypot(row.figure_error, chosen.figure_error) if is_built else 0.0
-        change = f"{rule.change(value(chosen), value(row))}{how}"
-        lens = f"A {ORDINALS[row.lenses]} lens"
-        if abs(gain) <= rule.differ + 1e-9:
-            said.append(f"{lens} gives about the same ({change}): not worth it.")
-        elif gain < rule.worth:
-            shown, least = rule.gain(said_gain), rule.gain(rule.worth)
-            is_nothing = gain <= 0.0 or shown == rule.gain(0.0)
-            verdict = "gains nothing" if is_nothing else f"gains {shown}"
-            if shown == least:  # e.g. 0.047: "gains 0.05" would contradict the rule
-                verdict = f"gains just under {least}"
-            said.append(f"{lens} {verdict} ({change}): not worth it.")
-        elif gain <= LIKELY_ERRORS * error:
-            said.append(
-                f"{lens} may gain {rule.gain(said_gain)} ({change}), too close to call: not worth it."
-            )
-        else:
-            needed = value(chosen) < rule.good and (value(row) >= rule.good or gain >= rule.needed)
-            said.append(f"{lens} is {'needed' if needed else 'worth it'}: {change}.")
+        lens = f"dding a {ORDINALS[row.lenses]}"
+        # "this" is the figure said last: with another in between it is said again
+        rises = f"it increases this {'' if said[-1] is start else f'from {before} '}to {now}"
+        if gain <= -rule.differ - 1e-9:
+            return f" A{lens} gains nothing."
+        if abs(gain) <= rule.differ + 1e-9 or before == now:
+            return f" A{lens} makes little difference ({now})."
+        if gain < rule.worth:
+            return f" A{lens} is not worthwhile, as {rises.replace('it ', 'it only ', 1)}."
+        if gain <= LIKELY_ERRORS * error:
+            return f" A{lens} may bring {now}, but that is too close to call."
+        needed = value(chosen) < rule.good and (value(row) >= rule.good or gain >= rule.needed)
+        is_so = (
+            f"dding a {ORDINALS[row.lenses]} is {'needed' if needed else 'worthwhile'}, as {rises}."
+        )
+        return f"; a{is_so}" if said[-1] is start else f" A{is_so}"
+
+    chosen = known[0]
+    count = COUNT_WORDS[chosen.lenses].capitalize()
+    start = f"{count} {rule.reach[chosen.lenses > 1].format(rule.figure(value(chosen)))}{how}"
+    said = [start]
+    for row in known[1:]:
+        words = one_more(row)
+        if said[-1] is start and not words.startswith(";"):
+            words = "." + words
+        said.append(words)
+        if "worthwhile, as it increases" in words or "needed, as" in words:
             chosen = row
+    said = ["".join(said) + "." * (len(said) == 1)]
     left_out = [row for row in rows if row.figure is None or not row.searched]
     for row in left_out:
-        if row.note and row.figure is None:
+        if row.note == NONE_JUDGED:
+            said.append(f"No design with {COUNT_WORDS[row.lenses]} was found.")
+        elif row.note and row.figure is None:
             said.append(f"{COUNT_WORDS[row.lenses].capitalize()}: {row.note}.")
         elif row.note:
             said.append(f"({COUNT_WORDS[row.lenses].capitalize()} {row.note}.)")
@@ -322,8 +341,9 @@ def lens_count_advice(
         and chosen.lenses == most
         and chosen is not known[0]
     ):
-        said.append(f"A further lens may gain more: allow {most + 1}.")
-    said.append(f"Take {COUNT_WORDS[chosen.lenses]}: {chosen.name}.")
+        said.append(MORE_LENSES)
+    is_best = rule.figure(value(chosen)) == rule.figure(max(map(value, known)))
+    said.append(f"{BEST if is_best else BEST_OF_FEWER}: {chosen.name}.")
     return " ".join(said)
 
 

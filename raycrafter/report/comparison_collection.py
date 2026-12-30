@@ -26,7 +26,16 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core.collection_build_errors import KIND, KINDS, errors_in_words
+from raycrafter.core.collection_build_errors import (
+    ACROSS,
+    ALL_WAYS,
+    ALONG,
+    FIXED,
+    KIND,
+    KINDS,
+    MOVES,
+    errors_in_words,
+)
 from raycrafter.core.collection_builds import (
     BUILDS,
     CUT,
@@ -100,6 +109,11 @@ class CollectionDesign(Lettered):
     curves: dict[str, tuple[np.ndarray, np.ndarray]]
 
     @property
+    def reach(self) -> float:
+        """What nine builds in ten reach with the detector set as the user can set it."""
+        return self.builds.reaches(self.builds.moves)
+
+    @property
     def without_losses(self) -> float:
         """The share that would land if glass and coatings took nothing."""
         return sum(fate.share for fate in self.fates if fate.key in (LANDS, LOST_IN_GLASS))
@@ -136,7 +150,7 @@ def study(
                 chr(ord("A") + number % 26),
                 palette.design_colour(number),
                 path,
-                simulated(path, scene.build_errors, threads=threads),
+                simulated(path, scene.build_errors, threads=threads, moves=scene.detector_moves),
                 one_at_a_time(path, scene.build_errors),
                 where_light_goes(path),
                 curves,
@@ -177,30 +191,35 @@ def _in_words(loss: Loss, scene: CollectionScene) -> str:
 
 def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list[str]:
     """What to take from the page, as sentences (HTML)."""
-    ordered = sorted(designs, key=lambda each: -each.builds.at_least)
+    ordered = sorted(designs, key=lambda each: -each.reach)
     best = ordered[0]
-    alike = [each for each in ordered if best.builds.at_least - each.builds.at_least < ALIKE]
+    alike = [each for each in ordered if best.reach - each.reach < ALIKE]
     behind = [each for each in ordered if each not in alike]
     against = ""
     if behind:
-        reach = [f"{_percent(each.builds.at_least)} for {each.badge}" for each in behind]
+        reach = [f"{_percent(each.reach)} for {each.badge}" for each in behind]
         against = f", against {listed(reach)}"
-    if len(alike) > 1:
+    if len(designs) == 1:
+        lines = [
+            f"In nine builds of ten at least <b>{_percent(best.reach)}</b> of the light lands on the "
+            f"detector; with perfect alignment, {_percent(best.builds.designed)}."
+        ]
+    elif len(alike) > 1:
         lines = [
             f"{listed([each.badge for each in alike])} are <b>equally good once built</b>: in nine "
-            f"builds of ten at least {_percent(alike[-1].builds.at_least)} of the light lands on the "
+            f"builds of ten at least {_percent(alike[-1].reach)} of the light lands on the "
             f"detector{against}."
         ]
     else:
         lines = [
             f"{best.badge} <b>delivers the most once built</b>: in nine builds of ten at least "
-            f"<b>{_percent(best.builds.at_least)}</b> of the light lands on the detector{against}."
+            f"<b>{_percent(best.reach)}</b> of the light lands on the detector{against}."
         ]
     hidden = [
         each
         for each in behind
         if each.builds.designed > best.builds.designed - ALIKE
-        and best.builds.at_least - each.builds.at_least >= WORTH_SAYING
+        and best.reach - each.reach >= WORTH_SAYING
     ]
     if hidden:
         many = len(hidden) > 1
@@ -216,12 +235,51 @@ def verdict(designs: Sequence[CollectionDesign], scene: CollectionScene) -> list
         for each in designs
     ]
     lines.append(f"The one error that costs the most: {'; '.join(minds)}.")
-    gains = [each.builds.adjusted_at_least - each.builds.at_least for each in designs]
+    if scene.detector_moves != FIXED:
+        lines.append(
+            f"In every build the detector is moved {MOVES[scene.detector_moves]} for the most signal."
+        )
+    gains = [each.builds.adjusted_at_least - each.reach for each in designs]
     if max(gains) >= WORTH_SAYING:
         reach = [f"{_percent(each.builds.adjusted_at_least)} for {each.badge}" for each in designs]
         lines.append(
             "<b>If the detector can be adjusted</b> in x, y and z for the most signal, "
             f"nine builds in ten reach {listed(reach)}.{_lead_once_set(designs, alike)}"
+        )
+    lines += _mount_advice(designs)
+    return lines
+
+
+def _mount_advice(designs: Sequence[CollectionDesign]) -> list[str]:
+    """Which mount for the detector is worth having: for each design the simplest one that comes within
+    ``WORTH_SAYING`` of moving it every way."""
+    words = {
+        FIXED: "needs no adjustable mount",
+        ALONG: "needs only a slide along the axis",
+        ACROSS: "needs only an x-y mount",
+        ALL_WAYS: "gains from a mount that moves all three ways",
+    }
+    said = []
+    for each in designs:
+        most = each.builds.adjusted_at_least
+        # Of the two that move one way, the better first
+        ways = [
+            FIXED,
+            *sorted((ALONG, ACROSS), key=lambda way: -each.builds.reaches(way)),
+            ALL_WAYS,
+        ]
+        enough = next(way for way in ways if most - each.builds.reaches(way) < WORTH_SAYING)
+        said.append(f"{each.badge} {words[enough]}")
+    lines = [f"<b>The detector's mount:</b> {'; '.join(said)}."]
+    off = [
+        each
+        for each in designs
+        if each.builds.adjusted_at_least > each.builds.designed + WORTH_SAYING
+    ]
+    if off:  # then it gains without any error too
+        lines.append(
+            f"<b>The detector of {listed([each.badge for each in off])} is not drawn where most light lands:</b> "
+            "real builds with it moved do better than the design. Move it on the bench first."
         )
     return lines
 
@@ -282,10 +340,14 @@ def figures_table(designs: Sequence[CollectionDesign], scene: CollectionScene) -
             [_percent(each.builds.at_least) for each in designs],
             "main",
         ),
-        row(
-            "\u2026 adjusting detector x/y/z",
-            "moved to where most light lands",
-            [_percent(each.builds.adjusted_at_least) for each in designs],
+        *(
+            row(
+                f"\u2026 detector moved {MOVES[way]}",
+                {ALONG: "a slide", ACROSS: "an x-y mount", ALL_WAYS: "both"}[way]
+                + ", set to where most light lands",
+                [_percent(each.builds.reaches(way)) for each in designs],
+            )
+            for way in (ALONG, ACROSS, ALL_WAYS)
         ),
         row(
             "Perfect alignment",
@@ -648,13 +710,13 @@ def sections(
     return [
         (
             "verdict",
-            "Which one to build",
+            "Which one to build" if len(designs) > 1 else "How much a real one collects",
             "",
             stack(
                 f'<div class="card verdict">{said}</div>',
                 card(
                     "Light on the detector, once built",
-                    f"{BUILDS} simulated builds of each design, with transmission losses",
+                    f"{BUILDS} simulated builds{' of each design' * (len(designs) > 1)}, with transmission losses",
                     builds_picture(designs),
                 ),
                 card("The figures", "", figures_table(designs, scene)),

@@ -64,6 +64,7 @@ from raycrafter.core.stop import filled_stop
 FOCAL_RATIOS_FREE = (0.5, 2.0)
 FOCAL_RATIOS_FIXED = (1.0 - SAME_FOCAL_LENGTH_TOLERANCE, 1.0 + SAME_FOCAL_LENGTH_TOLERANCE)
 DESIGNS_LISTED = 10  # lenses listed, beside the present one
+SWAP_BUILDS = 40  # of each lens listed: the middle one is then known to about 0.02
 PREFERENCE_MARGIN_PERCENT = 5.0  # by which another supplier's lens must be better
 
 
@@ -91,7 +92,8 @@ class LensSwapRequest(SearchLimits):
         Only these suppliers' lenses, by their full names; None for all.
     preferred_supplier : str or None
         Another supplier's lens is put before this one's only if it is better by more than
-        ``preference_margin_percent`` of the spot or angle.
+        ``preference_margin_percent`` of the spot or angle; by simulated builds, by 0.01 of the Strehl
+        ratio for each per cent.
     same_kind : bool
         True for lenses of the present one's kind only (achromats for an achromat).
     focal_lengths_mm : (float, float) or None
@@ -107,6 +109,9 @@ class LensSwapRequest(SearchLimits):
         listed in any case.
     designs : int
         How many to list.
+    builds : int
+        How many builds of each of them to simulate, to put them in order by, near the diffraction limit
+        (``lens_swap_builds``); 0 for none.
     free_space_gaps : tuple of int or None
         Filled in, not asked for: the gaps, by the element in front, of which one is to have the free
         space (``lens_swap_limits.free_space_gaps``).
@@ -128,6 +133,7 @@ class LensSwapRequest(SearchLimits):
     known_coatings_only: bool = True
     allow_discontinued: bool = False
     designs: int = DESIGNS_LISTED
+    builds: int = SWAP_BUILDS
     free_space_gaps: tuple[int, ...] | None = None
 
     @property

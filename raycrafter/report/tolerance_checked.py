@@ -20,6 +20,8 @@ from matplotlib.transforms import offset_copy
 
 from raycrafter import palette
 from raycrafter.core.analysis import trace_fast
+from raycrafter.core.assemblies import assembly_indices
+from raycrafter.core.assembly_errors import first_element, is_body
 from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import OpticalState, PlacedMirror
@@ -109,6 +111,11 @@ def _place(state: OpticalState, part: CheckedPart) -> tuple[float, float]:
     if part.element_index == SOURCE_INDEX:
         light = state.selected_field
         return state.source_z, -0.5 * getattr(light, "diameter_mm", 0.0)
+    if is_body(part.element_index):
+        members = assembly_indices(state, first_element(part.element_index))
+        parts = [state.elements[member] for member in members]
+        reach = max(getattr(each, "outside_semi_diameter_mm", 0.0) for each in parts)
+        return 0.5 * (parts[0].z + parts[-1].back_z), -reach
     element = state.elements[part.element_index]
     reach = (
         _reach_mm(element)
@@ -277,7 +284,11 @@ def _draw_shims(
             arrowprops=dict(arrowstyle="<->", color=STATUS_COLOURS["care"], lw=1.6),
             zorder=7,
         )
-        label = "shim" if not np.isfinite(adjustment_mm) else f"shim ±{adjustment_mm:.2f} mm"
+        label = (
+            "compensator"
+            if not np.isfinite(adjustment_mm)
+            else f"compensator ±{adjustment_mm:.2f} mm"
+        )
         axes.text(
             0.5 * (front.back_z + behind.z),
             top + 0.02 * height_mm,
