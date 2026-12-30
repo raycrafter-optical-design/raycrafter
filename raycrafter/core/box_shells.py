@@ -108,6 +108,31 @@ _FTH100_1064 = (
     Section(43.5, 50.7, 44.5, 44.5, band=True),
 )
 
+# Thorlabs' GBE02-B beam expander, from its STEP file: one housing, mm behind the end of its input
+# thread, drawn in two parts, one with each group of lenses (``lenscatalog.whitebox``). The first runs
+# on under the second, as the engraved scale does in the real part, so that no gap opens between
+# them when the focus is changed.
+_GBE02_INPUT = (
+    Section(0.0, 1.8, 13.1, 13.1, "knurl"),  # thread
+    Section(1.8, 3.0, 12.5, 12.5),
+    Section(3.0, 10.7, 15.25, 15.25),  # its face is the input mounting plane
+    Section(10.7, 11.95, 14.1, 14.1),
+    Section(11.95, 28.35, 15.15, 15.15, "knurl"),  # focus ring
+    Section(28.35, 35.2, 14.1, 14.1, "scale"),
+)
+_GBE02_OUTPUT = (
+    Section(34.6, 49.0, 15.25, 15.25),
+    Section(49.0, 49.65, 12.5, 12.5),  # the face at 49.0 is the output mounting plane
+    Section(49.65, 52.0, 13.1, 13.1, "knurl"),  # thread
+)
+
+# Where a box's output plane is within its housing (mm behind the rear end), for one that is not at
+# the housing's end: from the vendor's Zemax file.
+_OUTPUT_PLANE_MM = {
+    "Thorlabs GBE02-B input group": 11.9,
+    "Thorlabs GBE02-B output group": 49.14,
+}
+
 # Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
 _SHELLS = {
     "Pacific Optica Cousa": (_COUSA, "blue"),
@@ -117,6 +142,8 @@ _SHELLS = {
     "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
     "Thorlabs TL200-2P2": (_TL200_2P2, "graphite"),
     "Thorlabs FTH100-1064": (_FTH100_1064, "graphite"),
+    "Thorlabs GBE02-B input group": (_GBE02_INPUT, "graphite"),
+    "Thorlabs GBE02-B output group": (_GBE02_OUTPUT, "graphite"),
 }
 
 
@@ -178,11 +205,12 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         return None
     sections, tint = outline
     length = sections[-1].end_mm
+    output_plane_mm = _OUTPUT_PLANE_MM.get(lens.black_box or "", length)
     output_z = lens.z if lens.flipped else lens.z + lens.thickness
     direction = -1.0 if lens.flipped else 1.0  # which way along z the front of the part is
 
     def place(behind_rear_mm: np.ndarray) -> np.ndarray:
-        return output_z + direction * (np.asarray(behind_rear_mm) - length)
+        return output_z + direction * (np.asarray(behind_rear_mm) - output_plane_mm)
 
     # A housing that ends with a painted ring ends in the ring's curve, whose middle is at the
     # true end: a flat end would leave a sliver of housing beyond the ring at the top and bottom.
@@ -216,7 +244,7 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         details.append(_bowed_edge(after.start_mm, radius))
     for section in () if is_cut_open else sections:
         details += _markings(section)
-    ends = place(np.array([0.0, length]))
+    ends = place(np.array([sections[0].start_mm, length]))
     return BoxShell(
         silhouette,
         [(place(z), y) for z, y in details],

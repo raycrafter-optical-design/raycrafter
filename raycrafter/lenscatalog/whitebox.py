@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 CATALOG_FILE_NAME = "whitebox.json.gz"
 VENDOR_NAME = "Whitebox"
 VENDOR_CODE = "WB"  # the short name shown on the bench
+BEAM_EXPANDERS = "Beam expanders"  # the category of their groups, which no list of lenses shows
 PER_SURFACE_APERTURES = True  # a box's two flat surfaces have their own sizes
 BUILD_INPUT_PATH = "black_boxes"  # a folder of surrogate files, within the full catalogues
 
@@ -58,6 +59,16 @@ KNOWN_BLACK_BOXES = {
     "LSM54-1050": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "TL200-2P2": ("Thorlabs", TUBE_LENSES, "Tube lens"),
+    # The two halves of a beam expander: see ``EXPANDER_GROUPS``
+    "GBE02-B input group": ("Thorlabs", BEAM_EXPANDERS, "Beam expander"),
+    "GBE02-B output group": ("Thorlabs", BEAM_EXPANDERS, "Beam expander"),
+}
+
+# Beam expanders that are bought as one part, and their input and output groups, each a surrogate of
+# its own because the focus ring changes the gap between them (#628). The groups are never listed as
+# lenses (``load_lenses``): ``core.beam_expander_parts`` places the two together.
+EXPANDER_GROUPS = {
+    "Thorlabs GBE02-B": ("Thorlabs GBE02-B input group", "Thorlabs GBE02-B output group"),
 }
 
 
@@ -188,6 +199,8 @@ BOX_DRAWN_SEMI_APERTURE_MM = {
     "Thorlabs LSM54-1050": 21.5,  # its housing, and its aperture in the vendor's file
     "Thorlabs SL50-2P2": 14.588,
     "Thorlabs TL200-2P2": 24.979,
+    "Thorlabs GBE02-B input group": 6.35,  # the lenses' own, in the vendor's file
+    "Thorlabs GBE02-B output group": 11.0,
 }
 
 
@@ -397,11 +410,31 @@ def wavelengths_text(entry: CatalogEntry) -> str:
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
-    """Load the packaged black boxes: part number -> CatalogEntry."""
+    """Load the packaged black boxes: part number -> CatalogEntry. The groups of a beam expander
+    are left out, being no parts of their own (``EXPANDER_GROUPS``, ``group_entry``)."""
     return {
         part_number: entry_from_lens_record(part_number, record)
         for part_number, record in _records().items()
+        if expander_of(part_number) is None
     }
+
+
+def expander_groups(expander: str) -> tuple[str, str]:
+    """The part numbers of the input and output groups of a beam expander."""
+    return EXPANDER_GROUPS[expander]
+
+
+def expander_of(part_number: str | None) -> str | None:
+    """The beam expander that a black box is one group of; None for any other box or part."""
+    for expander, groups in EXPANDER_GROUPS.items():
+        if part_number in groups:
+            return expander
+    return None
+
+
+def group_entry(part_number: str) -> CatalogEntry:
+    """The entry of one group of a beam expander, which ``load_lenses`` leaves out."""
+    return entry_from_lens_record(part_number, _record(part_number))
 
 
 @functools.cache
@@ -472,6 +505,12 @@ def package(input_folder: Path) -> dict:
             ),
         }
     return {"source": {"vendor": VENDOR_NAME, "n_lenses": len(lenses)}, "lenses": lenses}
+
+
+def entry_with_groups(part_number: str) -> CatalogEntry | None:
+    """The entry of a packaged black box, or of one group of a beam expander, which a design file may
+    hold; None if there is no such box."""
+    return group_entry(part_number) if part_number in _records() else None
 
 
 def one_of_each(

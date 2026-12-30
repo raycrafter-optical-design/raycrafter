@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    beam_expander_parts,
     beam_profile,
     cage_cubes,
     diesel2p,
@@ -102,6 +103,7 @@ KINDS: dict[str, InstrumentKind] = {
     kind.name: kind
     for kind in (
         relay_4f.KIND,
+        beam_expander_parts.KIND,
         newtonian.KIND,
         refractor.KIND,
         sct.KIND,

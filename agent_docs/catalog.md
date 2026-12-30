@@ -97,6 +97,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   search shows the two as one, `one_of_each`; its caveats are in `BOX_NOTES`,
   which becomes `CatalogEntry.notes`). The drawn size is fixed in
   `BOX_DRAWN_SEMI_APERTURE_MM`, not taken from the fit (log 261226).
+  `EXPANDER_GROUPS` (#628): the two halves of a bought beam expander are packaged like boxes but left out of
+  `load_lenses`; `expander_of`, `group_entry` (bench.md, `c.beam_expander_parts`).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
   Tree groups by `size_key` (a diameter, or a rectangle's width and height), labelled by
