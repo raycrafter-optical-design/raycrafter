@@ -1,4 +1,4 @@
-"""Analyse > Lens optimiser (#593): the search window (``raycrafter.gui.search_window``) in the program.
+"""Optimise > A new design (#593): the search window (``raycrafter.gui.search_window``) in the program.
 
 The window is made when first asked for. It stands on its own, not over the main window, so that
 each can be brought to the front. While it is open a worker process stands by, as loading the optics
@@ -11,19 +11,24 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.named_designs import NamedDesign
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.gui.style import style_sheet
 
 if TYPE_CHECKING:
+    from PyQt6.QtWidgets import QMenu
+
     from raycrafter.control.lens_search_jobs import LensSearchJobs
     from raycrafter.gui.main_window import MainWindow
     from raycrafter.gui.search_window import SearchWindow
 
-MENU_ENTRY = "Lens optimiser\u2026"
+MENU_ENTRY = "A new design\u2026"
+BETTER_LENS_MENU = "A better lens"
+NO_LENSES = "No lens on the bench"
 BETTER_LENS_ENTRY = "Find a better lens\u2026"
 MESSAGE_MS = 20000
-ENDED = "The search for lenses has ended: Analyse > Lens optimiser\u2026 shows it"
+ENDED = "The search for lenses has ended: Optimise > A new design\u2026 shows it"
 NOT_OPENED = "Not opened: the bench of your lesson was kept."
 OPENED_BRIEFLY = "Opened: Undo takes it back"  # with more to say behind it
 OPENED = "Design opened: Undo brings the old one back"
@@ -44,8 +49,27 @@ class SearchActions:
         self.jobs: LensSearchJobs | None = None
 
     def show(self) -> None:
-        """Analyse > Lens optimiser: open the window, or bring it to the front as it was left."""
+        """Optimise > A new design: open the window, or bring it to the front as it was left."""
         self._bring_to_front()
+
+    def fill_better_lens_menu(self, menu: QMenu) -> None:
+        """Optimise > A better lens: the lenses on the bench, in order; one that no other can take the
+        place of is greyed, and says why."""
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        state = self.window.model.state
+        for index, element in enumerate(state.elements):
+            if not isinstance(element, PlacedLens) or element.is_objective:
+                continue
+            action = menu.addAction(f"{index + 1}. {element.name}")
+            problem = swap_problem(state, index)
+            action.setEnabled(problem is None)
+            action.setToolTip(problem or "Find a better lens in its place")
+            action.triggered.connect(
+                lambda _checked=False, index=index: self.show_better_lens(index)
+            )
+        if menu.isEmpty():
+            menu.addAction(NO_LENSES).setEnabled(False)
 
     def show_better_lens(self, element_index: int) -> None:
         """Find a better lens, in a lens's menu: the window, on the form for that lens."""

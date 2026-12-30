@@ -28,6 +28,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 import numpy as np
 
@@ -58,6 +59,14 @@ from raycrafter.core.tolerancing import (
 Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
 
 
+class Setter(Protocol):
+    """Something set in every build (``scanner_setting.ScannerSetter``)."""
+
+    def prepare(self, grid: FieldGrid) -> None: ...
+
+    def __call__(self, errors: dict[int, ElementErrors]) -> dict[int, ElementErrors]: ...
+
+
 @dataclass
 class Builds:
     """The builds of one design, so far.
@@ -86,6 +95,7 @@ def simulated_builds(
     builds: int,
     batch: int,
     tell: Callable[[float, str], None],
+    setter: Setter | None = None,
 ) -> Iterator[Builds]:
     """The builds so far, after every ``batch`` of them and at the end (module docstring).
 
@@ -101,6 +111,8 @@ def simulated_builds(
         How many between two results.
     tell : callable
         Told the fraction done and what is being done before each build. It may raise.
+    setter : Setter, optional
+        What the user sets in each build beside the focus: it changes the build's errors.
 
     Raises
     ------
@@ -126,10 +138,13 @@ def simulated_builds(
         except ValueError:  # an error keeps a field's light out: only the focus is set
             adjusted = None
     design_strehl = float(strehl_of_build(state, grid, errors_of(coordinates, nothing[0])).min())
+    if setter is not None:
+        setter.prepare(grid)
     strehl: list[np.ndarray] = []
     for number, row in enumerate(errors):
         tell(number / builds, f"build {number + 1} of {builds}")
-        strehl.append(strehl_of_build(state, grid, errors_of(coordinates, row)))
+        build = errors_of(coordinates, row)
+        strehl.append(strehl_of_build(state, grid, build if setter is None else setter(build)))
         if len(strehl) % batch == 0 or len(strehl) == builds:
             yield Builds(grid, np.array(strehl), design_strehl, adjusted)
 

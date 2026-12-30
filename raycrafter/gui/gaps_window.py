@@ -1,4 +1,4 @@
-"""The "Optimise several gaps" window (Analyse menu, and a gap's menu; #593).
+"""The "Optimise several gaps" window (Optimise menu, and a gap's menu; #593).
 
 A small form says what the design is to do (the task, and if wanted the magnification and the
 longest total length), and which gaps may change. **Optimise** looks for the best lengths of them
@@ -74,7 +74,8 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
-MENU_ENTRY = "Optimise several gaps\u2026"
+MENU_ENTRY = "Optimise several gaps\u2026"  # in a gap's menu
+OPTIMISE_ENTRY = "Gaps\u2026"  # in the Optimise menu
 TASK_NAMES = {
     EXPAND: "Expand a beam",
     RELAY: "Relay an image",

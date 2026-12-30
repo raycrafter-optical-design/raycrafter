@@ -63,7 +63,7 @@ class ScanLensMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
-        build_errors: Mapping[str, float] | None = None,
+        build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -153,7 +153,9 @@ class ScanLensMethods:
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
-            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1).
+            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1), and
+            ``scanner_moves``, how it can be moved once built, by which the designs are ranked:
+            "none", "xy" (the default) or "xyz".
         save_folder : str or Path, optional
             Where to save every design as a project (``ScanLensResult.save_projects``).
         progress : callable, optional

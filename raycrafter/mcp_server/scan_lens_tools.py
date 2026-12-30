@@ -99,7 +99,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
-        "source_along_mm" for the scanner (1 and 1).
+        "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
+        scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "before" the first

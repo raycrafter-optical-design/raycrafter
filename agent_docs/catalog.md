@@ -502,8 +502,12 @@ In `log/catalog.md`: read it only before changing or reversing a decision; add n
   Its `mount` goes into `mounting_loss_waves` (`ScanTask.mount`, `RelayTask.mount`), so lenses are chosen for the form's mount too.
   `put_on(OS)` writes them into the design's tolerances, so a later tolerance analysis starts with the same.
   `limits_of(values, source)` reads the form; results saved before the rows existed keep the old limits
-  (`BEFORE_ROWS`). A scanner: 1 mm, and the builds are made again `with_source_set` (0.1 mm):
-  `AsBuilt.each_with_source_set`, the same random numbers, so build n is the same build.
+  (`BEFORE_ROWS`). A scanner: 1 mm, and `source_moves` (the form's "Scanner can be moved in"; `build_errors` `scanner_moves`) says how it can be
+  moved: none, xy (the default) or xyz. Ranking, choice of relays (`relay_search._expected_error`, 15 builds) and advice go by builds with it set so.
+- `c.scanner_setting.ScannerSetter` (#625), a `quick_builds.Setter`: in each build x and y until the beam is centred on the back aperture (or next
+  mirror), z until the scanned beams stand still there; behind a scan lens alone to its place; 0.1 mm is left. Always made both ways:
+  `AsBuilt.each` (ranked), `each_unset`, and `scanner` (`c.scanner_figures.ScannerFigures`: gain, needs_centring, light at the worst angle, travel;
+  `setting_steps` words them for card and page). `ReportedDesign.builds_set` is only in searches saved before.
 - `c.single_errors.SingleErrors`: one error at a time, judged as the builds (`quick_builds.prepared`,
   `worst_strehls`; an expander by `expander_measures.strehl_of_build`). `curve` follows only the part and
   direction that `costs` found the worst: all of them took minutes for a relay.

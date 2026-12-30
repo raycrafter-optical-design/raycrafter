@@ -21,6 +21,7 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
@@ -76,6 +77,8 @@ class SearchFigures:
         What that is called (``search_report.LIGHT_NAMES``).
     builds, builds_set : tuple of float
         The Strehl ratio of every simulated build, and of the same ones with the scanner set.
+    scanner : ScannerFigures or None
+        What setting the scanner does; None without one, or in a search saved before that was known.
     wavelengths_nm : tuple of float
         The colours that the search judged.
     facts : tuple of (str, str, str)
@@ -92,6 +95,7 @@ class SearchFigures:
     light_name: str = LIGHT_IN_A_MOUNT
     builds: tuple[float, ...] = ()
     builds_set: tuple[float, ...] = ()
+    scanner: ScannerFigures | None = None
     wavelengths_nm: tuple[float, ...] = ()
     facts: tuple[tuple[str, str, str], ...] = ()
 
@@ -102,6 +106,8 @@ def figures_from_plain(plain: dict) -> SearchFigures:
     kept: dict[str, Any] = {
         key: tuple(value) if isinstance(value, list) else value for key, value in plain.items()
     }
+    if plain.get("scanner") is not None:
+        kept["scanner"] = ScannerFigures(**plain["scanner"])
     kept["facts"] = tuple(tuple(each) for each in plain.get("facts", ()))
     return SearchFigures(**kept)
 

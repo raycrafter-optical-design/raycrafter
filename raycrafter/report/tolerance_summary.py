@@ -311,7 +311,7 @@ def _tiers(
             + (
                 f"How far it must move is not known: in {share_text(shim.at_limit_share)} of "
                 f"builds it ran to {END_OF_RANGE}. Find its best length in the design first "
-                "(Analyse > Optimise several gaps…), then run this again."
+                "(Optimise > Gaps…), then run this again."
                 if shim.runs_to_limit
                 else f"95 % of builds need less than ±{shim.largest_95_mm:.2f} mm "
                 f"(90 %: ±{shim.largest_90_mm:.2f} mm)."

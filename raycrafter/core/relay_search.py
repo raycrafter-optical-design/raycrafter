@@ -27,7 +27,6 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
-from raycrafter.core.build_model import imaging_model
 from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
@@ -99,9 +98,8 @@ from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
     Stopped,
+    as_built,
 )
-from raycrafter.core.tolerance_terms import error_terms
-from raycrafter.core.tolerancing import field_grid
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -136,7 +134,7 @@ from raycrafter.lenscatalog.vendors import load_catalog
 MOUNTING_LOSS_WEIGHT = 1.2
 MEASURED_PER_DESIGN = 2.0  # relays that RayCrafter measures, for each that is wanted
 EXTRA_AS_BUILT = 0
-MODEL_BUILDS = 300
+FIRST_BUILDS = 15  # of each relay, to choose those that are built in full
 SYMMETRIC_MEASURED = 3  # mirror pairs that RayCrafter measures, to choose the best
 SAME_GAP_MM = 0.1  # gaps this near each other count as the same
 COMPARED_BUILDS = 20  # of each pair to buy, as in the scan lens search
@@ -326,21 +324,20 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
 def _expected_error(design: RelayDesign, request: RelayRequest) -> float:
     """The RMS wavefront error (waves) of a relay as built at its worst point, as far as a few
     seconds tell; it chooses which relays are built in full. What errors of mounting add comes from
-    the fast model of the builds (``build_model``) at the middle wavelength alone, and the design's
-    own error from RayCrafter at all of them. Infinite if the design cannot be toleranced."""
+    a few builds with the limits asked for and the scanner set, at the middle wavelength alone (#625: a model
+    of the builds put relays in quite another order), and the design's own error from RayCrafter at all of
+    them. Infinite if the design cannot be toleranced."""
     assert design.state is not None
     paper = rms_error_waves(min(design.measures.strehl))
     if not request.as_built:
         return paper
     wavelengths = request.wavelengths_nm
+    state = request.build_limits.with_source_moved().put_on(design.state)
     try:
-        grid = field_grid(design.state, [wavelengths[len(wavelengths) // 2]])
-        model = imaging_model(design.state, grid, error_terms(design.state, []), [])
+        found = as_built(state, [wavelengths[len(wavelengths) // 2]], FIRST_BUILDS)
     except ValueError:
         return math.inf
-    errors = model.draw(MODEL_BUILDS, np.random.default_rng(0))
-    built = rms_error_waves(float(np.median(model.worst_strehl(errors)[0])))
-    unbuilt = rms_error_waves(float(model.worst_strehl(0.0 * errors[:1])[0][0]))
+    built, unbuilt = rms_error_waves(found.median_strehl), rms_error_waves(found.design_strehl)
     return math.sqrt(paper**2 + max(built**2 - unbuilt**2, 0.0))
 
 
@@ -449,7 +446,7 @@ def _advice_for_relay(
 ) -> AdjustmentAdvice:
     assert isinstance(design, RelayDesign) and design.state is not None and design.relay is not None
     return relay_advice(
-        design.state,
+        request.build_limits.with_source_moved().put_on(design.state),
         as_built_wavelengths(request),
         design.scan_count - 1,
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),

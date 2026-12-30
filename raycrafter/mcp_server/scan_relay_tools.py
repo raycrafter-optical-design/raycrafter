@@ -97,7 +97,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
-        "source_along_mm" for the scanner (1 and 1).
+        "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
+        scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
 
         Then scan_relay_search_status(job_id) now and then, and scan_relay_search_result(job_id)
         once it is done. finish_scan_relay_search(job_id) ends it early with the best so far;

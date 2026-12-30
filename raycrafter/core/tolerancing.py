@@ -358,7 +358,7 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     if collects_light(state):
         return (
             "This design collects light, so how sharp it is says nothing about it. To see its light "
-            "in simulated builds, search for such a light path in Analyse > Lens optimiser…, then "
+            "in simulated builds, search for such a light path in Optimise > A new design…, then "
             "press “Add your own design…” in the results."
         )
     reason = why_no_sweep(state)

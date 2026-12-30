@@ -1,4 +1,4 @@
-"""Analyse > Lens optimiser (#593): the search window joined to the main one, with example searches in
+"""Optimise > A new design (#593): the search window joined to the main one, with example searches in
 place of the real ones, whose designs are benches of ideal lenses."""
 
 import copy
@@ -73,13 +73,12 @@ def places(model) -> list[float]:
     return [element.z for element in model.state.elements]
 
 
-def test_the_two_optimisers_stand_together_in_the_analyse_menu(opened):
+def test_what_changes_the_design_stands_in_the_optimise_menu(opened):
     window, search_window, _search = opened
     menus = {action.text(): action.menu() for action in window.menuBar().actions()}
-    analyse = menus["Analyse"].actions()
-    place = analyse.index(window.find_lenses_action)
-    assert analyse[place + 1] is window.optimise_gaps_action
-    assert window.find_lenses_action.text() == "Lens optimiser\u2026"
+    names = [each.text() for each in menus["Optimise"].actions()]
+    assert names == ["Gaps\u2026", "A better lens", "A new design\u2026"]
+    assert window.find_lenses_action not in menus["Analyse"].actions()
     assert search_window.windowTitle() == "Lens optimiser"
     edit = next(menu for title, menu in menus.items() if title.startswith("Edit"))
     assert window.find_lenses_action not in edit.actions()
@@ -211,6 +210,25 @@ def test_a_better_lens_is_not_offered_where_it_cannot_be_searched_for(opened):
     assert not better_lens_entry(window, 1)[0].isEnabled()
     entry, menu = better_lens_entry(window, 1)
     assert "split the assembly" in entry.toolTip() and menu.toolTipsVisible()
+
+
+def test_the_optimise_menu_lists_the_lenses_on_the_bench(opened, monkeypatch):
+    window, *_ = opened
+    window.model.replace_bench(expander())
+    asked = []
+    monkeypatch.setattr(window.lens_searches, "show_better_lens", asked.append)
+    menu = window.better_lens_menu
+    window.lens_searches.fill_better_lens_menu(menu)
+    names = [element.name for element in window.model.state.elements]
+    assert [each.text() for each in menu.actions()] == [
+        f"{number}. {name}" for number, name in enumerate(names, start=1)
+    ]
+    menu.actions()[1].trigger()
+    assert asked == [1]
+    window.model.new_design()
+    window.lens_searches.fill_better_lens_menu(menu)
+    (nothing,) = menu.actions()
+    assert not nothing.isEnabled()
 
 
 def test_a_design_for_a_bench_that_has_changed_is_not_opened(opened):
