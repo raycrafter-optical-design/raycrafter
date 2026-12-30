@@ -42,7 +42,7 @@ WINDOW = "window"
 PAST = "past search"
 NOTHING_YET = (
     "No search for lenses has finished in this session. The user starts one in the window with "
-    "Analyse > Lens optimiser or Analyse > Optimise several gaps; include_past=true lists those "
+    "Optimise > A new design or Optimise > Gaps; include_past=true lists those "
     "saved in earlier sessions; or start one yourself with a start_..._search tool (then the "
     "result is yours, not the user's)."
 )

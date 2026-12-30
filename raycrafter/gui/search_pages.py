@@ -48,7 +48,7 @@ GREYED_OPACITY = 0.3  # of the drawing on a card that cannot be chosen
 NONE_YET = "None yet: the first shows here once it has been checked."
 SWAP_WORDS = (
     "For a better lens in the place of one on your bench, right-click that lens and choose "
-    "<b>Find a better lens\u2026</b>"
+    "<b>Find a better lens\u2026</b>, or open <b>Optimise > A better lens</b>"
 )
 NO_DESIGN, NOTHING_YET = "No design does all of this", "Nothing found yet"
 PROGRESS_STEPS = 1000

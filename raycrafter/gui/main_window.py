@@ -38,8 +38,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
   report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
   (``raycrafter.gui.tolerance_actions``).
-- Analyse > Lens optimiser… searches the catalogue for a design
-  (``raycrafter.gui.search_actions``), and Analyse > Optimise several gaps… sets the gaps of
+- Optimise > A new design… searches the catalogue for a design, and A better lens for one lens
+  (``raycrafter.gui.search_actions``); Optimise > Gaps… sets the gaps of
   the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
@@ -233,13 +233,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
-        self.lessons = LessonActions(self)  # Teaching > Optics tutorials
+        self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
-        self.lens_searches = SearchActions(self)  # Analyse > Lens optimiser
+        self.lens_searches = SearchActions(self)  # Optimise > A new design, A better lens
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.

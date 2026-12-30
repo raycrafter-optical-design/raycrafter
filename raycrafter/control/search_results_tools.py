@@ -31,9 +31,9 @@ class SearchResultsTools:
     ) -> dict:
         """What the user's lens optimiser has found, or is finding: use this when the user asks about
         the search or the designs on their screen. Do not start a new search for that. Nothing is
-        run (instant). It covers every search of Analyse > Lens optimiser (tube lens, scan lens,
+        run (instant). It covers every search of Optimise > A new design (tube lens, scan lens,
         beam expander, scan and tube lens together, one scan mirror onto the next, onto a
-        detector, a better lens) and Analyse > Optimise several gaps, also while their windows are
+        detector, a better lens) and Optimise > Gaps, also while their windows are
         closed. With no window open it gives the newest finished search of each kind that this server
         ran itself.
 

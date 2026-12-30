@@ -45,7 +45,7 @@ def test_file_menu_new_save_open_import_and_export(
         "View",
         "Instruments",
         "Analyse",
-        "Teaching",
+        "Optimise",
         "Help",
     ]
     file_menu = window.menuBar().actions()[1].menu()
@@ -213,8 +213,8 @@ def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_ch
     names = [action.text() for action in help_menu.actions()]
     assert set(EXAMPLE_MENUS) <= set(names)
     assert set(EXAMPLES) == set(examples.UNLISTED_EXAMPLES).union(*EXAMPLE_MENUS.values())
-    teaching_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Teaching")
-    assert "Optics tutorials" in [action.text() for action in teaching_menu.actions()]
+    assert names[names.index("Optics tutorials") - 1] == ""  # below a line of its own
+    assert "Teaching" not in [action.text() for action in window.menuBar().actions()]
     actions = []
     for title, examples_of in EXAMPLE_MENUS.items():
         menu = next(a.menu() for a in help_menu.actions() if a.text() == title)
