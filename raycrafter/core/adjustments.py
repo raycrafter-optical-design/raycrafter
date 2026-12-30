@@ -45,7 +45,7 @@ from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.quick_builds import errors_of, strehl_of_build
 from raycrafter.core.searched_design import Stopped, _plain
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
@@ -325,7 +325,9 @@ def _error_of_gain(before: np.ndarray, after: np.ndarray) -> float:
 
 
 def _lens(state: OpticalState, index: int) -> str:
-    return f"lens {index + 1} ({state.elements[index].name})"
+    element = state.elements[index]
+    kind = "mirror" if isinstance(element, PlacedMirror) else "lens"
+    return f"{kind} {index + 1} ({element.name})"
 
 
 def _gap_words(index: int) -> str:
@@ -731,17 +733,19 @@ def relay_advice(
     builds: int = BUILDS,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    along_y: bool = False,
 ) -> AdjustmentAdvice:
     """What to make adjustable in a scan lens and a tube lens in front of an ideal lens
     (``relay_measures.build_relay``), beside the distance between the two, which makes the light
     parallel. That distance is gap ``spacing_gap``; moving the image plane behind the ideal lens by
-    1 mm does the same as ``spacing_per_focus`` mm of it. The other arguments, and the exceptions,
+    1 mm does the same as ``spacing_per_focus`` mm of it. ``along_y`` is that of
+    ``tolerancing.field_grid``. The other arguments, and the exceptions,
     are those of ``imaging_advice``."""
     report = progress or (lambda fraction, text: None)
 
     def work() -> AdjustmentAdvice:
         report(0.0, "What each error does")
-        grid = field_grid(state, [float(each) for each in wavelengths_nm])
+        grid = field_grid(state, [float(each) for each in wavelengths_nm], along_y)
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
         def traced(errors: dict[int, ElementErrors]) -> float:

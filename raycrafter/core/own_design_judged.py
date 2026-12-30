@@ -33,6 +33,7 @@ from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.imaging_search import advice_for_object, imaging_light, with_object_points
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.own_design import IDEAL_BEHIND, OwnLenses, has_power, in_light, on_a_bench
+from raycrafter.core.own_design_parabolas import catalogue_entry
 from raycrafter.core.relay_measures import (
     focus_relay,
     ideal_lens_label,
@@ -50,7 +51,7 @@ from raycrafter.core.search_finish import advise_designs
 from raycrafter.core.search_limits import compared_notes, space_and_pulse
 from raycrafter.core.search_report import OWN
 from raycrafter.core.searched_design import DesignMeasures, measure, refocus
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.core.tube_lens_search import FOCAL_LENGTH_SHOWN, advice_for_image
@@ -259,7 +260,7 @@ def relay_judged(
 
 
 def _check_two_lenses(own: OwnLenses) -> None:
-    if sum(has_power(each) for each in own.lenses) < 2:
+    if sum(has_power(each) or isinstance(each, PlacedMirror) for each in own.lenses) < 2:
         raise ValueError(TWO_LENSES)
 
 
@@ -621,7 +622,12 @@ def _common(
     catalog = load_catalog()
     parts = own.parts
     # None for the user's own lens, or one that is no longer sold
-    entries = [catalog.get(lens.part_number, lens.vendor or None) for lens in own.lenses]
+    entries = [
+        catalogue_entry(lens)
+        if isinstance(lens, PlacedMirror)
+        else catalog.get(lens.part_number, lens.vendor or None)
+        for lens in own.lenses
+    ]
     lenses = state.elements[: len(own.lenses)]
     return {
         "kind": OWN,

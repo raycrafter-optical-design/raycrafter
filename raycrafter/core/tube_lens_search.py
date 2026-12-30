@@ -58,6 +58,7 @@ from raycrafter.core.oriented_lenses import (
     has_coating_for,
     lenses_for_search,
 )
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
@@ -579,6 +580,7 @@ def _add_as_built(
     setter = _scanner_setter(design, request) if limits.can_set_source else None
     both = 0.5 if setter is not None else 1.0
     is_moved = limits.source_moves != FIXED_THERE
+    along_y = any(map(is_parabola, design.state.elements))  # judged in one direction (#631)
     try:
         judged = design.state
         if limits.source_name == FROM_SOURCE:  # a collimator, looked for the other way round
@@ -594,6 +596,7 @@ def _add_as_built(
             stop,
             lambda so_far: _is_behind(so_far, best),
             setter if is_moved else None,
+            along_y,
         )
         if setter is not None:  # the same builds, as the random numbers are the same
             other = as_built(
@@ -603,6 +606,7 @@ def _add_as_built(
                 lambda fraction, text: progress(both * (1.0 + fraction), text),
                 stop,
                 setter=None if is_moved else setter,
+                along_y=along_y,
             ).each
             unset, as_set = (other, built.each) if is_moved else (built.each, other)
             built.each_unset = unset if is_moved else []

@@ -620,6 +620,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   how it is made: the search's `figure_rays` go through the bench itself (`collection._behind_objective`), in clear apertures, on the search's detector
   (where most light arrives if the bench has none; a housing that does not fit is said). Tests in `test_collection_phantom`.
   `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.
+  Relay between scan mirrors only (#631): a relay of OAPs, `c.own_design_parabolas` (`relay_parabolas`: which, between the two scanners;
+  `turned_to_scan`: turned about the axis until its bench's scan is along y, the one direction the searches judge). Its builds are judged at
+  `LINE_POINTS` (`along_y` of `field_grid`, `quick_builds`, `as_built`, `relay_advice`), as an OAP relay is waves off across its scan. Tests `test_own_design_parabolas`.
   Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
   the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
   designs added during, afterwards and to a past search. `WorkerSearch.own_keys`: which of `benches` are the user's.
