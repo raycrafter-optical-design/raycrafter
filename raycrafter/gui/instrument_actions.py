@@ -9,7 +9,7 @@ elements is selected with Move, the context bar shows its inputs (its warnings a
 side view, its results in its dialog)
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
 by "Inputs…"; a telescope's eyepiece and view are on the bar too, #459): Rebuild builds it
-again from the inputs, Detach makes it a plain assembly. The
+again from the inputs, Detach makes it single elements. The
 element menu adds Detach and Remove for an instrument's element. Every edit goes through
 ``OpticalModel``; the rules, and the reason an edit of one of its elements is refused, are those
 of ``raycrafter.core.instruments``."""
@@ -478,14 +478,14 @@ class InstrumentActions:
                 return
 
     def detach_selected(self) -> None:
-        """Make the selected instrument a plain assembly; the bar then shows the element's own
+        """Make the selected instrument single elements; the bar then shows the element's own
         settings."""
         index = self.selected_index()
         if index is not None:
             self.detach(index)
 
     def detach(self, element_index: int) -> None:
-        """Make the instrument of this element a plain assembly (one undo step)."""
+        """Make the instrument of this element single elements (one undo step)."""
         self.window.model.detach_instrument(element_index)
         self.window.tools.on_element_selected(element_index)  # its own settings now
         self.window.request_update()

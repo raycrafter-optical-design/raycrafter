@@ -452,6 +452,7 @@ def as_built(
     stop: Callable[[], bool] | None = None,
     is_behind: Callable[[AsBuilt], bool] | None = None,
     setter: Setter | None = None,
+    along_y: bool = False,
 ) -> AsBuilt:
     """The quality of a design as built: the builds of the tolerance analysis's Monte Carlo, with
     the design's default tolerances and mount, judged at ``wavelengths_nm``. They are traced with
@@ -474,6 +475,8 @@ def as_built(
         save the time of a design that is clearly behind another.
     setter : Setter, optional
         As for ``quick_builds.simulated_builds``.
+    along_y : bool
+        As for ``tolerancing.field_grid``.
 
     Raises
     ------
@@ -496,7 +499,9 @@ def as_built(
     # (the catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
     gc.freeze()
     try:
-        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell, setter):
+        for so_far in simulated_builds(
+            state, wavelengths, builds, FEWEST_BUILDS, tell, setter, along_y
+        ):
             gc.collect()
             found = _as_built_of(so_far, wavelengths)
             if is_behind is not None and is_behind(found):

@@ -97,6 +97,7 @@ def simulated_builds(
     batch: int,
     tell: Callable[[float, str], None],
     setter: Setter | None = None,
+    along_y: bool = False,
 ) -> Iterator[Builds]:
     """The builds so far, after every ``batch`` of them and at the end (module docstring).
 
@@ -114,6 +115,8 @@ def simulated_builds(
         Told the fraction done and what is being done before each build. It may raise.
     setter : Setter, optional
         What the user sets in each build beside the focus: it changes the build's errors.
+    along_y : bool
+        As for ``tolerancing.field_grid``.
 
     Raises
     ------
@@ -121,7 +124,7 @@ def simulated_builds(
         If the design cannot be toleranced.
     """
     tell(0.0, "The design as built")
-    grid, terms, adjusted = prepared(state, wavelengths_nm)
+    grid, terms, adjusted = prepared(state, wavelengths_nm, along_y)
     shimmed = (adjusted or 0, "gap_mm")
     coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
     generator = np.random.default_rng(state.tolerances.seed)
@@ -151,11 +154,11 @@ def simulated_builds(
 
 
 def prepared(
-    state: OpticalState, wavelengths_nm: list[float]
+    state: OpticalState, wavelengths_nm: list[float], along_y: bool = False
 ) -> tuple[FieldGrid, list[ErrorTerm], int | None]:
     """What the builds of a design need: where they are judged, the errors, and the gap that is set in each
     build (its element's index; None if only the focus is), which has no error of its own."""
-    grid = field_grid(state, wavelengths_nm)
+    grid = field_grid(state, wavelengths_nm, along_y)
     terms = error_terms(state, [])
     adjusted = _picked_gap(state, grid, terms)
     if adjusted is not None:

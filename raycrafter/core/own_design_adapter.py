@@ -128,7 +128,8 @@ def judge(
         return _judge_swap(values, bench, start, in_practice, stop)
     if search in (ONTO_DETECTOR, PHANTOM_PATH, PHANTOM_INTO_GUIDE):
         return _judge_collection(values, bench, start)
-    return _JUDGES[search](values, own_lenses(bench), in_practice, progress, stop)
+    own = own_lenses(bench, with_parabolas=search == MIRROR_RELAY)
+    return _JUDGES[search](values, own, in_practice, progress, stop)
 
 
 # ------------------------------------------------------------- judged by the Strehl ratio

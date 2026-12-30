@@ -334,7 +334,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
-  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
+  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach` (splits the asm too: single elements, gaps unlocked), `remove_instrument`,
   `instrument_results` (the kind's results, warnings first), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
   `instruments_from_file` (files.md; a kind in `RETIRED_KINDS`, #453, is left out of the instruments with a note: its assembly stays plain), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
   Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the
@@ -630,6 +630,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   how it is made: the search's `figure_rays` go through the bench itself (`collection._behind_objective`), in clear apertures, on the search's detector
   (where most light arrives if the bench has none; a housing that does not fit is said). Tests in `test_collection_phantom`.
   `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.
+  Relay between scan mirrors only (#631): a relay of OAPs, `c.own_design_parabolas` (`relay_parabolas`: which, between the two scanners;
+  `turned_to_scan`: turned about the axis until its bench's scan is along y, the one direction the searches judge). Its builds are judged at
+  `LINE_POINTS` (`along_y` of `field_grid`, `quick_builds`, `as_built`, `relay_advice`), as an OAP relay is waves off across its scan. Tests `test_own_design_parabolas`.
   Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
   the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
   designs added during, afterwards and to a past search. `WorkerSearch.own_keys`: which of `benches` are the user's.
@@ -753,11 +756,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
   (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
   Editing a pair's second `turn_deg` is refused; a single's turn is free. A pair is a pair only while
-  its mirrors share an assembly (`assembly_id` not None): a split pair's mirrors, and one mirror placed
+  its mirrors are neighbours in one assembly: always ask `scanners.pair_partner`, never `assembly_id`
+  (a lone mirror may be in a scan engine's assembly). A split pair's mirrors, and one mirror placed
   alone (`make_scanner/place_scanner/insert_scanner(mirror_index=)`, #487; label "<part> mirror 1/2",
   default rotation 90), are single scanners with free turns (outline still per mirror from the part).
   Rule (b) of `automatic_fast_number`, `scanner_planes`' midpoint, `_pair_anchors` and the rated-beam
-  warning's "first mirror stands for the pair" all check the assembly. New edit paths that reorder
+  warning's "first mirror stands for the pair" all ask it, as do the GUI's Orientation and split entry. New edit paths that reorder
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
   distance between the face points). Splitting a pair's assembly keeps the tags and names.

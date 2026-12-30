@@ -17,6 +17,7 @@ import numpy as np
 
 from raycrafter.core.build_limits import FROM_SCANNER
 from raycrafter.core.lens_counts import BEST, BEST_OF_FEWER, COUNT_WORDS, MORE_LENSES
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import (
@@ -497,6 +498,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
     assert isinstance(design, RelayDesign) and design.relay is not None
     relay = design.relay
     cut = 100.0 * (1.0 - relay.edge_share)
+    # The user's own relay may be of off-axis parabolas (#631)
+    of_mirrors = design.state is not None and any(map(is_parabola, design.state.elements))
+    part = "mirror" if of_mirrors else "lens"
     goal, plane = request.goes_to.removeprefix("the "), request.arrives_at
     facts = [
         Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
@@ -520,10 +524,10 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
             "scan lens and tube lens"
             if request.next_mirror is None
-            else "first and second relay lens",
+            else f"first and second relay {part}",
         ),
         Fact("Length", f"{relay.relay_length_mm:.0f} mm", f"scanner to {goal}"),
-        Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
+        Fact(f"Scanner to first {part}", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact(
             f"Angle at the {goal}", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
         ),

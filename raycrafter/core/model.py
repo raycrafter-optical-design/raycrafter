@@ -922,7 +922,7 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @edits_instruments
     def detach_instrument(self, element_index: int) -> None:
-        """Make an instrument a plain assembly that no longer rebuilds (``instruments.detach``)."""
+        """Make an instrument single, unlocked elements (``instruments.detach``)."""
         instruments.detach(self.state, element_index)
 
     @edits_fields

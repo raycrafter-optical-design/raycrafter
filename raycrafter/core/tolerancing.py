@@ -287,7 +287,9 @@ class BuildResult:
         }
 
 
-def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -> FieldGrid:
+def field_grid(
+    state: OpticalState, wavelengths_nm: list[float] | None = None, along_y: bool = False
+) -> FieldGrid:
     """The fields of a tolerance analysis (see the module docstring).
 
     Parameters
@@ -296,6 +298,9 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
         The design.
     wavelengths_nm : list of float, optional
         The criterion's wavelengths; by default the largest field's own.
+    along_y : bool
+        True to judge along y only (``LINE_POINTS``), as one scan mirror sweeps the light, where the
+        bench has none: a relay of off-axis parabolas is not the same in every direction (#631).
 
     Raises
     ------
@@ -311,7 +316,9 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
     largest = state.fields[field_index]
     if max_angle_deg == 0.0:
         points = [GRID_POINTS[AXIS_POINT]]
-    elif len(scanners.scanning_mirrors(state)) == 1 and scanners.is_scanned(state, largest):
+    elif along_y or (
+        len(scanners.scanning_mirrors(state)) == 1 and scanners.is_scanned(state, largest)
+    ):
         points = list(LINE_POINTS)
     else:
         points = list(GRID_POINTS)

@@ -411,7 +411,7 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     element = state.elements[element_index]
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a mirror")
-    _refuse_changes_to_a_scanner_part(element, settings)
+    _refuse_changes_to_a_scanner_part(state, element, settings)
     settings = dict(with_implied_settings(element, settings))
     scan_given = "scan" in settings
     scan = settings.pop("scan", None)
@@ -458,7 +458,9 @@ SCANNER_PART_FIXED = (
 )
 
 
-def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
+def _refuse_changes_to_a_scanner_part(
+    state: OpticalState, mirror: PlacedMirror, settings: dict[str, Any]
+) -> None:
     """ValueError, with the reason, if the settings would make a mirror of a catalogue scanner
     (``scanner_parts``) curved, resize or reshape it, or stop it scanning. Settings that are
     what the mirror has already are allowed (a window sends them all back). Its angles, its
@@ -473,7 +475,7 @@ def _refuse_changes_to_a_scanner_part(mirror: PlacedMirror, settings: dict[str, 
         )
     if (
         part.mirror_index == 1
-        and mirror.assembly_id is not None  # only a pair's second follows; a lone mirror is single
+        and scanners.pair_partner(state, mirror) is not None  # a lone mirror turns freely
         and "turn_deg" in settings
         and float(settings["turn_deg"]) % 360.0 != mirror.turn_deg
     ):

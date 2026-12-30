@@ -33,7 +33,7 @@ KIND_NAME = "beam_expander"
 # The diameter (mm) of the beam in the maker's file, by magnification
 BEAM_MM = {"GBE02": 8.5, "GBE03": 9.0, "GBE05": 5.0, "GBE10": 3.0, "GBE15": 2.5, "GBE20": 2.0}
 # "Parallel" is judged by the ray at this share of that beam's radius, which balances the middle of the
-# beam against its edge: it gives the maker's own settings to a few micrometres.
+# beam against its edge: it gives the maker's own settings to about 0.01 mm.
 ZONE = 0.7
 # The wavelengths (nm) each coating's expanders are fitted for: the coating's range and a little more
 RANGES_NM = {"A": (390.0, 670.0), "B": (620.0, 1070.0), "C": (1020.0, 1680.0)}

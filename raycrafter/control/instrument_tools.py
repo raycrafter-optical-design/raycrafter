@@ -145,7 +145,7 @@ class InstrumentTools:
         just behind the last element (refused while the gap to the image plane is locked). Its
         elements change only through its inputs (``set_instrument_inputs``): editing one of them
         in any other way is refused. It may be moved as a whole; ``detach_instrument`` makes it
-        a plain assembly. ``get_design`` lists the instruments (``instruments``: id, kind, name,
+        single elements. ``get_design`` lists the instruments (``instruments``: id, kind, name,
         element_indices, inputs, results). The result includes ``instrument``, the new
         instrument's id. A telescope replaces the fields by beams on the axis and at the edge of
         its field, at the wavelengths they had; ``set_instrument_inputs`` does so again. One taken from
@@ -165,8 +165,8 @@ class InstrumentTools:
         return self.get_design()
 
     def detach_instrument(self, element: int | str) -> dict:
-        """Make the instrument ``element`` belongs to a plain assembly: its elements stay as
-        they are, can then be edited freely, and are never rebuilt."""
+        """Make the instrument ``element`` belongs to single elements: they stay where
+        they are, the gaps between them are unlocked, and they are never rebuilt."""
         self.model.detach_instrument(self._element_index(element))
         return self.get_design()
 

@@ -1009,6 +1009,60 @@ def test_the_pair_rules_apply_only_while_both_mirrors_share_an_assembly():
     assert [anchor.name for anchor in key_planes.anchors(model.state, 0)] == ["itself"]
 
 
+def assembly_with_lone_mirrors(*mirror_indices: int) -> OpticalModel:
+    """A lens with a lone mirror of a Saturn pair on each side of it (or on one), all in one
+    assembly, as in a scan engine whose scanners were swapped."""
+    model = OpticalModel(empty=True)
+    model.add_scanner("Saturn 5B-5mm", mirror_index=mirror_indices[0])
+    model.append_element(model.make_paraxial_lens(50.0))
+    for mirror_index in mirror_indices[1:]:
+        model.add_scanner("Saturn 5B-5mm", mirror_index=mirror_index)
+    for element in model.state.elements:
+        element.assembly_id = 1
+        element.locked_to_next = True
+    return model
+
+
+@pytest.mark.parametrize("mirror_indices", [(0,), (1,), (0, 1), (1, 0)])
+def test_a_lone_mirror_of_a_pair_in_a_larger_assembly_is_a_single_scanner(mirror_indices):
+    model = assembly_with_lone_mirrors(*mirror_indices)
+    state = model.state
+    for index in range(0, len(state.elements), 2):
+        assert scanners.pair_partner(state, state.elements[index]) is None
+        model.set_mirror(index, turn_deg=270.0)  # free, and kept by the resync
+        scanners.sync_fields(state)
+        assert state.elements[index].turn_deg == 270.0
+        assert "its partner" not in [a.name for a in key_planes.anchors(state, index)]
+    assert not [p for p in key_planes.scanner_planes(state) if "midpoint" in p.label]
+
+
+def test_a_whole_pair_in_a_larger_assembly_is_still_a_pair():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    model.append_element(model.make_paraxial_lens(50.0))
+    for element in model.state.elements:
+        element.assembly_id = 1
+    first, second, _lens = model.state.elements
+    assert scanners.pair_partner(model.state, first) is second
+    assert scanners.pair_partner(model.state, second) is first
+    with pytest.raises(ValueError, match="first mirror"):
+        model.set_mirror(1, turn_deg=123.0)
+
+
+def test_an_aperture_between_a_pairs_mirrors_leaves_them_a_pair():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    first, second = model.state.elements
+    model.insert_element(model.make_aperture(0.5 * (first.z + second.z), 20.0))
+    assert model.state.elements[1].name not in (first.name, second.name)  # it is in the gap
+    assert scanners.pair_partner(model.state, first) is second
+    assert scanners.pair_partner(model.state, second) is first
+    model.set_mirror(0, turn_deg=90.0)  # the second still follows
+    alone = OpticalModel(empty=True)
+    alone.add_scanner("GVS002", rotation_deg=90.0)
+    assert second.turn_deg == alone.state.elements[1].turn_deg
+
+
 # ---------------------------------------------------------------- beams for scanners (#487)
 
 

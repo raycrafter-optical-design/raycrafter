@@ -32,6 +32,7 @@ from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.oriented_lenses import SearchLenses
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_lists import SearchedRelays, searched_relays
 from raycrafter.core.relay_measures import (
     build_relay,
@@ -452,6 +453,7 @@ def _advice_for_relay(
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),
         progress=progress,
         stop=stop,
+        along_y=any(map(is_parabola, design.state.elements)),
     )
 
 

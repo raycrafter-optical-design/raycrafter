@@ -10,17 +10,21 @@ is kept (``mirror_mm``, ``onward_mm``), as it belongs to the design.
 ``in_light`` puts such lenses on a bench of their own with the light of a search. The judging itself is
 each search's own code (``own_design_judged``, ``own_design_collected``). The user's bench is never
 changed. It has no Qt code.
+
+The search for a relay between scan mirrors also takes a relay of off-axis parabolas
+(``own_design_parabolas``, #631), which then stand for its lenses in all that is said here.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.own_design_parabolas import relay_parabolas, turned_to_scan
 from raycrafter.core.scattered_collection import oba_z_mm
 from raycrafter.core.searched_design import PlacedPart, set_light
 from raycrafter.core.state import (
@@ -38,7 +42,8 @@ from raycrafter.lenscatalog.vendors import load_catalog
 RETURNS = "Its light comes back through the lenses: such a design cannot be judged here"
 NO_LENS = "There is no lens in it to judge"
 IDEAL_BETWEEN = "An ideal lens stands between its lenses: put a real one there first"
-CURVED_MIRROR = "It has a curved mirror, and the search judges lenses only"
+CURVED_MIRROR = "It has a curved mirror, and this search judges lenses only"
+NO_PARABOLA = "Of curved mirrors, this search judges off-axis parabolas only"
 SCANNER_BETWEEN = "A scan mirror stands between its lenses: add the part before or behind it alone"
 AT_THE_LENS_MM = 1.0
 SAME_ANGLE_DEG = 1e-6  # beams that differ by less go the same way
@@ -56,8 +61,9 @@ class OwnLenses:
 
     Attributes
     ----------
-    elements : tuple of PlacedLens or PlacedCubeSection
-        In order, where they stand on the bench. Sections of cage cubes only if they were asked for.
+    elements : tuple of PlacedLens, PlacedMirror or PlacedCubeSection
+        In order, where they stand on the bench. Sections of cage cubes only if they were asked for;
+        mirrors only as the off-axis parabolas of a relay, which has no lenses then.
     bench : OpticalState
         The bench they are from.
     mirror_mm : float or None
@@ -90,9 +96,9 @@ class OwnLenses:
     next_is_plain: bool = False
 
     @property
-    def lenses(self) -> list[PlacedLens]:
-        """Without the cubes."""
-        return [each for each in self.elements if isinstance(each, PlacedLens)]
+    def lenses(self) -> list[PlacedLens | PlacedMirror]:
+        """Without the cubes; the parabolas of a relay of those."""
+        return [each for each in self.elements if isinstance(each, PlacedLens | PlacedMirror)]
 
     @property
     def gaps_mm(self) -> list[float]:
@@ -103,10 +109,7 @@ class OwnLenses:
     @property
     def parts(self) -> list[PlacedPart]:
         """What to buy. A lens that no catalogue has goes by its name."""
-        return [
-            PlacedPart(each.vendor or "", each.part_number or each.name, is_turned(each))
-            for each in self.lenses
-        ]
+        return [_part_of(each) for each in self.lenses]
 
     @property
     def name(self) -> str:
@@ -114,6 +117,15 @@ class OwnLenses:
         return " + ".join(
             part.part_number + (" (turned round)" if part.reversed else "") for part in self.parts
         )
+
+
+def _part_of(element: PlacedLens | PlacedMirror) -> PlacedPart:
+    if isinstance(element, PlacedMirror):
+        part = element.oap_part
+        if part is None:
+            return PlacedPart("", element.usual_name, False)
+        return PlacedPart(part.vendor, part.part_number, False)
+    return PlacedPart(element.vendor or "", element.part_number or element.name, is_turned(element))
 
 
 def is_turned(lens: PlacedLens) -> bool:
@@ -131,8 +143,11 @@ def has_power(element: AnyElement) -> bool:
     return is_real(element) and not is_window(element)
 
 
-def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
-    """The lenses of a bench (module docstring). ``with_cubes`` keeps its cage cubes too.
+def own_lenses(
+    bench: OpticalState, with_cubes: bool = False, with_parabolas: bool = False
+) -> OwnLenses:
+    """The lenses of a bench (module docstring). ``with_cubes`` keeps its cage cubes too;
+    ``with_parabolas`` takes a relay of off-axis parabolas in place of lenses.
 
     Raises
     ------
@@ -141,7 +156,15 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
     """
     if bench.return_passes:
         raise ValueError(RETURNS)
-    ends = _ends(bench)
+    relay = relay_parabolas(bench) if with_parabolas else []
+    belongs: Callable[[AnyElement], bool] = is_real
+    if relay:
+        parabola_ids = {bench.elements[place].element_id for place in relay}
+
+        def belongs(element: AnyElement) -> bool:
+            return element.element_id in parabola_ids
+
+    ends = _ends(bench, belongs)
     first, last, turn_z, onward_z = ends.first, ends.last, ends.turn_z, ends.onward_z
     kept: list[AnyElement] = []
     left_out = set()
@@ -150,13 +173,15 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
     for element in between:
         if with_cubes and isinstance(element, PlacedMirror) and element.assembly_id in cubes:
             continue  # the cube's own, which goes with it
-        if is_real(element) or (with_cubes and isinstance(element, PlacedCubeSection)):
+        if belongs(element) or (with_cubes and isinstance(element, PlacedCubeSection)):
             kept.append(_as_a_lens(element))
+        elif is_real(element):
+            left_out.add("windows")  # between parabolas
         elif isinstance(element, PlacedLens):
             raise ValueError(IDEAL_BETWEEN)
         elif isinstance(element, PlacedMirror):
             if element.radius_mm is not None:
-                raise ValueError(CURVED_MIRROR)
+                raise ValueError(NO_PARABOLA if with_parabolas else CURVED_MIRROR)
             if element.scan is not None:
                 raise ValueError(SCANNER_BETWEEN)
             left_out.add("fold mirrors")
@@ -170,6 +195,11 @@ def own_lenses(bench: OpticalState, with_cubes: bool = False) -> OwnLenses:
         notes.append(
             f"The {named} between its lenses are left out: they are taken to block no light"
         )
+    parabolas = [each for each in kept if isinstance(each, PlacedMirror)]
+    if parabolas:
+        turned, said = turned_to_scan(parabolas, bench, first)
+        kept = [*turned]
+        notes += said
     return OwnLenses(
         tuple(kept),
         bench,
@@ -222,21 +252,23 @@ class _Ends:
     mirror_is_plain: bool = False
 
 
-def _ends(bench: OpticalState) -> _Ends:
-    """The first and the last lens of the design, and what stands on either side."""
+def _ends(bench: OpticalState, belongs: Callable[[AnyElement], bool]) -> _Ends:
+    """The first and the last lens of the design, and what stands on either side. ``belongs`` is true
+    for its lenses, or for the parabolas of a relay of those."""
     elements = bench.elements
     start, end = 0, len(elements)
     turn_z = onward_z = None
     turns_at = ""
     marked = back_aperture_index(bench)
     if marked is not None and not is_real(elements[marked]):  # a real lens is one of the design's
-        if _reals(elements, marked + 1, end) and not _goes_into(bench, marked):
+        if _places(elements, marked + 1, end, belongs) and not _goes_into(bench, marked):
             start, turn_z, turns_at = marked + 1, _back_aperture_z(bench, marked), AT_OBJECTIVE
         else:
             end, onward_z = marked, float(elements[marked].z)
-    real = _reals(elements, start, end)
+    real = _places(elements, start, end, belongs)
     if not real:
-        raise ValueError(NO_LENS)
+        curved = any(isinstance(each, PlacedMirror) and each.is_curved for each in elements)
+        raise ValueError(CURVED_MIRROR if curved else NO_LENS)
     in_front = [place for place in range(start, real[0]) if _scans(elements[place])]
     if in_front:
         turn_z, turns_at = float(elements[in_front[-1]].z), AT_SCANNER
@@ -309,9 +341,11 @@ def _left_out_around(bench: OpticalState, ends: _Ends, with_cubes: bool) -> list
     return notes
 
 
-def _reals(elements: Sequence[AnyElement], start: int, end: int) -> list[int]:
-    """The places of the real lenses among these."""
-    return [place for place in range(start, end) if is_real(elements[place])]
+def _places(
+    elements: Sequence[AnyElement], start: int, end: int, belongs: Callable[[AnyElement], bool]
+) -> list[int]:
+    """The places of the design's lenses among these."""
+    return [place for place in range(start, end) if belongs(elements[place])]
 
 
 def _scans(element: AnyElement) -> bool:
