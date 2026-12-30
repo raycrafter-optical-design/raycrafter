@@ -48,13 +48,15 @@ def test_the_ranked_rows_point_at_the_holder_tables_x_errors(run):
 def test_the_reports_top_names_the_mount_and_not_for_ones_own_values(run):
     """#259: the numbers used must be told apart from another report's of the same design."""
     state, result = run
-    assert "lenses held to ±150 µm (Thorlabs parts)" in build_tolerance_report(result, "P", state)
+    assert "lenses held to ±150 µm, ±10′ tilt (Thorlabs parts)" in build_tolerance_report(
+        result, "P", state
+    )
     for mount in (None, "absent"):  # one's own; a report from before there were mounts
         settings = {k: v for k, v in result.tolerance_set.items() if k != "mount"}
         if mount is None:
             settings["mount"] = None
         page = build_tolerance_report(replace(result, tolerance_set=settings), "P", state)
-        assert "lenses held to ±150 µm and" in page
+        assert "lenses held to ±150 µm, ±10′ tilt and" in page
 
 
 def test_the_tolerance_report_has_its_sections_and_every_card_is_in_one(run):

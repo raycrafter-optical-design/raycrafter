@@ -40,7 +40,7 @@ from raycrafter.core.build_model import (
 )
 from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, FOCAL_TERMS_FOR_PICK
 from raycrafter.core.tolerance_terms import ErrorTerm, error_terms
 from raycrafter.core.tolerancing import (
@@ -48,7 +48,11 @@ from raycrafter.core.tolerancing import (
     MIN_COMPENSATOR_GAP_MM,
     NO_STREHL,
     FieldGrid,
+    best_change_mm,
     field_grid,
+    object_steps_mm,
+    object_travel_mm,
+    with_gap_changed,
 )
 
 Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
@@ -187,13 +191,10 @@ def strehl_of_build(
         grid = replace(grid, lights=[moved_light(light, source) for light in grid.lights])
     nothing = np.zeros((1, 0))
     try:
+        if grid.sets_object:
+            errors = with_object_set(state, grid, errors)
         build = perturbed(state, errors)
-        first_nm = grid.lights[0].wavelength_nm
-        few = [
-            light
-            for number, light in enumerate(grid.lights)
-            if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
-        ]
+        few = _few_lights(grid)
         rough = imaging_model(build, replace(grid, lights=few), [], [])
         travel_mm = float(rough.best_focus(nothing)[0][0])
         if math.isfinite(travel_mm):
@@ -212,11 +213,35 @@ def strehl_of_build(
     return strehl
 
 
+def _few_lights(grid: FieldGrid) -> list[AnyField]:
+    """Every field at the first wavelength, and the axis at each."""
+    first_nm = grid.lights[0].wavelength_nm
+    return [
+        light
+        for number, light in enumerate(grid.lights)
+        if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
+    ]
+
+
+def with_object_set(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]
+) -> dict[int, ElementErrors]:
+    """A build's errors with the object at its best distance, as ``tolerancing.evaluate_build`` puts it."""
+    few = replace(grid, lights=_few_lights(grid))
+
+    def merit(change_mm: float) -> float:
+        build = perturbed(state, with_gap_changed(errors, SOURCE_INDEX, change_mm))
+        return imaging_model(build, few, [], []).mean_square_as_it_is
+
+    change_mm = best_change_mm(merit, *object_travel_mm(state, errors), *object_steps_mm(grid))
+    return with_gap_changed(errors, SOURCE_INDEX, change_mm)
+
+
 def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:
     """The gap that best takes up the costliest errors of focal length, if one is worth it."""
     focal = [term for term in terms if term.error == "focal_length_percent"]
     gaps = [index for index, gap in enumerate(air_gaps(state)[:-1]) if not gap.in_assembly]
-    if not focal or not gaps or not state.tolerances.auto_pick_gap:
+    if grid.sets_object or not focal or not gaps or not state.tolerances.auto_pick_gap:
         return None
     try:
         model = imaging_model(state, grid, focal, [(gap, "gap_mm") for gap in gaps])

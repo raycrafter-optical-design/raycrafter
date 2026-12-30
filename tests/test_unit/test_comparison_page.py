@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from raycrafter.core.availability import collects_light
 from raycrafter.core.field_sweep import compute_rms_vs_field
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import comparison, comparison_charts, comparison_metrics, comparison_rays
@@ -80,7 +81,7 @@ def at_980_nm() -> OpticalModel:
 
 def test_a_design_made_to_collect_light_has_it_first_and_no_spot_radius():
     state = guide_design().state
-    assert comparison_metrics.is_detector_design(state)
+    assert collects_light(state)
     values = comparison_metrics.design_metrics(state)
     assert comparison_metrics.LIGHT_COLLECTED in values
     assert not any(name.startswith("RMS") for name in values)
@@ -89,7 +90,7 @@ def test_a_design_made_to_collect_light_has_it_first_and_no_spot_radius():
     for imaging in ("Effective focal length", "f-number", "Strehl"):
         assert imaging not in html
     assert "the spot is for" not in html
-    assert not comparison_metrics.is_detector_design(singlet().state)
+    assert not collects_light(singlet().state)
 
 
 def test_the_light_that_a_search_ranks_by_is_the_one_with_a_best():

@@ -27,6 +27,7 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_GAP_MM,
     DEFAULT_SOURCE_DECENTRE_MM,
     DEFAULT_SOURCE_GAP_MM,
+    DEFAULT_SOURCE_TILT_DEG,
     DEFAULT_TILT_DEG,
 )
 
@@ -105,18 +106,53 @@ class BuildLimits:
     @property
     def words(self) -> str:
         """All of them in one line: "lenses \u00b1 0.15 mm off centre, ..."."""
+        turned = ""
+        if self.source_name in (FROM_BEAM, FROM_SCANNER):  # a light source itself is not tilted
+            turned = f", tilted \u00b1 {DEFAULT_SOURCE_TILT_DEG * ARCMIN_PER_DEG:g}\u2032"
         return (
             f"lenses \u00b1 {self.lens_mm:g} mm off centre, \u00b1 {self.lens_along_mm:g} mm along the axis, "
             f"tilted \u00b1 {self.tilt_arcmin:g}\u2032; {self.source_name.lower()} "
-            f"\u00b1 {self.source_mm:g} mm off centre, \u00b1 {self.source_along_mm:g} mm along the axis"
+            f"\u00b1 {self.source_mm:g} mm off centre, \u00b1 {self.source_along_mm:g} mm along the axis{turned}"
         )
 
 
 SCANNER_LIMITS = BuildLimits(
     source_mm=SCANNER_OFF_MM, source_along_mm=SCANNER_OFF_MM, source_name=FROM_SCANNER
 )
+SOURCE_LIMITS = BuildLimits(source_name=FROM_SOURCE)
+OBJECT_LIMITS = BuildLimits(source_name=FROM_OBJECT)
+# What a script or an agent may give (``build_errors``), and the most of each
+GIVEN = {
+    "lens_mm": MOST_MM,
+    "lens_along_mm": MOST_MM,
+    "tilt_arcmin": MOST_ARCMIN,
+    "source_mm": MOST_MM,
+    "source_along_mm": MOST_MM,
+}
 # What searches went by before there were rows for it: a result saved then is judged as it was
 BEFORE_ROWS = {LENS: 0.15, LENS_ALONG: 0.1, TILT: 10.0, SOURCE: 0.1, SOURCE_ALONG: 0.5}
+
+
+def limits_given(given: Mapping[str, float] | None, start: BuildLimits) -> BuildLimits:
+    """``start`` with those that a script or an agent gave in place of its own.
+
+    Raises
+    ------
+    ValueError
+        For a name that is not one of ``GIVEN``, or a value that is no number from 0 to the most.
+    """
+    if given is None:
+        return start
+    if not isinstance(given, Mapping):
+        raise ValueError(f"build_errors needs named values ({{...}}), not {given!r}")
+    for name, value in given.items():
+        if name not in GIVEN:
+            raise ValueError(f"build_errors has no {name!r}; it has {', '.join(GIVEN)}")
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if not is_number or not 0.0 <= value <= GIVEN[name]:  # NaN is not either
+            raise ValueError(f"build_errors {name} must be 0 to {GIVEN[name]:g}, not {value!r}")
+    changes: dict[str, Any] = {name: float(value) for name, value in given.items()}
+    return replace(start, **changes)
 
 
 def limits_of(values: Mapping[str, Any], source_name: str) -> BuildLimits:

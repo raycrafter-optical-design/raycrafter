@@ -10,7 +10,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.searched_design import as_built
 from raycrafter.core.single_errors import SingleErrors
 from raycrafter.core.tube_lens_request import TubeLensRequest
-from raycrafter.core.turned_design import collimating, to_judge
+from raycrafter.core.turned_design import advice_for_collimator, collimating, to_judge
 
 
 @pytest.fixture
@@ -48,3 +48,13 @@ def test_the_mount_of_the_form_is_the_one_that_ranks():
     mount = BuildLimits(lens_mm=0.05, tilt_arcmin=3.0).mount
     assert (mount.decentre_mm, mount.tilt_deg) == (0.05, pytest.approx(0.05))
     assert BuildLimits().mount == mounting_loss.DEFAULT_MOUNT
+
+
+def test_the_advice_moves_the_source_as_far_as_its_errors_put_it(focusing):
+    """#611: it was worked out with the parallel beam moved instead, and said +-0.3 mm for +-2 mm."""
+    limits = BuildLimits(0.0, 0.0, 0.0, 0.0, 2.0, FROM_SOURCE)
+    advice = advice_for_collimator(
+        limits.put_on(focusing), REQUEST, lambda fraction, text: None, lambda: False
+    )
+    assert advice.focus_what == "moving the source"
+    assert 1.5 <= advice.focus_travel_mm <= 3.0

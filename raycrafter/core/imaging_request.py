@@ -5,8 +5,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from raycrafter.core.build_limits import OBJECT_LIMITS, BuildLimits
 from raycrafter.core.search_limits import (
     BETWEEN,
     SearchLimits,
@@ -76,6 +77,7 @@ class ImagingRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 60
     adjustments: bool = True
+    build_limits: BuildLimits = field(default=OBJECT_LIMITS, kw_only=True)
 
     @property
     def colours_together(self) -> bool:

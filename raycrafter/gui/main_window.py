@@ -492,12 +492,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window.raise_()
         self.image_window.activateWindow()
 
-    def show_gaps_window(self) -> None:
-        """Optimise several gaps… (Analyse, and a gap's menu): the form, search and result of
-        ``raycrafter.gui.gaps_window``."""
+    def show_gaps_window(self, element_index: int | None = None) -> None:
+        """Optimise several gaps… (Analyse, and a gap's menu, whose gap is then ticked): the form,
+        search and result of ``raycrafter.gui.gaps_window``."""
         if self.gaps_window is None:
             self.gaps_window = GapsWindow(self)
-        self.gaps_window.open_on_bench()
+        self.gaps_window.open_on_bench(element_index)
 
     def show_parts_window(self) -> None:
         """View > Parts list…: what to buy for the design (``raycrafter.gui.parts_list_window``)."""

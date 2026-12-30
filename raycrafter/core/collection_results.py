@@ -798,8 +798,8 @@ def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
 def build(design: FoundDesign, scene: CollectionScene, threads: int = 1) -> None:
     """Simulate the builds of a design."""
     assert design.state is not None
-    path = BuildablePath(design.state, scene)
     try:
+        path = BuildablePath(design.state, scene)
         design.builds = simulated(path, scene.build_errors, threads=threads)
     except ValueError as reason:  # some part of the user's own cannot have such an error
         design.notes.append(f"Its builds were not simulated ({reason})")

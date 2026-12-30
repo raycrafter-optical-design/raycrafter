@@ -175,7 +175,7 @@ class ToleranceDialog(ScrollingDialog):
         self.gap.setValue(tolerances.gap_mm)
         self.gap.setToolTip(
             "The most each spacing may be longer or shorter than designed (spacer tubes, "
-            "retaining rings). In a cage, allow about ±0.5 mm along the rods"
+            "retaining rings, a cage's rods)"
         )
         self._show_matching_mount()
         self.mount.currentIndexChanged.connect(self._fill_in_mount)
@@ -275,10 +275,8 @@ class ToleranceDialog(ScrollingDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. Choose how the lenses are held (Thorlabs "
-            "parts: SM lens tubes) or type your own numbers, then press Run. In a cage, make the "
-            "gap error about 0.5 mm. The source (scanner, beam or object) is taken as placed by "
-            "hand, on a post or in a cage."
+            "How far off each part may be when it is built. Choose how the lenses are held, or type "
+            "your own numbers, then press Run."
         )
         intro.setWordWrap(True)
         note = QLabel(

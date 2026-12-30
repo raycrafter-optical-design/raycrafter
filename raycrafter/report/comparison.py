@@ -30,6 +30,7 @@ from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability, polarisation
+from raycrafter.core.availability import collects_light
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collection import compute_collection
 from raycrafter.core.collection_scene import (
@@ -75,6 +76,7 @@ from raycrafter.report import (
 from raycrafter.report.charts import chart_html
 from raycrafter.report.collection_report import headline_text
 from raycrafter.report.comparison_metrics import SearchFigures, figures_from_plain
+from raycrafter.report.phantom_report import phantom_result, phantom_tile, usable
 
 # The plots compared, in order, with their row titles. Through-focus and RMS against field angle
 # are in the overlay (``comparison_charts``) instead.
@@ -257,7 +259,7 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     collection = compute_collection(state)
     if not collection.unavailable_reason:
         label = "Light delivered" if state.tissue_phantom is None else "Light delivered (ballistic)"
-        if comparison_metrics.is_detector_design(state):
+        if collects_light(state):
             # What such a design is for comes first; figures of an image say nothing of it
             for name in (
                 "Spot radius (selected field)",
@@ -266,8 +268,18 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
                 "f-number",
             ):
                 rows.pop(name, None)
-            label = comparison_metrics.LIGHT_COLLECTED
-            rows = {label: headline_text(collection), **rows}
+            scattered = phantom_result(state)
+            if usable(scattered):
+                assert scattered is not None
+                text = phantom_tile(scattered)[0]
+                rows = {
+                    comparison_metrics.LIGHT_COLLECTED: f"{text} of the light collected",
+                    **rows,
+                }
+            elif scattered is not None:
+                rows = {comparison_metrics.BALLISTIC_COLLECTED: headline_text(collection), **rows}
+            else:
+                rows = {comparison_metrics.LIGHT_COLLECTED: headline_text(collection), **rows}
         else:
             rows[label] = headline_text(collection)
     if says_something(state):  # the same for beams (#592)
@@ -747,7 +759,7 @@ def build_comparison_html(
     summaries = [summary_rows(state) for state in states]
     rows = [_readouts_row(summaries)]
     # Nothing of designs that are all there to collect light is judged as an image
-    collects = all(comparison_metrics.is_detector_design(state) for state in states)
+    collects = all(collects_light(state) for state in states)
     rows += _plot_rows(
         [each.name for each in designs], states, COMPARED_PLOTS[:1] if collects else COMPARED_PLOTS
     )

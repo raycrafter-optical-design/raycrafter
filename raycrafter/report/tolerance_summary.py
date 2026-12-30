@@ -95,12 +95,21 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
         parts = "lenses and mirrors" if settings.get("mirrors") else "lenses"
         held = f"{parts} held to ±{settings['decentre_mm'] * 1000:.0f} µm"
+        included = settings["included_tolerances"]
+        if settings.get("tilt_deg") and "tilt_deg" in included:
+            held += f", ±{settings['tilt_deg'] * 60:.3g}′ tilt"
+        if settings.get("gap_mm") and "gap_mm" in included:
+            held += f", ±{settings['gap_mm']:.3g} mm along the axis"
         # The kind of mount (#259); None for the user's own values, and a report made before
         # there was a choice does not say
         mount = settings.get("mount")
         assumed.append(f"{held} ({MOUNT_PRESETS[mount].name})" if mount in MOUNT_PRESETS else held)
     assumed.append(
-        "the detector refocused after assembly"
+        (
+            "the object and the detector set for the best image after assembly"
+            if result.grid.sets_object
+            else "the detector refocused after assembly"
+        )
         if result.evaluation_z_mm is None
         else "the evaluation plane (where builds are judged) refocused after assembly"
     )
@@ -302,7 +311,7 @@ def _tiers(
             + (
                 f"How far it must move is not known: in {share_text(shim.at_limit_share)} of "
                 f"builds it ran to {END_OF_RANGE}. Find its best length in the design first "
-                "(Optimise gap), then run this again."
+                "(Analyse > Optimise several gaps…), then run this again."
                 if shim.runs_to_limit
                 else f"95 % of builds need less than ±{shim.largest_95_mm:.2f} mm "
                 f"(90 %: ±{shim.largest_90_mm:.2f} mm)."

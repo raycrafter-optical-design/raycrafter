@@ -89,6 +89,7 @@ from raycrafter.lenscatalog import cousa
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
 SOURCE_INDEX = -1
+MOST_GLASSES_LOOSE = 4  # in one part with air inside: more is an objective, aligned by its maker
 SOURCE_KEY = "source"  # its key in errors given in plain numbers (``errors_from_plain``)
 
 # The errors of ``ElementErrors``, by name; each is a number that is 0 for a perfect build.
@@ -424,6 +425,21 @@ def _turned_beam(beam: BeamField, tilt_x_deg: float, tilt_y_deg: float) -> BeamF
     )
 
 
+def glass_count(lens: PlacedLens) -> int:
+    """How many glasses a lens is made of: 1 for a singlet, 2 for a doublet; 0 if ideal."""
+    return sum(surface.material_after != "air" for surface in lens.surfaces[:-1])
+
+
+def is_known_only_as_a_whole(lens: PlacedLens) -> bool:
+    """True for a lens whose insides are not toleranced, only how it is mounted: a black box, and an
+    objective from its published lenses (as ``cousa``: one part of more than ``MOST_GLASSES_LOOSE`` glasses
+    with air between them), which is bought as one aligned body."""
+    if lens.is_black_box or cousa.is_cousa(lens.part_number):
+        return True
+    has_air_inside = any(surface.material_after == "air" for surface in lens.surfaces[:-1])
+    return has_air_inside and glass_count(lens) > MOST_GLASSES_LOOSE
+
+
 def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     """The lens with its focal length and centre thickness changed. A flipped lens comes back
     unflipped with its surfaces in the order the light meets them, so that "first glass" means
@@ -431,7 +447,7 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     scale = 1.0 + errors.focal_length_percent / 100.0
     if lens.is_black_box:
         return lens  # its surrogate is as fitted: its power and length cannot be changed
-    if cousa.is_cousa(lens.part_number):
+    if is_known_only_as_a_whole(lens):
         return lens  # one bought body, aligned by its maker (``tolerances``)
     if lens.objective is not None:
         # The datasheet's focal length is the error's: a stated pupil stays, an unstated one (2 f NA,
@@ -441,8 +457,21 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     if lens.is_paraxial:
         assert lens.paraxial_focal_length_mm is not None  # a paraxial lens has one
         return replace(lens, paraxial_focal_length_mm=lens.paraxial_focal_length_mm * scale)
+    used = lens.surfaces_in_use()
+    # A part with air inside is scaled with its spaces: its lenses belong together (#611)
+    has_air_inside = any(surface.material_after == "air" for surface in used[:-1])
     surfaces: list[LensSurface] = [
-        replace(surface, radius=surface.radius * scale) for surface in lens.surfaces_in_use()
+        replace(
+            surface,
+            radius=surface.radius * scale,
+            thickness_after=surface.thickness_after * (scale if has_air_inside else 1.0),
+            # The same shape, larger: otherwise an asphere no longer corrects itself (#611)
+            aspheric_coefficients=tuple(
+                value * scale ** (1 - 2 * power)
+                for power, value in enumerate(surface.aspheric_coefficients, start=1)
+            ),
+        )
+        for surface in used
     ]
     if errors.centre_thickness_mm != 0.0:
         first_glass = next(

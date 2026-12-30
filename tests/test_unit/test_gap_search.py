@@ -336,7 +336,7 @@ def two_lens_bench() -> OpticalState:
         (DesignRequest(EXPAND, (0,), longest_mm=0.0), "more than 0"),
         (DesignRequest(EXPAND, (0,), smallest_gap_mm=-1.0), "0 mm or more"),
         (DesignRequest(EXPAND, (0, 1)), "does not change the output beam"),
-        (DesignRequest(FOCUS_TO_SPOT, (1,)), "use autofocus"),
+        (DesignRequest(FOCUS_TO_SPOT, (1,)), "Autofocus sets"),
     ],
 )
 def test_requests_that_make_no_sense_are_refused(request_, message):

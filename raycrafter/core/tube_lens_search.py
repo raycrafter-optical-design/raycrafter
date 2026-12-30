@@ -534,8 +534,14 @@ def as_built_wavelengths(request: AnyRequest) -> list[float]:
 def advice_for_image(
     design: FoundDesign, request: AnyRequest, progress: Progress, stop: Stop
 ) -> AdjustmentAdvice:
-    """What to make adjustable in a design with an image, judged as its builds are."""
+    """What to make adjustable in a design with an image, judged as its builds are: a collimator with
+    its source where the errors put it, not with the parallel beam moved instead (#611)."""
     assert design.state is not None
+    if request.build_limits.source_name == FROM_SOURCE:
+        from raycrafter.core.turned_design import advice_for_collimator
+
+        assert isinstance(request, TubeLensRequest)
+        return advice_for_collimator(design.state, request, progress, stop)
     return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
 
 
