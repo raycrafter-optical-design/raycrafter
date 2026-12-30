@@ -909,6 +909,7 @@ _HANDLERS: dict[str, Callable[[_Edit, Arguments], Any]] = {
     "add_scanner": _as_it_stands,
     "insert_lens": _placing_at("front_z"),
     "insert_scanner": _placing_at("z"),
+    "add_polarisation_part": _placing_at("front_z"),
     "add_instrument": _placing_at("front_z"),
     "insert_element": _placing_elements("new_element"),
     "insert_elements": _placing_elements("new_elements"),

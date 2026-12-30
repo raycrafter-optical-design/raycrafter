@@ -73,13 +73,15 @@ It has no Qt code.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, return_pass, scanners
+from raycrafter.core import analysis, gaps, return_pass, scanners
+from raycrafter.core.availability import collects_light, is_line_focus
 from raycrafter.core.cut_pupil_quadrature import CUT_SPOKES, with_cut_quadrature
+from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -129,6 +131,7 @@ REFOCUS_MOST_STEPS = 12
 GAP_SEARCH_SPAN_MM = 2.0  # a shimmed gap is set within this of its nominal length
 GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present length
 GAP_SEARCH_TOLERANCE_MM = 0.001
+OBJECT_STEP_DEPTHS, OBJECT_NEAR_DEPTHS = 4.0, 0.05  # of the object's distance (#611)
 GAP_SEARCH_MOST_STEPS = 6
 MIN_COMPENSATOR_GAP_MM = 0.1  # a shimmed gap stays this much wider than touching
 # Foci spread across their main direction by less than this share of their spread along it lie
@@ -155,6 +158,9 @@ class FieldGrid:
         The largest field's angle to the axis in front of the first lens.
     field_index : int
         The design field the grid is made from.
+    sets_object : bool
+        True if the object is brought to its best distance in every build, before the image plane is:
+        in a design that magnifies, as anybody focuses a microscope (``magnifies_object``, #611).
     """
 
     lights: list[AnyField]
@@ -162,6 +168,7 @@ class FieldGrid:
     wavelengths_nm: list[float]
     max_angle_deg: float
     field_index: int
+    sets_object: bool = False
 
     def light_number(self, point: int, wavelength: int = 0) -> int:
         """The place in ``lights`` of a point at a wavelength (by their numbers)."""
@@ -199,6 +206,8 @@ class BuildResult:
         False if the plane was still being moved by more than ``REFOCUS_TOLERANCE_MM`` after
         ``REFOCUS_MOST_STEPS`` steps (a plane far from any focus, #281), or could not go where
         the step asked: the build's numbers are then not at its best focus.
+    object_change_mm : float
+        How much further from the first lens the object was put (``FieldGrid.sets_object``), mm.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     gaps_at_limit : list of bool
@@ -216,6 +225,8 @@ class BuildResult:
     half_field_mm : float
         Half the distance between the images of the full field in +y and -y (with scanners,
         the ends of the fast scanner's scan, in whichever direction it scans).
+    through : numpy.ndarray
+        The share of each field's light that no rim or aperture stops (0 to 1; #611).
     """
 
     strehl: np.ndarray
@@ -226,17 +237,24 @@ class BuildResult:
     gaps_at_limit: list[bool] = field(default_factory=list)
     refocus_mm: float = 0.0
     refocus_converged: bool = True
+    object_change_mm: float = 0.0
     focal_tilt_mrad: float = float("nan")
     focal_pv_um: float = float("nan")
     focal_flatness_um: float = float("nan")
     axis_image_um: tuple[float, float] = (float("nan"), float("nan"))
     axis_angle_deg: float = float("nan")
     half_field_mm: float = float("nan")
+    through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def worst_strehl(self) -> float:
         """The lowest Strehl ratio over the fields and wavelengths."""
         return float(np.min(self.strehl))
+
+    @property
+    def worst_through(self) -> float:
+        """The smallest share of its light that a field gets past the rims (``through``)."""
+        return float(np.min(self.through)) if self.through.size else float("nan")
 
     def to_dict(self, grid: FieldGrid) -> dict:
         """The result in plain numbers, for scripts and agents."""
@@ -250,10 +268,12 @@ class BuildResult:
                     "wavelength_nm": grid.wavelengths_nm[number // len(grid.points)],
                     "strehl": float(self.strehl[number]),
                     "rms_wavefront_waves": float(self.rms_waves[number]),
+                    "light_through": float(self.through[number]),
                 }
                 for number in range(len(grid.lights))
             ],
             "vignetted": self.vignetted,
+            "worst_light_through": self.worst_through,
             "image_z_mm": self.image_z_mm,
             "refocus_mm": self.refocus_mm,
             **unconverged,
@@ -301,7 +321,9 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
         for wavelength in wavelengths
         for point in points
     ]
-    grid = FieldGrid(lights, points, wavelengths, max_angle_deg, field_index)
+    grid = FieldGrid(
+        lights, points, wavelengths, max_angle_deg, field_index, magnifies_object(state)
+    )
     (axis_wave,) = trace_wavefronts(state, [lights[0]], SEARCH_PUPIL_SAMPLES)
     if axis_wave.unavailable_reason:
         raise ValueError(f"No tolerance analysis: on the axis, {axis_wave.unavailable_reason}")
@@ -310,6 +332,18 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
             "No tolerance analysis: the output is collimated, so there is no image to keep sharp"
         )
     return grid
+
+
+def magnifies_object(state: OpticalState) -> bool:
+    """True if a design images an object larger than it is, so that a small move of the object does what
+    only a long one of the image plane would, and does it without the aberrations of a wrong
+    conjugate."""
+    if not state.has_finite_object or state.light_guide is not None:
+        return False
+    summary = analysis.trace_fast(state).summary
+    if summary is None or summary.magnification is None:
+        return False
+    return 1.0 < abs(summary.magnification) < math.inf
 
 
 def _largest_field(evaluated: OpticalState) -> tuple[int, float]:
@@ -331,9 +365,21 @@ def tolerancing_unavailable_reason(state: OpticalState) -> str:
     """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
     if not state.focusing_elements:
         return "No tolerance analysis: there is no lens on the bench"
+    if collects_light(state):
+        return (
+            "This design collects light, so how sharp it is says nothing about it. Tolerance "
+            "analysis… in the window's Analyse menu shows its light in simulated builds."
+        )
     reason = why_no_sweep(state)
     if reason:
         return f"No tolerance analysis: {reason.lower()}, so it cannot be swung to the field grid"
+    if has_cylinders(state):
+        evaluated = evaluated_state(state)
+        if is_line_focus(evaluated, analysis.trace_spot(evaluated)):
+            return (
+                "This design focuses to a line, and the tolerance analysis judges how sharp a "
+                "point is"
+            )
     return ""
 
 
@@ -407,6 +453,12 @@ def evaluate_build(
                     ElementErrors(gap_mm=change)
                 )
                 gap_changes[number] += change
+    object_mm = 0.0
+    if grid.sets_object:
+        object_mm, _at_limit = _set_gap(state, grid, errors, SOURCE_INDEX)
+        errors[SOURCE_INDEX] = errors.get(SOURCE_INDEX, ElementErrors()).plus(
+            ElementErrors(gap_mm=object_mm)
+        )
     build = perturbed(state, errors)
     unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
     waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
@@ -426,6 +478,7 @@ def evaluate_build(
         waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
     result = _measured(evaluated_state(build), grid, waves, gap_changes)
     result.gaps_at_limit = gaps_at_limit
+    result.object_change_mm = object_mm
     result.refocus_converged = converged
     result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
@@ -472,36 +525,86 @@ def _set_gap(
 ) -> tuple[float, bool]:
     """The change of one gap (mm) that makes the mean wavefront variance over the fields
     smallest, the image plane at its best for each (see the module docstring), and whether that
-    is an end of the range the gap may be set in."""
-    present = perturbed(state, errors)
-    gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
-    touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
-    nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
-    shortest_mm = max(
-        touching_mm + MIN_COMPENSATOR_GAP_MM,
-        # Shortening the gap in front of a return pass brings what is behind closer to it (#588)
-        return_pass.shortest_gap_mm(present, gap_index),
-    )
-    lowest = max(shortest_mm, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
-    highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
+    is an end of the range the gap may be set in. ``SOURCE_INDEX``: the object's distance, for the best
+    image where the image plane is: with both free, one makes up for the other over a long way."""
+    if gap_index == SOURCE_INDEX:
+        lowest, highest = object_travel_mm(state, errors)
+        step_mm, near_mm = object_steps_mm(grid)
+    else:
+        present = perturbed(state, errors)
+        front, back = present.elements[gap_index], present.elements[gap_index + 1]
+        gap_mm = back.z - front.back_z
+        nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
+        shortest_mm = max(
+            gaps.touching_gap_mm(front, back) + MIN_COMPENSATOR_GAP_MM,
+            # Shortening the gap in front of a return pass brings what is behind closer to it (#588)
+            return_pass.shortest_gap_mm(present, gap_index),
+        )
+        lowest = max(shortest_mm, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
+        highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
+        step_mm, near_mm = GAP_SEARCH_STEP_MM, GAP_SEARCH_TOLERANCE_MM
     lowest = min(lowest, 0.0)  # a build already closer than allowed is left as it is
-    tried: dict[float, float] = {}
 
     def merit(change_mm: float) -> float:
+        waves = trace_wavefronts(
+            evaluated_state(perturbed(state, with_gap_changed(errors, gap_index, change_mm))),
+            grid.lights,
+            SEARCH_PUPIL_SAMPLES,
+        )
+        if gap_index == SOURCE_INDEX:
+            return _mean_variance_here(waves)
+        return _mean_variance_at_best_focus(waves)
+
+    best = best_change_mm(merit, lowest, highest, step_mm, near_mm)
+    return best, min(best - lowest, highest - best) < near_mm
+
+
+def with_gap_changed(
+    errors: Mapping[int, ElementErrors], gap_index: int, change_mm: float
+) -> dict[int, ElementErrors]:
+    """A build's errors with one gap (or the object's distance) longer by ``change_mm``."""
+    changed = dict(errors)
+    changed[gap_index] = changed.get(gap_index, ElementErrors()).plus(
+        ElementErrors(gap_mm=change_mm)
+    )
+    return changed
+
+
+def object_travel_mm(
+    state: OpticalState, errors: Mapping[int, ElementErrors]
+) -> tuple[float, float]:
+    """How far the object may be moved in a build: towards the first lens (negative) and away."""
+    nominal_mm = state.elements[0].z - state.source_z
+    off_mm = errors.get(SOURCE_INDEX, ElementErrors()).gap_mm
+    nearest_mm = max(MIN_COMPENSATOR_GAP_MM, nominal_mm - GAP_SEARCH_SPAN_MM)
+    return min(nearest_mm - nominal_mm - off_mm, 0.0), GAP_SEARCH_SPAN_MM - off_mm
+
+
+def object_steps_mm(grid: FieldGrid) -> tuple[float, float]:
+    """The first step of the search for the object's best distance, and how near it is to come: a few
+    depths of focus of its light, and a twentieth of one."""
+    light = grid.lights[0]
+    assert isinstance(light, ObjectPoint)
+    depth_mm = light.wavelength_um * 1e-3 / max(light.numerical_aperture, 1e-3) ** 2
+    return min(OBJECT_STEP_DEPTHS * depth_mm, GAP_SEARCH_STEP_MM), min(
+        OBJECT_NEAR_DEPTHS * depth_mm, GAP_SEARCH_TOLERANCE_MM
+    )
+
+
+def best_change_mm(
+    merit: Callable[[float], float], lowest: float, highest: float, step_mm: float, near_mm: float
+) -> float:
+    """Where ``merit`` is smallest between two limits: three tries around 0, then the vertex of the
+    parabola through the three nearest the best so far, until it moves by less than ``near_mm``."""
+    tried: dict[float, float] = {}
+
+    def look(change_mm: float) -> None:
         change_mm = float(np.clip(change_mm, lowest, highest))
         if change_mm not in tried:
-            shimmed = dict(errors)
-            shimmed[gap_index] = shimmed.get(gap_index, ElementErrors()).plus(
-                ElementErrors(gap_mm=change_mm)
-            )
-            waves = trace_wavefronts(
-                evaluated_state(perturbed(state, shimmed)), grid.lights, SEARCH_PUPIL_SAMPLES
-            )
-            tried[change_mm] = _mean_variance_at_best_focus(waves)
-        return tried[change_mm]
+            tried[change_mm] = merit(change_mm)
 
-    for change in (0.0, -GAP_SEARCH_STEP_MM, GAP_SEARCH_STEP_MM):
-        merit(change)
+    for change in (0.0, -step_mm, step_mm):
+        look(change)
     best = min(tried, key=lambda change: tried[change])
     for _step in range(GAP_SEARCH_MOST_STEPS):
         nearest = sorted(sorted(tried, key=lambda change: abs(change - best))[:3])
@@ -510,11 +613,11 @@ def _set_gap(
             spacing = 2.0 * (nearest[-1] - nearest[0])
             vertex = best - spacing if best == nearest[0] else best + spacing
         vertex = float(np.clip(vertex, lowest, highest))
-        if abs(vertex - best) < GAP_SEARCH_TOLERANCE_MM or vertex in tried:
+        if abs(vertex - best) < near_mm or vertex in tried:
             break
-        merit(vertex)
+        look(vertex)
         best = min(tried, key=lambda change: tried[change])
-    return best, min(best - lowest, highest - best) < GAP_SEARCH_TOLERANCE_MM
+    return best
 
 
 def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
@@ -540,6 +643,14 @@ def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
         return float("inf")
     a, b, c = np.sum([wave.focus_parabola() for wave in waves], axis=0)
     return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
+
+
+def _mean_variance_here(waves: list[PupilWave]) -> float:
+    """The mean wavefront variance over the fields with the image plane where it is; infinite if a
+    field has no light."""
+    if len(_lit(waves)) < len(waves):
+        return float("inf")
+    return float(np.mean([wave.focus_parabola()[0] for wave in waves]))
 
 
 def _refocus_tolerance_mm(waves: list[PupilWave], shift_mm: float) -> float:
@@ -607,6 +718,9 @@ def _measured(
         vignetted=any(wave.some_rays_cut or wave.unavailable_reason for wave in waves),
         image_z_mm=build.image_z,
         gap_changes_mm=list(gap_changes),
+        through=np.array(
+            [0.0 if wave.unavailable_reason else wave.fraction_through for wave in waves]
+        ),
     )
     first = waves[: len(grid.points)]  # at the first wavelength
     _measure_focal_surface(result, build, first)

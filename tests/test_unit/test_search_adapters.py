@@ -17,7 +17,9 @@ from raycrafter.core import (
     collection_results,
     expander_adapter,
     lens_search,
+    lens_swap_adapter,
     scan_lens_adapter,
+    scan_relay_adapter,
     search_adapter,
     search_finish,
     search_forms,
@@ -26,9 +28,20 @@ from raycrafter.core import (
 )
 from raycrafter.core.adjustments import CENTRING, GAP
 from raycrafter.core.collection import compute_collection
-from raycrafter.core.collection_scene import LensSlot
+from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
+    BEHIND_CUBES,
+    FREE_PLACES,
+    LensSlot,
+    check_scene,
+    recipe_a,
+    scene_from_plain,
+    scene_to_plain,
+)
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.detector_parts import detector_parts
 from raycrafter.core.dispersion import compute_dispersion
 from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.fast_trace import Light
@@ -37,10 +50,13 @@ from raycrafter.core.scan_lens_search import find_scan_lenses
 from raycrafter.core.search_curve import ANGLES, finer, strehl_by_angle
 from raycrafter.core.search_form import AT_LEAST, EXACTLY
 from raycrafter.core.search_forms import (
+    BETTER_LENS,
     EXPANDER,
     FREE_SPACE,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_INTO_GUIDE,
+    PHANTOM_PATH,
     PULSE,
     SCAN_AND_TUBE,
     SCAN_LENS,
@@ -50,13 +66,15 @@ from raycrafter.core.search_objective import AS_ANGLE
 from raycrafter.core.search_report import (
     BOUGHT,
     SIMPLE,
+    Measure,
     design_figures,
     practice_words,
     report_from_plain,
     report_to_plain,
 )
 from raycrafter.core.searched_design import AsBuilt, PlacedPart, build_design, measure
-from raycrafter.core.state import OpticalState
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING
+from raycrafter.core.state import OpticalState, PlacedCubeSection, PlacedLens
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.tube_lens_search import find_tube_lenses
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -120,7 +138,7 @@ def test_the_forms_have_only_the_rows_their_search_takes():
         assert {FREE_SPACE, PULSE} <= {row.key for row in form.every_row}
     assert "free_where" not in expander.starting_values()  # elsewhere its light is parallel
     light = collection_adapter.joined_form()
-    assert not {"source", "coating", FREE_SPACE, PULSE} & {row.key for row in light.every_row}
+    assert not {"coating", PULSE} & {row.key for row in light.every_row}
     for form in (tube, scan, expander, light):
         values = form.starting_values()
         assert form.problem(values) == ("", "")
@@ -153,10 +171,10 @@ def test_a_tube_lens_search_from_values_to_report(few_tube_lenses):
     )
     figures = " \u00b7 ".join(f"{value:.2f} {where}" for where, value in best.places)
     assert design_figures(measure, best) == figures
-    assert practice_words(measure, best) == f"tolerancing suggests {best.value:.2f} in practice"
-    assert report.order_words.startswith("In order of what tolerancing suggests in practice")
+    assert practice_words(measure, best) == f"{best.value:.2f} in practice"
+    assert report.order_words.startswith("In order of the Strehl ratio in practice")
     assert "Tolerancing the best designs" in told[-1].stages
-    assert "built" not in report.summary and "worst place" in report.summary
+    assert "built" not in report.summary and "worst place" in report.order_words
     assert best.tie_group == 1 and best.low <= best.value <= best.high
     assert best.adjustments_known and best.advice and report.summary
     assert {each.kind for each in report.beside} <= {SIMPLE, BOUGHT}
@@ -336,7 +354,7 @@ def test_a_light_search_from_values_to_report(few_collecting_lenses):
     assert [each.fraction for each in told] == sorted(each.fraction for each in told)
     assert {each.stage for each in told} == set(range(len(told[-1].stages)))
     best = report.designs[0]
-    assert report.measure.mark == pytest.approx(94.5, abs=0.5)
+    assert report.measure.mark == pytest.approx(100.0, abs=0.5)  # its window lets a little more in
     assert best.low <= best.value <= best.high < report.measure.mark
     facts = {fact.name: fact.value for fact in best.facts}
     whole = float(facts["As the bench shows it"].removesuffix(" %"))
@@ -359,7 +377,7 @@ def test_a_light_search_with_four_lenses_says_the_best_of_each_order(
     assert told[-1].best is not None and len(told[-1].best.parts) == 4
     counts = [row.lenses for row in result.report.lens_counts]
     assert counts == [2, 3, 4] == sorted({len(design.parts) for design in result.report.designs})
-    assert "A third lens" in result.report.summary and "Take " in result.report.summary
+    assert "dding a third" in result.report.summary and "Best design" in result.report.summary
     orders = next(line for line in result.report.searched if line.startswith("Best of each order"))
     assert "2 lenses, DFM1/M, 2 lenses" in orders and "3 lenses, DFM1/M, 1 lens" in orders
 
@@ -383,8 +401,20 @@ def jobs():
 
 def test_every_joined_search_has_its_worker(jobs):
     keys = [search.form.key for search in lens_search_jobs.joined_searches(jobs, OpticalState)]
-    assert keys == [TUBE_LENS, SCAN_LENS, EXPANDER, SCAN_AND_TUBE, MIRROR_RELAY, ONTO_DETECTOR]
-    assert set(lens_search_worker.RUN) == set(keys)
+    assert keys == [
+        TUBE_LENS,
+        SCAN_LENS,
+        EXPANDER,
+        SCAN_AND_TUBE,
+        MIRROR_RELAY,
+        PHANTOM_PATH,
+        PHANTOM_INTO_GUIDE,
+        ONTO_DETECTOR,
+        COLLIMATOR,
+        IMAGING,
+    ]
+    assert set(lens_search_worker.RUN) == set(keys) - {PHANTOM_PATH, PHANTOM_INTO_GUIDE}
+    assert set(lens_search_worker.RUN_ON_BENCH) == {PHANTOM_PATH, PHANTOM_INTO_GUIDE, BETTER_LENS}
 
 
 def test_a_search_in_its_process_tells_how_far_it_is_and_brings_benches(jobs):
@@ -473,10 +503,9 @@ def test_what_an_adjustment_wins_is_told_apart_from_the_figure_of_the_list(
         300, 6, 0.0,
     )  # fmt: skip
     advice = adjustments.beside_as_built(advice, 0.79, 0.7, built.adjusted_gap)
-    (told,) = strehl_adapter._adjustments(advice, built, has_image=True)
+    (told,) = strehl_adapter._adjustments(advice, built, True, set_gap)
     assert told.gain == (
-        f"With only the focus set, tolerancing suggests {before} in practice; with this too, {after}."
-        + said
+        f"With only the focus set, {before} in practice; with this too, {after}." + said
     )
     if before != 0.78:  # the sentence for scripts is written again with the numbers
         assert f"{before} \u2192 {after}" in advice.advice
@@ -494,10 +523,9 @@ def test_a_gap_that_is_set_in_the_list_but_not_worth_it_is_told():
     advice = adjustments.AdjustmentAdvice(
         "", "the camera", 1.0, 0.01, 0.78, 0.7, [], [], [1], 0.012, 300, 6, 0.0
     )
-    *_, told = strehl_adapter._advice(advice, built, has_image=True)
+    *_, told = strehl_adapter._advice(advice, built, "the camera", 1)
     assert told == (
-        "The 0.79 above is with the first gap set too. With only the focus set, tolerancing "
-        "suggests 0.78."
+        "The 0.79 above is with the first gap set too. With only the focus set, 0.78 in practice."
     )
 
 
@@ -527,7 +555,7 @@ def test_the_time_of_two_lenses_without_cubes_is_mostly_the_search_itself():
     minutes."""
     values = collection_adapter.joined_form().starting_values()
     search = collection_adapter.SEARCH
-    for cubes, share in ((0, 0.68), (1, 0.08)):
+    for cubes, share in ((0, 0.52), (1, 0.05)):
         scene = collection_adapter.scene_of({**values, "most_lenses": 2, "cubes": cubes})
         told = []
         progress = collection_adapter._Progress(scene, told.append)
@@ -548,3 +576,60 @@ def test_a_light_form_without_cubes_asks_for_no_cube_and_says_so():
 def test_the_beam_expander_s_rows_are_the_beam_in_and_the_beam_out():
     names = {row.key: row.name for row in search_forms.expander_form().every_row}
     assert names["in"] == "Beam in" and names["out"] == "Beam out"
+
+
+@pytest.mark.parametrize("where", FREE_PLACES)
+def test_a_light_search_keeps_a_space_free(few_collecting_lenses, where):
+    start = collection_adapter.joined_form().starting_values()
+    values = {**start, "edmund": False, "most_lenses": 3, "detector": "PMT5101/M"}
+    values |= {FREE_SPACE: True, "free_mm": 20.0, "free_where": where}
+    values["longest"] = collection_adapter.usual_length_mm(values)
+    result = collection_adapter.run(values, lambda _news: None, never)
+    assert result.report.designs and any(
+        "20 mm are kept free" in line for line in result.report.left_out
+    )
+    housing_mm = detector_parts()["PMT5101/M"].active_depth_mm
+    for design in result.report.designs:
+        elements = result.benches[design.key].elements
+        cubes = [each for each in elements if isinstance(each, PlacedCubeSection)]
+        lenses = [each for each in elements if isinstance(each, PlacedLens)]
+        before = [lens for lens in lenses if lens.z < cubes[0].z]
+        behind = [lens for lens in lenses if lens.z > cubes[-1].z]
+        air_mm = {
+            BEFORE_CUBES: cubes[0].z - before[-1].back_z,
+            BEHIND_CUBES: behind[0].z - cubes[-1].back_z,
+            BEFORE_DETECTOR: result.benches[design.key].image_z - lenses[-1].back_z - housing_mm,
+        }
+        assert air_mm[where] >= 20.0 - 0.01  # the middle of the glass, or its rim, is further in
+        if where != BEFORE_DETECTOR:  # and only there
+            assert air_mm[BEFORE_DETECTOR] < 20.0
+
+
+def test_a_space_next_to_a_cube_needs_one():
+    form = collection_adapter.joined_form()
+    values = {**form.starting_values(), "cubes": 0, FREE_SPACE: True, "free_where": BEFORE_CUBES}
+    assert form.problem(values)[0] == FREE_SPACE
+    assert form.sketch(values).spans  # it is drawn all the same
+    scene = recipe_a(cubes=0, free_space_mm=5.0, free_space_at=BEHIND_CUBES)
+    with pytest.raises(ValueError, match="no cube"):
+        check_scene(scene)
+    with pytest.raises(ValueError, match="kept free at one of"):
+        check_scene(recipe_a(free_space_mm=5.0, free_space_at="somewhere"))
+    assert scene_from_plain(scene_to_plain(scene)) == scene
+
+
+def test_every_step_of_the_progress_pages_says_what_is_being_done():
+    steps = [
+        *strehl_adapter.STAGE_NAMES.values(),
+        *collection_adapter.STAGES,
+        *(name for _start, name in lens_swap_adapter.STAGES),
+        *scan_relay_adapter.NAMES.values(),
+        *scan_relay_adapter.MIRROR_NAMES.values(),
+    ]
+    assert not [step for step in steps if not step.split()[0].endswith("ing")]
+
+
+def test_a_limit_of_all_the_light_is_not_drawn():
+    """Rob: "the most that fits: 100 %" says nothing."""
+    measure = Measure("Light", "", 50.0, 100.0, 0, " %", mark=99.7)
+    assert measure.limit is None and replace(measure, mark=94.0).limit == 94.0

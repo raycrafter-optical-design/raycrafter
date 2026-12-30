@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QLabel,
     QStyleOptionComboBox,
     QWidget,
@@ -20,6 +21,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import gui
 from raycrafter.core import newtonian, return_pass
+from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.instruments import KINDS
 from raycrafter.core.state import Detector
@@ -32,6 +34,7 @@ from raycrafter.gui.housing_dialog import HousingDialog
 from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.instrument_chooser import InstrumentChooser
 from raycrafter.gui.light_delivered_dialog import LightDeliveredDialog
+from raycrafter.gui.light_tolerance_dialog import LightToleranceDialog
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.published_instrument_dialog import PublishedInstrumentDialog
 from raycrafter.gui.return_pass_actions import SendBackDialog
@@ -161,6 +164,8 @@ def send_back_dialog() -> SendBackDialog:
         lambda: TelescopeDialog(None, SCT),
         lambda: TelescopeDialog(None, HUBBLE),
         lambda: ToleranceDialog(None, act508_model()),
+        lambda: ToleranceDialog(None, act508_model(), is_parallel=True),
+        lambda: LightToleranceDialog(None, BuildErrors(), FIXED, "objective"),
         lambda: PublishedInstrumentDialog(None, KINDS["twinkle"]),
         lambda: InstrumentChooser(None, KINDS["remote_focusing"]),
         lambda: GapsWindow(MainWindow(act508_model())),
@@ -212,6 +217,23 @@ def send_wheel(widget: QWidget) -> None:
             False,
         ),
     )
+
+
+@pytest.mark.parametrize("is_parallel", [False, True])
+def test_no_line_of_the_tolerance_dialog_is_cut_at_the_size_it_opens(application, is_parallel):
+    """With the fields' widths as a Mac has them, which other systems' forms do not."""
+    dialog = ToleranceDialog(None, act508_model(), is_parallel=is_parallel)
+    for form in dialog.findChildren(QFormLayout):
+        assert form.fieldGrowthPolicy() == QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        for row in range(form.rowCount()):  # two wrapped texts as rows get each other's height
+            spanning = form.itemAt(row, QFormLayout.ItemRole.SpanningRole)
+            assert spanning is None or not isinstance(spanning.widget(), QLabel)
+    dialog.show()
+    application.processEvents()
+    for label in dialog.findChildren(QLabel):
+        if label.wordWrap() and label.isVisible():
+            assert label.height() >= label.heightForWidth(label.width())
+    dialog.close()
 
 
 def test_the_wheel_scrolls_a_dialog_and_changes_no_number_on_the_way(application):

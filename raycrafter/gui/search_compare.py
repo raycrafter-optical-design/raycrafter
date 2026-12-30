@@ -17,8 +17,11 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.search_report import SearchReport
+from raycrafter.gui.own_designs import JudgingLine, OwnDesignButton
+from raycrafter.gui.result_files import SaveButton
 from raycrafter.gui.search_detail import DesignPane, words_label
 from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
+from raycrafter.gui.style import check_box
 
 ENDED_EARLY = "You ended the search early: there may be better designs."
 COMPARE_BUTTON_PX = 120  # wide enough for what it says meanwhile, so that nothing moves
@@ -74,11 +77,18 @@ class ComparePage(QWidget):
         self.strip = CountStrip()
         self.designs = DesignList()
         self.heading = ScaleHeading(self.designs)
+        self.only_fixed = check_box("Only designs that are as sharp with a fixed scanner")
+        self.only_fixed.setToolTip("Leave out those that need the scanner centred in x and y")
+        self.only_fixed.toggled.connect(self.designs.show_only_fixed)
         self.order_words = words_label("hintLabel")
         self.pane = DesignPane()
         self.compare_button = QPushButton("Compare")
         self.compare_button.setAutoDefault(False)
         self.compare_button.setFixedWidth(COMPARE_BUTTON_PX)
+        self.own_button = OwnDesignButton()
+        self.judging_line = JudgingLine()
+        self.save_button = SaveButton()
+        self.save_button.setFixedWidth(COMPARE_BUTTON_PX)
         self.comparing = ""  # what the button says while a comparison is on its way
 
         under = QHBoxLayout()
@@ -88,9 +98,16 @@ class ComparePage(QWidget):
 
         left = QVBoxLayout()
         left.setSpacing(3)
+        left.addWidget(self.only_fixed)
         left.addWidget(self.heading)
         left.addWidget(self.designs, 1)
         left.addLayout(under)
+        own = QHBoxLayout()
+        own.setSpacing(10)
+        own.addWidget(self.own_button)
+        own.addWidget(self.judging_line, 1)
+        own.addWidget(self.save_button)
+        left.addLayout(own)
         body = QHBoxLayout()
         body.setSpacing(16)
         body.addLayout(left, 12)
@@ -121,6 +138,7 @@ class ComparePage(QWidget):
         self.compare_button.setText(self.comparing or "Compare")
         self.compare_button.setEnabled(enough and not self.comparing)
         self.compare_button.setToolTip(COMPARE_TIP if enough else TOO_FEW_TIP)
+        self.save_button.ticked.setEnabled(bool(self.designs.ticked_keys))
 
     def show_report(self, report: SearchReport) -> None:
         """Compare the designs of this report."""
@@ -133,15 +151,30 @@ class ComparePage(QWidget):
         measure = report.measure
         mark = (
             ""
-            if measure.mark is None
-            else f"The dotted line is {measure.mark_name}: {measure.text(measure.mark)}."
+            if measure.limit is None
+            else f"Best possible collection result: {measure.text(measure.limit)} (the dotted line)."
         )
         early = ENDED_EARLY if report.stopped else ""
         self.order_words.setText(
             " ".join(words for words in (early, mark, report.order_words) if words)
         )
+        self._show_filter(report)
         self.designs.show_report(report)
         self._show_compare_button()
+
+    def update_report(self, report: SearchReport) -> None:
+        """Take the report with one more design of the user's: nothing else changes."""
+        self.report = report
+        self._show_filter(report)
+        self.designs.update_report(report)
+        self._show_compare_button()
+
+    def _show_filter(self, report: SearchReport) -> None:
+        """Offer to leave out the designs that need a movable scanner, where some do and some do not."""
+        needs = {each.scanner.needs_centring for each in report.everything if each.scanner}
+        self.only_fixed.setVisible(len(needs) == 2)
+        if len(needs) < 2:
+            self.only_fixed.setChecked(False)
 
     def _show_design(self, key: str) -> None:
         design = self.report.find(key) if self.report is not None else None

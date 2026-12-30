@@ -268,9 +268,9 @@ aperture they fill. W: no pair in the catalogue magnifies 5 x; a beam that is to
 D: the scanner is on the bench only in a second, named design. W: a relay is judged with the source plane at the mirror's middle.
 N: not tried: more than three lenses in either part; a third focus or a field lens at the image.
 
-### 261228 The best symmetric relay is a comparison, not a choice or a constraint (#608)
-D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own and
-shown beside the designs. The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
+### 261228 The search is not kept to symmetry, and there is no choice (#608)
+D: at magnification 1 (within 2 %) the best relay whose second half is the first turned round is found by a pass of its own
+(shown: 261229 below). The search itself is neither kept to symmetry nor started from symmetric relays, and there is no
 choice in the form. W: people expect a 1:1 relay to be symmetric and found the results odd; but the second half cancels only the
 first's coma, distortion and lateral colour, while spherical aberration, astigmatism, field curvature and axial colour add up, and two
 different halves can cancel some of those. For 4 mm at 13 deg, 920 to 1040 nm (merit in waves): 2 + 2 symmetric 0.087, which the search
@@ -408,3 +408,35 @@ W: Thorlabs' file stops at 14.5 deg, before any light is lost; all of a 6 mm bea
 (`BOX_VENDOR_FIELD_DEG`).
 D: a box's caveats go in `whitebox.BOX_NOTES` (the entry's `notes`), not in the stated clear aperture of #145. W: `c.clear_aperture` leaves out black boxes, and the drawing's
 35.4 mm is of one end only. The LSM54-850 has the same optics in Thorlabs' files (Zemax's rays are identical), so the two are listed apart only for their image planes and wavelengths.
+
+### 261229 The best symmetric relay is ranked with the designs (#608)
+D: it takes its place in the list by the same figure and builds, as one row more than asked for, marked with its different lenses to buy.
+Supersedes 261228, where it stood beside the designs. W: with a small catalogue it came out slightly ahead, 0.72 against 0.70, and yet
+the advice named another. One row more, so that it pushes no design out; judged last, so that the others' figures stay the same.
+D: the same relay is the same lenses with the gaps in each half within what a mount holds; the found one then stays and is marked. W: the
+search may find the same lenses at gaps millimetres off, as good but not symmetric: that is another design.
+D: if it is first, the advice names it for its number of lenses, though a shorter one is as good; whether more lenses are worth it is judged as before.
+261229 D: gap default 0.10 -> 0.5 mm (Thorlabs tubes), machined 0.1 (Rob). Scanner 1 mm, shown again once set (Rob: easy to move).
+261229 D: list ranks by the median still; list and page show the distribution (Rob: "the distribution is what matters").
+261229 N: page judged the on-bench design first: scanner along axis cost 0. W: its source is the laser. Now `ComparedDesign.judged`.
+261230 D: review before the merge: a collimator's builds are of the bench as it stands, not of the lens turned round (the source limit moved the parallel beam: 0.39 for 0.53 at 0.5 mm). A relay's distortion is against f-tan, as its ideal lens images. A results file: unknown fields passed over in a report, never on a bench.
+
+### 261230 Relays are ranked with the scanner set as the user can set it (#625)
+D: the form asks how the scanner can be moved: nothing, x and y (default), or z too. Builds are ranked with it set by what is seen on the bench (beam centred on the back aperture; standing still while scanning), not to its drawn place. The light into the aperture stands beside the Strehl ratio; a design is labelled as needing x-y centring where that adds 0.02 or more, with a filter, not in lists apart.
+W: Rob: "adjust scanner" is too vague, and not all scanners can be moved. Of eight relays (5x, 13 deg, 1 mm off) x-y took the light from about 70 to 93-97 %, z added up to 5 %; the Strehl ratio gained up to 0.14 from x-y in three and nothing in five, nothing from z. Clipping raises the Strehl ratio, so it alone misleads.
+N: the relays to build in full were chosen by a model of the builds that disagreed with them; 15 quick builds replace it. A fixed scanner with the objective moved instead was not simulated.
+
+### 261230 A better lens is chosen by its builds near the diffraction limit (#626)
+D: the lenses listed (the best ten by their spots) get 40 builds each with the bench's own tolerances, and are put in order by the middle one, where one of the first three has a perfect Strehl ratio of 0.4 or more; elsewhere the spot stays the measure.
+W: LC1582-B + AC254-050-B, 14 mm: the lens with the smallest spot (4.35 um) came to 0.35 in builds, one with 11.5 um to 0.64. Far from the limit every Strehl ratio is near 0 and says nothing. About 2 s a lens.
+N: a lens that the spots leave out of the ten is not built. A beam expander is built on the axis only; a collimated source not at all.
+
+### 261230 One block for build errors, with the kind of mount (#611)
+D: every search asks "Lenses held in" (`build_limits.mount_rows`): the mounts of the tolerance analysis with their numbers in the entry, or own values, shown only then. An objective is 1 mm off everywhere: `ToleranceSet.objective_decentre_mm`, `OBJECTIVE_LIMITS` (the tube lens search, where the light comes from it), `BuildErrors`.
+W: it was 0.15 mm in the tolerance analysis, 0.1 in the tube lens search and 1 in light collection, so one design looked easy to build in one window and hard in another. 1 mm is Rob's estimate.
+N: values saved before have no mount: they count as own values (`Box.before`). Old project files take the 1 mm.
+
+### 261230 How results are worded, for every search (Rob)
+D: `lens_counts.lens_count_advice` makes the sentences for all: "Two lenses capture up to about 51 % of the light; adding a third is worthwhile, as it increases this to 59 %. Further lenses may gain more. Best design: ...". `CountRule.reach` has the words of each measure. "Best design with fewer lenses" where one with more is a little better.
+D: what the user chose on the form is not repeated under the list; the web page has it.
+D: the most that any lenses could do ("Best possible collection result") is shown only below 100 %.

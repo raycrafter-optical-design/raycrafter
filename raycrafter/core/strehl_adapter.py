@@ -16,13 +16,20 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from raycrafter.core.adjustments import CENTRING, GAP, ORDINALS, AdjustmentAdvice
+from raycrafter.core.adjustments import (
+    CENTRING,
+    GAP,
+    ORDINALS,
+    AdjustmentAdvice,
+    travel_words,
+)
 from raycrafter.core.black_box_notes import past_vendor_field
+from raycrafter.core.build_limits import SET_TO_MM, limits_of
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
-from raycrafter.core.mount_presets import DEFAULT_MOUNT
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.scanner_figures import ScannerFigures, setting_steps
 from raycrafter.core.search_adapter import (
     News,
     Teller,
@@ -37,6 +44,7 @@ from raycrafter.core.search_form import SearchForm, Values
 from raycrafter.core.search_forms import FREE_SPACE, PULSE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN, SearchLimits
 from raycrafter.core.search_report import (
+    ANGLE_UNIT,
     FOUND,
     Adjustment,
     Curve,
@@ -65,14 +73,14 @@ READ, FEW, THREES, CHECK, BUILD, ADJUST = "read", "few", "threes", "check", "bui
 FOURS, FIVES = "fours", "fives"
 LARGER = {"Three lenses": (3, THREES), "Four lenses": (4, FOURS), "Five lenses": (5, FIVES)}
 STAGE_NAMES = {
-    READ: "Read the lenses",
-    FEW: "Try every pair",
-    THREES: "Try groups of three",
-    FOURS: "Add a fourth lens",
-    FIVES: "Add a fifth lens",
-    CHECK: "Check the best in full",
+    READ: "Reading the lenses",
+    FEW: "Trying every pair",
+    THREES: "Trying groups of three",
+    FOURS: "Adding a fourth lens",
+    FIVES: "Adding a fifth lens",
+    CHECK: "Checking the best in full",
     BUILD: "Tolerancing the best designs",
-    ADJUST: "Find what to make adjustable",
+    ADJUST: "Looking for compensators",
 }
 # What the engines are doing with groups of three, and how the window says it
 DOING_THREES = (
@@ -90,9 +98,13 @@ Advice = tuple[str, str]  # the key of a row of the form, and what to do there
 # --------------------------------------------------------------- what the form asks for
 
 
-def request_limits(values: Values) -> dict[str, Any]:
-    """The two limits of the form, as the fields of a request (``SearchLimits``)."""
+def request_limits(values: Values, source_name: str = "") -> dict[str, Any]:
+    """The two limits of the form, as the fields of a request (``SearchLimits``), and how far the parts may
+    be off in its simulated builds. ``source_name``: what the light comes from (``build_limits``); empty for
+    a search that makes no builds."""
     limits: dict[str, Any] = {}
+    if source_name:
+        limits["build_limits"] = limits_of(values, source_name)
     if values[FREE_SPACE]:
         limits["free_space_mm"] = values["free_mm"]
         limits["free_space_at"] = values.get("free_where", BETWEEN)
@@ -249,6 +261,12 @@ class Reporter:
     set_parallel : str
         What is set to make the light parallel, where a design has an image only because an ideal
         lens stands for the objective behind it; empty for all others.
+    only_place : str
+        What the place is called where a design is measured at one only.
+    gap_set_too : bool
+        With ``set_parallel``: True if a build may have a gap set beside it (``AsBuilt.adjusted_gap``).
+    focus_moves : str
+        What is moved to focus an image.
     """
 
     request: Any
@@ -257,6 +275,9 @@ class Reporter:
     has_image: bool = True
     shown_as: Callable[[FoundDesign], OpticalState] | None = None
     set_parallel: str = ""
+    only_place: str = "middle"
+    gap_set_too: bool = False
+    focus_moves: str = "the camera or image plane"
 
     def measure(self, designs: Sequence[ReportedDesign], built: bool) -> Measure:
         """The Strehl ratio in practice; the design's own if none was toleranced."""
@@ -300,6 +321,9 @@ class Reporter:
             value, low, high = as_built.median_strehl, as_built.low_strehl, as_built.high_strehl
         wavelengths = self.request.wavelengths_nm
         advice, focuses = design.adjustments, self.has_image and not self.set_parallel
+        set_gap = None  # the one set in each build beside the focus
+        if as_built is not None and (focuses or self.gap_set_too):
+            set_gap = as_built.adjusted_gap
         shown = design.state if self.shown_as is None else self.shown_as(design)
         return ReportedDesign(
             key=key,
@@ -311,6 +335,11 @@ class Reporter:
             value=value,
             low=low,
             high=high,
+            builds=() if as_built is None else tuple(round(each, 3) for each in as_built.each),
+            builds_unset=()
+            if as_built is None
+            else tuple(round(each, 3) for each in as_built.each_unset),
+            scanner=None if as_built is None else as_built.scanner,
             places=self.places(design),
             curve=self.curve(design),
             drawing=drawing_of(
@@ -318,9 +347,14 @@ class Reporter:
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice, as_built, focuses),
+            adjustments=(
+                *self._scanner_steps(as_built),
+                *(() if advice is None else _adjustments(advice, as_built, focuses, set_gap)),
+            ),
             adjustments_known=advice is not None,
-            advice=() if advice is None else _advice(advice, as_built, focuses),
+            advice=()
+            if advice is None
+            else _advice(advice, as_built, self.focus_moves if focuses else "", set_gap),
             lengths=air_lengths(shown, self.has_image),
             notes=self._notes(design),
             title=title,
@@ -339,7 +373,52 @@ class Reporter:
             words = f"Strehl ratio {GOOD_STREHL:g} or more"
             name = "Builds that are sharp" if self.has_image else "Builds that are good"
             facts.append(Fact(name, good, words))
+            if as_built.scanner is not None:
+                facts[0:0] = self._scanner_facts(as_built.scanner)
         return (*facts, *others)
+
+    @property
+    def _light_goes_onto(self) -> str:
+        """Where a relay brings the light; empty for another search."""
+        return getattr(self.request, "arrives_at", "")
+
+    def _scanner_facts(self, scanner: ScannerFigures) -> list[Fact]:
+        """The light that arrives, which no Strehl ratio shows, and whether the scanner must be movable."""
+        facts = []
+        if scanner.knows_light:
+            before = f"; {100.0 * scanner.light_unset:.0f} % before the scanner is set"
+            facts.append(
+                Fact(
+                    f"Light into {self._light_goes_onto}".replace("into the next", "onto the next"),
+                    f"{100.0 * scanner.light:.0f} %",
+                    "at the worst angle, in the middle build"
+                    + (before if scanner.is_moved else ""),
+                )
+            )
+        does = "adds" if scanner.is_moved else "would add"
+        gain = (
+            f"setting it {does} {scanner.gain:.2f} to the Strehl ratio"
+            if scanner.needs_centring
+            else f"setting it {does} nothing to speak of to the Strehl ratio"
+        )
+        return [*facts, Fact("Scanner", scanner.label, gain)]
+
+    def _scanner_steps(self, as_built: AsBuilt | None) -> tuple[Adjustment, ...]:
+        """How the scanner is set, before anything else is."""
+        if as_built is None or as_built.scanner is None:
+            return ()
+        scanner = as_built.scanner
+        steps = setting_steps(scanner, self._light_goes_onto)
+        gains = [""] * len(steps)
+        if steps and scanner.knows_light:
+            gains[-1] = (
+                f"The light goes from {100.0 * scanner.light_unset:.0f} to "
+                f"{100.0 * scanner.light:.0f} % at the worst angle."
+            )
+        return tuple(
+            Adjustment(what, travel_mm, SET_TO_MM, gain)
+            for (what, travel_mm), gain in zip(steps, gains, strict=True)
+        )
 
     def _notes(self, design: FoundDesign) -> tuple[str, ...]:
         notes = [*design.notes, *design.measures.transmission_notes]
@@ -348,6 +427,8 @@ class Reporter:
             gap = as_built.adjusted_gap
             if self.set_parallel:
                 said = f"{self.set_parallel} set anew"
+                if self.gap_set_too and gap is not None:
+                    said += f", and the {ORDINALS[gap - 1]} gap set for the most parallel light,"
             elif not self.has_image:
                 said = "the space between the lenses set anew"
             else:
@@ -436,7 +517,7 @@ class Reporter:
             values = expander.strehl
         named = list(zip(names, values, strict=False))
         if len(named) == 1:
-            return (("middle" if self.has_image else "", named[0][1]),)
+            return ((self.only_place if self.has_image else "", named[0][1]),)
         lowest = min(named[1:-1], key=lambda each: each[1], default=None)
         ends = (named[0], named[-1])
         if lowest is not None and lowest[1] < min(ends[0][1], ends[1][1]) - 0.005:
@@ -449,8 +530,8 @@ class Reporter:
         as_built = design.measures.as_built
         built = [] if as_built is None else as_built.by_place
         if self.has_image:
-            across, unit, words = "Angle", "\u00b0", "sharp above this"
-            largest = self.request.field_deg
+            across, unit, largest = self._across()
+            words = "sharp above this"
             shares = REPORTED_FIELDS[: len(design.measures.strehl)]
             known = [(each, each * largest) for each in shares]
             strehls = design.measures.strehl
@@ -462,7 +543,8 @@ class Reporter:
         if len(known) < 2:
             return None
         places: list[float | None] = [None] * len(known)
-        if self.has_image and not self.set_parallel and design.state is not None:
+        against_angle = unit == ANGLE_UNIT
+        if against_angle and not self.set_parallel and design.state is not None:
             places = image_places_mm(design.state, [at for _key, at in known])
         points = []
         for (key, at), strehl, place in zip(known, strehls, places, strict=True):
@@ -474,36 +556,39 @@ class Reporter:
             )
             points.append(CurvePoint(at, strehl, practice, low, high, place))
         in_an_image = not self.set_parallel
-        return Curve(across, unit, tuple(points), GOOD_STREHL, words, self.has_image, in_an_image)
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, against_angle, in_an_image)
+
+    def _across(self) -> tuple[str, str, float]:
+        """What changes from the middle of an image to its edge: its name, its unit, and how much."""
+        return "Angle", ANGLE_UNIT, self.request.field_deg
 
     def _order_words(self, built: bool, has_ties: bool) -> str:
         """What the list is ordered by, in one line."""
-        by = "what tolerancing suggests in practice" if built else "the Strehl ratio of the design"
+        by = "the Strehl ratio in practice" if built else "the Strehl ratio of the design"
         said = f"In order of {by}, {self.judged_at}."
         if has_ties:
             said += " Equally good: too close to tell apart, so choose by size or lens count."
         return said
 
     def _lens_count_words(self, advice: str, built: bool) -> str:
-        """The engine's advice on the number of lenses, saying once which figure it is."""
+        """The engine's advice on the number of lenses, in the words of the window."""
         if not advice:
             return ""
-        which = "What tolerancing suggests in practice" if built else "Strehl ratios of the designs"
-        for words in (" as built", " on paper"):
-            advice = advice.replace(words, "")
-        return f"{which}, {self.judged_at}. {advice}"
+        for words, plain in (
+            (" as built", " in practice"),
+            (" on paper", " with perfect alignment"),
+        ):
+            advice = advice.replace(words, plain)
+        return advice
 
     def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
         """What was looked at, in short sentences."""
         lines = [coverage_words(each, threes) for each in result.coverage]
         lines.append("The best were checked with RayCrafter's own analyses.")
         if built:
-            mount = DEFAULT_MOUNT
             lines.append(
-                f"Tolerancing: up to {self.request.as_built_builds} builds of each, every lens "
-                f"up to {mount.decentre_mm:g} mm off centre, {mount.tilt_deg:.2g}\u00b0 tilted "
-                f"and {mount.gap_mm:g} mm out of place, as in Thorlabs' lens tubes, and with the "
-                "makers' own tolerances."
+                f"Tolerancing: up to {self.request.as_built_builds} builds of each, with errors of up to: "
+                f"{self.request.build_limits.words}; and the makers' own tolerances."
             )
         return tuple(lines)
 
@@ -631,13 +716,12 @@ def _limit_facts(design: FoundDesign, request: SearchLimits) -> tuple[list[Fact]
 
 
 def _adjustments(
-    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool, set_gap: int | None
 ) -> tuple[Adjustment, ...]:
     """What is worth making adjustable beside the focus, and what each wins.
 
     The figure of the list and these differ where the builds of the list had a gap set too
-    (``AsBuilt.adjusted_gap``): it is said which."""
-    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
+    (``set_gap``): it is said which."""
     has_it = [each.kind == GAP and each.number == set_gap for each in advice.needed]
     made = []
     for number, each in enumerate(advice.needed):
@@ -645,8 +729,7 @@ def _adjustments(
         if number:
             before = "With the one before"
         gain = (
-            f"{before}, tolerancing suggests {each.strehl_before:.2f} in practice; "
-            f"with this too, {each.strehl_with:.2f}"
+            f"{before}, {each.strehl_before:.2f} in practice; with this too, {each.strehl_with:.2f}"
         )
         gain += "." if each.is_sure else ", though that is not sure."
         if as_built is not None:
@@ -670,16 +753,19 @@ def _both_ways(kind: str) -> str:
     return ", sideways and up and down" if kind == CENTRING else ""
 
 
-def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool) -> tuple[str, ...]:
-    """The focus, which is always set, and what can be fixed."""
-    if has_image:
-        said = ["The focus is always set, by moving the camera or image plane"]
+def _advice(
+    advice: AdjustmentAdvice, as_built: AsBuilt | None, focus_moves: str, set_gap: int | None
+) -> tuple[str, ...]:
+    """The focus, which is always set by moving ``focus_moves`` (empty: the light is set parallel), and
+    what can be fixed."""
+    if focus_moves:
+        said = [f"The focus is always set, by moving {focus_moves}"]
     else:
         said = [
             f"The light is always set parallel, by {advice.focus_what.split(',')[0].split(' (')[0]}"
         ]
     said[0] += (
-        f": \u00b1{advice.focus_travel_mm:.2g} mm, to within "
+        f": \u00b1{travel_words(advice.focus_travel_mm)}, to within "
         f"{length_words(advice.focus_precision_mm)}."
     )
     if advice.fixed_gaps:
@@ -690,11 +776,11 @@ def _advice(advice: AdjustmentAdvice, as_built: AsBuilt | None, has_image: bool)
             f"{named[0].upper()}{named[1:]} gap{'s' if some else ''} can be "
             f"{'plain spacers' if some else 'a plain spacer'}."
         )
-    set_gap = as_built.adjusted_gap if as_built is not None and has_image else None
     if as_built is not None and set_gap is not None and not advice.needed:
+        only = "With only the focus set" if focus_moves else "With only the light set parallel"
         said.append(
             f"The {as_built.median_strehl:.2f} above is with the {ORDINALS[set_gap - 1]} gap set too. "
-            f"With only the focus set, tolerancing suggests {advice.strehl_focus_only:.2f}."
+            f"{only}, {advice.strehl_focus_only:.2f} in practice."
         )
     if advice.builds == advice.checked_builds:
         said.append(f"This is known only roughly, from {advice.builds} builds.")

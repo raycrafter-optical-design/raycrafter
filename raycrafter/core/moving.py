@@ -14,6 +14,12 @@ block, and honours the lock: dragging it moves the whole block, as for a lens (u
 to move it alone). A fold mirror, which has no thickness along the path either, follows the
 rules for apertures throughout.
 
+A drag (``push_image_plane``) of the last lens towards the image plane pushes the plane along: it
+stays behind the lens by 1 mm or a tenth of its focal length, whichever is more, or by the gap there
+was if that was already less (``_pushing_image_plane``). So a lens can be dragged to any distance
+from what is in front of it without moving the image plane out of the way first. Any other move
+stops short of the image plane.
+
 No move leaves surfaces overlapping: neighbours with concave facing surfaces stop where these
 touch towards the rim (``gaps.Clearances``, which lets a bench that already overlaps be
 edited without getting worse).
@@ -25,13 +31,20 @@ as methods.
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import gaps, media, placement
+from raycrafter.core import gaps, image_gives_way, media, placement, replacement
 from raycrafter.core.black_box import black_box_medium_problem
-from raycrafter.core.state import AnyElement, OpticalState, is_thin_insert
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_thin_insert
+
+# How far a pushed image plane stays behind the lens pushing it: at least this, and at least this
+# fraction of the focal length.
+PUSHED_IMAGE_MIN_GAP_MM = 1.0
+PUSHED_IMAGE_FOCAL_FRACTION = 0.1
 
 
 def block_centre_z(state: OpticalState, members: list[int]) -> float:
@@ -41,7 +54,10 @@ def block_centre_z(state: OpticalState, members: list[int]) -> float:
 
 
 def move_element(
-    state: OpticalState, element_index: int, requested_front_z: float
+    state: OpticalState,
+    element_index: int,
+    requested_front_z: float,
+    push_image_plane: bool = False,
 ) -> list[int] | None:
     """Move an element (and its block) so its front vertex is near the request.
 
@@ -49,11 +65,23 @@ def move_element(
     source plane moves with the first lens. A block with a lens in it that is carried past
     the centre of the neighbouring block changes places with it
     if there is room (``_try_swap``); otherwise it stays between its neighbours (nothing
-    overlaps), and the last element stays before the image plane. A single free or held
+    overlaps), and the last element stays before the image plane, unless
+    ``push_image_plane`` lets the last lens push it (see the module docstring). A single free or held
     aperture, and a block of apertures alone, goes to the free place nearest the request
     (see the module docstring). If the gap to the image plane is locked, the image plane
     moves with the last block. If the element cannot be moved as asked, it stays as near as
     it can, or does not move.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench, which is changed.
+    element_index : int
+        The element that is moved.
+    requested_front_z : float
+        Where its front vertex is wanted (mm).
+    push_image_plane : bool
+        Whether the last lens pushes the image plane ahead of it, as when it is dragged.
 
     Returns
     -------
@@ -66,14 +94,56 @@ def move_element(
     or past an iris or mirror that separates two media, may end up beside one.
     """
     placement.check_position(requested_front_z)
-    if box_move_refusal(state, element_index, requested_front_z) is not None:
+    if box_move_refusal(state, element_index, requested_front_z, push_image_plane) is not None:
         return None
-    order = _move_unchecked(state, element_index, requested_front_z)
+    with _pushing_image_plane(state, element_index, requested_front_z, push_image_plane):
+        order = _move_unchecked(state, element_index, requested_front_z)
     if order is not None:  # a mirror carried past a scanner turns its plates over (#451)
         from raycrafter.core import scanner_parts  # here: scanner_parts needs this package
 
         scanner_parts.resync_parts(state)
     return order
+
+
+@contextmanager
+def _pushing_image_plane(
+    state: OpticalState, element_index: int, requested_front_z: float, wanted: bool
+) -> Iterator[None]:
+    """Make a move with the image plane pushed ahead of the last lens, if that is ``wanted`` and
+    the lens is moved towards it (see the module docstring); any other move is made with the bench
+    as it is.
+
+    A locked image gap needs no push, as the image plane then moves with the lens anyway.
+    """
+    block = [state.elements[index] for index in gaps.block_indices(state, element_index)]
+    shift_wanted = requested_front_z - state.elements[element_index].z
+    lenses = [  # those with power: not a mirror, window or iris
+        element
+        for element in state.elements
+        if isinstance(element, PlacedLens) and image_gives_way.moves_the_focus(element)
+    ]
+    if (
+        not wanted
+        or state.image_gap_locked
+        or shift_wanted <= 0
+        or not lenses
+        or not _contains(block, lenses[-1])
+    ):
+        yield
+        return
+
+    wavelength_nm = state.fields[0].wavelength_nm
+    focal_length_mm = abs(replacement.focal_length_mm(lenses[-1], wavelength_nm))
+    image_z_before = state.image_z
+    standoff_mm = max(PUSHED_IMAGE_MIN_GAP_MM, PUSHED_IMAGE_FOCAL_FRACTION * focal_length_mm)
+    # A plane already nearer than that is not thrown forward: it keeps the gap it has.
+    standoff_mm = min(standoff_mm, image_z_before - block[-1].back_z)
+    # Out of the way for the move, then back where it was, or as far on as it has been pushed.
+    state.image_z = max(image_z_before, block[-1].back_z + shift_wanted + standoff_mm)
+    try:
+        yield
+    finally:
+        state.image_z = max(image_z_before, block[-1].back_z + standoff_mm)
 
 
 def _move_unchecked(
@@ -309,7 +379,10 @@ def _exchange_blocks(
 
 
 def box_move_refusal(
-    state: OpticalState, element_index: int, requested_front_z: float
+    state: OpticalState,
+    element_index: int,
+    requested_front_z: float,
+    push_image_plane: bool = False,
 ) -> str | None:
     """Why moving an element towards ``requested_front_z`` (as ``move_element`` would) is
     refused: it would leave a black box beside an immersion medium (#270). None if it would not.
@@ -320,7 +393,8 @@ def box_move_refusal(
     trial.elements = [copy.copy(element) for element in state.elements]
     trial.assembly_names = dict(state.assembly_names)
     try:
-        _move_unchecked(trial, element_index, requested_front_z)
+        with _pushing_image_plane(trial, element_index, requested_front_z, push_image_plane):
+            _move_unchecked(trial, element_index, requested_front_z)
     except ValueError:  # the move itself will say why
         return None
     return black_box_medium_problem(trial)

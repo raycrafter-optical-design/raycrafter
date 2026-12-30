@@ -17,7 +17,13 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
-from raycrafter.core.collection_scene import MOST_LENS_SLOTS
+from raycrafter.core.build_limits import FROM_BEAM, FROM_OBJECTIVE, FROM_SCANNER, limit_rows
+from raycrafter.core.collection_scene import (
+    BEFORE_CUBES,
+    BEFORE_DETECTOR,
+    BEHIND_CUBES,
+    MOST_LENS_SLOTS,
+)
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
@@ -77,7 +83,9 @@ from raycrafter.optomech import part_numbers
 TUBE_LENS, SCAN_LENS, EXPANDER = "tube lens", "scan lens", "beam expander"
 SCAN_AND_TUBE = "scan and tube lens"  # into an objective
 MIRROR_RELAY = "mirror relay"  # the same two lenses, onto a next scanning mirror
-ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"
+PHANTOM_INTO_GUIDE = "phantom into guide"  # the same light, into a light guide with no cube
+PHANTOM_PATH = "phantom path"  # from the tissue phantom and the objective on the bench
+ONTO_DETECTOR, BETTER_LENS = "onto detector", "better lens"  # the first from a light guide
 
 NO_PREFERENCE = ""
 TOGETHER, ONE_BY_ONE = True, False
@@ -88,12 +96,16 @@ SPACE_NAMES = {
     BETWEEN: "between two lenses",
     BEHIND: "behind the last lens",
 }
+DETECTOR_SPACE_NAMES = {
+    BEFORE_DETECTOR: "in front of the detector",
+    BEFORE_CUBES: "before the first cube",
+    BEHIND_CUBES: "behind the last cube",
+}
 COLOURS = "colours"  # the row of the wavelengths
+SCANNED_FIELD = "field_mm"  # its width in the tissue
 VISIBLE_NM, LASER_NM = (450.0, 650.0), (920.0, 1040.0)  # the ranges the forms start with
 ANY_CUBE = "any"
 USUAL_CUBE = "DFM1/M"
-
-Ceiling = Callable[[Values], float | None]
 
 
 # ------------------------------------------------------------------- shared rows
@@ -266,7 +278,8 @@ def space_row(
                 else []
             ),
         ),
-        hint=("" if len(places) > 1 else f"{names[places[0]]}, ") + "for a cube or a mount",
+        hint=("" if len(places) > 1 else f"{names[places[0]]}, ")
+        + ("for a filter or a mount" if BEFORE_DETECTOR in places else "for a cube or a mount"),
         switch=False,
         held=AT_LEAST,
     )
@@ -393,6 +406,8 @@ DETECTOR_MINUTES = {2: 2.0, 3: 5.0, 4: 9.0, 5: 20.0}
 WITH_TWO_CUBES_MINUTES = {4: 15.0, 5: 25.0}
 # No cube between two lenses: hardly a pair can be ruled out; both makers give nine times as many
 TWO_WITHOUT_CUBES_MINUTES = {1: 2.0, 2: 5.0}  # by the number of makers
+# Behind an objective, where the first lens may be 2" wide: 303 s and 1233 s
+TWO_WITHOUT_CUBES_BEHIND_AN_OBJECTIVE_MINUTES = {1: 5.0, 2: 20.0}
 # Behind a small guide (2 mm, NA 0.3) or an objective few pairs can be ruled out
 SMALL_GUIDE_MM, SMALL_GUIDE_MINUTES = 1.0, 2.5  # its width times its NA
 TWO_BEHIND_AN_OBJECTIVE_MINUTES = 6.0  # one cube; three to five lenses took as long as for a guide
@@ -402,18 +417,29 @@ ANY_CUBE_MINUTES = {2: 5.0, 3: 20.0}
 NOT_TIMED = "much longer, as every cube is tried"
 
 
+def is_phantom(values: Values) -> bool:
+    """True for the values of ``PHANTOM_PATH`` and ``PHANTOM_INTO_GUIDE``, False for those of
+    ``ONTO_DETECTOR``: only the first two ask how wide the scanned field is."""
+    return SCANNED_FIELD in values
+
+
 def _minutes_onto_detector(values: Values) -> str:
     """About how long a search for the lenses onto a detector takes."""
     lenses, cubes = values["most_lenses"], values["cubes"]
     minutes = DETECTOR_MINUTES[lenses]
     if cubes == 2:
         minutes = WITH_TWO_CUBES_MINUTES.get(lenses, minutes)
-    if lenses == 2 and values.get("source") == "phantom":
+    if lenses == 2 and is_phantom(values):
         minutes = TWO_BEHIND_AN_OBJECTIVE_MINUTES
     elif lenses == 2 and values["source_mm"] * values["aperture"] < SMALL_GUIDE_MM:
         minutes = SMALL_GUIDE_MINUTES
     if lenses == 2 and not cubes:
-        minutes = TWO_WITHOUT_CUBES_MINUTES[1 + (values["thorlabs"] and values["edmund"])]
+        by_makers = (
+            TWO_WITHOUT_CUBES_BEHIND_AN_OBJECTIVE_MINUTES
+            if is_phantom(values)
+            else TWO_WITHOUT_CUBES_MINUTES
+        )
+        minutes = by_makers[1 + (values["thorlabs"] and values["edmund"])]
     if values["cube"] == ANY_CUBE and cubes:
         if cubes != 1 or lenses not in ANY_CUBE_MINUTES:
             return NOT_TIMED
@@ -498,7 +524,7 @@ def tube_lens_form() -> SearchForm:
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
             "lenses": lens_number_words(
-                values, 3, "", "A third lens is often worth it.", _tube_minutes
+                values, 3, "", "A third lens is often worthwhile.", _tube_minutes
             ),
         }
 
@@ -587,6 +613,7 @@ def tube_lens_form() -> SearchForm:
             ),
             space_row((BEFORE, BETWEEN, BEHIND), 50.0),
             pulse_row(),
+            *limit_rows(FROM_OBJECTIVE),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -660,7 +687,7 @@ def scan_lens_form() -> SearchForm:
             values,
             3,
             "4 or 5 help most over a wide range of colours.",
-            "A third lens is often worth it.",
+            "A third lens is often worthwhile.",
             _scan_minutes,
         )
         angle = f"scans a line {image_mm:.1f} mm long"
@@ -712,6 +739,7 @@ def scan_lens_form() -> SearchForm:
             longest_row(120.0, "from the first glass to the image"),
             space_row((BEFORE, BETWEEN, BEHIND), 25.0),
             pulse_row(),
+            *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -800,6 +828,7 @@ def expander_form() -> SearchForm:
             coating_row(),
             space_row((BETWEEN,), 30.0),
             pulse_row(),
+            *limit_rows(FROM_BEAM),
         ),
         sketch=sketch,
         asked=lambda values: (
@@ -847,7 +876,7 @@ def detector_lens_words(values: Values) -> str:
         values,
         4,  # with one cube or two it brought 6 to 10 points of light in four scenes
         "A fifth helps most with two cubes.",
-        "A fourth lens is often worth it.",
+        "A fourth lens is often worthwhile.",
         _minutes_onto_detector,
     )
 
@@ -868,14 +897,12 @@ def detector_name(values: Values) -> str:
     return "your own detector" if is_own else values["detector"]
 
 
-def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> SearchForm:
-    """Light from a guide, or from the back of an objective, onto a small detector.
+def onto_detector_form(sketch: Callable[[Values], Sketch]) -> SearchForm:
+    """Light from a fibre or a light guide onto a small detector. ``collection_bench_form`` makes the
+    form for the light of a tissue phantom from it.
 
     Parameters
     ----------
-    ceiling : callable
-        From the values, the most of the light (0 to 1) that any lenses could bring to the
-        detector; None if it is not known.
     sketch : callable
         The drawing, from the values: made from what the search itself is given
         (``collection_adapter.sketch_of``), so that the two cannot differ.
@@ -900,40 +927,22 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
         lines = [colours_words(values), time_words(_minutes_onto_detector(values))]
         if values["cubes"]:
             lines.insert(1, _placings(values))
-        most = ceiling(values)
-        if most is not None:
-            best = f"At best {100.0 * most:.0f} % of the light can land"
-            why = "No lens can squeeze light into less space and angle than the detector takes."
-            lines.insert(0, (best, why))
         return lines
 
     return SearchForm(
         ONTO_DETECTOR,
-        "Light onto a small detector",
-        "Collects light from a guide or an objective, through cage cubes.",
+        "Fibre collection system",
+        "Brings the light of a fibre or light guide onto a small detector, through cage cubes.",
         rows=(
             Row(
-                "source",
-                "The light comes from",
-                (
-                    Box(
-                        "source",
-                        CHOICE,
-                        "guide",
-                        choices=(("guide", "a light guide"), ("objective", "an objective")),
-                        tip="Where the light comes from",
-                    ),
-                ),
-            ),
-            Row(
                 "source_mm",
-                "Width of its core",
+                "Width of the guide",
                 (number("source_mm", 5.0, " mm", (0.1, 50.0), 1),),
                 held=EXACTLY,
             ),
             Row(
                 "aperture",
-                "Its NA",
+                "NA of the guide",
                 (number("aperture", 0.59, "", (0.02, 0.95), 2),),
                 held=EXACTLY,
             ),
@@ -987,7 +996,7 @@ def onto_detector_form(ceiling: Ceiling, sketch: Callable[[Values], Sketch]) -> 
             makers_row(),
             coating_row(),
             longest_row(200.0, "from the guide to the detector"),
-            space_row((BETWEEN, BEFORE, BEHIND), 20.0),
+            space_row((BEFORE_DETECTOR, BEFORE_CUBES, BEHIND_CUBES), 20.0, DETECTOR_SPACE_NAMES),
             pulse_row(),
         ),
         sketch=sketch,

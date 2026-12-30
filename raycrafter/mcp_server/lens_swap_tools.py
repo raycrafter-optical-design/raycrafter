@@ -13,6 +13,7 @@ from raycrafter.core.design_request import MAGNIFICATION_TOLERANCE_PERCENT, SMAL
 from raycrafter.core.lens_swap_request import (
     DESIGNS_LISTED,
     PREFERENCE_MARGIN_PERCENT,
+    SWAP_BUILDS,
     complete_request,
 )
 from raycrafter.core.state import state_from_dict
@@ -46,7 +47,7 @@ def lens_swap_job_tools(
         same_kind: bool = False,
         focal_lengths_mm: list[float] | None = None,
         largest_diameter_mm: float | None = None,
-        known_coatings_only: bool = False,
+        known_coatings_only: bool = True,
         allow_discontinued: bool = False,
         designs: int = DESIGNS_LISTED,
         free_space_mm: float | None = None,
@@ -55,6 +56,7 @@ def lens_swap_job_tools(
         pulse_fs: float | None = None,
         longest_pulse_fs: float | None = None,
         pulse_wavelength_nm: float | None = None,
+        builds: int = SWAP_BUILDS,
     ) -> dict:
         """Find the catalogue lenses that do best in the place of one lens (element: index or id) of
         the design, either way round, the gaps set again for each. Runs in the background, about
@@ -94,8 +96,10 @@ def lens_swap_job_tools(
         cylinder, a black box, an objective, a design whose light comes back through its lenses and,
         where the fields fill the stop, a lens that is the stop or stands in front of it are refused.
 
-        Every figure is for lenses made and mounted perfectly, not as built: tell the user, and
-        run the tolerance analysis on the lens they choose.
+        Near the diffraction limit the best lenses are built many times with the design's own tolerances
+        (builds of each; 0 for none) and put in order by the Strehl ratio of the middle build: the notes
+        of the result say so. Otherwise every figure is for lenses made and mounted perfectly: tell the
+        user, and run the tolerance analysis on the lens they choose.
 
         Then lens_swap_search_status(job_id) now and then, lens_swap_search_result(job_id) once it
         is done, and apply_lens_swap(element, found_design, task, design) to put one on the bench.
@@ -128,6 +132,7 @@ def lens_swap_job_tools(
             pulse_fs=pulse_fs,
             longest_pulse_fs=longest_pulse_fs,
             pulse_wavelength_nm=pulse_wavelength_nm,
+            builds=builds,
         )
         request = complete_request(state, request)  # what cannot be done is refused at once
         job_id = jobs.start(state_data, request)
@@ -151,7 +156,8 @@ def lens_swap_job_tools(
 
         designs, best first, each with name, in_words (what it gains over the present lens, and what
         it costs in length, light and pulse stretching: pass this on), rank (designs within 2 % of
-        the best share the first, and so on: a tie), part_number,
+        the best, or 0.02 of its Strehl ratio in builds, share the first, and so on: a tie), builds (each
+        build's Strehl ratio, their middle, low, high and designed; null where none were made), part_number,
         supplier, kind, coating, turned_round, focal_length_mm, diameter_mm, transmission (the least
         over the wavelengths, of its glass and coatings; coating_unknown and absorption_unknown
         mark a guess), gdd_fs2 (how much the whole design stretches a short pulse, at the result's

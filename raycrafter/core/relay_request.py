@@ -10,8 +10,9 @@ Qt code.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from raycrafter.core.build_limits import SCANNER_LIMITS, BuildLimits
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
@@ -105,6 +106,7 @@ class RelayRequest(SearchLimits):
     objective_na: float | None = None
     objective_angle_deg: float | None = None
     next_mirror: str | None = None
+    build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
     field_deg: float | None = None
     beam_diameter_mm: float | None = None
@@ -140,6 +142,18 @@ class RelayRequest(SearchLimits):
     def arrives_at(self) -> str:
         """The plane where it is judged, in words."""
         return "the back aperture" if self.next_mirror is None else "the next mirror"
+
+    @property
+    def takes_beam_mm(self) -> float | None:
+        """The widest beam that what the light goes to takes in; None for a next mirror that is not named."""
+        from raycrafter.core.scan_lens_request import widest_beam_mm
+        from raycrafter.lenscatalog.scanners import find_scanner
+
+        if self.next_mirror is None:
+            return self.back_aperture_mm
+        if self.next_mirror == PLAIN:
+            return None
+        return float(widest_beam_mm(find_scanner(self.next_mirror), 0.0))
 
     @property
     def clear_diameter_needed_mm(self) -> float:

@@ -69,7 +69,7 @@ def test_an_agent_picks_a_mount_for_the_design_or_for_one_run():
     )
     assert data["tolerance_set"]["mount"] == "custom_machined"
     assert tools.get_tolerances()["mount"] == "thorlabs_parts"  # the saved set is as it was
-    assert tools.set_tolerances(mount="custom_machined")["gap_mm"] == 0.05
+    assert tools.set_tolerances(mount="custom_machined")["gap_mm"] == 0.1
 
 
 def test_a_run_may_change_its_inputs_without_changing_the_saved_set():

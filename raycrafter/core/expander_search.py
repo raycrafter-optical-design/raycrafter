@@ -340,7 +340,7 @@ def _measured(
     )
     gaussian_through = 1.0 - math.exp(-2.0 * candidate.rim_room**2)
     state, measures, expander, spacing = measure_expander(
-        state, candidate.parts, catalog, request.one_spacing, gaussian_through
+        state, catalog, request.one_spacing, gaussian_through
     )
     notes = list(candidate.any_coating_notes)
     assert request.ratio is not None
@@ -428,6 +428,8 @@ def _add_as_built(
     """Work out a design's quality as built, or note why it cannot be; it is given up once it is
     clearly behind ``best``."""
     assert isinstance(design, ExpanderDesign) and design.expander is not None
+    assert design.state is not None
+    design.state = request.build_limits.put_on(design.state)
     state, lights = _as_judged(design)
     try:
         built, travel_mm = expander_as_built(
@@ -758,7 +760,7 @@ def find_beam_expanders(
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer "
             "for a design clearly behind the best, each at its worst wavelength; good is from "
-            f"{GOOD_STREHL:g}. {tolerance_sentence(has_image=False)}"
+            f"{GOOD_STREHL:g}. {tolerance_sentence(request.build_limits, has_image=False)}"
         )
     if not stopped:
         stopped = advise_designs(

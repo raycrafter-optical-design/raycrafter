@@ -42,7 +42,7 @@ WINDOW = "window"
 PAST = "past search"
 NOTHING_YET = (
     "No search for lenses has finished in this session. The user starts one in the window with "
-    "Analyse > Lens optimiser or Analyse > Optimise several gaps; include_past=true lists those "
+    "Optimise > A new design or Optimise > Gaps; include_past=true lists those "
     "saved in earlier sessions; or start one yourself with a start_..._search tool (then the "
     "result is yours, not the user's)."
 )
@@ -61,10 +61,19 @@ STALE_JOB_REASON = (
     "The design has changed since this search was started, perhaps to what it found: its figures are "
     "about the design as it was then."
 )
-NOT_FOR_AGENTS = ("drawing", "lengths")  # of a design: they are for the figure
+NOT_FOR_AGENTS = (
+    "drawing",
+    "lengths",
+    "builds",
+    "builds_set",
+    "builds_unset",
+)  # of a design: they are for the figures
 ALL = "all"  # instead of the keys of designs: every one in full, and what was searched
 # What a design that is not given in full has, and how many of its facts, as beside its drawing
-IN_BRIEF = ("key", "title", "name", "value", "low", "high", "tie_group", "doubt", "warning")
+IN_BRIEF = (
+    *("key", "title", "name", "value", "low", "high", "in_builds"),
+    *("tie_group", "doubt", "warning"),
+)
 FACTS_IN_BRIEF = 6
 LEFT_OUT = (
     "In brief only: {keys}. Their parts with the gaps and which way round each lens is, their other "
@@ -461,11 +470,13 @@ def plain_report(
             report,
             designs=tuple(map(bare, report.designs)),
             beside=tuple(map(bare, report.beside)),
+            own=tuple(map(bare, report.own)),
         )
     )
     plain["notes_of_every_design"] = of_every
     plain["designs"] = given(zip(plain["designs"], report.designs, strict=True))
     plain["beside"] = given(zip(plain["beside"], report.beside, strict=True))
+    plain["own"] = given(zip(plain["own"], report.own, strict=True))
     plain["try_instead"] = [
         {"value": value, "advice": advice} for value, advice in report.try_instead
     ]
@@ -486,7 +497,7 @@ def _in_brief(design: ReportedDesign) -> dict:
         "places": {where: value for where, value in design.places},
         "facts": {fact.name: fact.value for fact in design.facts[:FACTS_IN_BRIEF]},
         **({"new_lens": design.swapped.part_number} if design.swapped else {}),
-        **({"notes": list(design.notes)} if design.title else {}),
+        **({} if design.tie_group else {"notes": list(design.notes)}),
     }
 
 

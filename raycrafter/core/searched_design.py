@@ -27,7 +27,8 @@ from raycrafter.core.fast_trace import Light
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.quick_builds import Builds, simulated_builds
+from raycrafter.core.quick_builds import Builds, Setter, simulated_builds
+from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
 from raycrafter.core.transmission import compute_transmission
@@ -104,6 +105,13 @@ class AsBuilt:
         Which, from 1; None if only the image plane was moved.
     by_place : list of AsBuiltAt
         The same builds at each place of the image, or of an expander at each wavelength.
+    each : list of float
+        The worst Strehl ratio of every build.
+    each_unset : list of float
+        The same builds with the scanner left where it was put; empty for a search without one, or if it
+        cannot be moved.
+    scanner : ScannerFigures or None
+        What setting the scanner does (``scanner_setting``).
     """
 
     median_strehl: float
@@ -117,6 +125,9 @@ class AsBuilt:
     shimmed_gap: bool
     adjusted_gap: int | None = None
     by_place: list[AsBuiltAt] = field(default_factory=list)
+    each: list[float] = field(default_factory=list)
+    each_unset: list[float] = field(default_factory=list)
+    scanner: ScannerFigures | None = None
 
 
 @dataclass
@@ -193,7 +204,7 @@ def reported_fields(light: Light) -> tuple[float, ...]:
     return REPORTED_FIELDS if light.field_deg > 0.0 else REPORTED_FIELDS[:1]
 
 
-def _set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
+def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
     """Give a model the task's beams: one field per reported angle and wavelength, defined in
     the pupil, ``pupil_distance_mm`` in front of the first lens."""
     model.set_source_gap_locked(False)
@@ -259,7 +270,7 @@ def build_design(
             model.flip_lens(model.state.elements.index(lens))
     for index, gap_mm in enumerate(gaps_mm):
         model.set_gap(index, float(gap_mm))
-    _set_light(model, light, pupil_distance_mm)
+    set_light(model, light, pupil_distance_mm)
     model.set_image_z(_last_glass_z(model.state) + float(image_behind_mm))
     return model.state
 
@@ -284,7 +295,7 @@ def build_bought_lens(
         # A black-box tube lens is placed for light that comes from its image side
         # (``whitebox.is_usually_flipped``); here the light comes from the objective.
         model.flip_lens(0)
-    _set_light(model, light, pupil_distance_mm)
+    set_light(model, light, pupil_distance_mm)
     model.autofocus(move_source=False, criterion=focusing.FOCUS_ON_WAVEFRONT)
     return model.state
 
@@ -318,14 +329,14 @@ def refocus(state: OpticalState, light: Light) -> float:
 
 def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Callable) -> list[float]:
     """Per reported field, the worst of its wavelengths. The fields are ordered by position,
-    then by wavelength (``_set_light``)."""
+    then by wavelength (``set_light``)."""
     table = np.asarray(values, dtype=float).reshape(-1, wavelength_count)
     return [float(worst(row)) for row in table]
 
 
 def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
     """What RayCrafter's analyses say of a design built by ``build_design`` or
-    ``build_bought_lens`` (its fields must be those ``_set_light`` gives)."""
+    ``build_bought_lens`` (its fields must be those ``set_light`` gives)."""
     wavelength_count = len(light.wavelengths_nm)
     field_count = len(reported_fields(light))
     # The focal length is that of the selected beam's wavelength: the middle one
@@ -419,6 +430,7 @@ def _as_built_of(builds: Builds, wavelengths_nm: list[float]) -> AsBuilt:
         shimmed_gap=builds.adjusted_gap is not None,
         adjusted_gap=None if builds.adjusted_gap is None else builds.adjusted_gap + 1,
         by_place=_by_place(builds),
+        each=[float(value) for value in worst],
     )
 
 
@@ -439,6 +451,7 @@ def as_built(
     progress: Callable[[float, str], None] | None = None,
     stop: Callable[[], bool] | None = None,
     is_behind: Callable[[AsBuilt], bool] | None = None,
+    setter: Setter | None = None,
 ) -> AsBuilt:
     """The quality of a design as built: the builds of the tolerance analysis's Monte Carlo, with
     the design's default tolerances and mount, judged at ``wavelengths_nm``. They are traced with
@@ -459,6 +472,8 @@ def as_built(
     is_behind : callable, optional
         Asked of the numbers so far after every ``FEWEST_BUILDS`` builds; True ends it there, to
         save the time of a design that is clearly behind another.
+    setter : Setter, optional
+        As for ``quick_builds.simulated_builds``.
 
     Raises
     ------
@@ -481,7 +496,7 @@ def as_built(
     # (the catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
     gc.freeze()
     try:
-        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell):
+        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell, setter):
             gc.collect()
             found = _as_built_of(so_far, wavelengths)
             if is_behind is not None and is_behind(found):

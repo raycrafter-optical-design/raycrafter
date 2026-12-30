@@ -28,9 +28,9 @@ from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
 ADJUSTMENTS_SHARE = 0.12  # of a search's time, taken from that of the builds
-NOT_ASKED_SENTENCE = "What to make adjustable was not worked out (adjustments=False)."
+NOT_ASKED_SENTENCE = "Compensators were not looked for (adjustments=False)."
 NEEDS_BUILDS_SENTENCE = (
-    "What to make adjustable was not worked out: it needs the quality as built (as_built=True)."
+    "Compensators were not looked for: that needs the quality as built (as_built=True)."
 )
 
 Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
@@ -127,7 +127,7 @@ def _adjustments_sentence(has_image: bool) -> str:
         else ""
     )
     return (
-        f"What to make adjustable (adjustments): each design is compared on the same {BUILDS} "
+        f"Compensators (adjustments): each design is compared on the same {BUILDS} "
         f"simulated builds with only {focus} set, then with one more gap set or one lens centred, "
         f"then two; an adjustment that adds less than {WORTH_STREHL:g} is left out. "
         f"{CHECKED_BUILDS} of the builds were traced to check. What each adds is counted from the "
@@ -192,12 +192,12 @@ def advise_designs(
             design.adjustments = advice
         except Stopped:
             covered.append(
-                f"Stopped while what to make adjustable was worked out: {number} of "
+                f"Stopped while looking for compensators: {number} of "
                 f"{len(designs)} designs have it."
             )
             return True
         except ValueError as reason:
-            design.notes.append(f"What to make adjustable is not known: {reason}")
+            design.notes.append(f"The compensators are not known: {reason}")
     covered.append(_adjustments_sentence(has_image))
     return False
 
@@ -249,6 +249,7 @@ def compare_lens_counts(
     impossible: dict[int, str] | None = None,
     counts: Sequence[int] = LENS_COUNTS,
     most_possible: int | None = None,
+    first: FoundDesign | None = None,
 ) -> None:
     """Fill in a result's best design with each number of lenses, the advice, and what lenses
     without a coating for the wavelengths gain.
@@ -257,7 +258,7 @@ def compare_lens_counts(
     ----------
     result : TubeLensResult
         Changed.
-    judged, searched, impossible, counts
+    judged, searched, impossible, counts, first
         As ``lens_counts.quality_by_lens_count``.
     beside : sequence of (FoundDesign or None, str)
         The simple designs it is compared with, those there are.
@@ -271,7 +272,7 @@ def compare_lens_counts(
         result.covered.append(result.other_coatings)
     known = [(design, what) for design, what in beside if design is not None]
     result.by_lens_count = quality_by_lens_count(
-        judged, known, searched, impossible, result.designs, counts, result.stopped
+        judged, known, searched, impossible, result.designs, counts, result.stopped, first=first
     )
     rows = result.by_lens_count
     if result.stopped and sum(row.strehl is not None for row in rows) < 2:

@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+from raycrafter.core.bench_tolerances import IMAGE, LIGHT, judged_by, starting_errors
+from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.state import state_from_dict
 from raycrafter.core.tolerance_advice import result_and_advice
 from raycrafter.core.tolerance_analyses import (
@@ -25,6 +27,8 @@ from raycrafter.core.tolerance_analyses import (
     ToleranceResult,
     run_tolerance_analysis,
 )
+from raycrafter.report.bench_tolerance import light_report, parallel_report
+from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_report import build_tolerance_report
 from raycrafter.worker_process import (
     WorkerProcess,
@@ -56,6 +60,7 @@ class ToleranceProcess(WorkerProcess):
         on_page: Callable[[int], None],
         monte_carlo: bool = True,
         partial_every: int = PARTIAL_EVERY_BUILDS,
+        light: dict | None = None,
     ) -> dict:
         """Run a design's tolerance analysis, writing its report to ``report_path`` as it goes,
         and return every number of it.
@@ -77,6 +82,9 @@ class ToleranceProcess(WorkerProcess):
             False to leave out the Monte Carlo.
         partial_every : int
             How many builds between the pages written while the Monte Carlo runs.
+        light : dict, optional
+            For a design that collects light: its ``errors`` (``BuildErrors`` by name) and how its
+            detector ``moves``.
 
         Raises
         ------
@@ -98,6 +106,7 @@ class ToleranceProcess(WorkerProcess):
                 "monte_carlo": monte_carlo,
                 "path": str(report_path),
                 "partial_every": partial_every,
+                "light": light,
             },
             on_progress=news,
         )
@@ -134,6 +143,23 @@ def _answer(request: dict, replies: TextIO) -> dict:
         builds = 0 if result.monte_carlo is None else result.monte_carlo.builds
         replies.write(progress_line(*latest, report_builds=builds))
         replies.flush()
+
+    kind = judged_by(state)
+    if kind != IMAGE:
+        try:
+            if kind == LIGHT:
+                asked = request.get("light") or {}
+                errors = BuildErrors(**asked["errors"]) if asked else starting_errors(state)
+                page, numbers = light_report(
+                    state, request["title"], errors, asked.get("moves", FIXED), progress
+                )
+            else:
+                page, numbers = parallel_report(state, request["title"], progress)
+        except ValueError as error:
+            return {"refused": str(error)}
+        data = data_script(numbers, state, request["title"])
+        write_page(path, page.replace("</body>", f"{data}</body>", 1))
+        return {"result": numbers, "report_builds": 0}
 
     try:
         result = run_tolerance_analysis(

@@ -38,8 +38,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
   report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
   (``raycrafter.gui.tolerance_actions``).
-- Analyse > Lens optimiser… searches the catalogue for a design
-  (``raycrafter.gui.search_actions``), and Analyse > Optimise several gaps… sets the gaps of
+- Optimise > A new design… searches the catalogue for a design, and A better lens for one lens
+  (``raycrafter.gui.search_actions``); Optimise > Gaps… sets the gaps of
   the bench together (``raycrafter.gui.gaps_window``).
 - Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
@@ -233,13 +233,13 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
-        self.lessons = LessonActions(self)  # Teaching > Optics tutorials
+        self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self.gaps_window: GapsWindow | None = None  # so is this one
         self.parts_window: PartsListWindow | None = None  # and this one
-        self.lens_searches = SearchActions(self)  # Analyse > Lens optimiser
+        self.lens_searches = SearchActions(self)  # Optimise > A new design, A better lens
         # Why analyses mean nothing for the design, by plot name (``update_tab_availability``)
         self.unavailable: dict[str, str] = {}
         # The last exact redraw's trace (at the evaluation plane), with the state it traced.
@@ -253,6 +253,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.optomech_drawer.dismissed.connect(self.tools.escape)
         self.instrument_drawer.dismissed.connect(self.tools.escape)
         self.scanner_drawer.dismissed.connect(self.tools.escape)
+        self.polarisation_drawer.dismissed.connect(self.tools.escape)
         self.custom_drawer.dismissed.connect(self.tools.escape)
         self.objective_drawer.dismissed.connect(self.tools.escape)
         self._build_menus()
@@ -491,12 +492,12 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.image_window.raise_()
         self.image_window.activateWindow()
 
-    def show_gaps_window(self) -> None:
-        """Optimise several gaps… (Analyse, and a gap's menu): the form, search and result of
-        ``raycrafter.gui.gaps_window``."""
+    def show_gaps_window(self, element_index: int | None = None) -> None:
+        """Optimise several gaps… (Analyse, and a gap's menu, whose gap is then ticked): the form,
+        search and result of ``raycrafter.gui.gaps_window``."""
         if self.gaps_window is None:
             self.gaps_window = GapsWindow(self)
-        self.gaps_window.open_on_bench()
+        self.gaps_window.open_on_bench(element_index)
 
     def show_parts_window(self) -> None:
         """View > Parts list…: what to buy for the design (``raycrafter.gui.parts_list_window``)."""
@@ -986,7 +987,6 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.design_bar.refresh,  # whether the bench is now an edited design
             lambda: self.side_view.set_glass_hatching(self.glass_readout.refresh()),
             self.collection_readout.refresh,
-            self.phantom_readout.refresh,
             self.phantom_results.refresh,  # the phantom's light, in a thread
             self.field_editor.follow_phantom,
             self.scattered_light.refresh,
@@ -1029,6 +1029,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.instrument_drawer.set_open(widget is self.instrument_panel)
         self.docked.make_room()
         self.scanner_drawer.set_open(widget is self.scanner_browser)
+        self.polarisation_drawer.set_open(widget is self.polarisation_browser)
         self.custom_drawer.set_open(widget is self.custom_parts_panel)
         self.objective_drawer.set_open(widget is self.objective_panel)
         self.source_button.button.setChecked(widget is self.field_editor)
@@ -1038,6 +1039,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
             self.optomech_browser,
             self.instrument_panel,
             self.scanner_browser,
+            self.polarisation_browser,
             self.custom_parts_panel,
             self.objective_panel,
         ):

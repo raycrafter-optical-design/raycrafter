@@ -10,12 +10,13 @@ It has no Qt code.
 
 from __future__ import annotations
 
-import re
+import math
 from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core.lens_counts import COUNT_WORDS
+from raycrafter.core.build_limits import FROM_SCANNER
+from raycrafter.core.lens_counts import BEST, BEST_OF_FEWER, COUNT_WORDS, MORE_LENSES
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import (
@@ -35,7 +36,6 @@ from raycrafter.core.scan_lens_request import widest_beam_mm
 from raycrafter.core.scan_relay_form import (
     PLOSSLS_KEY,
     RELAY_ROOM,
-    SYMMETRIC_KEY,
     TWICE_KEY,
     WANDER,
     angle_at_mirror_deg,
@@ -96,16 +96,21 @@ TIMES = {READ: 32.0, SEARCH: 1420.0, CHECK: 230.0, BUILD: 150.0, ADJUST: 166.0}
 # the first focal length takes longest, and the lists of single parts more than their share)
 SEARCH_BAR = (0.0, 0.1, 0.2, 0.33, 0.43, 0.53, 0.67, 0.77, 0.87, 1.0)
 SEARCH_TIME = (0.0, 0.2, 0.3, 0.51, 0.575, 0.66, 0.78, 0.845, 0.94, 1.0)
-NAMES = {**STAGE_NAMES, SEARCH: "Try scan lenses and tube lenses together"}
+NAMES = {**STAGE_NAMES, SEARCH: "Trying scan and tube lens pairs"}
+MIRROR_NAMES = {
+    **NAMES,
+    SEARCH: "Trying relay lens pairs",
+}  # between scan mirrors neither is a tube lens
 # What the engine is doing (the first words that fit), and how the window says it
 DOING = (
     ("same lenses", "the same lenses in both halves"),
     ("adding", "adding up the errors of both"),
     ("moving", "setting the gaps of the best"),
     ("exchanging", "changing one lens at a time in the best"),
-    ("", "each part by itself"),
+    ("", "optimising each element"),
 )
 SET_PARALLEL = "the distance between scan lens and tube lens"
+SET_PARALLEL_TO_MIRROR = "the distance between the two relay lenses"
 
 
 # ---------------------------------------------------------------------------- the form
@@ -163,7 +168,10 @@ def _usual_length_mm(values: Values) -> float | None:
 
 def request_of(values: Values) -> RelayRequest:
     """What the form asks for."""
-    limits = {**request_limits({**values, "free_space": False}), "free_space_mm": values["room_mm"]}
+    limits = {
+        **request_limits({**values, "free_space": False}, FROM_SCANNER),
+        "free_space_mm": values["room_mm"],
+    }
     return RelayRequest(
         back_aperture_mm=light_goes_onto_mm(values),
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,
@@ -195,15 +203,10 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_relay(request_of(values))
-    reporter = Reporter(
-        request,
-        lambda design: _facts(design, request),
-        "at the worst scan angle and the worst colour",
-        shown_as=_up_to_the_objective,
-        set_parallel=SET_PARALLEL,
-    )
+    reporter = reporter_of(request)
     keys = tuple(TIMES)
-    teller = Teller(tuple(NAMES[key] for key in keys), tuple(TIMES.values()), news)
+    names = MIRROR_NAMES if onto_mirror(values) else NAMES
+    teller = Teller(tuple(names[key] for key in keys), tuple(TIMES.values()), news)
     bounds = _bounds()
 
     def progress(fraction: float, text: str) -> None:
@@ -229,7 +232,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
 
     def on_better(design: FoundDesign) -> None:
         built = design.measures.as_built is not None
-        teller.best = reporter.design(design, "best", FOUND, 1, built)
+        teller.best = reporter.design(design, "best", FOUND, 1, built, _title(design))
         teller.measure = reporter.measure([teller.best], built)
 
     asked = asked_in_words(values)
@@ -240,6 +243,17 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     if not result.designs:
         return _nothing(asked, result, reporter)
     return _report(asked, result, reporter)
+
+
+def reporter_of(request: RelayRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(
+        request,
+        lambda design: _facts(design, request),
+        "at the worst scan angle and the worst colour",
+        shown_as=_up_to_the_objective,
+        set_parallel=SET_PARALLEL if request.next_mirror is None else SET_PARALLEL_TO_MIRROR,
+    )
 
 
 def _bounds() -> dict[str, tuple[float, float]]:
@@ -260,7 +274,6 @@ def _bounds() -> dict[str, tuple[float, float]]:
 def _beside(result: RelayResult) -> list[Beside]:
     """What the designs are compared with, in the order of the list."""
     beside = [
-        Beside(result.symmetric, SYMMETRIC_KEY, SIMPLE, "Best symmetric"),
         Beside(result.apart, APART_KEY, SIMPLE, "Each chosen alone"),
     ]
     bought = result.bought_lens
@@ -271,9 +284,15 @@ def _beside(result: RelayResult) -> list[Beside]:
     return beside
 
 
+def _title(design: FoundDesign) -> str:
+    """What marks a design found in the list: that it is symmetric, and how few lenses that takes."""
+    assert isinstance(design, RelayDesign)
+    return design.symmetric_words
+
+
 def _with_notes(report: SearchReport, result: RelayResult, request: RelayRequest) -> SearchReport:
-    """The report with what the user must check in the notes of every design, and the other lenses to
-    buy in those of the one shown."""
+    """The report with what the user must check in the notes of every design, the other lenses to buy
+    in those of the one shown, and the symmetric designs marked."""
     others = [
         f"{each.name} (fills {_share(each)}"
         + (
@@ -298,7 +317,10 @@ def _with_notes(report: SearchReport, result: RelayResult, request: RelayRequest
 
     return replace(
         report,
-        designs=tuple(map(noted, report.designs)),
+        designs=tuple(
+            replace(noted(shown), title=_title(design))
+            for shown, design in zip(report.designs, result.designs, strict=True)
+        ),
         beside=tuple(map(noted, report.beside)),
     )
 
@@ -331,7 +353,9 @@ def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResul
     if result.stopped:
         why = "You ended the search before it had found a design."
     else:
-        why = "No scan lens and tube lens of the catalogue do all this together."
+        pair = "scan lens and tube lens" if request.next_mirror is None else "pair of relay lenses"
+        verb = "do" if request.next_mirror is None else "does"
+        why = f"No {pair} of the catalogue {verb} all this together."
         twice = result.scan_lens_twice
         if twice is not None:
             through = twice.measures.light_through >= ALL_THE_LIGHT
@@ -368,17 +392,16 @@ def _take(result: RelayResult, report: SearchReport) -> str:
         None,
     )
     if chosen is None or not chosen.position:  # it is not in the list
-        return advice[max(advice.rfind("Take "), 0) :]
+        return advice[max(advice.rfind(BEST), 0) :]
     design = report.designs[chosen.position - 1]
     figure = report.measure.text(design.value) + (
         " in practice" if report.measure.in_practice else ""
     )
-    start = "Of the designs found, take" if _twice_words(result) else "Take"
-    said = f"{start} {COUNT_WORDS[chosen.lenses]}: {figure}."
-    more = re.search(r"A further lens may gain more: allow \d+\.", advice)
-    return f"{said}{why_not_the_first(result, list(report.designs))}" + (
-        f" {more.group()}" if more else ""
-    )
+    start = BEST_OF_FEWER if f"{BEST_OF_FEWER}: " in advice else BEST
+    start += " found" if _twice_words(result) else ""
+    said = f"{start}: {COUNT_WORDS[chosen.lenses]}, {figure}."
+    more = f" {MORE_LENSES}" if MORE_LENSES in advice else ""
+    return f"{said}{why_not_the_first(result, list(report.designs))}{more}"
 
 
 def _share(design: RelayDesign) -> str:
@@ -440,16 +463,10 @@ def _twice_words(result: RelayResult) -> str:
 
 def _symmetry_words(result: RelayResult) -> str:
     """What symmetry costs, or that the best design is symmetric; empty where the beam's width
-    changes. Why there is no symmetric relay is said with what was searched."""
-    best, symmetric = result.designs[0], result.symmetric
-    assert isinstance(best, RelayDesign)
-    if symmetric is None and not best.is_mirror_pair:
+    changes. Why no design is symmetric is said with what was searched."""
+    if result.symmetric is None:
         return ""
-    said = result.symmetry.replace(" as built", " in practice").replace(" on paper", "")
-    names = [design.name for design in result.designs]
-    if symmetric is not None and symmetric.name in names:  # it has no entry of its own then
-        said += f" It is number {names.index(symmetric.name) + 1} in the list."
-    return said
+    return result.symmetry.replace(" as built", " in practice").replace(" on paper", "")
 
 
 def _housing_words(request: RelayRequest) -> str:
@@ -463,12 +480,11 @@ def _housing_words(request: RelayRequest) -> str:
 
 
 def _searched(result: RelayResult) -> list[str]:
-    """What the engine says of the lists it made, without the sentences for scripts, and why there is
-    no symmetric relay to compare with."""
+    """What the engine says of the lists it made, without the sentences for scripts, and why no
+    design is symmetric."""
     said = [said for said in result.covered if said.startswith(("The lists were", "Their wave"))]
-    best = result.designs[0]
-    if result.symmetric is None and isinstance(best, RelayDesign) and not best.is_mirror_pair:
-        said += [result.symmetry] if result.symmetry else []
+    if result.symmetric is None and result.symmetry:
+        said.append(result.symmetry)
     return said
 
 
@@ -486,7 +502,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
         Fact(
             "Beam moves by",
-            f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)",
+            f"{relay.wander_mm:.2f} mm ({100.0 * relay.wander_share:.1f} %)"
+            if math.isfinite(relay.wander_share)
+            else "not known: no light arrives",
             (
                 f"on {plane}, over the scan"
                 + (
@@ -500,7 +518,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         Fact(
             "Focal lengths",
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
-            "scan lens and tube lens",
+            "scan lens and tube lens"
+            if request.next_mirror is None
+            else "first and second relay lens",
         ),
         Fact("Length", f"{relay.relay_length_mm:.0f} mm", f"scanner to {goal}"),
         Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),

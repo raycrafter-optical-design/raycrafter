@@ -56,6 +56,7 @@ from raycrafter.core.collection_scene import (
     check_scene,
     cube_choices,
 )
+from raycrafter.core.collection_sizes import KEPT_OF_SIZE, compares_sizes, first_sizes, size_of
 
 DESIGNS_WANTED = 10
 FEWER_KEPT = 4  # the same of each smaller number of lenses
@@ -78,6 +79,9 @@ MORE_REFINED = 4
 # small guide 21,000 pairs may bring the 98.01 % of the very best, and ten that bring 98.01 % are
 # soon found: the search went on for minutes, for nothing
 HARDLY_BETTER = 0.002
+# The same for the best with each size of first lens (``collection_sizes``), which is for comparison
+# only: once it has not changed for ``QUIET_OF_SIZE`` batches, its pairs count for the ten best alone
+HARDLY_BETTER_OF_SIZE, QUIET_OF_SIZE = 0.01, 6
 LOWEST_BOUND = 0.02  # pairs that cannot deliver this share are never tried
 BOUNDS_SHARE = 0.25  # of the progress bar
 TRIPLES_SHARE = 0.4  # of the rest: three lenses in the placing given, before others are grown
@@ -153,7 +157,8 @@ class SearchOutcome:
     trials : int
         Designs traced.
     complete : bool
-        Two lenses: True if no untried pair's bound is above the tenth best (``HARDLY_BETTER``). One that was looked at
+        Two lenses: True if no untried pair's bound is above the tenth best (``HARDLY_BETTER``),
+        whatever the size of its first lens (``by_size`` is not proven to be the best). One that was looked at
         counts as tried, though it may still be better.
     highest_bound_left : float
         The highest bound among the pairs not tried (0 if there is none); NaN for more lenses,
@@ -163,6 +168,11 @@ class SearchOutcome:
     fewer : dict
         More than two lenses: by each smaller number of lenses the ``FEWER_KEPT`` best that the
         search found on its way, each with the placing it stands in (its ``choice`` is not used).
+    by_size : dict
+        Behind an objective: by each size of the first lens (``collection_sizes``) the
+        ``KEPT_OF_SIZE`` best designs, by their choice and lenses.
+    fewer_by_size : dict
+        The same of designs with fewer lenses than were asked for, each with the placing it stands in.
     orders_left_out : int
         Five lenses: orders among the cubes that were not tried, as they do much worse with four.
     stopped : bool
@@ -184,6 +194,8 @@ class SearchOutcome:
     seconds: float = 0.0
     placings: list[PlacingFound] = field(default_factory=list)
     fewer: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
+    by_size: dict[int, dict[tuple[int, tuple[int, ...]], Candidate]] = field(default_factory=dict)
+    fewer_by_size: dict[int, list[tuple[Prepared, Candidate]]] = field(default_factory=dict)
     orders_left_out: int = 0
 
     @property
@@ -200,6 +212,24 @@ class SearchOutcome:
         self.leaders = sorted([*self.leaders, *some_light], key=lambda each: -each.ranking)[
             :LEADERS_KEPT
         ]
+        if self.prepared and compares_sizes(self.scene):
+            for each in some_light:
+                self._add_to_size(each)
+
+    def _add_to_size(self, found: Candidate) -> None:
+        """Take in a design among the best with its size of first lens."""
+        first = self.prepared[found.choice].rows[found.chosen[0]]
+        mine = self.by_size.setdefault(size_of(first.diameter_mm), {})
+        key = found.choice, found.chosen
+        if key in mine and mine[key].ranking >= found.ranking:
+            return
+        mine[key] = found
+        if len(mine) > KEPT_OF_SIZE:
+            del mine[min(mine, key=lambda each: mine[each].ranking)]
+
+    def best_of_size(self, size: int) -> float:
+        """The best ranking found with a size of first lens; -1 while there is none."""
+        return max((each.ranking for each in self.by_size.get(size, {}).values()), default=-1.0)
 
     def add_fewer(self, prepared: Prepared, found: Sequence[Candidate]) -> None:
         """Take in designs with fewer lenses than were asked for, all of one placing."""
@@ -207,6 +237,23 @@ class SearchOutcome:
         known += [(prepared, each) for each in found if each.score > 0.0]
         known.sort(key=lambda each: -each[1].ranking)
         del known[FEWER_KEPT:]
+
+    def add_fewer_by_size(self, prepared: Prepared, found: Sequence[Candidate]) -> None:
+        """Take in the same among the best with their size of first lens, each group of lenses once."""
+        for each in found:
+            if each.score <= 0.0:
+                continue
+            size = size_of(prepared.rows[each.chosen[0]].diameter_mm)
+            known = self.fewer_by_size.setdefault(size, [])
+            known.append((prepared, each))
+            known.sort(key=lambda one: -one[1].ranking)
+            met = set()
+            once = []
+            for placing, one in known:
+                if (id(placing), one.chosen) not in met:
+                    met.add((id(placing), one.chosen))
+                    once.append((placing, one))
+            self.fewer_by_size[size] = once[:KEPT_OF_SIZE]
 
     def add_once(self, found: Sequence[Candidate]) -> None:
         """``add`` for designs that may have been met before: each is kept once, with the better
@@ -262,7 +309,8 @@ def search_collection(
 
     choices = cube_choices(scene)
     outcome = SearchOutcome(scene, ceiling(scene), highest_bound_left=0.0)
-    outcome.complete = len(scene.slots) == 2  # until it is stopped; more lenses never are
+    # Until it is stopped; more lenses never are, nor pairs of which most are only looked at
+    outcome.complete = len(scene.slots) <= 2 and not scene.images_back
     best: list[Candidate | None] = [None]  # that ``on_better`` was last told of
     furthest = [0.0]  # the progress told last: a guess that turns out too high waits
     for number, choice in enumerate(choices):
@@ -282,12 +330,14 @@ def search_collection(
         place = len(outcome.prepared)
         outcome.prepared.append(prepared)
         with Workers(prepared, threads) as workers:
-            if prepared.slot_count == 2:
+            # imported here, as these modules use this one's workers
+            from raycrafter.core import collection_growth, collection_into_guide, collection_triples
+
+            if collection_into_guide.is_into_guide(prepared):
+                collection_into_guide.search_into_guide(outcome, place, workers, report, must_stop)
+            elif prepared.slot_count == 2:
                 _search_pairs(outcome, place, workers, report, must_stop)
             else:
-                # imported here, as these modules use this one's workers
-                from raycrafter.core import collection_growth, collection_triples
-
                 if prepared.slot_count == 3:
                     few = outer_lenses or (
                         collection_triples.FIRST_LENSES,
@@ -429,6 +479,16 @@ def trial_order(prepared: Prepared, bound: np.ndarray) -> np.ndarray:
     return np.concatenate([order[highest], np.delete(order, highest)])
 
 
+def _next_batch(order: np.ndarray, sizes: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """The next ``BATCH`` pairs to try, and the others: the first of ``order``, or as many of each
+    size of first lens, so that the best of each is known early and its poor pairs are dropped."""
+    if sizes is None:
+        return order[:BATCH], order[BATCH:]
+    of_each = [np.flatnonzero(sizes == size) for size in np.unique(sizes)]
+    chosen = np.sort(np.concatenate([places[: BATCH // len(of_each)] for places in of_each]))
+    return order[chosen], np.delete(order, chosen)
+
+
 def _search_pairs(
     outcome: SearchOutcome,
     choice: int,
@@ -451,15 +511,27 @@ def _search_pairs(
     at_first = max(len(order), 1)
     is_tried = np.zeros(len(flat_bound), dtype=bool)
     has_cubes = any(prepared.scene.spacers)
+    sizes = first_sizes(prepared) if compares_sizes(prepared.scene) else None
+    settled: dict[int, tuple[float, int]] = {}  # the best of each size, and the batch it is from
     batch = 0
     while True:
-        order = order[flat_bound[order] >= outcome.tenth_ranking + HARDLY_BETTER]
+        least = np.full(len(front), outcome.tenth_ranking + HARDLY_BETTER)
+        for size in [] if sizes is None else np.unique(sizes).tolist():
+            # Or the best with its size of first lens, until that has not changed for a while
+            now_best, before, since = outcome.best_of_size(size), *settled.get(size, (-1.0, batch))
+            if now_best > before + HARDLY_BETTER:
+                before, since = now_best, batch
+            settled[size] = before, since
+            if now_best < 0.0 or batch - since < QUIET_OF_SIZE:
+                of_size = now_best + HARDLY_BETTER_OF_SIZE
+                least[sizes == size] = min(outcome.tenth_ranking + HARDLY_BETTER, of_size)
+        order = order[flat_bound[order] >= least[order // len(back)]]
         if not len(order):
             break
         if must_stop():
             outcome.stopped = True
             break
-        now, order = order[:BATCH], order[BATCH:]
+        now, order = _next_batch(order, None if sizes is None else sizes[order // len(back)])
         chosen = np.stack([front[now // len(back)], back[now % len(back)]], axis=1)
         worth = WORTH_MORE_STARTS * max(outcome.tenth_ranking, 0.0)
         least_look = 0.0

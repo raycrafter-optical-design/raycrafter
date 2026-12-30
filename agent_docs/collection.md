@@ -3,9 +3,9 @@
 ## Scope
 `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
-`c.collection_triples` `c.collection_growth` `c.collection_results` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
+`c.collection_triples` `c.collection_growth` `c.collection_sizes` `c.collection_into_guide` `c.collection_results` `c.detector_window` `c.collection_build_errors` `c.collection_photons` `c.bench_tolerances` `c.collection_builds` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
-`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom`.
+`test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom` `test_collection_first_lens` `test_collection_into_guide`.
 
 ## Map
 - The housing of a named detector (`c.detector_parts`, bench.md) cuts what is delivered here, in `phantom_footprint` and in
@@ -41,7 +41,7 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   `ct.collection_search_worker`: a `BackgroundJobs` kind; stop = a file, as the gap search; every design saved as a project, opened with
   `load_project`). Pipeline:
   - `c.collection_scene`: `CollectionScene` (plain frozen dataclasses: `GuideSource`, parts = `LensSlot` | `CageCube` | `GlassCube` in
-    order, `DetectorChoice` by part or size, `clearance_mm` 2 (no free space or pulse limit as in the other searches; the docstrings say so), `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
+    order, `DetectorChoice` by part or size, `clearance_mm` 2, `free_space_mm` at `free_space_at` (`FREE_PLACES`: beside the first or last cube, or before the detector; all code takes a gap's least air from `air_behind_mm`, `air_in_front_mm`, `air_to_detector_mm`), no pulse limit (it does not matter for collected light), `wavelengths_nm`, `suppliers`, `preferred_supplier` + `preference_margin_points`,
     `longest_mm`); `recipe_a(...)` makes the usual ones; `check_scene` refuses with a plain reason (1 or 5+ slots, a cube first or
     last, a glass cube, a dichroic passed (tilted plate), a medium, unknown parts and suppliers, values that are no numbers); `cube_choices` names every `ANY_CUBE` (all of
     one cage size); `ceiling` = size x NA the detector takes through its housing over the guide's (`detector_samples`);
@@ -91,11 +91,11 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     on 16384 with the 3 coating variants (in a mount: `score`, `score_range`, JSON `delivered_in_mount`; then through the whole glass: `whole_glass_score`, `delivered_through_whole_glass`), `first_try` (the same ACL condenser twice, steep sides facing; a
     biconvex f 25-50 between for three; one of `designs` if the search lists the same lenses, with the better gaps: `first_try_is_listed`), `design_state` (guide + lenses + cage-cube instruments + detector), `collection`'s check
     (`checked`, through the whole glass), `in_order` (`rank`: within `SAME_SHARE` = 1 point of the best of the tie, coatings as assumed for both, so no chains and
-    overlapping coating ranges are NOT a tie; a tie is ordered by `room_for_error`: the share kept with lenses at
-    90 % of their clear aperture and the detector at 80 % of its size, same gaps), `c.collection_words` `statement` (what was searched and what not; `complete`,
+    overlapping coating ranges are NOT a tie; a tie is ordered by `FoundDesign.forgives`: what nine
+    of ten simulated builds reach, `c.collection_builds`, for a guide's light too), `c.collection_words` `statement` (what was searched and what not; `complete`,
     `untried_at_most`), `result_to_plain`. Fewer lenses than asked for: `SearchOutcome.fewer` (the best few of each number, from the parents'
     pools), tuned and scored as the others, the best of each always listed; `by_lens_count` + `lens_count_advice` by `LIGHT_RULE`. A design's own order: `FoundDesign.scene.parts` / `parts_in_order` (never read the asked scene's for it); `placing_lines` = best of each order.
-  - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm)` ->
+  - **A tissue phantom behind an objective as the source** (recipe B, `c.collection_phantom`): `phantom_source(OS, field_width_mm, room_mm, to_first_lens_mm)` ->
     `PhantomSource` (the bench up to the objective's back, as JSON text, so scenes stay hashable; the emitter a disc as wide as the scanned field;
     `Bench.phantom_light`; plain data `kind: "phantom"`, which the MCP tool fills from the design). What stands behind the objective is dropped; the objective =
     the marked back aperture, else a datasheet or ideal objective. `collection_problem.source_rays` hands out rays for either source. Photons:
@@ -106,6 +106,20 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
     fullest cells (rings x sines x turns), counted on the photons that fill them, so rather too high; `ceiling` is the same curve at the detector's size x NA.
     The bound forwards only counts rays; `PHOTON_ERROR` 0.015 in place of `RAY_ERROR`. Starts: `PHANTOM_STARTS` (the light of each angle meets on the
     detector, or the objective's back imaged there). One wavelength. A datasheet or ideal objective ends at its back aperture (`is_without_glass`), often inside the real housing: form and notes say so. Left out: the objective's own glass losses, light not even about the axis (in the bound only).
+  - **The first lens behind an objective** (#616; the form has it, `collection_bench_form.TO_LENS`, 80 mm or where the bench's next lens stands):
+    `PhantomSource.to_first_lens_mm` = exactly there (`first_reach_mm` 0: least and most of the first gap are one, in starts, bounds, look-ups and tuning alike;
+    pairs also start with the objective's back imaged on the detector, `IMAGE_STARTS_MM`); None + `room_mm` = searched, for scripts. A slot in front of the first cube
+    `stands_in_the_open`: diameters to `OPEN_LENS_MM` 50.9, focal lengths to 200. So a slot's lenses depend on its place: `Prepared.by_place`, read by `placed`.
+    `c.collection_sizes`: the first lens's sizes (to 1", 30 mm, 1.5", 2"), each with its own best designs (`SearchOutcome.by_size`): designs with fewer lenses too (`fewer_by_size`, `_Growth._pool_of_size`); a stopped search gives no advice on size (`size_advice`). Pairs are dropped
+    against the best of their size where that is less than the tenth best; more lenses: `_Growth._search_sizes` settles the best placing again for each size.
+    The best of each is always listed (`with_each_size`: may make the list longer than ten); `by_first_lens_size` + `first_lens_advice`, `SearchReport.first_sizes` (second row of the
+    window's strip). `into_first_lens` = the light inside its clear aperture. The dichroic in that space is not modelled; notes and window say so.
+  - **Into a light guide behind an objective, no cube** (#616, `c.collection_into_guide`; scene from `collection_scene.into_guide`): the detector is a round
+    `DetectorChoice(size_mm, numerical_aperture)`; `detector[3]` of the trace is its steepest slope, and `detector_samples` / `ceiling` keep to it; an opened design has
+    `Detector.acceptance_na`. One lens: every lens x a 1-D search of the guide's distance, complete. `images_back` (4f pair): needs `to_first_lens_mm`; the guide always stands
+    in the pair's first-order image of the objective's back (`gaps_at_image`), so one gap is free; every pair looked at with 8 photons, the best tenth of each size of first lens
+    with 64, the best 400 of each size searched (`tuned_at_image`, also the final tuning). Not proven best: `complete` False, no bound left (nan). No `by_lens_count`, no first try.
+    Form `collection_bench_form.into_guide_form` (`PHANTOM_INTO_GUIDE`), one card with the detector's (`PATHS`); `is_into_guide(values)`.
   - **Another score or source** (recipes C to E): the loop, the dropping, the workers, stop and statement need only a prepared
     task, a bound per pair and a function scoring a batch; `Rays` may be any ray set with weights.
   - **Checks on the full catalogue** are scripts (minutes each; results in evaluation#318 Jobs 26 B, 27 and 30): the eight scenes of Job 26 A,
@@ -202,7 +216,22 @@ Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_s
   of the photons going, up to the OBA only the collected ones; `STEPS_PER_GAP` points a gap (straight lines, z = median).
   `ray_z_mm`/`ray_y_mm` (surfaces x rays, NaN after a stop; the `SAMPLE_RAYS` are stratified by where each photon stops, `MIN_RAYS_PER_FATE` a fate, so the sample over-represents rare fates: where light goes, not how much, #333); `AngleHistogram`s `leaving_tissue` (in the tissue, 1 deg)
   and `leaving_objective` (after the objective's last surface, 0.25 deg; 4 bins = `scattered_rays_at`'s 1 deg, Fig. 5b);
-  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). Fold mirrors -> `unavailable_reason`.
+  `acceptance_deg` (axis fan from the tissue top, 0.1 deg steps). A folded path is given straight on; at a mirror the radius is on the plane
+  through its middle (`_on_plane`), not on the tilted face.
 
 ## Log
 In `log/collection.md`: read it only before changing or reversing a decision; add new entries there.
+- **Simulated builds of a path behind a phantom** (the light guide's search still has room for error): `c.collection_build_errors` `BuildErrors`
+  (limits, form values `build_*`, words; in `scene.build_errors`), `c.collection_photons` `Traced` (photons through a bench, counted on a detector),
+  `c.collection_builds` `BuildablePath`, `simulated` (200 builds; as placed, and adjusting the detector in x, y and z within 2 mm and its housing), `one_at_a_time`,
+  `curve`, `where_light_goes`. Draws come from a fixed seed and the part's role: the page repeats the list's figures. `FoundDesign.builds`; ties are
+  ordered by `at_least` (nine builds in ten). A user's own path gets the same. Tests `test_collection_builds`.
+  `Builds.along/across/moves`, `reaches(way)`: the same builds with the detector moved along the axis, across it or both;
+  `scene.detector_moves` (form row, starts at nothing) says which one the designs are ordered by.
+- `c.bench_tolerances` (#611): `judged_by(state)`: image, light or parallel; `scene_of_bench`: the bench's own light and detector as a
+  `CollectionScene`. `r.bench_tolerance` `light_report`, `parallel_report`: the comparison page for one design (`own_notes`), made in
+  the tolerance worker. `g.light_tolerance_dialog` asks for the limits. Agents' `run_tolerance_analysis` still does images only. Tests `test_bench_tolerances`.
+- **A detector's own window** (`detector_parts.json` `window`, `DetectorHousing.window`; the PDA45 has one, its coating assumed): `c.detector_window`. In
+  the trace it is in `PathData.detector` (`_through_window`, `_on_detector(detector, variant, ...)`; callers give where the ray would land WITHOUT it), so
+  every design has the same one; `BuildablePath` and the judging of a user's design take it off the bench first (`without_window`, `is_own_window`).
+  `design_state` puts it on the bench as an ordinary element. `is_own_window`: by its label, within `NEAR_ITS_SEAT_MM` of its seat, or in the housing. Tests `test_detector_window`.

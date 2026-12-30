@@ -37,6 +37,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import gaps, return_pass
+from raycrafter.core.availability import collects_light
+from raycrafter.core.collection import compute_collection
 from raycrafter.core.design_check import DesignCheck, as_near, best_of, check_design, still_near
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.design_request import DesignRequest, checked_request
@@ -68,6 +70,9 @@ MOST_CHECKED = 24  # designs, if none of those does by the full check what the s
 SAMPLE_SEED = 593  # the same request always gives the same result
 
 Progress = Callable[[float, str], None]
+
+# A loss of light on the detector of more than this is warned of, in percent of all the light
+LIGHT_LOST_PERCENT = 0.5
 
 
 @dataclass(frozen=True)
@@ -124,6 +129,10 @@ class GapsOptimisation:
     trials: int
     design: str
     scanner_not_imaged: bool = False
+    light_on_detector: tuple[float, float] | None = None  # the share before and after, 0 to 1
+    detector_not_checked: bool = (
+        False  # there is a detector, and what reaches it was not worked out
+    )
     light_note: str = ""  # on a tissue phantom's rays (``emitter_points.held_cone_note``)
 
     @property
@@ -139,7 +148,23 @@ class GapsOptimisation:
     def notes(self, gap_names: Mapping[int, str] | None = None) -> list[str]:
         """What the user should know about the result, in sentences. ``gap_names`` has what to
         call the gaps, by the element in front; without it they are called by its number."""
-        notes = [f"Target not met: {target.describe()}" for target in self.after.missed]
+        notes = []
+        if self.light_on_detector is not None and self.improved:
+            before, after = (100.0 * share for share in self.light_on_detector)
+            now = f"{after:.1f} % of the light reaches the detector, and {before:.1f} % before"
+            if after < before - LIGHT_LOST_PERCENT:
+                now = (
+                    f"Less light on the detector: {now}. The gaps were set for the sharpest spot, "
+                    "which is not what gives a detector the most light: do not use them for that"
+                )
+            notes.append(now)
+        elif self.detector_not_checked and self.improved:
+            notes.append(
+                "The gaps were set for the sharpest spot, not for the most light on the detector: "
+                "compare the light collected before and after. For the most light, search in "
+                "Optimise > A new design\u2026, which looks for the lenses too"
+            )
+        notes += [f"Target not met: {target.describe()}" for target in self.after.missed]
         if self.after.task.met and self.after.missed:
             notes.append(
                 "Of the designs found that are nearest to the targets, this one has the best light"
@@ -315,6 +340,7 @@ def optimise_gaps(
     chosen, after = _best_checked(checked_in_full(state, request, current, before, search, stopped))
     same, unsettled = _agreement(search.ends, chosen)
     at_limit = np.minimum(chosen - shortest, longest - chosen) < AT_BOUND_TOLERANCE_MM
+    light = _light_on_detector(state, request, chosen)
     report(1.0, "Done")
     return GapsOptimisation(
         request=request,
@@ -333,7 +359,26 @@ def optimise_gaps(
         design=design,
         scanner_not_imaged=request.goal == COLLIMATE and has_scanners(state),
         light_note=held_cone_note(state),
+        light_on_detector=light,
+        detector_not_checked=collects_light(state) and light is None,
     )
+
+
+def _light_on_detector(
+    state: OpticalState, request: DesignRequest, gaps_mm: np.ndarray
+) -> tuple[float, float] | None:
+    """The share of a light guide's light that reaches the detector, with the gaps as they are and with
+    these (#611: the sharpest spot can halve it); None if there is no guide and detector, or it
+    cannot be worked out. A tissue phantom's takes too long to do here."""
+    if not collects_light(state) or state.light_guide is None:
+        return None
+    changed = copy.deepcopy(state)
+    set_design_gaps(changed, request, gaps_mm)
+    found = [compute_collection(each) for each in (state, changed)]
+    if any(each.unavailable_reason for each in found):
+        return None
+    before, after = (float(each.delivered) for each in found)
+    return before, after
 
 
 def checked_in_full(

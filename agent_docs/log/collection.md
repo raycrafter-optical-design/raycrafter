@@ -27,7 +27,7 @@ Fourier plane (the relay's back aperture) the shape barely changes with scatteri
 (image) the halo grows.
 
 ### 261209 The phantom's scattered light drawn as a 90 % envelope (demo)
-D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric; no fold mirrors. Agent's choice, open to change.
+D: `c.scattered_paths`: radius holding 90 % of the photons going, up to the OBA of those collected only, behind it of those still going; symmetric about the axis (radius, not y); geometric. At a mirror the radius is that on the plane through its middle, not on its tilted face, where the photons' z spreads by the beam's width. Agent's choice, open to change.
 W: Rob: the side view showed only the ballistic light. All escaped photons in front of the objective would fill the view (most leave at angles it does not take); y percentiles would put the band inside the ballistic marginal rays at a filled pupil.
 
 ### 261212 Focus measured about the ideal image of each photon's emission point (#339, #336)
@@ -106,3 +106,35 @@ D: the photons at the objective's back stand in place of the guide's rays; one s
 D: the bound from the last lens takes the light in the fullest cells of size x NA (`most_light_in`), as this light is densest in the middle; where in doubt it is too high. No design of eight searches came above it.
 N: `phantom_objective_rays` hands the photons out with the least scattered first. A list cut short made every share 2 points too high; the check on the bench showed it. Permute before cutting.
 D: the bench is asked, not copied, by the form; what stands behind the objective is dropped. Rejected: a source of stored rays in the scene (hundreds of kB for each job and project).
+
+### 261229 The phantom's collection path: exact first distance, wide first lenses, best of each size (#616)
+D (Rob): the first lens stands exactly where the user says, 80 mm behind the objective to start with; lenses in front of the first cube may be up to 2" wide, those behind
+it fit the cage; all sizes are searched and the best of each is shown; the dichroic between objective and first lens is ignored, and the result says so.
+W: 12.5 mm, NA 0.8 water objective, 0.8 mm field, 300 um deep in LS100, C4W, PMT5101/M, two Thorlabs lenses, first at 100 mm: 82 % with 2", 75 % with 1".
+D: focal lengths to 200 mm in front of the first cube. W: at 100 mm the best has f 60, at 250 mm f 100; 300 and 400 found the same designs.
+
+### 261229 The phantom's light into a light guide: one lens or a 4f pair, no cube (#616)
+D (Rob): a drop-down on the phantom card: onto a detector through cage cubes, or into a light guide of a given width and NA. There by one lens, so that the light scans over
+the guide's face, or by a short 4f pair that images the back aperture onto it.
+D: the pair's guide always stands in the first-order image; only lenses and their spacing are searched. W: otherwise the search trades the image away for light, and it is no 4f.
+D: a rule of thumb (few photons, then more), no bound. W: with one free gap all pairs can be looked at: 341,000 in 20 s, with the same ten designs as 64 photons for every pair.
+W: 12.5 mm, NA 0.8 water, 0.8 mm field, 5 mm NA 0.59 guide, Thorlabs: one lens 79 %, a pair 86 %.
+
+### 261229 Simulated builds in place of room for error behind a phantom, and a comparison page about light
+D (Rob): 200 builds with limits on the form: objective 1 mm off centre; lenses 0.15 mm, 10', 0.5 mm along the axis; detector 0.5 mm in x, y, z. Agent's
+additions: focal length 1 %, mirrors tilt 10'. Near-ties are ordered by what nine builds in ten reach. The comparison leaves out image quality.
+W: room for error (lenses at 90 %, detector at 80 % of its size) had no reason behind its numbers, was said nowhere, and cannot stand for an objective off
+centre or a part off along the axis. N: one path fell from 89 to 78 % as placed and kept 90 % with its detector set, so the page gives both.
+The light guide's search keeps room for error until Rob decides.
+
+### 261229 The PDA45's window counts in every design (Rob)
+D: part of the detector in the searches, A-coated (Rob's choice; the maker states borosilicate, n = 1.52, and no coating). W: a user's path had the window
+and those found had not, so the comparison was unfair. N: bare, the window costs 6 to 7 points of light at these angles, coated about 0.5.
+261229 N: the PDA45 window bends steep light, so the size x NA ceiling of the fibre form went from 94.5 to 100 %.
+
+### 261230 Which mount the detector needs, and a tolerance report from the bench (#611)
+D (Rob): give what nine builds in ten reach with the detector fixed, slid along the axis, moved in x and y, and both; not everybody can move it, so the form asks and starts at "not at all", and designs are ordered by the user's own way.
+D: Tolerance analysis on a bench that collects light gives the comparison page for one design, with the builds of the searches, so the two agree. A beam expander is judged on the axis with its spacing set in every build, as its search does.
+N: a detector that is not at its best place gains from being moved even without errors, so nine in ten with it moved can be above "perfect alignment". A detector's acceptance angle is not known to these builds; the page says so.
+D: "most light" is no task of the gap optimiser: its warning names the search instead.
+N: a relay of scanned or tilted beams is no beam expander: judged on the axis alone, one with a Strehl ratio of 0.06 at the ends of its scan was called perfect. It is refused, as before.

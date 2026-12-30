@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from raycrafter.core.build_limits import FROM_SCANNER
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.scan_lens_request import (
     MOST_LENSES,
@@ -106,7 +107,7 @@ def request_of(values: Values) -> ScanLensRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_SCANNER),
     )
 
 
@@ -119,11 +120,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_scan(request_of(values))
-    reporter = Reporter(
-        request,
-        lambda design: _facts(design, request),
-        "at the worst place of the scan and the worst colour",
-    )
+    reporter = reporter_of(request)
     steps = Steps(TIMES, shares_of(request), news)
     asked = scan_lens_form().asked(values)
     try:
@@ -148,6 +145,15 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     )
     left_out = [f"Other scan lenses to buy near this focal length: {others}."] if others else []
     return reporter.report(asked, result, beside, THREES_WORDS, left_out)
+
+
+def reporter_of(request: ScanLensRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(
+        request,
+        lambda design: _facts(design, request),
+        "at the worst place of the scan and the worst colour",
+    )
 
 
 def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:

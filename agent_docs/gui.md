@@ -243,12 +243,14 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
-- Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the Mirror button's menu (`MIRROR_FAMILY`; no key), `cube_actions`
+- Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the wave plates' button's menu (`POLARISATION_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
-- Wave plates and polarisers (#592): a button of their own under Window, `POLARISATION_FAMILY` (`Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
+- Wave plates and polarisers (#592): a button under Window that the cube shares, `POLARISATION_FAMILY` (the plates alone: `PLATE_TOOLS`; `Tool.ADD_HALF_WAVE_PLATE`, `ADD_QUARTER_WAVE_PLATE` (shown at start, `SHOWN_AT_START`), `ADD_POLARISER`; no keys; `POLARISATION_KINDS` gives the kind each adds; another kind chosen in the bar while placing changes the tool too), `polarisation_actions`
   (`PolarisationActions`: as `CubeActions`; a new wave plate is for the selected fld's wavelength until the user gives one), `polarisation_settings`
   (`PolarisationPlateSettings`). An angle without front or back (axis, linear light) is a `bar_controls.DirectionBox`: Qt's wrapping stuck at 0. On Linux the window is never narrower than the bar's page + 21 px (macOS does not count the page), and text is wider: hence `MaterialChoice(compact=True)` (the window's page too) and the narrower coating box beside a custom glass; the pages stay below 1015 px on a Mac.
+  Catalogue parts: `polarisation_parts_browser` (`PolarisationPartsBrowser`, `DrawerPage`; `MW.polarisation_drawer`) opens with these tools and the cube's; "Custom" (default) = the bar's settings. `chosen_part()` is read by
+  `polarisation_actions._next_plate` and `cube_actions._next_elements`; the bar's controls the maker decides are greyed. `specs_table` (`SpecsTable`) shows a part's figures, here and in the scanner drawer.
   How the light starts: `source_polarisation_row` (`SourcePolarisationRow`), under the beam profile in the field editor's settings.
   What becomes of it: "Polarisation 94.5% left" ("left", or it reads as a degree of polarisation; with its range if uncertain) in `glass_readout` (its own readout beside "Glass/coatings"; `refresh` is slow path, `refresh_polarisation` runs at every change but a drag's, as no ray is traced: an arrow held down keeps the slow path waiting) and `polarisation_table`
   (`PolarisationTable`) in `glass_dialog`; neither shows for a design with nothing polarised; both do without any glass.
@@ -368,8 +370,6 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `steady_text`: `SteadyWidths` / `draw_steady`: numbers that change without moving what is beside them (equal digits, room kept, percentages with room for 88.8 %). The status bar's readouts are laid out and painted with it (`status_readouts.readouts_that_fit`, `paint_readouts`); use it for any other painted line of live numbers.
 - `glass_readout`: `GlassReadout` the button at the right of the status bar (glass and coating transmission and
   GDD of the selected fld; a microscope objective not counted in the transmission, and labelled so, as in the report (#527); a datasheet objective is said once ahead of both numbers (beside the GDD if there is no transmission; twice where the transmission also leaves out glass whose GDD counts); slow path only; hidden with no real glass; with a black box: "Glass/coatings - (black box)   GDD ..." and the reason in the tooltip, #289; "Transmission" renamed in #301).
-- `phantom_readout`: `PhantomReadout`, "Tissue phantom: <name>" left of the light delivered, only while the design has
-  one (2p_tissue_phantom #16; read only, text from `c.phantom_settings.phantom_summary`, tooltip just the phantom's name; slow path). The phantom is chosen in the field editor's "Light" drop-down (`phantom_editor`).
 - `phantom_editor`: `PhantomEditor`, the phantom's controls (2p_tissue_phantom #71), a page of `FieldEditor.values_stack`
   shown while "Light" is "Tissue phantom (beta)" (`PHANTOM_LIGHT`; brief tooltips on the values, CLAUDE.md "Tooltips are
   brief labels"). `FieldEditor.on_light_kind_changed` calls `switch_on` (preset shown, default `DEFAULT_PRESET`) + object
@@ -408,7 +408,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
-  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 1.54 ± 0.02% of emitted" in the
+  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 76.0% of collected light   98.0% excl. transmission losses" (the phantom is not named in the status bar: Rob) in the
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.
@@ -420,10 +420,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (Rob 261209: for the web report).
 - `collection_readout`: `CollectionReadout`, "Light delivered 92.0%" left of it, a flat button that opens
   `light_delivered_dialog` (`LightDeliveredDialog`, #429: all losses against rays only, where rays are lost, each lens's
-  coating and loss; with a phantom the share at each place) (#301, `c.collection`; object points
+  coating and loss; with a phantom `show_phantom`: the shares of the light collected, less losses then rays only (bold: what the optics can be improved by), then under a dark rule (`_Table.show_sections`) the share of all emitted at each place) (#301, `c.collection`; object points
   only; slow path, `MW.update_slow_plots`; ~80 ms behind an ideal objective, the rays leaving the objective are kept so
   a downstream edit is quicker; `window_replicates`: one sampling, not four, with a black box in the objective). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `light_tolerance_dialog` (#611): the same entry for a design that collects light (`bench_tolerances.judged_by`).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances, `mount` drop-down
   that fills them from `c.mount_presets` or shows "Your own values", #259, compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
@@ -436,7 +437,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
   scripting.md); `AgentLink` wires it. A report reopened from the submenu (`reopen`) takes its
   place, read from the page (`r.tolerance_data`, #296); one without numbers is `unreadable_report`.
-- `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Analyse > Optimise several gaps…
+- `gaps_window` (#593): `GapsWindow` (`MW.gaps_window`, made by `MW.show_gaps_window`; Optimise > Gaps…
   and every gap's menu, `MENU_ENTRY`): form, search, result and Apply in one non-modal window. It starts from
   `c.design_form`, runs `ct.gap_search_jobs` (polled by a timer; Stop is `finish_early`; `last_found` and `last_failed` are kept for agents whatever the form shows, `open_searches`; its worker stands by while it is
   open, `keep_ready`; closing it or MW kills the worker, `leave_no_process`), and follows the bench on the slow path while open (`bench_settled`); it starts anew when none of its elements is left (another file). The magnification follows the bench too, until the user gives one. A result shows until the form is changed;
@@ -448,7 +449,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `search_window` (#593): `SearchWindow(searches, drawings, past)`: the one window that searches the catalogue, in four steps
   (choose, values, search, compare). It knows only `c.search_report` (bench.md), is
   not modal, goes on searching while closed, and emits `design_opened(OS)`. "All searches" is on every page; a search under way goes on, one at a time, and `RunningBar` says so. `search_actions` `SearchActions`
-  (`MW.lens_searches`; Analyse > Lens optimiser…) makes it, without a parent so that either window can be in front, with
+  (`MW.lens_searches`; Optimise > A new design…) makes it, without a parent so that either window can be in front, with
   `ct.lens_search_jobs` (a worker stands by while it is open), opens a design as one undo step (`model.replace_bench`; "Lock
   focus" is let go if it would move the image plane, and undo takes it again: `MW.lock_focus_set_for_design`), and ends the
   search and every process when MW closes (`stop`). Tests `test_search_actions`. Its parts:
@@ -461,13 +462,15 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
-  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row (the two relays side
-  by side), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
+  side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row, or four with more than six cards (a family of searches has one card,
+  `choose_card` goes to the one used last; a card whose search the bench lacks something for is greyed, `ChoiceCard.look_again`), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
   `test_search_window` `test_housing_dialog`.
   Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
-  change of a value, and again at the click), `results` (what is shown for each search, `ShownResult`: each with its own designs).
-  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. Tests `gui/test_past_searches`.
+  change of a value, and again at the click), `trash` (removed ones go to the system's Trash; on Linux deleted after asking; tests use the fixture `private_trash`), `results` (what is shown for each search, `ShownResult`: each with its own designs).
+  `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. `own_designs` (#609; judging gives way to a new search and starts again after it; a result opened again keeps its `ShownResult` while a design is on its way to it): `OwnDesignButton` (menu: bench, named designs,
+  file), `OwnDesignPanel` (on `RunningPage`), `JudgingLine` (keeps its room), `OwnDesigns` (queue, one job at a time; writes the past search again).
+  A report with one more design: `ComparePage.update_report`, which keeps ticks and selection. Tests `gui/test_own_designs`. Tests `gui/test_past_searches`.
   For agents (#608, scripting.md): `open_searches` `open_searches(MW)` gives what this window and `gaps_window` hold and run, closed or
   not; `AgentLink` wires it. It reads `results` (each `ShownResult` has `asked`, what it was started with, and `ended_at`), `ended`,
   `last_failure` (until the next start), and first calls `poll`, so that a search that has just ended is not told as under way. A new
@@ -543,7 +546,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   rays. View > Focus guides (`MW.focus_guides_action`, on by default, kept in `window_settings`, `SHOWN_KEY`).
   Slow path only (`MW.update_focus_guides`, well under 1 ms); the fast path clears them while `MW.is_dragging` (`MW.clear_focus_guides`), so a drag never computes
   them. Drawn from `SV.drawn_state` (the x-z section in the view from above).
-- `lesson_actions`: Teaching > Optics tutorials (`LessonActions`: server, signals for the page's
+- `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`, which may switch the mode; the lesson's end puts the
   mode back); MW's `analysis_tab_widgets`,
   `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
@@ -689,8 +692,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
   `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
   #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, #592), the Mirror
-  button `MIRROR_FAMILY`; Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, beam splitter cube, #592); Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
@@ -893,3 +895,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 
 ## Log
 In `log/gui.md`: read it only before changing or reversing a decision; add new entries there.
+
+- `g.result_files`: the *Save* button of the results (file, ticked benches, all benches; #620). In the list a design's builds
+  are bars (`search_list._paint_builds`), with a dashed line for perfect alignment (Rob: no other line). Figures are said in few
+  words there: a long one takes its room from the drawings and the bars.

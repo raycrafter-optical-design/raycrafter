@@ -135,6 +135,15 @@ def test_the_answer_is_short_and_says_what_it_leaves_out():
         described(held, designs=["found 77"])
 
 
+def test_in_brief_what_sets_a_design_found_apart_is_said_without_its_notes():
+    report = example_report(forms.TUBE_LENS)
+    first, second, *others = report.designs
+    marked = replace(second, title="Symmetric, 1 kind of lens", notes=("Check this.",))
+    report = replace(report, designs=(first, marked, *others))
+    brief = described(finished(report=report))["report"]["designs"][1]
+    assert brief["title"] == marked.title and "notes" not in brief
+
+
 def test_in_brief_the_lens_that_was_exchanged_is_named():
     report = example_report(forms.BETTER_LENS)
     (_, brief, *_) = described(finished(forms.BETTER_LENS, report=report))["report"]["designs"]

@@ -10,34 +10,48 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from raycrafter.control.lens_search_jobs import BetterLensSearch, LensSearchJobs
 from raycrafter.core.better_lens_form import LENS, LONGEST, TIMES
-from raycrafter.core.build_fingerprint import made_with_now
+from raycrafter.core.build_fingerprint import MadeWith, made_with_now
 from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.past_search_words import best_of, said_values
 from raycrafter.core.saved_searches import (
     CANNOT_BE_READ,
+    FROM_ANOTHER_VERSION,
+    NEWER_VERSION,
+    Discard,
     SaidValue,
     SavedSearch,
     clear_searches,
+    export_search,
+    import_search,
     question_of,
     read_result,
     remove_search,
+    rewrite_search,
     save_search,
     saved_searches,
 )
-from raycrafter.core.search_forms import BETTER_LENS
+from raycrafter.core.search_forms import (
+    BETTER_LENS,
+    ONTO_DETECTOR,
+    PHANTOM_INTO_GUIDE,
+    PHANTOM_PATH,
+)
 from raycrafter.core.search_report import (
     RunningSearch,
     Search,
     SearchReport,
+    drawn_straight,
     report_from_plain,
     report_to_plain,
 )
 from raycrafter.core.state import OpticalState, PlacedLens, state_from_dict, state_to_dict
 
+FOR_LIGHT = (ONTO_DETECTOR, PHANTOM_PATH, PHANTOM_INTO_GUIDE)
 LENS_GONE = "Its lens is not on the bench"
 
 
@@ -115,33 +129,64 @@ class PastSearches:
             lens,
         )
 
-    def keep(self, asked: AskedSearch, run: RunningSearch, report: SearchReport) -> None:
-        """Save a search that has ended. One that was ended before it found anything is not kept."""
+    def keep(
+        self, asked: AskedSearch, run: RunningSearch, report: SearchReport
+    ) -> SavedSearch | None:
+        """Save a search that has ended, and return what was saved. One that was ended before it
+        found anything is not kept: None, as where it could not be written."""
         if report.stopped and not report.designs:
-            return
-        form = run.search.form
-        measure, best = best_of(report)
-        saved = SavedSearch(
-            search=form.key,
-            name=form.name,
-            question=asked.question,
-            values=asked.values,
-            asked=asked.line,
-            said=asked.said,
-            made_with=run.made_with or made_with_now(),
-            is_stopped=report.stopped,
-            designs=len(report.designs),
-            measure=measure,
-            best=best,
-            lens=asked.lens,
-        )
-        result = {
-            "report": report_to_plain(report),
-            "designs": run.search.designs_as_plain(),
-            "bench": asked.bench,
-        }
-        save_search(saved, result)
+            return None
+        saved = _saved_of(asked, run.search, report, run.made_with)
+        kept = save_search(saved, _result_of(asked, run.search, report))
         self.refresh()
+        return kept
+
+    def export(
+        self,
+        saved: SavedSearch | None,
+        asked: AskedSearch,
+        search: Search,
+        report: SearchReport,
+        target: Path,
+    ) -> None:
+        """Write a result as it is now to a file of the user's; ``saved`` is what it was kept as, None
+        if it could not be kept.
+
+        Raises
+        ------
+        OSError
+            If it cannot be written.
+        """
+        head = saved or _saved_of(asked, search, report, None)
+        export_search(head, _result_of(asked, search, report), target)
+
+    def bring_in(self, source: Path) -> SavedSearch:
+        """Read such a file, and list it with the past searches.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be read, in words for the user.
+        """
+
+        def check(saved: SavedSearch) -> None:
+            try:
+                self.recall(saved)
+            except ValueError as problem:
+                if NEWER_VERSION in saved.marks(made_with_now()):
+                    raise ValueError(FROM_ANOTHER_VERSION) from problem
+                raise
+
+        saved = import_search(source, check)
+        self.refresh()
+        return saved
+
+    def keep_again(
+        self, saved: SavedSearch, asked: AskedSearch, search: Search, report: SearchReport
+    ) -> None:
+        """Write a saved search again with the designs that the user added to it. Nothing else of it
+        changes, nor its place in the list."""
+        rewrite_search(saved, _result_of(asked, search, report))
 
     # ------------------------------------------------------------------ finding
 
@@ -176,7 +221,10 @@ class PastSearches:
             asked = AskedSearch(
                 saved.values, saved.asked, saved.said, saved.question, result["bench"], saved.lens
             )
-            return RecalledSearch(saved, asked, report_from_plain(result["report"]), found)
+            report = report_from_plain(result["report"])
+            if saved.search in FOR_LIGHT:
+                report = drawn_straight(report, found.design)
+            return RecalledSearch(saved, asked, report, found)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError) as problem:
             # Another version may have written what this one does not know
             raise ValueError(CANNOT_BE_READ) from problem
@@ -240,17 +288,45 @@ class PastSearches:
 
     # ------------------------------------------------------------------ removing
 
-    def remove(self, saved: SavedSearch) -> bool:
-        """Remove one; False if that is not possible."""
-        removed = remove_search(saved)
+    def remove(self, saved: SavedSearch, discard: Discard | None = None) -> bool:
+        """Remove one; False if that is not possible. ``discard``: how, as ``remove_search``."""
+        removed = remove_search(saved, discard)
         self.refresh()
         return removed
 
-    def clear(self) -> bool:
-        """Remove them all; False if that is not possible."""
-        cleared = clear_searches()
+    def clear(self, discard: Discard | None = None) -> bool:
+        """Remove them all; False if that is not possible. ``discard``: how, as ``remove_search``."""
+        cleared = clear_searches(discard)
         self.refresh()
         return cleared
+
+
+def _saved_of(
+    asked: AskedSearch, search: Search, report: SearchReport, made_with: MadeWith | None
+) -> SavedSearch:
+    measure, best = best_of(report)
+    return SavedSearch(
+        search=search.form.key,
+        name=search.form.name,
+        question=asked.question,
+        values=asked.values,
+        asked=asked.line,
+        said=asked.said,
+        made_with=made_with or made_with_now(),
+        is_stopped=report.stopped,
+        designs=len(report.designs),
+        measure=measure,
+        best=best,
+        lens=asked.lens,
+    )
+
+
+def _result_of(asked: AskedSearch, search: Search, report: SearchReport) -> dict[str, Any]:
+    return {
+        "report": report_to_plain(report),
+        "designs": search.designs_as_plain(),
+        "bench": asked.bench,
+    }
 
 
 def _part_at(bench: OpticalState, index: int) -> str:

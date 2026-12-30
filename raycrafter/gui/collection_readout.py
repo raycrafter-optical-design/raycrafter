@@ -169,12 +169,16 @@ class CollectionReadout(QPushButton):
         self.show()
 
     def show_phantom(
-        self, text: str, heading: str = "", rows: Sequence[tuple[str, str]] = ()
+        self,
+        text: str,
+        heading: str = "",
+        collected: Sequence[tuple[str, str]] = (),
+        emitted: Sequence[tuple[str, str]] = (),
     ) -> None:
-        """Show the tissue phantom's light (``gui.phantom_results``) in place of the share, and
-        ``heading`` over ``rows`` (a place and the share reaching it) in the breakdown."""
+        """Show the tissue phantom's light (``gui.phantom_results``) in place of the share, and in
+        the breakdown ``heading`` over its rows (``LightDeliveredDialog.show_phantom``)."""
         self.setText(text)
-        self.dialog.show_phantom(heading or text, rows)
+        self.dialog.show_phantom(heading or text, collected, emitted)
         self.show()
 
     def show_dialog(self) -> None:

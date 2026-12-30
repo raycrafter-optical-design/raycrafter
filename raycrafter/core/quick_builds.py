@@ -28,6 +28,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 import numpy as np
 
@@ -40,22 +41,31 @@ from raycrafter.core.build_model import (
 )
 from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
-from raycrafter.core.state import OpticalState
-from raycrafter.core.tolerance_analyses import (
-    AUTO_PICK_GAIN,
-    FOCAL_TERMS_FOR_PICK,
-    ErrorTerm,
-    error_terms,
-)
+from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, FOCAL_TERMS_FOR_PICK
+from raycrafter.core.tolerance_terms import ErrorTerm, error_terms
+from raycrafter.core.tolerances import compensator_gap_indices
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
     NO_STREHL,
     FieldGrid,
+    best_change_mm,
     field_grid,
+    object_steps_mm,
+    object_travel_mm,
+    with_gap_changed,
 )
 
 Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
+
+
+class Setter(Protocol):
+    """Something set in every build (``scanner_setting.ScannerSetter``)."""
+
+    def prepare(self, grid: FieldGrid) -> None: ...
+
+    def __call__(self, errors: dict[int, ElementErrors]) -> dict[int, ElementErrors]: ...
 
 
 @dataclass
@@ -86,6 +96,7 @@ def simulated_builds(
     builds: int,
     batch: int,
     tell: Callable[[float, str], None],
+    setter: Setter | None = None,
 ) -> Iterator[Builds]:
     """The builds so far, after every ``batch`` of them and at the end (module docstring).
 
@@ -101,6 +112,8 @@ def simulated_builds(
         How many between two results.
     tell : callable
         Told the fraction done and what is being done before each build. It may raise.
+    setter : Setter, optional
+        What the user sets in each build beside the focus: it changes the build's errors.
 
     Raises
     ------
@@ -108,12 +121,8 @@ def simulated_builds(
         If the design cannot be toleranced.
     """
     tell(0.0, "The design as built")
-    grid = field_grid(state, wavelengths_nm)
-    terms = error_terms(state, [])
-    adjusted = _picked_gap(state, grid, terms)
-    if adjusted is not None:  # it has no error of its own
-        shimmed = (adjusted, "gap_mm")
-        terms = [term for term in terms if (term.element_index, term.error) != shimmed]
+    grid, terms, adjusted = prepared(state, wavelengths_nm)
+    shimmed = (adjusted or 0, "gap_mm")
     coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
     generator = np.random.default_rng(state.tolerances.seed)
     errors = generator.uniform(-1.0, 1.0, (builds, len(terms)))
@@ -130,12 +139,53 @@ def simulated_builds(
         except ValueError:  # an error keeps a field's light out: only the focus is set
             adjusted = None
     design_strehl = float(strehl_of_build(state, grid, errors_of(coordinates, nothing[0])).min())
+    if setter is not None:
+        setter.prepare(grid)
     strehl: list[np.ndarray] = []
     for number, row in enumerate(errors):
         tell(number / builds, f"build {number + 1} of {builds}")
-        strehl.append(strehl_of_build(state, grid, errors_of(coordinates, row)))
+        build = errors_of(coordinates, row)
+        strehl.append(strehl_of_build(state, grid, build if setter is None else setter(build)))
         if len(strehl) % batch == 0 or len(strehl) == builds:
             yield Builds(grid, np.array(strehl), design_strehl, adjusted)
+
+
+def prepared(
+    state: OpticalState, wavelengths_nm: list[float]
+) -> tuple[FieldGrid, list[ErrorTerm], int | None]:
+    """What the builds of a design need: where they are judged, the errors, and the gap that is set in each
+    build (its element's index; None if only the focus is), which has no error of its own."""
+    grid = field_grid(state, wavelengths_nm)
+    terms = error_terms(state, [])
+    adjusted = _picked_gap(state, grid, terms)
+    if adjusted is not None:
+        shimmed = (adjusted, "gap_mm")
+        terms = [term for term in terms if (term.element_index, term.error) != shimmed]
+    return grid, terms, adjusted
+
+
+def worst_strehls(
+    state: OpticalState,
+    grid: FieldGrid,
+    terms: Sequence[ErrorTerm],
+    adjusted: int | None,
+    errors: np.ndarray,
+) -> np.ndarray:
+    """The lowest Strehl ratio of builds with chosen errors: a row each, in the order of ``terms``. The focus,
+    and the gap ``adjusted``, are set in each as in ``simulated_builds``."""
+    coordinates: Coordinates = [(term.element_index, term.error) for term in terms]
+    if adjusted is not None:
+        try:
+            model = imaging_model(state, grid, terms, [(adjusted, "gap_mm")])
+            errors = _with_gap_set(
+                state, model, adjusted, np.column_stack([errors, np.zeros(len(errors))])
+            )
+            coordinates = model.coordinates
+        except ValueError:  # as there: only the focus is set
+            pass
+    return np.array(
+        [strehl_of_build(state, grid, errors_of(coordinates, row)).min() for row in errors]
+    )
 
 
 def errors_of(coordinates: Coordinates, row: np.ndarray) -> dict[int, ElementErrors]:
@@ -157,13 +207,10 @@ def strehl_of_build(
         grid = replace(grid, lights=[moved_light(light, source) for light in grid.lights])
     nothing = np.zeros((1, 0))
     try:
+        if grid.sets_object:
+            errors = with_object_set(state, grid, errors)
         build = perturbed(state, errors)
-        first_nm = grid.lights[0].wavelength_nm
-        few = [
-            light
-            for number, light in enumerate(grid.lights)
-            if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
-        ]
+        few = _few_lights(grid)
         rough = imaging_model(build, replace(grid, lights=few), [], [])
         travel_mm = float(rough.best_focus(nothing)[0][0])
         if math.isfinite(travel_mm):
@@ -182,11 +229,38 @@ def strehl_of_build(
     return strehl
 
 
+def _few_lights(grid: FieldGrid) -> list[AnyField]:
+    """Every field at the first wavelength, and the axis at each."""
+    first_nm = grid.lights[0].wavelength_nm
+    return [
+        light
+        for number, light in enumerate(grid.lights)
+        if number % len(grid.points) == 0 or light.wavelength_nm == first_nm
+    ]
+
+
+def with_object_set(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]
+) -> dict[int, ElementErrors]:
+    """A build's errors with the object at its best distance, as ``tolerancing.evaluate_build`` puts it."""
+    few = replace(grid, lights=_few_lights(grid))
+
+    def merit(change_mm: float) -> float:
+        build = perturbed(state, with_gap_changed(errors, SOURCE_INDEX, change_mm))
+        return imaging_model(build, few, [], []).mean_square_as_it_is
+
+    change_mm = best_change_mm(merit, *object_travel_mm(state, errors), *object_steps_mm(grid))
+    return with_gap_changed(errors, SOURCE_INDEX, change_mm)
+
+
 def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]) -> int | None:
     """The gap that best takes up the costliest errors of focal length, if one is worth it."""
+    chosen = compensator_gap_indices(state)
+    if chosen and not grid.sets_object:
+        return chosen[0]  # the design's own choice; one gap is set here
     focal = [term for term in terms if term.error == "focal_length_percent"]
     gaps = [index for index, gap in enumerate(air_gaps(state)[:-1]) if not gap.in_assembly]
-    if not focal or not gaps or not state.tolerances.auto_pick_gap:
+    if grid.sets_object or not focal or not gaps or not state.tolerances.auto_pick_gap:
         return None
     try:
         model = imaging_model(state, grid, focal, [(gap, "gap_mm") for gap in gaps])

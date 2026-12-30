@@ -35,15 +35,20 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture, paint_design
+from raycrafter.gui.own_designs import OwnDesignPanel
 from raycrafter.gui.search_detail import words_label
 from raycrafter.gui.style import section_label, serif_family
 
-MOST_COLUMNS = 3  # of cards; four stand two and two
+MOST_IN_TWO_ROWS = 6  # cards in rows of three; four stand two and two, and more in rows of four
+# How many lines the sentence of a card may need, for cards at least this wide
+SENTENCE_LINES = ((290, 2), (262, 3), (0, 4))
+LINE_PX = 16
 LARGEST_CARD = QSize(440, 340)
+GREYED_OPACITY = 0.3  # of the drawing on a card that cannot be chosen
 NONE_YET = "None yet: the first shows here once it has been checked."
 SWAP_WORDS = (
     "For a better lens in the place of one on your bench, right-click that lens and choose "
-    "<b>Find a better lens\u2026</b>"
+    "<b>Find a better lens\u2026</b>, or open <b>Optimise > A better lens</b>"
 )
 NO_DESIGN, NOTHING_YET = "No design does all of this", "Nothing found yet"
 PROGRESS_STEPS = 1000
@@ -66,20 +71,31 @@ def first_page_drawings() -> dict[str, tuple[FoldedDrawing, int | None]]:
 
 
 class ChoiceCard(QAbstractButton):
-    """One search to choose: its drawing, its name and what it does.
+    """One search to choose, or a family of them: its drawing, its name and what it does.
 
     The card that Enter would choose is lit, and the pointer takes that with it: never two at once.
+    One that the bench lacks something for is greyed, and says what (``SearchForm.missing``).
     """
 
     def __init__(self, form: SearchForm, drawing: FoldedDrawing | None, chosen: int | None) -> None:
         super().__init__()
         self.form, self.drawing, self.chosen = form, drawing, chosen
-        self.setText(form.name)
-        self.setAccessibleDescription(form.sentence)
-        self.setMinimumSize(300, 190)
+        self.sentence = ""
+        self.setText(form.name if form.family is None else form.family.name)
+        self.setMinimumSize(238, 190)
         self.setMaximumSize(LARGEST_CARD)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_again()
+
+    def look_again(self) -> None:
+        """Grey the card if the bench lacks something for its search, or take it back."""
+        form = self.form
+        missing = form.missing()
+        self.sentence = missing or (form.sentence if form.family is None else form.family.sentence)
+        self.setAccessibleDescription(self.sentence)
+        self.setEnabled(not missing)
+        self.setCursor(Qt.CursorShape.ArrowCursor if missing else Qt.CursorShape.PointingHandCursor)
+        self.update()
 
     def enterEvent(self, event: QEnterEvent | None) -> None:
         """The pointer moves the keyboard's place here, from the card or button that had it."""
@@ -114,15 +130,18 @@ class ChoiceCard(QAbstractButton):
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         painter.drawRoundedRect(box, 8, 8)
         inside = box.adjusted(18, 12, -18, -12)
-        words_px = 62
+        lines = next(lines for least_px, lines in SENTENCE_LINES if self.width() >= least_px)
+        words_px = 30 + LINE_PX * lines
         if self.drawing is not None:
             room = inside.adjusted(4, 4, -4, -words_px - 8)
+            painter.setOpacity(1.0 if self.isEnabled() else GREYED_OPACITY)
             paint_design(painter, self.drawing, room, chosen=self.chosen)
+            painter.setOpacity(1.0)
         serif = QFont(serif_family())
         serif.setPixelSize(18)
         serif.setBold(True)
         painter.setFont(serif)
-        painter.setPen(QColor(palette.TEXT))
+        painter.setPen(QColor(palette.TEXT if self.isEnabled() else palette.TEXT_MUTED))
         name = QRectF(inside.left(), inside.bottom() - words_px, inside.width(), 24)
         while serif.pixelSize() > 13 and painter.fontMetrics().horizontalAdvance(self.text()) > int(
             name.width()
@@ -140,7 +159,7 @@ class ChoiceCard(QAbstractButton):
         painter.drawText(
             sentence,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-            self.form.sentence,
+            self.sentence,
         )
         painter.end()
 
@@ -151,7 +170,7 @@ class ChoosePage(QWidget):
     Signals
     -------
     chosen(str)
-        The key of the form of the search that was chosen.
+        The key of the form of the search that was chosen; of a family, that of its first.
     """
 
     chosen = pyqtSignal(str)
@@ -161,7 +180,12 @@ class ChoosePage(QWidget):
     ) -> None:
         super().__init__()
         self.cards: list[ChoiceCard] = []
-        self.columns = 2 if len(forms) == 4 else min(max(len(forms), 1), MOST_COLUMNS)
+        # A family has one card, in the place of its first
+        forms = [
+            form for form in forms if form.family is None or form.family.choices[0][0] == form.key
+        ]
+        most = 3 if len(forms) <= MOST_IN_TWO_ROWS else 4
+        self.columns = 2 if len(forms) == 4 else min(max(len(forms), 1), most)
         self.swap_words = words_label("sliderLabel")
         self.swap_words.setText(SWAP_WORDS)
         layout = QVBoxLayout(self)
@@ -188,8 +212,16 @@ class ChoosePage(QWidget):
             super().keyPressEvent(event)
             return
         step = arrow[0] + self.columns * arrow[1]
-        if 0 <= now + step < len(self.cards):
-            self.cards[now + step].setFocus(Qt.FocusReason.TabFocusReason)
+        there = now + step
+        while 0 <= there < len(self.cards) and not self.cards[there].isEnabled():
+            there += step  # past one that cannot be chosen
+        if 0 <= there < len(self.cards):
+            self.cards[there].setFocus(Qt.FocusReason.TabFocusReason)
+
+    def look_again(self) -> None:
+        """Bring the cards up to date with the bench, which may have changed meanwhile."""
+        for card in self.cards:
+            card.look_again()
 
 
 class StageList(QWidget):
@@ -269,6 +301,7 @@ class RunningPage(QWidget):
         self.best_title = section_label("The best so far", 17)
         self.best_name = words_label()
         self.picture = DesignPicture(150)
+        self.own_designs = OwnDesignPanel()
         self.free_words = words_label("hintLabel")
         self.free_words.setText(
             "You can go on working in the main window, and even close this one: the search goes on."
@@ -277,9 +310,9 @@ class RunningPage(QWidget):
 
         left = QVBoxLayout()
         left.setSpacing(10)
-        left.addWidget(section_label("What it does", 17))
         left.addWidget(self.stages)
         left.addStretch(1)
+        left.addWidget(self.own_designs)
         left.addWidget(self.free_words)
 
         paper = QFrame()
@@ -383,7 +416,7 @@ class NothingPage(QWidget):
         self.title.setText(NOTHING_YET if report.stopped else NO_DESIGN)
         self.why.setText(escape(report.why_nothing))
         self.help_title.setVisible(bool(report.try_instead))
-        self.beside_button.setVisible(bool(report.beside))
+        self.beside_button.setVisible(bool(report.beside or report.own))
         self.searched.setText(" ".join(escape(line) for line in report.searched))
         while (item := self.advice.takeAt(0)) is not None:
             widget = item.widget()

@@ -35,6 +35,7 @@ import numpy as np
 
 from raycrafter.core.back_aperture import back_aperture_index, set_back_aperture
 from raycrafter.core.collection_trace import Rays
+from raycrafter.core.materials import AIR
 from raycrafter.core.phantom_settings import design_phantom, set_emitter
 from raycrafter.core.placement import delete_element
 from raycrafter.core.scattered_collection import (
@@ -84,11 +85,15 @@ class PhantomSource:
         The diameter of the scanned field, in the tissue.
     room_mm : float
         Kept free behind the objective, as for the laser's dichroic.
+    to_first_lens_mm : float or None
+        Exactly how far behind the objective's back the first lens's front vertex stands; None to
+        search that distance too.
     """
 
     bench: str
     field_width_mm: float
     room_mm: float = 0.0
+    to_first_lens_mm: float | None = None
 
 
 def _objective_index(state: OpticalState) -> int | None:
@@ -133,6 +138,8 @@ def _up_to_the_objective(state: OpticalState) -> OpticalState:
     while len(copied.elements) > last + 1:
         delete_element(copied, len(copied.elements) - 1)
     set_back_aperture(copied, last)
+    # The search's lenses stand in air: a medium left there would give the light other angles
+    copied.elements[last].medium_after = AIR
     copied.detector = None
     assert copied.tissue_phantom is not None
     reason = phantom_unavailable_reason(copied, copied.tissue_phantom)
@@ -148,7 +155,10 @@ def field_width_of(state: OpticalState) -> float:
 
 
 def phantom_source(
-    state: OpticalState, field_width_mm: float | None = None, room_mm: float = 0.0
+    state: OpticalState,
+    field_width_mm: float | None = None,
+    room_mm: float = 0.0,
+    to_first_lens_mm: float | None = None,
 ) -> PhantomSource:
     """The source that a bench has: its phantom and its objective, without what stands behind.
 
@@ -160,6 +170,8 @@ def phantom_source(
         The diameter of the scanned field; the bench's emitter's width if left out.
     room_mm : float
         Kept free behind the objective.
+    to_first_lens_mm : float, optional
+        The exact distance to the first lens, which is searched if left out.
 
     Raises
     ------
@@ -173,10 +185,17 @@ def phantom_source(
         raise ValueError(f"The scanned field must be wider than 0, not {width_mm:g} mm")
     if not (math.isfinite(room_mm) and room_mm >= 0.0):
         raise ValueError(f"The room behind the objective cannot be {room_mm:g} mm")
+    if to_first_lens_mm is not None:
+        to_first_lens_mm = float(to_first_lens_mm)
+        if not (math.isfinite(to_first_lens_mm) and to_first_lens_mm > max(room_mm, 0.0)):
+            least = f"more than the {room_mm:g} mm kept free" if room_mm else "more than 0"
+            raise ValueError(
+                f"The distance to the first lens must be {least}, not {to_first_lens_mm:g} mm"
+            )
     set_emitter(copied, "disc", radius_um=0.5 * width_mm * UM_PER_MM)
     copied.image_z = max(copied.image_z, start_z_mm(copied) + 1.0)
     bench = json.dumps(state_to_dict(copied), sort_keys=True)
-    return PhantomSource(bench, width_mm, float(room_mm))
+    return PhantomSource(bench, width_mm, float(room_mm), to_first_lens_mm)
 
 
 @lru_cache(maxsize=8)
@@ -202,6 +221,17 @@ def start_z_mm(state: OpticalState) -> float:
             back_z, last.z + (values.focal_length_mm if aperture_mm is None else aperture_mm)
         )
     return back_z
+
+
+def first_lens_distance_mm(state: OpticalState) -> float | None:
+    """How far behind the objective's back the bench's next lens stands (its front vertex); None if
+    there is none."""
+    index = _objective_index(state)
+    if index is None:
+        return None
+    behind = (each for each in state.elements[index + 1 :] if isinstance(each, PlacedLens))
+    lens = next(behind, None)
+    return None if lens is None else lens.z - start_z_mm(state)
 
 
 def is_without_glass(state: OpticalState) -> bool:
@@ -312,12 +342,18 @@ def figure_rays(source: PhantomSource, part: str = "") -> Rays:
     """The photons of the figure that is given for a design, none of which the search used: all of
     them, or those from the ``CENTRE`` or the ``EDGE`` of the scanned field."""
     photons = _photons(source.bench, FIGURE_SEED)
-    chosen = np.ones(photons.start.shape[1], dtype=bool)
+    return _as_rays(photons.start[:, figure_rays_from(source, part)])
+
+
+def figure_rays_from(source: PhantomSource, part: str = "") -> np.ndarray:
+    """Which of the ``figure_rays`` come from the ``CENTRE`` or the ``EDGE`` (True or False for
+    each); all of them without a part."""
+    place = _photons(source.bench, FIGURE_SEED).place
     if part == CENTRE:
-        chosen = photons.place <= CENTRE_WITHIN
-    elif part == EDGE:
-        chosen = photons.place >= EDGE_FROM
-    return _as_rays(photons.start[:, chosen])
+        return place <= CENTRE_WITHIN
+    if part == EDGE:
+        return place >= EDGE_FROM
+    return np.ones(place.shape, dtype=bool)
 
 
 def share_error(share: float, rays: Rays) -> float:

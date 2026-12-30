@@ -123,6 +123,10 @@ class TubeLensRequest(SearchLimits):
     adjustments : bool
         True to say for each design what to make adjustable (``adjustments``): some 5 s each. It
         needs ``as_built``.
+    fixed_na : bool
+        True where the light has a fixed NA at the focus and a fixed width there, as that of a source
+        that is collimated (``collimator_adapter``): a design is then measured with a beam in
+        proportion to its own focal length. False: every design gets ``beam_diameter_mm``.
     """
 
     focal_length_mm: float
@@ -148,6 +152,7 @@ class TubeLensRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 60
     adjustments: bool = True
+    fixed_na: bool = False
 
     @property
     def clear_diameter_needed_mm(self) -> float:

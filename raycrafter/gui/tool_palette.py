@@ -10,10 +10,9 @@ button) opens it beside the palette.
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
 Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a saved
 assembly (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
-(``APERTURE_FAMILY``), the Mirror button a mirror and a beam splitter cube (``MIRROR_FAMILY``), and
-the button under Window a half-wave plate, a quarter-wave plate and a linear polariser
-(``POLARISATION_FAMILY``, #592). The button's menu chooses which tool it shows and starts it; each
-tool keeps its own shortcut and icon.
+(``APERTURE_FAMILY``), and the button under Window a half-wave plate, a quarter-wave plate, a linear
+polariser and a beam splitter cube (``POLARISATION_FAMILY``, #592). The button's menu chooses which
+tool it shows and starts it; each tool keeps its own shortcut and icon.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -100,11 +99,11 @@ class Tool(Enum):
     ADD_HALF_WAVE_PLATE = "add half-wave plate"
     ADD_QUARTER_WAVE_PLATE = "add quarter-wave plate"
     ADD_POLARISER = "add linear polariser"
+    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_MEDIUM = "immersion medium"
     ADD_APERTURE = "add aperture"
     ADD_OBSTRUCTION = "add obstruction"
     ADD_MIRROR = "add fold mirror"
-    ADD_BEAM_SPLITTER_CUBE = "add beam splitter cube"
     ADD_SCANNER = "add scanner"
     ADD_CAGE_CUBE = "add cage cube"
     ADD_DETECTOR = "add detector"
@@ -155,6 +154,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Add linear polariser",
         "",
     ),
+    Tool.ADD_BEAM_SPLITTER_CUBE: (
+        lambda: beam_splitter_cube_icon(with_menu_mark=True),
+        "Splitter",
+        "Add beam splitter cube",
+        "",
+    ),
     Tool.ADD_MEDIUM: (immersion_icon, "Immersion", "Immersion medium", "I"),
     Tool.ADD_APERTURE: (
         lambda: aperture_icon(with_menu_mark=True),
@@ -169,16 +174,10 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "B",
     ),
     Tool.ADD_MIRROR: (
-        lambda: fold_mirror_icon(with_menu_mark=True),
+        fold_mirror_icon,
         "Mirror",
         "Add mirror",
         "M",
-    ),
-    Tool.ADD_BEAM_SPLITTER_CUBE: (
-        lambda: beam_splitter_cube_icon(with_menu_mark=True),
-        "Splitter",
-        "Add beam splitter cube",
-        "",
     ),
     Tool.ADD_SCANNER: (scanner_icon, "Scanner", "Add scanner", "S"),
     Tool.ADD_CAGE_CUBE: (optomech_icon, "Cube", "Add cage cube", "C"),
@@ -186,7 +185,8 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
 
-# Tools that share one button, which shows one of them at a time; the first is shown at start,
+# Tools that share one button, which shows one of them at a time (they follow one another in
+# TOOL_DETAILS, so that the button stays in its place); the first is shown at start,
 # unless SHOWN_AT_START names another.
 CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
@@ -194,7 +194,6 @@ CUSTOM_FAMILY = (
     Tool.ADD_ASSEMBLY,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
-MIRROR_FAMILY = (Tool.ADD_MIRROR, Tool.ADD_BEAM_SPLITTER_CUBE)
 # Wave plates and polarisers (#592): each tool and the kind of plate it adds, in the order of the
 # context bar's drop-down.
 POLARISATION_KINDS = {
@@ -202,8 +201,10 @@ POLARISATION_KINDS = {
     Tool.ADD_QUARTER_WAVE_PLATE: PolarisationPlateKind.QUARTER_WAVE,
     Tool.ADD_POLARISER: PolarisationPlateKind.POLARISER,
 }
-POLARISATION_FAMILY = tuple(POLARISATION_KINDS)
-TOOL_FAMILIES = (CUSTOM_FAMILY, POLARISATION_FAMILY, APERTURE_FAMILY, MIRROR_FAMILY)
+PLATE_TOOLS = tuple(POLARISATION_KINDS)
+# With the cubes, polarising or not, on the same button (Rob, 2026-12-29): they are used together.
+POLARISATION_FAMILY = (*PLATE_TOOLS, Tool.ADD_BEAM_SPLITTER_CUBE)
+TOOL_FAMILIES = (CUSTOM_FAMILY, POLARISATION_FAMILY, APERTURE_FAMILY)
 SHOWN_AT_START = {POLARISATION_FAMILY: Tool.ADD_QUARTER_WAVE_PLATE}
 # The family menus' icons: the tools' own, without the corner triangle.
 FAMILY_MENU_ICONS = {
@@ -215,7 +216,6 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_POLARISER: polariser_icon,
     Tool.ADD_APERTURE: aperture_icon,
     Tool.ADD_OBSTRUCTION: obstruction_icon,
-    Tool.ADD_MIRROR: fold_mirror_icon,
     Tool.ADD_BEAM_SPLITTER_CUBE: beam_splitter_cube_icon,
 }
 
@@ -331,7 +331,6 @@ class ToolPalette(QToolBar):
         self.custom_family_menu = self.family_menus[CUSTOM_FAMILY]
         self.polarisation_family_menu = self.family_menus[POLARISATION_FAMILY]
         self.aperture_family_menu = self.family_menus[APERTURE_FAMILY]
-        self.mirror_family_menu = self.family_menus[MIRROR_FAMILY]
 
         self.autofocus_action = QAction(autofocus_icon(with_menu_mark=False), "Spot", self)
         self.autofocus_action.setToolTip("Focus at smallest RMS spot")

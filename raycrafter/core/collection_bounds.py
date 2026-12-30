@@ -45,6 +45,7 @@ from raycrafter.core.collection_problem import (
     FURTHEST_MM,
     FURTHEST_TO_DETECTOR_MM,
     Prepared,
+    first_reach_mm,
     least_from_source_mm,
     source_rays,
 )
@@ -122,21 +123,19 @@ class _Way:
 
 def _forwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
     scene = prepared.scene
-    clearance_mm = scene.clearance_mm
     return _Way(
         prepared.path,
         source_rays(scene.source, len(scene.wavelengths_nm), ray_count, FORWARD_SEED),
         1.0,
         rows,
         least_from_source_mm(prepared, rows),
-        FURTHEST_MM,
-        prepared.back_mm[rows] + clearance_mm,
+        first_reach_mm(scene),
+        prepared.back_mm[rows] + scene.air_behind_mm(0),
     )
 
 
 def _backwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
     scene = prepared.scene
-    clearance_mm = scene.clearance_mm
     start, etendue = detector_samples(prepared.path.detector, ray_count)
     count = start.shape[1]
     packed = None
@@ -149,9 +148,9 @@ def _backwards(prepared: Prepared, rows: np.ndarray, ray_count: int) -> _Way:
         Rays(start, np.full(count, 1.0 / count), colours_in_turn(count, len(scene.wavelengths_nm))),
         etendue,
         prepared.opposite[rows],
-        prepared.back_mm[rows] + prepared.detector_depth_mm + clearance_mm,
+        prepared.back_mm[rows] + prepared.detector_depth_mm + scene.air_to_detector_mm,
         FURTHEST_TO_DETECTOR_MM,
-        prepared.front_mm[rows] + (clearance_mm if scene.spacers[-1] else 0.0),
+        prepared.front_mm[rows] + scene.air_in_front_mm(len(scene.spacers) - 1),
         packed,
     )
 

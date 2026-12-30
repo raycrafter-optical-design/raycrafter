@@ -21,6 +21,7 @@ from raycrafter import Bench
 from raycrafter.core import (
     collection_adapter,
     collection_bounds,
+    collection_builds,
     collection_problem,
     collection_results,
     collection_search,
@@ -28,6 +29,8 @@ from raycrafter.core import (
     lens_shapes,
 )
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.collection_build_errors import BuildErrors
+from raycrafter.core.collection_builds import Builds
 from raycrafter.core.collection_problem import pair_starts
 from raycrafter.core.collection_scene import (
     ANY_CUBE,
@@ -76,7 +79,6 @@ def tune_less(patch) -> None:
     for name, value in (
         ("FIRST_TUNING_RAYS", 256),
         ("TUNING_RAYS", 512),
-        ("SCORING_RAYS", 4096),
         ("TUNED_FULLY", 10),
         ("LEADER_STARTS", 4),
         ("LEADER_REFINED", 1),
@@ -84,6 +86,8 @@ def tune_less(patch) -> None:
         ("FIRST_TRY_REFINED", 2),
     ):
         patch.setattr(collection_results, name, value)
+    patch.setattr(collection_problem, "SCORING_RAYS", 4096)
+    patch.setattr(collection_builds, "BUILDS", 10)
 
 
 def search_less(patch) -> None:
@@ -133,7 +137,8 @@ def every_pair(prepared) -> np.ndarray:
 
 def test_the_ceiling_is_size_times_na_through_the_housing():
     assert ceiling(recipe_a(3.0, detector="PMT5101/M")) == 1.0
-    assert ceiling(recipe_a(5.0, detector="PDA45")) == pytest.approx(0.945, abs=0.005)
+    # Its window lets light in at steeper angles: 2.24 mm^2 of size x NA in place of 2.05
+    assert ceiling(recipe_a(5.5, detector="PDA45")) == pytest.approx(0.852, abs=0.005)
     bare = replace(recipe_a(5.0), detector=DetectorChoice(shape="square", size_mm=3.0))
     # 3 x 3 mm at every angle over the guide's pi x 2.5^2 x 0.59^2: more than through a housing
     assert ceiling(bare) == 1.0
@@ -448,7 +453,7 @@ def test_each_design_is_checked_by_collection_and_is_an_ordinary_design(found):
     for design in [*found.designs, found.first_try]:
         assert design.checked == pytest.approx(design.whole_glass_score, abs=0.01)
         assert design.score_range[0] <= design.score <= design.score_range[1]
-        assert design.room_for_error <= design.score
+        assert 0.0 < design.builds.at_least <= design.score + 0.01
     state = found.designs[0].state
     assert state.light_guide is not None and state.detector.part_number == "PMT5101/M"
     assert instrument_id(state, 1) is not None and len(state.elements) == 5
@@ -498,15 +503,16 @@ def test_only_designs_within_a_point_of_the_best_of_them_are_a_tie():
     def design(score, room):
         coating_range = (score - 0.04, score + 0.02)  # they all overlap
         return collection_results.FoundDesign(
-            ("a",), (False,), (), (), (), 0.0, score, coating_range, score, room
-        )
+            ("a",), (False,), (), (), (), 0.0, score, coating_range, score,
+            builds=Builds(BuildErrors(), score, (room,), (room,)),
+        )  # fmt: skip
 
     # no chain: 0.886 is within a point of 0.895, but not of the best of that tie
     ordered = collection_results.in_order(
         [design(0.886, 0.9), design(0.90, 0.5), design(0.895, 0.7), design(0.86, 0.95)]
     )
     assert [each.rank for each in ordered] == [1, 1, 3, 4]
-    assert [each.room_for_error for each in ordered] == [0.7, 0.5, 0.9, 0.95]
+    assert [each.forgives for each in ordered] == [0.7, 0.5, 0.9, 0.95]
 
 
 @pytest.mark.usefixtures("quick_search")
@@ -729,9 +735,10 @@ def test_a_script_with_no_main_guard_can_search_with_several_threads(tmp_path):
         "import json, sys\n"
         "from raycrafter import Bench\n"
         "from raycrafter.core import collection_bounds as bounds, collection_results as results\n"
+        "from raycrafter.core import collection_problem as problem\n"
         "bounds.FORWARD_RAYS, bounds.BACKWARD_RAYS = 256, 1024\n"
         "results.FIRST_TRY_STARTS, results.FIRST_TRY_REFINED = 4, 1\n"
-        "results.FIRST_TUNING_RAYS = results.TUNING_RAYS = results.SCORING_RAYS = 256\n"
+        "results.FIRST_TUNING_RAYS = results.TUNING_RAYS = problem.SCORING_RAYS = 256\n"
         "scene = json.loads(sys.argv[1])\n"
         "result = Bench(empty=True).find_collection_lenses(scene, threads=2, time_limit_s=0)\n"
         "print(result.statement)\n"

@@ -13,10 +13,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.polarisation_parts import PLATE_SETTINGS
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import AnyElement, PlacedLens, is_polarisation_plate
 from raycrafter.core.state_elements import PolarisationPlateKind
-from raycrafter.gui.tool_palette import POLARISATION_FAMILY, POLARISATION_KINDS, Tool
+from raycrafter.gui.tool_palette import PLATE_TOOLS, POLARISATION_KINDS, Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
@@ -47,6 +48,20 @@ class PolarisationActions:
         made_for = {DESIGN_WAVELENGTH: model.state.selected_field.wavelength_nm}
         return model.make_polarisation_plate(z, **{**made_for, **settings})
 
+    def _list_parts(self, kind: PolarisationPlateKind) -> None:
+        """Fill the drawer with the catalogue's plates of this kind."""
+        wavelengths_nm = [beam.wavelength_nm for beam in self.window.model.state.fields]
+        self.window.polarisation_browser.show_kind(str(kind), wavelengths_nm)
+
+    def _next_plate(self, settings: dict, z: float = 0.0) -> PlacedLens:
+        """The plate a click places: the drawer's part, of which only the axis is the bar's, or one
+        with these settings."""
+        part_number = self.window.polarisation_browser.chosen_part()
+        if part_number is None:
+            return self._new_plate(settings, z)
+        axis = {name: settings[name] for name in PLATE_SETTINGS if name in settings}
+        return self.window.model.make_polarisation_part(part_number, z, **axis)[0][0]
+
     @staticmethod
     def _tool_of(kind: PolarisationPlateKind) -> Tool:
         """The tool that adds this kind of plate."""
@@ -55,15 +70,16 @@ class PolarisationActions:
     def start_placement(self) -> None:
         """A ghost of the tool's plate, with the context bar's settings, follows the pointer."""
         self.next_settings["kind"] = POLARISATION_KINDS[self.tools.tool]
-        new_plate = self._new_plate(self.next_settings)
-        self.settings.show_plate(new_plate)
+        self._list_parts(POLARISATION_KINDS[self.tools.tool])
+        new_plate = self._next_plate(self.next_settings)
+        self.settings.show_plate(new_plate, placing=True)
         self.tools._replace_placement([new_plate])
 
     def show_for(self, element: AnyElement | None) -> bool:
         """Show the page if a plate is selected; False if the element is something else."""
         if element is None or not is_polarisation_plate(element):
             return False
-        self.tools.bar.show_page(POLARISATION_FAMILY[0])  # all have the same page
+        self.tools.bar.show_page(PLATE_TOOLS[0])  # all have the same page
         self._show(self.selected_index())
         return True
 
@@ -82,7 +98,7 @@ class PolarisationActions:
         """A setting from the context bar: for the plate being placed, or the selected one. A
         refused one is explained in the status bar and not applied."""
         side_view = self.window.side_view
-        placing = self.tools.tool in POLARISATION_FAMILY
+        placing = self.tools.tool in PLATE_TOOLS
         index = None if placing else self.selected_index()
         if not placing and index is None:
             return
@@ -90,13 +106,16 @@ class PolarisationActions:
             if index is None:
                 wanted = {**self.next_settings, **changed}
                 ghost = side_view.placement
-                new_plate = self._new_plate(wanted, ghost.elements[0].z if ghost else 0.0)
+                if "kind" in changed:  # another kind of plate is none of the drawer's part
+                    self.window.polarisation_browser.choose_custom()
+                new_plate = self._next_plate(wanted, ghost.elements[0].z if ghost else 0.0)
                 self.next_settings = wanted  # only now it is known to be valid
                 if ghost is not None:
                     side_view.update_ghost_elements([new_plate])
                     self.window.show_placement_hint(new_plate.name)
                 if "kind" in changed:  # the button shows what a click adds
                     self.window.tool_palette.set_tool(self._tool_of(changed["kind"]))
+                    self._list_parts(changed["kind"])
             else:
                 self.window.model.set_polarisation_plate(index, changed)
         except ValueError as error:
@@ -112,5 +131,5 @@ class PolarisationActions:
         """Show what the plate being placed (None) or on the bench really has."""
         plate = None if index is None else self.window.model.state.elements[index]
         if not isinstance(plate, PlacedLens):
-            plate = self._new_plate(self.next_settings)
-        self.settings.show_plate(plate)
+            plate = self._next_plate(self.next_settings)
+        self.settings.show_plate(plate, placing=index is None)

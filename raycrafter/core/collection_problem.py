@@ -30,23 +30,28 @@ from scipy.stats import qmc
 
 from raycrafter.core import cage_cubes
 from raycrafter.core.clear_aperture import USUAL_CLEAR_SHARE, clear_diameter_in_mount
-from raycrafter.core.collection_phantom import PhantomSource, phantom_rays, width_mm
+from raycrafter.core.collection_phantom import PhantomSource, figure_rays, phantom_rays, width_mm
 from raycrafter.core.collection_scene import (
     CageCube,
     CollectionScene,
     GuideSource,
     LensSlot,
     detector_array,
+    focal_length_range_mm,
     lens_diameter_range_mm,
+    placings,
+    stands_in_the_open,
 )
 from raycrafter.core.collection_trace import (
     COSINE_STEPS,
+    NO_LOSSES,
     OUTLINE_ANGLES,
     LensData,
     PathData,
     Rays,
     colours_in_turn,
     gap_moves,
+    light_past,
     refine,
     scores,
 )
@@ -62,6 +67,7 @@ from raycrafter.core.state import PlacedCubeSection
 from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
 from raycrafter.lenscatalog.vendors import load_catalog
 
+SCORING_RAYS, SCORING_SEED = 16384, 51  # of the figure given for a design
 SEARCH_RAYS = 256  # for each design tried; a power of two
 SEARCH_SEED = 7
 LOOK_RAYS = 64  # for ``first_look``
@@ -84,6 +90,7 @@ PHANTOM_STARTS = (
     (0.0, 0.0), (0.0, 6.0), (0.0, 15.0), (-0.6, 0.0), (-1.0, 0.0), (-1.5, 0.0), (0.6, 0.0),
     (1.0, 0.0), (-1.0, 6.0), (-1.0, 15.0), (1.0, 6.0), (1.0, 15.0),
 )  # fmt: skip
+IMAGE_STARTS_MM = (0.0, 6.0, 15.0, 30.0)  # see ``_images_of_the_back``
 RANDOM_ROWS = 997  # sets of random starts that the pairs choose from (``pair_starts``)
 CUBE_ROLL = "90"
 
@@ -157,6 +164,9 @@ class Prepared:
     detector_depth_mm : float
     left_out : tuple of dict
         For each slot, how many shapes were not tried, by reason.
+    by_place : dict
+        For a slot, and whether it ``stands_in_the_open``: its rows and what was left out. It has
+        every place that a slot takes in one of the scene's placings.
     """
 
     scene: CollectionScene
@@ -178,6 +188,7 @@ class Prepared:
     most_passed: np.ndarray
     detector_depth_mm: float
     left_out: tuple[dict[str, int], ...]
+    by_place: dict[tuple[LensSlot, bool], tuple[np.ndarray, dict[str, int]]]
 
     @property
     def slot_count(self) -> int:
@@ -226,6 +237,13 @@ def source_rays(
     return guide_rays(source, wavelength_count, count, seed)
 
 
+def scoring_rays(scene: CollectionScene) -> Rays:
+    """The rays of the figure that is given for a design, which the search did not use."""
+    if isinstance(scene.source, PhantomSource):
+        return figure_rays(scene.source)
+    return source_rays(scene.source, len(scene.wavelengths_nm), SCORING_RAYS, SCORING_SEED)
+
+
 def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     """Make a scene ready (``collection_scene.check_scene`` has passed it, and every cube is
     named: ``collection_scene.cube_choices``).
@@ -243,7 +261,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     rows: list[LensRow] = []
     penalties: list[float] = []
     row_of: dict[tuple, int] = {}
-    slot_rows, left_out = [], []
+    by_place: dict[tuple[LensSlot, bool], tuple[np.ndarray, dict[str, int]]] = {}
 
     def row_for(shape_number: int, part: CatalogEntry, is_turned: bool, slot: _SlotLenses) -> int:
         # A lens the user keeps costs no margin, the same lens tried in another slot may
@@ -271,8 +289,15 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
             )
         return row_of[key]
 
-    for number, slot in enumerate(scene.slots):
-        chosen = _SlotLenses(scene, slot, number)
+    places = [
+        (placing, number) for placing in placings(scene) for number in range(len(scene.slots))
+    ]
+    for placing, number in places:
+        slot = placing.slots[number]
+        place = slot, stands_in_the_open(placing, number)
+        if place in by_place:
+            continue
+        chosen = _SlotLenses(placing, slot, number)
         mine = []
         for shape_number, part in chosen.lenses:
             symmetric = table.shapes[shape_number].is_symmetric
@@ -281,8 +306,7 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
             ]
             wanted = both if slot.turned is None or symmetric else [both[int(slot.turned)]]
             mine += wanted
-        slot_rows.append(np.array(mine, dtype=np.int64))
-        left_out.append(chosen.left_out)
+        by_place[place] = np.array(mine, dtype=np.int64), chosen.left_out
 
     try:
         arrays = surface_arrays(shapes, wavelengths, turned)
@@ -303,8 +327,11 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
     outer_mm = np.array([0.5 * shape.outer_diameter_mm for shape in shapes])
     front_sag = _sag_range(arrays, every, np.zeros_like(count), outer_mm)
     back_sag = _sag_range(arrays, every, count - 1, outer_mm)
-    detector, depth_mm = detector_array(scene.detector)
-    spacers = [_spacer_planes(cubes) for cubes in scene.spacers]
+    detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)
+    # A single lens has nothing behind it, which the trace takes as a spacer with no opening
+    spacers = [_spacer_planes(cubes) for cubes in scene.spacers or ((),)]
+    front_mm = np.maximum(0.0, -front_sag[0])
+    slot_rows, left_out = _lenses_of(scene, by_place, front_mm)
     return Prepared(
         scene=scene,
         rows=tuple(rows),
@@ -314,9 +341,9 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         back_path=_path_data([_turned_round(spacers[-1])], detector),
         rays=source_rays(scene.source, len(wavelengths), ray_count, SEARCH_SEED),
         ranking_rays=source_rays(scene.source, len(wavelengths), RANKING_RAYS, RANKING_SEED),
-        slot_rows=tuple(slot_rows),
+        slot_rows=slot_rows,
         opposite=opposite,
-        front_mm=np.maximum(0.0, -front_sag[0]),
+        front_mm=front_mm,
         back_mm=np.maximum(0.0, back_sag[1]),
         length_mm=arrays.position_mm[:, -1].copy(),
         matrix=_ray_matrices(lenses),
@@ -324,15 +351,36 @@ def prepare(scene: CollectionScene, ray_count: int = SEARCH_RAYS) -> Prepared:
         head_on=head_on,
         most_passed=most_passed,
         detector_depth_mm=depth_mm,
-        left_out=tuple(left_out),
+        left_out=left_out,
+        by_place=by_place,
     )
+
+
+def _lenses_of(
+    scene: CollectionScene, by_place: dict, front_mm: np.ndarray
+) -> tuple[tuple[np.ndarray, ...], tuple[dict[str, int], ...]]:
+    """What ``Prepared.by_place`` has for each slot of a scene: (the rows, what was left out). The
+    first slot, at an exact distance, takes no lens whose rim would come too near the objective."""
+    found = [
+        by_place[slot, stands_in_the_open(scene, number)] for number, slot in enumerate(scene.slots)
+    ]
+    slot_rows = [rows for rows, _left_out in found]
+    exact_mm = first_distance_mm(scene)
+    if exact_mm is not None:
+        fits = front_mm[slot_rows[0]] + scene.clearance_mm <= exact_mm
+        if not fits.any():
+            raise ValueError(
+                f"No lens can stand {exact_mm:g} mm behind the objective and keep "
+                f"{scene.clearance_mm:g} mm clear of it"
+            )
+        slot_rows[0] = slot_rows[0][fits]
+    return tuple(slot_rows), tuple(left_out for _rows, left_out in found)
 
 
 def placed(prepared: Prepared, scene: CollectionScene) -> Prepared:
     """The same lenses made ready for a scene that has the slots of ``prepared``'s, or some of
     them, in another order among its cubes (``collection_scene.placings``, ``with_one_less``)."""
-    slot_of = {slot: number for number, slot in enumerate(prepared.scene.slots)}
-    numbers = [slot_of[slot] for slot in scene.slots]
+    slot_rows, left_out = _lenses_of(scene, prepared.by_place, prepared.front_mm)
     spacers = [_spacer_planes(cubes) for cubes in scene.spacers]
     detector = prepared.path.detector
     return replace(
@@ -340,8 +388,8 @@ def placed(prepared: Prepared, scene: CollectionScene) -> Prepared:
         scene=scene,
         path=_path_data(spacers, detector),
         back_path=_path_data([_turned_round(spacers[-1])], detector),
-        slot_rows=tuple(prepared.slot_rows[number] for number in numbers),
-        left_out=tuple(prepared.left_out[number] for number in numbers),
+        slot_rows=slot_rows,
+        left_out=left_out,
     )
 
 
@@ -362,15 +410,15 @@ class _SlotLenses:
                 raise ValueError(f"There is no catalogue lens {slot.part_number!r}") from None
             _check_glasses(part, table.shapes[self.lenses[0][0]], wavelengths)
             return
-        focal_lengths_mm = [slot.focal_length_range_mm]
-        diameters_mm = lens_diameter_range_mm(scene, slot)
+        focal_mm = focal_length_range_mm(scene, number)
+        diameters_mm = lens_diameter_range_mm(scene, number)
         allowed, preferred = scene.suppliers, scene.preferred_supplier
 
         def choose(vendors: Collection[str] | None) -> LensChoice:
             return table.choose(
                 wavelengths,
                 vendors=vendors,
-                focal_length_ranges_mm=focal_lengths_mm,
+                focal_length_ranges_mm=[focal_mm],
                 diameter_range_mm=diameters_mm,
             )
 
@@ -384,7 +432,7 @@ class _SlotLenses:
         if not self.lenses:
             raise ValueError(
                 f"No catalogue lens suits lens slot {number + 1}: focal length "
-                f"{slot.focal_length_range_mm[0]:g} to {slot.focal_length_range_mm[1]:g} mm, "
+                f"{focal_mm[0]:g} to {focal_mm[1]:g} mm, "
                 f"diameter {diameters_mm[0]:g} to {diameters_mm[1]:g} mm, made for "
                 f"{' and '.join(f'{each:g}' for each in scene.wavelengths_nm)} nm"
                 + (f", from {', '.join(allowed)}" if allowed else "")
@@ -567,9 +615,22 @@ def _path_data(
     )
 
 
+def first_distance_mm(scene: CollectionScene) -> float | None:
+    """The exact distance from the source to the first lens, if the scene sets one."""
+    return scene.source.to_first_lens_mm if isinstance(scene.source, PhantomSource) else None
+
+
+def first_reach_mm(scene: CollectionScene) -> float:
+    """How far beyond its least the distance to the first lens is searched: 0 for an exact one."""
+    return FURTHEST_MM if first_distance_mm(scene) is None else 0.0
+
+
 def least_from_source_mm(prepared: Prepared, rows: np.ndarray) -> np.ndarray:
     """The least distance of each of these lenses from the source: the clearance, or the room that
-    is kept free behind an objective."""
+    is kept free behind an objective; an exact distance, if the scene sets one."""
+    exact_mm = first_distance_mm(prepared.scene)
+    if exact_mm is not None:
+        return np.full(len(rows), exact_mm)
     source, clear_mm = prepared.scene.source, prepared.scene.clearance_mm
     if isinstance(source, PhantomSource):
         clear_mm = max(clear_mm, source.room_mm)
@@ -577,30 +638,34 @@ def least_from_source_mm(prepared: Prepared, rows: np.ndarray) -> np.ndarray:
 
 
 def least_gaps(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:
-    """The least gaps of each design (designs, 2 x slots) that keep the clearance everywhere.
+    """The least gaps of each design (designs, 2 x slots) that keep the clearance everywhere, and
+    the space that is to stay free.
 
     Two lenses with no cube between them have one gap, the first of their two; the second is 0.
     """
-    clearance_mm = prepared.scene.clearance_mm
+    scene = prepared.scene
     slots = prepared.slot_count
     least = np.zeros((len(chosen), 2 * slots))
     least[:, 0] = least_from_source_mm(prepared, chosen[:, 0])
     for spacer, cubes in enumerate(prepared.scene.spacers):
-        behind = prepared.back_mm[chosen[:, spacer]] + clearance_mm
+        behind = prepared.back_mm[chosen[:, spacer]] + scene.air_behind_mm(spacer)
         in_front = prepared.front_mm[chosen[:, spacer + 1]]
         if cubes:
             least[:, 2 * spacer + 1] = behind
-            least[:, 2 * spacer + 2] = in_front + clearance_mm
+            least[:, 2 * spacer + 2] = in_front + scene.air_in_front_mm(spacer)
         else:
             least[:, 2 * spacer + 1] = behind + in_front
-    least[:, -1] = prepared.back_mm[chosen[:, -1]] + prepared.detector_depth_mm + clearance_mm
+    least[:, -1] = prepared.back_mm[chosen[:, -1]] + prepared.detector_depth_mm
+    least[:, -1] += scene.air_to_detector_mm
     return least
 
 
 def most_gaps(prepared: Prepared, least: np.ndarray) -> np.ndarray:
-    """How far each gap is searched: ``FURTHEST_MM`` beyond its least, the detector's
-    ``FURTHEST_TO_DETECTOR_MM``; the unused second gap between two lenses with no cube stays 0."""
+    """How far each gap is searched: ``FURTHEST_MM`` beyond its least, the source's
+    ``first_reach_mm`` and the detector's ``FURTHEST_TO_DETECTOR_MM``; the unused second gap between
+    two lenses with no cube stays 0."""
     most = least + FURTHEST_MM
+    most[:, 0] = least[:, 0] + first_reach_mm(prepared.scene)
     most[:, -1] = least[:, -1] + FURTHEST_TO_DETECTOR_MM
     for spacer, cubes in enumerate(prepared.scene.spacers):
         if not cubes:
@@ -629,6 +694,29 @@ def _magnifications(prepared: Prepared) -> tuple[tuple[float, float], ...]:
     return tuple((share * fits, apart_mm) for share, apart_mm in PHANTOM_STARTS)
 
 
+def _images_of_the_back(
+    prepared: Prepared, first: np.ndarray, second: np.ndarray, least: np.ndarray, most: np.ndarray
+) -> list[np.ndarray]:
+    """Starts for pairs whose first lens stands at an exact distance: the detector where the pair
+    images the objective's back, with the lenses at each of ``IMAGE_STARTS_MM`` apart. The light of
+    every angle meets there."""
+    starts = []
+    for apart_mm in IMAGE_STARTS_MM:
+        start = least + 0.0
+        start[:, 1] += apart_mm
+        start[:, 2] += apart_mm if most[0, 2] > 0.0 else 0.0
+        between = np.zeros((len(least), 2, 2))
+        between[:, 0, 0] = between[:, 1, 1] = 1.0
+        between[:, 0, 1] = start[:, 1] + prepared.path.spacer_length_mm[0] + start[:, 2]
+        whole = second @ between @ first
+        with np.errstate(all="ignore"):
+            start[:, 3] = -(whole[:, 0, 0] * start[:, 0] + whole[:, 0, 1]) / (
+                whole[:, 1, 0] * start[:, 0] + whole[:, 1, 1]
+            )
+        starts.append(start)
+    return starts
+
+
 def pair_starts(
     prepared: Prepared,
     chosen: np.ndarray,
@@ -639,7 +727,8 @@ def pair_starts(
     """Gaps to start from for designs of two lenses: (starts (designs, starts, 4), least, most).
 
     To first order: the guide imaged on the detector at each of ``START_MAGNIFICATIONS`` (an
-    objective's back at each of ``PHANTOM_STARTS``), and the guide in the first lens's focus with
+    objective's back at each of ``PHANTOM_STARTS``, and with the first lens at an exact distance the
+    image of that back, wherever it forms), and the guide in the first lens's focus with
     the detector in the second's. Then random ones,
     each gap up to ``reach_mm`` above its least, more of them near the least.
     """
@@ -673,6 +762,8 @@ def pair_starts(
             second[:, 1, 1] + apart * second[:, 1, 0]
         )
         starts.append(start)
+    if first_distance_mm(prepared.scene) is not None:
+        starts += _images_of_the_back(prepared, first, second, least, most)
     random = np.random.default_rng(seed)
     # Each pair has random numbers of its own, which do not depend on the pairs that are with it: the
     # result may not depend on how many threads share the work
@@ -770,6 +861,18 @@ def true_scores(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> np.
     score = scores(prepared.lenses, prepared.path, prepared.ranking_rays, chosen, gaps, ASSUMED)
     score[is_too_long(prepared, chosen)] = 0.0
     return score
+
+
+def share_into_first(
+    prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays
+) -> np.ndarray:
+    """For each design, the share of these rays that get through the first lens inside its clear
+    aperture, with no losses in glass and coatings."""
+    nothing_behind = _path_data([_spacer_planes(())], prepared.path.detector)
+    zeros = np.zeros(len(chosen))
+    return light_past(
+        prepared.lenses, nothing_behind, rays, 0, chosen[:, 0], gaps[:, 0], zeros, NO_LOSSES
+    )
 
 
 def is_too_long(prepared: Prepared, chosen: np.ndarray) -> np.ndarray:

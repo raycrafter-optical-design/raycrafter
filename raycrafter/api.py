@@ -114,6 +114,7 @@ from raycrafter.cylinder_methods import CylinderMethods
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
+from raycrafter.finite_source_methods import FiniteSourceMethods
 from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.gap_search_methods import GapSearchMethods
@@ -135,6 +136,7 @@ from raycrafter.phantom_methods import PhantomMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.plate_tilt_methods import PlateTiltMethods
 from raycrafter.polarisation_methods import PolarisationMethods
+from raycrafter.polarisation_part_methods import PolarisationPartMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.return_pass_methods import ReturnPassMethods
@@ -501,6 +503,7 @@ class Bench(
     CollectionSearchMethods,
     LensSwapMethods,
     TubeLensMethods,
+    FiniteSourceMethods,
     ScanLensMethods,
     ScanRelayMethods,
     SearchResultsMethods,
@@ -518,6 +521,7 @@ class Bench(
     WindowMethods,
     CubeMethods,
     PolarisationMethods,
+    PolarisationPartMethods,
     MediumMethods,
     ToleranceMethods,
     PhantomMethods,

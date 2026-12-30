@@ -20,26 +20,30 @@ from __future__ import annotations
 import copy
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Any, Protocol
 
 import numpy as np
 
+from raycrafter.core import fold_path
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_form import SearchForm
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedMirror
 
 # The kinds of design in a report
 FOUND = "found"  # by the search
 SIMPLE = "simple"  # what a person would try first: the design to beat
 BOUGHT = "bought"  # a lens sold whole for the task
 PRESENT = "present"  # the design on the bench, when one of its lenses is to be swapped
+OWN = "own"  # a design of the user's, added to compare it with those found
 
 DRAWING_RAYS = 5  # of each field, in a design's drawing
+UP_DEG = 90.0  # a mirror's ``turn_deg`` that sends the light up the page
 NO_VALUE = "\u2014"
 
 
@@ -82,6 +86,13 @@ class Measure:
     mark_name: str = ""
     words: tuple[tuple[float, str], ...] = ()
     in_practice: bool = False
+
+    @property
+    def limit(self) -> float | None:
+        """``mark`` where it says something: not where it reads as the end of the scale."""
+        if self.mark is None or self.text(self.mark) == self.text(self.highest):
+            return None
+        return self.mark
 
     def text(self, value: float | None) -> str:
         """The value with its unit; a dash if there is none."""
@@ -191,6 +202,9 @@ class CurvePoint:
     place_mm: float | None = None
 
 
+ANGLE_UNIT = "\u00b0"  # of a ``Curve`` against the angle
+
+
 @dataclass(frozen=True)
 class Curve:
     """How the measure changes across what a design must do, for the figure beside it.
@@ -226,6 +240,8 @@ class Curve:
 # The measure of the search for lenses onto a detector: light outside a lens's stated clear aperture
 # does not count. The bench counts what gets through the whole glass (``core.collection``).
 LIGHT_IN_A_MOUNT = "Light on the detector, in a mount"
+LIGHT_INTO_THE_GUIDE = "Light into the guide, in a mount"
+LIGHT_NAMES = (LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE)  # of measures that are a share of light
 
 
 @dataclass(frozen=True)
@@ -237,7 +253,7 @@ class ReportedDesign:
     key : str
         Its name for the search (``Search.design``); no other design of the report has it.
     kind : str
-        ``FOUND``, ``SIMPLE``, ``BOUGHT`` or ``PRESENT``.
+        ``FOUND``, ``SIMPLE``, ``BOUGHT``, ``PRESENT`` or ``OWN``.
     parts : tuple of Part
         The lenses, in the order the light meets them.
     value : float or None
@@ -265,7 +281,8 @@ class ReportedDesign:
     notes : tuple of str
         What to know before building it.
     title : str
-        For a design beside the list, what it is: "Best single lens". Empty for one found.
+        For a design beside the list, what it is: "Best single lens". For one found, what sets it apart
+        from the others: "Symmetric, 2 different lenses"; most have none.
     also : str
         Another lens to buy that this design stands for, as the two have the same optics.
     doubt : str
@@ -275,6 +292,17 @@ class ReportedDesign:
         None if the search has no such figure.
     warning : str
         What must be seen in the list already, in a few words: "light lost in the lens 33.0 %".
+    in_builds : float or None
+        What nine of ten simulated builds reach, where ``value`` is the design's own figure.
+    builds : tuple of float
+        What each simulated build reaches, a scanner being set as far as it can be; empty if they were not
+        kept.
+    builds_unset : tuple of float
+        The same builds with the scanner left where it was put; empty without one that can be moved.
+    scanner : ScannerFigures or None
+        What setting the scanner does; None for a search without one.
+    builds_set : tuple of float
+        In searches saved before #625: the builds with the scanner set, ``builds`` being those without.
     """
 
     key: str
@@ -297,6 +325,11 @@ class ReportedDesign:
     places: tuple[tuple[str, float], ...] = ()
     curve: Curve | None = None
     warning: str = ""
+    in_builds: float | None = None
+    builds: tuple[float, ...] = ()
+    builds_set: tuple[float, ...] = ()
+    builds_unset: tuple[float, ...] = ()
+    scanner: ScannerFigures | None = None
 
     @property
     def lens_count(self) -> int:
@@ -345,6 +378,22 @@ class LensCount:
 
 
 @dataclass(frozen=True)
+class FirstSize:
+    """The best design with one size of first lens, behind an objective.
+
+    Attributes
+    ----------
+    size : str
+        Such as ``2"``.
+    key : str
+        The best design's; empty if none was found.
+    """
+
+    size: str
+    key: str = ""
+
+
+@dataclass(frozen=True)
 class SearchReport:
     """What a search found.
 
@@ -358,8 +407,13 @@ class SearchReport:
         try first at the top.
     beside : tuple of ReportedDesign
         What they are compared with: the simple design, a bought lens, the present design.
+    own : tuple of ReportedDesign
+        The user's own designs, in the order they were added (``own_design_adapter``). They are in no
+        ranking and change nothing in what is said of the others.
     lens_counts : tuple of LensCount
         In order; empty if every design has as many lenses, as when one is swapped.
+    first_sizes : tuple of FirstSize
+        Behind an objective: the sizes of the first lens, side by side; else empty.
     summary : str
         What to take from it in a sentence or two, such as how many lenses to buy; may be empty.
     range_words : str
@@ -382,6 +436,7 @@ class SearchReport:
     designs: tuple[ReportedDesign, ...]
     beside: tuple[ReportedDesign, ...] = ()
     lens_counts: tuple[LensCount, ...] = ()
+    first_sizes: tuple[FirstSize, ...] = ()
     summary: str = ""
     range_words: str = ""
     order_words: str = ""
@@ -390,11 +445,12 @@ class SearchReport:
     stopped: bool = False
     why_nothing: str = ""
     try_instead: tuple[tuple[str, str], ...] = ()
+    own: tuple[ReportedDesign, ...] = ()
 
     @property
     def everything(self) -> tuple[ReportedDesign, ...]:
-        """The designs found, then those beside them."""
-        return self.designs + self.beside
+        """The designs found, then those beside them, then the user's own."""
+        return self.designs + self.beside + self.own
 
     def find(self, key: str) -> ReportedDesign | None:
         """The design of that key, if there is one."""
@@ -496,6 +552,23 @@ class RunningCurve(Protocol):
         ...
 
 
+class RunningJudge(Protocol):
+    """A design of the user's own, being judged as those of a search."""
+
+    def fraction(self) -> float:
+        """How much of it is done, 0 to 1."""
+        ...
+
+    def cancel(self) -> None:
+        """End it at once, with nothing."""
+        ...
+
+    def result(self) -> Any:
+        """What ``Search.add_own`` takes, with the ``ReportedDesign`` as its ``design``; None while
+        it is judged. Raises RuntimeError if it cannot be, with the reason for the user."""
+        ...
+
+
 class Search(Protocol):
     """One kind of search, for the window."""
 
@@ -515,8 +588,27 @@ class Search(Protocol):
         """Start to work out what lies between the points of a design's curve."""
         ...
 
+    def judge(
+        self,
+        own: OpticalState,
+        values: Mapping[str, Any],
+        bench: Mapping[str, Any] | None,
+        is_built: bool,
+    ) -> RunningJudge:
+        """Start to judge a design of the user's own as those of a search that has ended, which was
+        started with these values and this bench. Raises ValueError if too much runs already."""
+        ...
+
+    def add_own(self, key: str, judged: Any, bench: Mapping[str, Any] | None) -> None:
+        """Keep what a ``RunningJudge`` gave, with the designs of the last report."""
+        ...
+
     def design(self, key: str) -> OpticalState:
         """The design of that key in the last report, as a bench to open."""
+        ...
+
+    def judged(self, key: str) -> OpticalState:
+        """That design as the search judged it, where the bench to open is another."""
         ...
 
     def versions(self, key: str) -> list[NamedDesign]:
@@ -556,13 +648,16 @@ def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False
     """What the tolerancing suggests, in the words used everywhere; empty for another measure. With
     ``brief``, for a narrow place where the whole sentence stands beside it; a figure in doubt
     (``ReportedDesign.doubt``) then has a question mark."""
+    if design.in_builds is not None:
+        reach = measure.text(design.in_builds)
+        return f"9 builds in 10: {reach}" if brief else f"nine builds in ten reach {reach}"
     if not measure.in_practice:
         return ""
     if design.value is None:
         return f"not toleranced, {design.doubt}" if design.doubt and not brief else "not toleranced"
     if brief:
-        return f"in practice {measure.text(design.value)}" + ("?" if design.doubt else "")
-    said = f"tolerancing suggests {measure.text(design.value)} in practice"
+        return f"{measure.text(design.value)} in practice" + ("?" if design.doubt else "")
+    said = f"{measure.text(design.value)} in practice"
     return f"{said}, {design.doubt}" if design.doubt else said
 
 
@@ -574,7 +669,10 @@ def length_words(length_mm: float) -> str:
 
 
 def drawing_of(
-    state: OpticalState, wavelength_nm: float | None = None, with_image: bool = True
+    state: OpticalState,
+    wavelength_nm: float | None = None,
+    with_image: bool = True,
+    straight: bool = False,
 ) -> FoldedDrawing:
     """A design's drawing: the parts true to scale and a few rays of each field. A bent path is
     turned so that its last leg runs to the right, as drawings are wider than high.
@@ -587,6 +685,8 @@ def drawing_of(
         Draw only the beams of this wavelength, where those of the others lie over them.
     with_image : bool
         False to leave out the image plane, for a design whose light ends parallel.
+    straight : bool
+        True to draw the path unfolded: it takes far less height in a list.
     """
     drawn = copy.deepcopy(state)
     if wavelength_nm is not None:
@@ -595,12 +695,49 @@ def drawing_of(
             drawn.fields = kept
             drawn.selected_field_index = 0
     trace = trace_fast(drawn, ray_count=DRAWING_RAYS, exact_lit_pupil=False)
-    drawing = folded_drawing(drawn, trace.paths, trace.aperture_open_diameters_mm)
+    if not straight and not fold_path.is_in_side_plane(
+        drawn
+    ):  # as a pair of scan mirrors: folded flat instead
+        mirrors = [each for each in drawn.elements if isinstance(each, PlacedMirror)]
+        for number, mirror in enumerate(mirrors):
+            mirror.turn_deg = UP_DEG if number % 2 == 0 else -UP_DEG
+    drawing = folded_drawing(
+        drawn, trace.paths, trace.aperture_open_diameters_mm, straight=straight
+    )
     # Where parallel light starts says nothing; a guide or an object is drawn as wide as it shines
     starts = np.array([[ray[0][0], ray[1][0]] for rays in drawing.rays for ray in rays])
-    source = [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
+    source = (
+        []
+        if not len(starts)
+        else [(starts[[0, 0], 0], np.array([starts[:, 1].min(), starts[:, 1].max()]))]
+    )
     drawing = levelled(replace(drawing, source=source if drawn.has_finite_object else []))
     return drawing if with_image else replace(drawing, image=None)
+
+
+def is_bent(drawing: FoldedDrawing) -> bool:
+    """True if the axis of a drawing turns anywhere."""
+    if drawing.axis is None:
+        return False
+    along, up = drawing.axis
+    return bool(np.ptp(up) > 1e-6 or np.any(np.diff(along) < 0.0))
+
+
+def drawn_straight(report: SearchReport, bench_of: Callable[[str], OpticalState]) -> SearchReport:
+    """A saved report with its bent drawings made again straight, from the benches of its designs:
+    until December 2026 the searches for light saved them folded."""
+
+    def redrawn(design: ReportedDesign) -> ReportedDesign:
+        if design.drawing is None or not is_bent(design.drawing):
+            return design
+        return replace(design, drawing=drawing_of(bench_of(design.key), straight=True))
+
+    changed: dict[str, Any] = {}
+    for each in fields(report):
+        value = getattr(report, each.name)
+        if isinstance(value, tuple) and value and isinstance(value[0], ReportedDesign):
+            changed[each.name] = tuple(redrawn(design) for design in value)
+    return replace(report, **changed)
 
 
 def levelled(drawing: FoldedDrawing) -> FoldedDrawing:
@@ -655,6 +792,16 @@ def report_from_plain(plain: dict) -> SearchReport:
     return _from_plain(SearchReport, plain)
 
 
+def design_to_plain(design: ReportedDesign) -> dict:
+    """One design as plain data (see ``report_to_plain``)."""
+    return _to_plain(design)
+
+
+def design_from_plain(plain: dict) -> ReportedDesign:
+    """The design that ``design_to_plain`` was given."""
+    return _from_plain(ReportedDesign, plain)
+
+
 def drawing_to_plain(drawing: FoldedDrawing) -> dict:
     """A drawing as plain data (see ``report_to_plain``)."""
     return _to_plain(drawing)
@@ -685,6 +832,22 @@ def _to_plain(value: Any) -> Any:
     return value.item() if isinstance(value, np.generic) else value
 
 
+# How results saved until December 2026 say it, and how it is said now
+OLD_WORDS = (
+    ("what tolerancing suggests in practice", "the Strehl ratio in practice"),
+    ("What tolerancing suggests in practice", "Strehl ratios in practice"),
+    ("tolerancing suggests ", ""),
+)
+
+
+PLAIN_KINDS: dict[Any, tuple[type, ...]] = {
+    float: (int, float),
+    int: (int,),
+    str: (str,),
+    bool: (bool,),
+}
+
+
 def _from_plain(kind: Any, plain: Any) -> Any:
     """Plain data as the type that a dataclass's annotation asks for."""
     if plain is None:
@@ -694,7 +857,10 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         return _from_plain(next(each for each in arguments if each is not type(None)), plain)
     if is_dataclass(kind):
         hints = typing.get_type_hints(kind)
-        values = {name: _from_plain(hints[name], item) for name, item in plain.items()}
+        # What a later version has added is passed over
+        values = {
+            name: _from_plain(hints[name], item) for name, item in plain.items() if name in hints
+        }
         return typing.cast(type, kind)(**values)
     if kind is np.ndarray:
         return np.array([np.nan if number is None else number for number in plain], dtype=float)
@@ -704,4 +870,10 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         if len(arguments) == 2 and arguments[1] is Ellipsis:
             return tuple(_from_plain(arguments[0], item) for item in plain)
         return tuple(_from_plain(each, item) for each, item in zip(arguments, plain, strict=True))
+    wanted = PLAIN_KINDS.get(kind)
+    if wanted is not None and not isinstance(plain, wanted):
+        raise ValueError(f"{str(plain)[:40]!r} stands where a {kind.__name__} should")
+    if isinstance(plain, str):
+        for old, new in OLD_WORDS:
+            plain = plain.replace(old, new)
     return plain

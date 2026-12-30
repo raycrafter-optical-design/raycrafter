@@ -13,7 +13,7 @@ axis (in x and in y, within ``CENTRING_SPAN_MM``) is tried alone, and the best k
 centring that is hardly better (``GAP_PREFERENCE``): a sliding tube is simpler than an x-y mount.
 
 **The same builds for every choice.** All are compared on the same ``BUILDS`` random builds, with the
-design's default tolerances (``tolerance_analyses.error_terms``), so a difference is that of the
+design's default tolerances (``tolerance_terms.error_terms``), so a difference is that of the
 adjustment and not of luck. They are worked out with ``build_model``; the first ``CHECKED_BUILDS``, set
 as the model says, are then traced (``quick_builds``), before and after,
 and how far the two differ is part of ``Adjustment.gain_error``.
@@ -46,7 +46,7 @@ from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.quick_builds import errors_of, strehl_of_build
 from raycrafter.core.searched_design import Stopped, _plain
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
@@ -452,14 +452,15 @@ def _advice(
     # Some of the builds traced: with the focus alone, and with all that is worth it
     left = comparison.as_set(chosen, travels, precisions)
 
-    def traced_builds(jobs: list[np.ndarray], count: int) -> list[np.ndarray]:
-        """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced."""
+    def traced_builds(jobs: list[np.ndarray], count: int, gone: float) -> list[np.ndarray]:
+        """The worst Strehl ratios of the first ``count`` builds of each of ``jobs``, traced; ``gone`` of the
+        progress was made before, and this is a fifth of it."""
         strehls = []
         for number, rows in enumerate(jobs):
             values = []
             for build in range(count):
                 tell(
-                    0.6 + 0.4 * (number + build / count) / len(jobs),
+                    gone + 0.2 * (number + build / count) / len(jobs),
                     f"Tracing build {build + 1} of {count}",
                 )
                 values.append(traced(errors_of(model.coordinates, rows[build])))
@@ -471,7 +472,7 @@ def _advice(
     differences = [
         float(np.mean(seen - modelled[:count]))
         for seen, (_, modelled) in zip(
-            traced_builds([rows for rows, _ in ends], count), ends, strict=True
+            traced_builds([rows for rows, _ in ends], count, 0.6), ends, strict=True
         )
     ]
     model_error = abs(differences[-1] - differences[0])
@@ -481,7 +482,7 @@ def _advice(
             comparison.as_set(chosen[:number], travels[:number], precisions[:number])
             for number in range(len(chosen) + 1)
         ]
-        ladder = traced_builds(rungs, count)
+        ladder = traced_builds(rungs, count, 0.8)
         gains = np.diff([np.median(each) for each in ladder])
         worth = next(
             (number for number, gain in enumerate(gains) if gain < WORTH_STREHL), len(gains)
@@ -553,6 +554,11 @@ def _focus_precision(
     return PRECISIONS_MM[-1]
 
 
+def travel_words(travel_mm: float) -> str:
+    """How far something is moved, to two figures, e.g. "0.15 mm" or "230 mm"."""
+    return f"{float(f'{travel_mm:.2g}'):g} mm"
+
+
 def advice_sentence(advice: AdjustmentAdvice) -> str:
     """The advice in plain words."""
     said = []
@@ -580,7 +586,7 @@ def advice_sentence(advice: AdjustmentAdvice) -> str:
         gaps = f"The {' and the '.join(named)} gap{'s' if len(named) > 1 else ''}"
         said.append(f"{gaps} can be {'plain spacers' if len(named) > 1 else 'a plain spacer'}.")
     said.append(
-        f"The focus is always set: {advice.focus_what}, ±{advice.focus_travel_mm:.2g} mm, to "
+        f"The focus is always set: {advice.focus_what}, ±{travel_words(advice.focus_travel_mm)}, to "
         f"{advice.focus_precision_mm:g} mm."
     )
     if advice.builds == advice.checked_builds:
@@ -660,6 +666,7 @@ def imaging_advice(
     builds: int = BUILDS,
     progress: Progress | None = None,
     stop: Stop | None = None,
+    source_per_focus: float | None = None,
 ) -> AdjustmentAdvice:
     """What to make adjustable in a design with an image (module docstring).
 
@@ -673,6 +680,9 @@ def imaging_advice(
         How many are compared.
     progress, stop : callable, optional
         As ``searched_design.as_built``.
+    source_per_focus : float, optional
+        For a collimator in front of an ideal lens (``turned_design.to_judge``), whose light is set
+        parallel by moving the source: how far that moves for each mm of the image plane.
 
     Raises
     ------
@@ -692,18 +702,22 @@ def imaging_advice(
             return float(strehl_of_build(state, grid, errors).min())
 
         def focal_length(design: OpticalState) -> float:
-            return float(compute_design_summary(design).effective_focal_length_mm or math.nan)
+            seen = compute_design_summary(design)
+            if source_per_focus is not None:  # the ideal lens's over the collimator's
+                return 1.0 / abs(float(seen.magnification or math.nan))
+            return float(seen.effective_focal_length_mm or math.nan)
 
         return _advice(
             state,
             model,
-            "the distance to the image",
+            "the distance to the image" if source_per_focus is None else "moving the source",
             None,
             traced,
             focal_length,
             builds,
             report,
             stop or (lambda: False),
+            1.0 if source_per_focus is None else source_per_focus,
         )
 
     return _collected(work)

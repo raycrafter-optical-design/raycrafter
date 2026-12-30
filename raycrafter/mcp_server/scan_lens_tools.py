@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter.control.scan_lens_jobs import ScanLensJobs
+from raycrafter.core.build_limits import SCANNER_LIMITS, limits_given
 from raycrafter.core.scan_lens_request import DEFAULT_SCANNER, ScanLensRequest
 from raycrafter.core.tube_lens_request import SUPPLIERS
 
@@ -57,6 +58,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
@@ -93,7 +95,12 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         gain and what light they lose); leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
-        adjustments false skips what to make adjustable in each design (a minute in all).
+        adjustments false skips looking for compensators in each design (a minute in all).
+        build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
+        they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
+        what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
+        "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
+        scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
 
         Two more limits, each optional. free_space_mm: a length that stays empty for a dichroic, a
         cube or a mount (glass to glass, rims included), at free_space_at: "before" the first
@@ -142,6 +149,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             designs=designs,
             as_built=as_built,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, SCANNER_LIMITS),
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -177,7 +185,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         gdd_note says why), pulse_behind_fs (if pulse_fs was given), and free_before_mm,
         free_between_mm and free_behind_mm, the empty lengths from glass to glass.
 
-        adjustments (of every design; null if not worked out): what to make adjustable when it is
+        adjustments (of every design; null if not worked out): the compensators, what to adjust when it is
         built. advice: sentences to pass on. strehl_focus_only: the median as built with nothing
         set but the distance to the image (focus_what, focus_travel_mm, focus_precision_mm).
         needed: what is worth adjusting too, the most useful first, each with what, kind ("gap"

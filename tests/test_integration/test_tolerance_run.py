@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_advice import MUST, advise, result_and_advice
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
@@ -19,7 +20,7 @@ from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import draw_shim
 from raycrafter.report.tolerance_process import ToleranceProcess
 from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
-from raycrafter.report.tolerance_summary import LIVE_START, stopped_page
+from raycrafter.report.tolerance_summary import LIVE_START, headline, stopped_page
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
 BUILDS = 30
@@ -97,9 +98,11 @@ def test_the_report_says_what_to_do(shimmed_run):
     # The finding first, then what to read it against and what it assumes.
     assert '<h1 class="finding">9 builds in 10 should have a Strehl ratio of at least' in page
     assert "everywhere in the ±2° field</h1>" in page
-    assert '<p class="finding-context">The perfect design: ' in page
+    assert '<p class="finding-context">The perfectly built design has a Strehl ratio of ' in page
     # Decentre is not in this run, so no holder figure; the gap is shimmed.
-    assert "diffraction-limited: 0.8. Assumes the detector refocused after assembly and " in page
+    assert (
+        ". It will need refocusing after assembly. The design includes a compensator at the" in page
+    )
     assert 'class="tier must"' in page
     # This pair is as good with refocus alone, so its gap need not be adjustable.
     assert "Shim the gap" not in page and "need not be adjustable" in page
@@ -112,9 +115,13 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert '<ul class="footnotes">' in page and "<sup>*</sup>" in page
     # One lens's own tolerances are for the AI assistant (#255).
     assert 'class="ask-ai"' in page
-    # The source's placing is not in this run's included kinds, so it has no row.
-    visible = re.sub(r'<script type="application/json" id="tolerance-data">.*?</script>', "", page)
-    assert "Input beam" not in visible  # the page's data does name it (#296)
+    # The source's placing is not in this run's included kinds: it has no row in the holder table,
+    # and the table of what was checked says so (#614).
+    holders = re.search(r'holder-table">.*?</table>', page, re.S)
+    checked = re.search(r'checked-table">.*?</table>', page, re.S)
+    assert holders is not None and "Input beam" not in holders.group()
+    assert checked is not None and "Input beam" in checked.group()
+    assert "left out of this analysis" in checked.group() and "not tried" in checked.group()
 
 
 @pytest.mark.parametrize(
@@ -195,7 +202,19 @@ def test_a_gap_that_wins_nothing_need_not_be_adjustable(shimmed_run):
         assert "need not be adjustable: setting it wins nothing" in columns["relaxed"]
         assert ("it ran to the end of the range" in columns["relaxed"]) == at_limit
         assert "The only adjustment needed after assembly" in page
-        assert "shimmed (which wins nothing)" in page
+        assert "but adjusting this gains nothing." in page
+
+
+def test_a_gap_worth_setting_is_named_as_the_compensator(shimmed_run):
+    state, result = shimmed_run
+    shown = with_shim(result, 0.2, False)
+    _finding, context = headline(shown, advise(shown))
+    assert (
+        "The design includes a compensator (arrowed in the bench below) at the gap between "
+        in context
+    )
+    assert context.endswith("This can be shimmed or adjusted to improve performance.")
+    assert "detector" not in context and "diffraction" not in context
 
 
 def test_a_range_that_ended_at_its_limit_is_not_given_as_what_builds_need(shimmed_run):
@@ -248,6 +267,18 @@ def test_the_source_has_a_row_of_its_own_in_the_report():
     assert "<td>Input beam</td>" in page  # in the holder spec and in the method's table
     assert page.count("<td>Input beam</td>") == 2
     assert "placed across the axis to 0.1 mm" in page  # its basis, as a footnote
+
+
+@pytest.mark.parametrize("as_one", [False, True])
+def test_the_report_does_not_say_an_assembly_is_left_out_that_moved(as_one):
+    state = doublet_pair_state()
+    make_assembly(state, 0, 1, "Whole pair")
+    set_tolerances(state, included_tolerances=["decentre_mm"], assemblies_as_one=as_one)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    page = build_tolerance_report(result, "Pair", state)
+    assert ("an assembly moving as one body (its lenses" in page) != as_one
+    asked = page.split("Re-run the tolerance analysis with the ")[1].split(" held to")[0]
+    assert "Whole pair" not in asked and asked != "source"
 
 
 def test_the_monte_carlo_hands_out_its_results_as_it_goes():

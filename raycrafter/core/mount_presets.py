@@ -12,7 +12,8 @@ those values. The default is Thorlabs' parts. ``tolerances.set_tolerances`` appl
 Where the numbers come from (sources and links are on #259):
 
 - **Custom machined bores and holders**: Burge's lecture notes (University of Arizona) give
-  0.050 mm as the usual accuracy of a machined barrel, across the axis and along it.
+  0.050 mm as the usual accuracy of a machined barrel, across the axis and along it. Along the axis
+  0.1 mm is taken (judged, #621), as the lens's seat adds to it.
 - **Thorlabs parts**, an SM lens tube: the minor diameters Thorlabs states for the SM1 and SM2
   internal threads, with a lens of diameter +0/-0.1 mm, leave 0.10 to 0.23 mm of radial play. A
   lens anywhere within the middle of that, 0.165 mm, spreads as much as ±0.14 mm drawn in x and
@@ -20,9 +21,9 @@ Where the numbers come from (sources and links are on #259):
 - **Tilt**: a lens that moves across a seat on its curved side rolls by atan(play / radius)
   (Lamontagne et al., SPIE 9582). For an N-BK7 plano-convex lens of f = 100 mm (R = 51.7 mm)
   that is 3.3' for 0.05 mm and 10' for 0.15 mm. A lens seated on a flat does not roll.
-- **A cage** has the same SM threads, so it differs only in the spacing along its rods, about
-  ±0.5 mm (judged: half of the 1 mm between their marks): the window says so at the gap box. What
-  a plate itself is off by on its rods is not published, so it is not included.
+- **Along the axis** ±0.5 mm (judged, #621): how well spacings in lens tubes come out in practice, and
+  half of the 1 mm between the marks on a cage's rods.
+- **A cage** has the same SM threads. What a plate itself is off by on its rods is not published, so it is not included.
 
 It has no Qt code and imports only ``tolerance_set``.
 """
@@ -30,7 +31,9 @@ It has no Qt code and imports only ``tolerance_set``.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
@@ -39,14 +42,16 @@ from raycrafter.core.tolerance_set import (
     MOUNTING_TOLERANCE_NAMES,
 )
 
+# Among the values of a search's form: the kind of mount, and that for numbers of the user's own
+MOUNT, OWN_MOUNT = "build_mount", "own"
 # What a number rests on.
 STATED, DERIVED, JUDGED = "stated", "derived", "judged"
 SUPPORT_KINDS = (STATED, DERIVED, JUDGED)
 # The kinds in ``MountPreset.support_summary``, which has no room to say who states a number.
 SUMMARY_WORDS = {
     STATED: "Stated (not by a vendor)",
-    DERIVED: "Derived",
-    JUDGED: "Judged",
+    DERIVED: "Worked out from stated sizes",
+    JUDGED: "Our estimate",
 }
 # The mounting tolerances in a few words, in ``MountPreset.support_summary``.
 SHORT_NAMES = {"decentre_mm": "decentre", "tilt_deg": "tilt", "gap_mm": "gap"}
@@ -82,8 +87,8 @@ class MountPreset:
 
     @property
     def support_summary(self) -> str:
-        """Which numbers are stated, derived or judged, in one line, e.g. "Derived: decentre,
-        tilt. Judged: gap."."""
+        """Which numbers are stated, derived or judged, in one line, e.g. "Worked out from
+        stated sizes: decentre, tilt. Our estimate: gap."."""
         parts = []
         for kind in SUPPORT_KINDS:
             names = [SHORT_NAMES[n] for n in MOUNTING_TOLERANCE_NAMES if self.support[n][0] == kind]
@@ -115,7 +120,7 @@ THORLABS_PARTS = MountPreset(
             DERIVED,
             "the roll of an f = 100 mm plano-convex lens on its seat with 0.15 mm of play",
         ),
-        "gap_mm": (JUDGED, "about a sixth of a turn of a retaining ring"),
+        "gap_mm": (JUDGED, "how well spacings along a lens tube or a cage come out in practice"),
     },
 )
 CUSTOM_MACHINED = MountPreset(
@@ -123,7 +128,7 @@ CUSTOM_MACHINED = MountPreset(
     name="Custom machined bores and holders",
     decentre_mm=0.05,
     tilt_deg=3.0 / 60.0,
-    gap_mm=0.05,
+    gap_mm=0.1,
     support={
         "decentre_mm": (
             STATED,
@@ -133,7 +138,7 @@ CUSTOM_MACHINED = MountPreset(
             DERIVED,
             "the roll of an f = 100 mm plano-convex lens on its seat with 50 µm of play",
         ),
-        "gap_mm": (STATED, "a machined spacing, ±50 µm (Burge's notes, not a vendor)"),
+        "gap_mm": (JUDGED, "a machined enclosure's spacings, with the lens's own seat"),
     },
 )
 DEFAULT_MOUNT = THORLABS_PARTS
@@ -155,3 +160,14 @@ def matching_mount(decentre_mm: float, tilt_deg: float, gap_mm: float) -> MountP
         if all(math.isclose(a, b) for a, b in zip(values, theirs, strict=True)):
             return preset
     return None
+
+
+def lens_limits(
+    values: Mapping[str, Any], across_mm: float, along_mm: float, tilt_arcmin: float
+) -> tuple[float, float, float]:
+    """How far lenses may be off across and along the axis, and tilted: those of the kind of mount that a
+    form asks for, else the three given, as in a search saved before it asked."""
+    mount = MOUNT_PRESETS.get(values.get(MOUNT, OWN_MOUNT))
+    if mount is None:
+        return across_mm, along_mm, tilt_arcmin
+    return mount.decentre_mm, mount.gap_mm, round(mount.tilt_deg * 60.0, 6)

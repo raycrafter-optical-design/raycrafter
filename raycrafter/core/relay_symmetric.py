@@ -1,11 +1,11 @@
-"""The best MIRROR-SYMMETRIC relay, to compare the others with (#608).
+"""The best MIRROR-SYMMETRIC relay, for the list of a 1:1 relay (#608).
 
 A relay that keeps the beam's width may be the same lenses twice, the second half turned round. That
 halves the number of different parts to buy and mount, and the second half then undoes the first
 one's coma, distortion and lateral colour. What the two halves do to spherical aberration,
 astigmatism, field curvature and axial colour adds up, and there two different halves can do better.
-So nothing makes the search itself (``relay_lists``) keep to symmetry, and what symmetry costs is
-said beside its result.
+So nothing makes the search itself (``relay_lists``) keep to symmetry: ``relay_search`` ranks the best
+symmetric relay with the designs found, by the same figure, and says what symmetry costs.
 
 ``mirror_pairs`` makes the best such relays of one focal length: every scan lens of the lists with
 its own mirror image as the tube lens, then each lens of the best exchanged for every other, in both
@@ -20,11 +20,13 @@ stands where the beam moves least. It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 
 import numpy as np
 
 from raycrafter.core.relay_combinations import Group, traced_relays, turned
 from raycrafter.core.relay_task import Relays, RelayTask, no_relays, polish
+from raycrafter.core.state import OpticalState, PlacedLens
 
 Stop = Callable[[], bool]
 
@@ -37,6 +39,56 @@ TRIED_PER_PLACE = 6  # of all lenses tried in one place of one relay, those that
 ROUNDS = 8
 FINAL, FINAL_ROUNDS = 40, 12
 SAME_GAP_MM = 0.05  # gaps closer than this are the same: nobody sets them finer
+
+
+def is_symmetric_bench(state: OpticalState) -> bool:
+    """True if the second half of the lenses of a bench is the first half turned round, with the same gaps.
+    Mirrors, and the ideal lens that a relay is judged with, are passed over; so are the distances to the
+    mirrors at its two ends (see the module docstring)."""
+    lenses = [
+        each
+        for each in state.elements
+        if isinstance(each, PlacedLens) and not each.is_ideal_thin_lens
+    ]
+    gaps_mm = [behind.z - front.back_z for front, behind in pairwise(lenses)]
+    return (
+        len(lenses) > 1
+        and all(_is_turned(one, other) for one, other in zip(lenses, reversed(lenses)))
+        and all(abs(one - other) < SAME_GAP_MM for one, other in zip(gaps_mm, reversed(gaps_mm)))
+    )
+
+
+def _is_turned(one: PlacedLens, other: PlacedLens) -> bool:
+    """True if a lens is another turned round. Their surfaces are listed as the maker has them, and
+    ``flipped`` says which way round each stands."""
+    if one.black_box is not None or other.black_box is not None:
+        return one.black_box == other.black_box and one.flipped != other.flipped
+    if _shape(one) != _shape(other):
+        return False
+    faces, inside = _shape(one)
+    from_behind = tuple(
+        (-curvature, conic, tuple(-each for each in terms), is_cylinder)
+        for curvature, conic, terms, is_cylinder in reversed(faces)
+    )
+    return one.flipped != other.flipped or (faces == from_behind and inside == inside[::-1])
+
+
+def _shape(lens: PlacedLens) -> tuple[tuple, tuple]:
+    """Of each surface of a lens its curvature (1/mm), conic, aspheric terms and whether it is a cylinder; and
+    the thickness and glass behind each but the last."""
+    faces = tuple(
+        (
+            round(1.0 / each.radius, 9) if each.radius else 0.0,
+            each.conic,
+            tuple(each.aspheric_coefficients),
+            each.is_cylinder,
+        )
+        for each in lens.surfaces
+    )
+    inside = tuple(
+        (round(each.thickness_after, 6), each.material_after) for each in lens.surfaces[:-1]
+    )
+    return faces, inside
 
 
 def mirrored(

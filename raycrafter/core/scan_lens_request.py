@@ -10,8 +10,9 @@ limits on how the light reaches the image. It has no Qt code.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
+from raycrafter.core.build_limits import SCANNER_LIMITS, BuildLimits
 from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
 from raycrafter.core.scanner_parts import passing_beam_mm
 from raycrafter.core.search_limits import BEFORE, checked_place
@@ -98,6 +99,7 @@ class ScanLensRequest(TubeLensRequest):
     colours_together: bool = False
     fewest_lenses: int = FEWEST_LENSES
     most_lenses: int = MOST_LENSES_AT_FIRST
+    build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
     least_mirror_room_mm: float = 18.0
     most_mirror_distance_mm: float | None = None

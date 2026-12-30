@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter.control.scan_relay_jobs import ScanRelayJobs
+from raycrafter.core.build_limits import SCANNER_LIMITS, limits_given
 from raycrafter.core.relay_request import RelayRequest
 from raycrafter.core.scan_lens_request import DEFAULT_SCANNER
 from raycrafter.core.tube_lens_request import SUPPLIERS
@@ -60,6 +61,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         designs: int = 5,
         as_built: bool = True,
         adjustments: bool = True,
+        build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens AND a tube lens together, of catalogue lenses (Thorlabs, Edmund
@@ -92,6 +94,11 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         stretching as in start_scan_lens_search (largest_gdd_fs2, or pulse_fs with
         longest_pulse_fs); suppliers, preferred_supplier, lens diameters, any_coating, leave_out,
         designs (5), as_built, adjustments and save_folder as there.
+        build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
+        they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
+        what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
+        "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
+        scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
 
         Then scan_relay_search_status(job_id) now and then, and scan_relay_search_result(job_id)
         once it is done. finish_scan_relay_search(job_id) ends it early with the best so far;
@@ -133,6 +140,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             designs=designs,
             as_built=as_built,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, SCANNER_LIMITS),
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -161,11 +169,12 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         and adjustments, as scan_lens_search_result describes them. The focus stands for the
         distance between scan lens and tube lens.
 
-        symmetry: pass this on where it is not empty (the beam keeps its width): what a relay whose
-        second half is the first turned round costs, or that the first design is one.
+        Where the beam keeps its width, the best relay whose second half is the first turned round is
+        ranked with the designs, as one more if need be: is_symmetric is true, and different_lenses
+        says how many different ones there are to buy, often fewer. symmetry: pass this on where it is
+        not empty: what symmetry costs, or that the first design is symmetric.
 
-        To compare with: symmetric, the best such relay, with fewer different lenses to buy;
-        apart; bought_lens and others_to_buy, pairs of a scan lens and a tube lens
+        To compare with: apart; bought_lens and others_to_buy, pairs of a scan lens and a tube lens
         to buy, each at its own magnification (notes say how far the beam then fills the back
         aperture); plossls, the best two Plossl pairs of achromats, what one would build without a
         search; where the beam keeps its width, scan_lens_twice, a scan lens to buy and the same
@@ -177,7 +186,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle
         wavelength (set_field_wavelengths shows another), and the last element is an ideal objective
         (bench_objective: its focal length and why that; field_mm, the scan at the sample). With
-        next_mirror, that mirror stands there at rest, no objective, and the light leaves parallel:
+        next_mirror, that mirror stands there at rest, and an ideal lens of 50 mm behind it only makes
+        an image of the parallel light that leaves it (delete it for the bench as built):
         "back aperture" and "objective" in the names of the results then mean that mirror.
         bench_designs names its versions, that one first; choose_design(the second) has fixed beams
         at every angle and wavelength, as judged. An error says so if the job is still running,

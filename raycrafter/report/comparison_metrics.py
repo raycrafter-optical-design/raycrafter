@@ -13,16 +13,20 @@ from __future__ import annotations
 import html
 import math
 from dataclasses import dataclass, replace
+from typing import Any
 
 from raycrafter.core import availability
+from raycrafter.core.availability import collects_light
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.search_report import LIGHT_IN_A_MOUNT
+from raycrafter.core.scanner_figures import ScannerFigures
+from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import objective_to_leave_out
 from raycrafter.report.html_report import at_image_plane
+from raycrafter.report.phantom_report import phantom_result, usable
 from raycrafter.report.report_header import (
     airy_scale,
     ideal_lenses_only,
@@ -36,6 +40,7 @@ LIGHT_DELIVERED = "Light delivered (of that collected)"  # ``core.collection``, 
 GUIDE_LIGHT_DELIVERED = "Light delivered (of all the guide sends)"  # with a light guide (#540)
 TRANSMISSION = "Glass and coating transmission (central ray)"
 STREHL = "Worst Strehl ratio over the field"
+BALLISTIC_COLLECTED = "Light collected (ballistic)"  # of a phantom that cannot be followed
 LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design's table calls it
 # What a search worked out and a design brings with it (``comparison.SearchFigures``)
 PRACTICE = "Strehl ratio in practice"
@@ -67,7 +72,17 @@ class SearchFigures:
     colour_count : int
         How many wavelengths the search judged.
     light_percent : float or None
-        Of lenses onto a detector, the light that the search ranks by (``LIGHT_IN_A_MOUNT``).
+        Of lenses onto a detector, the light that the search ranks by.
+    light_name : str
+        What that is called (``search_report.LIGHT_NAMES``).
+    builds, builds_set : tuple of float
+        The Strehl ratio of every simulated build, and of the same ones with the scanner set.
+    scanner : ScannerFigures or None
+        What setting the scanner does; None without one, or in a search saved before that was known.
+    wavelengths_nm : tuple of float
+        The colours that the search judged.
+    facts : tuple of (str, str, str)
+        What else the search says of the design: a name, the figure, and what it is of.
     """
 
     practice: float | None = None
@@ -77,6 +92,24 @@ class SearchFigures:
     telecentric_deg: float | None = None
     colour_count: int = 0
     light_percent: float | None = None
+    light_name: str = LIGHT_IN_A_MOUNT
+    builds: tuple[float, ...] = ()
+    builds_set: tuple[float, ...] = ()
+    scanner: ScannerFigures | None = None
+    wavelengths_nm: tuple[float, ...] = ()
+    facts: tuple[tuple[str, str, str], ...] = ()
+
+
+def figures_from_plain(plain: dict) -> SearchFigures:
+    """The figures that ``dataclasses.asdict`` was given, also once they went through JSON, which has no
+    tuples."""
+    kept: dict[str, Any] = {
+        key: tuple(value) if isinstance(value, list) else value for key, value in plain.items()
+    }
+    if plain.get("scanner") is not None:
+        kept["scanner"] = ScannerFigures(**plain["scanner"])
+    kept["facts"] = tuple(tuple(each) for each in plain.get("facts", ()))
+    return SearchFigures(**kept)
 
 
 @dataclass(frozen=True)
@@ -104,7 +137,9 @@ class MetricRow:
 
 ROWS = (
     MetricRow(LIGHT_IN_A_MOUNT, "%", HIGHER, 0, as_shown=True),
+    MetricRow(LIGHT_INTO_THE_GUIDE, "%", HIGHER, 0, as_shown=True),
     MetricRow(LIGHT_COLLECTED, "%", HIGHER, 1),
+    MetricRow(BALLISTIC_COLLECTED, "%", HIGHER, 1),
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
     MetricRow("f-number", "", None, 2),
@@ -119,6 +154,14 @@ ROWS = (
     MetricRow(TRANSMISSION, "%", HIGHER, 1),
 )
 NAMES = [row.name for row in ROWS]
+# What says nothing of light that leaves parallel
+OF_AN_IMAGE = (
+    "Effective focal length",
+    "Back focal length",
+    "f-number",
+    "RMS spot radius (worst field)",
+    "RMS radius over the Airy radius",
+)
 
 
 def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
@@ -127,19 +170,11 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
         (PRACTICE, found.practice),
         (LENGTH, found.length_mm),
         (TELECENTRIC, found.telecentric_deg),
-        (LIGHT_IN_A_MOUNT, found.light_percent),
+        (found.light_name, found.light_percent),
     )
     metrics.update({name: value for name, value in pairs if value is not None})
     if found.practice is not None and found.low is not None and found.high is not None:
         metrics[PRACTICE_LOW], metrics[PRACTICE_HIGH] = found.low, found.high
-
-
-def is_detector_design(state: OpticalState) -> bool:
-    """True if the design is there to bring light onto a detector, not to make an image: the
-    light of a guide or of tissue, and a detector. A spot radius says nothing of it."""
-    return state.detector is not None and (
-        state.light_guide is not None or state.tissue_phantom is not None
-    )
 
 
 def design_metrics(state: OpticalState) -> dict[str, float]:
@@ -162,24 +197,39 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     collection = model.compute_collection()
     if not collection.unavailable_reason:
         name = GUIDE_LIGHT_DELIVERED if collection.is_of_all_light else LIGHT_DELIVERED
-        if is_detector_design(state):
+        delivered = collection.delivered
+        if collects_light(state):
             name = LIGHT_COLLECTED
             if collection.is_of_all_light:
                 values[OF_ALL_THE_GUIDE_SENDS] = 1.0
-        values[name] = 100.0 * collection.delivered
+            scattered = phantom_result(state)  # not the fields' rays, which are ballistic
+            if usable(scattered):
+                assert scattered is not None
+                delivered = scattered.depths[0].last_share
+            elif scattered is not None:
+                name = BALLISTIC_COLLECTED
+        values[name] = 100.0 * delivered
+    collects = collects_light(state)
+    if collects:  # figures of an image say nothing of it
+        for name in ("Effective focal length", "Back focal length", "f-number"):
+            values.pop(name, None)
     if ideal_lenses_only(state):
         return values
     spots = model.trace_at_evaluation_plane().spots
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
-    if spot.has_light and not collimation.is_collimated and not is_detector_design(state):
+    if spot.has_light and not collimation.is_collimated and not collects:
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
     # With every field on the axis the sweep goes to a default angle; only the axis counts then.
     off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
-    worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    worst = (
+        None
+        if collects
+        else worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
+    )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
     # Without a microscope objective's own losses, as the design report has it (#429).
@@ -202,7 +252,9 @@ def best_columns(row: MetricRow, values: list[float | None]) -> set[int]:
     best = pick(value for _index, value in found)
     if all(value == best for _index, value in found):
         return set()  # all alike: none is better
-    return {index for index, value in found if math.isclose(value, best, rel_tol=1e-9)}
+    best = round(best, row.decimals)  # as shown: nothing is better that reads the same
+    alike = {index for index, value in found if round(value, row.decimals) == best}
+    return set() if len(alike) == len(found) else alike
 
 
 def delta_text(row: MetricRow, value: float, reference: float) -> str:
@@ -229,7 +281,7 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
             index for index, value in enumerate(values) if row.name == STREHL and value == 0.0
         }
         # One best for the light: the one that the search ranks by (the other counts all the glass)
-        ranked_by_search = any(LIGHT_IN_A_MOUNT in each for each in metrics)
+        ranked_by_search = any(name in each for each in metrics for name in LIGHT_NAMES)
         better = None if row.name == LIGHT_COLLECTED and ranked_by_search else row.better
         if row.as_shown:
             values = [None if value is None else round(value, row.decimals) for value in values]
@@ -275,7 +327,7 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
         "Differences are from the first design. Best is marked only where one direction is better."
     )
     notes = f'<p class="summary-note">{said}</p>'
-    if any(LIGHT_IN_A_MOUNT in each for each in metrics):
+    if any(name in each for each in metrics for name in LIGHT_NAMES):
         notes += f'<p class="summary-note">{WHOLE_GLASS_NOTE}</p>'
     if note:
         notes += f'<p class="summary-note">{html.escape(note)}</p>'

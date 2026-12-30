@@ -290,7 +290,10 @@ def test_the_designs_are_ranked_as_built(monkeypatch):
         assert as_built.low_strehl <= as_built.median_strehl <= 1.0
     text = " ".join(built.covered)
     assert "Ranked by the median Strehl ratio of 10 builds" in text
-    assert "up to 0.15 mm off the axis in x and in y, tilted by up to 0.17 deg" in text
+    assert (
+        "lenses \u00b1 0.15 mm off centre, \u00b1 0.5 mm along the axis, tilted \u00b1 10\u2032"
+        in text
+    )
     # Nothing is left set aside for good (Python 3.12 itself sets some hundred objects aside)
     assert gc.get_freeze_count() < 10_000
 

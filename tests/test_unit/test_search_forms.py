@@ -29,6 +29,7 @@ from raycrafter.core.search_report import (
     report_from_plain,
     report_to_plain,
 )
+from raycrafter.core.source_forms import collimator_form, imaging_form
 
 LINE = (np.array([0.0, 1.0, math.nan]), np.array([2.0, 3.0, math.nan]))
 DRAWING = FoldedDrawing(
@@ -47,7 +48,9 @@ ALL_FORMS = [
     forms.expander_form(),
     scan_and_tube_form(),
     scan_and_tube_form(to_mirror=True),
-    forms.onto_detector_form(lambda _values: 0.5, sketch_of),
+    forms.onto_detector_form(sketch_of),
+    collimator_form(),
+    imaging_form(),
     better_lens_form(
         ((0, "LA1131-A"), (1, "AC508-150-A")),
         1,
@@ -198,6 +201,9 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
             assert not row.held, row.key
             continue
         by_a_box = {box.text for box in numbers} & {WITHIN, AT_MOST, AT_LEAST}
+        if row.key.startswith("build_"):  # how far off in the builds: nothing is held to it
+            assert not row.held, row.key
+            continue
         by_a_box |= {name for box in row.boxes for _value, name in box.choices} & set(HELD)
         assert row.held in HELD or by_a_box, row.key
         assert not (row.held and by_a_box), row.key  # one word, not two

@@ -31,9 +31,9 @@ class SearchResultsTools:
     ) -> dict:
         """What the user's lens optimiser has found, or is finding: use this when the user asks about
         the search or the designs on their screen. Do not start a new search for that. Nothing is
-        run (instant). It covers every search of Analyse > Lens optimiser (tube lens, scan lens,
+        run (instant). It covers every search of Optimise > A new design (tube lens, scan lens,
         beam expander, scan and tube lens together, one scan mirror onto the next, onto a
-        detector, a better lens) and Analyse > Optimise several gaps, also while their windows are
+        detector, a better lens) and Optimise > Gaps, also while their windows are
         closed. With no window open it gives the newest finished search of each kind that this server
         ran itself.
 
@@ -56,11 +56,15 @@ class SearchResultsTools:
         depend on the bench, or a past one was not read yet).
 
         report: summary (what matters most: pass it on), measure (what value is, and what is a good
-        one), designs (best first; those of one tie_group cannot be told apart) and beside: what to
-        compare them with, such as a lens to buy whole, the best symmetric relay or the design on
-        the bench. Pass on beside too: one of these may be the better choice. value is what
-        tolerancing suggests in practice if measure.in_practice is true, low to high its range,
-        and places the design without errors. doubt and warning say why a figure may not hold,
+        one), designs (best first; those of one tie_group cannot be told apart; a title says what sets
+        one apart, such as a symmetric relay with fewer different lenses to buy) and beside: what to
+        compare them with, such as a lens to buy whole or the design on the bench. Pass on beside
+        too: one of these may be the better choice. own: the user's designs, which they added to be
+        judged in the same way; their notes say what they do otherwise than asked. value is
+        what tolerancing suggests in practice if measure.in_practice is true, low to high its range,
+        and places the design without errors. in_builds, where parts were put off at random in
+        simulated builds, is what nine of ten builds reach: go by it, and not by value alone, when
+        saying what the user will get. doubt and warning say why a figure may not hold,
         notes what to check before buying. why_nothing and try_instead: when nothing was found.
         include_curves adds the figure by angle or wavelength of the designs given in full. The report
         of several gaps is that of gap_search_result, and that of a background job what its own

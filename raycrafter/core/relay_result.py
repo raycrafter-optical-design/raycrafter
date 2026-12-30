@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -28,7 +28,6 @@ from raycrafter.core.tube_lens_search import _name
 from raycrafter.lenscatalog import whitebox
 
 FOUND_APART = "found apart"
-SYMMETRIC = "symmetric"
 PLOSSLS = "two Plossls"
 BETWEEN_PARTS = " / "  # in a relay's name, between its scan lens and its tube lens
 WANDER_ROUNDING_PERCENT = 0.2  # more than asked that RayCrafter's own numbers may give
@@ -82,6 +81,11 @@ class RelayDesign(FoundDesign):
         return len({(part.vendor, part.part_number) for part in self.parts})
 
     @property
+    def symmetric_words(self) -> str:
+        """That it is symmetric, and what that leaves to buy; empty if it is not."""
+        return f"Symmetric, {_to_buy(self)}" if self.is_mirror_pair else ""
+
+    @property
     def lenses_apart_mm(self) -> float:
         """From the scan lens's last vertex to the tube lens's first."""
         return self.gaps_mm[self.scan_count - 1]
@@ -119,6 +123,8 @@ class RelayDesign(FoundDesign):
             "scan_lens": self.scan_lens,
             "tube_lens": self.tube_lens,
             "scan_lens_count": self.scan_count,
+            "is_symmetric": self.is_mirror_pair,
+            "different_lenses": self.different_lenses,
             "mirror_distance_mm": mirror_distance_mm,
             "scan_to_tube_mm": self.lenses_apart_mm,
             "objective_distance_mm": self.objective_distance_mm,
@@ -146,12 +152,9 @@ class RelayResult(TubeLensResult):
         The other pairs of a scan lens and a tube lens to buy.
     gain : str
         What the search for both together gains over ``apart``, in words.
-    symmetric : RelayDesign or None
-        Where the beam keeps its width: the best relay whose second half is the first turned round.
-        None if the first design is one itself, or if there is none.
     symmetry : str
-        What symmetry costs, that the first design is symmetric itself, or why ``symmetric`` is
-        missing, in words; empty at any other magnification.
+        Where the beam keeps its width: what symmetry costs, that the first design is symmetric, or
+        why none of the designs is, in words; empty at any other magnification.
     plossls : RelayDesign or None
         The best relay of two Plossl pairs, each one achromat twice (``relay_plossl``).
     scan_lens_twice : RelayDesign or None
@@ -165,17 +168,24 @@ class RelayResult(TubeLensResult):
     apart: RelayDesign | None = None
     others_to_buy: list[RelayDesign] = field(default_factory=list)
     gain: str = ""
-    symmetric: RelayDesign | None = None
     symmetry: str = ""
     plossls: RelayDesign | None = None
     scan_lens_twice: RelayDesign | None = None
     other_scan_lenses_twice: list[RelayDesign] = field(default_factory=list)
     bought_twice: str = ""
 
+    @property
+    def symmetric(self) -> RelayDesign | None:
+        """The best of the designs whose second half is the first turned round; None if none is."""
+        for design in self.designs:
+            assert isinstance(design, RelayDesign)
+            if design.is_mirror_pair:
+                return design
+        return None
+
     def compared(self) -> Iterator[RelayDesign]:
         """The relays that the found ones are compared with, those there are."""
         for design in (
-            self.symmetric,
             self.apart,
             self.bought_lens,
             *self.others_to_buy,
@@ -208,11 +218,14 @@ class RelayResult(TubeLensResult):
             strehl = " ".join(f"{value:.2f}" for value in measures.strehl)
             pulse = design.space_and_pulse
             gdd = pulse.gdd_text if pulse else "-"
+            words = design.symmetric_words if design.rank else ""  # of one of the designs found
+            mark = f"  ({words[0].lower()}{words[1:]})" if words else ""
             lines.append(
                 f"{rank:<14}{relay.scan_focal_length_mm:>7.1f}{relay.tube_focal_length_mm:>7.0f}"
                 f"{strehl:>22}{built:>7}{100.0 * relay.wander_share:>10.1f}"
                 f"{relay.lateral_colour_airy:>8.1f}{design.pupil_distance_mm:>8.0f}"
                 f"{measures.room_behind_mm:>6.0f}{relay.relay_length_mm:>6.0f}{gdd:>7}  {design.name}"
+                f"{mark}"
             )
         return "\n".join(
             [*lines, *(said for said in (self.gain, self.symmetry, self.bought_twice) if said)]
@@ -225,7 +238,6 @@ class RelayResult(TubeLensResult):
             **plain,
             "gain": self.gain,
             "symmetry": self.symmetry,
-            "symmetric": self.symmetric and self.symmetric.to_plain(),
             "apart": self.apart and self.apart.to_plain(),
             "others_to_buy": [design.to_plain() for design in self.others_to_buy],
             "plossls": self.plossls and self.plossls.to_plain(),
@@ -310,31 +322,49 @@ def gain_sentence(
     return text + "."
 
 
-def symmetry_sentence(best: RelayDesign | None, symmetric: RelayDesign | None, why: str) -> str:
-    """What a relay whose second half is the first turned round costs or gains against the first
-    design, or that the first is one. ``why``: why there is none to compare with."""
-    if best is not None and best.is_mirror_pair:
-        return (
-            "The best design is symmetric itself: its second half is the first turned round, with "
-            f"{_to_buy(best)} to buy."
-        )
+def symmetry_sentence(designs: Sequence[RelayDesign], why: str) -> str:
+    """What a relay whose second half is the first turned round costs or gains against the best of
+    the others, from the designs in the order of the list. ``why``: why there is none in it."""
+    symmetric = next((each for each in designs if each.is_mirror_pair), None)
     if symmetric is None:
         return f"{why}." if why else ""
-    if best is None:
-        return ""
-    judged = best.measures.as_built is not None and symmetric.measures.as_built is not None
-    ours, theirs = (_as_written(each, judged) for each in (best, symmetric))
-    how = "as built" if judged else "on paper"
-    close = " (too close to tell apart)" if are_tied(best, symmetric) else ""
-    text = f"The best symmetric relay: {theirs:.2f} {how} against {ours:.2f}{close}, with "
+    best = designs[0]
+    if symmetric is best:
+        said = (
+            "The best design is symmetric: its second half is the first turned round, with "
+            f"{_to_buy(best)} to buy."
+        )
+        other = next((each for each in designs if not each.is_mirror_pair), None)
+        if other is None or _only_the_first_is_judged(best, other):
+            return said
+        figures = _against(other, best)
+        return f"{said} The best that is not symmetric: {figures}, with {_to_buy(other)}."
+    number = next(place for place, each in enumerate(designs, start=1) if each is symmetric)
+    start = f"The best symmetric relay is number {number} in the list"
+    if _only_the_first_is_judged(best, symmetric):
+        return f"{start}, but was not judged as built."
+    text = f"{start}: {_against(symmetric, best)}, with "
     if symmetric.different_lenses == best.different_lenses:
-        return text + f"as many different lenses to buy ({best.different_lenses})."
-    return text + f"{_to_buy(symmetric)} to buy instead of {best.different_lenses}."
+        return text + f"as many different lenses to buy as the first ({best.different_lenses})."
+    return text + f"{_to_buy(symmetric)} to buy; the first has {best.different_lenses}."
+
+
+def _only_the_first_is_judged(best: RelayDesign, other: RelayDesign) -> bool:
+    """True if only ``best`` was judged as built, so that the two cannot be compared."""
+    return best.measures.as_built is not None and other.measures.as_built is None
+
+
+def _against(design: RelayDesign, best: RelayDesign) -> str:
+    """The figure of a design against that of the first."""
+    judged = best.measures.as_built is not None and design.measures.as_built is not None
+    how = "as built" if judged else "on paper"
+    close = " (too close to tell apart)" if are_tied(best, design) else ""
+    return f"{_as_written(design, judged):.2f} {how} against {_as_written(best, judged):.2f}{close}"
 
 
 def _to_buy(design: RelayDesign) -> str:
     count = design.different_lenses
-    return f"{count} different lenses" if count > 1 else "only 1 kind of lens"
+    return f"{count} different lenses" if count > 1 else "1 kind of lens"
 
 
 def _as_written(design: FoundDesign, judged: bool) -> float:

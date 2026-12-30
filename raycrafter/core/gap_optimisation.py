@@ -218,8 +218,9 @@ def check_can_optimise(
         gap = gaps.air_gaps(state)[element_index]
         if gap.to_image and not (image_gap_too and goal == FOCUS):
             raise ValueError(
-                "The gap to the image plane does not change the output beam; "
-                "use autofocus to focus on the image plane"
+                "Autofocus sets the gap to the image plane: choose another gap too"
+                if goal == FOCUS
+                else "The gap to the image plane does not change the output beam; autofocus sets it"
             )
         if gap.in_assembly:
             raise ValueError(gaps.fixed_in_assembly_reason(state, element_index))

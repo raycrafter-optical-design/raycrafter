@@ -19,9 +19,11 @@ again for the worst angle and colour. Checked on three relays: every Strehl rati
 of the search's.
 
 **Onto a next scanning mirror** instead (``put_between_mirrors``): that mirror stands where the
-objective would, at rest, and nothing behind it, so the light on the bench leaves parallel as it
-does on the table. The search's focus for the whole scan is then set with the space between scan lens
-and tube lens (``parallel_on_the_whole``), which moves by about 1 mm.
+objective would, at rest, and the light leaves it parallel. The search's focus for the whole scan is
+then set with the space between scan lens and tube lens (``parallel_on_the_whole``), which moves by
+about 1 mm. An ideal lens one focal length behind the mirror (``with_lens_behind``, #610) makes an
+image of that light, so that the bench has a spot and a field curvature to show. The user takes it
+away for the light as it is on the table.
 
 It has no Qt code.
 """
@@ -44,6 +46,8 @@ from raycrafter.lenscatalog.scanners import find_scanner
 from raycrafter.lenscatalog.vendors import load_catalog
 
 SOURCE_BEFORE_SCANNER_MM = 50.0
+# Of a ``ToleranceSet``: how far off parts and source may be (``build_limits.BuildLimits.put_on``)
+HOW_HELD = ("decentre_mm", "tilt_deg", "gap_mm", "source_decentre_mm", "source_gap_mm")
 SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
 PLAIN_MIRROR = "Scan mirror"
 PLAIN_NEXT_MIRROR = "Next scan mirror"
@@ -52,7 +56,9 @@ AT_REST = 1  # how many angles a scanner that does not turn has
 # found, and what is too far to be it
 TRIED_APART_MM, SPACE_TOLERANCE_MM, MOST_APART_MM, MOST_SPACE_STEPS = 0.5, 0.01, 10.0, 6
 WORTH_SAYING_MM = 0.1
-BEHIND_NEXT_MIRROR_MM = 50.0  # the image plane, which only shows the light
+LENS_BEHIND_MIRROR_MM = 50.0  # the focal length of the ideal lens behind a next mirror
+LENS_BEHIND_MIRROR = "Ideal lens, to see the image"
+ROOM_AT_THE_RIM = 1.2  # of that lens, over what the beams cover at full scan
 WIDER_THAN_BEAM = 1.15  # a plain scan mirror, over what the beam covers at full scan
 
 USUAL_OBJECTIVE_MM = 15.0  # of an objective nobody described; those for this have 10 to 20 mm
@@ -164,6 +170,16 @@ def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> Opti
         (number,) = model.insert_scanner(
             scanner, mirror_z, mirror_index=len(entry.mirrors) - 1 if entry.is_pair else None
         )
+    # How far off the search took the scanner to be is the mirror's now, not the beam's in front (#611)
+    asked, usual = model.state.tolerances, OpticalState().tolerances
+    model.set_element_tolerances(
+        number, decentre_mm=asked.source_decentre_mm, gap_mm=asked.source_gap_mm
+    )
+    model.state.tolerances = replace(
+        model.state.tolerances,
+        source_decentre_mm=usual.source_decentre_mm,
+        source_gap_mm=usual.source_gap_mm,
+    )
     model.set_mirror_scan(number, max_angle_deg=light.field_deg, angle_count=SCAN_ANGLES)
     # A new scanner gets the Gaussian beam that fills it; the design was judged with this one
     model.state.beam_profile = BeamProfile(profile)
@@ -258,6 +274,40 @@ def parallel_on_the_whole(
     return found, apart_mm
 
 
+def with_lens_behind(
+    model: OpticalModel, mirror_z: float, beam_mm: float, angle_deg: float
+) -> None:
+    """Put an ideal lens one focal length behind the last mirror of a relay, and the image plane in
+    its focus: the beams cross on the mirror, so they come to a flat image square to it, and what
+    curves the image is the relay.
+
+    Parameters
+    ----------
+    model : OpticalModel
+        The relay with its next mirror; it is changed.
+    mirror_z : float
+        Where that mirror is.
+    beam_mm : float
+        How wide the beam is there.
+    angle_deg : float
+        The largest angle to the axis at which it leaves.
+    """
+    reach_mm = LENS_BEHIND_MIRROR_MM * math.tan(math.radians(angle_deg))
+    lens = model.make_paraxial_lens(
+        LENS_BEHIND_MIRROR_MM,
+        mirror_z + LENS_BEHIND_MIRROR_MM,
+        ROOM_AT_THE_RIM * (beam_mm + 2.0 * reach_mm),
+    )
+    model.insert_element(lens)
+    number = model.state.elements.index(lens)
+    model.set_label(number, LENS_BEHIND_MIRROR)
+    model.set_image_z(lens.z + LENS_BEHIND_MIRROR_MM)
+    # It is only there to look with: no error of a build is its own
+    model.set_element_tolerances(
+        number, decentre_mm=0.0, tilt_deg=0.0, gap_mm=0.0, focal_length_percent=0.0
+    )
+
+
 def put_between_mirrors(
     design: FoundDesign,
     light: Light,
@@ -267,7 +317,7 @@ def put_between_mirrors(
     scan_count: int = 0,
 ) -> None:
     """``put_on_bench`` for a relay onto a next scanning mirror, which stands on the bench, at rest,
-    in the place of the objective.
+    in the place of the objective, with an ideal lens behind it (``with_lens_behind``).
 
     Parameters
     ----------
@@ -296,12 +346,21 @@ def put_between_mirrors(
             )
     mirror_z = model.state.elements[-1].z  # of the ideal lens that the relay was judged with
     model.delete_element(len(model.state.elements) - 1)
-    model.state.tolerances = OpticalState().tolerances
+    # The ideal lens's own go with it; how the parts are held stays as it was asked for
+    held = model.state.tolerances
+    model.state.tolerances = replace(
+        OpticalState().tolerances,
+        **{name: getattr(held, name) for name in HOW_HELD},
+    )
     size_mm = plain_mirror_mm(beam_mm, light.field_deg)
     model.insert_element(
         make_mirror(mirror_z, diameter_mm=size_mm, label=next_scanner or PLAIN_NEXT_MIRROR)
     )
-    model.set_image_z(mirror_z + BEHIND_NEXT_MIRROR_MM)
+    mirror = len(model.state.elements) - 1
+    leaves_deg = math.degrees(
+        math.atan(math.tan(math.radians(light.field_deg)) * 2.0 * light.semi_diameter_mm / beam_mm)
+    )
+    with_lens_behind(model, mirror_z, beam_mm, leaves_deg)
     fixed = replace(model.state, selected_field_index=light.reference)
     _add_versions(design, light, scanner, fixed)
     if next_scanner is None or len(design.on_bench) < 2:
@@ -309,10 +368,13 @@ def put_between_mirrors(
     # A scanner makes the fields from its scan, so beams at fixed angles have a plain mirror there
     model.state = copy.deepcopy(design.on_bench[0].state)
     try:
-        model.delete_element(len(model.state.elements) - 1)
+        image_z = model.state.image_z
+        # The mirror, behind the scanner that ``_add_versions`` put in front
+        model.delete_element(mirror + len(model.state.elements) - len(fixed.elements))
         first_of_pair = 0 if find_scanner(next_scanner).is_pair else None
         (number,) = model.insert_scanner(next_scanner, mirror_z, mirror_index=first_of_pair)
         model.set_mirror_scan(number, angle_count=AT_REST)
+        model.set_image_z(image_z)
         # A new scanner gets the Gaussian beam that fills it: back to the beam asked for
         model.state.beam_profile = BeamProfile(fixed.beam_profile)
         model.set_field_values(0, {"diameter_mm": 2.0 * light.semi_diameter_mm})

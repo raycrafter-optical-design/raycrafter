@@ -6,11 +6,17 @@ from __future__ import annotations
 import copy
 import functools
 import json
+from dataclasses import replace
 
 import pytest
 
 from raycrafter.control import past_searches
-from raycrafter.control.lens_search_jobs import BetterLensSearch, LensSearchJobs, joined_searches
+from raycrafter.control.lens_search_jobs import (
+    BetterLensSearch,
+    JudgedDesign,
+    LensSearchJobs,
+    joined_searches,
+)
 from raycrafter.control.past_searches import LENS_GONE, PastSearches
 from raycrafter.core import lens_swap_adapter
 from raycrafter.core import search_forms as forms
@@ -19,7 +25,7 @@ from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.lens_swap import find_better_lenses
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.saved_searches import CANNOT_BE_READ, STOPPED_EARLY
-from raycrafter.core.search_report import SearchReport, report_to_plain
+from raycrafter.core.search_report import OWN, SearchReport, report_to_plain
 from raycrafter.core.state import new_element_id, state_to_dict
 from tests.test_unit.test_lens_swap import expander, small_table
 
@@ -158,17 +164,35 @@ def test_a_search_that_begins_with_the_bench_is_found_only_for_that_bench(progra
     assert program.past.match(better(program), values) is None
 
 
-def test_the_phantom_s_light_counts_only_if_it_is_asked_for(program):
-    detector = program.searches[-1]
-    values = detector.form.starting_values()
-    assert detector.form.key == forms.ONTO_DETECTOR and detector.starting_bench(values) is None
-    from_phantom = {**values, "source": "phantom"}
-    assert detector.starting_bench(from_phantom) is program.bench
-    program.run(detector, from_phantom)
-    assert program.past.match(detector, from_phantom) is not None
-    assert program.past.match(detector, values) is None
+def search_of(program, key):
+    return next(search for search in program.searches if search.form.key == key)
+
+
+def test_the_bench_counts_for_the_phantom_s_light_and_not_for_a_guide_s(program):
+    phantom, guide = (search_of(program, key) for key in (forms.PHANTOM_PATH, forms.ONTO_DETECTOR))
+    values = {search: search.form.starting_values() for search in (phantom, guide)}
+    assert guide.starting_bench(values[guide]) is None
+    assert phantom.starting_bench(values[phantom]) is program.bench
+    for search in (phantom, guide):
+        program.run(search, values[search])
+        assert program.past.match(search, values[search]) is not None
     program.bench.fields[0].wavelength_nm += 5.0
-    assert program.past.match(detector, from_phantom) is None
+    assert program.past.match(phantom, values[phantom]) is None
+    assert program.past.match(guide, values[guide]) is not None
+
+
+def test_a_search_from_when_one_form_had_both_sources_opens_at_that_of_its_source(program):
+    """Until #616 a drop-down in one form said whether the light was a guide's or the phantom's."""
+    phantom, guide = (search_of(program, key) for key in (forms.PHANTOM_PATH, forms.ONTO_DETECTOR))
+    both = {**guide.form.starting_values(), **phantom.form.starting_values(), "field_mm": 0.6}
+    for source, now_in in (("phantom", phantom), ("guide", guide)):
+        asked = program.past.asked(guide, {**both, "source": source})
+        run = guide.start(both)
+        program.past.keep(asked, run, run.report())
+        saved = program.past.listed[0]
+        assert saved.search == now_in.form.key and program.past.recall(saved).report.designs
+        search, values = program.past.to_change(saved)
+        assert search is now_in and values["field_mm"] == 0.6
 
 
 def test_a_result_comes_back_as_it_was_in_another_window(found):
@@ -231,7 +255,7 @@ def test_a_result_that_makes_no_sense_here_is_said_to_be_unreadable(program, mon
     program.run(tube, values)
     result = past_searches.read_result(program.past.listed[0])
     for spoil in (
-        lambda plain: plain["report"].update(new_figure=1),
+        lambda plain: plain["report"].update(designs="many"),
         lambda plain: next(iter(plain["designs"]["benches"].values())).update(new_thing=1),
         lambda plain: plain.pop("designs"),
         lambda plain: plain["report"].pop("measure"),
@@ -243,6 +267,15 @@ def test_a_result_that_makes_no_sense_here_is_said_to_be_unreadable(program, mon
             program.past.recall(program.past.listed[0])
 
 
+def test_a_figure_that_a_later_version_added_is_passed_over(program, monkeypatch):
+    tube, values = tube_values(program)
+    program.run(tube, values)
+    result = past_searches.read_result(program.past.listed[0])
+    result["report"]["new_figure"] = 1
+    monkeypatch.setattr(past_searches, "read_result", lambda _saved: result)
+    assert program.past.recall(program.past.listed[0]).report.designs
+
+
 def test_removing_and_clearing(program):
     tube, values = tube_values(program)
     for focal_mm in (100.0, 150.0, 200.0):
@@ -250,3 +283,36 @@ def test_removing_and_clearing(program):
     assert program.past.remove(program.past.listed[1])
     assert [saved.values["focal_mm"] for saved in program.past.listed] == [200.0, 100.0]
     assert program.past.clear() and program.past.listed == []
+
+
+def test_a_design_added_to_a_better_lens_search_is_kept_and_leaves_the_others_openable(found):
+    program = Program(found)
+    bench = program.bench
+    search = BetterLensSearch(lambda: program.bench, 1, program.jobs)
+    values = search.form.starting_values()
+    asked = program.past.asked(search, values)
+    run = search.start(values)
+    report = run.report()
+    saved = program.past.keep(asked, run, report)
+    mine = copy.deepcopy(bench)
+    mine.elements[1].z += 3.0
+    design = replace(report.designs[0], key="Mine", title="Mine", kind=OWN)
+    run.search.add_own("Mine", JudgedDesign(design, state_to_dict(mine), []), asked.bench)
+    program.past.keep_again(saved, asked, run.search, replace(report, own=(design,)))
+
+    (listed,) = program.past.listed
+    assert listed.designs == len(report.designs)
+    assert program.past.match(search, values) is not None  # it was not part of what was asked
+    recalled = program.past.recall(listed)
+    assert [each.key for each in recalled.report.own] == ["Mine"]
+    opened = recalled.search.design("Mine")
+    assert design_fingerprint(opened) == design_fingerprint(mine)
+    program.bench = opened  # the user's design on the bench: it is no design of the search
+    first = report.designs[0].key
+    for each in (run.search, recalled.search):
+        assert each.is_bench_changed
+        assert each.design(first).elements[0].z == bench.elements[0].z
+
+    program.past.remove(saved)
+    program.past.keep_again(saved, asked, run.search, report)
+    assert not saved.file.exists()  # what the user removed does not come back

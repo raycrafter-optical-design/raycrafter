@@ -29,7 +29,7 @@ import numpy as np
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.pupil_quadrature import polar_nodes
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.tolerance_analyses import ErrorTerm
+from raycrafter.core.tolerance_terms import ErrorTerm
 from raycrafter.core.tolerancing import FieldGrid
 from raycrafter.core.wavefront import trace_pupil_points
 
@@ -201,6 +201,12 @@ class BuildModel:
         """The Strehl ratio of every light of the design itself, its focus left alone."""
         waves = self.parts[0]
         return _peak(waves, self.tilts, self.share, _brightest_tilt(waves, self.tilts, self.share))
+
+    @property
+    def mean_square_as_it_is(self) -> float:
+        """The mean over the lights of the square of the design's own wavefront error (waves), its focus
+        left alone."""
+        return float(np.mean(np.sum(self.share * self.parts[0] ** 2, axis=1)))
 
     def _focused(
         self, errors: np.ndarray, focus_error_mm: np.ndarray | None = None
@@ -424,7 +430,7 @@ def imaging_model(
     grid : FieldGrid
         ``tolerancing.field_grid``'s.
     terms : sequence of ErrorTerm
-        ``tolerance_analyses.error_terms``'s.
+        ``tolerance_terms.error_terms``'s.
     moves : sequence of (int, str)
         What may be adjusted too: ``(1, "gap_mm")``, ``(0, "decentre_x_mm")``.
     rays_of : (int, int)

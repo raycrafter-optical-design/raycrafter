@@ -30,6 +30,7 @@ from raycrafter.core.collection_search import search_collection
 from raycrafter.core.collection_trace import scores
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.state import PlacedLens
+from raycrafter.core.windows import is_window
 
 FEW = LensSlot(focal_length_range_mm=(18.0, 40.0), diameter_range_mm=(25.35, 25.45))
 
@@ -56,7 +57,7 @@ LESS_WORK = (
     (collection_growth, "MOST_TRIALS", 150),
     (collection_results, "FIRST_TUNING_RAYS", 256),
     (collection_results, "TUNING_RAYS", 512),
-    (collection_results, "SCORING_RAYS", 4096),
+    (collection_problem, "SCORING_RAYS", 4096),
     (collection_results, "TUNED_FULLY", 3),
     (collection_results, "FIRST_TRY_STARTS", 8),
 )
@@ -185,12 +186,14 @@ def test_two_lenses_at_the_detector_beat_any_one_lens_there(three):
     assert best.parts_in_order[1] == "DFM1/M" and len(best.parts_in_order) == 4
     assert best.score > three.best_of("2 lenses, DFM1/M, 1 lens") + 0.1
     # the design on the bench stands in that order too
-    names = [each.part_number for each in best.state.elements if isinstance(each, PlacedLens)]
+    lenses = [each for each in best.state.elements if isinstance(each, PlacedLens)]
+    names = [each.part_number for each in lenses if not is_window(each)]
     assert names == list(best.lenses)
+    assert is_window(lenses[-1])  # the detector's own
     delivered = compute_collection(best.state).delivered
     assert delivered == pytest.approx(best.whole_glass_score, abs=0.015)
     # and the window counts its lenses in that order
-    facts = {fact.name for fact in collection_adapter._facts(best, result)}
+    facts = {fact.name for fact in collection_adapter._facts(best, result.scene, result.ceiling)}
     assert {"Lens 1 to the cube", "The cube to lens 2", "Lens 2 to lens 3"} <= facts
     assert not result.complete and result.statement.startswith("A better design may exist")
     plain = collection_results.result_to_plain(result)

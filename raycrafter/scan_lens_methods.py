@@ -7,10 +7,11 @@ runs here, in this process, neither uses nor changes the design on the bench, an
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.core.build_limits import SCANNER_LIMITS, limits_given
 from raycrafter.core.scan_lens_request import DEFAULT_SCANNER, ScanLensRequest
 from raycrafter.core.scan_lens_result import ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses
@@ -62,6 +63,7 @@ class ScanLensMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
+        build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -146,8 +148,14 @@ class ScanLensMethods:
             The builds of each design's Monte Carlo; a design clearly behind the best after 20
             gets no more.
         adjustments : bool
-            False to skip what to make adjustable in each design (some 5 s each). It needs
+            False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        build_errors : dict, optional
+            How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
+            axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
+            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1), and
+            ``scanner_moves``, how it can be moved once built, by which the designs are ranked:
+            "none", "xy" (the default) or "xyz".
         save_folder : str or Path, optional
             Where to save every design as a project (``ScanLensResult.save_projects``).
         progress : callable, optional
@@ -222,6 +230,7 @@ class ScanLensMethods:
             as_built=as_built,
             as_built_builds=as_built_builds,
             adjustments=adjustments,
+            build_limits=limits_given(build_errors, SCANNER_LIMITS),
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

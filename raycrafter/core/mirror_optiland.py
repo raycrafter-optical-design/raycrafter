@@ -39,6 +39,11 @@ the path's axis an OAP focuses at that distance in both sections, for any conjug
 of #376 checked that, the chief ray heights, and the trace against Optiland's own folded trace
 of Thorlabs' Zemax files to 1e-13 mm).
 
+A mirror of a build that is off its place (``perturbation``, #613) is moved and turned as one
+rigid body (``displace_mirror``): the light reflects at the face where it really is, and is then
+mirrored through the plane of the **design**, which stays put. So the axis and everything behind
+stay where the design has them, and the light leaves the axis as it does on the bench.
+
 It has no Qt code.
 """
 
@@ -54,6 +59,8 @@ from optiland.physical_apertures.base import BaseAperture
 
 from raycrafter.core import off_axis_parabola
 from raycrafter.core.off_axis_parabola import ParentFrame
+from raycrafter.core.plate_tilt import optiland_angles
+from raycrafter.core.scanner_optiland import ScanningMirrorModel, unfold_through_plane
 
 
 class UnfoldedMirrorModel(BaseInteractionModel):
@@ -224,6 +231,9 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         The unit normal of the tangent plane (surface axes, ``off_axis_parabola``).
     medium_index : float
         The index of the medium the mirror is in, 1 in air.
+    plane_point : numpy.ndarray
+        A point of the plane the rays are mirrored through (mm, surface axes): the origin,
+        unless the mirror is off its place (``displace_mirror``).
     """
 
     interaction_type = "raycrafter_unfolded_off_axis_mirror"
@@ -237,40 +247,31 @@ class UnfoldedOffAxisModel(UnfoldedMirrorModel):
         is_reflective: bool = False,
         coating: Any = None,
         bsdf: Any = None,
+        plane_point: Any = (0.0, 0.0, 0.0),
     ) -> None:
         super().__init__(parent_surface, focal_length_mm, medium_index, coating=coating, bsdf=bsdf)
         self.tangent_normal = np.asarray(tangent_normal, dtype=float)
+        self.plane_point = np.asarray(plane_point, dtype=float)
 
     def to_dict(self) -> dict:
-        """Dictionary form (with the focal length and the tangent plane's normal)."""
+        """Dictionary form (with the focal length and the plane the rays are mirrored through)."""
         data = super().to_dict()
         data["tangent_normal"] = [float(value) for value in self.tangent_normal]
+        data["plane_point"] = [float(value) for value in self.plane_point]
         return data
 
     def interact_real_rays(self, rays: Any) -> Any:
-        """Reflect each ray at the face, then mirror it through the tangent plane at the
-        surface's origin."""
+        """Reflect each ray at the face, then mirror it through the tangent plane."""
         normal_x, normal_y, normal_z = self.geometry.surface_normal(rays)
         rays.reflect(normal_x, normal_y, normal_z)
-        a, b, c = self.tangent_normal
-        across = rays.x * a + rays.y * b + rays.z * c
-        rays.x, rays.y, rays.z = (
-            rays.x - 2 * across * a,
-            rays.y - 2 * across * b,
-            rays.z - 2 * across * c,
-        )
-        turning = rays.L * a + rays.M * b + rays.N * c
-        rays.L, rays.M, rays.N = (
-            rays.L - 2 * turning * a,
-            rays.M - 2 * turning * b,
-            rays.N - 2 * turning * c,
-        )
+        unfold_through_plane(rays, self.tangent_normal, self.plane_point)
         return rays
 
     @classmethod
     def _deserialize_init_data(cls, data: dict) -> dict:
         init_data = super()._deserialize_init_data(data)
         init_data["tangent_normal"] = data["tangent_normal"]
+        init_data["plane_point"] = data.get("plane_point", (0.0, 0.0, 0.0))
         return init_data
 
 
@@ -301,3 +302,42 @@ def give_off_axis_parabola(
     )
     # As for an on-axis mirror: a thin element of the reflected focal length, paraxially.
     surface.surface_type = "paraxial"
+
+
+def displace_mirror(surface: Any, offset_mm: np.ndarray, turn: np.ndarray) -> None:
+    """Move and turn a mirror that is off its place in a build, as one rigid body (module docstring).
+
+    Parameters
+    ----------
+    surface
+        The Optiland surface of any mirror, as ``optic_builder`` makes it: flat, scanning, curved
+        or an off-axis parabola.
+    offset_mm : numpy.ndarray
+        How far it is moved (x, y, z), in the path's axes in front of it.
+    turn : numpy.ndarray
+        The rotation (3 x 3) it is turned by, in the same axes, about the point where the path's
+        axis meets its face.
+    """
+    cs, model = surface.geometry.cs, surface.interaction_model
+    placed = np.asarray(cs.get_rotation_matrix(), dtype=float)
+    # The plane the design unfolds through, in the path's axes: a flat mirror's is its own face
+    # (its z), a curved one's is square to the axis and an off-axis parabola's its tangent plane.
+    plane_normal = placed @ getattr(model, "tangent_normal", np.array([0.0, 0.0, 1.0]))
+    turned = turn @ placed
+    cs.x, cs.y, cs.z = (
+        float(value) + float(moved)
+        for value, moved in zip((cs.x, cs.y, cs.z), offset_mm, strict=True)
+    )
+    cs.rx, cs.ry, cs.rz = optiland_angles(turned)
+    # The same plane, seen from the mirror's own axes where it now stands
+    normal, point = turned.T @ plane_normal, turned.T @ -np.asarray(offset_mm, dtype=float)
+    if isinstance(model, ScanningMirrorModel):
+        model.plane_normal, model.plane_point = normal, point
+        return
+    surface.interaction_model = UnfoldedOffAxisModel(
+        surface,
+        getattr(model, "focal_length_mm", np.inf),
+        normal,
+        getattr(model, "medium_index", 1.0),
+        plane_point=point,
+    )

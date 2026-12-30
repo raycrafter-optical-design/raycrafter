@@ -21,11 +21,15 @@ taken to fall (uniformly, in the Monte Carlo):
   beam or the object. Its decentre (in x and y), tilt (about x and y) and its distance to the
   first lens, one value each for the design (``ToleranceSet.source_decentre_mm`` ...). They
   are one kind, ``SOURCE_KIND``, in ``included_tolerances``.
+- **Mirrors** (#613), flat, scanning, curved or off-axis: decentre (in x, in y and along the axis),
+  tilt and the gap behind, with the lenses' mounting tolerances unless a mirror has its own; the turn
+  about the axis, by default the tilt; and the focal length of a curved one
+  (``tolerances.mirror_tolerances``).
 - **The mirror that sends the light back** (#588): its tilt (about x and about y),
   ``ToleranceSet.return_mirror_tilt_deg``, of the kind ``tilt_deg``. It means nothing for a design
   without a return pass.
 
-A lens's own values (``ElementTolerances``) are kept by its element id, which is not saved:
+A lens's or mirror's own values (``ElementTolerances``) are kept by its element id, which is not saved:
 the file keeps them by element index. Only this module knows the file's form of them.
 
 It has no Qt code and imports nothing of RayCrafter's, so ``state`` can hold it.
@@ -38,10 +42,11 @@ from dataclasses import dataclass, field
 
 # The defaults of the mounting tolerances: lenses in Thorlabs' SM lens tubes, which is how
 # most people mount them (#259). What each rests on, and the values for custom machined holders,
-# are in ``mount_presets``.
+# are in ``mount_presets``. The gap was 0.1 mm until #621: Rob's experience is that spacings in lens
+# tubes come out no better than this.
 DEFAULT_DECENTRE_MM = 0.15
 DEFAULT_TILT_DEG = 10.0 / 60.0
-DEFAULT_GAP_MM = 0.10
+DEFAULT_GAP_MM = 0.5
 DEFAULT_MONTE_CARLO_BUILDS = 500
 MAX_MONTE_CARLO_BUILDS = 20000
 DEFAULT_SEED = 1
@@ -51,6 +56,8 @@ DEFAULT_STREHL_DROP = 0.02
 # a cage to 0.1 mm; a beam aligned through two irises 200 mm apart to 0.3 mm, so 1.5 mrad (5');
 # its distance along the rail measured to 0.5 mm.
 DEFAULT_SOURCE_DECENTRE_MM = 0.1
+# An objective screws into a turret or a cage plate of its own: off by up to a millimetre (Rob, #611)
+DEFAULT_OBJECTIVE_DECENTRE_MM = 1.0
 DEFAULT_SOURCE_TILT_DEG = 5.0 / 60.0
 DEFAULT_SOURCE_GAP_MM = 0.5
 # A cylindrical or rectangular lens's turn about the axis (#402): its axis set by eye, or against
@@ -91,11 +98,17 @@ ERRORS_OF_TOLERANCE = {
     "wedge_deg": ("wedge_x_deg", "wedge_y_deg"),
     "turn_deg": ("turn_deg",),
 }
+# A mirror's decentre is also one along the axis (#613): the light leaves the axis then, as it does
+# not at a lens, whose place along the axis is in the gap errors.
+MIRROR_ERRORS_OF_TOLERANCE = {
+    **ERRORS_OF_TOLERANCE,
+    "decentre_mm": ("decentre_x_mm", "decentre_y_mm", "decentre_z_mm"),
+}
 
 
 @dataclass
 class ElementTolerances:
-    """One lens's own tolerances (± each); None where it takes the default.
+    """One lens's or mirror's own tolerances (± each); None where it takes the default.
 
     Attributes
     ----------
@@ -112,7 +125,7 @@ class ElementTolerances:
     wedge_deg : float or None
         Of its back surface against its front (centring), about x and about y each.
     turn_deg : float or None
-        About the axis (a cylindrical or rectangular lens's, #402).
+        About the axis (a cylindrical or rectangular lens's, #402, or a mirror's, #613).
     """
 
     decentre_mm: float | None = None
@@ -136,9 +149,9 @@ class ToleranceSet:
     Attributes
     ----------
     decentre_mm, tilt_deg, gap_mm : float
-        The mounting tolerances of every lens without its own.
+        The mounting tolerances of every lens and mirror without its own.
     element_tolerances : dict
-        By element id, the lenses' own tolerances (``ElementTolerances``).
+        By element id, the lenses' and mirrors' own tolerances (``ElementTolerances``).
     compensator_gaps : list of str
         The element ids of the elements whose gap behind is set at assembly (shimmed) for the
         best image, as well as the image plane, which is always refocused.
@@ -149,6 +162,11 @@ class ToleranceSet:
         How far the source may be off the axis (in x and in y) and turned (about x and y).
     source_gap_mm : float
         How far its distance to the first lens may be off.
+    objective_decentre_mm : float
+        How far an objective may be off the axis, in x and in y each, in place of ``decentre_mm``.
+    assemblies_as_one : bool
+        True if every assembly of lenses is off as one body, by ``decentre_mm`` and ``tilt_deg``, and
+        its lenses by less against each other (``assembly_errors``); False: each lens on its own.
     return_mirror_tilt_deg : float
         How far the mirror that sends the light back may be turned, about x and about y each.
     included_tolerances : list of str
@@ -180,6 +198,8 @@ class ToleranceSet:
     source_tilt_deg: float = DEFAULT_SOURCE_TILT_DEG
     source_gap_mm: float = DEFAULT_SOURCE_GAP_MM
     return_mirror_tilt_deg: float = DEFAULT_RETURN_MIRROR_TILT_DEG
+    objective_decentre_mm: float = DEFAULT_OBJECTIVE_DECENTRE_MM
+    assemblies_as_one: bool = False
 
 
 def tolerance_set_from_dict(data: dict) -> ToleranceSet:
@@ -210,6 +230,9 @@ FILE_KEYS = [
 SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
 # Written only when it says something, so that other designs' files are as they were (#588).
 RETURN_MIRROR_FILE_KEY = "return_mirror_tilt_deg"
+OBJECTIVE_FILE_KEY = "objective_decentre_mm"  # likewise (#611)
+ASSEMBLIES_FILE_KEY = "assemblies_as_one"  # likewise (#611)
+OPTIONAL_FILE_KEYS = (RETURN_MIRROR_FILE_KEY, OBJECTIVE_FILE_KEY, ASSEMBLIES_FILE_KEY)
 ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
 OPTIONAL_ELEMENT_FILE_KEYS = ("turn_deg",)  # added in #402
 
@@ -250,6 +273,12 @@ def tolerances_to_file(
         "strehl_drop": tolerances.strehl_drop,
         **{key: getattr(tolerances, key) for key in SOURCE_FILE_KEYS},
         **({RETURN_MIRROR_FILE_KEY: mirror_tilt_deg} if says_something else {}),
+        **(
+            {OBJECTIVE_FILE_KEY: tolerances.objective_decentre_mm}
+            if tolerances.objective_decentre_mm != DEFAULT_OBJECTIVE_DECENTRE_MM
+            else {}
+        ),
+        **({ASSEMBLIES_FILE_KEY: True} if tolerances.assemblies_as_one else {}),
     }
 
 
@@ -266,8 +295,8 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     entries = _object(
         data,
         where,
-        [*FILE_KEYS, *SOURCE_FILE_KEYS, RETURN_MIRROR_FILE_KEY],
-        optional=(RETURN_MIRROR_FILE_KEY,),
+        [*FILE_KEYS, *SOURCE_FILE_KEYS, *OPTIONAL_FILE_KEYS],
+        optional=OPTIONAL_FILE_KEYS,
     )
     tolerances = ToleranceSet(
         decentre_mm=_tolerance(entries["decentre_mm"], f"{where} decentre_mm"),
@@ -283,6 +312,14 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
     if RETURN_MIRROR_FILE_KEY in entries:
         tolerances.return_mirror_tilt_deg = _tolerance(
             entries[RETURN_MIRROR_FILE_KEY], f"{where} {RETURN_MIRROR_FILE_KEY}"
+        )
+    if OBJECTIVE_FILE_KEY in entries:
+        tolerances.objective_decentre_mm = _tolerance(
+            entries[OBJECTIVE_FILE_KEY], f"{where} {OBJECTIVE_FILE_KEY}"
+        )
+    if ASSEMBLIES_FILE_KEY in entries:
+        tolerances.assemblies_as_one = _flag(
+            entries[ASSEMBLIES_FILE_KEY], f"{where} {ASSEMBLIES_FILE_KEY}"
         )
     for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
         here = f"{where} elements {number}"

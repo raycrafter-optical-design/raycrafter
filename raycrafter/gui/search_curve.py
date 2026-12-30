@@ -20,7 +20,13 @@ from PyQt6.QtWidgets import QBoxLayout, QGridLayout, QLabel, QSizePolicy, QVBoxL
 
 from raycrafter import palette
 from raycrafter.core.search_curve import ROWS_APART
-from raycrafter.core.search_report import Curve, CurvePoint, ReportedDesign, RunningCurve
+from raycrafter.core.search_report import (
+    ANGLE_UNIT,
+    Curve,
+    CurvePoint,
+    ReportedDesign,
+    RunningCurve,
+)
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.style import colour_with_alpha
 
@@ -30,7 +36,6 @@ DOT_PX = 3.2
 BAR_ALPHA = 70
 WORDS_PX = 14  # the height of the words at the line
 SWATCH = "\u25cf"
-ANGLE_UNIT = "\u00b0"
 NOT_KNOWN = "\u2013"
 ASK_MS = 100
 WORKING = "Working out the angles between\u2026"
@@ -335,11 +340,10 @@ class CurveAsker(QObject):
             self._running = self._asked = None
             self.ready.emit(design.key)
         elif self._wanted is not None and self._start is not None:
-            design, self._wanted = self._wanted, None
             try:
-                self._running, self._asked = self._start(design), design
-            except ValueError:  # two searches run already
-                self._failed[id(design)] = design
-                self.ready.emit(design.key)
+                self._running, self._asked = self._start(self._wanted), self._wanted
+            except ValueError:  # two searches run already: it is asked again until one has ended
+                return
+            self._wanted = None
         else:
             self._timer.stop()

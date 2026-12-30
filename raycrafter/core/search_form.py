@@ -73,6 +73,8 @@ class Box:
         For a ``JOINED`` box: the choices that cannot be used with the values of the others, each
         with the reason. They are greyed. If the one chosen becomes one of them, the next one down
         takes its place, until it can be used again.
+    before : callable or None
+        For a box that searches saved earlier had not: what they went by, from their values.
     """
 
     key: str
@@ -89,6 +91,7 @@ class Box:
     empty: str = ""
     sign: str = ""
     refused: Callable[[Values], dict[Any, str]] | None = None
+    before: Callable[[Values], Any] | None = None
 
 
 EITHER_SIDE = "\u00b1 "  # ``Box.sign`` of an angle either side of the axis
@@ -158,6 +161,32 @@ def _no_problem(_values: Values) -> tuple[str, str]:
     return "", ""
 
 
+def _nothing_missing() -> str:
+    return ""
+
+
+@dataclass(frozen=True)
+class Family:
+    """Searches that share one card on the first page. Their forms start with a drop-down that goes
+    from one to the other; each keeps values of its own.
+
+    Attributes
+    ----------
+    name, sentence : str
+        Of the card, as ``SearchForm``'s.
+    row : str
+        What stands in front of the drop-down.
+    choices : tuple of (str, str)
+        The key of each form, and what it is called in the drop-down. The card shows the drawing of the
+        first.
+    """
+
+    name: str
+    sentence: str
+    row: str
+    choices: tuple[tuple[str, str], ...]
+
+
 @dataclass(frozen=True)
 class SearchForm:
     """The form of one search.
@@ -185,7 +214,12 @@ class SearchForm:
         From the values, the words beside a row, by its key.
     problem : callable
         From the values, the key of the row that makes no sense and why; two empty texts if the
-        search can start.
+        search can start. A key that no row has is for what is wrong elsewhere, as on the bench.
+    family : Family or None
+        Those it shares a card with.
+    missing : callable
+        What the bench lacks for this search, as a sentence for its card, which is then greyed;
+        empty if it can be chosen.
     """
 
     key: str
@@ -199,6 +233,8 @@ class SearchForm:
     folded: Callable[[Values], str]
     hints: Callable[[Values], dict[str, str]] = _no_hints
     problem: Callable[[Values], tuple[str, str]] = _no_problem
+    family: Family | None = None
+    missing: Callable[[], str] = _nothing_missing
 
     @property
     def every_row(self) -> tuple[Row, ...]:

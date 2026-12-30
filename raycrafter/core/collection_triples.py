@@ -32,6 +32,7 @@ from raycrafter.core import collection_bounds
 from raycrafter.core.collection_problem import (
     SOFT_EDGE_MM,
     Prepared,
+    first_reach_mm,
     least_gaps,
     most_gaps,
     true_scores,
@@ -189,6 +190,7 @@ def _sift(
                                 reach = to_detector_mm[last, z]
                                 landed[z] += _on_detector(
                                     path.detector,
+                                    -1,  # the lenses' losses are left out here too
                                     soft_mm,
                                     x + slope_x * reach,
                                     y + slope_y * reach,
@@ -214,7 +216,6 @@ class _Plan:
     ) -> None:
         self.prepared = prepared
         scene = prepared.scene
-        clearance_mm = scene.clearance_mm
         has_cubes = [bool(cubes) for cubes in scene.spacers]
         self.first, self.last = first, last
         middle = prepared.slot_rows[1]
@@ -229,6 +230,8 @@ class _Plan:
         )
         for number, row in enumerate(first):
             worth = np.flatnonzero(passed[number] >= WORTH_SHARE * passed[number].max())
+            if first_reach_mm(scene) == 0.0:
+                worth = worth[:1]  # they are all the same distance
             picked = worth[
                 np.linspace(0, len(worth) - 1, min(FIRST_DISTANCES, len(worth))).astype(int)
             ]
@@ -238,16 +241,18 @@ class _Plan:
                     self.state_number.append(number)
                     self.to_first_mm.append(distance[number, step])
                     self.first_to_spacer_mm.append(
-                        prepared.back_mm[row] + clearance_mm + further_mm
+                        prepared.back_mm[row] + scene.air_behind_mm(0) + further_mm
                     )
         # A gap with no cube in it is one gap: its second half is the next lens's own front
         front_mm, back_mm = prepared.front_mm[self.middle], prepared.back_mm[self.middle]
         self.spacer_to_middle_mm = (
-            (front_mm + clearance_mm)[:, None] + apart if has_cubes[0] else front_mm[:, None]
+            (front_mm + scene.air_in_front_mm(0))[:, None] + apart
+            if has_cubes[0]
+            else front_mm[:, None]
         )
-        self.middle_to_spacer_mm = (back_mm + clearance_mm)[:, None] + apart
-        self.spacer_to_last_mm = prepared.front_mm[last] + (clearance_mm if has_cubes[1] else 0.0)
-        least_mm = prepared.back_mm[last] + prepared.detector_depth_mm + clearance_mm
+        self.middle_to_spacer_mm = (back_mm + scene.air_behind_mm(1))[:, None] + apart
+        self.spacer_to_last_mm = prepared.front_mm[last] + scene.air_in_front_mm(1)
+        least_mm = prepared.back_mm[last] + prepared.detector_depth_mm + scene.air_to_detector_mm
         steps = np.linspace(0.0, 1.0, DETECTOR_DISTANCES) ** 1.5 * DETECTOR_REACH_MM
         self.to_detector_mm = least_mm[:, None] + steps[None, :]
         widest = prepared.lenses.semi_diameter_mm[last]

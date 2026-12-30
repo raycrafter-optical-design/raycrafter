@@ -109,3 +109,29 @@ def test_undo_keys_work_from_a_field_box_and_spun_values_undo_together(applicati
     application.processEvents()
     assert box.value() == pytest.approx(0.3)
     window.close()
+
+
+def test_dragging_the_last_lens_pushes_the_image_plane(application):
+    window = MainWindow(act508_model())
+    window.show()
+    application.processEvents()
+    window.lock_focus_button.setChecked(False)
+    start_z, start_image_z = window.model.state.elements[0].z, window.model.state.image_z
+
+    for front_z in (start_image_z, start_image_z + 50.0):
+        drag_lens(window.side_view, 0, front_z)
+        application.processEvents()
+
+    state = window.model.state
+    assert state.elements[0].z == pytest.approx(start_image_z + 50.0)
+    standoff_mm = state.image_z - state.elements[0].back_z
+    assert standoff_mm == pytest.approx(20.0, abs=0.1)  # a tenth of f = 200 mm
+    assert window.side_view.image_line.value() == pytest.approx(state.image_z)
+
+    window.side_view.on_element_drag_finished()
+    application.processEvents()
+    window.undo_action.trigger()
+    application.processEvents()
+    assert window.model.state.elements[0].z == start_z
+    assert window.model.state.image_z == start_image_z
+    window.close()

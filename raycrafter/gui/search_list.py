@@ -3,10 +3,11 @@
 ``DesignList`` shows a ``core.search_report.SearchReport``: each design has a row with its drawing,
 all at one scale and starting at one line, its parts, and the report's one figure, as a dot on a
 scale with the range it is likely to be in. Where that is what tolerancing suggests in practice, the
-figures of the design itself stand before it, as rings on the scale. Designs that cannot be told
-apart stand together under one heading and have no numbers, so that no order is pretended. What they
-are compared with comes last. Each row has a tick box, for the designs to be compared on the
-comparison page (``DesignList.ticked_keys``, ``compared_names``).
+figures of the design itself stand before it, as rings on the scale. Where the simulated builds of the
+designs were kept, they are a small histogram there instead, with a dashed line for perfect alignment.
+Designs that cannot be told apart stand together under one heading and have no numbers, so that no
+order is pretended. What they are compared with comes last. Each row has a tick box, for the
+designs to be compared on the comparison page (``DesignList.ticked_keys``, ``compared_names``).
 ``CountStrip`` above it gives the best with one lens, two, three and bought whole, on the same
 scale.
 """
@@ -14,7 +15,9 @@ scale.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
 
+import numpy as np
 from PyQt6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
@@ -36,13 +39,15 @@ from PyQt6.QtWidgets import (
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QVBoxLayout,
     QWidget,
 )
 
 from raycrafter import palette
 from raycrafter.core.scan_relay_form import LIST_ONLY_KEYS
 from raycrafter.core.search_report import (
-    LIGHT_IN_A_MOUNT,
+    LIGHT_NAMES,
+    OWN,
     Measure,
     ReportedDesign,
     SearchReport,
@@ -57,20 +62,24 @@ HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
 MARGIN_PX = 10
 LEAST_TEXT_PX = 110  # for the part numbers
-SHORT_TEXT_PX = 90  # with less than this, the figures are said in fewer words
+SHORT_TEXT_PX = 90  # for them where the row is narrow
 SHORTEST_SCALE_PX, LEAST_DRAWING_PX = 44, 60
+TINY_SCALE_PX, TINY_DRAWING_PX = 30, 42  # where the part numbers would have too little room even so
 BETWEEN_COLUMNS_PX = 38  # the gaps between the four columns of a row
 VALUE_PX = 64  # the least room for the figures, right of their scale
 RING_PX = 3.4
+BUILD_BAR_PX = 3.0  # about how wide a bar of the simulated builds is
 RING_KEY, DOT_KEY = "design", "in practice"
+PERFECT_KEY, BUILDS_KEY = "perfect alignment", "simulated builds"
 KEY_ROLE = Qt.ItemDataRole.UserRole
-DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.30, 0.24  # narrow, or with two figures beside it
+DRAWING_SHARE, DRAWING_SHARE_NARROW = 0.36, 0.24
 NARROW_PX = 560
 SHORTEST_DRAWING_PX = 90
 DOT = " \u00b7 "
 CLOSE_SHARE = 0.25  # of the scale: designs within this much of the best are close behind it
 CLOSE_IF_SURE = 0.1  # of the best figure, where the figures have no range
 CLOSE_BEHIND, FURTHER_BEHIND = "Close behind", "Further behind"
+YOUR_DESIGNS = "Your designs"
 NOT_JUDGED = "Not judged: the search was ended first"
 TICK_PX = 22  # the column of the tick boxes, at the left of each row
 MOST_COMPARED = 4  # the comparison page reads well with so many columns: more, and labels collide
@@ -98,7 +107,7 @@ def bold_font(font: QFont) -> QFont:
 def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) -> tuple[str, str]:
     """A design in two lines: its part numbers, over both where they need it, then how long it is.
     Where one lens was swapped, that one and what it is. What has no tile in the strip above is
-    named here instead."""
+    named here instead, and so is what sets a design found apart from the others."""
     length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
     swapped = design.swapped
     if swapped is not None:
@@ -107,21 +116,40 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
         words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
         return swapped.part_number + turned, DOT.join(word for word in words if word)
     if design.key in LIST_ONLY_KEYS:
-        return design.title, " + ".join(part.part_number for part in design.parts)
+        return design.title, design.name
+    if design.title and (design.tie_group or design.kind == OWN):
+        return design.title, DOT.join(word for word in (design.name, length) if word)
     first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
     while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
         first.append(rest.pop(0))
     count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
     if rest:
-        second = [f"+ {' + '.join(rest)}", length]
+        second = [f"+ {' + '.join(rest)}", length, *scanner_words(design)]
     else:
         second = [
             design.title or count,
             f"or {design.also}" if design.also else "",
             length,
+            *scanner_words(design),
             "" if design.title else design.makers,
         ]
     return " + ".join(first), DOT.join(word for word in second if word)
+
+
+def scanner_words(design: ReportedDesign) -> list[str]:
+    """That the scanner must be centred, for the second line."""
+    needs = design.scanner is not None and design.scanner.needs_centring
+    return ["centre x, y"] if needs else []
+
+
+def under_the_figure(measure: Measure, design: ReportedDesign) -> str:
+    """What stands under a design's figure: that in practice, and the light that a relay brings, which the
+    Strehl ratio does not show."""
+    words = practice_words(measure, design, brief=True)
+    scanner = design.scanner
+    if scanner is None or not scanner.knows_light:
+        return words
+    return DOT.join(each for each in (words, f"{100.0 * scanner.light:.0f} % light") if each)
 
 
 def fitted(words: str, width_px: float, metrics: QFontMetrics) -> str:
@@ -160,9 +188,11 @@ def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str
     return named
 
 
-def compared_figures(report: SearchReport, key: str, colour_count: int) -> SearchFigures:
+def compared_figures(
+    report: SearchReport, key: str, wavelengths_nm: Sequence[float]
+) -> SearchFigures:
     """What the search knows of a design for the comparison page: the figures that its row and
-    card show. ``colour_count`` is how many wavelengths the search judged it at."""
+    card show. ``wavelengths_nm``: those that the search judged it at."""
     design = report.find(key)
     assert design is not None
     facts = {fact.name: fact.value for fact in design.facts}
@@ -173,19 +203,34 @@ def compared_figures(report: SearchReport, key: str, colour_count: int) -> Searc
         words = facts.get(name)
         return None if words is None else float(words.removesuffix(unit))
 
+    known = [(fact.name, fact.value, fact.detail) for fact in design.facts]
+    unset, as_set = design.builds, design.builds_set
+    if design.builds_unset:  # ranked by the builds with the scanner set
+        unset, as_set = design.builds_unset, design.builds
+    if not practice and measure.name not in LIGHT_NAMES and design.value is not None:
+        shown = f"{design.value:.{measure.decimals}f}{measure.unit}"
+        known.insert(0, (measure.name, shown, "what the search ranks by"))
     return SearchFigures(
         practice=design.value if practice else None,
         low=design.low if practice else None,
         high=design.high if practice else None,
         length_mm=number("Length", " mm"),
         telecentric_deg=number("Telecentric to within", "\u00b0"),
-        colour_count=colour_count,
-        light_percent=design.value if measure.name == LIGHT_IN_A_MOUNT else None,
+        colour_count=len(wavelengths_nm),
+        light_percent=design.value if measure.name in LIGHT_NAMES else None,
+        light_name=measure.name if measure.name in LIGHT_NAMES else LIGHT_NAMES[0],
+        builds=tuple(filter(math.isfinite, unset)) if practice else (),
+        builds_set=tuple(filter(math.isfinite, as_set)) if practice else (),
+        scanner=design.scanner,
+        wavelengths_nm=tuple(wavelengths_nm),
+        facts=tuple(known),
     )
 
 
 def heading_of(design: ReportedDesign, report: SearchReport) -> str:
     """What a design stands under: the best ones, those close behind them, and the others."""
+    if design.kind == OWN:
+        return YOUR_DESIGNS
     if not design.tie_group:
         return "To compare with"
     if design.value is None:
@@ -203,10 +248,18 @@ def heading_of(design: ReportedDesign, report: SearchReport) -> str:
 
 
 def paint_scale(
-    painter: QPainter, box: QRectF, measure: Measure, design: ReportedDesign, strong: bool = True
+    painter: QPainter,
+    box: QRectF,
+    measure: Measure,
+    design: ReportedDesign,
+    strong: bool = True,
+    shows_builds: bool = False,
 ) -> None:
     """A design's figure as a dot on the measure's scale, in the bar of its likely range. One off
-    the scale's end is shown by an arrow there."""
+    the scale's end is shown by an arrow there. ``shows_builds``: its simulated builds, where there are
+    any, stand on the scale as a histogram instead."""
+    is_built = bool(design.builds) and design.value is not None
+    shows_builds = shows_builds and is_built
     middle = box.center().y()
     span = measure.highest - measure.lowest
 
@@ -217,19 +270,20 @@ def paint_scale(
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(palette.FAINT), 1.0))
-    painter.drawLine(QPointF(box.left(), middle), QPointF(box.right(), middle))
-    if measure.mark is not None:
+    line_y = _build_line_y(box) if shows_builds else middle
+    painter.drawLine(QPointF(box.left(), line_y), QPointF(box.right(), line_y))
+    if measure.limit is not None:
         painter.setPen(QPen(QColor(palette.IMAGE), 1.2, Qt.PenStyle.DotLine))
-        x = across(measure.mark)
+        x = across(measure.limit)
         painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
     colour = palette.ACCENT if strong else palette.TEXT_MUTED
     value = design.value
-    if measure.in_practice:
+    if measure.in_practice and not is_built:
         painter.setPen(QPen(QColor(colour), 1.3))
         painter.setBrush(QColor(palette.PAPER))
         for _where, figure in design.places:
             if measure.lowest <= figure <= measure.highest:
-                painter.drawEllipse(QPointF(across(figure), middle), RING_PX, RING_PX)
+                painter.drawEllipse(QPointF(across(figure), line_y), RING_PX, RING_PX)
     if value is None or not math.isfinite(value):
         painter.restore()
         return
@@ -248,6 +302,17 @@ def paint_scale(
         )
         painter.restore()
         return
+    if shows_builds:
+        _paint_builds(painter, box, across, design, colour)
+        painter.restore()
+        return
+    if is_built:  # their spread, in words' height, and the same dashed line
+        low, high = (across(each) for each in np.percentile(design.builds, (10.0, 90.0)))
+        painter.setBrush(colour_with_alpha(colour, 120))
+        painter.drawRoundedRect(QRectF(low, middle - 4, max(high - low, 2.0), 8), 4, 4)
+        _paint_perfect(painter, box, across, design)
+        painter.restore()
+        return
     if design.low is not None and design.high is not None:
         painter.setBrush(colour_with_alpha(colour, 85))
         low, high = across(design.low), across(design.high)
@@ -255,6 +320,57 @@ def paint_scale(
     painter.setBrush(QColor(colour))
     painter.drawEllipse(QPointF(across(value), middle), 4.2, 4.2)
     painter.restore()
+
+
+def _build_line_y(box: QRectF) -> float:
+    """The line that the bars of ``_paint_builds`` stand on."""
+    return box.bottom() - RING_PX - 1.0
+
+
+def _paint_builds(
+    painter: QPainter,
+    box: QRectF,
+    across: Callable[[float], float],
+    design: ReportedDesign,
+    colour: str,
+) -> None:
+    """How many of a design's simulated builds reach what: a small histogram on the measure's scale, where
+    a dashed line stands for perfect alignment. The narrower the hill and the nearer to the line, the easier the
+    design is to build."""
+    assert design.value is not None
+    line_y = _build_line_y(box)
+    count = max(int(box.width() / BUILD_BAR_PX), 1)
+    width = box.width() / count
+    heights = [0] * count
+    for each in design.builds:
+        heights[min(int((across(each) - box.left()) / width), count - 1)] += 1
+    room = line_y - box.top()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(colour_with_alpha(colour, 120))
+    for number, height in enumerate(heights):
+        if height:
+            tall = max(room * height / max(heights), 1.0)
+            painter.drawRect(
+                QRectF(box.left() + number * width, line_y - tall, max(width - 1.0, 1.0), tall)
+            )
+    _paint_perfect(painter, box, across, design)
+
+
+def _perfect_figure(design: ReportedDesign) -> float | None:
+    """What a design is worth with perfect alignment: where it is judged at several places, at the worst, as
+    its builds are."""
+    return min((figure for _where, figure in design.places), default=design.value)
+
+
+def _paint_perfect(
+    painter: QPainter, box: QRectF, across: Callable[[float], float], design: ReportedDesign
+) -> None:
+    """The design with perfect alignment, as a dashed line."""
+    perfect = _perfect_figure(design)
+    if perfect is not None:
+        x = across(perfect)
+        painter.setPen(QPen(QColor(palette.TEXT_MUTED), 1.0, Qt.PenStyle.DashLine))
+        painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
 
 
 class _Columns:
@@ -268,19 +384,32 @@ class _Columns:
         widest_px: float = math.inf,
         value_px: float = VALUE_PX,
         two_figures: bool = False,
+        shows_builds: bool = False,
     ) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
-        share = DRAWING_SHARE_NARROW if is_narrow or two_figures else DRAWING_SHARE
+        share = DRAWING_SHARE_NARROW if is_narrow else DRAWING_SHARE
         drawing = min(share * inside.width(), widest_px)
-        scale = (0.12 if two_figures else 0.16 if is_narrow else 0.20) * inside.width()
+        scale = (
+            (0.18 if is_narrow else 0.24)
+            if shows_builds
+            else 0.12
+            if two_figures
+            else 0.16
+            if is_narrow
+            else 0.20
+        ) * inside.width()
         value = value_px
         # In a wide font the scale and then the drawing give way to the part numbers
-        missing = LEAST_TEXT_PX - (inside.width() - drawing - scale - value - BETWEEN_COLUMNS_PX)
-        for_scale = min(max(missing, 0.0), max(scale - SHORTEST_SCALE_PX, 0.0))
-        scale -= for_scale
-        for_drawing = max(missing, 0.0) - for_scale
-        drawing = max(drawing - for_drawing, min(drawing, LEAST_DRAWING_PX))
+        rest = inside.width() - value - BETWEEN_COLUMNS_PX
+        for text_px, scale_px, drawing_px in (
+            (LEAST_TEXT_PX, SHORTEST_SCALE_PX, LEAST_DRAWING_PX),
+            (SHORT_TEXT_PX, TINY_SCALE_PX, TINY_DRAWING_PX),
+        ):
+            missing = max(text_px - (rest - drawing - scale), 0.0)
+            for_scale = min(missing, max(scale - scale_px, 0.0))
+            scale -= for_scale
+            drawing = max(drawing - (missing - for_scale), min(drawing, drawing_px))
         self.drawing = QRectF(inside.left(), row.top() + 4, drawing, row.height() - 8)
         self.value = QRectF(inside.right() - value, row.top(), value, row.height())
         self.scale = QRectF(self.value.left() - scale - 10, row.top(), scale, row.height())
@@ -373,9 +502,10 @@ class _Rows(QStyledItemDelegate):
             report.measure,
             design,
             bool(design.tie_group),
+            shows_builds=True,
         )
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        practice = practice_words(report.measure, design, self.designs.is_brief)
+        practice = under_the_figure(report.measure, design)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         if practice:
             under = QRectF(columns.value.left(), below.top(), columns.value.width(), 17)
@@ -421,11 +551,11 @@ class DesignList(QListWidget):
         # What is ticked in each report that was shown, so that it is there on coming back
         self._ticks: dict[int, tuple[SearchReport, set[str]]] = {}
         self.report: SearchReport | None = None
+        self.only_fixed = False  # leave out those that need the scanner centred
         self.row_height = SHORTEST_ROW_PX
         self.pixels_per_mm = 1.0
         self.widest_px = math.inf  # of the drawings, at that scale
         self.value_px = float(VALUE_PX)  # of the longest figures
-        self.is_brief = False  # what tolerancing suggests is said in few words
         self.setItemDelegate(_Rows(self))
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -438,13 +568,24 @@ class DesignList(QListWidget):
         drawings, if not the list's own."""
         widest = self.widest_px if widest_px is None else widest_px
         return _Columns(
-            row.adjusted(TICK_PX, 0, 0, 0), widest, self.value_px, self._has_two_figures
+            row.adjusted(TICK_PX, 0, 0, 0),
+            widest,
+            self.value_px,
+            self._has_two_figures,
+            self.shows_builds,
         )
+
+    @property
+    def shows_builds(self) -> bool:
+        """True if the simulated builds of some design are drawn."""
+        return self.report is not None and any(each.builds for each in self.report.everything)
 
     @property
     def _has_two_figures(self) -> bool:
         """True if the designs' own figures stand over what tolerancing suggests."""
-        return self.report is not None and any(each.places for each in self.report.everything)
+        return self.report is not None and any(
+            each.places or each.in_builds is not None for each in self.report.everything
+        )
 
     def _longest_figures_px(self) -> float:
         """The room that the longest of the figures needs, in the fonts they are painted in."""
@@ -454,7 +595,7 @@ class DesignList(QListWidget):
         widths = [float(VALUE_PX)]
         for design in self.report.everything:
             widths.append(bold.horizontalAdvance(design_figures(measure, design, brief=True)))
-            words = practice_words(measure, design, self.is_brief)
+            words = under_the_figure(measure, design)
             widths.append(small.horizontalAdvance(words))
         return max(widths) + 2.0
 
@@ -465,7 +606,7 @@ class DesignList(QListWidget):
         self.tick_boxes = {}
         self.clear()
         heading = ""
-        for design in report.everything:
+        for design in self.listed:
             if heading_of(design, report) != heading:
                 heading = heading_of(design, report)
                 self._add_heading(heading)
@@ -490,9 +631,40 @@ class DesignList(QListWidget):
             self._add_tick_box(item, design)
         self._show_ticks()
         self._fit()
-        if report.everything:
-            self.choose(report.everything[0].key)
+        if self.listed:
+            self.choose(self.listed[0].key)
             self.scrollToTop()
+
+    @property
+    def listed(self) -> list[ReportedDesign]:
+        """The report's designs, without those that the user leaves out."""
+        if self.report is None:
+            return []
+        return [
+            each
+            for each in self.report.everything
+            if not (self.only_fixed and each.scanner is not None and each.scanner.needs_centring)
+        ]
+
+    def show_only_fixed(self, only_fixed: bool) -> None:
+        """List only the designs that are as sharp with a fixed scanner, or all again."""
+        self.only_fixed = only_fixed
+        if self.report is not None:
+            self.update_report(self.report)
+            if not self.chosen_key and self.listed:
+                self.choose(self.listed[0].key)
+        self.ticks_changed.emit()
+
+    def update_report(self, report: SearchReport) -> None:
+        """List this report in place of the last one, which it adds designs to: what was ticked and
+        selected stays so, and the list where it was scrolled to."""
+        chosen, bar = self.chosen_key, self.verticalScrollBar()
+        assert bar is not None
+        scrolled = bar.value()
+        self._ticks[id(report)] = (report, self._ticked)
+        self.show_report(report)
+        self.choose(chosen)
+        bar.setValue(scrolled)
 
     def _add_tick_box(self, item: QListWidgetItem, design: ReportedDesign) -> None:
         box = check_box("")
@@ -515,7 +687,7 @@ class DesignList(QListWidget):
         """The designs that are ticked, in the order of the list."""
         if self.report is None:
             return []
-        return [design.key for design in self.report.everything if design.key in self._ticked]
+        return [design.key for design in self.listed if design.key in self._ticked]
 
     def clear_ticks(self) -> None:
         """Untick every design of every report: a new search starts."""
@@ -589,16 +761,13 @@ class DesignList(QListWidget):
         designs are nearly as high as long, as round a cube, the rows are taller for it."""
         if self.report is None or not self.count():
             return
-        designs = self.report.everything
+        designs = self.listed
         viewport = self.viewport()
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2
         extents = [drawing_extent(design.drawing) for design in designs]
-        for self.is_brief in (False, True):  # in few words only where there is little room
-            self.value_px = self._longest_figures_px()
-            row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
-            if self.columns(row, math.inf).text.width() >= SHORT_TEXT_PX:
-                break
+        self.value_px = self._longest_figures_px()
+        row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
         width = self.columns(row, math.inf).drawing.width()
         widest = max(right - left for left, right, _bottom, _top in extents)
         tallest = max(top - bottom for _left, _right, bottom, top in extents)
@@ -664,7 +833,9 @@ class ScaleHeading(QWidget):
         middle = Qt.AlignmentFlag.AlignVCenter
         painter.drawText(ends, Qt.AlignmentFlag.AlignLeft | middle, measure.text(measure.lowest))
         painter.drawText(ends, Qt.AlignmentFlag.AlignRight | middle, measure.text(measure.highest))
-        if measure.in_practice:
+        if self.designs.shows_builds:
+            self._paint_builds_key(painter, columns.scale.left() - 26, ends.center().y())
+        elif measure.in_practice:
             self._paint_key(painter, columns.value.right(), ends.center().y())
         painter.end()
 
@@ -681,6 +852,23 @@ class ScaleHeading(QWidget):
             painter.setBrush(QColor(palette.PAPER if is_ring else palette.ACCENT))
             painter.drawEllipse(QPointF(right - width - 9, middle), RING_PX, RING_PX)
             right -= width + 26
+
+    def _paint_builds_key(self, painter: QPainter, right: float, middle: float) -> None:
+        """What the bars and the dashed line are, ending at ``right``."""
+        for words, is_line in ((BUILDS_KEY, False), (PERFECT_KEY, True)):
+            width = _width(painter, words)
+            painter.setPen(QColor(palette.TEXT_MUTED))
+            box = QRectF(right - width, middle - 8, width + 1, 16)
+            painter.drawText(box, Qt.AlignmentFlag.AlignVCenter, words)
+            x = right - width - 9
+            if is_line:
+                painter.setPen(QPen(QColor(palette.TEXT_MUTED), 1.0, Qt.PenStyle.DashLine))
+                painter.drawLine(QPointF(x, middle - 7), QPointF(x, middle + 7))
+            else:
+                bar = colour_with_alpha(palette.ACCENT, 120)
+                for number, tall in enumerate((5.0, 11.0, 7.0)):
+                    painter.fillRect(QRectF(x - 6 + 4 * number, middle + 6 - tall, 3, tall), bar)
+            right -= width + 28
 
 
 def _width(painter: QPainter, text: str) -> int:
@@ -788,7 +976,8 @@ class _Tile(QAbstractButton):
 
 class CountStrip(QWidget):
     """The best with each number of lenses, and what they are compared with, side by side: what has
-    no room here (``LIST_ONLY_KEYS``) is in the list alone.
+    no room here (``LIST_ONLY_KEYS``) is in the list alone. Behind an objective the best with each size
+    of first lens is in a second row.
 
     Signals
     -------
@@ -801,18 +990,24 @@ class CountStrip(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.tiles: dict[str, _Tile] = {}
+        self.size_tiles: dict[str, _Tile] = {}  # a design may have a tile in each row
         self.has_two_figures = False  # "0.89 middle · 0.85 edge": no room beside a name
-        self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(8)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(8)
+        self.row, self.size_row = QHBoxLayout(), QHBoxLayout()
+        for row in (self.row, self.size_row):
+            row.setSpacing(8)
+            rows.addLayout(row)
 
     def show_report(self, report: SearchReport) -> None:
         """Make the tiles of this report."""
-        while (item := self.row.takeAt(0)) is not None:
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-        self.tiles = {}
+        for row in (self.row, self.size_row):
+            while (item := row.takeAt(0)) is not None:
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+        self.tiles, self.size_tiles = {}, {}
         self.has_two_figures = any(each.places for each in report.everything)
         for count in report.lens_counts:
             name = f"{count.lenses} lens{'' if count.lenses == 1 else 'es'}"
@@ -822,16 +1017,28 @@ class CountStrip(QWidget):
         for design in report.beside:
             if design.key not in self.tiles and design.key not in LIST_ONLY_KEYS:
                 self._add(design.title, report.measure, design, "")
+        for size in report.first_sizes:
+            design_of_size = report.find(size.key)
+            none = "ended early" if report.stopped else "none found"
+            words = "" if design_of_size else none
+            self._add(f"First lens {size.size}", report.measure, design_of_size, words, True)
 
-    def _add(self, name: str, measure: Measure, design: ReportedDesign | None, words: str) -> None:
+    def _add(
+        self,
+        name: str,
+        measure: Measure,
+        design: ReportedDesign | None,
+        words: str,
+        is_size: bool = False,
+    ) -> None:
         tile = _Tile(name, measure, design, words, self.has_two_figures)
-        self.row.addWidget(tile, 1)
+        (self.size_row if is_size else self.row).addWidget(tile, 1)
         if design is not None:
             key = design.key
-            self.tiles[key] = tile
+            (self.size_tiles if is_size else self.tiles)[key] = tile
             tile.clicked.connect(lambda: self.design_chosen.emit(key))
 
     def mark(self, key: str) -> None:
         """Show the tile of the design now selected, if it has one, as chosen."""
-        for each, tile in self.tiles.items():
+        for each, tile in [*self.tiles.items(), *self.size_tiles.items()]:
             tile.setChecked(each == key)

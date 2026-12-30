@@ -23,13 +23,15 @@ the overlap is across a locked gap. It has no Qt code.
 
 from __future__ import annotations
 
+import functools
 import math
+import re
 from dataclasses import dataclass
 
 from raycrafter.core import replacement
 from raycrafter.core.cylinders import rectangle_of_sides
 from raycrafter.core.diode_windows import WINDOW_GLASSES
-from raycrafter.core.materials import WINDOW_MATERIALS, NamedMaterial, material_label
+from raycrafter.core.materials import PLATE_MATERIALS, NamedMaterial, material_label
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
 from raycrafter.lenscatalog import edmund_optics, thorlabs
@@ -104,7 +106,29 @@ _COATINGS = {**WINDOW_COATINGS, DICHROIC_COATING.key: DICHROIC_COATING}
 
 def coating_of(spec: WindowSpec) -> WindowCoating | None:
     """A window's coating; None if it is uncoated."""
-    return _COATINGS.get(spec.coating)
+    return _COATINGS.get(spec.coating) or stated_coating(spec.coating)
+
+
+def stated_coating_key(reflectance: float, shortest_nm: float, longest_nm: float) -> str:
+    """The name of an anti-reflection coating given only by what its maker states of it, for
+    ``WindowSpec.coating``: "AR 0.25% 627-639 nm" (#592)."""
+    return f"AR {100.0 * reflectance:g}% {shortest_nm:g}-{longest_nm:g} nm"
+
+
+_STATED_COATING = re.compile(r"AR (\d+(?:\.\d+)?)% (\d+(?:\.\d+)?)-(\d+(?:\.\d+)?) nm")
+
+
+@functools.lru_cache(maxsize=1000)
+def stated_coating(key: str) -> WindowCoating | None:
+    """The coating a ``stated_coating_key`` names; None if ``key`` is no such name. Outside its range
+    the reflectance is not known, and that of bare glass is used, as for every coating."""
+    match = _STATED_COATING.fullmatch(key)
+    if match is None:
+        return None
+    percent, shortest_nm, longest_nm = map(float, match.groups())
+    if percent > 100.0 or shortest_nm >= longest_nm:
+        return None
+    return WindowCoating(key, key, (((shortest_nm, longest_nm), percent / 100.0),))
 
 
 def named_coating(text: str) -> str:
@@ -144,9 +168,10 @@ def check_spec(
     spec: WindowSpec,
     diameter_mm: float,
     rectangle_mm: tuple[float, float] | None = None,
-    materials: tuple[NamedMaterial, ...] = WINDOW_MATERIALS,
+    materials: tuple[NamedMaterial, ...] = PLATE_MATERIALS,
 ) -> None:
-    """Refuse a window that cannot be made (``materials``: those offered for this kind of one).
+    """Refuse a window that cannot be made (``materials``: those for this kind of one;
+    the crystals of wave plates are not offered for a window, but one read from a file may have them).
 
     Raises
     ------
@@ -169,7 +194,7 @@ def check_spec(
         and spec.material.upper() not in WINDOW_GLASSES
     ):
         raise ValueError(f"{spec.material} is not a window material RayCrafter offers")
-    if spec.coating != UNCOATED and spec.coating not in _COATINGS:
+    if spec.coating != UNCOATED and coating_of(spec) is None:
         raise ValueError(f"{spec.coating} is not a window coating RayCrafter offers")
 
 

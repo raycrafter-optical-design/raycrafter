@@ -97,6 +97,7 @@ from raycrafter.core import (
     plate_tilt,
     plossl,
     polarisation,
+    polarisation_parts,
     polarisation_plates,
     project_file,
     ray_export,
@@ -380,17 +381,17 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         s_turned: float | None = None,
     ) -> None:
         """Change a beam splitter cube, which way the light goes in it or how it is shared; None
-        keeps a setting (``beam_splitter_cube.set_cube``)."""
+        keeps a setting (``polarisation_parts.set_cube``)."""
         shares = dict(turned_share=turned_share, p_transmitted=p_transmitted, s_turned=s_turned)
-        beam_splitter_cube.set_cube(
+        polarisation_parts.set_cube(
             self.state,
             element_index,
-            size_mm,
-            material,
-            coating,
-            side_deg,
-            turns,
-            turns_back,
+            size_mm=size_mm,
+            material=material,
+            coating=coating,
+            side_deg=side_deg,
+            turns=turns,
+            turns_back=turns_back,
             kind=kind,
             **shares,
         )
@@ -403,8 +404,25 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @keeps_instruments
     def set_polarisation_plate(self, element_index: int, settings: dict[str, Any]) -> None:
-        """Change a wave plate or polariser (``polarisation_plates.set_plate``)."""
-        polarisation_plates.set_plate(self.state, element_index, **settings)
+        """Change a wave plate or polariser (``polarisation_parts.set_plate``)."""
+        polarisation_parts.set_plate(self.state, element_index, **settings)
+
+    @staticmethod
+    def make_polarisation_part(
+        part_number: str, z: float = INITIAL_LENS_Z, **settings: Any
+    ) -> tuple[list[PlacedLens], str | None]:
+        """A catalogue wave plate, polariser or polarising cube at ``z``, not yet on the bench, and
+        the name of its assembly (``polarisation_parts.make_part``)."""
+        return polarisation_parts.make_part(part_number, z, **settings)
+
+    @edits_fields
+    @keeps_instruments
+    def add_polarisation_part(
+        self, part_number: str, front_z: float | None = None, settings: dict[str, Any] | None = None
+    ) -> list[int]:
+        """Put a catalogue wave plate, polariser or polarising cube on the bench
+        (``polarisation_parts.add_part``)."""
+        return polarisation_parts.add_part(self.state, part_number, front_z, **(settings or {}))
 
     @keeps_instruments
     def set_collar(
@@ -794,9 +812,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         return gaps.block_indices(self.state, element_index)
 
     @keeps_instruments
-    def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
+    def move_element(
+        self, element_index: int, requested_front_z: float, push_image_plane: bool = False
+    ) -> list[int] | None:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
-        return moving.move_element(self.state, element_index, requested_front_z)
+        return moving.move_element(self.state, element_index, requested_front_z, push_image_plane)
 
     # ---------------------------------------------------------------- assemblies
 

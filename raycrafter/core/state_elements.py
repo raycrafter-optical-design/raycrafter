@@ -58,12 +58,23 @@ class PolarisationPlate:
     extinction_ratio : float
         Of a polariser: the light it passes along its axis over what it passes across it.
         Unused by a wave plate.
+    waves : float or None
+        By how many waves in all a wave plate delays its slow axis at its design wavelength, e.g.
+        14.25 of a multi-order quarter-wave plate. None: a half or a quarter.
+    crystal : str
+        The birefringent crystal it is made of (``materials.CRYSTALS``), whose dispersion its
+        retardance follows; empty if unknown, and the retardance goes as 1 / wavelength.
+    achromatic_nm : tuple of float or None
+        The wavelengths (nm) over which an achromatic plate keeps its half or quarter of a wave.
     """
 
     kind: PolarisationPlateKind
     axis_deg: float
     design_wavelength_nm: float
     extinction_ratio: float
+    waves: float | None = None
+    crystal: str = ""
+    achromatic_nm: tuple[float, float] | None = None
 
     def turned_round(self) -> PolarisationPlate:
         """The plate turned round about the vertical (y): its axis is mirrored in x."""
@@ -750,6 +761,18 @@ class HousingOpening:
 
 
 @dataclass(frozen=True)
+class HousingWindow:
+    """A round, flat window in a detector's housing: where its front is behind the housing's, its size,
+    glass and coating (as ``WindowSpec``)."""
+
+    from_mm: float
+    thickness_mm: float
+    diameter_mm: float
+    material: str
+    coating: str
+
+
+@dataclass(frozen=True)
 class DetectorHousing:
     """The housing the user gave a detector of their own (see ``detector_parts``).
 
@@ -761,11 +784,14 @@ class DetectorHousing:
         How wide the front is drawn.
     openings : tuple of HousingOpening
         From the front to the active area; the light must pass through each.
+    window : HousingWindow or None
+        The detector's own window. Only the searches for light on it count it (``detector_window``).
     """
 
     active_depth_mm: float
     front_width_mm: float
     openings: tuple[HousingOpening, ...]
+    window: HousingWindow | None = None
 
 
 @dataclass(frozen=True)

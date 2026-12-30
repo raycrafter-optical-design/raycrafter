@@ -102,8 +102,12 @@ def better_lens_form(
             ),
             (
                 f"With your design's own light, {wavelengths}",
-                "The figures are those of the design itself. What to expect in practice, "
-                "tolerancing says once the lens is on the bench.",
+                "Every lens is judged in the light and at the places that your design has.",
+            ),
+            (
+                "Near the diffraction limit, builds decide",
+                "Many builds of the best are simulated, with the tolerances of your design. Further from it "
+                "they are in order of their spots.",
             ),
             (
                 "It can take much longer than a few minutes",

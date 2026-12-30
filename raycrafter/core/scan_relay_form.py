@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+from raycrafter.core.build_limits import FROM_SCANNER, limit_rows
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.relay_request import PLAIN
 from raycrafter.core.search_form import (
@@ -25,6 +26,7 @@ from raycrafter.core.search_form import (
     NUMBER,
     UP_TO,
     Box,
+    Family,
     Row,
     SearchForm,
     Values,
@@ -71,8 +73,18 @@ from raycrafter.lenscatalog.scanners import load_scanners
 RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
+RELAYS = Family(
+    "Optical relays",
+    "A scan lens and a tube lens in one: into an objective, or from one scan mirror onto the next.",
+    "What to relay",
+    (
+        (SCAN_AND_TUBE, "scan and tube lens, into an objective"),
+        (MIRROR_RELAY, "one scan mirror onto the next"),
+    ),
+)
 RELAY_ROOM, WANDER = "room", "wander"
-# Designs beside those found that have a row in the list and no tile above it, which has no room
+# Designs beside those found that have a row in the list and no tile above it, which has no room. Past
+# searches have a symmetric one there; now it is one of the designs found
 SYMMETRIC_KEY, PLOSSLS_KEY, TWICE_KEY = "symmetric", "plossls", "scan lens twice"
 LIST_ONLY_KEYS = (SYMMETRIC_KEY, PLOSSLS_KEY, TWICE_KEY)
 ROOM_TO_OBJECTIVE_MM, ROOM_TO_MIRROR_MM = 50.0, 18.0
@@ -357,6 +369,7 @@ def scan_and_tube_form(
                 held=AT_MOST,
             ),
             pulse_row(),
+            *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=asked_in_words,
@@ -373,6 +386,7 @@ def scan_and_tube_form(
         folded=folded,
         hints=hints,
         problem=problem,
+        family=RELAYS,
     )
 
 

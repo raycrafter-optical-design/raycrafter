@@ -1,16 +1,17 @@
 # tolerancing: holder specs and Monte Carlo from a design
 
 ## Scope
-`c.tolerancing` `c.tolerance_analyses` `c.tolerance_advice`; the tolerance set itself (`c.tolerance_set`) is bench.md.
-Tests: unit `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`;
+`c.tolerancing` `c.tolerance_analyses` `c.tolerance_terms` `c.tolerance_coverage` `c.mirror_errors` `c.tolerance_advice`; the tolerance set itself (`c.tolerance_set`) is bench.md.
+Tests: unit `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`
+`test_mirror_errors` (against a folded trace of its own) `test_tolerance_coverage`;
 integration `test_tolerance_run` (Monte Carlo, report).
 
 ## Map
 - `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points, 5 for one scanner:
   axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
-  wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
+  wavelengths); `tolerancing_unavailable_reason` (no lens, a design that collects light, a line focus: said before the dialog, #611); `evaluate_build(OS, grid, errors, gaps)` ->
   `BuildResult` (judged at the EP when it is separate, #253; `image_z_mm` and `refocus_mm` are of
-  that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  that plane; `_plane_moved` keeps the EP in its gap): in a design that magnifies (`FieldGrid.sets_object`, `magnifies_object`, #611) the object put at its best distance after them with the IP held (`object_change_mm`), the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching; put at an end of that range: `BuildResult.gaps_at_limit`), then the IP refocused on the build's own focus
   (waves from `judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
@@ -38,7 +39,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
   `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
   +-tolerance, with a refocus-only twin when gaps are shimmed: its gaps have their own error, drawn from
-  a stream apart, `GAP_DRAWS_STREAM`, so the other draws stay; 0 builds in the set = none). `error_terms` (the source's
+  a stream apart, `GAP_DRAWS_STREAM`, so the other draws stay; 0 builds in the set = none). The errors: `c.tolerance_terms.error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
   `evaluate_errors` = what-if of one set of errors against the design (the source's under `SOURCE_INDEX`; `notes` only when a
@@ -53,7 +54,17 @@ integration `test_tolerance_run` (Monte Carlo, report).
   adjustable; `runs_to_limit`: over `MOST_AT_LIMIT` of builds end at the range's end, so no range is given), focal tilt and edge
   defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
 
+- `c.tolerance_coverage` (#614): `checked_parts` -> `CheckedPart` for the source and **every** element: errors
+  tried, kinds not tried and why, `is_unchecked_optic` (a lens, mirror or cube taken as perfect: the report
+  warns). In `ToleranceResult.checked_parts` / `to_dict`. A new element kind needs its `part_kind` and `_reason`.
+- `c.mirror_errors` (#613): a mirror's errors -> `MirrorMisalignment` (offset and rotation in the path's axes in
+  front, about where the axis meets the face), applied by `c.mirror_optiland.displace_mirror`: the moved face
+  reflects, the light is unfolded through the **design's** plane, so axis and other parts stay put. `met_from_behind`:
+  the same fold on a way back. Tolerances: `c.tolerances.mirror_tolerances` (mounting values of the set; turn =
+  tilt; focal length 1 %, curved only), `MIRROR_ERRORS_OF_TOLERANCE` (decentre also along z).
+
 ## Rules and pitfalls
+- An error an element cannot have is refused (`perturbed`), never ignored: an ignored one looks harmless (#613).
 - The dialog (`g.tolerance_actions`) saves the whole of what it shows: a saved choice it has no entry for
   (several gaps, a script's wavelengths) must be an entry of its own, kept unless another is picked.
 - "9 builds in 10" of a range is the 5th to 95th percentile; of "up to", the 90th.
@@ -63,7 +74,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   put, lenses behind the EP score 0 unless a stop behind it sets the pupil). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
   `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
   `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
-  `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
+  `c.tolerance_terms.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
   A cylindrical or rectangular lens (#402) also has `turn_deg`: turned about its own axis after
   its placing (`misalign`: `rotation_xy(tilt) @ own_turn @ rotation_z(turn)`), default
   `c.tolerance_set.DEFAULT_TURN_DEG` (0.5 deg, log 261220), 0 and no term for a round lens; the

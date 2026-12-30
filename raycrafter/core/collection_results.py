@@ -14,11 +14,8 @@ with a statement of what the search covered.
   cubes as live instruments, the detector) and has ``collection`` check it: the full
   calculation through the whole glass, which the fast share through the whole glass must agree with;
 - gives **ties** one rank: designs that deliver within ``SAME_SHARE`` of the best of them, with the
-  same assumption about the coatings. Within a tie they are ordered by **room for error**: the share they
-  keep, at the same gaps, if every lens passes light only over ``ROOM_LENS_SHARE`` of its clear
-  aperture and the detector is only ``ROOM_DETECTOR_SHARE`` of its size. A design that needs
-  the last millimetre of a lens or of the detector has little room for a lens off centre or a
-  gap set wrongly;
+  same assumption about the coatings. Real builds of each design are simulated
+  (``collection_builds``, #609), and ties are ordered by what nine builds in ten reach;
 - adds **the best design with each smaller number of lenses** (``SearchOutcome.fewer``) and says how
   many lenses are worth it (``LIGHT_RULE``, by the rules of ``lens_counts``);
 - says what was searched and what was not (``statement``). Nothing is called proven: the bounds
@@ -32,7 +29,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +40,9 @@ from raycrafter.core import instruments, light_guide, project_file
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.clear_aperture import light_outside
 from raycrafter.core.collection import compute_collection
+from raycrafter.core.collection_build_errors import FIXED, MOVES, errors_in_words
+from raycrafter.core.collection_builds import BUILDS, BuildablePath, Builds, simulated
+from raycrafter.core.collection_into_guide import is_into_guide, tuned_at_image
 from raycrafter.core.collection_phantom import (
     CENTRE,
     EDGE,
@@ -61,6 +61,8 @@ from raycrafter.core.collection_problem import (
     most_gaps,
     pair_starts,
     random_starts,
+    scoring_rays,
+    share_into_first,
     source_rays,
 )
 from raycrafter.core.collection_scene import (
@@ -68,6 +70,7 @@ from raycrafter.core.collection_scene import (
     SQUARE,
     CageCube,
     CollectionScene,
+    DetectorChoice,
     GuideSource,
     LensSlot,
 )
@@ -77,9 +80,16 @@ from raycrafter.core.collection_search import (
     SearchOutcome,
     Workers,
 )
+from raycrafter.core.collection_sizes import (
+    FirstLensSize,
+    size_advice,
+    size_rows,
+    with_each_size,
+)
 from raycrafter.core.collection_trace import Rays, gap_moves, refine, scores
 from raycrafter.core.collection_words import SAME_SHARE, placing_lines, search_notes, statement
 from raycrafter.core.detector import set_detector
+from raycrafter.core.detector_window import add_window
 from raycrafter.core.face_reflection import ASSUMED, LEAST, MOST
 from raycrafter.core.lens_counts import CountRule, lens_count_advice, quality_by_lens_count
 from raycrafter.core.placement import make_lens
@@ -87,7 +97,6 @@ from raycrafter.core.state import BeamProfile, ObjectPoint, OpticalState, Placed
 from raycrafter.lenscatalog.vendors import load_catalog
 
 FIRST_TUNING_RAYS, TUNING_RAYS, TUNING_SEED = 1024, 4096, 8
-SCORING_RAYS, SCORING_SEED = 16384, 51
 TUNED_FULLY = 14  # the best after the first stage of the tuning go through the others
 # The stages of the last tuning: the detector's edge ever sharper (``collection_trace.refine``);
 # the first with ``FIRST_TUNING_RAYS``, the others with ``TUNING_RAYS``
@@ -96,8 +105,6 @@ TUNING: tuple[dict[str, Any], ...] = (
     {"soft_mm": 0.05, "step_mm": 0.2, "stop_mm": 0.02},
     {"soft_mm": 0.02, "step_mm": 0.3, "stop_mm": 0.01},
 )
-ROOM_LENS_SHARE = 0.9
-ROOM_DETECTOR_SHARE = 0.8
 WORTH_A_LENS = 0.03  # what a further lens must add to the light on the detector
 SEARCHES_DIFFER = 0.02  # the same scene with four lenses gave 92 % once and 90 % another time
 SEARCH_ERROR = 0.01  # how far the best design found may be below the best there is, typically
@@ -146,8 +153,8 @@ class FoundDesign:
         opened design shows this one.
     ranking : float
         The score less the margins of suppliers who are not the preferred one.
-    room_for_error : float
-        See the module docstring.
+    builds : Builds or None
+        The simulated builds; None if they could not be made.
     rank : int
         Its place in the result, from 1. Designs too close to call share one (``in_order``); 0
         for the person's first try, if it is not among them.
@@ -155,6 +162,9 @@ class FoundDesign:
         Behind an objective: ``score`` for the light from the middle of the scanned field alone
         (within ``collection_phantom.CENTRE_WITHIN`` of its radius), and from its edge (beyond
         ``EDGE_FROM``), each as a share of what the objective collects from there. NaN for a guide.
+    into_first_lens : float
+        Behind an objective: the share of its light that gets into the first lens, inside its clear
+        aperture; NaN for a guide.
     score_error : float
         Behind an objective: the statistical error of ``score``, which is counted on photons. 0 for
         a guide, whose rays are even.
@@ -180,7 +190,6 @@ class FoundDesign:
     score: float
     score_range: tuple[float, float]
     ranking: float
-    room_for_error: float
     rank: int = 0
     scene: CollectionScene | None = field(default=None, repr=False)
     checked: float = float("nan")
@@ -192,7 +201,15 @@ class FoundDesign:
     whole_glass_score: float = float("nan")
     centre_score: float = float("nan")
     edge_score: float = float("nan")
+    into_first_lens: float = float("nan")
     score_error: float = 0.0
+    builds: Builds | None = field(default=None, repr=False)
+
+    @property
+    def forgives(self) -> float:
+        """What equally good designs are ordered by: what nine builds in ten reach with the
+        detector set as the user can set it; 0 where no builds were simulated."""
+        return 0.0 if self.builds is None else self.builds.reaches(self.builds.moves)
 
     @property
     def parts_in_order(self) -> tuple[str, ...]:
@@ -308,11 +325,6 @@ def _light_row(
     )
 
 
-def _points(share: float) -> str:
-    points = f"{100.0 * share:.0f}"
-    return f"{points} point{'' if points == '1' else 's'}"
-
-
 # By points of light. A coating's unknown loss at an angle is about as large for each number of lenses
 LIGHT_RULE = CountRule(
     row=_light_row,
@@ -326,8 +338,7 @@ LIGHT_RULE = CountRule(
     needed=float("inf"),
     good=float("inf"),
     figure=lambda share: f"{100.0 * share:.0f} %",
-    gain=_points,
-    change=lambda before, now: f"{100.0 * before:.0f} \u2192 {100.0 * now:.0f} %",
+    reach=("captures up to about {} of the light", "capture up to about {} of the light"),
     how=("", ""),
 )
 
@@ -366,6 +377,10 @@ class CollectionSearchResult:
         The best design with each number of lenses, from two to as many as were asked for.
     lens_count_advice : str
         How many of them are worth it; empty if there is nothing to compare.
+    by_first_lens_size : list of FirstLensSize
+        Behind an objective: the best design with each size of first lens; empty for a guide.
+    first_lens_advice : str
+        Which size is worth it; empty if there is nothing to compare.
     """
 
     scene: CollectionScene
@@ -380,6 +395,8 @@ class CollectionSearchResult:
     outcome: SearchOutcome
     by_lens_count: list[LensCountLight] = field(default_factory=list)
     lens_count_advice: str = ""
+    by_first_lens_size: list[FirstLensSize] = field(default_factory=list)
+    first_lens_advice: str = ""
 
     @property
     def first_try_is_listed(self) -> bool:
@@ -412,22 +429,17 @@ def finish(
         mine = [each for each in outcome.leaders if each.choice == choice]
         with Workers(prepared, threads) as workers:
             if mine:
-                chosen = np.array([each.chosen for each in mine])
-                found = [np.array([each.gaps for each in mine])]
-                if prepared.slot_count == 2:
-                    pieces = workers.split(np.arange(len(mine)))
-                    for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
-                        again = [(chosen[each], seed + 1, reach_mm) for each in pieces]
-                        found.append(np.concatenate(workers.run(_leaders_task, again)))
-                # every arrangement of each goes on; the tuning keeps the best
-                designs += scored_designs(
-                    workers, np.concatenate([chosen] * len(found)), np.concatenate(found)
-                )
-            if choice == 0:
+                designs += _tuned(workers, mine)
+            for of_size in outcome.by_size.values():
+                # Apart from the leaders, of which only the best go through the whole tuning
+                mine = [each for each in of_size.values() if each.choice == choice]
+                if mine:
+                    designs = _each_once([*designs, *_tuned(workers, mine)])
+            if choice == 0 and not is_into_guide(prepared):
                 tried, first_try_text = first_try(workers)
     designs, tried = _first_try_once([*designs, *_tuned_fewer(outcome, threads)], tried)
     judged = sorted(designs, key=lambda design: -design.ranking)
-    designs = _with_each_count(judged)
+    designs = with_each_size(_with_each_count(judged), judged)
     is_listed = any(design is tried for design in designs)
     everyone = designs + ([] if tried is None or is_listed else [tried])
     notes = search_notes(outcome, everyone)  # before what concerns one design only is added
@@ -437,12 +449,15 @@ def finish(
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
             _check(design)
+            build(design, outcome.scene, threads)
     designs = in_order(designs)
-    counts = range(2, len(outcome.scene.slots) + 1)
+    lenses = len(outcome.scene.slots)
+    counts = range(0) if outcome.scene.images_back else range(2, lenses + 1)
     rows = quality_by_lens_count(
         judged, [], counts, listed=designs, counts=counts, ended=outcome.stopped, rule=LIGHT_RULE
     )
     known = sum(row.figure is not None for row in rows)
+    sizes = size_rows(outcome, designs)
     return CollectionSearchResult(
         scene=outcome.scene,
         ceiling=outcome.ceiling,
@@ -458,7 +473,32 @@ def finish(
         lens_count_advice=(
             lens_count_advice(rows, LIGHT_RULE, MOST_LENS_SLOTS) if known > 1 else ""
         ),
+        by_first_lens_size=sizes,
+        first_lens_advice=size_advice(sizes, outcome.stopped),
     )
+
+
+def _tuned(workers: Workers, found: Sequence[Candidate]) -> list[FoundDesign]:
+    """These designs of the search, all of one placing, tuned and scored: two lenses also from other
+    starts, of which every arrangement goes on; the tuning keeps the best."""
+    chosen = np.array([each.chosen for each in found])
+    gaps = [np.array([each.gaps for each in found])]
+    if workers.prepared.slot_count == 2 and not workers.prepared.scene.images_back:
+        pieces = workers.split(np.arange(len(found)))
+        for seed, reach_mm in enumerate((LEADER_NEAR_MM, LEADER_FAR_MM)):
+            again = [(chosen[each], seed + 1, reach_mm) for each in pieces]
+            gaps.append(np.concatenate(workers.run(_leaders_task, again)))
+    return tuned_and_scored(workers, np.concatenate([chosen] * len(gaps)), np.concatenate(gaps))
+
+
+def _each_once(designs: list[FoundDesign]) -> list[FoundDesign]:
+    """Each group of lenses in each placing once, with the better of its gaps."""
+    best: dict[tuple, FoundDesign] = {}
+    for design in designs:
+        key = design.scene, design.lenses, design.turned
+        if key not in best or design.ranking > best[key].ranking:
+            best[key] = design
+    return list(best.values())
 
 
 def _first_try_once(
@@ -487,14 +527,16 @@ def _first_try_once(
 def _tuned_fewer(outcome: SearchOutcome, threads: int) -> list[FoundDesign]:
     """The best designs with fewer lenses than were asked for, tuned and scored as the others."""
     placed: dict[int, tuple[Prepared, list[Candidate]]] = {}
-    for found in outcome.fewer.values():
+    for found in [*outcome.fewer.values(), *outcome.fewer_by_size.values()]:
         for prepared, candidate in found:
-            placed.setdefault(id(prepared), (prepared, []))[1].append(candidate)
+            mine = placed.setdefault(id(prepared), (prepared, []))[1]
+            if all(candidate.chosen != each.chosen for each in mine):
+                mine.append(candidate)
     designs: list[FoundDesign] = []
     for prepared, mine in placed.values():
         with Workers(prepared, threads) as workers:
             chosen = np.array([each.chosen for each in mine])
-            designs += scored_designs(workers, chosen, np.array([each.gaps for each in mine]))
+            designs += tuned_and_scored(workers, chosen, np.array([each.gaps for each in mine]))
     return designs
 
 
@@ -526,6 +568,8 @@ def _tuning_task(
     prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray, rays: Rays, settings: dict
 ) -> tuple[np.ndarray, np.ndarray]:
     """One stage of the last tuning (``TUNING``): (scores, gaps)."""
+    if prepared.scene.images_back:
+        return tuned_at_image(prepared, chosen, gaps, rays, **settings)[:2]
     least = least_gaps(prepared, chosen)
     score, gaps, _trials = refine(
         prepared.lenses, prepared.path, rays, chosen, gaps, least, most_gaps(prepared, least),
@@ -533,13 +577,6 @@ def _tuning_task(
         variant=ASSUMED, **settings,
     )  # fmt: skip
     return score, gaps
-
-
-def _scoring_rays(scene: CollectionScene) -> Rays:
-    """The rays of the figure that is given for a design, which the search did not use."""
-    if isinstance(scene.source, PhantomSource):
-        return figure_rays(scene.source)
-    return source_rays(scene.source, len(scene.wavelengths_nm), SCORING_RAYS, SCORING_SEED)
 
 
 def _shares_by_place(
@@ -558,7 +595,7 @@ def _shares_by_place(
     }
 
 
-def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
+def tuned_and_scored(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
     """The best ``TUNED_FULLY`` of these designs, their gaps tuned on many rays, and scored (not
     yet checked). A design that comes twice, with other gaps, is kept once with the better."""
     prepared = workers.prepared
@@ -579,19 +616,21 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
             _lenses, first_of_each = np.unique(chosen[order], axis=0, return_index=True)
             best = order[np.sort(first_of_each)[:TUNED_FULLY]]
             chosen, gaps = chosen[best], gaps[best]
-    rays = _scoring_rays(scene)
+    return scored_designs(prepared, chosen, gaps)
+
+
+def scored_designs(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> list[FoundDesign]:
+    """These designs scored as they are: rows of ``prepared`` (designs, slots) and gaps (designs,
+    2 x slots)."""
+    scene = prepared.scene
+    rays = scoring_rays(scene)
     places = _shares_by_place(prepared, chosen, gaps)
     by_variant = [
         scores(prepared.lenses, prepared.path, rays, chosen, gaps, variant)
         for variant in (ASSUMED, LEAST, MOST)
     ]
-    narrowed = prepared.lenses._replace(
-        semi_diameter_mm=ROOM_LENS_SHARE * prepared.lenses.semi_diameter_mm
-    )
-    detector = prepared.path.detector.copy()
-    detector[:2] *= ROOM_DETECTOR_SHARE
     whole_glass = scores(prepared.whole_glass, prepared.path, rays, chosen, gaps, ASSUMED)
-    room = scores(narrowed, prepared.path._replace(detector=detector), rays, chosen, gaps, ASSUMED)
+    into_first = share_into_first(prepared, chosen, gaps, rays) if places else None
     lengths = prepared.length_of(chosen, gaps)
     cubes = tuple(part.part for part in scene.parts if isinstance(part, CageCube))
     designs = []
@@ -626,13 +665,13 @@ def scored_designs(workers: Workers, chosen: np.ndarray, gaps: np.ndarray) -> li
                 score=score,
                 score_range=(float(by_variant[2][number]), float(by_variant[1][number])),
                 ranking=score - float(prepared.penalty[lenses].sum()),
-                room_for_error=float(room[number]),
                 notes=list(dict.fromkeys(notes)),
                 state=design_state(prepared, lenses, gaps[number]),
                 whole_glass_score=float(whole_glass[number]),
                 scene=scene,
                 centre_score=float(places[CENTRE][number]) if places else float("nan"),
                 edge_score=float(places[EDGE][number]) if places else float("nan"),
+                into_first_lens=float("nan") if into_first is None else float(into_first[number]),
                 score_error=share_error(score, rays) if places else 0.0,
             )
         )
@@ -684,14 +723,25 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
                 z_mm += part.gap_after_mm
     state.image_z = z_mm + float(gaps[-1])
     if isinstance(scene.source, GuideSource):
-        state.fields = [ObjectPoint(wavelength_nm=each) for each in scene.wavelengths_nm]
-        state.selected_field_index = 0
-        light_guide.set_light_guide(
-            state, scene.source.diameter_mm, scene.source.numerical_aperture
-        )
-        state.beam_profile = BeamProfile.UNIFORM
-        state.source_z = SOURCE_Z_MM
-    detector = scene.detector
+        place_guide(state, scene.source, scene.wavelengths_nm, SOURCE_Z_MM)
+    place_detector(state, scene.detector)
+    add_window(state, scene.detector.part)
+    return state
+
+
+def place_guide(
+    state: OpticalState, source: GuideSource, wavelengths_nm: Sequence[float], z_mm: float
+) -> None:
+    """Put a scene's light guide on the bench, its end at ``z_mm``."""
+    state.fields = [ObjectPoint(wavelength_nm=each) for each in wavelengths_nm]
+    state.selected_field_index = 0
+    light_guide.set_light_guide(state, source.diameter_mm, source.numerical_aperture)
+    state.beam_profile = BeamProfile.UNIFORM
+    state.source_z = z_mm
+
+
+def place_detector(state: OpticalState, detector: DetectorChoice) -> None:
+    """Put a scene's detector on the bench's image plane."""
     if detector.own is not None:
         state.detector = detector.own
     elif detector.part_number is not None:
@@ -701,8 +751,12 @@ def design_state(prepared: Prepared, chosen: np.ndarray, gaps: np.ndarray) -> Op
             state, shape="rectangle", width_mm=detector.size_mm, height_mm=detector.size_mm
         )
     else:
-        set_detector(state, shape="round", diameter_mm=detector.size_mm)
-    return state
+        set_detector(
+            state,
+            shape="round",
+            diameter_mm=detector.size_mm,
+            acceptance_na=detector.numerical_aperture,
+        )
 
 
 def _check(design: FoundDesign) -> None:
@@ -735,10 +789,23 @@ def are_tied(one: FoundDesign, other: FoundDesign) -> bool:
     return abs(one.ranking - other.ranking) <= max(SAME_SHARE, error)
 
 
+def build(design: FoundDesign, scene: CollectionScene, threads: int = 1) -> None:
+    """Simulate the builds of a design."""
+    assert design.state is not None
+    try:
+        path = BuildablePath(design.state, scene)
+        design.builds = simulated(
+            path, scene.build_errors, threads=threads, moves=scene.detector_moves
+        )
+    except ValueError as reason:  # some part of the user's own cannot have such an error
+        design.notes.append(f"Its builds were not simulated ({reason})")
+
+
 def in_order(designs: list[FoundDesign]) -> list[FoundDesign]:
     """The designs best first, with their ranks: those tied with the best of a group get its
     number, and the count goes on behind them (1, 1, 1, 4). Within a tie they are ordered by
-    room for error."""
+    what nine
+    builds in ten reach."""
     left = sorted(designs, key=lambda design: -design.ranking)
     ordered: list[FoundDesign] = []
     while left:
@@ -746,7 +813,7 @@ def in_order(designs: list[FoundDesign]) -> list[FoundDesign]:
         for each in ties:
             each.rank = len(ordered) + 1
         left = left[len(ties) :]
-        ordered += sorted(ties, key=lambda design: -design.room_for_error)
+        ordered += sorted(ties, key=lambda design: -design.forgives)
     return ordered
 
 
@@ -824,7 +891,7 @@ def first_try(workers: Workers) -> tuple[FoundDesign | None, str]:
     score, gaps, _trials = evaluate(
         prepared, chosen, starts, FIRST_TRY_REFINED if prepared.slot_count == 2 else 4
     )
-    designs = scored_designs(workers, chosen, gaps)
+    designs = tuned_and_scored(workers, chosen, gaps)
     best = max(designs, key=lambda design: design.score)
     text = f"A person's first try: {best.lenses[0]} and {best.lenses[-1]}, steep sides facing each other"
     if len(best.lenses) > 2:
@@ -870,12 +937,23 @@ def design_to_plain(design: FoundDesign) -> dict:
         "delivered_in_mount_range": [number(each) for each in design.score_range],
         "delivered_through_whole_glass": number(design.whole_glass_score),
         "ranking": number(design.ranking),
-        "room_for_error": number(design.room_for_error),
+        **(
+            {}
+            if design.builds is None
+            else {
+                "nine_builds_in_ten_reach": number(design.builds.at_least),
+                "nine_in_ten_with_detector_set": number(design.builds.adjusted_at_least),
+                "nine_in_ten_with_detector_moved": {
+                    way: number(design.builds.reaches(way)) for way in MOVES if way != FIXED
+                },
+            }
+        ),
         **(
             {
                 "delivered_in_mount_error": number(design.score_error),
                 "delivered_from_field_centre": number(design.centre_score),
                 "delivered_from_field_edge": number(design.edge_score),
+                "into_first_lens": number(design.into_first_lens),
             }
             if not np.isnan(design.centre_score)
             else {}
@@ -907,6 +985,14 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "designs": [design_to_plain(design) for design in result.designs],
         "by_lens_count": [row.to_plain() for row in result.by_lens_count],
         "lens_count_advice": result.lens_count_advice,
+        **(
+            {
+                "by_first_lens_size": [row.to_plain() for row in result.by_first_lens_size],
+                "first_lens_advice": result.first_lens_advice,
+            }
+            if result.by_first_lens_size
+            else {}
+        ),
         "first_try": first,
         "first_try_text": result.first_try_text,
         "notes": result.notes,
@@ -922,9 +1008,10 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
             f"{result.scene.source_name} to lens 1, "
             "lens 1 to the cubes, the cubes to lens 2, ..., last lens to the detector's active area"
         ),
-        "room_for_error_explained": (
-            f"the share delivered in a mount at the same gaps if each lens passes light over only "
-            f"{100 * ROOM_LENS_SHARE:.0f} % of its clear aperture and the detector is "
-            f"{100 * ROOM_DETECTOR_SHARE:.0f} % of its size"
+        "builds_explained": (
+            f"{BUILDS} builds of each design are simulated, each part off its place by up to: "
+            f"{errors_in_words(result.scene.build_errors, 'detector', result.scene.source_name)}. "
+            "nine_builds_in_ten_reach: the share delivered in a mount, as placed; "
+            "nine_in_ten_with_detector_set: once the detector is slid along x, y and z for most light"
         ),
     }

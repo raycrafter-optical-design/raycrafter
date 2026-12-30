@@ -69,7 +69,7 @@ from raycrafter.gui.focus_guide_lines import guides_shown_setting
 from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
 from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
-from raycrafter.gui.gaps_window import MENU_ENTRY as GAPS_ENTRY
+from raycrafter.gui.gaps_window import OPTIMISE_ENTRY as GAPS_ENTRY
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.illumination import SourceButton
 from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
@@ -86,11 +86,13 @@ from raycrafter.gui.optomech_browser import DRAWER_SHARE as OPTOMECH_DRAWER_SHAR
 from raycrafter.gui.optomech_browser import OptomechBrowser
 from raycrafter.gui.palette_frame import PaletteFrame
 from raycrafter.gui.parts_list_window import MENU_ENTRY as PARTS_ENTRY
-from raycrafter.gui.phantom_readout import PhantomReadout
 from raycrafter.gui.phantom_results import PhantomResults
+from raycrafter.gui.polarisation_parts_browser import DRAWER_SHARE as POLARISATION_DRAWER_SHARE
+from raycrafter.gui.polarisation_parts_browser import PolarisationPartsBrowser
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
+from raycrafter.gui.search_actions import BETTER_LENS_MENU
 from raycrafter.gui.search_actions import MENU_ENTRY as SEARCH_ENTRY
 from raycrafter.gui.side_readouts import COLUMN_GAP_PX, Workspace
 from raycrafter.gui.side_view import SideView
@@ -289,6 +291,7 @@ class WindowLayout(_MainWindowPart):
         self.optomech_browser = OptomechBrowser()  # the cage cubes (#450)
         self.instrument_panel = InstrumentPanel()  # an instrument to be played with (#605)
         self.scanner_browser = ScannerBrowser()  # the catalogue scanners (#487)
+        self.polarisation_browser = PolarisationPartsBrowser()  # wave plates, cubes (#592)
         # The Custom button's drawer (#368): its forms save through ``tools.custom_parts``.
         self.singlet_form = SingletForm(
             self.model.state.selected_field.wavelength_nm,
@@ -442,8 +445,6 @@ class WindowLayout(_MainWindowPart):
         self.statusBar().addWidget(self.status_label, 1)
         self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
         self.statusBar().addPermanentWidget(self.agent_activity)
-        self.phantom_readout = PhantomReadout(lambda: self.model)  # shown only with a phantom
-        self.statusBar().addPermanentWidget(self.phantom_readout)
         self.collection_readout = CollectionReadout(lambda: self.model, line=self.status_label)
         self.statusBar().addPermanentWidget(self.collection_readout)
         # With a tissue phantom, its light in the readout above and the phantom page's table
@@ -497,6 +498,9 @@ class WindowLayout(_MainWindowPart):
         self.scanner_drawer = CatalogueDrawer(
             central, self.mode_buttons, self.scanner_browser, SCANNER_DRAWER_SHARE
         )
+        self.polarisation_drawer = CatalogueDrawer(
+            central, self.mode_buttons, self.polarisation_browser, POLARISATION_DRAWER_SHARE
+        )
         self.instrument_drawer = CatalogueDrawer(
             central,
             self.mode_buttons,
@@ -514,8 +518,8 @@ class WindowLayout(_MainWindowPart):
         self.custom_parts_panel.width_changed.connect(self.custom_drawer.refit)
 
     def _build_menus(self) -> None:
-        """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
-        and Help.
+        """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Instruments,
+        Analyse, Optimise and Help.
 
         On macOS, Qt moves About and Quit into the application menu, which is named after
         the app, so they appear where Mac users expect them; the menu roles tell it which.
@@ -627,7 +631,7 @@ class WindowLayout(_MainWindowPart):
 
         self._build_analyse_menu(menu_bar.addMenu("Analyse"))
 
-        self._build_teaching_menu(menu_bar.addMenu("Teaching"))
+        self._build_optimise_menu(menu_bar.addMenu("Optimise"))
 
         help_menu = self.help_menu = menu_bar.addMenu("Help")  # the update entries join it (app.py)
         add_action(
@@ -644,6 +648,9 @@ class WindowLayout(_MainWindowPart):
         connect_claude.setToolTip("Lines to paste to let Claude control RayCrafter")
         connect_codex = add_action(help_menu, "Connect to Codex...", self.open_connect_to_codex)
         connect_codex.setToolTip("Lines to paste to let Codex control RayCrafter")
+        help_menu.addSeparator()
+        tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
+        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         if sys.platform == "win32":  # .lnk files: desktop icon and Start menu entry
             help_menu.addAction(
                 "Create desktop and Start menu shortcuts", lambda: create_shortcuts(self)
@@ -654,17 +661,10 @@ class WindowLayout(_MainWindowPart):
         self.side_view.timings.toggle()
         self.timings_action.setText(self.side_view.timings.menu_text())
 
-    def _build_teaching_menu(self, menu: QMenu) -> None:
-        """Teaching: the lessons."""
-        menu.setToolTipsVisible(True)
-        tutorials = menu.addAction("Optics tutorials")
-        tutorials.triggered.connect(self.lessons.open_lessons)
-        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
-
     def _build_analyse_menu(self, menu: QMenu) -> None:
         """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
-        filled each time the menu opens, greyed out while the design has none), the lens
-        optimiser and the optimiser of several gaps, and the iPython console."""
+        filled each time the menu opens, greyed out while the design has none), and the iPython
+        console."""
         menu.setToolTipsVisible(True)
         self.web_report_action = menu.addAction("Web report")
         self.web_report_action.triggered.connect(self.generate_report)
@@ -684,12 +684,25 @@ class WindowLayout(_MainWindowPart):
             lambda: self.tolerancing.fill_saved_reports_menu(self.saved_tolerance_menu)
         )
         menu.addSeparator()
+        self.ipython.add_menu_action(menu)
+
+    def _build_optimise_menu(self, menu: QMenu) -> None:
+        """Optimise (#611): what changes the design, by how much of it: its gaps, one of its lenses (a
+        submenu of those on the bench, filled each time the menu opens), or all of it."""
+        menu.setToolTipsVisible(True)
+        self.optimise_gaps_action = menu.addAction(GAPS_ENTRY)
+        self.optimise_gaps_action.triggered.connect(lambda: self.show_gaps_window())
+        self.optimise_gaps_action.setToolTip("Keep the lenses, and move them")
+        self.better_lens_menu = menu.addMenu(BETTER_LENS_MENU)
+        self.better_lens_menu.menuAction().setToolTip(
+            "Another lens in the place of one on the bench"
+        )
+        menu.aboutToShow.connect(
+            lambda: self.lens_searches.fill_better_lens_menu(self.better_lens_menu)
+        )
         self.find_lenses_action = menu.addAction(SEARCH_ENTRY)
         self.find_lenses_action.triggered.connect(self.lens_searches.show)
-        self.optimise_gaps_action = menu.addAction(GAPS_ENTRY)
-        self.optimise_gaps_action.triggered.connect(self.show_gaps_window)
-        menu.addSeparator()
-        self.ipython.add_menu_action(menu)
+        self.find_lenses_action.setToolTip("The lens optimiser: search the catalogue for a design")
 
     def _connect_signals(self) -> None:
         """Wire the side view, the focus lock and keyboard shortcuts to their handlers."""

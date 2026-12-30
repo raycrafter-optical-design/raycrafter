@@ -605,6 +605,10 @@ X: one drop-down for both ways through the cube, to save room (it would change t
 D: (the operator) a button under Window whose menu holds the half-wave plate, the quarter-wave plate (shown first) and the linear polariser, each a tool with its own icon, as the other buttons with menus. The kind can still be changed in the bar; while placing, the button follows. The window's least height now holds every tool.
 W: in the Window button's menu they were hidden. Icons: a plate seen at an angle with the light's polarisation before and after it; an edge-on plate looked too much like the window, a round one face-on said nothing of what each does.
 
+### 261229 Catalogue wave plates, polarisers and cubes are chosen with their tools, not in the lens catalogue (#592, operator)
+D: a drawer beside the Wave plate / polariser and the Beam splitter cube tools lists Thorlabs' parts, "Custom" first; a part fills the bar and only its axis or ways stay the user's.
+W: the lens catalogue holds lenses, and these parts have tools already.
+
 ### 261226 A slow redraw draws the rays first, the cut spots follow (evaluation#318 Job 32)
 D: (the operator, 261226) a safety net: over 100 ms of traces, the next redraws keep cut spots' patterns and `g.exact_spots` measures
 them in a thread once the bench is still for 0.2 s. An edit shows at once on any design and machine.
@@ -621,3 +625,6 @@ X: percentages of the light sent in: on the way back they would not add up to an
 D: `slow_timer` runs one part, then starts itself again at 0 ms; a redraw starts them all afresh. `update_slow_plots` still does all at once.
 W: together they held the window for 0.6 s on a bench of 120 surfaces, and for 0.25 s once each was quicker.
 X: a worker thread for them: they draw as they go, and Python's lock would hold the window up all the same (which is why `exact_spots` waits for them).
+261229 D: list: histogram + dashed line only, drawings larger, "x in practice" (Rob: squished, black line dominated).
+261229 D: the searches for light draw designs straight, not folded (Rob: folded takes too much height); saved ones are redrawn as they are opened.
+261229 D: a removed past search goes to the Trash (macOS, Windows), renamed so that it can be told there; Linux asks, then deletes (Rob).

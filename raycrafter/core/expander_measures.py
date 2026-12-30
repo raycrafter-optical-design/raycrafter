@@ -14,13 +14,14 @@ at -V f^2, so ``PupilWave.focus_parabola`` gives, without another trace, the V t
 lens is then really moved, and the rays traced again.
 
 **As built** (``expander_as_built``): random builds with the design's default tolerances
-(``tolerance_analyses.error_terms``, the same as for every other design), in each the spacing set
+(``tolerance_terms.error_terms``, the same as for every other design), in each the spacing set
 again, and the worst Strehl ratio of the wavelengths. The tolerance analysis itself refocuses an
 image plane, and there is none here. It has no Qt code.
 """
 
 from __future__ import annotations
 
+import copy
 import gc
 import math
 from collections.abc import Callable, Sequence
@@ -54,11 +55,12 @@ from raycrafter.core.searched_design import (
     build_design,
     median_error,
 )
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
-from raycrafter.core.tolerance_analyses import error_terms
+from raycrafter.core.state import AnyField, OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 GAP_STEP_MM = 0.05  # the move that shows how much a gap changes the divergence
@@ -226,6 +228,9 @@ def with_gap_longer(state: OpticalState, gap: int, change_mm: float) -> OpticalS
     return replace(state, elements=elements, image_z=state.image_z + change_mm)
 
 
+LEAST_SLOPE = 1e-10  # (1/mm per mm) that of lenses of 100 m: less is rounding
+
+
 @dataclass
 class Spacing:
     """The gap that is set, and how much the divergence changes with it (1/mm per mm)."""
@@ -234,19 +239,41 @@ class Spacing:
     slope: float
 
 
+def _powered(state: OpticalState) -> list[int]:
+    """The places of the lenses, and of the curved mirrors: not of the windows, irises and fold mirrors that
+    a design of the user's own may have too."""
+    return [
+        place
+        for place, each in enumerate(state.elements)
+        if (isinstance(each, PlacedLens) and not is_window(each))
+        or (isinstance(each, PlacedMirror) and each.radius_mm is not None)
+    ]
+
+
 def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
-    """The last gap, unless another changes the divergence more than twice as much."""
+    """The last gap between two lenses, unless another changes the divergence more than twice as
+    much. A gap that only has windows on one side changes nothing.
+
+    Raises
+    ------
+    ValueError
+        If there are no two lenses, or no gap between them changes how parallel the light leaves."""
+    lenses = _powered(state)
+    if len(lenses) < 2:
+        raise ValueError("it takes two lenses to set the light parallel by the gap between them")
     here = light_behind(state, lights).common_divergence
     slopes = [
         (light_behind(with_gap_longer(state, gap, GAP_STEP_MM), lights).common_divergence - here)
         / GAP_STEP_MM
-        for gap in range(len(state.elements) - 1)
+        for gap in range(lenses[0], lenses[-1])
     ]
-    gap = len(slopes) - 1
+    chosen = len(slopes) - 1
     steepest = int(np.nanargmax(np.abs(slopes)))
-    if abs(slopes[steepest]) > 2.0 * abs(slopes[gap]):
-        gap = steepest
-    return Spacing(gap, float(slopes[gap]))
+    if abs(slopes[steepest]) > 2.0 * abs(slopes[chosen]):
+        chosen = steepest
+    if not abs(slopes[chosen]) > LEAST_SLOPE:
+        raise ValueError("no gap between the lenses changes how parallel the light leaves")
+    return Spacing(lenses[0] + chosen, float(slopes[chosen]))
 
 
 def set_spacing(
@@ -314,23 +341,15 @@ def build_expander(
     return build_design(catalog, parts, gaps_mm, 0.0, light, PLANE_BEHIND_MM)
 
 
-def _inner_focus(
-    state: OpticalState, catalog: LensCatalog, parts: Sequence[PlacedPart]
-) -> InnerFocus | None:
+def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None:
     """The focus between the lenses, from the lenses in front of it alone and RayCrafter's own
     analyses of their focus; None if the light has none."""
     reference = state.fields[len(state.fields) // 2]
-    for count in range(1, len(parts)):
+    lenses = _powered(state)
+    for count in range(lenses[0] + 1, lenses[-1] + 1):
         model = OpticalModel(catalog, empty=True)
-        for part in parts[:count]:
-            lens = model.add_lens(part.part_number, part.vendor)
-            if part.reversed:
-                model.flip_lens(model.state.elements.index(lens))
-        for index in range(count - 1):
-            gap_mm = state.elements[index + 1].z - state.elements[index].back_z
-            model.set_gap(index, float(gap_mm))
-        model.set_source_gap_locked(False)
-        model.set_source_gap(0.0)
+        model.state.elements = copy.deepcopy(state.elements[:count])
+        model.state.source_z = state.elements[0].z  # the beams start at the first lens
         model.set_field_values(
             0,
             {
@@ -345,12 +364,14 @@ def _inner_focus(
             model.autofocus(move_source=False, criterion=focusing.FOCUS_ON_WAVEFRONT)
         except ValueError:
             continue  # the light behind these lenses spreads
+        if not focusing.comes_to_a_focus(model.state):
+            continue  # it is parallel
         distance_mm = model.state.image_z - model.state.elements[-1].back_z
         room_mm = state.elements[count].z - state.elements[count - 1].back_z
         if 0.0 < distance_mm < room_mm:
             summary = compute_design_summary(model.state)
             return InnerFocus(
-                count,
+                sum(place < count for place in lenses),
                 float(distance_mm),
                 float(compute_psf(model.state).airy_radius_um),
                 float(summary.rms_spot_radius_um[0]),
@@ -359,13 +380,13 @@ def _inner_focus(
 
 
 def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> list[float]:
-    """How far each lens may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
+    """How far each lens (a window does not count) may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
     spacing set again, up to
     ``LARGEST_DECENTRE_MM``. A small decentre adds aberration in proportion to
     it, much the same at every wavelength: the middle one's ``light`` is looked at."""
     _, centred, _ = set_spacing(state, [light], spacing)
     allowed_mm = []
-    for index in range(len(state.elements)):
+    for index in _powered(state):
         moved = perturbed(state, {index: ElementErrors(decentre_y_mm=TRIAL_DECENTRE_MM)})
         _, reset, _ = set_spacing(moved, [light], spacing)
         added = math.sqrt(max(reset.rms_waves[0] ** 2 - centred.rms_waves[0] ** 2, 1e-12))
@@ -375,7 +396,6 @@ def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> 
 
 def measure_expander(
     state: OpticalState,
-    parts: Sequence[PlacedPart],
     catalog: LensCatalog,
     one_spacing: bool,
     gaussian_through: float,
@@ -450,7 +470,7 @@ def measure_expander(
         strehl_each_refocused=strehl_each,
         spacing_error_mm=NOTICEABLE_WAVES / per_mm,
         decentre_error_mm=_decentre_errors(state, lights[middle], spacing),
-        inner_focus=_inner_focus(state, catalog, parts),
+        inner_focus=_inner_focus(state, catalog),
         gaussian_through=gaussian_through,
     )
     return state, measures, expander, spacing
@@ -526,6 +546,7 @@ def expander_as_built(
                 AsBuiltAt.of(light.wavelength_nm, by_colour[:, number])
                 for number, light in enumerate(lights)
             ],
+            each=[float(value) for value in values],
         )
 
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often

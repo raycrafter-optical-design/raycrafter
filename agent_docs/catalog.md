@@ -2,7 +2,7 @@
 
 ## Scope
 `l.catalog` `l.vendors` `l.thorlabs` `l.thorlabs_apertures` `l.outside_sizes` `l.edmund_optics` `l.other` `l.cousa` `l.whitebox` `l.selection` `l.scanners`
-`l.off_axis_parabolas` `l.mirrors`
+`l.off_axis_parabolas` `l.mirrors` `l.polarisation_parts` (`scripts/make_polarisation_catalogue.py`, `polarisation_parts.json.gz`)
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
@@ -188,6 +188,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
+- `c.assembly_errors` (#611): an assembly off as one body in the tolerance analysis (`ToleranceSet.assemblies_as_one`, off by default): `bodies` by
+  a key below 0 (`body_index`), `spread` (called by `perturbed`) gives its decentre and tilt to its lenses; those are then held to `CUSTOM_MACHINED` in `lens_tolerances`.
+- `c.lens_swap_builds` (#626): `builds_of_designs` of the lenses a swap lists (`LensSwapRequest.builds`, 40; the bench's own tolerances); near the
+  diffraction limit (`NEAR_THE_LIMIT`) `_LensSwap._by_builds` puts them in order by the middle one (`LensAlternative.builds`, `LensSwapResult.is_by_builds`).
 - ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced
   (how deep the good ones stand: beside that number), and triples are formed among few kinds. `FoundDesign.all_coated`;
   `with_coated` has the best coated designs judged too, for `search_finish.other_coatings_sentence` (`TubeLensResult.other_coatings`).
@@ -227,8 +231,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - `c.relay_symmetric` (#608): `mirror_pairs`, at magnification 1 only (`SAME_MAGNIFICATION`), for 2 + 2 and 3 + 3: the scan lens lists
     with their own mirror image as tube lens, lenses exchanged two at a time, gaps tied (`polish(mirrored=True)`);
-    `is_mirror_pair` (same part numbers, gaps within `SAME_GAP_MM`; the two mirrors' distances may differ a little). ONLY a
-    comparison (`RelayResult.symmetric`, `symmetry`): the ranked designs are the same to the last bit with and without it. `SearchedRelays.symmetric`.
+    `is_mirror_pair` (same part numbers, gaps within `SAME_GAP_MM`; the two mirrors' distances may differ a little). `SearchedRelays.symmetric`.
+    `c.relay_search` ranks the best with the designs (`_with_symmetric`: one row more than asked for; none if the list has the same relay,
+    `_same_relay`, or a symmetric one as good), judged last of them by the same builds: the others keep figures and order. `RelayDesign.is_mirror_pair`,
+    `symmetric_words` (its mark), `RelayResult.symmetric` (that design), `symmetry`. If it is first, `compare_lens_counts(first=)` names it.
   - `c.relay_plossl` (#608): `best_plossls`: two Plössl pairs, each one achromat twice as `plossl.face_as_plossl` puts them; all scan
     x tube pairs of about the ratio (`RATIO_REACH`, `FOCAL_REACH`: first that gives any), only the mirror moved (`RelayTask.settled`). `RelayResult.plossls`.
   - `c.relay_to_buy`: `_pairs_to_buy` (scan lens + tube lens) and at magnification 1 `scan_lenses_twice` (the second `reversed`; both
@@ -246,7 +252,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - Onto a NEXT SCAN MIRROR in place of an objective (in the window an entry of its own, bench.md): `RelayRequest.next_mirror` (None, `PLAIN` or a scanner's part number;
     `back_aperture_mm` is then the beam's width on it, `NEXT_MIRROR_SPACE_MM` the room). The search is the same: only the words
     (`arrives_at`), the focal lengths (`SCAN_FOCAL_ONTO_MIRROR_MM`: 1:1 at 4 mm and 13 deg, four lenses give 0.42 as built within
-    60 mm and 0.66 within 100 mm, five 0.76, six 0.82; 5 mm wide on the next mirror 0.73, 0.83, 0.84, so there five do) and the bench differ: `put_between_mirrors`, no ideal lens, so the space between
+    60 mm and 0.66 within 100 mm, five 0.76, six 0.82; 5 mm wide on the next mirror 0.73, 0.83, 0.84, so there five do) and the bench differ: `put_between_mirrors`: parallel light leaves the next mirror, and `with_lens_behind` puts an ideal lens f = 50 mm one focal length behind it, image plane in its focus, only to see the image (#610). So the space between
     scan and tube lens (about 1 mm) sets the search's one focus for the whole scan (`parallel_on_the_whole`); the bench does not tolerance parallel light; the scanner stands still (`angle_count=1`), for a
     catalogue scanner cannot be told not to scan and owns the fields.
   - `c.relay_request` `RelayRequest`, `checked_relay`; `c.relay_result` `RelayDesign`, `RelayResult` (`apart`, `gain`, `others_to_buy`); `c.relay_to_buy`: the pairs to buy, set up for the light;
@@ -352,6 +358,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   given on the command line, needs OCP, finds each shaft as the line with the most cylindrical
   face area and the plate beside it, and prints what it could not find); packaged by
   `make_catalogs.py --scanners`. Not shipped: STEP files, housings.
+- `l.polarisation_parts` (#592): Thorlabs' polarising and non-polarising cubes (bare, 16 and 30 mm cage; `CubeData.is_split`: shares p and s alike), variable beam splitters, Glan-Laser and Glan-Taylor polarisers and mounted wave plates.
+  Not in `LensCatalog`. `load_polarisation_parts()`, `find_polarisation_part` (takes the "/M" number too: one entry for both), `search_polarisation_parts(text, wavelengths_nm, kind)`; `PolarisationPart` with `PlateData` and / or `CubeData`.
+  Made by `scripts/make_polarisation_catalogue.py` from the saved text of the product pages (not shipped; the pages' robots.txt asks for 30 s between them). Its docstring says how limits, extinction ratios and thicknesses are used:
+  a multi-order plate's waves are the whole number (+ 1/4, 1/2, 3/4) nearest what its thickness of quartz gives, and the script stops if none is near. Left out: the dual-wavelength plates (their order is not stated), unmounted plates, the high-transmission high-ER polarisers (Rob).
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts; a singlet or doublet with `SQAP` gets `rectangle_mm`
   and its height as its clear diameter. `--vendor` remakes only the named ones. A tuple
@@ -489,3 +499,27 @@ if its numbers are not covered by the parametrised checks. A part with no ZMX go
 
 ## Log
 In `log/catalog.md`: read it only before changing or reversing a decision; add new entries there.
+
+## Builds of the searches judged by an image (#621, #622)
+
+- `c.build_limits`: `BuildLimits` on every request (`SearchLimits.build_limits`; a dict from `asdict` is taken too).
+  Its `mount` goes into `mounting_loss_waves` (`ScanTask.mount`, `RelayTask.mount`), so lenses are chosen for the form's mount too.
+  `put_on(OS)` writes them into the design's tolerances, so a later tolerance analysis starts with the same.
+  `limits_of(values, source)` reads the form; results saved before the rows existed keep the old limits
+  (`BEFORE_ROWS`). A scanner: 1 mm, and `source_moves` (the form's "Scanner can be moved in"; `build_errors` `scanner_moves`) says how it can be
+  moved: none, xy (the default) or xyz. Ranking, choice of relays (`relay_search._expected_error`, 15 builds) and advice go by builds with it set so.
+- `c.scanner_setting.ScannerSetter` (#625), a `quick_builds.Setter`: in each build x and y until the beam is centred on the back aperture (or next
+  mirror), z until the scanned beams stand still there; behind a scan lens alone to its place; 0.1 mm is left. Always made both ways:
+  `AsBuilt.each` (ranked), `each_unset`, and `scanner` (`c.scanner_figures.ScannerFigures`: gain, needs_centring, light at the worst angle, travel;
+  `setting_steps` words them for card and page). `ReportedDesign.builds_set` is only in searches saved before.
+- `c.single_errors.SingleErrors`: one error at a time, judged as the builds (`quick_builds.prepared`,
+  `worst_strehls`; an expander by `expander_measures.strehl_of_build`). `curve` follows only the part and
+  direction that `costs` found the worst: all of them took minutes for a relay.
+- `c.image_scene.ImageScene`: what the page needs of the form. *A better lens* in a beam expander has that of an expander, with the limits of
+  the bench it was started with (`BuildLimits.of`); for its other tasks there is none, and the plain page. `aperture_mm` is None for a relay onto a mirror that is not named: only `asked_mm`, the beam's width, is known, and nothing is said to miss it. `ComparedDesign.judged` is the design as the search
+  judged it (`Search.judged`, never one of `versions`: with the real objective, 2 % of the tube lens's focal length
+  seemed to cost 0.20, not 0.02). NOT the bench: with a scan mirror on the bench, "the source" is the laser before the mirror, and moving
+  it says nothing of the scanner's place.
+- The Strehl ratio of a relay RISES with the scanner off centre: the ideal lens cuts the beam. The page gives the light
+  lost instead (`relay_measures.share_inside`).
+- Tests: `test_single_errors`, `test_comparison_imaging`.

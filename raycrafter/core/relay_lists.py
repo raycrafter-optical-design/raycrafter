@@ -10,8 +10,8 @@ moved, and each lens exchanged for every other. More tube lenses of three are ma
 relays with two by adding a lens.
 
 ``found_apart`` is the comparison that says what all this gains: the best scan lenses and the best
-tube lenses, each chosen by itself, put together. A second comparison, for relays that keep the beam's
-width, is the best relay that is the same lenses twice (``relay_symmetric``). It has no Qt code.
+tube lenses, each chosen by itself, put together. For relays that keep the beam's width the best that
+are the same lenses twice are found apart from the others (``relay_symmetric``). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -182,6 +182,7 @@ def part_task(task: RelayTask, focal_mm: float, is_tube: bool, alone: bool) -> S
         telecentric_limit_deg=APART_TELECENTRIC_DEG if alone else LIST_TELECENTRIC_DEG,
         scan_error_limit_percent=APART_SCAN_ERROR_PERCENT if alone else LIST_SCAN_ERROR_PERCENT,
         mounting_loss_weight=task.mounting_loss_weight,
+        mount=task.mount,
     )
 
 

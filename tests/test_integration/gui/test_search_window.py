@@ -16,13 +16,14 @@ from raycrafter.core.collection_scene import ANY_CUBE
 from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
-from raycrafter.core.search_report import SearchProgress, design_figures, practice_words
+from raycrafter.core.search_report import FirstSize, SearchProgress, design_figures, practice_words
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
 from raycrafter.gui.search_list import (
     DOT,
     MOST_COMPARED,
+    CountStrip,
     bold_font,
     compared_names,
     fitted,
@@ -175,8 +176,8 @@ def test_the_keyboard_alone_is_enough(opened, application):
     cards = window.choose_page.cards
     assert cards[0].hasFocus()
     QTest.keyClick(cards[0], Qt.Key.Key_Down)
-    assert cards[3].hasFocus()
-    QTest.keyClick(cards[3], Qt.Key.Key_Up)
+    assert cards[4].hasFocus()
+    QTest.keyClick(cards[4], Qt.Key.Key_Up)
     QTest.keyClick(cards[0], Qt.Key.Key_Return)
     assert window.page is window.values_page
     window.main_button.setFocus()
@@ -250,6 +251,29 @@ def test_a_tile_of_the_strip_chooses_its_design(opened):
     assert window.compare_page.strip.tiles[single].isChecked()
 
 
+def test_the_sizes_of_the_first_lens_have_a_row_of_their_own(application):
+    report = example_report(forms.ONTO_DETECTOR)
+    best = next(each.key for each in report.lens_counts if each.key)
+    other = next(each.key for each in report.designs if each.key != best)
+    sizes = (FirstSize('up to 1"', other), FirstSize("30 mm"), FirstSize('2"', best))
+    strip = CountStrip()
+    strip.show_report(dataclasses.replace(report, first_sizes=sizes))
+    strip.resize(1000, 200)
+    strip.show()
+    application.processEvents()
+    assert set(strip.size_tiles) == {best, other}
+    assert strip.size_row.count() == 3 and not strip.size_row.itemAt(1).widget().isEnabled()
+    chosen = []
+    strip.design_chosen.connect(chosen.append)
+    strip.size_tiles[other].click()
+    assert chosen == [other]
+    strip.mark(best)  # it has a tile in each row
+    assert strip.tiles[best].isChecked() and strip.size_tiles[best].isChecked()
+    assert strip.size_tiles[best].y() > strip.tiles[best].y()
+    strip.show_report(report)
+    assert not strip.size_tiles and not strip.size_row.count()
+
+
 def renamed(design, part_number):
     parts = tuple(dataclasses.replace(part, part_number=part_number) for part in design.parts)
     return dataclasses.replace(design, parts=parts)
@@ -262,6 +286,13 @@ def test_long_names_run_on_in_the_second_line(application):
     first, second = two_lines(design, width, metrics)
     assert first.count("ACT508") == 2 and second.count("ACT508") == 1
     assert metrics.horizontalAdvance(first) <= width
+
+
+def test_what_sets_a_design_found_apart_is_named_first_in_its_row(application):
+    design = example_report(forms.TUBE_LENS).designs[0]
+    marked = dataclasses.replace(design, title="Symmetric, 1 kind of lens")
+    first, second = two_lines(marked, 400, QFontMetrics(application.font()))
+    assert first == marked.title and second.startswith(design.name)
 
 
 def test_a_very_long_name_does_not_widen_the_window(opened, application):
@@ -335,7 +366,7 @@ def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_eve
     search_to_the_end(window, forms.TUBE_LENS)
     report = window.report
     best = report.designs[0]
-    practice = f"olerancing suggests {best.value:.2f} in practice"
+    practice = f"{best.value:.2f} in practice"
     places = [f"{value:.2f} {where}" for where, value in best.places]
     assert [where for where, _value in best.places] == ["middle", "edge"]
     row = window.compare_page.designs.item(1)
@@ -346,7 +377,7 @@ def test_the_design_comes_before_what_tolerancing_suggests_in_the_same_words_eve
     texts.append(window.close_page.verdict.text())
     for text in texts:
         assert text.index(places[0]) < text.index(places[1]) < text.index(practice)
-    assert "In order of what tolerancing suggests" in window.compare_page.order_words.text()
+    assert "In order of the Strehl ratio in practice" in window.compare_page.order_words.text()
 
 
 def test_every_page_leads_back_to_all_searches_and_a_search_goes_on(opened):
@@ -527,7 +558,7 @@ def test_no_figure_in_the_list_is_cut_off(opened, application, key, wide_text):
         for design in window.report.everything:
             figures = design_figures(measure, design, brief=True)
             assert bold.horizontalAdvance(figures) <= columns.value.width()
-            practice = practice_words(measure, design, designs.is_brief)
+            practice = practice_words(measure, design, brief=True)
             assert small.horizontalAdvance(practice) <= columns.value.width()
         assert columns.text.width() > 70.0
 
@@ -614,23 +645,48 @@ def test_the_first_page_has_four_searches_two_by_two(application):
     page.deleteLater()
 
 
-def test_the_relay_onto_a_next_mirror_has_a_card_a_form_and_a_result_of_its_own(opened):
+def go_to_relay(window, key) -> None:
+    """Choose one of the two relays in the drop-down of the form, as the user does."""
+    box = window.values_page.family_box
+    index = box.findData(key)
+    box.setCurrentIndex(index)
+    box.activated.emit(index)
+
+
+def test_the_two_relays_share_a_card_and_each_has_a_form_and_a_result_of_its_own(opened):
     window, searches = opened
     names = [card.text() for card in window.choose_page.cards]
-    relay = names.index("Relay one scan mirror onto the next")
-    assert names[relay - 1] == "Scan and tube lens together"
-    assert window.choose_page.cards[relay].drawing is not None
+    assert names[3:] == [
+        "Optical relays",
+        "Tissue phantom collection path",
+        "Fibre collection system",
+        "Collimate or image a source",
+        "A better lens",
+    ]
+    card = window.choose_page.cards[3]
+    assert card.drawing is not None
 
-    window.choose_page.cards[relay].click()
+    card.click()
+    assert window.values_page.form.key == forms.SCAN_AND_TUBE
+    into_objective = window.values_page
+    go_to_relay(window, forms.MIRROR_RELAY)
+    assert window.values_page.form.key == forms.MIRROR_RELAY
+    # Each drop-down stands on its own form, and has the keyboard after the change
+    for page in (into_objective, window.values_page):
+        assert page.family_box.currentData() == page.form.key
+    assert window.focusWidget() is window.values_page.family_box
     window.values_page.set_values({"beam_mm": 3.0, "next_mm": 5.0})
-    window.choose_page.cards[relay - 1].click()
+    go_to_relay(window, forms.SCAN_AND_TUBE)
     assert window.values_page.values()["beam_mm"] == 4.0  # each form keeps values of its own
     assert "next_mm" not in window.values_page.values()
-    window.choose_page.cards[relay].click()
+    go_to_relay(window, forms.MIRROR_RELAY)
+    window.show_page(window.choose_page)
+    card.click()  # on the one that was used last
     assert window.values_page.values()["next_mm"] == 5.0
     window.start()
     window.finish_now()
-    assert window.page is window.compare_page and window.title.text() == names[relay]
+    assert window.page is window.compare_page
+    assert window.title.text() == "Relay one scan mirror onto the next"
     window.back_button.click()  # "Change the values"
     assert window.page is window.values_page and window.values_page.form.key == forms.MIRROR_RELAY
     assert searches[forms.MIRROR_RELAY].values["beam_mm"] == 3.0
@@ -648,9 +704,29 @@ def test_values_kept_from_the_one_form_for_both_goals_fill_the_mirrors_form(open
     assert "onto 6 mm on the next mirror" in window.running_asked
 
 
+def test_the_phantoms_card_is_greyed_until_the_bench_has_what_it_needs(opened, application):
+    window, searches = opened
+    card = window.choose_page.cards[4]
+    assert card.isEnabled() and card.sentence == card.form.family.sentence
+    places = [each.geometry() for each in window.choose_page.cards]
+    lacks = "Your bench needs a tissue phantom as its source, and an objective after it."
+    card.form = dataclasses.replace(card.form, missing=lambda: lacks)
+    window.show_page(window.choose_page)  # which looks again, as does coming back to the window
+    assert not card.isEnabled() and card.sentence == lacks
+    card.click()
+    assert window.page is window.choose_page
+    # Nothing moved, and the arrow keys pass it by
+    assert [each.geometry() for each in window.choose_page.cards] == places
+    window.activateWindow()
+    application.processEvents()
+    window.choose_page.cards[3].setFocus()
+    QTest.keyClick(window.choose_page.cards[3], Qt.Key.Key_Right)
+    assert window.choose_page.cards[5].hasFocus()
+
+
 @pytest.mark.parametrize(("width", "height", "is_whole"), [(1280, 680, True), (911, 472, False)])
 def test_the_first_page_fits_or_scrolls_to_its_last_card(application, width, height, is_whole):
-    window = SearchWindow(example_searches()[:6], first_page_drawings())
+    window = SearchWindow(example_searches()[:9], first_page_drawings())
     window.resize(width, height)
     window.show()
     application.processEvents()
@@ -794,15 +870,17 @@ def test_compare_hands_the_ticked_designs_to_the_comparison_page(opened, monkeyp
     page, designs = compared_page(window)
     keys = [design.key for design in designs.report.everything]
     benches = {key: OpticalState() for key in keys}
-    window.search.design = benches.__getitem__
+    judged = {key: OpticalState() for key in keys}
+    window.search.design, window.search.judged = benches.__getitem__, judged.__getitem__
     asked = []
     monkeypatch.setattr(window.comparison, "open", lambda *given: asked.append(given))
     for key in (keys[-1], keys[0]):
         click(designs.tick_boxes[key])
     geometry = designs.geometry()
     page.compare_button.click()
-    ((compared, searched_for),) = asked
-    assert searched_for == "Tube lens"
+    ((compared, searched_for, scene),) = asked
+    assert searched_for == "Tube lens" and scene is None  # only a collection path has one
+    assert compared[0].judged is judged[keys[0]]  # not the bench to open, which is another
     assert compared[0].state is benches[keys[0]] and compared[1].state is benches[keys[-1]]
     first = designs.report.find(keys[0])
     assert compared[0].figures.practice == first.value  # in practice, as the list has it

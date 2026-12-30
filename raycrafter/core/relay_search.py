@@ -5,7 +5,7 @@ beam) and returns relays that truly differ, each an ordinary RayCrafter design m
 RayCrafter's own analyses. Beside them stand the best scan lens and the best tube lens found APART
 and put together, and pairs that can be bought. Only the light that arrives at the objective
 counts: what one lens does wrong the other may undo. Where the beam keeps its width, the best relay
-that is the same lenses twice stands there too (``relay_symmetric``).
+that is the same lenses twice (``relay_symmetric``) is ranked with the designs, as one more of them.
 
 **How.** ``relay_lists`` finds the promising relays with its own fast rays. The best that truly
 differ are built (``relay_measures.build_relay``) and measured here; the most promising of those are
@@ -27,7 +27,6 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
-from raycrafter.core.build_model import imaging_model
 from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
@@ -57,7 +56,6 @@ from raycrafter.core.relay_request import (
 from raycrafter.core.relay_result import (
     FOUND_APART,
     PLOSSLS,
-    SYMMETRIC,
     WANDER_ROUNDING_PERCENT,
     RelayDesign,
     RelayResult,
@@ -100,9 +98,8 @@ from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
     Stopped,
+    as_built,
 )
-from raycrafter.core.tolerance_analyses import error_terms
-from raycrafter.core.tolerancing import field_grid
 from raycrafter.core.tube_lens_result import (
     BOUGHT,
     FOUND,
@@ -137,8 +134,9 @@ from raycrafter.lenscatalog.vendors import load_catalog
 MOUNTING_LOSS_WEIGHT = 1.2
 MEASURED_PER_DESIGN = 2.0  # relays that RayCrafter measures, for each that is wanted
 EXTRA_AS_BUILT = 0
-MODEL_BUILDS = 300
+FIRST_BUILDS = 15  # of each relay, to choose those that are built in full
 SYMMETRIC_MEASURED = 3  # mirror pairs that RayCrafter measures, to choose the best
+SAME_GAP_MM = 0.1  # gaps this near each other count as the same
 COMPARED_BUILDS = 20  # of each pair to buy, as in the scan lens search
 # Shares of the whole time: the lists, RayCrafter's check; the builds and the advice have the rest
 SEARCH_SHARE, CHECK_SHARE, ADVICE_SHARE = 0.78, 0.09, 0.06
@@ -179,6 +177,7 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
         wander_limit=request.wander_limit_percent / 100.0,
         back_aperture_mm=request.back_aperture_mm,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
+        mount=request.build_limits.mount,
         gdd_fs2=(
             None if largest is None else gdd_of_lenses(lenses.oriented, request.pulse_wavelength_nm)
         ),
@@ -205,7 +204,7 @@ def _of_relays(
     count = relays.scan_count
     traced, _, _, _ = task.trace_at(relays.combination, relays.gaps_mm, relays.mirror_mm)
     losses = mounting_loss_waves(
-        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light
+        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light, task.mount
     )
     focal = task.focal_length(relays.combination[:, :count], relays.gaps_mm[:, : count - 1])
     tube = task.focal_length(relays.combination[:, count:], relays.gaps_mm[:, count:])
@@ -325,21 +324,20 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
 def _expected_error(design: RelayDesign, request: RelayRequest) -> float:
     """The RMS wavefront error (waves) of a relay as built at its worst point, as far as a few
     seconds tell; it chooses which relays are built in full. What errors of mounting add comes from
-    the fast model of the builds (``build_model``) at the middle wavelength alone, and the design's
-    own error from RayCrafter at all of them. Infinite if the design cannot be toleranced."""
+    a few builds with the limits asked for and the scanner set, at the middle wavelength alone (#625: a model
+    of the builds put relays in quite another order), and the design's own error from RayCrafter at all of
+    them. Infinite if the design cannot be toleranced."""
     assert design.state is not None
     paper = rms_error_waves(min(design.measures.strehl))
     if not request.as_built:
         return paper
     wavelengths = request.wavelengths_nm
+    state = request.build_limits.with_source_moved().put_on(design.state)
     try:
-        grid = field_grid(design.state, [wavelengths[len(wavelengths) // 2]])
-        model = imaging_model(design.state, grid, error_terms(design.state, []), [])
+        found = as_built(state, [wavelengths[len(wavelengths) // 2]], FIRST_BUILDS)
     except ValueError:
         return math.inf
-    errors = model.draw(MODEL_BUILDS, np.random.default_rng(0))
-    built = rms_error_waves(float(np.median(model.worst_strehl(errors)[0])))
-    unbuilt = rms_error_waves(float(model.worst_strehl(0.0 * errors[:1])[0][0]))
+    built, unbuilt = rms_error_waves(found.median_strehl), rms_error_waves(found.design_strehl)
     return math.sqrt(paper**2 + max(built**2 - unbuilt**2, 0.0))
 
 
@@ -414,7 +412,8 @@ def _judge_as_built(
     best_so_far: BestSoFar,
 ) -> bool:
     """Work out the quality as built of the designs, then of those they are compared with. True
-    if it was stopped before the end."""
+    if it was stopped before the end. A design clearly behind the best before it gets fewer builds, so
+    one put last changes nothing in the others."""
     jobs = [*designs, *compared]
     best: AsBuilt | None = None
     for number, design in enumerate(jobs):
@@ -447,7 +446,7 @@ def _advice_for_relay(
 ) -> AdjustmentAdvice:
     assert isinstance(design, RelayDesign) and design.state is not None and design.relay is not None
     return relay_advice(
-        design.state,
+        request.build_limits.with_source_moved().put_on(design.state),
         as_built_wavelengths(request),
         design.scan_count - 1,
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),
@@ -544,7 +543,7 @@ def _symmetric(
     counts: list[tuple[int, int]],
 ) -> tuple[RelayDesign | None, str]:
     """The best mirror pair as a design that keeps all that was asked, or why there is none. Of the
-    most promising the one that a fast model of the builds puts first, as for the designs."""
+    most promising the one that a fast model of the builds puts first, as for the others."""
     if not any(scan == tube for scan, tube in counts):
         return None, (
             "A symmetric relay needs 4 or 6 lenses, which is not within the numbers asked for"
@@ -558,14 +557,51 @@ def _symmetric(
     designs = []
     for candidate in _truly_different(candidates, SYMMETRIC_MEASURED):
         try:
-            design = _measured(candidate, request, catalog, SYMMETRIC)
+            design = _measured(candidate, request, catalog)
         except ValueError:
             continue
         if not _why_not(design, request):
             designs.append(design)
     if not designs:
+        if not searched.coverage.finished:
+            return None, "The search was stopped before it had found the best symmetric relay"
         return None, "No symmetric relay that keeps all that was asked was found"
     return min(designs, key=lambda each: _expected_error(each, request)), ""
+
+
+def _is_among(design: RelayDesign, designs: list[RelayDesign]) -> bool:
+    """True if this very design is one of them."""
+    return any(each is design for each in designs)
+
+
+def _same_relay(symmetric: RelayDesign, designs: list[RelayDesign]) -> RelayDesign | None:
+    """The one of the designs that is the symmetric relay too: the same lenses, with every gap within
+    a half the same as far as a mount holds it. (The gap between the halves is set for parallel light.)"""
+
+    def in_the_halves(design: RelayDesign) -> list[float]:
+        return [
+            gap for place, gap in enumerate(design.gaps_mm, start=1) if place != design.scan_count
+        ]
+
+    for design in designs:
+        if (design.scan_count, design.parts) == (symmetric.scan_count, symmetric.parts) and all(
+            abs(one - other) <= SAME_GAP_MM
+            for one, other in zip(in_the_halves(design), in_the_halves(symmetric), strict=True)
+        ):
+            return design
+    return None
+
+
+def _with_symmetric(listed: list[RelayDesign], symmetric: RelayDesign | None) -> list[RelayDesign]:
+    """The list with the best symmetric relay at its place, as one more, unless it is there already or
+    another symmetric one there is as good."""
+    if (
+        symmetric is None
+        or _is_among(symmetric, listed)
+        or any(each.is_mirror_pair and each.score >= symmetric.score for each in listed)
+    ):
+        return listed
+    return sorted([*listed, symmetric], key=lambda design: design.score, reverse=True)
 
 
 def _plossls(
@@ -704,7 +740,14 @@ def find_scan_relays(
     designs, dropped = _checked_designs(
         shortlist, request, catalog, lambda f, text: checking(0.2 + 0.8 * f, text), stop
     )
-    for design in designs:
+    one_more: list[RelayDesign] = []  # the best symmetric relay, if the designs do not have it
+    if symmetric is not None:
+        same = _same_relay(symmetric, designs)
+        if same is None:
+            one_more = [symmetric]
+        else:
+            symmetric, same.is_mirror_pair = same, True
+    for design in [*designs, *one_more]:
         best_so_far.add(design)
     if dropped:
         covered.append(
@@ -716,10 +759,11 @@ def find_scan_relays(
     stopped = stop()
     if request.as_built and not stopped:
         chosen = _to_build(designs, request)
-        others = (symmetric, apart, *bought, plossls, *twice)
-        compared = [each for each in others if each is not None]
+        if symmetric is not None and not _is_among(symmetric, chosen):
+            one_more = [symmetric]
+        compared = [each for each in (apart, *bought, plossls, *twice) if each is not None]
         stopped = _judge_as_built(
-            chosen,
+            [*chosen, *one_more],
             compared,
             request,
             part(SEARCH_SHARE + CHECK_SHARE, build_share),
@@ -740,12 +784,24 @@ def find_scan_relays(
     elif request.as_built:
         covered.append("Stopped before the relays' quality as built was worked out.")
 
+    designs += [each for each in one_more if not _is_among(each, designs)]
     designs.sort(key=lambda design: design.score, reverse=True)
     designs, preference_note = _apply_preference(designs, request)  # type: ignore[arg-type]
     if preference_note:
         covered.append(preference_note)
+    if symmetric is not None and not _is_among(symmetric, designs):
+        symmetric, why_none = (
+            None,
+            (
+                f"The best symmetric relay is not of {request.preferred_supplier} lenses alone, and not "
+                "enough better to be listed"
+            ),
+        )
     judged = list(designs)
-    designs = _listed(designs, request)
+    designs = _listed([each for each in designs if not _is_among(each, one_more)], request)
+    designs = _with_symmetric(designs, symmetric)
+    if len(designs) > request.designs:
+        covered.append("The best symmetric relay is listed as one more, judged as the others are.")
     give_ranks(designs)  # type: ignore[arg-type]
     if len(designs) > 1:
         covered.append(tie_sentence(designs))  # type: ignore[arg-type]
@@ -763,7 +819,8 @@ def find_scan_relays(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer for "
             "a relay clearly behind the best. A build counts by its worst scan angle at its worst "
             f"wavelength of {', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as "
-            f"good from {GOOD_STREHL:g}. " + tolerance_sentence(has_image=False)
+            f"good from {GOOD_STREHL:g}. "
+            + tolerance_sentence(request.build_limits, has_image=False)
         )
         covered.append(
             "In a relay that spacing is the distance between scan lens and tube lens"
@@ -784,17 +841,11 @@ def find_scan_relays(
             has_image=False,
         )
     if stopped and request.as_built:  # one not judged would look as good as those that are
-        if symmetric is not None and symmetric.measures.as_built is None:
-            symmetric, why_none = None, "Stopped before the best symmetric relay was judged"
         if plossls is not None and plossls.measures.as_built is None:
             plossls = None
         twice = [each for each in twice if each.measures.as_built is not None]
-    symmetry = ""
-    if same_width:
-        symmetry = symmetry_sentence(designs[0] if designs else None, symmetric, why_none)
-        if designs and designs[0].is_mirror_pair:
-            symmetric = None  # it is the first design, or a worse one like it
-    beside = (symmetric, apart, *bought, plossls, *twice)
+    symmetry = symmetry_sentence(designs, why_none) if same_width else ""
+    beside = (apart, *bought, plossls, *twice)
     _put_on_bench([*designs, *(each for each in beside if each is not None)], request)
     as_many, not_kept = None, ""
     if apart is not None:
@@ -829,7 +880,6 @@ def find_scan_relays(
         apart=apart,
         others_to_buy=bought[1:],
         gain=gain,
-        symmetric=symmetric,
         symmetry=symmetry,
         plossls=plossls,
         scan_lens_twice=twice[0] if twice else None,
@@ -837,5 +887,8 @@ def find_scan_relays(
         bought_twice=bought_twice,
     )
     totals = sorted({scan + tube for scan, tube in counts})
-    compare_lens_counts(result, judged, [], totals, counts=totals, most_possible=MOST_LENSES)
+    first = designs[0] if designs and designs[0].is_mirror_pair else None
+    compare_lens_counts(
+        result, judged, [], totals, counts=totals, most_possible=MOST_LENSES, first=first
+    )
     return result

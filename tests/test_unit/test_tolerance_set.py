@@ -149,14 +149,14 @@ def test_the_default_mount_is_thorlabs_parts_and_custom_machined_has_the_old_def
     assert state.tolerances == before
     set_tolerances(state, mount="custom_machined")
     summary = tolerance_set_summary(state)
-    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
+    assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.1)
 
 
 def test_a_mount_sets_the_mounting_tolerances_and_says_what_they_rest_on():
     state = two_lens_state()
     set_tolerances(state, mount="thorlabs_parts")
     lens = lens_tolerances(state, 0)
-    assert (lens.decentre_mm, lens.tilt_deg * 60.0, lens.gap_mm) == pytest.approx((0.15, 10, 0.1))
+    assert (lens.decentre_mm, lens.tilt_deg * 60.0, lens.gap_mm) == pytest.approx((0.15, 10, 0.5))
     assert lens.basis["decentre_mm"].startswith("derived")
     assert lens.basis["gap_mm"].startswith("judged")
     assert lens.wedge_deg == pytest.approx(3.0 / 60.0)  # the vendor's, whatever the mount
@@ -172,7 +172,7 @@ def test_a_mount_sets_the_mounting_tolerances_and_says_what_they_rest_on():
 def test_a_number_left_as_the_mounts_keeps_its_basis_when_another_is_changed(mount):
     """As in a cage: Thorlabs' decentre and tilt, with a wider gap."""
     state = two_lens_state()
-    set_tolerances(state, mount=mount, gap_mm=0.5)
+    set_tolerances(state, mount=mount, gap_mm=0.7)
     basis = lens_tolerances(state, 0).basis
     assert basis["decentre_mm"] == MOUNT_PRESETS[mount].basis("decentre_mm")
     assert basis["tilt_deg"] == MOUNT_PRESETS[mount].basis("tilt_deg")
@@ -186,7 +186,8 @@ def test_every_mount_can_be_told_from_the_others_and_supports_every_number():
         assert set(preset.support) == set(MOUNTING_TOLERANCE_NAMES)
         assert {kind for kind, _reason in preset.support.values()} <= set(SUPPORT_KINDS)
     assert (
-        MOUNT_PRESETS["thorlabs_parts"].support_summary == "Derived: decentre, tilt. Judged: gap."
+        MOUNT_PRESETS["thorlabs_parts"].support_summary
+        == "Worked out from stated sizes: decentre, tilt. Our estimate: gap."
     )
 
 
@@ -243,7 +244,7 @@ def test_no_simulated_builds_is_a_choice_the_file_keeps(tmp_path):
     assert load_project(tmp_path / "estimate.raycrafter").tolerances.monte_carlo_builds == 0
 
 
-def test_a_design_saved_with_the_old_default_mount_keeps_its_numbers(tmp_path):
+def test_a_design_saved_with_an_older_default_keeps_its_numbers(tmp_path):
     path = tmp_path / "saved_by_0.1.7.raycrafter"
     save_project(two_lens_state(), path)
     data = json.loads(path.read_text())
@@ -251,7 +252,7 @@ def test_a_design_saved_with_the_old_default_mount_keeps_its_numbers(tmp_path):
     path.write_text(json.dumps(data))
     summary = tolerance_set_summary(load_project(path))
     assert (summary["decentre_mm"], summary["tilt_deg"], summary["gap_mm"]) == (0.05, 0.05, 0.05)
-    assert summary["mount"] == "custom_machined"
+    assert summary["mount"] is None  # no mount of today has these three (#621)
 
 
 def test_a_design_whose_file_holds_no_tolerances_gets_the_default_mount(tmp_path):

@@ -7,6 +7,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from raycrafter.core.build_limits import FROM_BEAM
 from raycrafter.core.expander_measures import LARGEST_DECENTRE_MM
 from raycrafter.core.expander_request import (
     FOCUS_ALLOWED,
@@ -63,7 +64,7 @@ def request_of(values: Values) -> ExpanderRequest:
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
         any_coating=values["any_coating"],
-        **request_limits(values),
+        **request_limits(values, FROM_BEAM),
     )
 
 
@@ -76,7 +77,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         If the values make no sense together, with the reason.
     """
     request = checked_expander(request_of(values))
-    reporter = Reporter(request, _facts, "at the worst colour", has_image=False)
+    reporter = reporter_of(request)
     steps = Steps(TIMES, shares_of(request), news)
     asked = expander_form().asked(values)
     try:
@@ -91,6 +92,11 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         return reporter.nothing(asked, why, advice, result, THREES_WORDS, result.covered)
     beside = [Beside(result.simple_pair, SIMPLE_KEY, SIMPLE, "Best two simple lenses")]
     return reporter.report(asked, result, beside, THREES_WORDS)
+
+
+def reporter_of(request: ExpanderRequest) -> Reporter:
+    """What says of a design what the window shows."""
+    return Reporter(request, _facts, "at the worst colour", has_image=False)
 
 
 def _facts(design: FoundDesign) -> list[Fact]:
@@ -115,8 +121,8 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Space may be off by",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"the {('first', 'second')[expander.adjusted_gap - 1]} gap alone, until the Strehl ratio "
-            "is a fifth lower",
+            f"the gap behind {design.parts[expander.adjusted_gap - 1].part_number} alone, until the "
+            "Strehl ratio is a fifth lower",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:

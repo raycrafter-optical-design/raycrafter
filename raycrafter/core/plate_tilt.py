@@ -258,7 +258,7 @@ def place_turned(
 ) -> None:
     """Turn Optiland's surfaces ``first`` to ``last`` (a lens, built centred) as one body
     by ``turn`` about its centre, the middle of its thickness on the axis, and move it across
-    by ``offset`` (x, y, 0 in mm). ``wedge`` turns the last surface, or the first with
+    by ``offset`` (x, y, z in mm). ``wedge`` turns the last surface, or the first with
     ``wedge_is_in_front``, further about its own vertex (``perturbation``).
 
     Optiland places each surface by its own coordinate system: rays are taken into it by

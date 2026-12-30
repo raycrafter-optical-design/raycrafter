@@ -35,9 +35,20 @@ from raycrafter.core.tolerance_analyses import (
     MOST_LIMIT_FACTOR,
     ToleranceResult,
 )
-from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLERANCE_NAMES
+from raycrafter.core.tolerance_set import (
+    MIRROR_ERRORS_OF_TOLERANCE,
+    SOURCE_KIND,
+    SOURCE_TOLERANCE_OF,
+    TOLERANCE_NAMES,
+)
 from raycrafter.core.tolerancing import FieldGrid
-from raycrafter.report import report_page, report_sections, tolerance_charts, tolerance_figures
+from raycrafter.report import (
+    report_page,
+    report_sections,
+    tolerance_charts,
+    tolerance_checked,
+    tolerance_figures,
+)
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_data import data_script
@@ -78,6 +89,21 @@ ERROR_OF_COLUMN = {
 }
 
 
+# Which kind of tolerance an error is of, and its direction in words.
+KIND_OF_ERROR = {
+    error: name for name, errors in MIRROR_ERRORS_OF_TOLERANCE.items() for error in errors
+}
+AXIS_WORDS = {
+    "decentre_x_mm": "in x",
+    "decentre_y_mm": "in y",
+    "decentre_z_mm": "along the axis",
+    "tilt_x_deg": "about x",
+    "tilt_y_deg": "about y",
+    "wedge_x_deg": "about x",
+    "wedge_y_deg": "about y",
+}
+
+
 def build_tolerance_report(
     result: ToleranceResult, title: str = "", state: OpticalState | None = None
 ) -> str:
@@ -114,7 +140,7 @@ def build_tolerance_report(
             "tol_holder",
             "Holder spec",
             html.escape(
-                f"The tolerance assumed for each lens, and the limit: how large the error may be, "
+                f"The tolerance assumed for each part, and the limit: how large the error may be, "
                 f"alone, before the worst Strehl ratio drops by "
                 f"{result.tolerance_set['strehl_drop']:g}"
             ),
@@ -140,6 +166,16 @@ def build_tolerance_report(
                     html.escape(_shim_subtitle(shim)),
                     figure_to_inline_svg(tolerance_figures.draw_shim(result, number)),
                     "span-3",
+                )
+            )
+        if advice.loses_light:
+            cards.append(
+                card_html(
+                    "tol_light",
+                    "Light lost in real builds",
+                    "What the rims and apertures let through, in the field that loses most",
+                    _light_table(result, advice),
+                    "span-6",
                 )
             )
         cards.append(
@@ -191,7 +227,7 @@ def build_tolerance_report(
     return report_page.page_html(
         title=f"Tolerance report: {design_name}",
         header=header,
-        notes=live_banner_html(result),
+        notes=tolerance_checked.not_checked_html(result.checked_parts) + live_banner_html(result),
         sections=parts,
         section_names=part_names,
         legend="",
@@ -214,26 +250,31 @@ def _shown_names(parts: list[dict]) -> list[str]:
 
 def _placed_parts(settings: dict) -> list[dict]:
     """The rows of the tables of tolerances: the source first (#254), if its placing is
-    included and any of its tolerances means something for the design, then each lens and the
-    mirror that sends the light back (#588), in the order the light meets them."""
+    included and any of its tolerances means something for the design, then each lens and mirror, that
+    which sends the light back (#588) too, in the order the light meets them."""
     source = settings.get("source")
     has_source = (
         source is not None
         and SOURCE_KIND in settings["included_tolerances"]
         and any(source[name] for name in TOLERANCE_NAMES)
     )
-    parts: list[dict] = list(settings["lenses"])
+    parts: list[dict] = [*settings["lenses"], *settings["mirrors"]]
     if "return_mirror" in settings:
-        parts = sorted([*parts, settings["return_mirror"]], key=lambda part: part["element"])
+        parts.append(settings["return_mirror"])
+    parts += [
+        {**body, "name": f"{body['name']}, as one body"} for body in settings.get("assemblies", [])
+    ]
+    parts.sort(key=lambda part: part.get("elements", [part["element"]])[0])
     return [source, *parts] if source is not None and has_source else parts
 
 
 def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
-    """The holder spec: a row for the source and for each lens, a column for each kind of
-    tolerance."""
-    by_lens: dict[int, dict[str, HolderAdvice]] = {}
+    """The holder spec: a row for the source and for each lens and mirror, a column for each kind of
+    tolerance. Where its errors in x, y and z differ, the cell is the tightest one's, and says so."""
+    by_lens: dict[int, dict[str, list[HolderAdvice]]] = {}
     for holder in advice.holders:
-        by_lens.setdefault(holder.element_index, {})[holder.error] = holder
+        kind = KIND_OF_ERROR[holder.error]
+        by_lens.setdefault(holder.element_index, {}).setdefault(kind, []).append(holder)
     rows_by_error = {(row.term.element_index, row.term.error): row for row in result.sensitivity}
     lenses = {lens["element"]: lens for lens in _placed_parts(result.tolerance_set)}
     included = result.tolerance_set["included_tolerances"]
@@ -247,12 +288,13 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     for index, lens in lenses.items():
         cells = []
         for name in columns:
-            found = by_lens.get(index, {}).get(ERROR_OF_COLUMN[name])
-            if found is None:  # no such error: the gap shimmed, to the image, or no glass
+            found = by_lens.get(index, {}).get(name)
+            if not found:  # no such error: the gap shimmed, to the image, or no glass
                 shimmed = name == "gap_mm" and index in result.compensator_gaps
                 cells.append(f'<td data-value="-1">{"shimmed" if shimmed else "n/a"}</td>')
                 continue
-            holder = found
+            holder = min(found, key=_room)
+            axis = f"<br>{AXIS_WORDS[holder.error]}" if len(found) > 1 else ""
             limit_words = "–" if holder.limit is None else limit_text(holder)
             row = rows_by_error.get((index, holder.error))
             drop = "" if row is None else f"<br>drop {-row.strehl_change:.3f}"
@@ -266,7 +308,7 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
                 f'title="{html.escape(lens["basis"][name])}">'
                 f'<span class="status-mark">{mark}</span><br>'
                 f"±{tolerance_text(holder.tolerance, holder.error)} → "
-                f"{html.escape(limit_words)}{drop}</td>"
+                f"{html.escape(limit_words)}{drop}{axis}</td>"
             )
         body.append(
             f'<tr data-value="{len(body)}"><td>{html.escape(lens["name"])}</td>{"".join(cells)}</tr>'
@@ -276,15 +318,23 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         "worst Strehl ratio at the tolerance (with compensators). Red: the limit is below the "
         f"tolerance; amber: within {CARE_FACTOR:g} times it; a dash: no limit within "
         f"{MOST_LIMIT_FACTOR:g} times it. Hover over a cell for where its tolerance comes "
-        "from.</li><li>Decentre, tilt and wedge are each for x and y alike on a round design."
-        "</li><li>The source's gap behind is its distance to the first lens.</li></ul>"
+        "from.</li><li>Decentre, tilt and wedge are each for x and y alike on a round design; "
+        "on any other the direction that can take least is shown.</li>"
+        "<li>The source's gap behind is its distance to the first lens.</li></ul>"
     )
     return (
         f'<div class="table-scroll"><table class="data numbers sortable holder-table">'
-        f'<thead><tr><th data-sort="order">Lens</th>{head}</tr></thead>'
+        f'<thead><tr><th data-sort="order">Part</th>{head}</tr></thead>'
         f"<tbody>{''.join(body)}</tbody></table></div>"
         f"{note}{_one_lens_note(result)}"
     )
+
+
+def _room(holder: HolderAdvice) -> tuple[float, float]:
+    """How much room an error has, to find the tightest: its limit against its tolerance, then the
+    Strehl ratio it costs."""
+    ratio = float("inf") if holder.limit is None else holder.limit / holder.tolerance
+    return ratio, holder.strehl_change
 
 
 def _one_lens_note(result: ToleranceResult) -> str:
@@ -292,7 +342,8 @@ def _one_lens_note(result: ToleranceResult) -> str:
     one lens's own are set through an AI assistant or a script (#255). The example names the
     lens whose error costs most."""
     ranked = result.ranked()
-    index = ranked[0].term.element_index if ranked else 0
+    of_parts = [each.term.element_index for each in ranked if each.term.element_index >= 0]
+    index = of_parts[0] if of_parts else 0  # not the source nor a whole assembly: they are no part
     lens = html.escape(result.name_of(index)) if result.element_names else "the first lens"
     return (
         '<div class="ask-ai"><b>Want to try a better holder for one lens, or a different spec '
@@ -346,12 +397,49 @@ def _other_effects_table(result: ToleranceResult) -> str:
     )
 
 
+MOST_LIGHT_ERRORS = 5  # listed
+
+
+def _light_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
+    """The light through in the design and in builds, and the errors that cost most of it."""
+    rows = [
+        ("Perfect alignment", advice.design_through),
+        ("Typical (median) build", advice.median_through),
+        ("9 builds in 10 let through at least", advice.nine_in_ten_through),
+    ]
+    first = "".join(
+        f"<tr><td>{words}</td><td>{share * 100:.1f} %</td></tr>" for words, share in rows
+    )
+    costly = sorted(result.sensitivity, key=lambda row: row.light_change)[:MOST_LIGHT_ERRORS]
+    second = "".join(
+        f"<tr><td>{html.escape(row.term.name)}</td>"
+        f"<td>±{html.escape(tolerance_text(row.term.tolerance, row.term.error))}</td>"
+        f"<td>−{-row.light_change * 100:.1f} %</td></tr>"
+        for row in costly
+        if row.light_change < -0.0005
+    )
+    if second:
+        second = (
+            '<div class="table-scroll"><table class="data numbers"><tr><th>Error, alone</th>'
+            f"<th>Its tolerance</th><th>Light lost</th></tr>{second}</table></div>"
+        )
+    return (
+        '<div class="table-scroll"><table class="data numbers"><tr><th></th>'
+        f"<th>Light through</th></tr>{first}</table></div>{second}"
+        "<ul class='notes'><li>Only what is stopped at a rim or an aperture: reflections and "
+        "absorption are not counted. The Strehl ratio says nothing of this light: it is measured on "
+        "what gets through.</li></ul>"
+    )
+
+
 def _method_html(result: ToleranceResult) -> str:
     settings = result.tolerance_set
     grid = result.grid
     wavelengths = ", ".join(f"{value:g} nm" for value in grid.wavelengths_nm)
     if result.evaluation_z_mm is None:
         compensators = "the image plane, refocused for each build"
+        if result.grid.sets_object:
+            compensators = "the object's distance and the image plane, set for each build"
     else:  # the plane every build is judged at (#253)
         compensators = (
             f"the evaluation plane (z = {result.evaluation_z_mm:.1f} mm, where every build is "
@@ -402,8 +490,11 @@ def _method_html(result: ToleranceResult) -> str:
         "for the smallest mean wavefront error over the fields, within ±2 mm and at least 0.1 mm "
         "from touching.",
         f"<b>Errors included</b>: {html.escape(errors)}. Decentre moves a whole lens across the "
-        "axis; tilt turns it about the middle of its thickness; wedge turns its back surface "
-        "(a centring error of the glass); a focal-length error scales every radius; a "
+        "axis; tilt turns it about the middle of its thickness; a mirror is moved as one body, along "
+        "the axis too, tipped, and turned in its mount, about the point where the axis meets it, "
+        "while everything else stays put, so the light leaves the axis; wedge turns its back surface "
+        "(a centring error of the glass); a focal-length error scales the shape of every surface, "
+        "aspheric terms included, and the air inside a lens; a "
         "centre-thickness or gap error moves everything behind along the axis; a turn turns a "
         "cylindrical or rectangular lens about its own axis. The source "
         "(the scanner, input beam or object) may be off the axis, turned about where its light "
@@ -414,15 +505,23 @@ def _method_html(result: ToleranceResult) -> str:
         f"tolerance for where the worst Strehl ratio has dropped by {settings['strehl_drop']:g}. "
         "On a round design a y error costs what the same x error does, so only x is searched.",
         "<b>Left out</b>: surface form (irregularity, λ/4 for Thorlabs), glass index and its "
-        "homogeneity, decentre between the two halves of a cemented doublet, coatings and mount "
-        "stress. Allow some margin for them.",
+        "homogeneity, decentre between the two halves of a cemented doublet, coatings, mount stress "
+        "and temperature; the detector's tilt; a stop off centre; a wave plate or polariser turned "
+        "from its angle"
+        + (
+            ""
+            if settings.get("assemblies")
+            else "; and an assembly moving as one body (its lenses move one by one)"
+        )
+        + ". Allow some margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
+        "are taken as put in place, not as aligned afterwards.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (
         '<div class="method"><ul>'
         + "".join(f"<li>{item}</li>" for item in items)
         + "</ul></div>"
-        + f'<div class="table-scroll"><table class="data numbers"><tr><th>Lens</th>{head}</tr>{lens_rows}</table></div>'
+        + f'<div class="table-scroll"><table class="data numbers"><tr><th>Part</th>{head}</tr>{lens_rows}</table></div>'
         + footnotes
     )
 

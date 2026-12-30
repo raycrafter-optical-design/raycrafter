@@ -13,6 +13,8 @@ from raycrafter.control.link import LinkClient
 from raycrafter.control.tools import DesignTools
 from raycrafter.mcp_server.beam_expander_tools import BEAM_EXPANDER_TOOL_NAMES
 from raycrafter.mcp_server.collection_search_tools import COLLECTION_SEARCH_TOOL_NAMES
+from raycrafter.mcp_server.collimator_tools import COLLIMATOR_TOOL_NAMES
+from raycrafter.mcp_server.imaging_lens_tools import IMAGING_LENS_TOOL_NAMES
 from raycrafter.mcp_server.lens_swap_tools import LENS_SWAP_TOOL_NAMES
 from raycrafter.mcp_server.scan_lens_tools import SCAN_LENS_TOOL_NAMES
 from raycrafter.mcp_server.scan_relay_tools import SCAN_RELAY_TOOL_NAMES
@@ -43,6 +45,8 @@ def test_every_tool_is_listed_with_a_description():
         + SCAN_LENS_TOOL_NAMES
         + SCAN_RELAY_TOOL_NAMES
         + BEAM_EXPANDER_TOOL_NAMES
+        + COLLIMATOR_TOOL_NAMES
+        + IMAGING_LENS_TOOL_NAMES
     )
     assert all(tool.description for tool in tools)
 

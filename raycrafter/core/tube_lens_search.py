@@ -39,14 +39,16 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeVar
 
 import numpy as np
 
 from raycrafter.core import fast_trace
 from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
+from raycrafter.core.build_limits import FIXED_THERE, FROM_SOURCE, IN_XY
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
 from raycrafter.core.lens_shapes import LensShape, LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import (
@@ -57,6 +59,7 @@ from raycrafter.core.oriented_lenses import (
     lenses_for_search,
 )
 from raycrafter.core.relay_request import RelayRequest
+from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
     BestSoFar,
     StepShares,
@@ -87,6 +90,7 @@ from raycrafter.core.searched_design import (
     measure,
     refocus,
 )
+from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
 from raycrafter.core.tube_lens_request import (
     MOST_LENSES,
@@ -161,7 +165,11 @@ FOCAL_LENGTH_SHOWN = 1e-3  # a focal length further off than this, as a share, g
 SAME_DIAMETER_MM = 0.3  # lenses whose diameters differ by less fit the same mount
 
 
-def _wanted(request: TubeLensRequest | RelayRequest) -> Callable[[CatalogEntry], str | None]:
+# The requests whose searches share the functions below
+AnyRequest = TubeLensRequest | RelayRequest | ImagingRequest
+
+
+def _wanted(request: AnyRequest) -> Callable[[CatalogEntry], str | None]:
     """What a request says of a catalogue part: None to take it, or why not."""
     needed = CLEAR_SHARE_NEEDED * request.clear_diameter_needed_mm
     leave_out = set(request.leave_out)
@@ -197,7 +205,7 @@ def refuse_unknown_parts(request: LensChoice, catalog: LensCatalog) -> None:
 
 
 def _lenses_for(
-    request: TubeLensRequest | RelayRequest, table: LensShapeTable, within_limits: bool = True
+    request: AnyRequest, table: LensShapeTable, within_limits: bool = True
 ) -> SearchLenses:
     """The lenses a request allows, as arrays at its wavelengths; ``within_limits`` False for
     those too that stretch a pulse too much."""
@@ -211,6 +219,20 @@ def _lenses_for(
         too_narrow=WRONG_SIZE,
     )
     return lenses_within_limits(found, request) if within_limits else found
+
+
+def _light_at(request: TubeLensRequest, focal_mm: float) -> Light:
+    """The light of a design of this focal length: the request's, or with ``fixed_na`` a beam and an
+    angle that give the same NA and the same width at its focus."""
+    light = _light(request)
+    if not request.fixed_na:
+        return light
+    times = focal_mm / request.focal_length_mm
+    return replace(
+        light,
+        semi_diameter_mm=times * light.semi_diameter_mm,
+        field_deg=math.degrees(math.atan(math.tan(math.radians(light.field_deg)) / times)),
+    )
 
 
 def _light(request: TubeLensRequest) -> Light:
@@ -345,14 +367,16 @@ def _truly_different(candidates: Sequence[_AnyCandidate], most: int) -> list[_An
     return taken
 
 
-def _first_with_each_count(designs: list[FoundDesign], most: int) -> list[FoundDesign]:
-    """The first ``most`` designs, but with the best design of two lenses and of three among
+def _first_with_each_count(
+    designs: list[FoundDesign], most: int, fewest: int = 2
+) -> list[FoundDesign]:
+    """The first ``most`` designs, but with the best design of ``fewest`` lenses and of more among
     them where there is one: it takes the place of the last design whose number of lenses is
     there more than once."""
     kept = designs[:most]
     for design in designs[most:]:
         count = len(design.parts)
-        if count < 2 or any(len(other.parts) == count for other in kept):
+        if count < fewest or any(len(other.parts) == count for other in kept):
             continue
         for position in reversed(range(len(kept))):
             same = sum(len(other.parts) == len(kept[position].parts) for other in kept)
@@ -418,17 +442,24 @@ def _measured(
         If RayCrafter cannot place the lenses like this.
     """
     assert request.pupil_distance_mm is not None
-    light = _light(request)
-    state = build_design(
-        catalog,
-        candidate.parts,
-        candidate.gaps_mm,
-        request.pupil_distance_mm,
-        light,
-        candidate.focus_mm,
-    )
-    refocus(state, light)
-    measures = measure(state, light, catalog)
+
+    def set_up(light: Light) -> tuple[OpticalState, DesignMeasures]:
+        assert request.pupil_distance_mm is not None
+        state = build_design(
+            catalog,
+            candidate.parts,
+            candidate.gaps_mm,
+            request.pupil_distance_mm,
+            light,
+            candidate.focus_mm,
+        )
+        refocus(state, light)
+        return state, measure(state, light, catalog)
+
+    state, measures = set_up(_light(request))
+    focal_mm = measures.focal_length_mm
+    if request.fixed_na and abs(focal_mm / request.focal_length_mm - 1.0) > FOCAL_LENGTH_SHOWN:
+        state, measures = set_up(_light_at(request, focal_mm))
     return FoundDesign(
         kind=kind,
         name=_name(candidate.parts),
@@ -494,7 +525,7 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
     return why_over_limits(design.space_and_pulse, request)
 
 
-def as_built_wavelengths(request: TubeLensRequest | RelayRequest) -> list[float]:
+def as_built_wavelengths(request: AnyRequest) -> list[float]:
     """The wavelengths a design is judged at as built: those of the design itself. With fewer the
     builds could seem better than the design (#593: in the visible, three wavelengths gave a
     worst Strehl ratio up to 0.08 above that of seventeen)."""
@@ -502,11 +533,20 @@ def as_built_wavelengths(request: TubeLensRequest | RelayRequest) -> list[float]
 
 
 def advice_for_image(
-    design: FoundDesign, request: TubeLensRequest, progress: Progress, stop: Stop
+    design: FoundDesign, request: AnyRequest, progress: Progress, stop: Stop
 ) -> AdjustmentAdvice:
-    """What to make adjustable in a design with an image, judged as its builds are."""
+    """What to make adjustable in a design with an image, judged as its builds are: a collimator with
+    its source where the errors put it, not with the parallel beam moved instead (#611)."""
     assert design.state is not None
-    return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
+    state = design.state
+    if request.build_limits.can_set_source:  # the scanner is set before anything else is
+        state = request.build_limits.with_source_moved().put_on(state)
+    if request.build_limits.source_name == FROM_SOURCE:
+        from raycrafter.core.turned_design import advice_for_collimator
+
+        assert isinstance(request, TubeLensRequest)
+        return advice_for_collimator(design.state, request, progress, stop)
+    return imaging_advice(state, as_built_wavelengths(request), progress=progress, stop=stop)
 
 
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
@@ -520,7 +560,7 @@ def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
 
 def _add_as_built(
     design: FoundDesign,
-    request: TubeLensRequest | RelayRequest,
+    request: AnyRequest,
     progress: Progress,
     stop: Stop,
     best: AsBuilt | None = None,
@@ -534,17 +574,59 @@ def _add_as_built(
         If the search was stopped meanwhile: the design then has no quality as built.
     """
     assert design.state is not None
+    limits = request.build_limits
+    design.state = limits.put_on(design.state)
+    setter = _scanner_setter(design, request) if limits.can_set_source else None
+    both = 0.5 if setter is not None else 1.0
+    is_moved = limits.source_moves != FIXED_THERE
     try:
-        design.measures.as_built = as_built(
-            design.state,
+        judged = design.state
+        if limits.source_name == FROM_SOURCE:  # a collimator, looked for the other way round
+            from raycrafter.core.turned_design import to_judge
+
+            assert isinstance(request, TubeLensRequest)
+            judged = to_judge(judged, request)
+        built = as_built(
+            judged,
             as_built_wavelengths(request),
             request.as_built_builds,
-            progress,
+            lambda fraction, text: progress(both * fraction, text),
             stop,
             lambda so_far: _is_behind(so_far, best),
+            setter if is_moved else None,
         )
+        if setter is not None:  # the same builds, as the random numbers are the same
+            other = as_built(
+                judged,
+                as_built_wavelengths(request),
+                built.builds,
+                lambda fraction, text: progress(both * (1.0 + fraction), text),
+                stop,
+                setter=None if is_moved else setter,
+            ).each
+            unset, as_set = (other, built.each) if is_moved else (built.each, other)
+            built.each_unset = unset if is_moved else []
+            built.scanner = setter.figures(limits.source_moves, unset, as_set)
+        if judged is not design.state and built.adjusted_gap is not None:
+            number = len(design.parts) - built.adjusted_gap  # counted from the other end
+            built = replace(built, adjusted_gap=number or None)
+        design.measures.as_built = built
     except ValueError as reason:
         design.notes.append(f"Not judged as built: {reason}")
+
+
+def _scanner_setter(design: FoundDesign, request: AnyRequest) -> ScannerSetter:
+    """What sets the scanner in the builds of a design; one that cannot be moved is centred too, to see what
+    that would be worth."""
+    assert design.state is not None
+    limits = request.build_limits
+    moves = IN_XY if limits.source_moves == FIXED_THERE else limits.source_moves
+    relay = getattr(design, "relay", None)
+    if relay is None or not isinstance(request, RelayRequest):
+        return ScannerSetter(design.state, limits, moves)
+    return ScannerSetter(
+        design.state, limits, moves, True, request.takes_beam_mm, float(relay.beam_mm)
+    )
 
 
 def _expected_error(error_waves: float, spherical_sizes_waves: float) -> float:
@@ -625,6 +707,8 @@ def _single_achromat(
         design = _measured(candidate, request, catalog, SINGLE_ACHROMAT)
     except ValueError as reason:
         return None, f"{_name(candidate.parts)} could not be set up for this light: {reason}"
+    if request.fixed_na and design.measures.light_through < 0.999:
+        return None, f"{design.name} is too small for the beam that it makes of this light"
     if note:
         design.notes = [note]  # it says more than the note on a focal length that is off
     assert design.space_and_pulse is not None
@@ -868,7 +952,8 @@ def find_tube_lenses(
     # What the designs are compared with need not keep the limits
     everything = lenses_without_limits(lenses, request, lambda: _lenses_for(request, table, False))
     achromat, achromat_note = _single_achromat(request, everything, catalog)
-    bought, bought_note = _bought_lens(request, catalog)
+    # Bought tube lenses are not made for the light of a source
+    bought, bought_note = (None, "") if request.fixed_na else _bought_lens(request, catalog)
     comparison_notes = [note for note in (achromat_note, bought_note) if note]
 
     candidates.sort(key=_promise)
@@ -990,7 +1075,7 @@ def find_tube_lenses(
             f"for a design clearly behind the best. A build counts by its worst point of the "
             f"field at its worst wavelength of "
             f"{', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as good from "
-            f"{GOOD_STREHL:g}. " + tolerance_sentence()
+            f"{GOOD_STREHL:g}. " + tolerance_sentence(request.build_limits)
         )
 
     def advise(

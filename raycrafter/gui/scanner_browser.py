@@ -14,15 +14,15 @@ from __future__ import annotations
 
 from html import escape
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QWidget
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QHBoxLayout
 
-from raycrafter import palette
 from raycrafter.core import scanner_parts
 from raycrafter.core.scanners import DEFAULT_SCAN
 from raycrafter.gui.bar_controls import drop_down, group
 from raycrafter.gui.drawer_page import ITEM_ROLE, DrawerPage
 from raycrafter.gui.scanner_picture import ScannerPicture, outline_bounds_mm
+from raycrafter.gui.specs_table import SpecsTable
 from raycrafter.lenscatalog import scanners as scanner_catalogue
 from raycrafter.lenscatalog.scanners import ScannerEntry
 
@@ -152,30 +152,11 @@ class ScannerBrowser(DrawerPage):
         self.list_column.addWidget(group("Maker", self.maker_filter))
 
         self.picture = ScannerPicture()
-        self.specs_grid = QGridLayout()
-        self.specs_grid.setContentsMargins(6, 4, 6, 4)
-        self.specs_grid.setHorizontalSpacing(8)
-        self.specs_grid.setVerticalSpacing(5)
-        self.specs_grid.setColumnStretch(1, 1)
-        specs_holder = QWidget()
-        specs_holder.setObjectName("scannerSpecs")
-        holder_layout = QGridLayout(specs_holder)
-        holder_layout.setContentsMargins(0, 0, 0, 0)
-        holder_layout.addLayout(self.specs_grid, 0, 0)
-        holder_layout.setRowStretch(1, 1)
-        self.specs_area = QScrollArea()
-        self.specs_area.setWidgetResizable(True)
-        self.specs_area.setFrameShape(QFrame.Shape.NoFrame)
-        self.specs_area.setWidget(specs_holder)
-        self.specs_area.setStyleSheet(
-            f"QScrollArea, QScrollArea > QWidget > QWidget {{ background: {palette.PAPER}; }}"
-        )
-        self.specs_area.setMinimumWidth(SPECS_WIDTH_PX)
-        self.specs_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.specs = SpecsTable(SPECS_WIDTH_PX)
         body = QHBoxLayout()
         body.setSpacing(8)
         body.addWidget(self.picture, stretch=3)
-        body.addWidget(self.specs_area, stretch=2)
+        body.addWidget(self.specs, stretch=2)
         self.content.addLayout(body, stretch=1)
 
         self.part_list.itemSelectionChanged.connect(self._on_choice_changed)
@@ -246,22 +227,6 @@ class ScannerBrowser(DrawerPage):
         entry = scanner_catalogue.find_scanner(part_number)
         self.picture.show_scanner(entry, mirror_index)
         self.note_label.setText(chosen_text(entry, mirror_index))
-        self._show_specs(spec_rows(entry, mirror_index))
+        self.specs.show_rows(spec_rows(entry, mirror_index))
         if announce and not self.quiet:
             self.scanner_chosen.emit(part_number, mirror_index)
-
-    def _show_specs(self, rows: list[tuple[str, str]]) -> None:
-        """Fill the specification grid: a muted name and its text, wrapped."""
-        while self.specs_grid.count():
-            item = self.specs_grid.takeAt(0)
-            if item is not None and item.widget() is not None:
-                item.widget().deleteLater()
-        for row, (name, text) in enumerate(rows):
-            name_label = QLabel(name)
-            name_label.setObjectName("sliderLabel")  # the muted label beside a control
-            name_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-            value_label = QLabel(text)
-            value_label.setWordWrap(True)
-            value_label.setTextFormat(Qt.TextFormat.RichText)
-            self.specs_grid.addWidget(name_label, row, 0, Qt.AlignmentFlag.AlignTop)
-            self.specs_grid.addWidget(value_label, row, 1, Qt.AlignmentFlag.AlignTop)

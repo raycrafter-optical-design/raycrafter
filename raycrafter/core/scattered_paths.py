@@ -14,7 +14,9 @@ going). From those:
   it does not take would spread over the whole view and say nothing about the design. Behind
   the OBA, the photons still going at each place. Between two surfaces each photon goes
   straight, so its position is interpolated along its path (``STEPS_PER_GAP`` points a gap); a
-  point's z is the median of the photons' (a curved surface puts them at different z).
+  point's z is the median of the photons' (a curved surface puts them at different z). A mirror's
+  face is too steep for that: at 45 degrees the photons meet it at z as far apart as the beam is
+  wide. There the radius is where their paths cross the plane through the mirror's middle.
 - **Sample rays.** ``SAMPLE_RAYS`` collected photons, their height (y) at every surface, to draw
   as faint rays: NaN once a photon is stopped. They are stratified by where each photon stops
   (reaching the end, or the surface it is lost at): every fate with photons gets at least
@@ -31,7 +33,8 @@ going). From those:
 
 Geometric only, as ``scattered_collection``: no glass, coating or Fresnel loss at the design's
 surfaces, and a black box's rays outside the beam it was fitted to are traced as it gives them.
-A design whose path folds is not drawn (``unavailable_reason``). It has no Qt code.
+A path that folds (at a mirror or in a cube) is given as the side view draws it, straight on
+(``fold_mirrors``). It has no Qt code.
 """
 
 from __future__ import annotations
@@ -47,7 +50,6 @@ from raycrafter.core.collection import objective_element_index, objective_last_s
 from raycrafter.core.field_launch import (
     transmitted,
 )
-from raycrafter.core.fold_path import is_folded
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.scattered_collection import (
@@ -62,7 +64,7 @@ from raycrafter.core.scattered_collection import (
     photons_per_replicate,
     tissue_top,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedMirror
 from raycrafter.core.tissue_scattering import Emitter, EscapedPhotons, TissuePhantom
 
 FRACTION = 0.9  # of the photons going at a place that the envelope holds
@@ -196,14 +198,14 @@ def _all_escaped(
 
 
 def _trace_recording(optic: Optic, rays: RealRays) -> tuple[np.ndarray, ...]:
-    """Trace through every surface; return x, y, z, N (each (surfaces, rays), Optiland's
+    """Trace through every surface; return x, y, z, L, M, N (each (surfaces, rays), Optiland's
     frame) after each surface, and which rays are still going there."""
-    rows: list[list[np.ndarray]] = [[], [], [], [], []]
+    rows: list[list[np.ndarray]] = [[], [], [], [], [], [], []]
     for surface in optic.surfaces.surfaces:
         surface.trace(rays, record=False)
-        for row, name in zip(rows, "xyzN"):
+        for row, name in zip(rows, "xyzLMN"):
             row.append(np.array(getattr(rays, name), dtype=float))
-        rows[4].append(transmitted(rays))
+        rows[-1].append(transmitted(rays))
     return tuple(np.array(row) for row in rows)
 
 
@@ -235,24 +237,53 @@ def _acceptance_deg(
     return float(angles[-1] if blocked.size == 0 else angles[blocked[0] - 1])
 
 
+def _on_plane(
+    points: tuple[np.ndarray, ...], directions: tuple[np.ndarray, ...], plane_z: float | None
+) -> tuple[np.ndarray, ...]:
+    """Where the straight paths through ``points`` (x, y, z) along ``directions`` (L, M, N) cross
+    the plane at ``plane_z``; the points themselves if it is None."""
+    if plane_z is None:
+        return points
+    x, y, z = points
+    L, M, N = directions
+    with np.errstate(divide="ignore", invalid="ignore"):  # along the plane: it never gets there
+        ahead = (plane_z - z) / N
+        return x + ahead * L, y + ahead * M, np.where(np.isfinite(ahead), plane_z, np.nan)
+
+
 def _envelope(
-    x: np.ndarray, y: np.ndarray, z: np.ndarray, counted: np.ndarray, fraction: float
+    positions: tuple[np.ndarray, ...],
+    directions: tuple[np.ndarray, ...],
+    counted: np.ndarray,
+    fraction: float,
+    mirror_planes: dict[int, float],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The envelope's z (Optiland's frame), radius and photons counted, from the photons'
-    positions at each surface and which count along the path from each surface on."""
+    positions (x, y, z) at each surface, their directions (L, M, N) behind it and which count
+    along the path from each surface on. ``mirror_planes`` has the z of each mirror's middle,
+    by its surface: the radius there is measured on that plane, not on the face."""
     steps = np.arange(STEPS_PER_GAP) / STEPS_PER_GAP
     z_points, radii, counts = [], [], []
-    for row in range(x.shape[0]):
-        last = row == x.shape[0] - 1
+    for row in range(counted.shape[0]):
+        last = row == counted.shape[0] - 1
         mine = counted[row]
         if not mine.any():
             continue
         ahead = row if last else row + 1
         fractions = steps[:1] if last else steps
+        # Both ends of the gap are on the paths behind this surface, so both are moved along those
+        direction = tuple(values[row, mine] for values in directions)
+        start, end = (
+            _on_plane(
+                tuple(values[surface, mine] for values in positions),
+                direction,
+                mirror_planes.get(surface),
+            )
+            for surface in (row, ahead)
+        )
         along = [
-            start[row, mine][None, :]
-            + fractions[:, None] * (start[ahead, mine] - start[row, mine])[None, :]
-            for start in (x, y, z)
+            begin[None, :] + fractions[:, None] * (finish - begin)[None, :]
+            for begin, finish in zip(start, end)
         ]
         radius = np.hypot(along[0], along[1])
         finite = np.isfinite(radius) & np.isfinite(along[2])
@@ -288,8 +319,6 @@ def compute_scattered_paths(
     """
     result = ScatteredPaths(fraction=fraction)
     reason = phantom_unavailable_reason(state, phantom)
-    if not reason and is_folded(state):
-        reason = "Not drawn for a design whose path folds (at a mirror or in a cube)"
     if reason:
         result.unavailable_reason = reason
         return result
@@ -307,7 +336,7 @@ def compute_scattered_paths(
     rays = _launched(
         state, optic, escaped, top, phantom.refractive_index, phantom.wavelength_nm / 1000.0
     )
-    x, y, z, N, going = _trace_recording(optic, rays)
+    x, y, z, L, M, N, going = _trace_recording(optic, rays)
     collected = going[last_surface]
     result.collected = int(collected.sum())
     result.leaving_objective = _histogram(_angle_deg(N[last_surface, collected]), OBJECTIVE_BIN_DEG)
@@ -318,7 +347,14 @@ def compute_scattered_paths(
     counted = going.copy()
     counted[: last_surface + 1] = collected
     to_bench_mm = state.first_surface_z() - first_vertex_local_z(state, optic)
-    z_points, result.radius_mm, result.going = _envelope(x, y, z, counted, fraction)
+    mirror_planes = {
+        state.surface_range(index)[0]: element.z - to_bench_mm
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror)
+    }
+    z_points, result.radius_mm, result.going = _envelope(
+        (x, y, z), (L, M, N), counted, fraction, mirror_planes
+    )
     result.z_mm = z_points + to_bench_mm
 
     chosen = np.flatnonzero(collected)

@@ -20,15 +20,18 @@ page (``raycrafter.report.tolerance_data``).
 
 from __future__ import annotations
 
+import math
 import tempfile
 import threading
 import webbrowser
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -42,19 +45,25 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
 from raycrafter.core import return_pass
+from raycrafter.core.assembly_errors import bodies
+from raycrafter.core.bench_tolerances import LIGHT, PARALLEL, judged_by, starting_errors
+from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
-from raycrafter.core.state import state_to_dict
+from raycrafter.core.state import PlacedLens, state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
     NOT_APPLICABLE_BASES,
     compensator_gap_indices,
+    is_objective,
     return_mirror_tolerances,
     source_name,
     source_tolerances,
 )
 from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
-from raycrafter.gui.scrolling_dialog import ScrollingDialog
+from raycrafter.gui.light_tolerance_dialog import LightToleranceDialog
+from raycrafter.gui.scrolling_dialog import ScrollingDialog, form_between
+from raycrafter.report.bench_tolerance import FEWEST_BUILDS
 from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
 from raycrafter.report.tolerance_summary import stopped_page
@@ -140,9 +149,13 @@ class ToleranceDialog(ScrollingDialog):
         The window the dialog belongs to.
     model : OpticalModel
         The design, whose tolerance set the boxes start from.
+    is_parallel : bool
+        True for a beam expander: its spacing is set in every build, for all of its colours.
     """
 
-    def __init__(self, parent: QWidget | None, model: OpticalModel) -> None:
+    def __init__(
+        self, parent: QWidget | None, model: OpticalModel, is_parallel: bool = False
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Tolerance analysis")
         tolerances = model.state.tolerances
@@ -153,25 +166,28 @@ class ToleranceDialog(ScrollingDialog):
             self.mount.addItem(preset.name, preset.key)
         self.mount.setPlaceholderText(OWN_VALUES)  # what no choice (index -1) shows
         self.mount.setToolTip(
-            "How the lenses are held. A design saved by RayCrafter 0.1.7 or earlier keeps the "
-            "numbers it was saved with: unless you changed them, those of custom machined "
-            "holders, the default then"
+            "How the lenses are held. A saved design keeps the numbers it was saved with. From "
+            "RayCrafter 0.1.8 or earlier they may be those of no choice here, as these have changed"
         )
         self.mount_support = QLabel()
         self.mount_support.setObjectName("hintLabel")
+        self.mount_support.ensurePolished()
+        lines = [OWN_VALUES_HINT, *(preset.support_summary for preset in MOUNT_PRESETS.values())]
+        metrics = self.mount_support.fontMetrics()  # room for the longest, so that nothing moves
+        self.mount_support.setMinimumWidth(max(map(metrics.horizontalAdvance, lines)) + 4)
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
-        self.decentre.setToolTip("The most each lens may sit off the axis in its holder")
+        self.decentre.setToolTip("The most each lens or mirror may be out of its place")
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
         self.tilt.setToolTip(
-            "The most each lens may be tipped in its holder, in arcminutes (1′ = 1/60 of a degree)"
+            "The most each lens or mirror may be tipped in its holder, in arcminutes (1′ = 1/60°)"
         )
         self.gap = number_box(BOX_WIDTH_PX, (0.0, 10.0), 3, " mm")
         self.gap.setValue(tolerances.gap_mm)
         self.gap.setToolTip(
             "The most each spacing may be longer or shorter than designed (spacer tubes, "
-            "retaining rings). In a cage, allow about ±0.5 mm along the rods"
+            "retaining rings, a cage's rods)"
         )
         self._show_matching_mount()
         self.mount.currentIndexChanged.connect(self._fill_in_mount)
@@ -199,6 +215,27 @@ class ToleranceDialog(ScrollingDialog):
             explained = meaning.basis[name]
             box.setEnabled(explained not in NOT_APPLICABLE_BASES)
             box.setToolTip(f"{tip} ({explained})")
+        # An objective has a mount of its own (#611): shown only for a design that has one
+        self.objective: QDoubleSpinBox | None = None
+        if any(
+            isinstance(each, PlacedLens) and is_objective(each) for each in model.state.elements
+        ):
+            self.objective = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
+            self.objective.setValue(tolerances.objective_decentre_mm * 1000.0)
+            self.objective.setToolTip(
+                "How far your objective may be off the axis, in its own mount"
+            )
+        # Shown only for a design with an assembly of lenses
+        self.assemblies: QComboBox | None = None
+        if bodies(model.state):
+            self.assemblies = drop_down(MOUNT_WIDTH_PX)
+            self.assemblies.addItem("Each lens is off on its own", False)
+            self.assemblies.addItem("Each assembly is off as one body", True)
+            self.assemblies.setCurrentIndex(int(tolerances.assemblies_as_one))
+            self.assemblies.setToolTip(
+                "As one body: a scan lens in one tube, say. The tube is off by the numbers above, and "
+                "its lenses against each other only by those of machined holders"
+            )
         # The mirror that sends the light back (#588), shown only for a design that has one
         mirror = return_mirror_tolerances(model.state)
         self.return_mirror_tilt: QDoubleSpinBox | None = None
@@ -271,16 +308,15 @@ class ToleranceDialog(ScrollingDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         intro = QLabel(
-            "How precisely the build will be made. Choose how the lenses are held (Thorlabs "
-            "parts: SM lens tubes) or type your own numbers, then press Run. In a cage, make the "
-            "gap error about 0.5 mm. The source (scanner, beam or object) is taken as placed by "
-            "hand, on a post or in a cage."
+            "How far off each part may be when it is built. Choose how the lenses are held, or type "
+            "your own numbers, then press Run."
         )
         intro.setWordWrap(True)
         note = QLabel(
             "Each lens also has its vendor's manufacturing tolerances (focal length, centre "
-            "thickness, wedge), and a cylindrical lens a turn. Set any per lens from a script "
-            "or an AI agent. The report is saved beside the design file."
+            "thickness, wedge), and a cylindrical lens a turn. Mirrors and scanners are taken as "
+            "placed as well as the lenses. Set any per part from a script or an AI agent. "
+            "The report is saved beside the design file."
         )
         note.setWordWrap(True)
         note.setObjectName("hint")
@@ -292,23 +328,32 @@ class ToleranceDialog(ScrollingDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QFormLayout()
-        layout.addRow(intro)
-        layout.addRow("Mount", self.mount)
+        layout.addRow("Lenses held in", self.mount)
         layout.addRow("", self.mount_support)
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)
         layout.addRow("Max gap error", self.gap)
+        if self.objective is not None:
+            layout.addRow("Objective: max decentre", self.objective)
+        if self.assemblies is not None:
+            layout.addRow("Assemblies", self.assemblies)
         if self.return_mirror_tilt is not None:
             layout.addRow("Return mirror: max tilt", self.return_mirror_tilt)
         layout.addRow(f"{source}: max decentre", self.source_decentre)
         layout.addRow(f"{source}: max tilt", self.source_tilt)
         layout.addRow(f"{source}: max distance error", self.source_gap)
-        layout.addRow("Adjust after assembly", self.shim)
-        layout.addRow("Wavelength judged", self.wavelengths)
+        if is_parallel:  # it is judged by its builds alone
+            self.builds.setMinimum(FEWEST_BUILDS)
+            self.builds.setToolTip("How many random builds to simulate")
+            set_again = QLabel("The spacing of the lenses, until the light leaves parallel")
+            set_again.setWordWrap(True)
+            layout.addRow("Adjust after assembly", set_again)
+        else:
+            layout.addRow("Adjust after assembly", self.shim)
+            layout.addRow("Wavelength judged", self.wavelengths)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
-        layout.addRow(note)
-        self.lay_out(layout, buttons)
+        self.lay_out(form_between(intro, layout, note), buttons)
 
     def _mounting_values(self) -> tuple[float, float, float]:
         """The decentre (mm), tilt (degrees) and gap (mm) in the boxes."""
@@ -355,6 +400,10 @@ class ToleranceDialog(ScrollingDialog):
         else:
             settings["compensator_gaps"] = [] if shim in (AUTO_PICK, REFOCUS_ONLY) else [int(shim)]
             settings["auto_pick_gap"] = shim == AUTO_PICK
+        if self.objective is not None:
+            settings["objective_decentre_mm"] = self.objective.value() / 1000.0
+        if self.assemblies is not None:
+            settings["assemblies_as_one"] = bool(self.assemblies.currentData())
         if self.return_mirror_tilt is not None:
             settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0
         return settings
@@ -402,6 +451,9 @@ class ToleranceActions:
         self._run_started = datetime.now()
         self._fraction = 0.0  # how far the run under way is, and what it is doing
         self._doing = ""
+        self._light_errors: BuildErrors | None = None  # as last asked for, in this session
+        self._light_source = ""
+        self._detector_moves = FIXED
         self.signals = _Signals()
         self.signals.progress.connect(self._show_progress)
         self.signals.page_written.connect(self._page_written)
@@ -420,11 +472,15 @@ class ToleranceActions:
             self.progress.raise_()  # type: ignore[union-attr]
             return
         model = self.window.model
+        kind = judged_by(model.state)
+        if kind == LIGHT:
+            self._ask_about_light()
+            return
         reason = tolerancing_unavailable_reason(model.state)
         if reason:
             QMessageBox.information(self.window, "Tolerance analysis", reason)
             return
-        dialog = ToleranceDialog(self.window, model)
+        dialog = ToleranceDialog(self.window, model, is_parallel=kind == PARALLEL)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings()
@@ -432,6 +488,35 @@ class ToleranceActions:
             model.set_tolerances(**settings)
             self.window.request_update()  # recorded as an undo step, and marks it unsaved
         self.start(dialog.with_monte_carlo)
+
+    def _ask_about_light(self) -> None:
+        """The same for a design that collects light (``LightToleranceDialog``)."""
+        model = self.window.model
+        start = starting_errors(model.state)
+        source = "guide" if model.state.tissue_phantom is None else "objective"
+        if self._light_errors is not None and self._light_source == source:
+            start = replace(  # what the design does not keep, as last asked for
+                self._light_errors,
+                objective_mm=self._light_errors.objective_mm
+                if source == "guide"
+                else start.objective_mm,
+                lens_mm=start.lens_mm,
+                lens_along_mm=start.lens_along_mm,
+                tilt_arcmin=start.tilt_arcmin,
+            )
+        dialog = LightToleranceDialog(self.window, start, self._detector_moves, source)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._light_errors, self._detector_moves = dialog.errors(), dialog.detector_moves()
+        self._light_source = source
+        settings = dialog.design_settings()
+        if any(
+            not math.isclose(value, getattr(model.state.tolerances, name), abs_tol=1e-9)
+            for name, value in settings.items()
+        ):
+            model.set_tolerances(**settings)
+            self.window.request_update()
+        self.start(light={"errors": asdict(self._light_errors), "moves": self._detector_moves})
 
     def saved_reports(self) -> list[Path]:
         """The design's saved tolerance reports, newest first: those beside the design file
@@ -483,8 +568,9 @@ class ToleranceActions:
             data.title,
         )
 
-    def start(self, with_monte_carlo: bool = True) -> None:
-        """Run the analysis of the design as it is now, with a progress dialog."""
+    def start(self, with_monte_carlo: bool = True, light: dict | None = None) -> None:
+        """Run the analysis of the design as it is now, with a progress dialog. ``light``: for one that
+        collects light, its limits (``ToleranceProcess.run``)."""
         model = self.window.model
         state_data = state_to_dict(model.state)
         title = model.project_path.stem if model.project_path is not None else ""
@@ -513,6 +599,7 @@ class ToleranceActions:
                     lambda fraction, text: signals.progress.emit(fraction, text),
                     signals.page_written.emit,
                     with_monte_carlo,
+                    light=light,
                 )
             except (ValueError, RuntimeError, OSError) as error:
                 signals.finished.emit(False, str(error))
@@ -553,6 +640,10 @@ class ToleranceActions:
                 settings["seed"] != tolerances.seed,
                 settings.get("return_mirror_tilt_deg", tolerances.return_mirror_tilt_deg)
                 != tolerances.return_mirror_tilt_deg,
+                settings.get("objective_decentre_mm", tolerances.objective_decentre_mm)
+                != tolerances.objective_decentre_mm,
+                settings.get("assemblies_as_one", tolerances.assemblies_as_one)
+                != tolerances.assemblies_as_one,
             )
         )
 

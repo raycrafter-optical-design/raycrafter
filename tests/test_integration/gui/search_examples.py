@@ -18,10 +18,11 @@ from pathlib import Path
 
 import numpy as np
 
+from raycrafter.api import Bench
 from raycrafter.control.past_searches import PastSearches
 from raycrafter.core import search_forms as forms
 from raycrafter.core.better_lens_form import better_lens_form
-from raycrafter.core.collection_adapter import sketch_of
+from raycrafter.core.collection_adapter import joined_phantom_form, sketch_of
 from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_curve import ANGLES, finer
 from raycrafter.core.search_form import SearchForm
@@ -34,6 +35,7 @@ from raycrafter.core.search_report import (
     SearchReport,
     report_from_plain,
 )
+from raycrafter.core.source_forms import collimator_form, imaging_form
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.search_pages import first_page_drawings
 from raycrafter.gui.search_window import SearchWindow
@@ -41,14 +43,25 @@ from raycrafter.gui.search_window import SearchWindow
 EXAMPLES = Path(__file__).with_name("search_examples.json.gz")
 NOTHING = "nothing"
 STAGES = (
-    "Read the lenses",
-    "Try single lenses",
-    "Try pairs",
-    "Try groups of three",
-    "Check the best in full",
+    "Reading the lenses",
+    "Trying single lenses",
+    "Trying pairs",
+    "Trying groups of three",
+    "Checking the best in full",
     "Tolerancing the best designs",
 )
-GUIDE_CEILING = 0.945  # the real one for a 5 mm guide of NA 0.59 and the PDA45
+
+
+@lru_cache(maxsize=1)
+def phantom_bench() -> OpticalState:
+    """A tissue phantom behind a water immersion objective."""
+    made = Bench(empty=True)
+    made.set_finite_object(True)
+    made.set_field_wavelengths([520.0])
+    made.set_source_medium("WATER")
+    made.add_objective(12.5, 0.8, 1.333, working_distance_mm=3.0)
+    made.set_tissue_phantom("ZINTER_2011_LS100")
+    return made._state()
 
 
 @lru_cache(maxsize=1)
@@ -151,6 +164,10 @@ class ExampleSearch:
         """In place of the design, its key."""
         return key
 
+    def judged(self, key: str) -> str:
+        """As ``design``."""
+        return self.design(key)
+
     def versions(self, _key: str) -> list:
         """None: there is only the one."""
         return []
@@ -182,10 +199,13 @@ def example_searches() -> list[ExampleSearch]:
         ExampleSearch(forms.expander_form(), tube),
         ExampleSearch(scan_and_tube_form(), tube),
         ExampleSearch(scan_and_tube_form(to_mirror=True), tube),
+        ExampleSearch(joined_phantom_form(phantom_bench), example_report(forms.ONTO_DETECTOR)),
         ExampleSearch(
-            forms.onto_detector_form(lambda _values: GUIDE_CEILING, sketch_of),
+            forms.onto_detector_form(sketch_of),
             example_report(forms.ONTO_DETECTOR),
         ),
+        ExampleSearch(collimator_form(), tube),
+        ExampleSearch(imaging_form(), tube),
         ExampleSearch(
             better_lens_form(
                 lenses,

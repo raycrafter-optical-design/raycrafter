@@ -13,7 +13,7 @@ from raycrafter.gui.bench_viewer import element_rows
 from raycrafter.gui.light_delivered_dialog import glass_rows
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.material_choice import CUSTOM
-from raycrafter.gui.tool_palette import POLARISATION_FAMILY, POLARISATION_KINDS, Tool
+from raycrafter.gui.tool_palette import PLATE_TOOLS, POLARISATION_FAMILY, POLARISATION_KINDS, Tool
 from raycrafter.report.html_report import build_report_html
 from tests.test_unit.test_polarisation import double_pass, folded
 
@@ -69,6 +69,7 @@ def test_the_plates_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(a
         "Add half-wave plate",
         "Add quarter-wave plate",
         "Add linear polariser",
+        "Add beam splitter cube",
     ]
     assert shown_plate_tools(window) == [Tool.ADD_QUARTER_WAVE_PLATE]
     entries["Add half-wave plate"].trigger()
@@ -90,7 +91,7 @@ def test_the_plates_buttons_menu_places_a_wave_plate_for_the_fields_wavelength(a
     assert plate_indices(window) == []
 
 
-@pytest.mark.parametrize("tool", POLARISATION_FAMILY)
+@pytest.mark.parametrize("tool", PLATE_TOOLS)
 def test_each_plate_tool_places_its_own_kind_on_an_empty_bench(application, tool):
     model = OpticalModel()
     while model.state.elements:

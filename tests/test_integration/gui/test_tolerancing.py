@@ -134,7 +134,7 @@ def test_the_mount_chosen_is_shown_again_when_the_dialog_is_reopened(application
     assert dialog.mount.currentIndex() == -1 and dialog.gap.value() == 0.5
     assert dialog.decentre.value() == 50.0
     dialog.mount.setCurrentIndex(dialog.mount.findData("custom_machined"))
-    assert dialog.gap.value() == 0.05
+    assert dialog.gap.value() == 0.1
 
 
 def test_a_mount_fills_the_boxes_and_a_value_of_ones_own_makes_it_custom(application):
@@ -375,3 +375,31 @@ def test_a_reopened_saved_report_is_the_one_an_agent_reads(application, monkeypa
         assert none["report_open"] is False and "no numbers" in none["message"]
     assert len(opened) == 3  # each still opens as before
     window.close()
+
+
+def test_a_design_that_collects_light_has_a_dialog_of_its_own(application, monkeypatch):
+    """#611: its limits and how the detector can be moved go to the worker."""
+    window = MainWindow(act508_model())
+    monkeypatch.setattr(tolerance_actions, "judged_by", lambda _state: tolerance_actions.LIGHT)
+    asked = []
+
+    def accept(dialog):
+        dialog.boxes["detector_mm"].setValue(0.2)
+        dialog.mount.setCurrentIndex(dialog.mount.findData("custom_machined"))
+        dialog.moves.setCurrentIndex(dialog.moves.findData("z"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(tolerance_actions.LightToleranceDialog, "exec", accept)
+    monkeypatch.setattr(window.tolerancing, "start", lambda light: asked.append(light))
+    window.tolerancing.open_dialog()
+    (light,) = asked
+    assert light["moves"] == "z" and light["errors"]["detector_mm"] == 0.2
+    assert light["errors"]["lens_mm"] == window.model.state.tolerances.decentre_mm == 0.05
+    window.tolerancing.open_dialog()  # what was asked for last is there again
+    assert asked[1] == light
+
+
+def test_a_beam_expander_has_no_gap_to_choose(application):
+    window = MainWindow(act508_model())
+    dialog = ToleranceDialog(window, window.model, is_parallel=True)
+    assert dialog.shim.parent() is None and dialog.wavelengths.parent() is None

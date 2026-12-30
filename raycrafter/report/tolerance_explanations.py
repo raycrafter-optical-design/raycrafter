@@ -7,10 +7,16 @@ someone building the design, so every number on it is explained here in plain te
 
 TOLERANCE_EXPLANATIONS = {
     "tol_design": (
-        "The design",
+        "What was checked",
         [
-            "The design as drawn, with its rays, so that the names in the rest of the report "
-            "can be found on it. Lenses named in <b>red</b> need a better holder than assumed; "
+            "Every part on the bench, and what was done to it in the simulated builds. The blue "
+            "arrows show which ways a part was moved: across and along the light, and tipped. The "
+            "table gives each amount. <b>Not tried</b> means the part could have that error but the "
+            "analysis left it out.",
+            "<b>Taken as perfect</b> means the part was never moved, so the report says nothing "
+            "about how well it must be placed. A lens or mirror taken as perfect is marked NOT "
+            "CHECKED, and named in a warning at the top.",
+            "Parts named in <b>red</b> need a better holder than assumed; "
             "in <b>orange</b>, a holder at least as good as assumed (see <i>In plain terms</i>).",
             "An orange arrow over a gap marks the gap to make adjustable (a shim, spacer or "
             "threaded tube), with how far 95 % of builds need it moved.",
@@ -72,7 +78,7 @@ TOLERANCE_EXPLANATIONS = {
     "tol_holder": (
         "Holder spec",
         [
-            "For each lens and each kind of error: the <b>tolerance assumed</b> (from the "
+            "For each part and each kind of error: the <b>tolerance assumed</b> (from the "
             "vendor's spec or the mounting tolerance set for the design) and the <b>limit</b>, "
             "how large that error may be, alone, before the worst Strehl ratio drops by the "
             "allowed loss (0.02 unless set otherwise).",
@@ -112,6 +118,17 @@ TOLERANCE_EXPLANATIONS = {
             "its parts checked.",
             "A gap is changed by at most ±2 mm, and kept 0.1 mm from touching. If many "
             "builds end there, the range shown is that limit, not what they need.",
+        ],
+    ),
+    "tol_light": (
+        "Light lost in real builds",
+        [
+            "A lens off the axis, or a beam that misses the middle of an aperture, cuts off part of "
+            "the light. The picture can stay sharp, even get sharper, while it grows dimmer: so read "
+            "this beside the Strehl ratio.",
+            "The first table is the share of its light that the field losing most still gets past "
+            "every rim, in the design and in the simulated builds. The second is what each error "
+            "costs alone, at its tolerance.",
         ],
     ),
     "tol_other": (

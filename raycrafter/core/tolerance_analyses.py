@@ -2,9 +2,11 @@
 
 Each build is evaluated by ``tolerancing.evaluate_build`` (its criterion: the worst Strehl
 ratio over a grid of fields, with the image plane refocused and any chosen gaps shimmed). The
-errors come from the design's tolerance set (``tolerances.lens_tolerances``), one ``ErrorTerm``
-for each error a lens can have: decentre and tilt in x and in y, the gap behind it, focal
-length, centre thickness and wedge in x and in y. The source (the scanner, input beam or
+errors come from the design's tolerance set, one ``ErrorTerm`` for each error a part can have
+(``tolerance_terms``). A lens: decentre and tilt in x and in y, the gap behind it, focal
+length, centre thickness and wedge in x and in y. A mirror (#613): decentre in x, in y and along
+the axis, tilt, its turn about the axis, the gap behind it, and a curved one's focal length. The
+source (the scanner, input beam or
 object, #254) has its own: decentre and tilt in x and y and its distance to the first lens
 (``tolerances.source_tolerances``), under ``perturbation.SOURCE_INDEX``; name a term's
 element with ``ToleranceResult.name_of``, which knows it.
@@ -27,6 +29,9 @@ element with ``ToleranceResult.name_of``, which knows it.
   cost most with refocus alone; the one that keeps the worst of those builds best is used, if it
   gains at least ``AUTO_PICK_GAIN``.
 
+``ToleranceResult.checked_parts`` says of every part on the bench what was tried on it, and what was
+taken as perfect (``tolerance_coverage``, #614).
+
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
 
@@ -48,30 +53,25 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
-from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
-from raycrafter.core.return_pass import layout, return_of
+from raycrafter.core.return_pass import layout
 from raycrafter.core.state import (
     BeamField,
     OpticalState,
-    PlacedLens,
     is_beam_splitter_cube,
     is_fold_mirror,
 )
+from raycrafter.core.tolerance_coverage import CheckedPart, checked_parts
 from raycrafter.core.tolerance_set import (
-    ERRORS_OF_TOLERANCE,
     SOURCE_KIND,
-    SOURCE_TOLERANCE_OF,
-    TOLERANCE_NAMES,
 )
+from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
-    lens_tolerances,
-    return_mirror_tolerances,
     source_name,
-    source_tolerances,
     tolerance_set_summary,
     with_tolerances,
 )
@@ -110,7 +110,7 @@ STOP_FILLED_DECENTRE_NOTE = (
     "nothing"
 )
 CUBE_NOTE = (
-    "Beam splitter cubes are taken as perfectly made and placed, as fold mirrors are: only the "
+    "Beam splitter cubes are taken as perfectly made and placed: only the "
     "gaps beside them have errors"
 )
 UNCONVERGED_NOTE = (
@@ -123,48 +123,7 @@ TWIN_OF = {
     "tilt_y_deg": "tilt_x_deg",
     "wedge_y_deg": "wedge_x_deg",
 }
-# How each error is named in words.
-ERROR_WORDS = {
-    "decentre_x_mm": "decentre x",
-    "decentre_y_mm": "decentre y",
-    "tilt_x_deg": "tilt x",
-    "tilt_y_deg": "tilt y",
-    "wedge_x_deg": "wedge x",
-    "wedge_y_deg": "wedge y",
-    "focal_length_percent": "focal length",
-    "centre_thickness_mm": "centre thickness",
-    "gap_mm": "gap behind",
-    "turn_deg": "turn",
-}
-# The source's (#254), where they differ: its gap behind is its distance to the first lens.
-SOURCE_ERROR_WORDS = {**ERROR_WORDS, "gap_mm": "distance to the first lens"}
-
 Progress = Callable[[float, str], None]
-
-
-@dataclass(frozen=True)
-class ErrorTerm:
-    """One error of one lens, or of the source (``element_index`` is then
-    ``perturbation.SOURCE_INDEX``, -1), and its tolerance (± ``tolerance``, in the error's
-    unit)."""
-
-    element_index: int
-    error: str  # a name of ``perturbation.ERROR_KINDS``
-    tolerance: float
-    name: str  # e.g. "AC300-100-B: decentre x"
-
-    def errors(self, value: float) -> dict[int, ElementErrors]:
-        """The build errors with this error at ``value`` and every other at 0."""
-        return {self.element_index: ElementErrors(**{self.error: value})}
-
-    def to_dict(self) -> dict:
-        """The term in plain numbers."""
-        return {
-            "element": self.element_index,
-            "error": self.error,
-            "tolerance": self.tolerance,
-            "name": self.name,
-        }
 
 
 @dataclass
@@ -182,6 +141,8 @@ class SensitivityRow:
     refocus_um: float  # focus travel: the image plane moved from where the build put it
     image_shift_um: float  # where the image plane ends up, from the design's
     gap_changes_mm: list[float] = field(default_factory=list)
+    # Of the share of its light that the worst field gets past the rims, with the compensators
+    light_change: float = 0.0
 
     def to_dict(self) -> dict:
         """The row in plain numbers."""
@@ -197,6 +158,7 @@ class SensitivityRow:
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
             "gap_changes_mm": list(self.gap_changes_mm),
+            "light_change": self.light_change,
         }
 
 
@@ -251,6 +213,8 @@ class MonteCarloResult:
     unconverged_builds: int = 0
     # Builds x lights (``FieldGrid.lights``); 0 for a build that could not be judged.
     strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    # Of each build, the share of its light that the worst field gets past the rims
+    worst_through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -286,6 +250,7 @@ class MonteCarloResult:
             "field_scale_change_percent": self.scale_change_percent,
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
+            "worst_light_through": self.worst_through,
         }
         if self.refocus_only_worst_strehl is not None:
             quantities["refocus_only_worst_strehl"] = self.refocus_only_worst_strehl
@@ -341,12 +306,23 @@ class ToleranceResult:
     # z of the design's evaluation plane (mm) while it is separate: the plane every build is
     # judged at and refocused (not the image plane); None while builds are judged at the image.
     evaluation_z_mm: float | None = None
+    # Every part on the bench with what was tried on it, and what was taken as perfect (#614)
+    checked_parts: list[CheckedPart] = field(default_factory=list)
+    # Of the assemblies moved as one body, by the key of their errors (``assembly_errors``)
+    body_names: dict[int, str] = field(default_factory=dict)
+
+    @property
+    def unchecked_optics(self) -> list[CheckedPart]:
+        """The lenses and mirrors that were taken as perfect: the result says nothing of them."""
+        return [part for part in self.checked_parts if part.is_unchecked_optic]
 
     def name_of(self, element_index: int) -> str:
         """The name of a lens, or of the source for ``perturbation.SOURCE_INDEX`` (never look
         the index up in ``element_names`` directly: -1 would give the last element's)."""
         if element_index == SOURCE_INDEX:
             return self.source_name
+        if element_index in self.body_names:
+            return self.body_names[element_index]
         return self.element_names[element_index]
 
     def ranked(self) -> list[SensitivityRow]:
@@ -373,6 +349,7 @@ class ToleranceResult:
                 "from_field": self.grid.field_index,
             },
             "tolerance_set": self.tolerance_set,
+            "checked_parts": [part.to_dict() for part in self.checked_parts],
             "compensator_gaps": [
                 {"element": index, "name": self.gap_name(index), "design_length_mm": length_mm}
                 for index, length_mm in zip(self.compensator_gaps, self.gap_lengths_mm, strict=True)
@@ -387,61 +364,6 @@ class ToleranceResult:
             "seconds": self.seconds,
             "notes": list(self.notes),
         }
-
-
-def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
-    """Every error of every lens with a tolerance above 0 among the included kinds. The gaps
-    that are shimmed (``compensator_gaps``) and the gap to the image plane have no error. The
-    source's errors come first, if its kind is included (``tolerances.source_tolerances``). The
-    mirror that sends the light back (#588) has its tilt (``return_mirror_tolerances``)."""
-    included = state.tolerances.included_tolerances
-    terms = []
-    if SOURCE_KIND in included:
-        source = source_name(state)
-        tolerances = source_tolerances(state)
-        for name in SOURCE_TOLERANCE_OF:
-            tolerance = getattr(tolerances, name)
-            if tolerance > 0.0:
-                terms += [
-                    ErrorTerm(
-                        SOURCE_INDEX, error, tolerance, f"{source}: {SOURCE_ERROR_WORDS[error]}"
-                    )
-                    for error in ERRORS_OF_TOLERANCE[name]
-                ]
-    places, mirror = layout(state), return_mirror_tolerances(state)
-    for index, element in enumerate(state.elements):
-        if places is not None and mirror is not None and index == places.mirror:
-            tolerances = mirror
-        elif isinstance(element, PlacedLens):
-            tolerances = lens_tolerances(state, index)
-        else:
-            continue
-        for name in TOLERANCE_NAMES:
-            tolerance = getattr(tolerances, name)
-            if name not in included or not tolerance > 0.0:
-                continue
-            if name == "gap_mm" and (index in compensator_gaps or _inside_one_part(state, index)):
-                continue
-            for error in ERRORS_OF_TOLERANCE[name]:
-                name_of_lens = build_name(state, index)
-                terms.append(
-                    ErrorTerm(index, error, tolerance, f"{name_of_lens}: {ERROR_WORDS[error]}")
-                )
-    return terms
-
-
-def build_name(state: OpticalState, index: int) -> str:
-    """What an element is called in the analysis: one met again on the way back of a return pass
-    (#588) says so, as it is the same part as one in front."""
-    name = state.elements[index].name
-    return name if return_of(state, index) is None else f"{name} (way back)"
-
-
-def _inside_one_part(state: OpticalState, element_index: int) -> bool:
-    """True if the gap behind this element lies inside a part that is made in one piece (a cage
-    cube, #450): it neither varies from build to build nor can be shimmed."""
-    members = single_part_indices(state, element_index)
-    return members is not None and element_index != members[-1]
 
 
 def is_round(state: OpticalState, grid: FieldGrid) -> bool:
@@ -654,6 +576,8 @@ def run_tolerance_analysis(
             notes=[*notes, UNCONVERGED_NOTE.format(count=count, total=total)] if count else notes,
             source_name=source_name(state),
             evaluation_z_mm=evaluation_z_mm,
+            checked_parts=checked_parts(state, terms, gaps),
+            body_names={index: body_name(state, index) for index in bodies_toleranced(state)},
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:
@@ -724,6 +648,10 @@ def _worst(result: BuildResult | None) -> float:
     return 0.0 if result is None else result.worst_strehl
 
 
+def _through(result: BuildResult | None) -> float:
+    return 0.0 if result is None else result.worst_through
+
+
 def _sensitivity_row(term, pair, pair_refocus_only, nominal, nominal_compensated) -> SensitivityRow:
     """One row of the sensitivity table (the worse of + and - for each number)."""
     lit = [result for result in pair if result is not None]
@@ -743,6 +671,7 @@ def _sensitivity_row(term, pair, pair_refocus_only, nominal, nominal_compensated
         scale_change_percent=largest(_scale_change_percent(r, nominal_compensated) for r in lit),
         refocus_um=largest(_travel_um(r, nominal_compensated) for r in lit),
         image_shift_um=largest((r.image_z_mm - nominal_compensated.image_z_mm) * 1e3 for r in lit),
+        light_change=min(_through(r) for r in pair) - nominal_compensated.worst_through,
         gap_changes_mm=[largest(changes) for changes in zip(*(r.gap_changes_mm for r in lit))],
     )
 
@@ -955,6 +884,7 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
             [[False] * len(gaps) if r is None else r.gaps_at_limit for r in results], dtype=bool
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
+        worst_through=np.array([_through(r) for r in results]),
         planned_builds=planned,
         unconverged_builds=sum(
             1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged

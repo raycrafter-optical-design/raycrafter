@@ -88,6 +88,83 @@ class Light:
     def wavelengths_mm(self) -> np.ndarray:
         return np.asarray(self.wavelengths_nm, dtype=float) * 1e-6
 
+    def start(self, pupil_distance_mm: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Where the rays start: x, y, z (from the first vertex), the three direction cosines and
+        the optical path, each [n, fields, wavelengths, rays]."""
+        angles = np.deg2rad(self.field_deg * np.asarray(self.relative_fields))
+        count = len(pupil_distance_mm)
+        shape = (count, len(angles), len(self.wavelengths_nm), len(PUPIL_X))
+        direction_x = np.zeros(shape)
+        direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
+        direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
+        x = np.broadcast_to(self.semi_diameter_mm * PUPIL_X, shape).copy()
+        y = np.broadcast_to(self.semi_diameter_mm * PUPIL_Y, shape).copy()
+        # z from the vertex of the surface that comes next; the rays start in the pupil plane
+        z = np.broadcast_to(-pupil_distance_mm[:, None, None, None], shape).copy()
+        path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
+        return x, y, z, direction_x, direction_y, direction_z, path
+
+    def paraxial_start(self, pupil_distance_mm: np.ndarray) -> tuple[np.ndarray, ...]:
+        """At the first vertex, each [n]: the height and slope of the marginal ray, and those of the
+        chief ray of the full field."""
+        tan_field = np.tan(np.deg2rad(self.field_deg))
+        count = len(pupil_distance_mm)
+        return (
+            np.full(count, float(self.semi_diameter_mm)),
+            np.zeros(count),
+            pupil_distance_mm * tan_field,
+            np.full(count, tan_field),
+        )
+
+
+@dataclass(frozen=True)
+class PointLight(Light):
+    """The light of points of an object at a finite distance (#618), as the bench launches it
+    (``field_launch.launch_from_point``): from each point to a disc in the plane of the first vertex,
+    centred on the axis and filled evenly in height, as wide as the cone from the object's centre.
+
+    What ``Light`` and the functions here call the pupil's distance is the object's, which may
+    differ between combinations. ``semi_diameter_mm`` and ``field_deg`` are not used in the tracing.
+
+    Attributes
+    ----------
+    numerical_aperture : float
+        Of the light from the object's centre, in air.
+    object_half_mm : float
+        From the axis to the object's edge.
+    """
+
+    numerical_aperture: float = 0.1
+    object_half_mm: float = 0.0
+
+    @property
+    def slope(self) -> float:
+        """The tangent of half the angle of the cone from the object's centre."""
+        return float(np.tan(np.arcsin(self.numerical_aperture)))
+
+    def start(self, pupil_distance_mm: np.ndarray) -> tuple[np.ndarray, ...]:
+        """As ``Light.start``: the rays where they cross the plane of the first vertex. The points are
+        below the axis, so that their light goes up, as that of ``Light``'s fields."""
+        heights = -self.object_half_mm * np.asarray(self.relative_fields)
+        count = len(pupil_distance_mm)
+        shape = (count, len(heights), len(self.wavelengths_nm), len(PUPIL_X))
+        distance = pupil_distance_mm[:, None, None, None]
+        x = np.broadcast_to(self.slope * distance * PUPIL_X, shape).copy()
+        y = np.broadcast_to(self.slope * distance * PUPIL_Y, shape).copy()
+        rise = y - heights[None, :, None, None]
+        path = np.sqrt(x * x + rise * rise + distance * distance)
+        return x, y, np.zeros(shape), x / path, rise / path, distance / path, path
+
+    def paraxial_start(self, pupil_distance_mm: np.ndarray) -> tuple[np.ndarray, ...]:
+        """As ``Light.paraxial_start``."""
+        count = len(pupil_distance_mm)
+        return (
+            self.slope * pupil_distance_mm,
+            np.full(count, self.slope),
+            np.zeros(count),
+            self.object_half_mm / pupil_distance_mm,
+        )
+
 
 @dataclass
 class Traced:
@@ -407,19 +484,10 @@ def rays_through(
 ) -> Rays:
     """Real rays through each combination, all at once (the caller bounds how many). Parameters
     as ``trace``, with ``pupil_distance_mm`` an array [n]."""
-    angles = np.deg2rad(light.field_deg * np.asarray(light.relative_fields))
-    field_count, wavelength_count, ray_count = len(angles), len(light.wavelengths_nm), len(PUPIL_X)
+    field_count, wavelength_count = len(light.relative_fields), len(light.wavelengths_nm)
     curvatures, thicknesses, indices, clear = _stack(lenses, combination, gaps_mm)
     count = len(curvatures)
-    shape = (count, field_count, wavelength_count, ray_count)
-    direction_x = np.zeros(shape)
-    direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
-    direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
-    x = np.broadcast_to(light.semi_diameter_mm * PUPIL_X, shape).copy()
-    y = np.broadcast_to(light.semi_diameter_mm * PUPIL_Y, shape).copy()
-    # z from the vertex of the surface that comes next; the rays start in the pupil plane
-    z = np.broadcast_to(-pupil_distance_mm[:, None, None, None], shape).copy()
-    path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
+    x, y, z, direction_x, direction_y, direction_z, path = light.start(pupil_distance_mm)
     index_before = np.ones((count, 1, wavelength_count, 1))
     widest = np.zeros((count, field_count))
     with np.errstate(all="ignore"):
@@ -477,8 +545,6 @@ def third_order(
     pupil_distance = np.broadcast_to(np.asarray(pupil_distance_mm, dtype=float), (total,))
     fields = np.asarray(light.relative_fields)
     wavelength_count, reference = len(light.wavelengths_nm), light.reference
-    tan_field = np.tan(np.deg2rad(light.field_deg))
-    invariant = light.semi_diameter_mm * tan_field  # the Lagrange invariant
     wavelengths = light.wavelengths_mm[None, None, :]
     merits, uses, sizes = [], [], []
     for start in range(0, total, chunk):
@@ -486,10 +552,11 @@ def third_order(
         curvatures, thicknesses, indices, clear = _stack(lenses, combination[part], gaps_mm[part])
         count = len(curvatures)
         # The marginal ray (height, angle) and the chief ray, at each wavelength
-        height = np.full((count, wavelength_count), float(light.semi_diameter_mm))
-        angle = np.zeros((count, wavelength_count))
-        chief_height = np.repeat(pupil_distance[part][:, None] * tan_field, wavelength_count, 1)
-        chief_angle = np.full((count, wavelength_count), tan_field)
+        height, angle, chief_height, chief_angle = (
+            np.repeat(each[:, None], wavelength_count, 1)
+            for each in light.paraxial_start(pupil_distance[part])
+        )
+        invariant = (height * chief_angle - chief_height * angle)[:, reference]  # Lagrange's
         index_before = np.ones((count, wavelength_count))
         spherical, coma, astigmatism, petzval = (np.zeros(count) for _ in range(4))
         spherical_sizes = np.zeros(count)

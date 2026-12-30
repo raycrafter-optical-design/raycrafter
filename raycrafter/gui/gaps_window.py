@@ -1,4 +1,4 @@
-"""The "Optimise several gaps" window (Analyse menu, and a gap's menu; #593).
+"""The "Optimise several gaps" window (Optimise menu, and a gap's menu; #593).
 
 A small form says what the design is to do (the task, and if wanted the magnification and the
 longest total length), and which gaps may change. **Optimise** looks for the best lengths of them
@@ -74,7 +74,8 @@ from raycrafter.gui.undo_keys import leave_undo_keys_to_window
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
-MENU_ENTRY = "Optimise several gaps\u2026"
+MENU_ENTRY = "Optimise several gaps\u2026"  # in a gap's menu
+OPTIMISE_ENTRY = "Gaps\u2026"  # in the Optimise menu
 TASK_NAMES = {
     EXPAND: "Expand a beam",
     RELAY: "Relay an image",
@@ -334,11 +335,15 @@ class GapsWindow(ScrollingDialog):
 
     # --------------------------------------------------------- the form and the bench
 
-    def open_on_bench(self) -> None:
-        """Show the window. Unless it was filled in for the bench as it is, it starts anew."""
+    def open_on_bench(self, element_index: int | None = None) -> None:
+        """Show the window. Unless it was filled in for the bench as it is, it starts anew. The gap
+        behind ``element_index``, whose menu opened it, is ticked."""
         self.main_window.finish_pending_redraw()
         if not self.is_running and self.design != design_fingerprint(self._state):
             self._start_anew()
+        for row in self.rows if not self.is_running else []:
+            if row.choice.index == element_index and row.choice.problem is None:
+                row.tick.setChecked(True)
         self.show()
         self.raise_()
         self.activateWindow()

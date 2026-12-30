@@ -24,11 +24,14 @@ from raycrafter.core.search_forms import (
     EXPANDER,
     MIRROR_RELAY,
     ONTO_DETECTOR,
+    PHANTOM_PATH,
     SCAN_AND_TUBE,
     SCAN_LENS,
     TUBE_LENS,
 )
 from raycrafter.core.search_report import drawing_of, drawing_to_plain, levelled
+from raycrafter.core.source_forms import COLLIMATOR
+from raycrafter.core.state import ObjectPoint
 
 DRAWINGS = Path(__file__).parents[1] / "raycrafter/gui/assets/search_drawings.json.gz"
 FIRST_Z_MM = 100.0
@@ -149,6 +152,43 @@ def onto_detector() -> OpticalModel:
     return model
 
 
+def phantom_path() -> OpticalModel:
+    """What leaves the back of an objective: wide beams at a few angles, a 2" tube lens at a distance, a
+    cage cube, a lens and a detector."""
+    model = bench(18.0, (0.0, 3.0, -3.0))
+    model.state.source_z = FIRST_Z_MM - 90.0
+    put(model, "AC508-100-A", FIRST_Z_MM)
+    cube = "C4W"
+    insert = cage_cubes.DICHROIC_REFLECTS
+    model.add_instrument(
+        "cage_cube",
+        {
+            "part": cube,
+            "insert": insert,
+            "entry_face": cage_cubes.usable_entry_faces(cube, insert)[0],
+        },
+        model.state.elements[0].back_z + 20.0,
+    )
+    put(model, "ACL25416U-A", model.state.elements[-1].back_z + 4.0)
+    model.state.image_z = model.state.elements[-1].back_z + 7.0
+    model.set_detector(part_number="PMT5101/M")
+    return model
+
+
+def collimator() -> OpticalModel:
+    """A lens that makes the light of a fibre parallel."""
+    model = OpticalModel(empty=True)
+    index = model.insert_element(model.make_lens("AC254-040-A", FIRST_Z_MM))
+    model.state.source_gap_locked = False
+    model.state.source_z = FIRST_Z_MM - 33.4
+    model.state.fields = [ObjectPoint(numerical_aperture=0.22, wavelength_nm=555.0)]
+    if not model.state.elements[index].flipped:
+        model.flip_lens(index)
+    model.put_source_on_focus()
+    model.state.image_z = model.state.elements[index].back_z + 60.0
+    return model
+
+
 def main() -> None:
     """Make them all, and write the file."""
     plain = {}
@@ -159,9 +199,11 @@ def main() -> None:
         (MIRROR_RELAY, mirror_relay, None),
         (EXPANDER, beam_expander, None),
         (ONTO_DETECTOR, onto_detector, None),
+        (PHANTOM_PATH, phantom_path, None),
+        (COLLIMATOR, collimator, None),
         (BETTER_LENS, better_lens, 0),
     ):
-        ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS)
+        ends_parallel = key in (SCAN_AND_TUBE, MIRROR_RELAY, EXPANDER, BETTER_LENS, COLLIMATOR)
         drawing = drawing_of(make().state, with_image=not ends_parallel)
         if key == MIRROR_RELAY:  # its lenses lie level, not what leaves the second mirror
             assert drawing.axis is not None

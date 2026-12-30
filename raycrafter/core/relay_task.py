@@ -36,6 +36,7 @@ import numpy as np
 from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Light, Traced
 from raycrafter.core.lens_search import NOT_ALLOWED
+from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.scan_lens_task import even_focus, even_merit
@@ -201,6 +202,8 @@ class RelayTask:
         Its diameter, which the beam need not fill.
     mounting_loss_weight : float
         As ``ScanTask.mounting_loss_weight``.
+    mount : MountPreset
+        As ``ScanTask.mount``.
     gdd_fs2 : ndarray or None
         Of each lens, where there is a limit.
     largest_gdd_fs2 : float
@@ -219,6 +222,7 @@ class RelayTask:
     clearance_mm: float = 1.0
     wander_limit: float = 0.03
     mounting_loss_weight: float = 0.0
+    mount: MountPreset = DEFAULT_MOUNT
     gdd_fs2: np.ndarray | None = None
     largest_gdd_fs2: float = np.inf
 
@@ -402,7 +406,9 @@ class RelayTask:
         wander = np.concatenate(wanders)
         merit = even_merit(joined.rms_waves)
         if self.mounting_loss_weight:
-            loss = mounting_loss_waves(self.lenses, combination, gaps_mm, mirror_mm, light)
+            loss = mounting_loss_waves(
+                self.lenses, combination, gaps_mm, mirror_mm, light, self.mount
+            )
             merit = np.hypot(merit, self.mounting_loss_weight * loss)
         over = np.where(np.isfinite(wander), 100.0 * (wander - self.wander_limit), 100.0)
         merit = merit + WAVES_PER_PERCENT_WANDER * np.maximum(0.0, over)
