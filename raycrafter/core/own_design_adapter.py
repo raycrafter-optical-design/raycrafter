@@ -32,7 +32,7 @@ from raycrafter.core.imaging_request import checked_imaging
 from raycrafter.core.lens_swap_request import complete_request
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.own_design import OwnLenses, own_lenses
-from raycrafter.core.own_design_collected import collection_judged, swap_judged
+from raycrafter.core.own_design_collected import collection_judged, swap_judged, with_builds
 from raycrafter.core.own_design_judged import (
     collimator_judged,
     expander_judged,
@@ -107,7 +107,7 @@ def judge(
         The bench that the search began with, for those that begin with one.
     in_practice : bool
         False if the report compares the designs without errors (``Measure.in_practice``), as after
-        a search that was ended first. It does not matter to the searches that have no builds.
+        a search that was ended first, or for a better lens far from the diffraction limit.
     progress, stop : callable, optional
 
     Returns
@@ -125,7 +125,7 @@ def judge(
     if not bench.elements:
         raise ValueError("There is nothing on it")
     if search == BETTER_LENS:
-        return _judge_swap(values, bench, start)
+        return _judge_swap(values, bench, start, in_practice, stop)
     if search in (ONTO_DETECTOR, PHANTOM_PATH, PHANTOM_INTO_GUIDE):
         return _judge_collection(values, bench, start)
     return _JUDGES[search](values, own_lenses(bench), in_practice, progress, stop)
@@ -234,9 +234,13 @@ def _judge_collection(values: Values, bench: OpticalState, start: OpticalState |
     return OwnResult(shown, design.state)
 
 
-def _judge_swap(values: Values, bench: OpticalState, start: OpticalState | None) -> OwnResult:
+def _judge_swap(
+    values: Values, bench: OpticalState, start: OpticalState | None, built: bool, stop: Stop
+) -> OwnResult:
     if start is None:
         raise ValueError("The bench that this search began with is not known")
     request = complete_request(start, lens_swap_adapter.request_of(values, start))
     judged = swap_judged(bench, start, request)
+    if built:
+        judged = with_builds(judged, request, stop)
     return OwnResult(lens_swap_adapter.own_reported(judged, request), copy.deepcopy(judged.bench))

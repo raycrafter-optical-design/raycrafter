@@ -32,7 +32,17 @@ from raycrafter.core.collection_bench_form import (
     phantom_form,
     source_of,
 )
-from raycrafter.core.collection_build_errors import GUIDE_ERRORS, errors_in_words, errors_of
+from raycrafter.core.collection_build_errors import (
+    ACROSS,
+    ALL_WAYS,
+    ALONG,
+    DETECTOR_MOVES,
+    FIXED,
+    GUIDE_ERRORS,
+    MOVES,
+    errors_in_words,
+    errors_of,
+)
 from raycrafter.core.collection_builds import BUILDS, TRAVEL_MM
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
@@ -262,6 +272,7 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
             preferred_supplier=preferred_of(values),
             longest_mm=values["longest"],
             build_errors=errors_of(values),
+            detector_moves=values.get(DETECTOR_MOVES, FIXED),
             **_free_of(values),
         )
     values = {**_guide_values(), **values}
@@ -285,7 +296,9 @@ def scene_of(values: Values, source: PhantomSource | None = None) -> CollectionS
         )
     else:
         scene = replace(scene, build_errors=errors_of(values))
-    return replace(scene, detector=detector_of(values))
+    return replace(
+        scene, detector=detector_of(values), detector_moves=values.get(DETECTOR_MOVES, FIXED)
+    )
 
 
 def asked_scene(
@@ -543,7 +556,7 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
     figures = [100.0 * design.score_range[0] for design in result.designs]
     # The scale has room for all but the few worst builds of every design
     figures += [
-        100.0 * float(np.percentile(design.builds.as_placed, WORST_SHOWN_PERCENT))
+        100.0 * float(np.percentile(design.builds.own_way, WORST_SHOWN_PERCENT))
         for design in result.designs
         if design.builds is not None
     ]
@@ -574,7 +587,6 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         order_words=(
             "Shares of the light that the objective collects. " * result.scene.from_objective
             + "Equally good designs are in order of what nine builds in ten reach." * has_ties
-            + f" In the builds each part is off by up to: {_errors_words(result.scene)}."
         ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
@@ -635,10 +647,10 @@ def reported(
         adjustments_known=False,
         notes=tuple(_note(each, _lens_numbers(design)) for each in design.notes),
         title=title,
-        in_builds=None if design.builds is None else 100.0 * design.builds.at_least,
+        in_builds=None if design.builds is None else 100.0 * design.forgives,
         builds=()
         if design.builds is None
-        else tuple(round(100.0 * float(each), 1) for each in design.builds.as_placed),
+        else tuple(round(100.0 * float(each), 1) for each in design.builds.own_way),
     )
 
 
@@ -680,6 +692,8 @@ def _facts(design: FoundDesign, scene: CollectionScene, ceiling: float) -> tuple
             )
     if design.cubes:
         facts.append(Fact("Cage cube", ", ".join(design.cubes), "the first turns the light"))
+    if round(100.0 * ceiling) >= 100:  # then it says nothing that the first figure does not
+        facts = [fact for fact in facts if fact.name != "Of what is possible"]
     first, *between, last = design.gaps_mm
     source = scene.source
     facts.append(
@@ -709,10 +723,13 @@ def _facts(design: FoundDesign, scene: CollectionScene, ceiling: float) -> tuple
                 f"{100.0 * design.builds.at_least:.0f} %",
                 errors_in_words(design.builds.errors, _target(scene), scene.source_name),
             ),
-            Fact(
-                f"Adjusting {_target(scene)} x/y/z",
-                f"{100.0 * design.builds.adjusted_at_least:.0f} %",
-                f"nine in ten, slid along x, y and z for most light, up to {TRAVEL_MM:g} mm",
+            *(
+                Fact(
+                    f"{_target(scene).capitalize()} moved {MOVES[way]}",
+                    f"{100.0 * design.builds.reaches(way):.0f} %",
+                    f"nine in ten, set for most light, up to {TRAVEL_MM:g} mm",
+                )
+                for way in (ALONG, ACROSS, ALL_WAYS)
             ),
         ]
     return tuple(facts)
@@ -809,7 +826,7 @@ def _searched(result: CollectionSearchResult) -> tuple[str, ...]:
             f"Each design was built {BUILDS} times on the computer, every part off its place by up to: "
             f"{_errors_words(scene)}."
         )
-    if result.ceiling < 1.0:
+    if round(100.0 * result.ceiling) < 100:
         lines.append(_ceiling_words(result))
     if result.designs:
         lines.append(
@@ -825,10 +842,9 @@ def _ceiling_words(result: CollectionSearchResult) -> str:
     """Where the most that any lenses could do comes from (``collection_scene.ceiling``)."""
     target = _target(result.scene)
     return (
-        f"The dotted line, {100.0 * result.ceiling:.0f} %, is no lens's result, real or ideal. Lenses make "
-        f"light narrower only by making it steeper (size times angle is kept, the \u00e9tendue), so no more "
-        f"than that fits on the {target}'s width within the angles that it takes. What glass and "
-        "coatings lose comes on top."
+        f"Best possible collection result: {100.0 * result.ceiling:.0f} % (the dotted line). Lenses can only make "
+        f"a patch of light smaller by making its rays steeper, and the {target} is too small, or takes too "
+        "narrow a cone, for all of it. Losses in glass and coatings come on top."
     )
 
 

@@ -272,9 +272,9 @@ def paint_scale(
     painter.setPen(QPen(QColor(palette.FAINT), 1.0))
     line_y = _build_line_y(box) if shows_builds else middle
     painter.drawLine(QPointF(box.left(), line_y), QPointF(box.right(), line_y))
-    if measure.mark is not None:
+    if measure.limit is not None:
         painter.setPen(QPen(QColor(palette.IMAGE), 1.2, Qt.PenStyle.DotLine))
-        x = across(measure.mark)
+        x = across(measure.limit)
         painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
     colour = palette.ACCENT if strong else palette.TEXT_MUTED
     value = design.value

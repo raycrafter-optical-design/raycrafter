@@ -168,6 +168,16 @@ def build_tolerance_report(
                     "span-3",
                 )
             )
+        if advice.loses_light:
+            cards.append(
+                card_html(
+                    "tol_light",
+                    "Light lost in real builds",
+                    "What the rims and apertures let through, in the field that loses most",
+                    _light_table(result, advice),
+                    "span-6",
+                )
+            )
         cards.append(
             card_html(
                 "tol_other",
@@ -251,7 +261,10 @@ def _placed_parts(settings: dict) -> list[dict]:
     parts: list[dict] = [*settings["lenses"], *settings["mirrors"]]
     if "return_mirror" in settings:
         parts.append(settings["return_mirror"])
-    parts.sort(key=lambda part: part["element"])
+    parts += [
+        {**body, "name": f"{body['name']}, as one body"} for body in settings.get("assemblies", [])
+    ]
+    parts.sort(key=lambda part: part.get("elements", [part["element"]])[0])
     return [source, *parts] if source is not None and has_source else parts
 
 
@@ -380,6 +393,41 @@ def _other_effects_table(result: ToleranceResult) -> str:
         '<div class="table-scroll"><table class="data numbers"><tr><th>Effect</th>'
         "<th>Median build</th>"
         f"<th>9 builds in 10 (5th to 95th percentile)</th></tr>{''.join(body)}</table></div>{note}"
+    )
+
+
+MOST_LIGHT_ERRORS = 5  # listed
+
+
+def _light_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
+    """The light through in the design and in builds, and the errors that cost most of it."""
+    rows = [
+        ("Perfect alignment", advice.design_through),
+        ("Typical (median) build", advice.median_through),
+        ("9 builds in 10 let through at least", advice.nine_in_ten_through),
+    ]
+    first = "".join(
+        f"<tr><td>{words}</td><td>{share * 100:.1f} %</td></tr>" for words, share in rows
+    )
+    costly = sorted(result.sensitivity, key=lambda row: row.light_change)[:MOST_LIGHT_ERRORS]
+    second = "".join(
+        f"<tr><td>{html.escape(row.term.name)}</td>"
+        f"<td>±{html.escape(tolerance_text(row.term.tolerance, row.term.error))}</td>"
+        f"<td>−{-row.light_change * 100:.1f} %</td></tr>"
+        for row in costly
+        if row.light_change < -0.0005
+    )
+    if second:
+        second = (
+            '<div class="table-scroll"><table class="data numbers"><tr><th>Error, alone</th>'
+            f"<th>Its tolerance</th><th>Light lost</th></tr>{second}</table></div>"
+        )
+    return (
+        '<div class="table-scroll"><table class="data numbers"><tr><th></th>'
+        f"<th>Light through</th></tr>{first}</table></div>{second}"
+        "<ul class='notes'><li>Only what is stopped at a rim or an aperture: reflections and "
+        "absorption are not counted. The Strehl ratio says nothing of this light: it is measured on "
+        "what gets through.</li></ul>"
     )
 
 

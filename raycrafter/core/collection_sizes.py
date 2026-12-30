@@ -104,8 +104,8 @@ def size_advice(rows: Sequence[FirstLensSize], stopped: bool = False) -> str:
     enough = worth[-1]
     if len(worth) == 1:
         return (
-            f"A first lens of {enough.size} is enough: it brings {percent(enough)}, "
-            f"and no wider one brings more than {percent(best)}."
+            f"A first lens of {enough.size} is enough: it captures {percent(enough)} of the light, "
+            f"and no wider one more than {percent(best)}."
         )
     most = (
         ""
@@ -113,8 +113,8 @@ def size_advice(rows: Sequence[FirstLensSize], stopped: bool = False) -> str:
         else f" The most is {percent(best)}, with one of {best.size}."
     )
     return (
-        f"A first lens of {enough.size} is worth it: it brings {percent(enough)}, "
-        f"one of {worth[-2].size} {percent(worth[-2])}.{most}"
+        f"A first lens of {enough.size} is worthwhile, as it captures {percent(enough)} of the light, "
+        f"against {percent(worth[-2])} with one of {worth[-2].size}.{most}"
     )
 
 

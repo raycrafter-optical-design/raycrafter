@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from raycrafter.core import assembly_errors
+from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.return_pass import layout, return_of
@@ -22,6 +24,7 @@ from raycrafter.core.tolerance_set import (
     TOLERANCE_NAMES,
 )
 from raycrafter.core.tolerances import (
+    body_tolerances,
     lens_tolerances,
     mirror_tolerances,
     return_mirror_tolerances,
@@ -73,10 +76,11 @@ class ErrorTerm:
 
 
 def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
-    """Every error of every lens and mirror with a tolerance above 0 among the included kinds. The gaps
-    that are shimmed (``compensator_gaps``) and the gap to the image plane have no error. The
-    source's errors come first, if its kind is included (``tolerances.source_tolerances``). The
-    mirror that sends the light back (#588) has its tilt (``return_mirror_tolerances``)."""
+    """Every error with a tolerance above 0 among the included kinds: of every assembly moved as one
+    body (``assembly_errors``), lens and mirror. The gaps that are shimmed (``compensator_gaps``) and the
+    gap to the image plane have no error. The source's errors come first, if its kind is included
+    (``tolerances.source_tolerances``). The mirror that sends the light back (#588) has its tilt
+    (``return_mirror_tolerances``)."""
     included = state.tolerances.included_tolerances
     terms = []
     if SOURCE_KIND in included:
@@ -88,6 +92,20 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                 terms += [
                     ErrorTerm(
                         SOURCE_INDEX, error, tolerance, f"{source}: {SOURCE_ERROR_WORDS[error]}"
+                    )
+                    for error in ERRORS_OF_TOLERANCE[name]
+                ]
+    for index in bodies_toleranced(state):
+        tolerances = body_tolerances(state, index)
+        for name in ("decentre_mm", "tilt_deg"):
+            tolerance = getattr(tolerances, name)
+            if name in included and tolerance > 0.0:
+                terms += [
+                    ErrorTerm(
+                        index,
+                        error,
+                        tolerance,
+                        f"{body_name(state, index)} as one body: {ERROR_WORDS[error]}",
                     )
                     for error in ERRORS_OF_TOLERANCE[name]
                 ]
@@ -119,6 +137,8 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
 def build_name(state: OpticalState, index: int) -> str:
     """What an element is called in the analysis: one met again on the way back of a return pass
     (#588) says so, as it is the same part as one in front."""
+    if assembly_errors.is_body(index):
+        return assembly_errors.body_name(state, index)
     name = state.elements[index].name
     return name if return_of(state, index) is None else f"{name} (way back)"
 

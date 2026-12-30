@@ -102,7 +102,9 @@ def collection_search_job_tools(
         Each design is also built many times with random errors (each part off its place). Optional:
         build_errors {"objective_mm": 1, "lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10,
         "focal_percent": 1, "detector_mm": 0.5, "detector_along_mm": 0.5}: how far each may be off
-        (objective_mm: the guide's end where the light comes from one, 0.5 if left out).
+        (objective_mm: the guide's end where the light comes from one, 0.5 if left out). detector_moves:
+        how the user can move the detector once all is built: "none" (the default), "z" (along the
+        axis), "xy" or "xyz"; equally good designs are put in order by what builds reach with that.
 
         A scene that cannot be served is refused with the reason. Then
         collection_search_status(job_id) now and then, and collection_search_result(job_id) once

@@ -3,7 +3,7 @@
 ## Scope
 `c.collection` `c.ray_export` `c.tissue_scattering` `c.scattered_collection` `c.scattered_flux` `c.scattered_rays_at` `c.scattered_paths`
 `c.phantom_footprint` `c.collection_scene` `c.collection_trace` `c.collection_problem` `c.collection_bounds` `c.collection_search`
-`c.collection_triples` `c.collection_growth` `c.collection_sizes` `c.collection_into_guide` `c.collection_results` `c.detector_window` `c.collection_build_errors` `c.collection_photons` `c.collection_builds` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
+`c.collection_triples` `c.collection_growth` `c.collection_sizes` `c.collection_into_guide` `c.collection_results` `c.detector_window` `c.collection_build_errors` `c.collection_photons` `c.bench_tolerances` `c.collection_builds` `c.collection_words` `c.collection_phantom` (the light collection search, #593 recipe A). Phantom settings on the design (`c.phantom_settings`) are bench.md.
 Tests: unit `test_collection` `test_tissue_scattering` `test_ray_export` `test_scattered_collection`
 `test_scattered_rays_at` `test_scattered_paths` `test_phantom_footprint` `test_collection_search` `test_collection_growth` `test_collection_clear_aperture` `test_collection_phantom` `test_collection_first_lens` `test_collection_into_guide`.
 
@@ -226,6 +226,11 @@ In `log/collection.md`: read it only before changing or reversing a decision; ad
   `c.collection_builds` `BuildablePath`, `simulated` (200 builds; as placed, and adjusting the detector in x, y and z within 2 mm and its housing), `one_at_a_time`,
   `curve`, `where_light_goes`. Draws come from a fixed seed and the part's role: the page repeats the list's figures. `FoundDesign.builds`; ties are
   ordered by `at_least` (nine builds in ten). A user's own path gets the same. Tests `test_collection_builds`.
+  `Builds.along/across/moves`, `reaches(way)`: the same builds with the detector moved along the axis, across it or both;
+  `scene.detector_moves` (form row, starts at nothing) says which one the designs are ordered by.
+- `c.bench_tolerances` (#611): `judged_by(state)`: image, light or parallel; `scene_of_bench`: the bench's own light and detector as a
+  `CollectionScene`. `r.bench_tolerance` `light_report`, `parallel_report`: the comparison page for one design (`own_notes`), made in
+  the tolerance worker. `g.light_tolerance_dialog` asks for the limits. Agents' `run_tolerance_analysis` still does images only. Tests `test_bench_tolerances`.
 - **A detector's own window** (`detector_parts.json` `window`, `DetectorHousing.window`; the PDA45 has one, its coating assumed): `c.detector_window`. In
   the trace it is in `PathData.detector` (`_through_window`, `_on_detector(detector, variant, ...)`; callers give where the ray would land WITHOUT it), so
   every design has the same one; `BuildablePath` and the judging of a user's design take it off the bench first (`without_window`, `is_own_window`).

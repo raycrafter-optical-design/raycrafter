@@ -560,8 +560,23 @@ def _chart_notes(notes: list[str]) -> str:
     return f'<div class="chart-notes"><p>Dashed:</p>{said}</div>'
 
 
+def _only_one(designs: list[ComparedDesign], notes: Sequence[str] | None) -> tuple[str, str, str]:
+    """For the tolerance report of one design: its title, its line on where it is from, and its notes
+    as HTML."""
+    when = f"Generated {datetime.now():%d %B %Y, %H:%M} by RayCrafter."
+    said = "".join(f"<li>{html.escape(note)}</li>" for note in notes or ())
+    return (
+        f"Tolerance report: {designs[0].name}",
+        when,
+        f'<ul class="notes">{said}</ul>' if said else "",
+    )
+
+
 def _collection_page(
-    designs: list[ComparedDesign], searched_for: str, scene: CollectionScene
+    designs: list[ComparedDesign],
+    searched_for: str,
+    scene: CollectionScene,
+    own_notes: Sequence[str] | None = None,
 ) -> str:
     """The page for paths that bring light to a detector (``comparison_collection``)."""
     states = [each.state for each in designs]
@@ -597,13 +612,22 @@ def _collection_page(
     )
     parts = comparison_collection.sections(studied, scene, diagrams)
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
+    title, origin, said = (
+        (
+            "Collection paths compared",
+            f"Lens optimiser: {searched_for}. Generated {generated} by RayCrafter.",
+            "",
+        )
+        if own_notes is None
+        else _only_one(designs, own_notes)
+    )
     header = f"""<header>
-    <h1>Collection paths compared</h1>
+    <h1>{html.escape(title)}</h1>
     <p class="when">{html.escape(comparison_collection.subject_line(scene))}</p>
-    <p class="when">Lens optimiser: {html.escape(searched_for)}. Generated {generated} by RayCrafter.</p>
+    <p class="when">{html.escape(origin)}</p>{said}
   </header>"""
     return report_page.page_html(
-        title="Collection paths compared",
+        title=title,
         header=header,
         notes=f"<style>{PAGE_STYLE}{comparison_parts.STYLE}</style>",
         sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
@@ -662,7 +686,12 @@ def _plot_rows(
     return rows
 
 
-def _imaging_page(designs: list[ComparedDesign], searched_for: str, scene: ImageScene) -> str:
+def _imaging_page(
+    designs: list[ComparedDesign],
+    searched_for: str,
+    scene: ImageScene,
+    own_notes: Sequence[str] | None = None,
+) -> str:
     """The page for designs judged by their image, with simulated builds (``comparison_imaging``)."""
     studied = comparison_imaging.study(
         [
@@ -695,10 +724,13 @@ def _imaging_page(designs: list[ComparedDesign], searched_for: str, scene: Image
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     title = f"{searched_for[:1].upper()}{searched_for[1:]}: designs compared"
+    said = ""
+    if own_notes is not None:
+        title, _when, said = _only_one(designs, own_notes)
     header = f"""<header>
     <h1>{html.escape(title)}</h1>
     <p class="when">{html.escape(comparison_imaging.subject_line(scene, has_builds))}</p>
-    <p class="when">Generated {generated} by RayCrafter.</p>
+    <p class="when">Generated {generated} by RayCrafter.</p>{said}
   </header>"""
     return report_page.page_html(
         title=title,
@@ -722,6 +754,7 @@ def build_comparison_html(
     designs: list[ComparedDesign],
     searched_for: str = "",
     scene: CollectionScene | ImageScene | None = None,
+    own_notes: Sequence[str] | None = None,
 ) -> str:
     """The whole page: a column for each design.
 
@@ -734,6 +767,8 @@ def build_comparison_html(
         For those of a search, what was asked for: they get a page of their own
         (``comparison_collection``, ``comparison_imaging``). A search that simulated no builds has the
         plain page, which says so.
+    own_notes : sequence of str, optional
+        For the tolerance report of the one design on the bench (``bench_tolerance``): what to say of it.
 
     Raises
     ------
@@ -743,13 +778,13 @@ def build_comparison_html(
     if not designs:
         raise ValueError("There are no designs to compare")
     if isinstance(scene, CollectionScene):
-        return _collection_page(designs, searched_for, scene)
+        return _collection_page(designs, searched_for, scene, own_notes)
     if scene is not None and all(
         each.figures
         and (each.figures.builds or (scene.leaves_parallel and each.figures.practice is None))
         for each in designs
     ):
-        return _imaging_page(designs, searched_for, scene)
+        return _imaging_page(designs, searched_for, scene, own_notes)
     count = len(designs)
     states = [each.state for each in designs]
     heads = "".join(

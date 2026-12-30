@@ -11,13 +11,12 @@ It has no Qt code.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import replace
 
 import numpy as np
 
 from raycrafter.core.build_limits import FROM_SCANNER
-from raycrafter.core.lens_counts import COUNT_WORDS
+from raycrafter.core.lens_counts import BEST, BEST_OF_FEWER, COUNT_WORDS, MORE_LENSES
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import (
@@ -393,17 +392,16 @@ def _take(result: RelayResult, report: SearchReport) -> str:
         None,
     )
     if chosen is None or not chosen.position:  # it is not in the list
-        return advice[max(advice.rfind("Take "), 0) :]
+        return advice[max(advice.rfind(BEST), 0) :]
     design = report.designs[chosen.position - 1]
     figure = report.measure.text(design.value) + (
         " in practice" if report.measure.in_practice else ""
     )
-    start = "Of the designs found, take" if _twice_words(result) else "Take"
-    said = f"{start} {COUNT_WORDS[chosen.lenses]}: {figure}."
-    more = re.search(r"A further lens may gain more: allow \d+\.", advice)
-    return f"{said}{why_not_the_first(result, list(report.designs))}" + (
-        f" {more.group()}" if more else ""
-    )
+    start = BEST_OF_FEWER if f"{BEST_OF_FEWER}: " in advice else BEST
+    start += " found" if _twice_words(result) else ""
+    said = f"{start}: {COUNT_WORDS[chosen.lenses]}, {figure}."
+    more = f" {MORE_LENSES}" if MORE_LENSES in advice else ""
+    return f"{said}{why_not_the_first(result, list(report.designs))}{more}"
 
 
 def _share(design: RelayDesign) -> str:

@@ -188,6 +188,10 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   limits_in_the_way(...))`. Free length = glass to glass along the axis, rims included (`free_lengths`). "between" with three
   lenses = one search per gap (`each_place`). GDD: `c.dispersion`; unknown glass is None, and over any limit. Test `test_search_limits`.
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
+- `c.assembly_errors` (#611): an assembly off as one body in the tolerance analysis (`ToleranceSet.assemblies_as_one`, off by default): `bodies` by
+  a key below 0 (`body_index`), `spread` (called by `perturbed`) gives its decentre and tilt to its lenses; those are then held to `CUSTOM_MACHINED` in `lens_tolerances`.
+- `c.lens_swap_builds` (#626): `builds_of_designs` of the lenses a swap lists (`LensSwapRequest.builds`, 40; the bench's own tolerances); near the
+  diffraction limit (`NEAR_THE_LIMIT`) `_LensSwap._by_builds` puts them in order by the middle one (`LensAlternative.builds`, `LensSwapResult.is_by_builds`).
 - ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced
   (how deep the good ones stand: beside that number), and triples are formed among few kinds. `FoundDesign.all_coated`;
   `with_coated` has the best coated designs judged too, for `search_finish.other_coatings_sentence` (`TubeLensResult.other_coatings`).

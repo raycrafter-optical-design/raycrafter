@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -38,6 +39,7 @@ from raycrafter.core.detector_parts import is_own_window
 from raycrafter.core.face_reflection import ASSUMED
 from raycrafter.core.gap_optimisation import COLLIMATE, apply_gap, optimise_gap
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.lens_swap_builds import SwapBuilds, builds_of_designs
 from raycrafter.core.lens_swap_limits import free_space_gaps
 from raycrafter.core.lens_swap_request import LensSwapRequest
 from raycrafter.core.own_design import (
@@ -306,12 +308,15 @@ class OwnSwap:
     check : DesignCheck
     space_and_pulse : SpaceAndPulse
     notes : tuple of str
+    builds : SwapBuilds or None
+        If the search listed its designs by them.
     """
 
     bench: OpticalState
     check: DesignCheck
     space_and_pulse: SpaceAndPulse
     notes: tuple[str, ...]
+    builds: SwapBuilds | None = None
 
 
 def swap_judged(bench: OpticalState, start: OpticalState, request: LensSwapRequest) -> OwnSwap:
@@ -408,3 +413,17 @@ def _best_for_all(state: OpticalState, request: LensSwapRequest) -> float:
     curve, slope, _least = np.polyfit(planes - middle, squares, 2)
     best = middle - slope / (2.0 * curve) if curve > 0.0 else math.nan
     return float(best) if math.isfinite(best) and best > state.last_back_z() else middle
+
+
+def with_builds(own: OwnSwap, request: LensSwapRequest, stop: Callable[[], bool]) -> OwnSwap:
+    """It with its simulated builds, for a search that listed its designs by them.
+
+    Raises
+    ------
+    ValueError
+        If it cannot be toleranced.
+    """
+    built = builds_of_designs([own.bench], request, lambda _number: None, stop, in_any_case=True)
+    if built is None:
+        raise ValueError("No builds of it can be simulated, and the list goes by them")
+    return replace(own, builds=built[0])

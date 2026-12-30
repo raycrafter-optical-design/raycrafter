@@ -93,6 +93,8 @@ class ToleranceTools:
         source_gap_mm: float | None = None,
         mount: str | None = None,
         return_mirror_tilt_deg: float | None = None,
+        objective_decentre_mm: float | None = None,
+        assemblies_as_one: bool | None = None,
     ) -> dict:
         """Change the design's saved tolerance set; what is left out stays as it is.
 
@@ -104,8 +106,10 @@ class ToleranceTools:
         unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
         placing of the source (scanner, input beam or object): across the axis, turned, and
         its distance to the first lens. return_mirror_tilt_deg: the tilt of the mirror that
-        sends the light back (send_light_back), about x and y. included_tolerances: any of decentre_mm, tilt_deg,
-        gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
+        sends the light back (send_light_back), about x and y. objective_decentre_mm: how far an
+        objective may be off the axis (1), in place of decentre_mm. assemblies_as_one: true to move each assembly of
+        lenses as one body, its lenses off by less against each other. included_tolerances: any
+        of decentre_mm, tilt_deg, gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, turn_deg, and source
         (its placing). monte_carlo_builds 0 (none) to 20000.
         Returns get_tolerances.
         """
@@ -125,6 +129,8 @@ class ToleranceTools:
             source_gap_mm=source_gap_mm,
             mount=mount,
             return_mirror_tilt_deg=return_mirror_tilt_deg,
+            objective_decentre_mm=objective_decentre_mm,
+            assemblies_as_one=assemblies_as_one,
         )
         return self.get_tolerances()
 
@@ -182,6 +188,8 @@ class ToleranceTools:
         source_gap_mm: float | None = None,
         mount: str | None = None,
         return_mirror_tilt_deg: float | None = None,
+        objective_decentre_mm: float | None = None,
+        assemblies_as_one: bool | None = None,
     ) -> dict:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
@@ -224,6 +232,8 @@ class ToleranceTools:
                 source_gap_mm=source_gap_mm,
                 mount=mount,
                 return_mirror_tilt_deg=return_mirror_tilt_deg,
+                objective_decentre_mm=objective_decentre_mm,
+                assemblies_as_one=assemblies_as_one,
             ),
             element_tolerances,
         )

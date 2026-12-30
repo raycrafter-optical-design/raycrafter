@@ -197,10 +197,14 @@ def test_the_window_compares_the_sizes_and_says_what_is_left_out(pair):
 @pytest.mark.parametrize(
     ("shares", "says"),
     [
-        ((0.75, 0.82), 'A first lens of 2" is worth it: it brings 82 %, one of up to 1" 75 %.'),
+        (
+            (0.75, 0.82),
+            'A first lens of 2" is worthwhile, as it captures 82 % of the light, against 75 % with '
+            'one of up to 1".',
+        ),
         (
             (0.81, 0.82),
-            'A first lens of up to 1" is enough: it brings 81 %, and no wider one brings more than '
+            'A first lens of up to 1" is enough: it captures 81 % of the light, and no wider one more than '
             "82 %.",
         ),
         ((0.8, None), ""),
@@ -215,8 +219,16 @@ def test_the_advice_on_two_sizes(shares, says):
     ("shares", "worth", "also"),
     [
         # Each step is small, but the widest brings 4 points more than the last that was worth it
-        ((0.79, 0.822, 0.835, 0.864), '2" is worth it: it brings 86 %, one of 30 mm 82 %.', ""),
-        ((0.75, 0.80, 0.81, 0.82), "30 mm is worth it: it brings 80 %", "82 %, with one of 2"),
+        (
+            (0.79, 0.822, 0.835, 0.864),
+            '2" is worthwhile, as it captures 86 % of the light, against 82 % with one of 30',
+            "",
+        ),
+        (
+            (0.75, 0.80, 0.81, 0.82),
+            "30 mm is worthwhile, as it captures 80 %",
+            "82 %, with one of 2",
+        ),
     ],
 )
 def test_the_advice_steps_up_only_for_a_real_gain(shares, worth, also):

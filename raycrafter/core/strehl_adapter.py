@@ -24,7 +24,7 @@ from raycrafter.core.adjustments import (
     travel_words,
 )
 from raycrafter.core.black_box_notes import past_vendor_field
-from raycrafter.core.build_limits import FROM_SCANNER, MOVES, SET_TO_MM, limits_of
+from raycrafter.core.build_limits import SET_TO_MM, limits_of
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
@@ -566,25 +566,20 @@ class Reporter:
         """What the list is ordered by, in one line."""
         by = "the Strehl ratio in practice" if built else "the Strehl ratio of the design"
         said = f"In order of {by}, {self.judged_at}."
-        limits = getattr(self.request, "build_limits", None)
-        if built and limits is not None and limits.source_name == FROM_SCANNER:
-            said += (
-                f" The scanner is set in {MOVES[limits.source_moves]} first."
-                if limits.with_source_moved() is not limits
-                else " The scanner stays where it was put."
-            )
         if has_ties:
             said += " Equally good: too close to tell apart, so choose by size or lens count."
         return said
 
     def _lens_count_words(self, advice: str, built: bool) -> str:
-        """The engine's advice on the number of lenses, saying once which figure it is."""
+        """The engine's advice on the number of lenses, in the words of the window."""
         if not advice:
             return ""
-        which = "Strehl ratios in practice" if built else "Strehl ratios of the designs"
-        for words in (" as built", " on paper"):
-            advice = advice.replace(words, "")
-        return f"{which}, {self.judged_at}. {advice}"
+        for words, plain in (
+            (" as built", " in practice"),
+            (" on paper", " with perfect alignment"),
+        ):
+            advice = advice.replace(words, plain)
+        return advice
 
     def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
         """What was looked at, in short sentences."""

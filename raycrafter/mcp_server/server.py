@@ -314,6 +314,8 @@ def _tolerance_job_tools(
         source_gap_mm: float | None = None,
         mount: str | None = None,
         return_mirror_tilt_deg: float | None = None,
+        objective_decentre_mm: float | None = None,
+        assemblies_as_one: bool | None = None,
     ) -> dict:
         """Start run_tolerance_analysis (same arguments) in the background and return at
         once with a job_id: use this for any run longer than about 30 s, e.g. the default 500
@@ -343,6 +345,8 @@ def _tolerance_job_tools(
                 source_gap_mm=source_gap_mm,
                 mount=mount,
                 return_mirror_tilt_deg=return_mirror_tilt_deg,
+                objective_decentre_mm=objective_decentre_mm,
+                assemblies_as_one=assemblies_as_one,
             ),
             element_tolerances,
         )

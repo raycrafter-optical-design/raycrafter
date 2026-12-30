@@ -29,36 +29,28 @@ def advice(*designs, beside=(), searched=(1, 2, 3)) -> str:
 
 def test_a_lens_that_adds_little_is_not_worth_it():
     text = advice(design("a", 0.45), design("a+b", 0.90), design("a+b+c", 0.93))
-    assert "A second lens is needed: 0.45 → 0.90 as built." in text
-    assert "A third lens gains 0.03 (0.90 → 0.93 as built): not worth it." in text
-    assert text.endswith("Take two lenses: a+b.")
-
-
-def test_a_gain_that_rounds_to_the_limit_is_said_to_be_under_it():
-    text = advice(design("a", 0.850), design("a+b", 0.897))
-    assert "A second lens gains just under 0.05 (0.85 → 0.90 as built): not worth it." in text
-
-
-def test_the_gain_said_is_that_between_the_two_numbers_written():
-    """0.854 and 0.866 differ by 0.012, but are written 0.85 and 0.87."""
-    text = advice(design("a", 0.854), design("a+b", 0.866))
-    assert "A second lens gains 0.02 (0.85 → 0.87 as built): not worth it." in text
+    assert "0.45 as built; adding a second is needed, as it increases this to 0.90." in text
+    assert "Adding a third is not worthwhile, as it only increases this from 0.90 to 0.93." in text
+    assert text.endswith("Best design with fewer lenses: a+b.")
 
 
 def test_a_third_lens_is_compared_with_what_was_chosen_before():
     text = advice(design("a", 0.70), design("a+b", 0.73), design("a+b+c", 0.77))
-    assert "A second lens gains 0.03" in text and "A third lens is worth it: 0.70 → 0.77" in text
-    assert "Take three lenses" in text
-    assert "A third lens gains nothing" in advice(design("a+b", 0.9), design("a+b+c", 0.8))
+    assert "second is not worthwhile, as it only increases this to 0.73" in text
+    assert "third is worthwhile, as it increases this from 0.70 to 0.77" in text
+    assert text.endswith("Best design: a+b+c.")
+    assert "Adding a third gains nothing." in advice(design("a+b", 0.9), design("a+b+c", 0.8))
 
 
 def test_a_lens_that_adds_very_much_is_needed_even_if_it_is_not_enough():
-    assert "A second lens is needed: 0.07 → 0.74" in advice(design("a", 0.07), design("a+b", 0.74))
+    assert "adding a second is needed, as it increases this to 0.74" in advice(
+        design("a", 0.07), design("a+b", 0.74)
+    )
 
 
 def test_a_gain_that_so_few_builds_cannot_tell_goes_to_fewer_lenses():
     text = advice(design("a+b", 0.80, error=0.04), design("a+b+c", 0.87, error=0.04))
-    assert "too close to call" in text and "Take two lenses" in text
+    assert "too close to call" in text and "fewer lenses: a+b." in text
 
 
 def test_of_designs_as_good_the_shortest_stands_for_its_number():
@@ -91,7 +83,10 @@ def test_what_was_not_searched_is_said_to_be_so():
 
 def test_without_builds_they_are_compared_on_paper():
     text = advice(design("a+b", 0.80, built=False), design("a+b+c", 0.95, built=False))
-    assert "0.81 → 0.96 on paper" in text and "as built" not in text
+    assert (
+        "0.81 on paper; adding a third is worthwhile, as it increases this to 0.96" in text
+        and "as built" not in text
+    )
     assert lens_count_advice([]) == ""
 
 
@@ -120,23 +115,25 @@ def light_advice(*shares: float, most: int = 5) -> str:
 
 def test_onto_a_detector_a_lens_is_judged_by_points_of_light():
     text = light_advice(0.60, 0.70, 0.71)
-    assert "A third lens is worth it: 60 \u2192 70 %." in text
-    assert "A fourth lens gives about the same (70 \u2192 71 %): not worth it." in text
-    assert text.endswith("Take three lenses: a + b + c.")
-    assert "gains just under 3 points" in light_advice(0.600, 0.628)
+    assert text.startswith(
+        "Two lenses capture up to about 60 % of the light; adding a third is worthwhile, as it "
+        "increases this to 70 %. Adding a fourth makes little difference (71 %)."
+    )
+    assert text.endswith("fewer lenses: a + b + c.")
+    assert "it only increases this to 63 %" in light_advice(0.600, 0.628)
 
 
 def test_a_gain_that_two_searches_may_differ_by_is_about_the_same():
     """Two searches of one scene with four lenses gave 92 and 90 %; a Strehl ratio moves less."""
     for other in (0.90, 0.92, 0.94):
-        assert "A third lens gives about the same" in light_advice(0.92, other)
-    assert "gains just under 3 points" in light_advice(0.90, 0.926)
+        assert "Adding a third makes little difference" in light_advice(0.92, other)
+    assert "only increases this to 93 %" in light_advice(0.90, 0.926)
     assert "gains nothing" in light_advice(0.92, 0.89)
     text = advice(design("a", 0.847), design("a+b", 0.857))
-    assert "A second lens gives about the same (0.85 \u2192 0.86 as built): not worth it." in text
+    assert "Adding a second makes little difference (0.86)." in text
 
 
 def test_a_further_lens_is_suggested_only_if_the_last_was_worth_it_and_more_are_possible():
-    assert "allow 4" in light_advice(0.60, 0.70)
-    assert "allow" not in light_advice(0.60, 0.61)
-    assert "allow" not in light_advice(0.60, 0.70, most=3)
+    assert "Further lenses may gain more." in light_advice(0.60, 0.70)
+    assert "Further" not in light_advice(0.60, 0.61)
+    assert "Further" not in light_advice(0.60, 0.70, most=3)

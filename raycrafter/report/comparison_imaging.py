@@ -258,7 +258,11 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
         )
     where = "at the worst colour" if scene.is_parallel else "at the worst place and colour"
     badges = listed([each.badge for each in alike])
-    if len(alike) > 1:
+    if len(designs) == 1:
+        lines = [
+            f"In nine builds of ten the Strehl ratio {where} is at least <b>{_strehl(best.reach)}</b>."
+        ]
+    elif len(alike) > 1:
         lines = [
             f"{badges} are <b>equally sharp once built</b>: in nine builds of ten the Strehl ratio "
             f"{where} is at least {_strehl(alike[-1].reach)}{against}."
@@ -271,8 +275,8 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
     sharp = [each for each in designs if round(each.reach, 2) >= SHARP]  # as it is read
     if not sharp:
         lines.append(
-            f"None of them is <b>diffraction limited</b> (a Strehl ratio of {SHARP:g} or more) in nine "
-            "builds of ten."
+            f"{'None of them is' if len(designs) > 1 else 'It is not'} <b>diffraction limited</b> "
+            f"(a Strehl ratio of {SHARP:g} or more) in nine builds of ten."
         )
     elif len(sharp) < len(designs):
         verb = "are" if len(sharp) > 1 else "is"
@@ -414,7 +418,7 @@ def _count_words(designs: Sequence[ImagingDesign]) -> str:
     """How many builds there are: a design that is clearly behind has fewer."""
     counts = [len(each.figures.builds) for each in designs]
     if len(set(counts)) == 1:
-        return f"{counts[0]} simulated builds of each design"
+        return f"{counts[0]} simulated builds" + " of each design" * (len(designs) > 1)
     each_has = ", ".join(
         f"{count} of {each.letter}" for each, count in zip(designs, counts, strict=True)
     )
@@ -511,7 +515,9 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
     rows.append(
         _row(
             "The middle build",
-            "what the list of the search goes by",
+            "what the list of the search goes by"
+            if len(designs) > 1
+            else "half of the builds do better",
             [_strehl(each.middle) for each in designs],
         )
     )
@@ -1053,7 +1059,7 @@ def sections(
     found = [
         (
             "verdict",
-            "Which one to build",
+            "Which one to build" if len(designs) > 1 else "How sharp a real one is",
             "",
             stack(*first, card("The figures", "", figures_table(designs))),
         )
@@ -1064,7 +1070,7 @@ def sections(
         beams = card(
             f"The beam on the {scene.goes_onto}", "Over the scan, with perfect alignment", beams
         )
-    if over or beams:
+    if beams or "card" in over:
         title = "Over the scan" if scene.is_scanned else "Over the field"
         if scene.is_parallel:
             title = "Over the colours"

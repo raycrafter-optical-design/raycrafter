@@ -151,8 +151,8 @@ class ComparePage(QWidget):
         measure = report.measure
         mark = (
             ""
-            if measure.mark is None
-            else f"The dotted line is {measure.mark_name}: {measure.text(measure.mark)}."
+            if measure.limit is None
+            else f"Best possible collection result: {measure.text(measure.limit)} (the dotted line)."
         )
         early = ENDED_EARLY if report.stopped else ""
         self.order_words.setText(

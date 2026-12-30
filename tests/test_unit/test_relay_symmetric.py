@@ -200,7 +200,7 @@ def test_the_best_is_ranked_first_and_the_advice_names_it(made_lists, monkeypatc
     best = found.designs[0]
     assert best is found.symmetric and best.rank == 1 and best.on_bench
     assert len(found.designs) == ASKED.designs + 1
-    assert found.lens_count_advice.endswith(f"Take four lenses: {best.name}.")
+    assert found.lens_count_advice.endswith(f"Best design: {best.name}.")
     assert found.by_lens_count[-1].position == 1
     assert found.symmetry == (
         "The best design is symmetric: its second half is the first turned round, with 1 kind of lens to "

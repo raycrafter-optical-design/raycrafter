@@ -262,6 +262,12 @@ def side_names(part_number: str) -> tuple[str, str]:
     return "input", "output"
 
 
+def is_objective(part_number: str) -> bool:
+    """True for the packaged black box of a microscope objective."""
+    name = short_name(part_number)
+    return name in KNOWN_BLACK_BOXES and KNOWN_BLACK_BOXES[name][1] == MICROSCOPE_OBJECTIVES
+
+
 def is_tube_lens(part_number: str) -> bool:
     """True for the packaged black box of a tube lens."""
     name = short_name(part_number)

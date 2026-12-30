@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from raycrafter.core.build_limits import (
     FROM_BEAM,
     FROM_OBJECT,
+    FROM_OBJECTIVE,
     FROM_SCANNER,
     FROM_SOURCE,
     limits_of,
@@ -20,7 +21,7 @@ from raycrafter.core.search_forms import EXPANDER, MIRROR_RELAY, SCAN_AND_TUBE, 
 from raycrafter.core.source_forms import COLLIMATOR, IMAGING
 
 SOURCES = {
-    TUBE_LENS: FROM_BEAM,
+    TUBE_LENS: FROM_OBJECTIVE,
     SCAN_LENS: FROM_SCANNER,
     SCAN_AND_TUBE: FROM_SCANNER,
     MIRROR_RELAY: FROM_SCANNER,
@@ -45,7 +46,7 @@ class ImageScene:
     limits : str
         How far the parts may be off in its builds, in words; empty if it simulated none.
     source_name : str
-        What the light comes from: "Beam", "Scanner", "Source" or "Object".
+        What the light comes from: "Beam", "Objective", "Scanner", "Source" or "Object".
     aperture_mm : float or None
         Of a relay, the diameter of the back aperture, or of the widest beam that the next mirror takes;
         None if that mirror is not named.

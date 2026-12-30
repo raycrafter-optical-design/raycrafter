@@ -81,3 +81,11 @@ W: Rob found #613 only from experience; a report must show a beginner what it di
 D: an asphere's focal length error scales its whole shape (`_changed_lens`), a part with air inside is scaled with its spaces, and one of more than four glasses with air inside is an objective aligned by its maker (`is_known_only_as_a_whole`). An ideal lens gets no tilt. In a design that magnifies, each build has the object focused with the image plane held, then the image plane, in `evaluate_build` and in `quick_builds` alike. A relay's scanner carries its own +-1 mm on the bench, not the beam in front of it.
 W: radius alone gave an asphere 0.05 for 1 % (0.98 now); a microscope refocused by its camera alone had 9 builds in 10 under 0.05, with travel up to 0.75 m, where moving the sample 0.2 mm mends it. With object and image plane both free, each made up for the other over 90 mm: so the plane is held while the object is set.
 N: not done: light lost in a build, an assembly as one body, aligned mirrors, light and beam expanders in the bench's own analysis. An object off centre still counts as blur.
+
+### 261230 Assemblies as one body, and light lost in builds (#611)
+D: a choice in the dialog, off by default so that the report agrees with the searches, which misplace each lens by itself. On: the assembly takes the mounting limits as one body, its lenses at most those of a machined holder among themselves.
+W: a bought scan lens is made to its maker's limits and mounted once; each lens 0.15 mm off by itself is too harsh.
+D: the light through the worst builds is told (card, headline, verdict) where they lose 1 % or more. N: clipping raises the Strehl ratio, so it alone hides that loss.
+
+### 261230 What the header of the tolerance report says (Rob)
+D: "The perfectly built design has a Strehl ratio of 0.999. Assumes ... It will need refocusing after assembly. The design includes a compensator (arrowed in the bench below) at the gap between A and B." No word of a detector (a scan lens has none) and none of the 0.8 limit there. The drawing calls the gap a compensator, not a shim.

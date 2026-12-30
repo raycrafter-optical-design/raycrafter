@@ -35,12 +35,13 @@ class PageData:
     title: str
 
 
-def data_script(result: ToleranceResult, state: OpticalState, title: str) -> str:
-    """The ``<script>`` element holding a report's numbers."""
+def data_script(result: ToleranceResult | dict, state: OpticalState, title: str) -> str:
+    """The ``<script>`` element holding a report's numbers: an analysis, or those of a design with no image
+    (``bench_tolerance``) as they are."""
     data = {
         "format": FORMAT,
         "title": title,
-        "result": result_and_advice(result),
+        "result": result if isinstance(result, dict) else result_and_advice(result),
         "design": state_to_dict(replace(state, imported_from=None)),
     }
     # "<" only occurs inside JSON strings: written as \u003c, no label can end the element

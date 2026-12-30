@@ -20,6 +20,7 @@ from raycrafter.core import (
     collection_results,
     collection_search,
 )
+from raycrafter.core.collection_build_errors import ACROSS, ALL_WAYS, ALONG, MOVES
 from raycrafter.core.collection_phantom import CENTRE, EDGE, phantom_source, source_problem
 from raycrafter.core.collection_scene import (
     LensSlot,
@@ -259,8 +260,11 @@ def test_what_is_said_is_of_the_objectives_light(found):
     assert shown.order_words.startswith("Shares of the light that the objective collects.")
     names = [fact.name for fact in shown.designs[0].facts]
     assert names[0] == "Nine builds in ten reach"
-    assert names[2:4] == ["Centre of the field", "Edge of the field"]
-    assert "\u00b1" in shown.designs[0].facts[5].value  # its statistical error
+    assert [name.split(" moved ")[1] for name in names[1:4]] == [
+        MOVES[w] for w in (ALONG, ACROSS, ALL_WAYS)
+    ]
+    assert names[4:6] == ["Centre of the field", "Edge of the field"]
+    assert any("\u00b1" in fact.value for fact in shown.designs[0].facts)  # its statistical error
 
 
 def test_designs_closer_than_their_errors_are_about_the_same(found):
