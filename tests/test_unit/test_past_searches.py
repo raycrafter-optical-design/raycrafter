@@ -255,7 +255,7 @@ def test_a_result_that_makes_no_sense_here_is_said_to_be_unreadable(program, mon
     program.run(tube, values)
     result = past_searches.read_result(program.past.listed[0])
     for spoil in (
-        lambda plain: plain["report"].update(new_figure=1),
+        lambda plain: plain["report"].update(designs="many"),
         lambda plain: next(iter(plain["designs"]["benches"].values())).update(new_thing=1),
         lambda plain: plain.pop("designs"),
         lambda plain: plain["report"].pop("measure"),
@@ -265,6 +265,15 @@ def test_a_result_that_makes_no_sense_here_is_said_to_be_unreadable(program, mon
         monkeypatch.setattr(past_searches, "read_result", lambda _saved, it=spoiled: it)
         with pytest.raises(ValueError, match=CANNOT_BE_READ):
             program.past.recall(program.past.listed[0])
+
+
+def test_a_figure_that_a_later_version_added_is_passed_over(program, monkeypatch):
+    tube, values = tube_values(program)
+    program.run(tube, values)
+    result = past_searches.read_result(program.past.listed[0])
+    result["report"]["new_figure"] = 1
+    monkeypatch.setattr(past_searches, "read_result", lambda _saved: result)
+    assert program.past.recall(program.past.listed[0]).report.designs
 
 
 def test_removing_and_clearing(program):

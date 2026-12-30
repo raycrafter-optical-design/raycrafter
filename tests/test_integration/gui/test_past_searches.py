@@ -8,7 +8,7 @@ import pytest
 from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from raycrafter.control import past_searches
 from raycrafter.control.past_searches import LENS_GONE, PastSearches
@@ -24,7 +24,7 @@ from raycrafter.core.saved_searches import (
     saved_searches,
 )
 from raycrafter.core.search_report import report_to_plain
-from raycrafter.gui import search_window, trash
+from raycrafter.gui import result_files, search_window, trash
 from raycrafter.gui.search_window import (
     NONE_SAVED,
     SEARCH,
@@ -317,7 +317,7 @@ def test_a_removed_search_is_in_the_trash_and_can_be_put_back(
     window.show_past()
     name = window.past_page.rows[0].saved.name
     window.past_page.rows[0].cross.click()
-    assert "Put it back" in window.message.text()
+    assert "Moved to the" in window.message.text()
     (removed,) = private_trash.iterdir()
     assert name in removed.name  # it can be told from the others there
     removed.rename(private_saved_searches / removed.name)
@@ -341,9 +341,23 @@ def test_one_that_cannot_go_to_the_trash_stays_under_its_own_name(make_window, m
     run(window, TUBE)
     window.show_past()
     before = window.past_page.rows[0].saved.file
-    window.past_page.rows[0].cross.click()
-    assert "could not be removed" in window.message.text()
-    assert [each.file for each in saved_searches()] == [before]
+    for button, left in (
+        (QMessageBox.StandardButton.No, [before]),
+        (QMessageBox.StandardButton.Yes, []),  # deleted instead
+    ):
+        monkeypatch.setattr(QMessageBox, "question", lambda *_words, button=button: button)
+        window.past_page.rows[0].cross.click()
+        assert [each.file for each in saved_searches()] == left
+
+
+def test_a_name_with_a_dot_gets_its_ending_and_replaces_nothing_unasked(monkeypatch, tmp_path):
+    typed = tmp_path / "f 4.5 mm"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_words: (str(typed), ""))
+    whole = tmp_path / "f 4.5 mm.raysearch"
+    assert result_files.ask_where_to_save(None, "Relay", 0.0) == whole
+    whole.write_text("mine")
+    monkeypatch.setattr(QMessageBox, "question", lambda *_words: QMessageBox.StandardButton.No)
+    assert result_files.ask_where_to_save(None, "Relay", 0.0) is None
 
 
 def test_the_cross_removes_a_row_and_clear_all_asks_once(make_window, monkeypatch):

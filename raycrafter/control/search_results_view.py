@@ -61,10 +61,18 @@ STALE_JOB_REASON = (
     "The design has changed since this search was started, perhaps to what it found: its figures are "
     "about the design as it was then."
 )
-NOT_FOR_AGENTS = ("drawing", "lengths")  # of a design: they are for the figure
+NOT_FOR_AGENTS = (
+    "drawing",
+    "lengths",
+    "builds",
+    "builds_set",
+)  # of a design: they are for the figures
 ALL = "all"  # instead of the keys of designs: every one in full, and what was searched
 # What a design that is not given in full has, and how many of its facts, as beside its drawing
-IN_BRIEF = ("key", "title", "name", "value", "low", "high", "tie_group", "doubt", "warning")
+IN_BRIEF = (
+    *("key", "title", "name", "value", "low", "high", "in_builds"),
+    *("tie_group", "doubt", "warning"),
+)
 FACTS_IN_BRIEF = 6
 LEFT_OUT = (
     "In brief only: {keys}. Their parts with the gaps and which way round each lens is, their other "

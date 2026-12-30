@@ -408,7 +408,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `phantom_results`: `PhantomResults` (`MW.phantom_results`), the phantom's light live: `refresh` on the slow path
   starts `c.scattered_collection` in one daemon thread on a copy of the design (only if it changed), a quick pass
   (1/`QUICK_SHARE` of the photons) then the full default sampling (shares Stage A and OBA rays with the other phantom
-  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 76.0% of collected light   98.0% excluding transmission losses" (the phantom is not named in the status bar: Rob) in the
+  analyses); results tagged by `generation`, stale ones dropped; no pass starts between `hold_back` (a drag's redraws) and the next `refresh`. Headline "Image plane: 76.0% of collected light   98.0% excl. transmission losses" (the phantom is not named in the status bar: Rob) in the
   `CollectionReadout` (`show_phantom`; its `refresh` leaves it alone while there is a phantom), "Phantom light
   computing…" meanwhile; `PhantomResultsTable` (`PhantomEditor.results`, under the sketch): left the tissue, OFA,
   OBA, image plane/detector, greyed while stale.

@@ -62,7 +62,9 @@ class SearchResultsTools:
         too: one of these may be the better choice. own: the user's designs, which they added to be
         judged in the same way; their notes say what they do otherwise than asked. value is
         what tolerancing suggests in practice if measure.in_practice is true, low to high its range,
-        and places the design without errors. doubt and warning say why a figure may not hold,
+        and places the design without errors. in_builds, where parts were put off at random in
+        simulated builds, is what nine of ten builds reach: go by it, and not by value alone, when
+        saying what the user will get. doubt and warning say why a figure may not hold,
         notes what to check before buying. why_nothing and try_instead: when nothing was found.
         include_curves adds the figure by angle or wavelength of the designs given in full. The report
         of several gaps is that of gap_search_result, and that of a background job what its own

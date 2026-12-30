@@ -62,7 +62,7 @@ HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
 MARGIN_PX = 10
 LEAST_TEXT_PX = 110  # for the part numbers
-SHORT_TEXT_PX = 90  # with less than this, the figures are said in fewer words
+SHORT_TEXT_PX = 90  # for them where the row is narrow
 SHORTEST_SCALE_PX, LEAST_DRAWING_PX = 44, 60
 TINY_SCALE_PX, TINY_DRAWING_PX = 30, 42  # where the part numbers would have too little room even so
 BETWEEN_COLUMNS_PX = 38  # the gaps between the four columns of a row
@@ -199,8 +199,8 @@ def compared_figures(
         colour_count=len(wavelengths_nm),
         light_percent=design.value if measure.name in LIGHT_NAMES else None,
         light_name=measure.name if measure.name in LIGHT_NAMES else LIGHT_NAMES[0],
-        builds=design.builds if practice else (),
-        builds_set=design.builds_set if practice else (),
+        builds=tuple(filter(math.isfinite, design.builds)) if practice else (),
+        builds_set=tuple(filter(math.isfinite, design.builds_set)) if practice else (),
         wavelengths_nm=tuple(wavelengths_nm),
         facts=tuple(known),
     )

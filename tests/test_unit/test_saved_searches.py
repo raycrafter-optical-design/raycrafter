@@ -8,6 +8,7 @@ import gzip
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime
@@ -44,6 +45,7 @@ from raycrafter.core.saved_searches import (
     counted_values,
     question_of,
     read_result,
+    remove_search,
     save_search,
 )
 from raycrafter.core.search_form import CHOICE, JOINED, NUMBER, TICK
@@ -493,3 +495,87 @@ def test_a_file_from_a_later_format_is_refused_as_such(private_saved_searches, t
     later.write_bytes(gzip.compress(b'{"format": 99}\n{}'))
     with pytest.raises(ValueError, match="Another version"):
         saved_searches.import_search(later)
+
+
+def _with_head(target, **changes):
+    """Write the file of a search with some of its first line changed."""
+    saved_searches.export_search(saved("odd", saved_at=1000.0), {}, target)
+    head, rest = gzip.decompress(target.read_bytes()).split(b"\n", 1)
+    target.write_bytes(
+        gzip.compress(json.dumps({**json.loads(head), **changes}).encode() + b"\n" + rest)
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"saved_at": "yesterday"},
+        {"saved_at": 1e30},
+        {"saved_at": float("nan")},
+        {"name": 5},
+        {"best": None},
+        {"search": ["a"]},
+        {"said": [5]},
+        {"made_with": {"version": 3, "code": "", "catalogue": ""}},
+    ],
+    ids=str,
+)
+def test_one_wrong_value_in_a_file_does_not_spoil_the_list(
+    private_saved_searches, tmp_path, changes
+):
+    save_search(saved("good"), {})
+    wrong = tmp_path / "wrong.raysearch"
+    _with_head(wrong, **changes)
+    with pytest.raises(ValueError, match="not a file of search results"):
+        saved_searches.import_search(wrong)
+    shutil.copy(wrong, private_saved_searches / "29990101T000000_000000-aaaaaaaa.json.gz")
+    assert [each.question for each in saved_searches.saved_searches()] == ["good"]
+
+
+def test_what_a_later_version_adds_is_passed_over(private_saved_searches, tmp_path):
+    later = tmp_path / "later.raysearch"
+    _with_head(later, mood="good")
+    assert saved_searches.import_search(later).question == "odd"
+
+
+def test_one_saved_and_opened_again_later_is_listed_once(private_saved_searches, tmp_path):
+    kept = save_search(saved("mine"), {"designs": [1]})
+    target = tmp_path / "mine.raysearch"
+    target.write_bytes(gzip.compress(gzip.decompress(kept.file.read_bytes()), 1, mtime=99))
+    assert saved_searches.import_search(target).file == kept.file
+    assert len(saved_searches.saved_searches()) == 1
+
+
+def test_one_that_cannot_be_shown_is_not_kept(private_saved_searches, tmp_path):
+    def check(_saved):
+        raise ValueError("no")
+
+    target = tmp_path / "mine.raysearch"
+    saved_searches.export_search(saved("mine"), {}, target)
+    with pytest.raises(ValueError, match="no"):
+        saved_searches.import_search(target, check)
+    assert not saved_searches.saved_searches()
+
+
+def test_a_file_that_unpacks_to_far_too_much_is_refused(
+    private_saved_searches, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(saved_searches, "MOST_BYTES", 1000)
+    target = tmp_path / "bomb.raysearch"
+    saved_searches.export_search(saved("mine"), {"long": "x" * 2000}, target)
+    with pytest.raises(ValueError, match="not a file of search results"):
+        saved_searches.import_search(target)
+
+
+def test_any_name_can_go_to_the_trash_and_be_opened_from_there(private_saved_searches, tmp_path):
+    def discard(path):
+        path.rename(tmp_path / path.name)
+        return True
+
+    kept = save_search(saved("mine", name="Relay 1/2 inch: ../../x"), {})
+    assert remove_search(kept, discard) and not saved_searches.saved_searches()
+    (removed,) = tmp_path.glob("*.raysearch")
+    assert ":" not in removed.name and "Relay 1-2 inch" in removed.name
+    assert saved_searches.import_search(removed).question == "mine"
+    shutil.move(removed, private_saved_searches / removed.name)  # or put back where it was
+    assert len(saved_searches.saved_searches()) == 2

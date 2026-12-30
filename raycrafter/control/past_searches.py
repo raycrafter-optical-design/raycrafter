@@ -20,6 +20,8 @@ from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.past_search_words import best_of, said_values
 from raycrafter.core.saved_searches import (
     CANNOT_BE_READ,
+    FROM_ANOTHER_VERSION,
+    NEWER_VERSION,
     Discard,
     SaidValue,
     SavedSearch,
@@ -166,7 +168,16 @@ class PastSearches:
         ValueError
             If it cannot be read, in words for the user.
         """
-        saved = import_search(source)
+
+        def check(saved: SavedSearch) -> None:
+            try:
+                self.recall(saved)
+            except ValueError as problem:
+                if NEWER_VERSION in saved.marks(made_with_now()):
+                    raise ValueError(FROM_ANOTHER_VERSION) from problem
+                raise
+
+        saved = import_search(source, check)
         self.refresh()
         return saved
 

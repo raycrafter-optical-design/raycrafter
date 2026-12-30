@@ -96,7 +96,11 @@ CLEAR_QUESTION = "Delete all saved searches? This cannot be undone."
 CLEAR_TO_TRASH_QUESTION = f"Move all saved searches to the {trash.TRASH_NAME}?"
 REMOVE_QUESTION = "Delete this saved search? This cannot be undone."
 IN_THE_TRASH = (
-    f"Moved to the {trash.TRASH_NAME}. Put it back from there to have it in this list again."
+    f"Moved to the {trash.TRASH_NAME}. To have it back, take it out of there and choose "
+    "\u201cOpen results\u2026\u201d."
+)
+NO_TRASH_QUESTION = (
+    f"It could not be moved to the {trash.TRASH_NAME}. Delete it instead? This cannot be undone."
 )
 NOT_REMOVED = "It could not be removed: RayCrafter may not write to the folder it is in."
 NOT_ALL_FILLED = "Some of its values could not be filled in: look through them."
@@ -767,9 +771,8 @@ class SearchWindow(QDialog):
             answer = QMessageBox.question(self, PAST_SEARCHES, question)
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        removed = self.past.remove(saved, self._discard)
-        self._list_past()
-        self.message.setText(self._removed_words(removed))
+        past = self.past
+        self._say_removed(past.remove(saved, self._discard), lambda: past.remove(saved))
 
     def clear_saved(self) -> None:
         """Remove them all in the same way, after asking."""
@@ -777,19 +780,26 @@ class SearchWindow(QDialog):
         question = CLEAR_TO_TRASH_QUESTION if trash.THERE_IS_ONE else CLEAR_QUESTION
         answer = QMessageBox.question(self, PAST_SEARCHES, question)
         if answer == QMessageBox.StandardButton.Yes:
-            cleared = self.past.clear(self._discard)
-            self._list_past()
-            self.message.setText(self._removed_words(cleared))
+            past = self.past
+            self._say_removed(past.clear(self._discard), past.clear)
 
     @property
     def _discard(self) -> Callable[[Path], bool] | None:
         """How a saved search is taken away: None to delete it."""
         return trash.move_to_trash if trash.THERE_IS_ONE else None
 
-    def _removed_words(self, removed: bool) -> str:
+    def _say_removed(self, removed: bool, delete: Callable[[], bool]) -> None:
+        """Show the list without what was removed. ``delete`` is for what the Trash did not take, as that
+        of a drive on the network may not: it is done if the user agrees."""
+        words = IN_THE_TRASH if trash.THERE_IS_ONE else ""
         if not removed:
-            return NOT_REMOVED
-        return IN_THE_TRASH if trash.THERE_IS_ONE else ""
+            words = NOT_REMOVED
+            if trash.THERE_IS_ONE:
+                answer = QMessageBox.question(self, PAST_SEARCHES, NO_TRASH_QUESTION)
+                if answer != QMessageBox.StandardButton.Yes or delete():
+                    words = ""
+        self._list_past()
+        self.message.setText(words)
 
     # ------------------------------------------------------------------ files of the user's
 

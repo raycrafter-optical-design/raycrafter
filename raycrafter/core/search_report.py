@@ -836,7 +836,10 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         return _from_plain(next(each for each in arguments if each is not type(None)), plain)
     if is_dataclass(kind):
         hints = typing.get_type_hints(kind)
-        values = {name: _from_plain(hints[name], item) for name, item in plain.items()}
+        # What a later version has added is passed over
+        values = {
+            name: _from_plain(hints[name], item) for name, item in plain.items() if name in hints
+        }
         return typing.cast(type, kind)(**values)
     if kind is np.ndarray:
         return np.array([np.nan if number is None else number for number in plain], dtype=float)
@@ -846,6 +849,9 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         if len(arguments) == 2 and arguments[1] is Ellipsis:
             return tuple(_from_plain(arguments[0], item) for item in plain)
         return tuple(_from_plain(each, item) for each, item in zip(arguments, plain, strict=True))
+    wanted = {float: (int, float), int: int, str: str, bool: bool}.get(kind)
+    if wanted is not None and not isinstance(plain, wanted):
+        raise ValueError(f"{str(plain)[:40]!r} stands where a {kind.__name__} should")
     if isinstance(plain, str):
         for old, new in OLD_WORDS:
             plain = plain.replace(old, new)

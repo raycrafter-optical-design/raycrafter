@@ -4,16 +4,15 @@ again, or the benches of its designs as project files. The window (``search_wind
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QFileDialog, QMenu, QPushButton, QWidget
+from PyQt6.QtWidgets import QFileDialog, QMenu, QMessageBox, QPushButton, QWidget
 
 from raycrafter.core.project_file import FILE_EXTENSION, save_project
-from raycrafter.core.saved_searches import EXPORT_ENDING
+from raycrafter.core.saved_searches import EXPORT_ENDING, file_name
 from raycrafter.core.search_report import Search, SearchReport
 from raycrafter.gui.search_list import compared_names
 
@@ -23,7 +22,7 @@ OPEN_RESULTS = "Open results\u2026"
 SAVE_TIP = "Keep these results in a file, or the designs as benches"
 OPEN_TIP = "Open results that were saved in a file"
 RESULTS_FILES = f"Search results (*{EXPORT_ENDING})"
-LONGEST_NAME = 80
+REPLACE_QUESTION = "\u201c{name}\u201d is there already. Replace it?"
 
 
 class SaveButton(QPushButton):
@@ -56,11 +55,6 @@ class SaveButton(QPushButton):
         self.setMenu(self.choices)
 
 
-def file_name(words: str) -> str:
-    """A name that every system takes."""
-    return re.sub(r"[^\w .,()+=-]+", "-", words).strip(" .-")[:LONGEST_NAME].strip() or "Results"
-
-
 def day(when_s: float) -> str:
     """The day, for a name."""
     return time.strftime("%Y-%m-%d", time.localtime(when_s))
@@ -75,7 +69,14 @@ def ask_where_to_save(parent: QWidget, name: str, when_s: float) -> Path | None:
     if not chosen:
         return None
     path = Path(chosen)
-    return path if path.suffix else path.with_suffix(EXPORT_ENDING)
+    if path.name.lower().endswith(EXPORT_ENDING):
+        return path
+    path = path.with_name(path.name + EXPORT_ENDING)  # "f 4.5 mm" has no ending
+    if path.exists():  # the dialog asked about the name without it
+        answer = QMessageBox.question(parent, SAVE_RESULTS, REPLACE_QUESTION.format(name=path.name))
+        if answer != QMessageBox.StandardButton.Yes:
+            return None
+    return path
 
 
 def ask_what_to_open(parent: QWidget) -> Path | None:

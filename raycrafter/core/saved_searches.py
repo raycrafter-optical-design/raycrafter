@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import logging
 import os
@@ -61,7 +62,21 @@ FROM_ANOTHER_VERSION = (
     "Another version of RayCrafter saved this file, in a way that this one cannot read."
 )
 CANNOT_BE_READ = "This result cannot be read any more."
-UNREADABLE = (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError)
+UNREADABLE = (
+    OSError,
+    EOFError,
+    zlib.error,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    IndexError,
+    RecursionError,
+    MemoryError,
+)
+MOST_BYTES = 200_000_000  # unpacked; those of real searches are some MB. More is no file of ours
+LATEST_S = 4e9  # a time after this (the year 2096) is none
+LONGEST_NAME = 80
 
 
 @dataclass(frozen=True)
@@ -273,9 +288,18 @@ def export_search(saved: SavedSearch, result: Mapping[str, Any], target: Path) -
     )  # a temporary file is its owner's alone, and this one is to be shared
 
 
-def import_search(source: Path) -> SavedSearch:
+def file_name(words: str) -> str:
+    """A name for a file that every system takes."""
+    return (
+        re.sub(r"[^\w .,()+=-]+", "-", words).strip(" .-")[:LONGEST_NAME].strip(" .") or "Results"
+    )
+
+
+def import_search(source: Path, check: Callable[[SavedSearch], Any] | None = None) -> SavedSearch:
     """Read a file that ``export_search`` wrote, and keep it with the past searches, as the newest, so that
     it is not the next to be dropped. One that is kept already, unchanged, is not kept twice.
+    ``check`` is given the search, still in that file, and raises ValueError if it cannot be shown: it is not
+    kept then.
 
     Raises
     ------
@@ -284,7 +308,8 @@ def import_search(source: Path) -> SavedSearch:
     """
     try:
         packed = source.read_bytes()
-        head = json.loads(gzip.decompress(packed).split(b"\n", 1)[0])
+        text = _unpacked(packed)
+        head = json.loads(text.split(b"\n", 1)[0])
     except UNREADABLE as problem:
         raise ValueError(NO_RESULTS_FILE) from problem
     if isinstance(head, dict) and head.get("format") not in (None, FILE_FORMAT):
@@ -292,13 +317,17 @@ def import_search(source: Path) -> SavedSearch:
     try:
         saved = _saved_from(head, source)
         read_result(saved)
-    except (*UNREADABLE, AttributeError) as problem:
+    except UNREADABLE as problem:
         raise ValueError(NO_RESULTS_FILE) from problem
-    for path in _files():
+    if check is not None:
+        check(saved)
+    for kept in saved_searches():
         try:
-            if path.stat().st_size == len(packed) and path.read_bytes() == packed:
-                return replace(saved, file=path)
-        except OSError:
+            # Packed again, the same text is not the same bytes
+            if kept.saved_at == saved.saved_at and kept.file is not None:
+                if _unpacked(kept.file.read_bytes()) == text:
+                    return kept
+        except UNREADABLE:
             continue  # another window removed it
     try:
         folder = saved_searches_folder()
@@ -312,6 +341,15 @@ def import_search(source: Path) -> SavedSearch:
     return replace(saved, file=target)
 
 
+def _unpacked(packed: bytes) -> bytes:
+    """What a file says. To its end, where the check sum is that finds a damaged file."""
+    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as file:
+        text = file.read(MOST_BYTES + 1)
+    if len(text) > MOST_BYTES:
+        raise ValueError("it is far too long")
+    return text
+
+
 def _file_name(when_s: float) -> str:
     """The names in order are the searches in order. The end keeps two windows from taking one name."""
     when = datetime.fromtimestamp(when_s, timezone.utc)
@@ -322,7 +360,7 @@ def _write(target: Path, saved: SavedSearch, result: Mapping[str, Any]) -> None:
     head = asdict(saved)
     del head["file"]
     lines = [json.dumps({"format": FILE_FORMAT, **head}), json.dumps(result)]
-    _write_bytes(target, gzip.compress("\n".join(lines).encode(), compresslevel=6))
+    _write_bytes(target, gzip.compress("\n".join(lines).encode(), 6, mtime=0))
 
 
 def _write_bytes(target: Path, packed: bytes) -> None:
@@ -352,14 +390,31 @@ def saved_searches() -> list[SavedSearch]:
 def _saved_from(head: Any, path: Path) -> SavedSearch:
     if not isinstance(head, dict) or head.pop("format") != FILE_FORMAT:
         raise ValueError("another RayCrafter wrote it in another way")
-    known = {each.name for each in fields(SavedSearch)}
-    if set(head) != known - {"file"} or not isinstance(head["values"], dict):
-        raise ValueError("something is missing")
+    # What a later version has added is passed over
+    head = {each.name: head[each.name] for each in fields(SavedSearch) if each.name != "file"}
+    for name in ("search", "name", "question", "asked", "measure", "best", "lens"):
+        _check(head[name], str)
+    for name, kind in (("values", dict), ("said", list), ("is_stopped", bool), ("designs", int)):
+        _check(head[name], kind)
+    if not isinstance(head["saved_at"], (int, float)) or not 0.0 <= head["saved_at"] <= LATEST_S:
+        raise ValueError("it has no time")
     if head["search"] == ONTO_DETECTOR and head["values"].get("source") == "phantom":
         head["search"] = PHANTOM_PATH  # until #616 one form asked where the light comes from
-    head["said"] = tuple(SaidValue(**each) for each in head["said"])
-    head["made_with"] = MadeWith(**head["made_with"])
+    head["said"] = tuple(
+        SaidValue(*(each[part.name] for part in fields(SaidValue))) for each in head["said"]
+    )
+    for said in head["said"]:
+        for words in (said.key, said.row, said.words):
+            _check(words, str)
+    made_with = MadeWith(*(head["made_with"][part.name] for part in fields(MadeWith)))
+    _check(made_with.version, str)
+    head["made_with"] = made_with
     return SavedSearch(**head, file=path)
+
+
+def _check(value: Any, kind: type) -> None:
+    if not isinstance(value, kind):
+        raise ValueError(f"{str(value)[:40]!r} stands where a {kind.__name__} should")
 
 
 def read_result(saved: SavedSearch) -> dict[str, Any]:
@@ -372,11 +427,10 @@ def read_result(saved: SavedSearch) -> dict[str, Any]:
     """
     assert saved.file is not None
     try:
-        # To its end, where the check sum is that finds a damaged file
-        result = json.loads(gzip.decompress(saved.file.read_bytes()).split(b"\n", 1)[1])
+        result = json.loads(_unpacked(saved.file.read_bytes()).split(b"\n", 1)[1])
         if not isinstance(result, dict):
             raise ValueError("it is no result")
-    except (*UNREADABLE, IndexError) as problem:
+    except UNREADABLE as problem:
         logger.warning("A saved search cannot be read, %s: %s", saved.file.name, problem)
         raise ValueError(CANNOT_BE_READ) from problem
     return result
@@ -384,8 +438,9 @@ def read_result(saved: SavedSearch) -> dict[str, Any]:
 
 def remove_search(saved: SavedSearch, discard: Discard | None = None) -> bool:
     """Remove it; False if that is not possible. ``discard`` takes a file away, for instance to the system's
-    Trash, and says whether it could: the file is given a name first that says which search it is, and one
-    that is put back is listed again. Without it the file is deleted."""
+    Trash, and says whether it could: the file is first given the name of one that the user saved, which says
+    which search it is and which ``import_search`` reads; put back in its place, it is listed again.
+    Without it the file is deleted."""
     if saved.file is None:
         return True
     if discard is None:
@@ -403,8 +458,12 @@ def clear_searches(discard: Discard | None = None) -> bool:
 
 def _discard(path: Path, name: str, discard: Discard) -> bool:
     """Give a file a name that people can tell, and discard it; under its own name again if it stays."""
-    start = path.name.removesuffix(ENDING)  # when it was saved: the list is in this order
-    named = path if not name or name in start else path.with_name(f"{start} {name}{ENDING}")
+    # It begins with when it was saved: the list is in this order
+    start = path.name.removesuffix(ENDING).removesuffix(EXPORT_ENDING)
+    words = file_name(name)
+    named = path
+    if name and words not in start:
+        named = path.with_name(f"{start} {words}{EXPORT_ENDING}")
     try:
         if named != path and path.exists():
             path.rename(named)
@@ -424,7 +483,9 @@ def _discard(path: Path, name: str, discard: Discard) -> bool:
 def _files() -> list[Path]:
     """The files of the saved searches, the newest first."""
     try:
-        return sorted(saved_searches_folder().glob(f"*{ENDING}"), reverse=True)
+        folder = saved_searches_folder()
+        found = [path for ending in (ENDING, EXPORT_ENDING) for path in folder.glob(f"*{ending}")]
+        return sorted(found, reverse=True)
     except OSError as problem:
         logger.warning("The saved searches cannot be listed: %s", problem)
         return []
