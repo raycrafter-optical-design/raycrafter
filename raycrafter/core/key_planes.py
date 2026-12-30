@@ -65,6 +65,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.replacement import lenses_alone
+from raycrafter.core.scanners import pair_partner
 from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import (
     AnyElement,
@@ -537,7 +538,9 @@ def moving_with(state: OpticalState, element_index: int) -> tuple[int, ...]:
 
 def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
     """The anchors of an element on the bench."""
-    return _anchors_of(state.elements[element_index], own_focal_planes(state, element_index))
+    element = state.elements[element_index]
+    paired = isinstance(element, PlacedMirror) and pair_partner(state, element) is not None
+    return _anchors_of(element, own_focal_planes(state, element_index), paired)
 
 
 def new_element_anchors(
@@ -559,13 +562,10 @@ def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> li
     return own_focal_planes(trial, 0)
 
 
-def _anchors_of(
-    element: AnyElement, own_planes: list[KeyPlane], paired: bool | None = None
-) -> list[Anchor]:
+def _anchors_of(element: AnyElement, own_planes: list[KeyPlane], paired: bool) -> list[Anchor]:
     """Itself, for an aperture, a thin lens or a mirror; then a lens's (or its assembly's) or
-    an off-axis parabola's F and F′, or a close-coupled scanner pair's partner and midpoint. ``paired``: whether a
-    scanner's mirror is part of a pair; by default, whether it is in an assembly (a mirror of a
-    split pair is a single scanner)."""
+    an off-axis parabola's F and F′, or a close-coupled scanner pair's partner and midpoint.
+    ``paired``: whether a scanner's mirror is part of a pair (``scanners.pair_partner``)."""
     found = []
     if element.thickness == 0.0:
         found.append(Anchor(0.0, ITSELF))
@@ -583,8 +583,6 @@ def _anchors_of(
             )
             if scan_z_mm is not None:
                 found.append(Anchor(scan_z_mm - element.z, SCAN_PLANE_ANCHOR))
-    if paired is None:
-        paired = element.assembly_id is not None
     if isinstance(element, PlacedMirror) and paired:
         found += _pair_anchors(element)
     if isinstance(element, PlacedMirror) and element.scan is not None:
@@ -648,25 +646,29 @@ def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) ->
     those that move with ``moving_indices``. A scanner's plane is where the path's axis meets
     its face (its ``z``)."""
     found = []
-    pairs: dict[tuple[str, int], dict[int, int]] = {}  # part and assembly: index by mirror
+    pairs: list[tuple[int, int]] = []  # the indices of each pair's first and second mirror
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedMirror) or element.scan is None:
             continue
         if index not in moving_indices:
             found.append(KeyPlane(element.z, SCANNER, (index,), element.name))
-        part = element.scan.part
-        if part is not None and element.assembly_id is not None:
-            pairs.setdefault((part.part_number, element.assembly_id), {})[part.mirror_index] = index
-    for (_part_number, assembly_id), by_mirror in pairs.items():
-        if set(by_mirror) != {0, 1} or set(by_mirror.values()) & set(moving_indices):
+        partner = pair_partner(state, element)
+        if partner is not None and element.scan.part is not None:
+            if element.scan.part.mirror_index == 0:
+                other = next(i for i, each in enumerate(state.elements) if each is partner)
+                pairs.append((index, other))
+    for pair in pairs:
+        if set(pair) & set(moving_indices):
             continue
-        first, second = (state.elements[by_mirror[number]] for number in (0, 1))
-        name = state.assembly_names.get(assembly_id, first.name)
+        first, second = (state.elements[number] for number in pair)
+        name = first.name
+        if first.assembly_id is not None:
+            name = state.assembly_names.get(first.assembly_id, name)
         found.append(
             KeyPlane(
                 0.5 * (first.z + second.z),
                 SCANNER,
-                (by_mirror[0], by_mirror[1]),
+                pair,
                 f"midpoint of {name}",
             )
         )

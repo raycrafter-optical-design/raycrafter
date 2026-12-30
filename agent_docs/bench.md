@@ -746,11 +746,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
   (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
   Editing a pair's second `turn_deg` is refused; a single's turn is free. A pair is a pair only while
-  its mirrors share an assembly (`assembly_id` not None): a split pair's mirrors, and one mirror placed
+  its mirrors are neighbours in one assembly: always ask `scanners.pair_partner`, never `assembly_id`
+  (a lone mirror may be in a scan engine's assembly). A split pair's mirrors, and one mirror placed
   alone (`make_scanner/place_scanner/insert_scanner(mirror_index=)`, #487; label "<part> mirror 1/2",
   default rotation 90), are single scanners with free turns (outline still per mirror from the part).
   Rule (b) of `automatic_fast_number`, `scanner_planes`' midpoint, `_pair_anchors` and the rated-beam
-  warning's "first mirror stands for the pair" all check the assembly. New edit paths that reorder
+  warning's "first mirror stands for the pair" all ask it, as do the GUI's Orientation and split entry. New edit paths that reorder
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
   distance between the face points). Splitting a pair's assembly keeps the tags and names.

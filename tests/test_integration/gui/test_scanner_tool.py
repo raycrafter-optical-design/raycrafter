@@ -342,6 +342,29 @@ def test_splitting_a_placed_pair_makes_two_independent_scanners(application):
     window.close()
 
 
+@pytest.mark.parametrize("mirror_index", [0, 1])
+def test_a_lone_mirror_of_a_pair_in_an_assembly_can_be_turned(application, mirror_index):
+    """A pair's mirror used alone in a scan engine's assembly was taken for half of a pair."""
+    from raycrafter.gui.element_menu import build_element_menu
+
+    window = window_with_the_scanner_tool(application)
+    pick_part(window, "Saturn 5B-5mm", mirror_index)
+    click_at(window, 200.0)
+    for element in window.model.state.elements:  # the lens and the mirror
+        element.assembly_id = 1
+    window.side_view.set_selected_element(1)
+    application.processEvents()
+    settings = window.context_bar.scanner_settings
+    assert settings.rotation_group.isVisible()
+    settings.rotation_box.setCurrentIndex(settings.rotation_box.findData(270.0))
+    settings.rotation_box.activated.emit(settings.rotation_box.currentIndex())
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[0].turn_deg == 270.0
+    entries = [action.text() for action in build_element_menu(window, 1).actions()]
+    assert "Split assembly" in entries and "Split into two scanners" not in entries
+    window.close()
+
+
 def test_the_bar_changes_the_scan_range_and_count_and_refuses_above_the_cap(application):
     window = window_with_the_scanner_tool(application)
     click_at(window, 200.0)

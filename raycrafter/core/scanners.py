@@ -91,7 +91,9 @@ from raycrafter.core.state import (
     MirrorScan,
     MirrorShape,
     OpticalState,
+    PlacedAperture,
     PlacedMirror,
+    PlacedObstruction,
     ScannerPart,
     ScanPattern,
 )
@@ -939,6 +941,45 @@ def part_entry(mirror: PlacedMirror) -> scanner_catalogue.ScannerEntry | None:
         return None
 
 
+def pair_partner(state: OpticalState, mirror: PlacedMirror) -> PlacedMirror | None:
+    """The other mirror of the close-coupled catalogue pair that ``mirror`` is part of, or None
+    if it is a scanner by itself.
+
+    Two mirrors are a pair while they are the two of one part, next to each other on the path
+    (an aperture or obstruction may stand between them) and in the same assembly. A mirror of a
+    split pair is single, and so is one placed alone, also inside an assembly of other things (a
+    scan engine), even if the part's other mirror is used as another scanner further along that
+    assembly.
+    """
+    entry = part_entry(mirror)
+    if entry is None or not entry.is_pair or mirror.assembly_id is None:
+        return None
+    assert mirror.scan is not None and mirror.scan.part is not None  # as part_entry found
+    part = mirror.scan.part
+    solid = [
+        element
+        for element in state.elements
+        if not isinstance(element, (PlacedAperture, PlacedObstruction))
+    ]
+    index = next(number for number, other in enumerate(solid) if other is mirror)
+    # The first mirror's partner is behind it and the second's in front, unless turned round.
+    steps = (1, -1) if part.mirror_index == 0 else (-1, 1)
+    for neighbour in (index + step for step in steps):
+        if not 0 <= neighbour < len(solid):
+            continue
+        other = solid[neighbour]
+        if (
+            isinstance(other, PlacedMirror)
+            and other.assembly_id == mirror.assembly_id
+            and other.scan is not None
+            and other.scan.part is not None
+            and other.scan.part.part_number == part.part_number
+            and other.scan.part.mirror_index != part.mirror_index
+        ):
+            return other
+    return None
+
+
 def automatic_fast_number(state: OpticalState) -> int:
     """Which scanning mirror (its place among ``scanning_mirrors``) is the fast axis when the
     user has not chosen: the one most likely to draw the fast line of a raster. The first rule
@@ -957,8 +998,8 @@ def automatic_fast_number(state: OpticalState) -> int:
     for number, entry in enumerate(entries):
         if entry is not None and entry.kind == "resonant":
             return number
-    for number, (mirror, entry) in enumerate(zip(mirrors, entries, strict=True)):
-        if entry is not None and entry.is_pair and mirror.assembly_id is not None:
+    for number, mirror in enumerate(mirrors):
+        if pair_partner(state, mirror) is not None:
             if mirror.scan is not None and mirror.scan.part is not None:
                 if mirror.scan.part.mirror_index == 0:
                     return number
