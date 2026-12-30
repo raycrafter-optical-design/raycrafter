@@ -630,3 +630,4 @@ D: a kind with a `Publication` is placed whole, with the paper's light, after a 
 W: #453's reasons were three builders beside the hand-built way, and mirrors unlike the real parts. Here the example and the instrument share one builder, and its results show no clip check of their own: the bench's do.
 D: Help's scanning examples keep the version from catalogue parts, renamed to say so. X: both there: the same thing twice.
 261229 D: results as one file + benches as an extra, not benches alone: they lose ranking, builds, settings (#620, Rob agreed).
+261230 D: Detach also splits the instrument's assembly: single elements, gaps unlocked (Rob). W: it left a plain assembly, whose gaps stayed locked though the messages said Detach frees them.

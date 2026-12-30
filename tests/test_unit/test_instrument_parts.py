@@ -143,6 +143,7 @@ def test_a_plain_assembly_part_has_no_recipe_and_its_file_no_instrument_key(tmp_
     model = new_model(tmp_path)
     model.add_instrument("relay_4f")
     model.detach_instrument(0)
+    model.make_assembly(0, 1)
     file_path = model.save_user_part(0, "plain")
     assert "instrument" not in json.loads(file_path.read_text())
     assert model.user_part("plain").instrument is None

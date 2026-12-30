@@ -18,8 +18,8 @@ The rules (Rob, 2026-12-15):
 - **Moving the whole instrument is allowed**, as is anything that changes no element of it:
   naming it or its elements, giving its lenses a coating (#316), making one of them the stop
   or the back aperture, the gaps and media either side of it.
-- **Detach** (``detach``) forgets the recipe and leaves a plain assembly, which can then be
-  edited as any other and never rebuilds.
+- **Detach** (``detach``) forgets the recipe and splits the assembly: its elements stay where
+  they are, as single elements with the gaps between them unlocked, and are never rebuilt.
 - **Rebuilding keeps its place.** Its front stays where it is; everything behind it (the
   elements, the image plane, the evaluation plane) moves by the change in its length, so the
   gaps behind it are kept. An evaluation plane inside the instrument keeps its place as a
@@ -143,7 +143,7 @@ def kind_of(name: str) -> InstrumentKind:
 
 def has_telescope(state: OpticalState) -> bool:
     """True if a live instrument of a telescope kind (``InstrumentKind.is_telescope``) is on the
-    bench. A detached one is a plain assembly, so it does not count. Cheap: safe on the fast
+    bench. A detached one is only its elements, so it does not count. Cheap: safe on the fast
     path."""
     return any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values())
 
@@ -631,10 +631,9 @@ def _overlap_problem(
 
 
 def detach(state: OpticalState, element_index: int) -> None:
-    """Make an instrument a plain assembly: its elements stay as they are, can be edited
-    freely, and are never rebuilt. One with a mirror that sends the light back becomes single
-    elements: an assembly cannot hold both passes, and the way back follows each of them
-    (``return_pass``).
+    """Make an instrument single elements: they stay where they are, the gaps between them are
+    unlocked, and they are never rebuilt. If one of them is a mirror that sends the light back,
+    the way back then follows each of them (``return_pass``).
 
     Raises
     ------
@@ -648,13 +647,12 @@ def detach(state: OpticalState, element_index: int) -> None:
     if kind.single_part:
         raise ValueError(f"A {kind.title.lower()} is one part: it cannot be detached")
     del state.instruments[assembly_id]
-    if kind.return_pass is not None:
-        members = [element for element in state.elements if element.assembly_id == assembly_id]
-        for element in members:
-            element.assembly_id = None
-        for element in members[:-1]:
-            element.locked_to_next = False
-        state.assembly_names.pop(assembly_id, None)
+    members = [element for element in state.elements if element.assembly_id == assembly_id]
+    for element in members:
+        element.assembly_id = None
+    for element in members[:-1]:  # the gap behind the instrument keeps its lock
+        element.locked_to_next = False
+    state.assembly_names.pop(assembly_id, None)
 
 
 def remove_instrument(state: OpticalState, element_index: int) -> None:

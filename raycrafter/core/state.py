@@ -639,7 +639,7 @@ class Instrument:
     The elements it made are an ordinary assembly on the bench; ``OpticalState.instruments``
     holds this recipe under that assembly's id. Its elements change only through its inputs
     (``raycrafter.core.instruments``, which has the rules); moving the whole assembly is
-    allowed, and detaching it leaves a plain assembly.
+    allowed, and detaching it leaves single elements.
 
     Attributes
     ----------

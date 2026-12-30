@@ -334,7 +334,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
-  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
+  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach` (splits the asm too: single elements, gaps unlocked), `remove_instrument`,
   `instrument_results` (the kind's results, warnings first), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
   `instruments_from_file` (files.md; a kind in `RETIRED_KINDS`, #453, is left out of the instruments with a note: its assembly stays plain), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
   Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the

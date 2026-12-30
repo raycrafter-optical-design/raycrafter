@@ -4,7 +4,7 @@ view (``side_readouts.InstrumentCaption``, #459), where they have the plot's who
 
 The boxes are made for the instrument's kind (``raycrafter.core.instrument_kinds``): a number
 box for a number, a drop-down for a choice. Changed inputs are applied by Rebuild, which builds
-the instrument again from them; Detach makes it a plain assembly. A kind with more inputs than
+the instrument again from them; Detach makes it single elements. A kind with more inputs than
 the bar has room for (``MAX_INPUTS_ON_BAR``, e.g. the Newtonian telescope) shows an "Inputs…"
 pill instead, which opens them in a dialog that rebuilds on OK. A telescope also has its
 eyepiece and view beside it (``EyepieceBar``, #459), which rebuild at once. The rules are those
@@ -120,7 +120,7 @@ class InstrumentSettings(QWidget):
             lambda _checked: self.rebuild_requested.emit(self.input_values())
         )
         self.detach_button = QPushButton("Detach")
-        self.detach_button.setToolTip("Make it a plain assembly")
+        self.detach_button.setToolTip("Make it single elements")
         self.detach_button.clicked.connect(lambda _checked: self.detach_requested.emit())
         for button in (self.rebuild_button, self.detach_button):
             button.setFixedSize(BUTTON_WIDTH_PX, BOX_HEIGHT_PX)

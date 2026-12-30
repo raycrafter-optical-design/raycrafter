@@ -274,11 +274,18 @@ def test_an_instrument_alone_does_not_count_as_a_change_since_import():
 # ------------------------------------------------------------------ detach and remove
 
 
-def test_detach_leaves_a_plain_assembly_that_can_be_edited():
+def test_detach_leaves_single_elements_that_can_be_edited():
+    """The gaps stayed locked after Detach, in an assembly that had to be split as well."""
     model = model_with_relay()
+    model.set_gap_locked(1, True)  # behind the instrument: not its own gap
+    positions_mm = [element.z for element in model.state.elements]
     model.detach_instrument(1)
-    assert model.state.instruments == {}
-    assert model.assembly_name(0) == "4f relay"
+    assert model.state.instruments == {} and model.state.assembly_names == {}
+    assert [element.assembly_id for element in model.state.elements] == [None] * 3
+    assert [element.z for element in model.state.elements] == positions_mm
+    assert [gap.locked for gap in model.air_gaps()[:2]] == [False, True]
+    model.set_gap(0, 120.0)
+    assert model.air_gaps()[0].width_mm == pytest.approx(120.0)
     model.set_paraxial_lens(0, 30.0, 20.0)  # allowed now
     assert relay_lenses(model)[0].paraxial_focal_length_mm == 30.0
     with pytest.raises(ValueError, match="not part of an instrument"):
@@ -342,6 +349,7 @@ def test_a_gap_inside_an_instrument_points_to_its_inputs_not_to_split(edit):
 def test_a_gap_inside_a_plain_assembly_still_says_split_it():
     model = model_with_relay()
     model.detach_instrument(0)
+    model.make_assembly(0, 1)
     with pytest.raises(ValueError, match="split it"):
         model.set_gap(0, 120.0)
 
