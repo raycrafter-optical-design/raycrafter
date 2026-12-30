@@ -42,7 +42,7 @@ KINDS = (
     ErrorKind("source_tilt", TILTS, True, "{} tilted", "\u2032", 60.0),
     ErrorKind("lens", ACROSS, False, "Lens off centre", "mm"),
     ErrorKind("lens_along", ("gap_mm",), False, "Lens along the axis", "mm"),
-    ErrorKind("tilt", TILTS, False, "Lens tilted", "\u2032", 60.0),
+    ErrorKind("tilt", TILTS, False, "Lens or mirror tilted", "\u2032", 60.0),
     ErrorKind("focal", ("focal_length_percent",), False, "Focal length", "%"),
     ErrorKind("thickness", ("centre_thickness_mm",), False, "Thickness of the glass", "mm"),
     ErrorKind("wedge", ("wedge_x_deg", "wedge_y_deg"), False, "Wedge of the glass", "\u2032", 60.0),
@@ -62,7 +62,7 @@ class Cost:
 
 
 def kind_of(term: ErrorTerm) -> ErrorKind | None:
-    """The kind an error is of; None for one that is not told apart here (a mirror's)."""
+    """The kind an error is of; None for one that is not told apart here (a lens's turn)."""
     is_source = term.element_index == SOURCE_INDEX
     for kind in KINDS:
         if kind.of_source == is_source and term.error in kind.errors:

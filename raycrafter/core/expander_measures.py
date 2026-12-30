@@ -55,7 +55,7 @@ from raycrafter.core.searched_design import (
     build_design,
     median_error,
 )
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
@@ -228,6 +228,9 @@ def with_gap_longer(state: OpticalState, gap: int, change_mm: float) -> OpticalS
     return replace(state, elements=elements, image_z=state.image_z + change_mm)
 
 
+LEAST_SLOPE = 1e-10  # (1/mm per mm) that of lenses of 100 m: less is rounding
+
+
 @dataclass
 class Spacing:
     """The gap that is set, and how much the divergence changes with it (1/mm per mm)."""
@@ -237,13 +240,24 @@ class Spacing:
 
 
 def _powered(state: OpticalState) -> list[int]:
-    """The places of the lenses that are not windows: a design of the user's own may have those."""
-    return [place for place, each in enumerate(state.elements) if not is_window(each)]
+    """The places of the lenses, and of the curved mirrors: not of the windows, irises and fold mirrors that
+    a design of the user's own may have too."""
+    return [
+        place
+        for place, each in enumerate(state.elements)
+        if (isinstance(each, PlacedLens) and not is_window(each))
+        or (isinstance(each, PlacedMirror) and each.radius_mm is not None)
+    ]
 
 
 def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
     """The last gap between two lenses, unless another changes the divergence more than twice as
-    much. A gap that only has windows on one side changes nothing."""
+    much. A gap that only has windows on one side changes nothing.
+
+    Raises
+    ------
+    ValueError
+        If there are no two lenses, or no gap between them changes how parallel the light leaves."""
     lenses = _powered(state)
     if len(lenses) < 2:
         raise ValueError("it takes two lenses to set the light parallel by the gap between them")
@@ -257,6 +271,8 @@ def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
     steepest = int(np.nanargmax(np.abs(slopes)))
     if abs(slopes[steepest]) > 2.0 * abs(slopes[chosen]):
         chosen = steepest
+    if not abs(slopes[chosen]) > LEAST_SLOPE:
+        raise ValueError("no gap between the lenses changes how parallel the light leaves")
     return Spacing(lenses[0] + chosen, float(slopes[chosen]))
 
 

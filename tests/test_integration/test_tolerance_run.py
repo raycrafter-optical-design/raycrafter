@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_advice import MUST, advise, result_and_advice
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
@@ -266,6 +267,18 @@ def test_the_source_has_a_row_of_its_own_in_the_report():
     assert "<td>Input beam</td>" in page  # in the holder spec and in the method's table
     assert page.count("<td>Input beam</td>") == 2
     assert "placed across the axis to 0.1 mm" in page  # its basis, as a footnote
+
+
+@pytest.mark.parametrize("as_one", [False, True])
+def test_the_report_does_not_say_an_assembly_is_left_out_that_moved(as_one):
+    state = doublet_pair_state()
+    make_assembly(state, 0, 1, "Whole pair")
+    set_tolerances(state, included_tolerances=["decentre_mm"], assemblies_as_one=as_one)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    page = build_tolerance_report(result, "Pair", state)
+    assert ("an assembly moving as one body (its lenses" in page) != as_one
+    asked = page.split("Re-run the tolerance analysis with the ")[1].split(" held to")[0]
+    assert "Whole pair" not in asked and asked != "source"
 
 
 def test_the_monte_carlo_hands_out_its_results_as_it_goes():

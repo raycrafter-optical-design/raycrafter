@@ -166,9 +166,8 @@ class ToleranceDialog(ScrollingDialog):
             self.mount.addItem(preset.name, preset.key)
         self.mount.setPlaceholderText(OWN_VALUES)  # what no choice (index -1) shows
         self.mount.setToolTip(
-            "How the lenses are held. A design saved by RayCrafter 0.1.7 or earlier keeps the "
-            "numbers it was saved with: unless you changed them, those of custom machined "
-            "holders, the default then"
+            "How the lenses are held. A saved design keeps the numbers it was saved with. From "
+            "RayCrafter 0.1.8 or earlier they may be those of no choice here, as these have changed"
         )
         self.mount_support = QLabel()
         self.mount_support.setObjectName("hintLabel")

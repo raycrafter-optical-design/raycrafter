@@ -126,7 +126,8 @@ class ElementErrors:
         The back surface turned about its vertex, about the x and the y axis (a centring
         error of the glass).
     focal_length_percent : float
-        The focal length longer by this percentage: every radius scaled by (1 + it / 100).
+        The focal length longer by this percentage: the shape of every surface scaled by
+        (1 + it / 100), aspheric terms included, and the air inside the lens.
     centre_thickness_mm : float
         The first glass of the lens thicker by this much.
     gap_mm : float

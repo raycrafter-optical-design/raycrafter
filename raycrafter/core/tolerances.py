@@ -413,7 +413,8 @@ def body_tolerances(state: OpticalState, body: int) -> LensTolerances:
     members = [state.elements[index] for index in assembly_errors.bodies(state)[body]]
     if any(isinstance(each, PlacedLens) and is_objective(each) for each in members):
         values["decentre_mm"] = tolerances.objective_decentre_mm
-        basis["decentre_mm"] = OBJECTIVE_BASIS
+        is_default = tolerances.objective_decentre_mm == DEFAULT_OBJECTIVE_DECENTRE_MM
+        basis["decentre_mm"] = OBJECTIVE_BASIS if is_default else MOUNTING_BASIS
     return LensTolerances(**values, basis=basis)
 
 

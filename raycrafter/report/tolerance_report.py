@@ -342,7 +342,8 @@ def _one_lens_note(result: ToleranceResult) -> str:
     one lens's own are set through an AI assistant or a script (#255). The example names the
     lens whose error costs most."""
     ranked = result.ranked()
-    index = ranked[0].term.element_index if ranked else 0
+    of_parts = [each.term.element_index for each in ranked if each.term.element_index >= 0]
+    index = of_parts[0] if of_parts else 0  # not the source nor a whole assembly: they are no part
     lens = html.escape(result.name_of(index)) if result.element_names else "the first lens"
     return (
         '<div class="ask-ai"><b>Want to try a better holder for one lens, or a different spec '
@@ -492,7 +493,8 @@ def _method_html(result: ToleranceResult) -> str:
         "axis; tilt turns it about the middle of its thickness; a mirror is moved as one body, along "
         "the axis too, tipped, and turned in its mount, about the point where the axis meets it, "
         "while everything else stays put, so the light leaves the axis; wedge turns its back surface "
-        "(a centring error of the glass); a focal-length error scales every radius; a "
+        "(a centring error of the glass); a focal-length error scales the shape of every surface, "
+        "aspheric terms included, and the air inside a lens; a "
         "centre-thickness or gap error moves everything behind along the axis; a turn turns a "
         "cylindrical or rectangular lens about its own axis. The source "
         "(the scanner, input beam or object) may be off the axis, turned about where its light "
@@ -505,8 +507,13 @@ def _method_html(result: ToleranceResult) -> str:
         "<b>Left out</b>: surface form (irregularity, λ/4 for Thorlabs), glass index and its "
         "homogeneity, decentre between the two halves of a cemented doublet, coatings, mount stress "
         "and temperature; the detector's tilt; a stop off centre; a wave plate or polariser turned "
-        "from its angle; and an assembly moving as one body (its lenses move one by one). Allow some "
-        "margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
+        "from its angle"
+        + (
+            ""
+            if settings.get("assemblies")
+            else "; and an assembly moving as one body (its lenses move one by one)"
+        )
+        + ". Allow some margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
         "are taken as put in place, not as aligned afterwards.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]

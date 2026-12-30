@@ -696,8 +696,14 @@ def sections(
     them, as HTML."""
     if scene.detector.numerical_aperture is not None:
         plain = replace(scene, detector=replace(scene.detector, numerical_aperture=None))
+        end = "receiving guide" if scene.source_name == "guide" else "guide"  # not the first one
         return [
-            (key, title, reading, body.replace("detector", "guide").replace("Detector", "Guide"))
+            (
+                key,
+                title,
+                reading,
+                body.replace("detector", end).replace("Detector", end.capitalize()),
+            )
             for key, title, reading, body in sections(designs, plain, ray_diagrams)
         ]
     said = "".join(

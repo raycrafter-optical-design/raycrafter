@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest import mock
 
 import pytest
 
@@ -12,11 +13,19 @@ from raycrafter.control.tolerance_report_view import (
     ReportSnapshot,
     describe_open_report,
 )
-from raycrafter.core import bench_tolerances, collection_builds, collection_phantom, examples
+from raycrafter.core import (
+    assembly_errors,
+    bench_tolerances,
+    collection_builds,
+    collection_phantom,
+    examples,
+    tolerances,
+)
 from raycrafter.core.assemblies import make_assembly
 from raycrafter.core.bench_tolerances import IMAGE, LIGHT, PARALLEL, judged_by, scene_of_bench
 from raycrafter.core.collection_build_errors import ACROSS, ALL_WAYS, ALONG, FIXED, BuildErrors
 from raycrafter.core.collection_builds import BuildablePath, simulated
+from raycrafter.core.expander_measures import _powered, adjusted_gap
 from raycrafter.core.state import Detector, state_to_dict
 from raycrafter.report.bench_tolerance import light_report, parallel_report
 from raycrafter.report.tolerance_data import data_script, read_data
@@ -65,6 +74,38 @@ def test_what_each_design_is_judged_by(tissue):
     single.add_lens("AC254-050-A")
     single.autofocus()
     assert judged_by(single._state()) == IMAGE
+
+
+@pytest.mark.parametrize("behind", ["iris", "mirror"])
+def test_one_lens_is_no_beam_expander_whatever_stands_behind_it(behind):
+    """An iris or a fold mirror sets nothing parallel."""
+    made = Bench(empty=True)
+    made.add_lens("AC254-050-A")
+    state = made._state()
+    z_mm = state.elements[0].back_z + 40.0
+    state.fields = [replace(state.fields[0], diameter_mm=5.0)]
+    state.image_z = z_mm + 100.0
+    lone = expander()  # its light does leave parallel: only the parts are looked at
+    if behind == "iris":
+        made.add_aperture(z_mm, 12.0)
+    else:
+        made.add_mirror(z_mm)
+    state = made._state()
+    assert len(state.elements) == 2 and _powered(state) == [0] and _powered(lone) == [0, 1]
+    with pytest.raises(ValueError, match="two lenses"):
+        adjusted_gap(state, state.fields)
+
+
+def test_an_assembly_with_an_objective_says_where_its_limit_is_from():
+    state = expander()
+    make_assembly(state, 0, 1, "Whole")
+    body = next(iter(assembly_errors.bodies(state)))
+    with mock.patch.object(tolerances, "is_objective", lambda lens: True):
+        assumed = tolerances.body_tolerances(state, body)
+        state.tolerances = replace(state.tolerances, objective_decentre_mm=0.3)
+        given = tolerances.body_tolerances(state, body)
+    assert assumed.basis["decentre_mm"] == tolerances.OBJECTIVE_BASIS
+    assert given.decentre_mm == 0.3 and given.basis["decentre_mm"] == tolerances.MOUNTING_BASIS
 
 
 def test_a_relay_of_tilted_or_scanned_beams_is_no_beam_expander():
@@ -153,3 +194,21 @@ def test_an_open_light_report_is_stale_once_the_detector_changes(tissue):
 def test_the_page_can_be_read_again(tissue):
     data = read_data(data_script({"judged_by": "light on the detector"}, tissue, "Mine"))
     assert data.title == "Mine" and data.result["judged_by"] == "light on the detector"
+
+
+def test_from_a_fibre_into_a_guide_each_end_has_its_own_name(monkeypatch):
+    monkeypatch.setattr(collection_builds, "BUILDS", 12)
+    made = Bench(empty=True)
+    made.add_lens("ACL2520U-A")
+    made.flip_lens(0)
+    made.add_lens("ACL2520U-A")
+    made.set_light_guide(diameter_mm=1.0, numerical_aperture=0.3)
+    back_mm = made._state().elements[-1].back_z
+    made.set_image_z(back_mm + 16.0)
+    made.set_detector(shape="round", diameter_mm=3.0, acceptance_na=0.5)
+    page, _numbers = light_report(made._state(), "", BuildErrors(), FIXED, NOTHING)
+    assert "Receiving guide off centre" in page and "Guide off centre" in page
+    assert (
+        "guide to receiving guide" in page
+        and "etector" not in page.split("<body")[1].split("<script")[0]
+    )

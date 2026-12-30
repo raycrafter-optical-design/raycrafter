@@ -100,7 +100,7 @@ class ToleranceTools:
 
         decentre_mm, tilt_deg (degrees: 3 arcminutes is 0.05) and gap_mm are the mounting
         tolerances of every lens and mirror without its own. mount sets those three by kind of mount:
-        thorlabs_parts (the default: SM lens tubes; in a cage give gap_mm 0.5 too) or
+        thorlabs_parts (the default: SM lens tubes) or
         custom_machined (bores and holders); one given too replaces the mount's. compensator_gaps: element indices whose
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
         unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
