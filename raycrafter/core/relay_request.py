@@ -144,6 +144,18 @@ class RelayRequest(SearchLimits):
         return "the back aperture" if self.next_mirror is None else "the next mirror"
 
     @property
+    def takes_beam_mm(self) -> float | None:
+        """The widest beam that what the light goes to takes in; None for a next mirror that is not named."""
+        from raycrafter.core.scan_lens_request import widest_beam_mm
+        from raycrafter.lenscatalog.scanners import find_scanner
+
+        if self.next_mirror is None:
+            return self.back_aperture_mm
+        if self.next_mirror == PLAIN:
+            return None
+        return float(widest_beam_mm(find_scanner(self.next_mirror), 0.0))
+
+    @property
     def clear_diameter_needed_mm(self) -> float:
         """The width of the light at the first lens, with the mirror as near as it may be."""
         assert self.field_deg is not None and self.beam_diameter_mm is not None

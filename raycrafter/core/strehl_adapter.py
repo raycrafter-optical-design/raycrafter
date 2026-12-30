@@ -16,8 +16,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-import numpy as np
-
 from raycrafter.core.adjustments import (
     CENTRING,
     GAP,
@@ -26,11 +24,12 @@ from raycrafter.core.adjustments import (
     travel_words,
 )
 from raycrafter.core.black_box_notes import past_vendor_field
-from raycrafter.core.build_limits import SCANNER_ADJUSTED, SET_TO_MM, limits_of
+from raycrafter.core.build_limits import FROM_SCANNER, MOVES, SET_TO_MM, limits_of
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.scanner_figures import ScannerFigures, setting_steps
 from raycrafter.core.search_adapter import (
     News,
     Teller,
@@ -337,9 +336,10 @@ class Reporter:
             low=low,
             high=high,
             builds=() if as_built is None else tuple(round(each, 3) for each in as_built.each),
-            builds_set=()
+            builds_unset=()
             if as_built is None
-            else tuple(round(each, 3) for each in as_built.each_with_source_set),
+            else tuple(round(each, 3) for each in as_built.each_unset),
+            scanner=None if as_built is None else as_built.scanner,
             places=self.places(design),
             curve=self.curve(design),
             drawing=drawing_of(
@@ -347,7 +347,10 @@ class Reporter:
             ),
             tie_group=group,
             facts=self._every_fact(design),
-            adjustments=() if advice is None else _adjustments(advice, as_built, focuses, set_gap),
+            adjustments=(
+                *self._scanner_steps(as_built),
+                *(() if advice is None else _adjustments(advice, as_built, focuses, set_gap)),
+            ),
             adjustments_known=advice is not None,
             advice=()
             if advice is None
@@ -370,16 +373,52 @@ class Reporter:
             words = f"Strehl ratio {GOOD_STREHL:g} or more"
             name = "Builds that are sharp" if self.has_image else "Builds that are good"
             facts.append(Fact(name, good, words))
-            if as_built.each_with_source_set:
-                set_to = float(np.median(as_built.each_with_source_set))
-                facts.append(
-                    Fact(
-                        SCANNER_ADJUSTED,
-                        f"{set_to:.2f}",
-                        f"in practice, once the scanner is within {SET_TO_MM:g} mm of its place",
-                    )
-                )
+            if as_built.scanner is not None:
+                facts[0:0] = self._scanner_facts(as_built.scanner)
         return (*facts, *others)
+
+    @property
+    def _light_goes_onto(self) -> str:
+        """Where a relay brings the light; empty for another search."""
+        return getattr(self.request, "arrives_at", "")
+
+    def _scanner_facts(self, scanner: ScannerFigures) -> list[Fact]:
+        """The light that arrives, which no Strehl ratio shows, and whether the scanner must be movable."""
+        facts = []
+        if scanner.knows_light:
+            before = f"; {100.0 * scanner.light_unset:.0f} % before the scanner is set"
+            facts.append(
+                Fact(
+                    f"Light into {self._light_goes_onto}".replace("into the next", "onto the next"),
+                    f"{100.0 * scanner.light:.0f} %",
+                    "at the worst angle, in the middle build"
+                    + (before if scanner.is_moved else ""),
+                )
+            )
+        does = "adds" if scanner.is_moved else "would add"
+        gain = (
+            f"setting it {does} {scanner.gain:.2f} to the Strehl ratio"
+            if scanner.needs_centring
+            else f"setting it {does} nothing to speak of to the Strehl ratio"
+        )
+        return [*facts, Fact("Scanner", scanner.label, gain)]
+
+    def _scanner_steps(self, as_built: AsBuilt | None) -> tuple[Adjustment, ...]:
+        """How the scanner is set, before anything else is."""
+        if as_built is None or as_built.scanner is None:
+            return ()
+        scanner = as_built.scanner
+        steps = setting_steps(scanner, self._light_goes_onto)
+        gains = [""] * len(steps)
+        if steps and scanner.knows_light:
+            gains[-1] = (
+                f"The light goes from {100.0 * scanner.light_unset:.0f} to "
+                f"{100.0 * scanner.light:.0f} % at the worst angle."
+            )
+        return tuple(
+            Adjustment(what, travel_mm, SET_TO_MM, gain)
+            for (what, travel_mm), gain in zip(steps, gains, strict=True)
+        )
 
     def _notes(self, design: FoundDesign) -> tuple[str, ...]:
         notes = [*design.notes, *design.measures.transmission_notes]
@@ -527,6 +566,13 @@ class Reporter:
         """What the list is ordered by, in one line."""
         by = "the Strehl ratio in practice" if built else "the Strehl ratio of the design"
         said = f"In order of {by}, {self.judged_at}."
+        limits = getattr(self.request, "build_limits", None)
+        if built and limits is not None and limits.source_name == FROM_SCANNER:
+            said += (
+                f" The scanner is set in {MOVES[limits.source_moves]} first."
+                if limits.with_source_moved() is not limits
+                else " The scanner stays where it was put."
+            )
         if has_ties:
             said += " Equally good: too close to tell apart, so choose by size or lens count."
         return said

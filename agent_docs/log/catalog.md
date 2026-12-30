@@ -420,3 +420,8 @@ D: if it is first, the advice names it for its number of lenses, though a shorte
 261229 D: list ranks by the median still; list and page show the distribution (Rob: "the distribution is what matters").
 261229 N: page judged the on-bench design first: scanner along axis cost 0. W: its source is the laser. Now `ComparedDesign.judged`.
 261230 D: review before the merge: a collimator's builds are of the bench as it stands, not of the lens turned round (the source limit moved the parallel beam: 0.39 for 0.53 at 0.5 mm). A relay's distortion is against f-tan, as its ideal lens images. A results file: unknown fields passed over in a report, never on a bench.
+
+### 261230 Relays are ranked with the scanner set as the user can set it (#625)
+D: the form asks how the scanner can be moved: nothing, x and y (default), or z too. Builds are ranked with it set by what is seen on the bench (beam centred on the back aperture; standing still while scanning), not to its drawn place. The light into the aperture stands beside the Strehl ratio; a design is labelled as needing x-y centring where that adds 0.02 or more, with a filter, not in lists apart.
+W: Rob: "adjust scanner" is too vague, and not all scanners can be moved. Of eight relays (5x, 13 deg, 1 mm off) x-y took the light from about 70 to 93-97 %, z added up to 5 %; the Strehl ratio gained up to 0.14 from x-y in three and nothing in five, nothing from z. Clipping raises the Strehl ratio, so it alone misleads.
+N: the relays to build in full were chosen by a model of the builds that disagreed with them; 15 quick builds replace it. A fixed scanner with the objective moved instead was not simulated.

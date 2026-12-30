@@ -5,10 +5,9 @@
 (``BuildLimits.put_on``) before its builds are made: so a tolerance analysis of it, once it is on the
 bench, begins with the same. What makers state of their lenses, and what the user set for one lens, stays.
 
-**A scanner** that is relayed may be up to 1 mm off, across and along the axis. As it is easily moved, the
-builds are then made once more with it set to within ``SET_TO_MM`` of its place, all other errors as they
-were (``with_source_set``). A user who watches the image while moving the scanner can do a little better, as
-that makes up for some of the lenses' errors too.
+**A scanner** that is relayed may be up to 1 mm off, across and along the axis. The form asks how it can
+be moved (``source_moves``): not at all, in x and y, or in z too. The designs are ranked by builds in which it
+is set as far as that goes (``scanner_setting``, #625); the same builds with it left alone are made as well.
 
 It has no Qt code.
 """
@@ -20,7 +19,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
-from raycrafter.core.search_form import Box, Row, Values, number
+from raycrafter.core.search_form import CHOICE, Box, Row, Values, number
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import (
     DEFAULT_DECENTRE_MM,
@@ -31,7 +30,10 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_TILT_DEG,
 )
 
-SCANNER_ADJUSTED = "With the scanner adjusted"  # the name of that figure
+SCANNER_ADJUSTED = "With the scanner adjusted"  # that figure in searches saved before #625
+FIXED_THERE, IN_XY, IN_XYZ = "none", "xy", "xyz"
+MOVES = {FIXED_THERE: "nothing", IN_XY: "x and y", IN_XYZ: "x, y and z"}
+SCANNER_MOVES = "scanner_moves"  # the box of the form, and the name in ``build_errors``
 SCANNER_OFF_MM = 1.0
 SET_TO_MM = 0.1  # how well a scanner is set to its place by hand, across and along the axis
 ARCMIN_PER_DEG = 60.0
@@ -53,6 +55,8 @@ class BuildLimits:
         What the light comes from: across the axis, and its distance to the first lens.
     source_name : str
         What that is called: "Beam", "Scanner", "Source" or "Object".
+    source_moves : str
+        Of a scanner: how it can be moved once all is built, one of ``MOVES``.
     """
 
     lens_mm: float = DEFAULT_DECENTRE_MM
@@ -61,6 +65,7 @@ class BuildLimits:
     source_mm: float = DEFAULT_SOURCE_DECENTRE_MM
     source_along_mm: float = DEFAULT_SOURCE_GAP_MM
     source_name: str = FROM_BEAM
+    source_moves: str = FIXED_THERE
 
     @property
     def mount(self) -> MountPreset:
@@ -74,8 +79,8 @@ class BuildLimits:
 
     @property
     def can_set_source(self) -> bool:
-        """True for a scanner that is off by more than it can be set to: the builds are also made with it
-        set."""
+        """True for a scanner that is off by more than it can be set to: the builds are made with it set and
+        without."""
         return (
             self.source_name == FROM_SCANNER
             and max(self.source_mm, self.source_along_mm) > SET_TO_MM
@@ -88,6 +93,13 @@ class BuildLimits:
             source_mm=min(self.source_mm, SET_TO_MM),
             source_along_mm=min(self.source_along_mm, SET_TO_MM),
         )
+
+    def with_source_moved(self) -> BuildLimits:
+        """These, with the scanner set to its place in the directions that it can be moved in."""
+        if not self.can_set_source or self.source_moves == FIXED_THERE:
+            return self
+        near = self.with_source_set()
+        return near if self.source_moves == IN_XYZ else replace(self, source_mm=near.source_mm)
 
     def put_on(self, state: OpticalState) -> OpticalState:
         """The design with these as its tolerances; ``state`` itself is not changed."""
@@ -113,11 +125,19 @@ class BuildLimits:
             f"lenses \u00b1 {self.lens_mm:g} mm off centre, \u00b1 {self.lens_along_mm:g} mm along the axis, "
             f"tilted \u00b1 {self.tilt_arcmin:g}\u2032; {self.source_name.lower()} "
             f"\u00b1 {self.source_mm:g} mm off centre, \u00b1 {self.source_along_mm:g} mm along the axis{turned}"
+            + (
+                f"; the scanner can be moved in {MOVES[self.source_moves]}"
+                if self.source_name == FROM_SCANNER
+                else ""
+            )
         )
 
 
 SCANNER_LIMITS = BuildLimits(
-    source_mm=SCANNER_OFF_MM, source_along_mm=SCANNER_OFF_MM, source_name=FROM_SCANNER
+    source_mm=SCANNER_OFF_MM,
+    source_along_mm=SCANNER_OFF_MM,
+    source_name=FROM_SCANNER,
+    source_moves=IN_XY,
 )
 SOURCE_LIMITS = BuildLimits(source_name=FROM_SOURCE)
 OBJECT_LIMITS = BuildLimits(source_name=FROM_OBJECT)
@@ -133,7 +153,7 @@ GIVEN = {
 BEFORE_ROWS = {LENS: 0.15, LENS_ALONG: 0.1, TILT: 10.0, SOURCE: 0.1, SOURCE_ALONG: 0.5}
 
 
-def limits_given(given: Mapping[str, float] | None, start: BuildLimits) -> BuildLimits:
+def limits_given(given: Mapping[str, Any] | None, start: BuildLimits) -> BuildLimits:
     """``start`` with those that a script or an agent gave in place of its own.
 
     Raises
@@ -145,13 +165,22 @@ def limits_given(given: Mapping[str, float] | None, start: BuildLimits) -> Build
         return start
     if not isinstance(given, Mapping):
         raise ValueError(f"build_errors needs named values ({{...}}), not {given!r}")
+    names = [*GIVEN, *([SCANNER_MOVES] if start.source_name == FROM_SCANNER else [])]
+    changes: dict[str, Any] = {}
     for name, value in given.items():
-        if name not in GIVEN:
-            raise ValueError(f"build_errors has no {name!r}; it has {', '.join(GIVEN)}")
+        if name not in names:
+            raise ValueError(f"build_errors has no {name!r}; it has {', '.join(names)}")
+        if name == SCANNER_MOVES:
+            if value not in MOVES:
+                raise ValueError(
+                    f"build_errors {name} must be one of {', '.join(MOVES)}, not {value!r}"
+                )
+            changes["source_moves"] = value
+            continue
         is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
         if not is_number or not 0.0 <= value <= GIVEN[name]:  # NaN is not either
             raise ValueError(f"build_errors {name} must be 0 to {GIVEN[name]:g}, not {value!r}")
-    changes: dict[str, Any] = {name: float(value) for name, value in given.items()}
+        changes[name] = float(value)
     return replace(start, **changes)
 
 
@@ -165,6 +194,7 @@ def limits_of(values: Mapping[str, Any], source_name: str) -> BuildLimits:
         asked[SOURCE],
         asked[SOURCE_ALONG],
         source_name,
+        values.get(SCANNER_MOVES, FIXED_THERE) if source_name == FROM_SCANNER else FIXED_THERE,
     )
 
 
@@ -190,6 +220,20 @@ def limit_rows(source_name: str = FROM_BEAM, shown: Any = None) -> tuple[Row, ..
 
     start = SCANNER_LIMITS if source_name == FROM_SCANNER else BuildLimits(source_name=source_name)
     is_scanner = source_name == FROM_SCANNER
+    scanner = Row(
+        "scanner_moves",
+        "Scanner can be moved in",
+        (
+            Box(
+                SCANNER_MOVES,
+                CHOICE,
+                IN_XY,
+                choices=tuple(MOVES.items()),
+                tip="How you can move the scanner once all is built: designs are ranked by it",
+            ),
+        ),
+        shown=shown or always,
+    )
     return (
         Row(
             "build_lenses",
@@ -214,7 +258,8 @@ def limit_rows(source_name: str = FROM_BEAM, shown: Any = None) -> tuple[Row, ..
                 _box(SOURCE, start.source_mm, "Across the axis"),
                 _box(SOURCE_ALONG, start.source_along_mm, "Along the axis", "along"),
             ),
-            "shown with it set right too" if is_scanner else "in the simulated builds",
+            "before it is adjusted" if is_scanner else "in the simulated builds",
             shown=shown or always,
         ),
+        *([scanner] if is_scanner else []),
     )

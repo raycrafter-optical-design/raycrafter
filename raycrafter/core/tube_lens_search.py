@@ -46,7 +46,7 @@ import numpy as np
 
 from raycrafter.core import fast_trace
 from raycrafter.core.adjustments import AdjustmentAdvice, imaging_advice
-from raycrafter.core.build_limits import FROM_SOURCE
+from raycrafter.core.build_limits import FIXED_THERE, FROM_SOURCE, IN_XY
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.lens_search import Coverage, Found, SearchTask, search
@@ -59,6 +59,7 @@ from raycrafter.core.oriented_lenses import (
     lenses_for_search,
 )
 from raycrafter.core.relay_request import RelayRequest
+from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
     BestSoFar,
     StepShares,
@@ -537,12 +538,15 @@ def advice_for_image(
     """What to make adjustable in a design with an image, judged as its builds are: a collimator with
     its source where the errors put it, not with the parallel beam moved instead (#611)."""
     assert design.state is not None
+    state = design.state
+    if request.build_limits.can_set_source:  # the scanner is set before anything else is
+        state = request.build_limits.with_source_moved().put_on(state)
     if request.build_limits.source_name == FROM_SOURCE:
         from raycrafter.core.turned_design import advice_for_collimator
 
         assert isinstance(request, TubeLensRequest)
         return advice_for_collimator(design.state, request, progress, stop)
-    return imaging_advice(design.state, as_built_wavelengths(request), progress=progress, stop=stop)
+    return imaging_advice(state, as_built_wavelengths(request), progress=progress, stop=stop)
 
 
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
@@ -572,7 +576,9 @@ def _add_as_built(
     assert design.state is not None
     limits = request.build_limits
     design.state = limits.put_on(design.state)
-    both = 0.5 if limits.can_set_source else 1.0
+    setter = _scanner_setter(design, request) if limits.can_set_source else None
+    both = 0.5 if setter is not None else 1.0
+    is_moved = limits.source_moves != FIXED_THERE
     try:
         judged = design.state
         if limits.source_name == FROM_SOURCE:  # a collimator, looked for the other way round
@@ -587,21 +593,40 @@ def _add_as_built(
             lambda fraction, text: progress(both * fraction, text),
             stop,
             lambda so_far: _is_behind(so_far, best),
+            setter if is_moved else None,
         )
-        if limits.can_set_source:  # the same builds, as the random numbers are the same
-            built.each_with_source_set = as_built(
-                limits.with_source_set().put_on(design.state),
+        if setter is not None:  # the same builds, as the random numbers are the same
+            other = as_built(
+                judged,
                 as_built_wavelengths(request),
                 built.builds,
                 lambda fraction, text: progress(both * (1.0 + fraction), text),
                 stop,
+                setter=None if is_moved else setter,
             ).each
+            unset, as_set = (other, built.each) if is_moved else (built.each, other)
+            built.each_unset = unset if is_moved else []
+            built.scanner = setter.figures(limits.source_moves, unset, as_set)
         if judged is not design.state and built.adjusted_gap is not None:
             number = len(design.parts) - built.adjusted_gap  # counted from the other end
             built = replace(built, adjusted_gap=number or None)
         design.measures.as_built = built
     except ValueError as reason:
         design.notes.append(f"Not judged as built: {reason}")
+
+
+def _scanner_setter(design: FoundDesign, request: AnyRequest) -> ScannerSetter:
+    """What sets the scanner in the builds of a design; one that cannot be moved is centred too, to see what
+    that would be worth."""
+    assert design.state is not None
+    limits = request.build_limits
+    moves = IN_XY if limits.source_moves == FIXED_THERE else limits.source_moves
+    relay = getattr(design, "relay", None)
+    if relay is None or not isinstance(request, RelayRequest):
+        return ScannerSetter(design.state, limits, moves)
+    return ScannerSetter(
+        design.state, limits, moves, True, request.takes_beam_mm, float(relay.beam_mm)
+    )
 
 
 def _expected_error(error_waves: float, spherical_sizes_waves: float) -> float:

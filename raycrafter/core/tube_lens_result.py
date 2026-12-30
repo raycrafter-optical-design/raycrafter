@@ -13,7 +13,7 @@ from pathlib import Path
 
 from raycrafter.core import project_file
 from raycrafter.core.adjustments import AdjustmentAdvice
-from raycrafter.core.build_limits import SET_TO_MM, BuildLimits
+from raycrafter.core.build_limits import FIXED_THERE, MOVES, SET_TO_MM, BuildLimits
 from raycrafter.core.lens_counts import LensCountQuality, lens_count_table
 from raycrafter.core.lens_search import FIRST_GAP_SHARES, Coverage
 from raycrafter.core.named_designs import NamedDesign
@@ -414,8 +414,10 @@ def tolerance_sentence(limits: BuildLimits, has_image: bool = True) -> str:
     )
     if limits.can_set_source:
         said += (
-            "The same builds were made again with the scanner set to within "
-            f"{SET_TO_MM:g} mm of its place (as_built.each_with_source_set). "
+            "The scanner stays where it was put (as_built.scanner says what centring it would add). "
+            if limits.source_moves == FIXED_THERE
+            else f"In each the scanner is set in {MOVES[limits.source_moves]}, to within {SET_TO_MM:g} mm "
+            "(as_built.each_unset: the same builds without that; as_built.scanner: what it does). "
         )
     return said + (
         "The image plane is refocused in each build, and one gap is set for the best image where "

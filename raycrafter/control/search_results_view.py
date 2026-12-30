@@ -66,6 +66,7 @@ NOT_FOR_AGENTS = (
     "lengths",
     "builds",
     "builds_set",
+    "builds_unset",
 )  # of a design: they are for the figures
 ALL = "all"  # instead of the keys of designs: every one in full, and what was searched
 # What a design that is not given in full has, and how many of its facts, as beside its drawing

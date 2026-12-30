@@ -124,15 +124,32 @@ def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) ->
         first.append(rest.pop(0))
     count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
     if rest:
-        second = [f"+ {' + '.join(rest)}", length]
+        second = [f"+ {' + '.join(rest)}", length, *scanner_words(design)]
     else:
         second = [
             design.title or count,
             f"or {design.also}" if design.also else "",
             length,
+            *scanner_words(design),
             "" if design.title else design.makers,
         ]
     return " + ".join(first), DOT.join(word for word in second if word)
+
+
+def scanner_words(design: ReportedDesign) -> list[str]:
+    """That the scanner must be centred, for the second line."""
+    needs = design.scanner is not None and design.scanner.needs_centring
+    return ["centre x, y"] if needs else []
+
+
+def under_the_figure(measure: Measure, design: ReportedDesign) -> str:
+    """What stands under a design's figure: that in practice, and the light that a relay brings, which the
+    Strehl ratio does not show."""
+    words = practice_words(measure, design, brief=True)
+    scanner = design.scanner
+    if scanner is None or not scanner.knows_light:
+        return words
+    return DOT.join(each for each in (words, f"{100.0 * scanner.light:.0f} % light") if each)
 
 
 def fitted(words: str, width_px: float, metrics: QFontMetrics) -> str:
@@ -187,6 +204,9 @@ def compared_figures(
         return None if words is None else float(words.removesuffix(unit))
 
     known = [(fact.name, fact.value, fact.detail) for fact in design.facts]
+    unset, as_set = design.builds, design.builds_set
+    if design.builds_unset:  # ranked by the builds with the scanner set
+        unset, as_set = design.builds_unset, design.builds
     if not practice and measure.name not in LIGHT_NAMES and design.value is not None:
         shown = f"{design.value:.{measure.decimals}f}{measure.unit}"
         known.insert(0, (measure.name, shown, "what the search ranks by"))
@@ -199,8 +219,9 @@ def compared_figures(
         colour_count=len(wavelengths_nm),
         light_percent=design.value if measure.name in LIGHT_NAMES else None,
         light_name=measure.name if measure.name in LIGHT_NAMES else LIGHT_NAMES[0],
-        builds=tuple(filter(math.isfinite, design.builds)) if practice else (),
-        builds_set=tuple(filter(math.isfinite, design.builds_set)) if practice else (),
+        builds=tuple(filter(math.isfinite, unset)) if practice else (),
+        builds_set=tuple(filter(math.isfinite, as_set)) if practice else (),
+        scanner=design.scanner,
         wavelengths_nm=tuple(wavelengths_nm),
         facts=tuple(known),
     )
@@ -484,7 +505,7 @@ class _Rows(QStyledItemDelegate):
             shows_builds=True,
         )
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        practice = practice_words(report.measure, design, brief=True)
+        practice = under_the_figure(report.measure, design)
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         if practice:
             under = QRectF(columns.value.left(), below.top(), columns.value.width(), 17)
@@ -530,6 +551,7 @@ class DesignList(QListWidget):
         # What is ticked in each report that was shown, so that it is there on coming back
         self._ticks: dict[int, tuple[SearchReport, set[str]]] = {}
         self.report: SearchReport | None = None
+        self.only_fixed = False  # leave out those that need the scanner centred
         self.row_height = SHORTEST_ROW_PX
         self.pixels_per_mm = 1.0
         self.widest_px = math.inf  # of the drawings, at that scale
@@ -573,7 +595,7 @@ class DesignList(QListWidget):
         widths = [float(VALUE_PX)]
         for design in self.report.everything:
             widths.append(bold.horizontalAdvance(design_figures(measure, design, brief=True)))
-            words = practice_words(measure, design, brief=True)
+            words = under_the_figure(measure, design)
             widths.append(small.horizontalAdvance(words))
         return max(widths) + 2.0
 
@@ -584,7 +606,7 @@ class DesignList(QListWidget):
         self.tick_boxes = {}
         self.clear()
         heading = ""
-        for design in report.everything:
+        for design in self.listed:
             if heading_of(design, report) != heading:
                 heading = heading_of(design, report)
                 self._add_heading(heading)
@@ -609,9 +631,29 @@ class DesignList(QListWidget):
             self._add_tick_box(item, design)
         self._show_ticks()
         self._fit()
-        if report.everything:
-            self.choose(report.everything[0].key)
+        if self.listed:
+            self.choose(self.listed[0].key)
             self.scrollToTop()
+
+    @property
+    def listed(self) -> list[ReportedDesign]:
+        """The report's designs, without those that the user leaves out."""
+        if self.report is None:
+            return []
+        return [
+            each
+            for each in self.report.everything
+            if not (self.only_fixed and each.scanner is not None and each.scanner.needs_centring)
+        ]
+
+    def show_only_fixed(self, only_fixed: bool) -> None:
+        """List only the designs that are as sharp with a fixed scanner, or all again."""
+        self.only_fixed = only_fixed
+        if self.report is not None:
+            self.update_report(self.report)
+            if not self.chosen_key and self.listed:
+                self.choose(self.listed[0].key)
+        self.ticks_changed.emit()
 
     def update_report(self, report: SearchReport) -> None:
         """List this report in place of the last one, which it adds designs to: what was ticked and
@@ -645,7 +687,7 @@ class DesignList(QListWidget):
         """The designs that are ticked, in the order of the list."""
         if self.report is None:
             return []
-        return [design.key for design in self.report.everything if design.key in self._ticked]
+        return [design.key for design in self.listed if design.key in self._ticked]
 
     def clear_ticks(self) -> None:
         """Untick every design of every report: a new search starts."""
@@ -719,7 +761,7 @@ class DesignList(QListWidget):
         designs are nearly as high as long, as round a cube, the rows are taller for it."""
         if self.report is None or not self.count():
             return
-        designs = self.report.everything
+        designs = self.listed
         viewport = self.viewport()
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2

@@ -66,7 +66,7 @@ class ScanRelayMethods:
         as_built: bool = True,
         as_built_builds: int = 30,
         adjustments: bool = True,
-        build_errors: Mapping[str, float] | None = None,
+        build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -126,7 +126,9 @@ class ScanRelayMethods:
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
-            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1).
+            the scanner ``source_mm`` and ``source_along_mm`` (1 and 1), and
+            ``scanner_moves``, how it can be moved once built, by which the designs are ranked:
+            "none", "xy" (the default) or "xyz".
         suppliers, preferred_supplier, preference_margin_percent, smallest_diameter_mm,
         largest_diameter_mm, any_coating, leave_out, largest_gdd_fs2, pulse_fs, longest_pulse_fs,
         pulse_wavelength_nm, designs, as_built, as_built_builds, adjustments, save_folder,

@@ -27,7 +27,8 @@ from raycrafter.core.fast_trace import Light
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.quick_builds import Builds, simulated_builds
+from raycrafter.core.quick_builds import Builds, Setter, simulated_builds
+from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
 from raycrafter.core.transmission import compute_transmission
@@ -106,9 +107,11 @@ class AsBuilt:
         The same builds at each place of the image, or of an expander at each wavelength.
     each : list of float
         The worst Strehl ratio of every build.
-    each_with_source_set : list of float
-        The same builds with the scanner set to its place (``build_limits``); empty for a search
-        without one.
+    each_unset : list of float
+        The same builds with the scanner left where it was put; empty for a search without one, or if it
+        cannot be moved.
+    scanner : ScannerFigures or None
+        What setting the scanner does (``scanner_setting``).
     """
 
     median_strehl: float
@@ -123,7 +126,8 @@ class AsBuilt:
     adjusted_gap: int | None = None
     by_place: list[AsBuiltAt] = field(default_factory=list)
     each: list[float] = field(default_factory=list)
-    each_with_source_set: list[float] = field(default_factory=list)
+    each_unset: list[float] = field(default_factory=list)
+    scanner: ScannerFigures | None = None
 
 
 @dataclass
@@ -447,6 +451,7 @@ def as_built(
     progress: Callable[[float, str], None] | None = None,
     stop: Callable[[], bool] | None = None,
     is_behind: Callable[[AsBuilt], bool] | None = None,
+    setter: Setter | None = None,
 ) -> AsBuilt:
     """The quality of a design as built: the builds of the tolerance analysis's Monte Carlo, with
     the design's default tolerances and mount, judged at ``wavelengths_nm``. They are traced with
@@ -467,6 +472,8 @@ def as_built(
     is_behind : callable, optional
         Asked of the numbers so far after every ``FEWEST_BUILDS`` builds; True ends it there, to
         save the time of a design that is clearly behind another.
+    setter : Setter, optional
+        As for ``quick_builds.simulated_builds``.
 
     Raises
     ------
@@ -489,7 +496,7 @@ def as_built(
     # (the catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
     gc.freeze()
     try:
-        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell):
+        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell, setter):
             gc.collect()
             found = _as_built_of(so_far, wavelengths)
             if is_behind is not None and is_behind(found):

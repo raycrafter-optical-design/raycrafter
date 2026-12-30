@@ -21,7 +21,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
-from raycrafter.core.build_limits import SCANNER_ADJUSTED
+from raycrafter.core.build_limits import IN_XYZ, MOVES, SCANNER_ADJUSTED
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -29,6 +29,7 @@ from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.image_scene import F_THETA, ImageScene
 from raycrafter.core.relay_measures import share_inside
 from raycrafter.core.relay_symmetric import is_symmetric_bench
+from raycrafter.core.scanner_figures import setting_steps
 from raycrafter.core.search_forms import SCAN_LENS, TUBE_LENS
 from raycrafter.core.single_errors import KIND, KINDS, Cost, SingleErrors, room
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
@@ -88,12 +89,24 @@ class ImagingDesign(Lettered):
 
     @property
     def reach(self) -> float:
-        """The Strehl ratio that nine builds in ten have at least."""
+        """The Strehl ratio that nine builds in ten have at least, as the design is judged."""
+        return float(np.percentile(self.judged_builds, 10))
+
+    @property
+    def judged_builds(self) -> tuple[float, ...]:
+        """The builds that the search ranks by: with the scanner set, if it can be."""
+        scanner = self.figures.scanner
+        is_set = scanner is not None and scanner.is_moved and self.figures.builds_set
+        return self.figures.builds_set if is_set else self.figures.builds
+
+    @property
+    def reach_unset(self) -> float:
+        """``reach`` with the scanner left where it was put."""
         return float(np.percentile(self.figures.builds, 10))
 
     @property
     def middle(self) -> float:
-        return float(np.median(self.figures.builds))
+        return float(np.median(self.judged_builds))
 
     @property
     def reach_set(self) -> float | None:
@@ -276,7 +289,11 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
         lines.append("No single error within its limit costs any sharpness worth speaking of.")
     if minds:
         lines.append(f"The one error that costs the most: {'; '.join(minds)}.")
-    lines += filter(None, [_light_line(designs, scene), _symmetry_line(designs)])
+    scanner_lines = _scanner_lines(designs, scene)
+    light = "" if scanner_lines else _light_line(designs, scene)
+    lines += filter(None, [*scanner_lines, light, _symmetry_line(designs)])
+    if scanner_lines:
+        return lines
     if all(each.reach_set is not None for each in designs):
         gaining = [each for each in designs if (each.reach_set or 0.0) - each.reach >= WORTH_SAYING]
         found = [
@@ -290,6 +307,64 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
             )
         else:
             lines.append("Adjusting the scanner's position gains little sharpness.")
+    return lines
+
+
+def _scanner_lines(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
+    """Which designs need the scanner moved, how that is done on the bench, and the light it brings."""
+    figures = {
+        each.letter: each.figures.scanner for each in designs if each.figures.scanner is not None
+    }
+    known = [each for each in designs if each.letter in figures]
+    if not known:
+        return []
+    onto = f"the {scene.goes_onto}" if scene.is_relay else ""
+    needing = [each for each in known if figures[each.letter].needs_centring]
+    others = [each for each in known if each not in needing]
+    lines = []
+    if needing:
+        gains = listed(
+            [f"{each.badge} (Strehl ratio {figures[each.letter].gain:+.2f})" for each in needing]
+        )
+        lines.append(f"<b>The scanner must be centred in x and y</b> for {gains}.")
+    if others:
+        verb = "is" if len(others) == 1 else "are"
+        lines.append(
+            f"{listed([each.badge for each in others])} {verb} <b>as sharp with a fixed scanner</b>."
+        )
+    light = [each for each in known if figures[each.letter].knows_light]
+    if light:
+        shares = [
+            f"{100.0 * figures[each.letter].light:.0f}\u00a0% for {each.badge}"
+            + (
+                f" (from {100.0 * figures[each.letter].light_unset:.0f}\u00a0%)"
+                if figures[each.letter].is_moved
+                else ""
+            )
+            for each in light
+        ]
+        how = (
+            "once the scanner is set"
+            if figures[light[0].letter].is_moved
+            else "with the scanner fixed"
+        )
+        lines.append(
+            f"<b>Light into {onto}</b> at the worst angle, {how}: {listed(shares)}. The Strehl ratio does "
+            "not show this."
+        )
+    first = figures[known[0].letter]
+    travels = [[travel for _what, travel in setting_steps(each, onto)] for each in figures.values()]
+    steps = [
+        f"{html.escape(what)} (allow \u00b1{max(each[number] for each in travels):g} mm)."
+        for number, (what, _travel) in enumerate(setting_steps(first, onto))
+    ]
+    if steps:
+        pair = (
+            " With two mirrors apart, z is a compromise between them."
+            if onto and first.moves == IN_XYZ
+            else ""
+        )
+        lines.append(f"<b>To set the scanner:</b> {' '.join(steps)}{pair}")
     return lines
 
 
@@ -351,20 +426,25 @@ def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     """Every simulated build as a dot."""
     strips = []
     for each in designs:
+        scanner = each.figures.scanner
+        before = "No adjustment" if scanner is None else "Scanner as mounted"
         lanes = [
-            Lane(
-                "No adjustment" if each.figures.builds_set else "", each.figures.builds, each.reach
-            )
+            Lane(before if each.figures.builds_set else "", each.figures.builds, each.reach_unset)
         ]
         if each.reach_set is not None:
-            lanes.append(Lane("Scanner position adjusted", each.figures.builds_set, each.reach_set))
+            after = (
+                "Scanner position adjusted"
+                if scanner is None
+                else f"Scanner set in {MOVES[scanner.moves]}"
+            )
+            lanes.append(Lane(after, each.figures.builds_set, each.reach_set))
         designed = each.designed if each.designed is not None else each.middle
         strips.append(Strip(each, designed, tuple(lanes)))
     again = "the space between the lenses" if scene.is_parallel else "the focus"
     note = f"Each dot is one simulated build, with {again} set anew. {PERFECT}"
     if any(max(each.figures.builds) > (each.designed or math.inf) for each in designs):
         note += BETTER_THAN_PERFECT
-    if any(each.figures.builds_set for each in designs):
+    if any(each.figures.builds_set and each.figures.scanner is None for each in designs):
         note += (
             " \u201cScanner position adjusted\u201d: the same builds with the scanner moved to within 0.1 mm of "
             "where it belongs, across and along the axis."
@@ -415,11 +495,17 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
         ),
     ]
     if all(each.reach_set is not None for each in designs):
+        is_set = all(each.figures.scanner is not None for each in designs)
         rows.append(
             _row(
-                "\u2026 with the scanner position adjusted",
+                "\u2026 with the scanner as mounted"
+                if is_set
+                else "\u2026 with the scanner position adjusted",
                 "",
-                [_strehl(each.reach_set or 0.0) for each in designs],
+                [
+                    _strehl(each.reach_unset if is_set else each.reach_set or 0.0)
+                    for each in designs
+                ],
             )
         )
     rows.append(
@@ -442,7 +528,7 @@ def figures_table(designs: Sequence[ImagingDesign]) -> str:
             f"Builds of {SHARP:g} or more",
             "diffraction limited",
             [
-                f"{100.0 * np.mean(np.array(each.figures.builds) >= SHARP):.0f}\u00a0%"
+                f"{100.0 * np.mean(np.array(each.judged_builds) >= SHARP):.0f}\u00a0%"
                 for each in designs
             ],
         )

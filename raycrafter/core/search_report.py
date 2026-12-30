@@ -31,6 +31,7 @@ from raycrafter.core.analysis import trace_fast
 from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.state import OpticalState, PlacedMirror
 
@@ -287,11 +288,14 @@ class ReportedDesign:
     in_builds : float or None
         What nine of ten simulated builds reach, where ``value`` is the design's own figure.
     builds : tuple of float
-        What each simulated build reaches, with nothing adjusted once it is built; empty if they were not
+        What each simulated build reaches, a scanner being set as far as it can be; empty if they were not
         kept.
+    builds_unset : tuple of float
+        The same builds with the scanner left where it was put; empty without one that can be moved.
+    scanner : ScannerFigures or None
+        What setting the scanner does; None for a search without one.
     builds_set : tuple of float
-        The same builds with the scanner set to its place (``build_limits``); empty for a search without
-        one.
+        In searches saved before #625: the builds with the scanner set, ``builds`` being those without.
     """
 
     key: str
@@ -317,6 +321,8 @@ class ReportedDesign:
     in_builds: float | None = None
     builds: tuple[float, ...] = ()
     builds_set: tuple[float, ...] = ()
+    builds_unset: tuple[float, ...] = ()
+    scanner: ScannerFigures | None = None
 
     @property
     def lens_count(self) -> int:
