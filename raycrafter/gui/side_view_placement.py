@@ -9,7 +9,7 @@ from typing import Any
 from PyQt6.QtCore import QPointF, Qt, QTimer
 from PyQt6.QtGui import QCursor
 
-from raycrafter.core import return_pass_edits
+from raycrafter.core import part_focus, return_pass_edits
 from raycrafter.core.assemblies import turned_round
 from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
@@ -201,9 +201,30 @@ class SideViewPlacement(_SideViewPart):
             return  # the ghost stays, so the user can change the beam or Escape
         self._end_placement(placement)
         self.last_placed_elements = placement.elements
+        problem = self._collimate_placed() if placement.is_collimated_when_placed else ""
         self.rebuild_element_graphics()
         self.changed.emit()
         self.placement_finished.emit(True)
+        if problem:
+            self.message_requested.emit(problem)
+
+    def _collimate_placed(self) -> str:
+        """Focus the part just placed (a beam expander) for the selected beam; say why it cannot be
+        done, or ""."""
+        state = self.model.state
+        first = next(
+            index
+            for index, element in enumerate(state.elements)
+            if element is self.last_placed_elements[0]
+        )
+        try:
+            inputs, problem = part_focus.collimated_inputs(state, first)
+            self.model.set_instrument_inputs(first, inputs)
+        except ValueError as error:
+            return str(error)
+        count = len(self.last_placed_elements)
+        self.last_placed_elements = state.elements[first : first + count]
+        return problem
 
     def update_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
         """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""

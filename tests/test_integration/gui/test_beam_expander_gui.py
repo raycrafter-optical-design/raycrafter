@@ -72,6 +72,8 @@ def test_only_its_focus_is_on_the_bar_and_applies_at_once(window):
 
 
 def test_it_is_placed_focused_for_the_beam_and_collimate_does_it_again(window):
+    window.model.delete_element(0)  # parallel light
+    window.model.insert_element(window.model.make_paraxial_lens(1e9, z=5.0))
     choose_the_tool(window, 980.0)
     side_view = window.side_view
     z_mm = window.model.state.elements[0].back_z + 60.0
@@ -94,7 +96,47 @@ def test_it_is_placed_focused_for_the_beam_and_collimate_does_it_again(window):
     assert focus_mm() == pytest.approx(0.112)
 
 
+def test_it_is_focused_for_a_beam_that_converges(window):
+    """Rob put a long lens in front, and the button did nothing: it took the light as parallel."""
+    window.model.delete_element(0)
+    window.model.insert_element(window.model.make_paraxial_lens(4000.0, z=5.0))
+    choose_the_tool(window, 780.0)
+    side_view = window.side_view
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 60.0)))
+    window.recompute_and_redraw()
+    placed_mm = instrument_of(window.model.state, 1).inputs["focus_mm"]
+    assert -0.35 < placed_mm < -0.25  # f1^2 / the distance to the focus
+
+    settings = window.instruments.settings
+    settings.boxes["focus_mm"].setValue(0.0)
+    window.recompute_and_redraw()
+    settings.collimate_button.click()
+    window.recompute_and_redraw()
+    assert instrument_of(window.model.state, 1).inputs["focus_mm"] == pytest.approx(placed_mm)
+
+    window.model.undo()
+    window.model.undo()
+    assert instrument_of(window.model.state, 1).inputs["focus_mm"] == pytest.approx(placed_mm)
+    window.model.undo()  # the placing and its focus are one step
+    assert len(window.model.state.elements) == 1
+
+
+def test_a_beam_it_cannot_make_parallel_is_said_in_the_status_bar(window):
+    window.model.delete_element(0)
+    window.model.insert_element(window.model.make_paraxial_lens(150.0, z=5.0))
+    choose_the_tool(window, 780.0)
+    side_view = window.side_view
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 60.0)))
+    assert "to leave parallel" in window.statusBar().currentMessage()
+    window.recompute_and_redraw()
+    window.statusBar().clearMessage()
+    window.instruments.settings.collimate_button.click()
+    assert "to leave parallel" in window.statusBar().currentMessage()
+
+
 def test_collimate_goes_by_the_selected_beam(window):
+    window.model.delete_element(0)  # parallel light
+    window.model.insert_element(window.model.make_paraxial_lens(1e9, z=5.0))
     place(window)
     window.model.add_field()
     window.model.set_field_value(1, "wavelength_nm", 980.0)

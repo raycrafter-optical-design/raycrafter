@@ -428,9 +428,12 @@ class InstrumentKind:
         depend on the others (a beam expander's focus, by its part); within the ``InputSpec``'s own.
         ``build`` refuses a value outside them. None if none do.
     collimated_inputs : callable or None
-        ``collimated_inputs(inputs, wavelength_nm)``: the inputs with the part focused so that parallel
-        light of this wavelength (nm) leaves parallel (a beam expander). The window does this when the
-        part is placed, and again with the context bar's Collimate. None if it has no such setting.
+        ``collimated_inputs(inputs, wavelength_nm, convergence_per_mm)``: the inputs with the part
+        focused so that light of this wavelength (nm), which converges by this much where it meets the
+        part (1 / the distance to its focus; 0 if parallel), leaves parallel (a beam expander); and
+        why that is not quite reached, or "". ``core.part_focus`` measures the light on the bench. The
+        window does this when the part is placed, and again with the context bar's Collimate. None
+        if it has no such setting.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -477,7 +480,10 @@ class InstrumentKind:
         Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]] | None
     ) = None
     collimated_inputs: (
-        Callable[[Mapping[str, InstrumentInput], float], dict[str, InstrumentInput]] | None
+        Callable[
+            [Mapping[str, InstrumentInput], float, float], tuple[dict[str, InstrumentInput], str]
+        ]
+        | None
     ) = None
     opens_folded: bool = False
     opening_view: OpeningView | None = None

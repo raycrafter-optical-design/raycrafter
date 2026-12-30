@@ -5,8 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from raycrafter.core import beam_expander_parts, instruments, parts_list
+from raycrafter.core import beam_expander_parts, instruments, part_focus, parts_list
 from raycrafter.core.box_shells import box_shell
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.element_drawing import black_box_stamp
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -83,7 +84,7 @@ def test_the_focus_changes_only_the_gap_and_what_is_behind_keeps_its_distance():
     with pytest.raises(ValueError, match=PART):
         model.set_gap(0, 30.0)  # the gap inside it is its own
     with pytest.raises(ValueError, match="Focus must be from"):
-        model.set_instrument_inputs(0, {"focus_mm": 2.0})
+        model.set_instrument_inputs(0, {"focus_mm": 6.0})
 
 
 @pytest.mark.parametrize("part, wavelength_nm, focus_mm, heights_mm, slopes", SETTINGS)
@@ -110,13 +111,72 @@ def test_its_focus_limits_make_the_whole_range_parallel(part):
 @pytest.mark.parametrize("part", beam_expander_parts.PARTS)
 def test_it_can_be_focused_for_any_wavelength_of_its_range(part):
     for wavelength_nm in beam_expander_parts.RANGES_NM[part[-1]]:
-        inputs = beam_expander_parts.collimated_inputs(
+        inputs, problem = beam_expander_parts.collimated_inputs(
             {"part": part, "focus_mm": 0.0}, wavelength_nm
         )
-        assert inputs["part"] == part
+        assert inputs["part"] == part and not problem
         beam_expander_parts.build(inputs)  # within its limits
         collimated_mm = beam_expander_parts.collimating_focus_mm(part, wavelength_nm)
         assert inputs["focus_mm"] == pytest.approx(collimated_mm, abs=0.0006)
+
+
+def behind_a_lens(part: str, focal_length_mm: float) -> OpticalModel:
+    """The part 10 mm behind a paraxial lens, not yet focused for its light."""
+    model = OpticalModel(empty=True)
+    model.state.fields = [
+        BeamField(
+            diameter_mm=beam_expander_parts.BEAM_MM[part[:5]],
+            wavelength_nm=beam_expander_parts.PARTS[part].design_nm,
+        )
+    ]
+    model.insert_element(model.make_paraxial_lens(focal_length_mm, z=100.0))
+    model.add_instrument("beam_expander", {"part": part}, front_z=110.0)
+    return model
+
+
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+@pytest.mark.parametrize("to_focus_mm", [250.0, -250.0])
+def test_it_copes_with_light_of_4_dioptres(part, to_focus_mm):
+    """A lens in front makes the beam converge or diverge; focused for it, the light leaves parallel."""
+    model = behind_a_lens(part, to_focus_mm + 10.0)
+    front_z = model.state.elements[1].z
+    found = part_focus.arriving_convergence_per_mm(model.state, 1)
+    assert found == pytest.approx(1.0 / (to_focus_mm + 110.0 - front_z), rel=2e-3)
+
+    before_urad = compute_collimation(model.state).divergence_urad
+    inputs, problem = part_focus.collimated_inputs(model.state, 1)
+    model.set_instrument_inputs(1, inputs)
+    assert not problem
+    assert to_focus_mm * inputs["focus_mm"] < 0.0  # nearer together for a beam that converges
+    # What is left is the lenses' own aberration, as for parallel light (0.04 to 0.4 mrad at the edge)
+    after_urad = compute_collimation(model.state).divergence_urad
+    assert after_urad < 0.2 * before_urad and after_urad < 200.0
+
+
+@pytest.mark.parametrize("part", beam_expander_parts.PARTS)
+def test_its_limits_cope_with_4_dioptres_over_its_whole_range(part):
+    low_mm, high_mm = beam_expander_parts.PARTS[part].focus_limits_mm
+    dioptres = beam_expander_parts.LARGEST_DIOPTRES
+    for wavelength_nm in np.linspace(*beam_expander_parts.RANGES_NM[part[-1]], 5):
+        for convergence_per_mm in (dioptres / 1000.0, -dioptres / 1000.0):
+            focus_mm = beam_expander_parts.collimating_focus_mm(
+                part, wavelength_nm, convergence_per_mm
+            )
+            assert low_mm < focus_mm < high_mm
+
+
+def test_parallel_light_needs_no_other_focus_wherever_the_part_is():
+    model = bench(980.0)
+    assert part_focus.arriving_convergence_per_mm(model.state, 0) == 0.0
+    assert part_focus.collimated_inputs(model.state, 0)[0]["focus_mm"] == pytest.approx(0.112)
+
+
+def test_a_beam_beyond_its_limits_leaves_it_at_the_limit_and_says_so():
+    model = behind_a_lens(PART, 110.0)  # 10 dioptres
+    inputs, problem = part_focus.collimated_inputs(model.state, 1)
+    smallest_mm = beam_expander_parts.PARTS[PART].focus_limits_mm[0]
+    assert inputs["focus_mm"] == smallest_mm
+    assert "would need a focus of -" in problem and f"smallest, {smallest_mm:g} mm" in problem
 
 
 def test_it_says_what_leaves_parallel():

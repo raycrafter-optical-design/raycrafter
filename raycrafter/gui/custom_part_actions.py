@@ -154,10 +154,15 @@ class CustomPartActions:
             self.tools._replace_placement(None)
             self.panel.show_refusal(f"{error}.")
             return
-        # Focused as one would turn its ring: the selected beam leaves it parallel
-        inputs = beam_expander_parts.collimated_inputs(inputs, state.selected_field.wavelength_nm)
+        # The ghost is focused for parallel light, and the part for the beam that meets it, once placed
+        inputs, _problem = beam_expander_parts.collimated_inputs(
+            inputs, state.selected_field.wavelength_nm
+        )
         elements = instruments.built_elements(kind, inputs, 0.0)
         self.tools.place_instrument(elements, Instrument(kind.name, inputs))
+        placement = self.window.side_view.placement
+        if placement is not None:
+            placement.is_collimated_when_placed = True
 
     def rename_part(self, name: str) -> None:
         """Ask for a new name for a saved part, and rename it."""

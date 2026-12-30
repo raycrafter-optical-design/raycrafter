@@ -38,6 +38,7 @@ from raycrafter.core import (
     hubble,
     instruments,
     newtonian,
+    part_focus,
     refractor,
     relay_4f,
     sct,
@@ -442,14 +443,15 @@ class InstrumentActions:
     def collimate_selected_part(self) -> None:
         """Focus the selected part (a beam expander) so that the selected beam leaves parallel."""
         element_index = self.selected_index()
-        state = self.window.model.state
         if element_index is None:
             return
-        instrument = instruments.instrument_of(state, element_index)
-        collimated_inputs = instruments.kind_of(instrument.kind).collimated_inputs
-        if collimated_inputs is not None:
-            wavelength_nm = state.selected_field.wavelength_nm
-            self.rebuild_selected(collimated_inputs(instrument.inputs, wavelength_nm))
+        try:
+            inputs, problem = part_focus.collimated_inputs(self.window.model.state, element_index)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if self.rebuild_selected(inputs) and problem:
+            self.window.statusBar().showMessage(problem, STATUS_MESSAGE_MS)
 
     def _rebuild(self, element_index: int, values: Mapping[str, InstrumentInput]) -> int:
         """Rebuild the instrument of this element and return which element to select then: the same

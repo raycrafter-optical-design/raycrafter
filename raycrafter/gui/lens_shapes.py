@@ -921,6 +921,9 @@ class Placement:
     instrument : Instrument or None
         For a user part saved from a live instrument, its recipe: the elements go on as that
         instrument (#398).
+    is_collimated_when_placed : bool
+        True for a part that is focused, once placed, for the beam that meets it (a beam expander,
+        ``core.part_focus``).
     fits : bool
         True if the lenses fit at the ghost's current position.
     met_again : list of ElementShape
@@ -940,6 +943,7 @@ class Placement:
     ghosts: list[ElementShape] = field(default_factory=list)
     assembly_name: str | None = None
     instrument: Instrument | None = None
+    is_collimated_when_placed: bool = False
     fits: bool = False
     met_again: list[ElementShape] = field(default_factory=list)
     note: str = ""

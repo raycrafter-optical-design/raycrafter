@@ -37,6 +37,7 @@ BEAM_MM = {"GBE02": 8.5, "GBE03": 9.0, "GBE05": 5.0, "GBE10": 3.0, "GBE15": 2.5,
 ZONE = 0.7
 # The wavelengths (nm) each coating's expanders are fitted for: the coating's range and a little more
 RANGES_NM = {"A": (390.0, 670.0), "B": (620.0, 1070.0), "C": (1020.0, 1680.0)}
+LARGEST_DIOPTRES = 4.0  # the light the focus copes with: from or to a point 250 mm away (Rob)
 NEARLY_PARALLEL_MM = 0.003  # a setting this near one that makes a wavelength parallel counts as it
 
 
@@ -53,8 +54,8 @@ class ExpanderPart:
         The wavelength (nm) that setting is for: ``focus_mm`` is 0 there.
     focus_limits_mm : tuple of float
         The smallest and largest ``focus_mm``. Not the ring's real travel, which the maker's files do
-        not give: enough to make light parallel over the whole fitted range, and to defocus it a
-        little (0.3 mm further, and at least 0.5 mm).
+        not give: enough to make light parallel over the whole fitted range that converges or diverges
+        by up to ``LARGEST_DIOPTRES`` at the front, and 0.2 mm more.
     """
 
     gap_mm: float
@@ -63,24 +64,24 @@ class ExpanderPart:
 
 
 PARTS = {
-    "GBE02-A": ExpanderPart(27.82507908343, 543.0, (-0.5, 0.5)),
-    "GBE02-B": ExpanderPart(27.94138791203, 780.0, (-0.5, 0.5)),
-    "GBE02-C": ExpanderPart(28.10466415705, 1064.0, (-0.5, 0.8)),
-    "GBE03-A": ExpanderPart(58.64377506070, 543.0, (-0.5, 0.6)),
-    "GBE03-B": ExpanderPart(58.83771154763, 780.0, (-0.5, 0.7)),
-    "GBE03-C": ExpanderPart(59.16259075420, 1064.0, (-0.5, 1.3)),
-    "GBE05-A": ExpanderPart(59.12006150355, 543.0, (-0.5, 0.5)),
-    "GBE05-B": ExpanderPart(59.33089025189, 780.0, (-0.5, 0.7)),
-    "GBE05-C": ExpanderPart(59.66893474716, 1064.0, (-0.5, 1.3)),
-    "GBE10-A": ExpanderPart(108.97774221170, 543.0, (-0.5, 0.6)),
-    "GBE10-B": ExpanderPart(109.39925989510, 780.0, (-0.6, 0.9)),
-    "GBE10-C": ExpanderPart(110.00734633400, 1064.0, (-0.5, 2.1)),
-    "GBE15-A": ExpanderPart(173.67611223640, 543.0, (-0.5, 0.7)),
-    "GBE15-B": ExpanderPart(174.35983662170, 780.0, (-0.8, 1.3)),
-    "GBE15-C": ExpanderPart(175.32829347650, 1064.0, (-0.5, 3.1)),
-    "GBE20-A": ExpanderPart(239.73764389780, 543.0, (-0.5, 0.8)),
-    "GBE20-B": ExpanderPart(240.71728731080, 780.0, (-1.0, 1.7)),
-    "GBE20-C": ExpanderPart(242.05618803670, 1064.0, (-0.5, 4.1)),
+    "GBE02-A": ExpanderPart(27.82507908343, 543.0, (-5.4, 4.2)),
+    "GBE02-B": ExpanderPart(27.94138791203, 780.0, (-5.5, 4.4)),
+    "GBE02-C": ExpanderPart(28.10466415705, 1064.0, (-5.6, 4.8)),
+    "GBE03-A": ExpanderPart(58.64377506070, 543.0, (-5.3, 4.2)),
+    "GBE03-B": ExpanderPart(58.83771154763, 780.0, (-5.5, 4.5)),
+    "GBE03-C": ExpanderPart(59.16259075420, 1064.0, (-5.6, 5.3)),
+    "GBE05-A": ExpanderPart(59.12006150355, 543.0, (-1.5, 1.5)),
+    "GBE05-B": ExpanderPart(59.33089025189, 780.0, (-1.6, 1.7)),
+    "GBE05-C": ExpanderPart(59.66893474716, 1064.0, (-1.6, 2.4)),
+    "GBE10-A": ExpanderPart(108.97774221170, 543.0, (-1.0, 1.2)),
+    "GBE10-B": ExpanderPart(109.39925989510, 780.0, (-1.2, 1.5)),
+    "GBE10-C": ExpanderPart(110.00734633400, 1064.0, (-1.0, 2.7)),
+    "GBE15-A": ExpanderPart(173.67611223640, 543.0, (-1.0, 1.3)),
+    "GBE15-B": ExpanderPart(174.35983662170, 780.0, (-1.4, 1.9)),
+    "GBE15-C": ExpanderPart(175.32829347650, 1064.0, (-1.1, 3.7)),
+    "GBE20-A": ExpanderPart(239.73764389780, 543.0, (-1.0, 1.4)),
+    "GBE20-B": ExpanderPart(240.71728731080, 780.0, (-1.6, 2.3)),
+    "GBE20-C": ExpanderPart(242.05618803670, 1064.0, (-1.2, 4.8)),
 }
 
 
@@ -105,13 +106,19 @@ def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
 
 
 @functools.lru_cache(maxsize=256)
-def _collimated(part: str, wavelength_nm: float) -> tuple[float, float]:
+def _collimated(
+    part: str, wavelength_nm: float, convergence_per_mm: float = 0.0
+) -> tuple[float, float]:
     """The focus setting (mm) at which a beam of this wavelength leaves parallel, and how many
-    times wider it then is, by a ray at ``ZONE`` of the maker's beam."""
+    times wider it then is, by a ray at ``ZONE`` of the maker's beam. ``convergence_per_mm``: of the
+    beam at the expander's front (1 / the distance to its focus)."""
     front, back = (whitebox.surrogate(name) for name in group_names(part))
     wavelength_um = wavelength_nm / 1000.0
     zone_mm = 0.5 * ZONE * BEAM_MM[part[:5]]
-    ray = np.array([[0.0, zone_mm, 0.0, 0.0]])
+    # The ray's slope and where it crosses the fit's input plane, in front of the lens
+    tangent = -convergence_per_mm * zone_mm
+    entering_mm = zone_mm - front.lens_front_z_mm * tangent
+    ray = np.array([[0.0, entering_mm, 0.0, tangent / np.hypot(1.0, tangent)]])
     ((_x, height, _l, slope),) = front.at(wavelength_um).transfer(ray)[0]
     per_mm = slope / np.sqrt(1.0 - slope**2)  # how much higher the ray is, each mm further on
 
@@ -121,21 +128,23 @@ def _collimated(part: str, wavelength_nm: float) -> tuple[float, float]:
 
     # The secant method: the slope behind is all but linear in the gap
     gap_mm, other_mm = PARTS[part].gap_mm, PARTS[part].gap_mm + 0.1
-    for _ in range(4):
+    for _ in range(8):
         there, other = behind(gap_mm)[3], behind(other_mm)[3]
-        if there == other:
+        if there == other or abs(gap_mm - other_mm) < 1e-9:
             break
         gap_mm, other_mm = gap_mm - there * (other_mm - gap_mm) / (other - there), gap_mm
     return float(gap_mm - PARTS[part].gap_mm), float(behind(gap_mm)[1] / zone_mm)
 
 
-def collimating_focus_mm(part: str, wavelength_nm: float) -> float:
-    """The focus setting (mm) at which a beam of this wavelength leaves parallel."""
-    return _collimated(part, wavelength_nm)[0]
+def collimating_focus_mm(part: str, wavelength_nm: float, convergence_per_mm: float = 0.0) -> float:
+    """The focus setting (mm) at which a beam of this wavelength leaves parallel, whether or not the
+    part's limits allow it. ``convergence_per_mm``: 1 / the distance (mm) from the expander's front to
+    where the beam would focus; negative if it diverges, 0 if it is parallel."""
+    return _collimated(part, wavelength_nm, convergence_per_mm)[0]
 
 
 def magnification(part: str, wavelength_nm: float) -> float:
-    """How many times wider a beam of this wavelength leaves, focused to leave parallel."""
+    """How many times wider a parallel beam of this wavelength leaves, focused to leave parallel."""
     return _collimated(part, wavelength_nm)[1]
 
 
@@ -165,7 +174,7 @@ def parallel_wavelengths_nm(part: str, focus_mm: float) -> list[float]:
 
 
 def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
-    """Its magnification, and which wavelengths the focus setting makes parallel."""
+    """Its magnification, and at which wavelengths parallel light leaves it parallel."""
     part = str(inputs["part"])
     found = [InstrumentResult("magnification", "M", magnification(part, PARTS[part].design_nm))]
     parallel_nm = parallel_wavelengths_nm(part, float(inputs["focus_mm"]))
@@ -177,19 +186,29 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
                 "parallel at",
                 parallel_nm[0],
                 "nm",
-                f"parallel at {text} nm",
+                f"focused for parallel light at {text} nm",
             )
         )
     return found
 
 
 def collimated_inputs(
-    inputs: Mapping[str, InstrumentInput], wavelength_nm: float
-) -> dict[str, InstrumentInput]:
-    """The inputs with the focus that makes this wavelength (nm) leave parallel, to the 0.001 mm that
-    the window shows."""
-    focus_mm = round(collimating_focus_mm(str(inputs["part"]), wavelength_nm), 3)
-    return {**inputs, "focus_mm": focus_mm + 0.0}  # + 0.0: never "-0.000"
+    inputs: Mapping[str, InstrumentInput], wavelength_nm: float, convergence_per_mm: float = 0.0
+) -> tuple[dict[str, InstrumentInput], str]:
+    """The inputs with the focus that makes a beam leave parallel (``collimating_focus_mm``), to the
+    0.001 mm that the window shows, or the nearest limit; and why it is at a limit, or ""."""
+    part = str(inputs["part"])
+    needed_mm = collimating_focus_mm(part, wavelength_nm, convergence_per_mm)
+    low_mm, high_mm = PARTS[part].focus_limits_mm
+    focus_mm = round(min(max(needed_mm, low_mm), high_mm), 3) + 0.0  # + 0.0: never "-0.000"
+    problem = ""
+    if not low_mm - 0.0005 <= needed_mm <= high_mm + 0.0005:
+        limit = "smallest" if needed_mm < low_mm else "largest"
+        problem = (
+            f"{part}: this beam would need a focus of {needed_mm:.2f} mm to leave parallel; it is at "
+            f"its {limit}, {focus_mm:g} mm"
+        )
+    return {**inputs, "focus_mm": focus_mm}, problem
 
 
 def input_limits(inputs: Mapping[str, InstrumentInput]) -> dict[str, tuple[float, float]]:
@@ -203,7 +222,7 @@ def nominal_magnification(part: str) -> int:
 
 
 def summary(inputs: Mapping[str, InstrumentInput]) -> str:
-    """What it is in a few words, e.g. "2x beam expander, parallel at 780 nm"."""
+    """What it is in a few words, e.g. "2x beam expander, focused for parallel light at 780 nm"."""
     parallel = [result.text() for result in results(inputs) if result.display]
     return ", ".join([f"{nominal_magnification(str(inputs['part']))}x beam expander", *parallel])
 
