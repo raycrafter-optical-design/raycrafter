@@ -414,16 +414,15 @@ class InstrumentKind:
         whose name depends on its inputs (a cage cube's part number); None for its title.
         While the user has not renamed it, it is renamed when its inputs change.
     in_instruments_menu : bool
-        False for a kind placed from a window of its own (cage cubes, from the optomechanics
-        drawer) rather than from the Instruments menu.
-    joins_bench : bool
-        True for a part that is bought and used among others (a beam expander): from the
-        Instruments menu it follows the pointer and goes on the bench as it is, with its light,
-        where the user clicks. False: the menu starts a new design with it.
+        False for a kind placed with a tool of its own (cage cubes, bought beam expanders) rather
+        than from the Instruments menu.
     single_part : bool
         True for a kind the user sees as one part, whose elements are only how it is built (a
-        cage cube's openings and optic): it is listed, named and deleted as one, and cannot
-        be detached, since its elements mean nothing apart.
+        cage cube's openings and optic, a bought beam expander's two groups): it is listed, named
+        and deleted as one, and cannot be detached, since its elements mean nothing apart.
+    bar_inputs : tuple of str
+        For a single-part kind, the inputs that the context bar shows, each applied as it is
+        changed: what can be adjusted on the part itself, not which part it is.
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -464,8 +463,8 @@ class InstrumentKind:
     telescope_optics: Callable[[Mapping[str, InstrumentInput]], TelescopeOptics] | None = None
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
-    joins_bench: bool = False
     single_part: bool = False
+    bar_inputs: tuple[str, ...] = ()
     opens_folded: bool = False
     opening_view: OpeningView | None = None
     image_medium: str = AIR

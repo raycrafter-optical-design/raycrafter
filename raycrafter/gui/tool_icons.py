@@ -422,6 +422,26 @@ def saved_assembly_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
+def beam_expander_icon(with_menu_mark: bool = False) -> QIcon:
+    """A narrow beam spread by a small lens and made parallel by a large one, in a stepped brass
+    housing: a bought beam expander (#628)."""
+
+    def draw(ink: _Drawing) -> None:
+        for side in (-1, 1):
+            narrow, wide = 50 + 6 * side, 50 + 17 * side
+            ink.stroke(
+                (5, narrow), (28, narrow), (70, wide), (95, wide), width=3, colour=palette.TOOL_RAY
+            )
+        ink.lens(28, 14, 5)
+        ink.lens(70, 25, 6)
+        for top, bottom in ((28, 35), (65, 72)):
+            ink.box(16, top, 48, bottom, palette.TOOL_BRASS, hatch=True)
+        for top, bottom in ((17, 24), (76, 83)):
+            ink.box(48, top, 84, bottom, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
 def aperture_icon(with_menu_mark: bool = False) -> QIcon:
     """Six iris blades around a hexagonal opening."""
 

@@ -1,28 +1,18 @@
-"""GUI tests: a bought beam expander from the Instruments menu, onto the bench there is (#628)."""
+"""GUI tests: the Beam expander tool, which puts a bought one on the bench like a lens (#628)."""
 
 import pytest
-from PyQt6.QtWidgets import QDialog
 
 from raycrafter.core.instruments import instrument_of
-from raycrafter.gui.instrument_actions import InstrumentDialog
+from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tool_palette import Tool
 from tests.act508 import act508_model
 
 from .helpers import FakeClick, scene_point_on_axis
 
 
 @pytest.fixture
-def window(application, monkeypatch):
-    """A window on a bench with a lens, whose dialogs are accepted as they open (once each: a dialog
-    that comes back for ever would hang the test)."""
-    opened = []
-
-    def accept_once(dialog):
-        opened.append(dialog)
-        assert len(opened) == 1, "the dialog opened again"
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(InstrumentDialog, "exec", accept_once)
+def window(application):
     window = MainWindow(act508_model())
     window.resize(1400, 900)
     window.show()
@@ -31,38 +21,72 @@ def window(application, monkeypatch):
     window.close()
 
 
-def choose_from_menu(window: MainWindow) -> None:
-    menu = next(
-        action.menu() for action in window.menuBar().actions() if action.text() == "Instruments"
-    )
-    next(each for each in menu.actions() if each.text() == "Beam expander…").trigger()
+def choose_the_tool(window: MainWindow, wavelength_nm: float) -> None:
+    window.model.set_field_value(0, "wavelength_nm", wavelength_nm)
+    window.tool_palette.tool_actions[Tool.ADD_BEAM_EXPANDER].trigger()
 
 
-def test_a_click_puts_it_on_the_bench_there_is_with_its_own_beam(window, modal_messages):
-    model = window.model
-    model.set_field_value(0, "wavelength_nm", 780.0)
-    lens, before = model.state.elements[0], len(model.state.elements)
-
-    choose_from_menu(window)
-    assert not modal_messages
-    assert len(model.state.elements) == before  # it follows the pointer
+def place(window: MainWindow) -> None:
+    """Put the chosen expander 60 mm behind the bench's lens."""
+    choose_the_tool(window, 780.0)
     side_view = window.side_view
-    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, lens.back_z + 60.0)))
+    z_mm = window.model.state.elements[0].back_z + 60.0
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
     window.recompute_and_redraw()
 
+
+def test_the_tool_lists_the_expanders_and_a_click_adds_one_to_the_bench(window):
+    lens, before = window.model.state.elements[0], len(window.model.state.elements)
+    choose_the_tool(window, 780.0)
+    panel = window.custom_parts_panel
+    assert panel.title_label.text() == "Beam expanders"
+    assert "GBE02-B  2x  620\u20131070 nm" in [row.text(0) for row in panel.rows()]
+    assert panel.rename_button.isHidden() and panel.delete_button.isHidden()  # not the user's
+    assert len(window.model.state.elements) == before  # it follows the pointer
+
+    place(window)
     state = window.model.state
     assert len(state.elements) == before + 2
-    assert state.elements[0] is lens
-    assert state.fields[0].wavelength_nm == 780.0
+    assert state.elements[0] is lens and state.fields[0].wavelength_nm == 780.0
     assert instrument_of(state, 1).inputs["part"] == "GBE02-B"
-    assert window.instruments.selected_index() == 1  # its Part and Focus are on the bar
+    assert window.tools.tool == Tool.MOVE
+
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()
+    assert not panel.rename_button.isHidden() and not panel.delete_button.isHidden()
 
 
-def test_a_beam_it_is_not_made_for_is_said_in_a_message(window, modal_messages):
-    window.model.set_field_value(0, "wavelength_nm", 555.0)
-    before = len(window.model.state.elements)
-    choose_from_menu(window)
-    ((_title, text),) = modal_messages
-    assert "GBE02-B is known only from 620 to 1070 nm, and a beam is at 555 nm" in text
+def test_only_its_focus_is_on_the_bar_and_applies_at_once(window):
+    place(window)
+    settings = window.instruments.settings
+    assert window.instruments.selected_index() == 1
+    assert list(settings.boxes) == ["focus_mm"]
+    assert settings.rebuild_button.isHidden() and settings.detach_button.isHidden()
+    assert window.optomech_drawer.isHidden()  # that is for cage cubes
+
+    front, back = window.model.state.elements[1:3]
+    gap_mm = back.z - front.back_z
+    settings.boxes["focus_mm"].stepUp()
+    front, back = window.model.state.elements[1:3]
+    assert back.z - front.back_z == pytest.approx(gap_mm + 0.01)
+
+
+def test_it_is_deleted_as_one_part_and_is_not_in_the_instruments_menu(window):
+    place(window)
+    texts = [action.text() for action in build_element_menu(window, 1).actions()]
+    assert "Delete\tDel" in texts
+    assert not any("instrument" in text for text in texts)
+    window.model.delete_element(2)
+    assert len(window.model.state.elements) == 1
+
+    menu = next(each.menu() for each in window.menuBar().actions() if each.text() == "Instruments")
+    assert not any("expander" in action.text() for action in menu.actions())
+
+
+def test_the_drawer_says_why_a_beam_cannot_go_through_it(window):
+    choose_the_tool(window, 555.0)
+    refusal = window.custom_parts_panel.refusal_label
+    assert not refusal.isHidden()
+    assert "GBE02-B is known only from 620 to 1070 nm, and a beam is at 555 nm" in refusal.text()
     assert window.side_view.placement is None
-    assert len(window.model.state.elements) == before
+    window.tool_palette.tool_actions[Tool.ADD_ASSEMBLY].trigger()
+    assert refusal.isHidden()

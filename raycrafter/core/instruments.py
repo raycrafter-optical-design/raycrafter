@@ -179,6 +179,14 @@ def single_part_indices(state: OpticalState, element_index: int) -> list[int] | 
     return assemblies.assembly_indices(state, element_index)
 
 
+def cage_cube_indices(state: OpticalState, element_index: int) -> list[int] | None:
+    """``single_part_indices`` for a cage cube only: None for any other part."""
+    members = single_part_indices(state, element_index)
+    if members is None or instrument_of(state, element_index).kind != cage_cubes.KIND_NAME:
+        return None
+    return members
+
+
 def rename_single_part(state: OpticalState, element_index: int, name: str) -> None:
     """Name the single-part instrument (a cage cube) holding this element; blank gives it
     back its kind's default name (``InstrumentKind.default_name``)."""

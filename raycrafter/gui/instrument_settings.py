@@ -31,6 +31,7 @@ CHOICE_BOX_MARGIN_PX = 40  # a drop-down's arrow and margins, beside its text
 # A kind with more inputs than this has them in a dialog, as the bar has no room for them at
 # 1150 px.
 MAX_INPUTS_ON_BAR = 4
+BAR_INPUT_STEPS = 100  # clicks of a part's box from one limit to the other
 WIDE_TITLE_WIDTH_PX = 190  # holds "Schmidt-Cassegrain telescope" in Windows' wider serif
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
@@ -88,6 +89,8 @@ class InstrumentSettings(QWidget):
         "Inputs…" was pressed (a kind with its inputs in a dialog).
     detach_requested
         Detach was pressed.
+    part_adjusted(dict)
+        A box of a part's page was changed (``InstrumentKind.bar_inputs``): what the boxes show.
     systems_requested
         "Systems…" was pressed (an instrument chosen from a list, ``InstrumentKind.presets``).
     """
@@ -95,6 +98,7 @@ class InstrumentSettings(QWidget):
     rebuild_requested = pyqtSignal(dict)
     inputs_requested = pyqtSignal()
     detach_requested = pyqtSignal()
+    part_adjusted = pyqtSignal(dict)
     systems_requested = pyqtSignal()
 
     def __init__(self) -> None:
@@ -144,7 +148,17 @@ class InstrumentSettings(QWidget):
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
         in_panel = kind.explorer is not None  # its inputs are in ``InstrumentPanel`` (#605)
         if kind.single_part:
-            pass  # a cage cube is changed in its drawer (#450), not on the bar
+            # Only what can be adjusted on the part, at once: a beam expander's focus. A cage cube
+            # has nothing here, as it is changed in its drawer (#450).
+            for spec in kind.inputs:
+                if spec.name in kind.bar_inputs:
+                    box = input_box(spec)
+                    box.setSingleStep((spec.maximum - spec.minimum) / BAR_INPUT_STEPS)
+                    box.valueChanged.connect(
+                        lambda _value: self.part_adjusted.emit(self.input_values())
+                    )
+                    self.boxes[spec.name] = box
+                    self.inputs_row.addWidget(group(f"{spec.label} =", box))
         elif in_panel:
             button = QPushButton("Systems…")
             button.setToolTip("Choose another one")

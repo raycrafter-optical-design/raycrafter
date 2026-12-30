@@ -129,6 +129,29 @@ def results(inputs: Mapping[str, InstrumentInput]) -> list[InstrumentResult]:
     return found
 
 
+def nominal_magnification(part: str) -> int:
+    """The magnification the maker sells it by: the number in its name (GBE02-B is 2x)."""
+    return int(part.partition("-")[0].removeprefix("GBE"))
+
+
+def summary(inputs: Mapping[str, InstrumentInput]) -> str:
+    """What it is in a few words, e.g. "2x beam expander, parallel at 780 nm"."""
+    parallel = [result.text() for result in results(inputs) if result.display]
+    return ", ".join([f"{nominal_magnification(str(inputs['part']))}x beam expander", *parallel])
+
+
+def wavelength_range_nm(part: str) -> tuple[float, float]:
+    """The shortest and longest wavelength (nm) that both its groups are fitted for."""
+    ranges_um = [whitebox.surrogate(name).wavelength_range_um for name in group_names(part)]
+    return 1000.0 * max(low for low, _ in ranges_um), 1000.0 * min(high for _, high in ranges_um)
+
+
+def part_label(part: str) -> str:
+    """A line for a list of expanders, e.g. "GBE02-B  2x  620\u20131070 nm"."""
+    low_nm, high_nm = wavelength_range_nm(part)
+    return f"{part}  {nominal_magnification(part)}x  {low_nm:.0f}\u2013{high_nm:.0f} nm"
+
+
 KIND = InstrumentKind(
     name=KIND_NAME,
     title="Beam expander",
@@ -162,5 +185,8 @@ KIND = InstrumentKind(
     build=build,
     results=results,
     assembly_name=lambda inputs: str(inputs["part"]),
-    joins_bench=True,
+    summary=summary,
+    in_instruments_menu=False,  # a part, like a lens: it has a tool of its own
+    single_part=True,
+    bar_inputs=("focus_mm",),
 )
