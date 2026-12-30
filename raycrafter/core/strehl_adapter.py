@@ -26,7 +26,7 @@ from raycrafter.core.adjustments import (
     travel_words,
 )
 from raycrafter.core.black_box_notes import past_vendor_field
-from raycrafter.core.build_limits import SET_TO_MM, limits_of
+from raycrafter.core.build_limits import SCANNER_ADJUSTED, SET_TO_MM, limits_of
 from raycrafter.core.collection_results import CollectionSearchResult, LensCountLight
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
@@ -374,7 +374,7 @@ class Reporter:
                 set_to = float(np.median(as_built.each_with_source_set))
                 facts.append(
                     Fact(
-                        "With the scanner adjusted",
+                        SCANNER_ADJUSTED,
                         f"{set_to:.2f}",
                         f"in practice, once the scanner is within {SET_TO_MM:g} mm of its place",
                     )

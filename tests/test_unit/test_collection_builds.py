@@ -1,6 +1,7 @@
 """Simulated builds of a collection path behind a tissue phantom, their limits, and the page that
 compares such paths. An ideal bench with few photons, so that the tests take seconds."""
 
+import copy
 import json
 import re
 from dataclasses import replace
@@ -14,12 +15,15 @@ from raycrafter.core.collection_build_errors import (
     BuildErrors,
     errors_in_words,
     errors_of,
+    errors_problem,
 )
 from raycrafter.core.collection_builds import BuildablePath, one_at_a_time, simulated
+from raycrafter.core.collection_scene import scene_from_plain
 from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.own_design_phantom import path_judged
 from raycrafter.core.search_forms import PHANTOM_PATH
 from raycrafter.core.state import state_to_dict
+from raycrafter.report import comparison_collection
 from raycrafter.report.comparison import (
     ComparedDesign,
     build_comparison_from_data,
@@ -115,3 +119,37 @@ def test_the_page_is_about_light_and_its_limits_and_not_about_images(setting, mo
     text = re.sub(r"<[^>]*>", " ", text)  # an embedded picture's letters are no words
     for imaging in ("Strehl", "MTF", "istortion", "Airy"):
         assert imaging not in text, imaging
+
+
+def test_a_medium_left_behind_the_objective_changes_nothing_and_is_said(setting, monkeypatch):
+    monkeypatch.setattr(collection_builds, "BUILDS", 4)
+    state, values = setting
+    scene = collection_adapter.asked_scene(PHANTOM_PATH, values, state_to_dict(state))
+    dry = path_judged(state, scene)
+    wet_bench = copy.deepcopy(state)
+    wet_bench.elements[0].medium_after = "WATER"
+    wet = path_judged(wet_bench, scene)
+    assert wet.score == pytest.approx(dry.score) and wet.builds.at_least == dry.builds.at_least
+    assert any("air behind the objective" in note for note in wet.notes)
+    assert not any("air behind" in note for note in dry.notes)
+    assert len(dry.builds.as_placed) == 4
+
+
+def test_what_is_not_known_of_the_losses_is_said_on_the_page(setting, monkeypatch):
+    monkeypatch.setattr(collection_builds, "BUILDS", 4)
+    state, values = setting
+    scene = collection_adapter.asked_scene(PHANTOM_PATH, values, state_to_dict(state))
+    path = path_judged(state, scene).state
+    (known,) = comparison_collection.study([("one", "")], [path], scene)
+    assert comparison_collection._unknown_losses([known]) == []
+    known.path.whole = replace(known.path.whole, reason="no data")
+    (said,) = comparison_collection._unknown_losses([known])
+    assert "no data" in said and "not known" in comparison_collection.fates_picture([known])
+
+
+def test_errors_given_in_part_leave_the_others_as_they_start():
+    plain = {"source": {"diameter_mm": 3.0, "numerical_aperture": 0.5}, "detector": {}}
+    plain["parts"] = [{"kind": "lens"}, {"kind": "lens"}]
+    made = scene_from_plain({**plain, "build_errors": {"lens_mm": 0.3}}).build_errors
+    assert (made.objective_mm, made.lens_mm) == (0.5, 0.3)
+    assert "a number is needed" in errors_problem(BuildErrors(lens_mm="much"))

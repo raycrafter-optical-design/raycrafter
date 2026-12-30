@@ -28,6 +28,7 @@ import numpy as np
 from raycrafter.core import fast_trace
 from raycrafter.core.fast_trace import Traced
 from raycrafter.core.lens_search import NOT_ALLOWED, SearchTask, Stop
+from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.mounting_loss import mounting_loss_waves
 
 # Waves of merit added for each degree, or each per cent, over a limit ...
@@ -69,6 +70,8 @@ class ScanTask(SearchTask):
     mounting_loss_weight : float
         How much of ``mounting_loss_waves`` goes into the merit, added as squares: the search is
         then for what is good as built. 0 for quality on paper alone.
+    mount : MountPreset
+        How far off the lenses may be, for that.
     mirror_nearer : float
         How much nearer than the front focal point the mirror starts, as a share of
         ``mirror_slack_mm``: the light is narrower then at every lens behind it.
@@ -81,6 +84,7 @@ class ScanTask(SearchTask):
     scan_error_limit_percent: float = 3.0
     focal_length_waves: float = WAVES_PER_PERCENT_OF_FOCAL_LENGTH
     mounting_loss_weight: float = 0.0
+    mount: MountPreset = DEFAULT_MOUNT
     mirror_nearer: float = 0.0
 
     @property
@@ -154,7 +158,9 @@ class ScanTask(SearchTask):
         """An error on paper [n], with what errors of mounting should add to it."""
         if not self.mounting_loss_weight:
             return merit_waves
-        loss = mounting_loss_waves(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
+        loss = mounting_loss_waves(
+            self.lenses, combination, gaps_mm, pupil_distance_mm, self.light, self.mount
+        )
         return np.hypot(merit_waves, self.mounting_loss_weight * loss)
 
     def scan_error_percent(self, traced: Traced) -> np.ndarray:

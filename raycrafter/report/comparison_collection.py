@@ -105,6 +105,11 @@ class CollectionDesign(Lettered):
         return sum(fate.share for fate in self.fates if fate.key in (LANDS, LOST_IN_GLASS))
 
     @property
+    def is_known(self) -> bool:
+        """False if what its glass and coatings take is not known: its shares are then without that."""
+        return self.path.whole.is_known
+
+    @property
     def worst(self) -> Loss:
         """The error that costs the most alone."""
         return self.losses[0]
@@ -443,7 +448,10 @@ def fates_picture(designs: Sequence[CollectionDesign]) -> str:
                 name, share = cut_most_by(each.path)
                 if name:
                     most_by = f"<small>most by {html.escape(name)}: {_percent(share, 1)}</small>"
-            cells.append(f"<td>{_percent(each.fates[number].share, 1)}{most_by}</td>")
+            share_words = _percent(each.fates[number].share, 1)
+            if fate.key == LOST_IN_GLASS and not each.is_known:
+                share_words = "not known"
+            cells.append(f"<td>{share_words}{most_by}</td>")
         rows.append(f"<tr><th>{html.escape(fate.what)}</th>{''.join(cells)}</tr>")
     return f'<div class="fate-key">{key}</div>{"".join(bars)}{table(designs, rows)}'
 
@@ -580,6 +588,20 @@ def _window_words(scene: CollectionScene) -> str:
     return f" behind its window ({window.material}, {window.thickness_mm:g} mm, {coated})"
 
 
+def _unknown_losses(designs: Sequence[CollectionDesign]) -> list[str]:
+    """A warning for designs whose figures leave out the transmission losses."""
+    unknown = [each for each in designs if not each.is_known]
+    if not unknown:
+        return []
+    has, reads = ("have", "read") if len(unknown) > 1 else ("has", "reads")
+    reasons = "; ".join(dict.fromkeys(html.escape(each.path.whole.reason) for each in unknown))
+    return [
+        f"<b>Transmission losses not known:</b> {listed([each.badge for each in unknown])} {has} parts of which "
+        f"they are not known ({reasons}). Every share of it is without them, so it {reads} too high beside "
+        "the others."
+    ]
+
+
 def subject_line(scene: CollectionScene) -> str:
     """What the light is and where it goes, in a sentence or two."""
     source = scene.source
@@ -616,7 +638,9 @@ def sections(
             (key, title, reading, body.replace("detector", "guide").replace("Detector", "Guide"))
             for key, title, reading, body in sections(designs, plain, ray_diagrams)
         ]
-    said = "".join(f"<p>{line}</p>" for line in verdict(designs, scene))
+    said = "".join(
+        f"<p>{line}</p>" for line in [*verdict(designs, scene), *_unknown_losses(designs)]
+    )
 
     def stack(*cards: str) -> str:
         return f'<div class="stack">{"".join(cards)}</div>'

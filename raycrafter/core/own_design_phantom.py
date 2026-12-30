@@ -52,9 +52,10 @@ from raycrafter.core.collection_scene import (
     LensSlot,
     detector_array,
 )
-from raycrafter.core.detector_parts import DetectorPart
+from raycrafter.core.detector_parts import DetectorPart, part_of
 from raycrafter.core.detector_window import add_window, without_window
 from raycrafter.core.face_reflection import LEAST, MOST
+from raycrafter.core.materials import AIR
 from raycrafter.core.own_design import NO_LENS, is_turned
 from raycrafter.core.own_design_collected import LONGER_MM, cubes_note
 from raycrafter.core.phantom_settings import design_phantom, set_emitter
@@ -90,6 +91,9 @@ def has_guide_path(bench: OpticalState) -> bool:
     )
 
 
+IN_AIR = "It is measured with air behind {}: the bench has another medium there"
+
+
 def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
     """A bench measured as the designs of a search for a collection path.
 
@@ -104,12 +108,17 @@ def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
     Raises
     ------
     ValueError
-        If no light gets anywhere on this bench, with the reason in words for the user.
+        If it cannot be measured, with the reason in words for the user. A bench on which something
+        blocks all of the light delivers 0.
     """
     source = scene.source
     state, its_window = without_window(copy.deepcopy(bench), scene.detector.part)
+    if its_window is None:  # the bench may have another detector, with a window of its own
+        state, _its_window = without_window(state, part_of(state.detector))
     if isinstance(source, PhantomSource):
         last = _objective_end(state, bench_of(source))
+        wet = state.elements[last].medium_after != AIR
+        state.elements[last].medium_after = AIR
         if back_aperture_index(state) is None:
             set_back_aperture(state, last)
     else:
@@ -125,8 +134,13 @@ def path_judged(bench: OpticalState, scene: CollectionScene) -> FoundDesign:
         if reason:
             raise ValueError(reason)
         notes = _light_notes(state, last, source)
+        if wet:
+            notes.append(IN_AIR.format("the objective"))
     else:
         notes = _guide_notes(state, source)
+        if state.source_medium != AIR:
+            state.source_medium = AIR
+            notes.append(IN_AIR.format("the guide"))
         place_guide(state, source, scene.wavelengths_nm, float(state.source_z))
     notes += _window_notes(its_window, scene.detector.part)
     detector, depth_mm = detector_array(scene.detector, scene.wavelengths_nm)

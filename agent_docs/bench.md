@@ -596,7 +596,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
 - **Light from a finite distance** (#618): one card (`source_forms.FINITE`), two forms (`collimator_form`, `imaging_form`).
   *Collimate a source*: the tube lens search with the light turned round (`c.collimator_adapter`): f = beam width / (2 NA), found and
   built as a lens that focuses onto the source, since a wavefront error is the same both ways. `turned` turns what is said of a design,
-  `c.turned_design` `collimating` its bench, `adjustments_turned` the advice; so whatever counts parts or gaps must go through them. A source wider than
+  `c.turned_design` `collimating` its bench, `to_judge` what its simulated builds are made of (source really off its place, ideal lens behind; as the comparison page judges it), `adjustments_turned` the advice; so whatever counts parts or gaps must go through them. A source wider than
   `is_wide` allows is judged by `parallel_share` (the source's own spread over the whole spread), with no simulated builds. `find_collimators(CollimatorRequest)` (`c.collimator_request`): for scripts and agents.
   `TubeLensRequest.fixed_na`: the source's NA is what is fixed, so a design (or one's own) of another focal length is measured with its own
   beam, 2 f NA (`tube_lens_search._light_at`), never the one asked for.

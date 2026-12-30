@@ -9,7 +9,6 @@ ideal lens that stands at the back aperture, and its page also shows the beam th
 
 from __future__ import annotations
 
-import copy
 import html
 import math
 import os
@@ -21,19 +20,20 @@ from typing import Any
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
+from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.build_limits import SCANNER_ADJUSTED
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.image_scene import F_THETA, ImageScene
-from raycrafter.core.model import OpticalModel
-from raycrafter.core.relay_measures import PERFECT_OBJECTIVE_F_NUMBER, share_inside
+from raycrafter.core.relay_measures import share_inside
 from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import SCAN_LENS, TUBE_LENS
 from raycrafter.core.single_errors import KIND, KINDS, Cost, SingleErrors, room
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror
 from raycrafter.core.telecentricity import compute_incident_angles
+from raycrafter.core.turned_design import with_ideal_lens
 from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from raycrafter.report.charts import DASHED, MARKERS, Chart, Reference, Series, chart_html
 from raycrafter.report.comparison_metrics import SearchFigures
@@ -62,12 +62,12 @@ BETTER_THAN_PERFECT = (
     " Some builds do better than that: an error can happen to cancel some of a design\u2019s own aberration, or "
     "let a rim cut off the light that is aberrated the most."
 )
+FEW_BUILDS = 40  # with fewer, what nine in ten reach rests on two or three of them
 LEAST_LIGHT = 0.01  # a smaller share of the light lost is not worth a word
 LEAST_LOSS = 0.005  # a smaller one is not told from none
 FULL_BAR = 0.02  # the Strehl ratio lost that a whole bar stands for, at least
-IDEAL_BEHIND_MM = 10.0  # where the ideal lens stands behind light that leaves parallel
 NO_BUILDS = "<b>This search simulates no builds:</b> every figure is for parts that are exactly in their places."
-MADE_HERE = ("Builds that are sharp", "Builds that are good", "With the scanner set")
+MADE_HERE = ("Builds that are sharp", "Builds that are good", SCANNER_ADJUSTED)
 
 
 @dataclass(frozen=True)
@@ -140,25 +140,6 @@ def in_every_colour(state: OpticalState, wavelengths_nm: Sequence[float]) -> Opt
     return replace(state, fields=fields, selected_field_index=len(fields) // 2)
 
 
-def _with_ideal_lens(state: OpticalState) -> OpticalState:
-    """A collimator with an ideal lens behind it, which makes an image of its parallel light and has no
-    errors of its own: its search judges it so, from the other side."""
-    model = OpticalModel(empty=True)
-    model.state = copy.deepcopy(state)
-    last = len(model.state.elements) - 1
-    last_z = float(model.state.elements[last].back_z)
-    widest = max(2.0 * float(clear_radius_mm(each) or 0.0) for each in state.elements)
-    focal_mm = PERFECT_OBJECTIVE_F_NUMBER * widest
-    lens = model.make_paraxial_lens(focal_mm, last_z + IDEAL_BEHIND_MM, 2.0 * widest)
-    model.insert_element(lens)
-    model.set_image_z(last_z + IDEAL_BEHIND_MM + focal_mm)
-    model.set_element_tolerances(
-        last + 1, decentre_mm=0.0, tilt_deg=0.0, gap_mm=0.0, focal_length_percent=0.0
-    )
-    model.set_element_tolerances(last, gap_mm=0.0)
-    return model.state
-
-
 def _wanted(work: Callable[..., Any], *arguments: Any) -> Any:
     """What ``work`` gives, or None if it says that it cannot or has nothing to show."""
     try:
@@ -189,7 +170,7 @@ def _studied(
         sorted({light.wavelength_nm for light in judged.fields})
     )
     whole = in_every_colour(judged, colours)
-    judged_with = _with_ideal_lens(judged) if scene.leaves_parallel and figures.builds else judged
+    judged_with = with_ideal_lens(judged) if scene.leaves_parallel and figures.builds else judged
     errors: Any = None
     if figures.builds:
         errors = _wanted(
@@ -354,6 +335,18 @@ def _symmetry_line(designs: Sequence[ImagingDesign]) -> str:
     )
 
 
+def _count_words(designs: Sequence[ImagingDesign]) -> str:
+    """How many builds there are: a design that is clearly behind has fewer."""
+    counts = [len(each.figures.builds) for each in designs]
+    if len(set(counts)) == 1:
+        return f"{counts[0]} simulated builds of each design"
+    each_has = ", ".join(
+        f"{count} of {each.letter}" for each, count in zip(designs, counts, strict=True)
+    )
+    rough = "; the figures from few builds are rough" if min(counts) < FEW_BUILDS else ""
+    return f"simulated builds ({each_has}{rough})"
+
+
 def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     """Every simulated build as a dot."""
     strips = []
@@ -376,7 +369,7 @@ def builds_picture(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             " \u201cScanner position adjusted\u201d: the same builds with the scanner moved to within 0.1 mm of "
             "where it belongs, across and along the axis."
         )
-    label = f"Strehl ratio of {len(designs[0].figures.builds)} simulated builds of each design"
+    label = f"Strehl ratio of {_count_words(designs)}"
     return builds_strips(strips, STREHLS, label, note)
 
 
@@ -544,6 +537,8 @@ def field_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         rule = (
             "from even in the scan angle (f-theta)"
             if scene.mapping == F_THETA
+            else "from the angle growing evenly (by its tangent) behind the relay"
+            if scene.is_relay
             else "from a true image"
         )
         chart = Chart(
@@ -683,7 +678,12 @@ def footprints(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     shown = [each for each in designs if each.beams is not None]
     if not shown:
         return ""
-    aperture = 0.5 * (scene.aperture_mm or 0.0)
+    opening_mm = scene.aperture_mm or scene.asked_mm or 0.0
+    aperture = 0.5 * opening_mm
+    is_edge = (
+        scene.aperture_mm is not None
+    )  # of the mirror or the aperture, or only the width asked for
+    wide = "opening" if is_edge else "width asked for"
     rims = [
         np.concatenate([np.stack([one.rim_x, one.rim_y], 1) for one in each.beams.scan_footprints])
         for each in shown
@@ -728,7 +728,7 @@ def footprints(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             f'{each.letter} on the {scene.goes_onto} over the scan"><rect width="100%" height="100%" '
             f'fill="{palette.PANEL}"/>{opening}{"".join(lines)}</svg><figcaption>{each.heading}'
             f'<p class="said">{_roundness(each)}; wanders {walk:.2f} mm at most, '
-            f"{100.0 * walk / (2.0 * aperture):.1f}\u00a0% of the opening.</p></figcaption></figure>"
+            f"{100.0 * walk / opening_mm:.1f}\u00a0% of the {wide}.</p></figcaption></figure>"
         )
     columns = max(len(shown), 3)
     ends = shown[0].beams.angles_deg
@@ -741,10 +741,18 @@ def footprints(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         f'<div class="maps" style="grid-template-columns:repeat({columns},minmax(0,1fr));margin-top:12px">'
         f"{''.join(pictures)}</div>"
         f'<p class="said">The rim of the beam at {SCAN_POINTS} angles of the scan, with a dot at its middle; at the '
-        f"middle colour. Dashed: the {scene.goes_onto}, {2.0 * aperture:g} mm wide. The ideal lens that the image is "
+        f"middle colour. Dashed: {_dashed_words(scene)}. The ideal lens that the image is "
         "judged with stands there. Rims that lie on one another mean that the beam only turns about that "
         "place and does not move across it.</p>"
     )
+
+
+def _dashed_words(scene: ImageScene) -> str:
+    if scene.aperture_mm is None:
+        return f"the width asked for there, {scene.asked_mm:g} mm"
+    if scene.ends_at_mirror:
+        return f"the widest beam that the {scene.goes_onto} takes, {scene.aperture_mm:.3g} mm"
+    return f"the {scene.goes_onto}, {scene.aperture_mm:g} mm wide"
 
 
 def _roundness(each: ImagingDesign) -> str:
@@ -911,7 +919,7 @@ def parts_tables(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
             if isinstance(element, PlacedMirror):
                 name = element.name or "Mirror"
             maker = getattr(element, "vendor", None) or ""
-            if getattr(element, "is_flipped", False):
+            if getattr(element, "flipped", False):
                 maker = f"{maker}, turned round".lstrip(", ")
             rows.append((str(name), maker, float(element.z) - behind_z))
             behind_z = float(element.back_z)
@@ -950,8 +958,7 @@ def sections(
         worst = "colour" if scene.is_parallel else "place and colour"
         picture = card(
             "Sharpness, once built",
-            f"Strehl ratio of {len(designs[0].figures.builds)} simulated builds of each design, at the worst "
-            f"{worst}; 1 is perfect",
+            f"Strehl ratio of {_count_words(designs)}, at the worst {worst}; 1 is perfect",
             builds_picture(designs, scene),
         )
         first = [f'<div class="card verdict">{said}</div>', picture]

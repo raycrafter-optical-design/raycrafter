@@ -419,3 +419,4 @@ D: if it is first, the advice names it for its number of lenses, though a shorte
 261229 D: gap default 0.10 -> 0.5 mm (Thorlabs tubes), machined 0.1 (Rob). Scanner 1 mm, shown again once set (Rob: easy to move).
 261229 D: list ranks by the median still; list and page show the distribution (Rob: "the distribution is what matters").
 261229 N: page judged the on-bench design first: scanner along axis cost 0. W: its source is the laser. Now `ComparedDesign.judged`.
+261230 D: review before the merge: a collimator's builds are of the bench as it stands, not of the lens turned round (the source limit moved the parallel beam: 0.39 for 0.53 at 0.5 mm). A relay's distortion is against f-tan, as its ideal lens images. A results file: unknown fields passed over in a report, never on a bench.

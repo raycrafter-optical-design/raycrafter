@@ -65,18 +65,30 @@ def _is_turned(one: PlacedLens, other: PlacedLens) -> bool:
         return one.black_box == other.black_box and one.flipped != other.flipped
     if _shape(one) != _shape(other):
         return False
-    curvatures, inside = _shape(one)
-    mirrored_curvatures = tuple(-each for each in reversed(curvatures))
-    alike_either_way = curvatures == mirrored_curvatures and inside == inside[::-1]
-    return one.flipped != other.flipped or alike_either_way
+    faces, inside = _shape(one)
+    from_behind = tuple(
+        (-curvature, conic, tuple(-each for each in terms), is_cylinder)
+        for curvature, conic, terms, is_cylinder in reversed(faces)
+    )
+    return one.flipped != other.flipped or (faces == from_behind and inside == inside[::-1])
 
 
 def _shape(lens: PlacedLens) -> tuple[tuple, tuple]:
-    """A lens's curvatures (1/mm), and the thickness and glass behind each surface but the last."""
-    surfaces = lens.surfaces
-    curvatures = tuple(round(1.0 / each.radius, 9) if each.radius else 0.0 for each in surfaces)
-    inside = tuple((round(each.thickness_after, 6), each.material_after) for each in surfaces[:-1])
-    return curvatures, inside
+    """Of each surface of a lens its curvature (1/mm), conic, aspheric terms and whether it is a cylinder; and
+    the thickness and glass behind each but the last."""
+    faces = tuple(
+        (
+            round(1.0 / each.radius, 9) if each.radius else 0.0,
+            each.conic,
+            tuple(each.aspheric_coefficients),
+            each.is_cylinder,
+        )
+        for each in lens.surfaces
+    )
+    inside = tuple(
+        (round(each.thickness_after, 6), each.material_after) for each in lens.surfaces[:-1]
+    )
+    return faces, inside
 
 
 def mirrored(

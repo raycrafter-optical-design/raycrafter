@@ -179,6 +179,7 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
         wander_limit=request.wander_limit_percent / 100.0,
         back_aperture_mm=request.back_aperture_mm,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
+        mount=request.build_limits.mount,
         gdd_fs2=(
             None if largest is None else gdd_of_lenses(lenses.oriented, request.pulse_wavelength_nm)
         ),
@@ -205,7 +206,7 @@ def _of_relays(
     count = relays.scan_count
     traced, _, _, _ = task.trace_at(relays.combination, relays.gaps_mm, relays.mirror_mm)
     losses = mounting_loss_waves(
-        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light
+        task.lenses, relays.combination, relays.gaps_mm, relays.mirror_mm, task.light, task.mount
     )
     focal = task.focal_length(relays.combination[:, :count], relays.gaps_mm[:, : count - 1])
     tube = task.focal_length(relays.combination[:, count:], relays.gaps_mm[:, count:])

@@ -243,10 +243,11 @@ class BuildablePath:
 def simulated(
     path: BuildablePath,
     errors: BuildErrors,
-    builds: int = BUILDS,
+    builds: int | None = None,
     threads: int = 1,
 ) -> Builds:
-    """Build a design many times (see the module docstring)."""
+    """Build a design ``BUILDS`` times, or ``builds`` (see the module docstring)."""
+    builds = BUILDS if builds is None else builds
     objective = _draws(OBJECTIVE, 0, builds, 2) * errors.objective_mm
     limits = [errors.detector_mm, errors.detector_mm, errors.detector_along_mm]
     detector = _draws(DETECTOR, 0, builds, 3) * limits

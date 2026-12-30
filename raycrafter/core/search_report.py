@@ -827,6 +827,14 @@ OLD_WORDS = (
 )
 
 
+PLAIN_KINDS: dict[Any, tuple[type, ...]] = {
+    float: (int, float),
+    int: (int,),
+    str: (str,),
+    bool: (bool,),
+}
+
+
 def _from_plain(kind: Any, plain: Any) -> Any:
     """Plain data as the type that a dataclass's annotation asks for."""
     if plain is None:
@@ -849,7 +857,7 @@ def _from_plain(kind: Any, plain: Any) -> Any:
         if len(arguments) == 2 and arguments[1] is Ellipsis:
             return tuple(_from_plain(arguments[0], item) for item in plain)
         return tuple(_from_plain(each, item) for each, item in zip(arguments, plain, strict=True))
-    wanted = {float: (int, float), int: int, str: str, bool: bool}.get(kind)
+    wanted = PLAIN_KINDS.get(kind)
     if wanted is not None and not isinstance(plain, wanted):
         raise ValueError(f"{str(plain)[:40]!r} stands where a {kind.__name__} should")
     if isinstance(plain, str):

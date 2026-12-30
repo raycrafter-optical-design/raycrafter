@@ -11,6 +11,7 @@ import pytest
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.relay_request import PLAIN
 from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import (
     MIRROR_RELAY,
@@ -128,6 +129,10 @@ def test_symmetric_relays_are_told_from_others_and_explained_only_beside_them():
     both_ways_alike = relay(("LB1676", False), ("LB1676", False))  # a biconvex lens
     found = [is_symmetric_bench(each.state) for each in (pair, same_way, other, both_ways_alike)]
     assert found == [True, False, False, True]
+    conic = deepcopy(both_ways_alike.state)
+    first = conic.elements[0]
+    first.surfaces = [replace(first.surfaces[0], conic=-3.0), *first.surfaces[1:]]
+    assert not is_symmetric_bench(conic)
     figures = SearchFigures(builds=BUILDS)
 
     def line(*symmetric: bool) -> str:
@@ -174,3 +179,37 @@ def test_only_searches_judged_by_an_image_have_a_scene():
     assert asked_image_scene(PHANTOM_PATH, {}, "") is None
     scene = asked_image_scene(TUBE_LENS, {}, "f = 200 mm")
     assert scene is not None and scene.mapping == "f-tan" and not scene.is_scanned
+
+
+def test_light_is_only_lost_at_a_next_mirror_whose_size_is_known():
+    values = {"next_mm": 4.0, "next_mirror": PLAIN, "beam_mm": 4.0}
+    scene = asked_image_scene(MIRROR_RELAY, values, "")
+    assert scene.aperture_mm is None and scene.asked_mm == 4.0 and scene.mapping == "f-tan"
+    assert "the width asked for there, 4 mm" in comparison_imaging._dashed_words(scene)
+    named = asked_image_scene(MIRROR_RELAY, {**values, "next_mirror": "GVS011/M"}, "")
+    assert named.aperture_mm > 8.0 and named.asked_mm == 4.0
+    assert "widest beam" in comparison_imaging._dashed_words(named)
+    back = asked_image_scene(SCAN_AND_TUBE, {"back_mm": 20.0}, "")
+    assert back.aperture_mm == back.asked_mm == 20.0
+
+
+def test_the_parts_say_which_lens_is_turned_round():
+    turned = design("one", "AC254-100-A")
+    model = OpticalModel(empty=True)
+    model.state = turned.state
+    model.flip_lens(0)
+    said = page([replace(turned, state=model.state), design("two", "AC254-100-A")], SCENE)
+    assert said.count("turned round</small>") == 1
+
+
+def test_the_number_of_builds_is_said_of_each_design():
+    said = page([design("one", "AC254-100-A"), design("two", "AC254-100-A", BUILDS[:3])], SCENE)
+    assert "simulated builds (5 of A, 3 of B" in said and "rough" in said
+
+
+def test_a_design_that_was_not_built_is_named_and_a_collimator_of_old_is_called_old():
+    said = page([design("one", "AC254-100-A"), design("two", "AC254-100-A", ())], SCENE)
+    assert "Not judged as built: two." in said and "older RayCrafter" not in said
+    old = design("one", "AC254-100-A", ())
+    said = page([old, old], replace(SCENE, key=COLLIMATOR, source_name="Source"))
+    assert "older RayCrafter" in said and "simulates no builds" not in said

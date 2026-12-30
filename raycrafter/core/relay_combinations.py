@@ -245,7 +245,9 @@ def judged(task: RelayTask, group: Group, is_tube: bool, mirror_shift_mm: float)
     good = np.concatenate(passes) if passes else np.zeros(0, dtype=bool)
     good &= np.isfinite(every).all(axis=1)
     rows = np.flatnonzero(good)
-    loss = mounting_loss_waves(task.lenses, combination[rows], gaps_mm[rows], pupil[rows], light)
+    loss = mounting_loss_waves(
+        task.lenses, combination[rows], gaps_mm[rows], pupil[rows], light, task.mount
+    )
     return Judged(group.take(rows), every[rows], loss)
 
 

@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.search_form import Box, Row, Values, number
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_set import (
@@ -29,6 +30,7 @@ from raycrafter.core.tolerance_set import (
     DEFAULT_TILT_DEG,
 )
 
+SCANNER_ADJUSTED = "With the scanner adjusted"  # the name of that figure
 SCANNER_OFF_MM = 1.0
 SET_TO_MM = 0.1  # how well a scanner is set to its place by hand, across and along the axis
 ARCMIN_PER_DEG = 60.0
@@ -58,6 +60,16 @@ class BuildLimits:
     source_mm: float = DEFAULT_SOURCE_DECENTRE_MM
     source_along_mm: float = DEFAULT_SOURCE_GAP_MM
     source_name: str = FROM_BEAM
+
+    @property
+    def mount(self) -> MountPreset:
+        """The limits of the lenses as a kind of mount."""
+        return replace(
+            DEFAULT_MOUNT,
+            decentre_mm=self.lens_mm,
+            tilt_deg=self.tilt_arcmin / ARCMIN_PER_DEG,
+            gap_mm=self.lens_along_mm,
+        )
 
     @property
     def can_set_source(self) -> bool:

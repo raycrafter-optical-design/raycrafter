@@ -216,6 +216,7 @@ def _task(request: ScanLensRequest, lenses: OrientedLenses) -> ScanTask:
         scan_law=request.scan_law,
         scan_error_limit_percent=request.scan_error_limit_percent,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
+        mount=request.build_limits.mount,
     )
 
 
@@ -256,7 +257,7 @@ def _of_designs(
     twins = stands_for_it[first_way][task.lenses.shape_index]
     sizes = task.sums(designs.combination, designs.gaps_mm).spherical_sizes_waves
     losses = mounting_loss_waves(
-        task.lenses, designs.combination, designs.gaps_mm, designs.mirror_mm, task.light
+        task.lenses, designs.combination, designs.gaps_mm, designs.mirror_mm, task.light, task.mount
     )
     found = Found(
         designs.combination, designs.gaps_mm, merit, traced.focus_mm, traced.rms_waves, sizes

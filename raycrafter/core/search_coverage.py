@@ -31,6 +31,16 @@ GROWN = (
     "There are too many combinations to try them all. Good designs with fewer lenses are given one more, "
     "and then their lenses are exchanged one at a time for as long as that helps.",
 )
+ALL_SINGLES = ("Exhaustive", "Every lens is tried, each way round.")
+PAIRS_BY_FOCAL_LENGTH = (
+    "Exhaustive for the lenses",
+    "Every lens and every pair is tried, each way round, with the gap between them that gives the focal "
+    "length; the best have their gaps searched around that.",
+)
+EXPANDER_PAIRS = (
+    "Exhaustive for the lenses",
+    "Every pair is tried, each way round, with the gap between them that makes the light parallel.",
+)
 ALL_PAIRS = (
     "Exhaustive for the lenses, not for every gap",
     "Every lens and every pair is tried, each way round, at several gaps, and the best have their gaps "
@@ -84,11 +94,13 @@ def _words(key: str, values: Values) -> tuple[str, str]:
             "There are too many combinations to try them all. The most promising lenses for each end are "
             "joined, and then exchanged one at a time for as long as that helps.",
         )
-    if most <= 2:
-        return ALL_PAIRS
-    if key in (SCAN_LENS, IMAGING) or most > 3:
+    if most == 1:
+        return ALL_SINGLES
+    if most == 2:
+        return {IMAGING: ALL_PAIRS, EXPANDER: EXPANDER_PAIRS}.get(key, PAIRS_BY_FOCAL_LENGTH)
+    if key == IMAGING or most > 3:
         return GROWN
-    if key == EXPANDER:
+    if key in (EXPANDER, SCAN_LENS):
         return (
             "Exhaustive for two lenses, not for three",
             "Every pair is tried. Groups of three are made of lenses that differ enough to matter, and then "

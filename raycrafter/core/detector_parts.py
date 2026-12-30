@@ -60,6 +60,7 @@ CUSTOM = "custom"  # in place of a part number: a detector whose shape and sizes
 PARTS_FILE = Path(__file__).with_name("detector_parts.json")
 # A ray exactly on an opening's edge passes, as at every rim (``optic_builder``).
 RIM_TOLERANCE_MM = 1e-9
+NEAR_ITS_SEAT_MM = 5.0  # a window like the detector's own and further off is another
 
 
 @dataclass(frozen=True)
@@ -348,18 +349,28 @@ def clears_housing(
 # ------------------------------------------------------------------ its own window
 
 
+def own_window_label(part: DetectorPart) -> str:
+    """What the element is called that stands for a detector's own window."""
+    return f"window of the {part.part_number}"
+
+
 def is_own_window(element: AnyElement, part: DetectorPart | None, image_z_mm: float) -> bool:
-    """True for a window on the bench that is the detector's own: one of about its size, or one
-    that stands inside its housing."""
+    """True for a window on the bench that is the detector's own: the one that came with it
+    (``own_window_label``), one of about its size that stands about where it belongs, or one inside its
+    housing."""
     if part is None or part.window is None:
         return False
     if not isinstance(element, PlacedLens) or element.window is None:
         return False
     if element.rectangle_mm is not None:
         return False
+    if element.label == own_window_label(part):
+        return True  # also where the image plane was moved since
     own = part.window
+    seat_z = image_z_mm - part.active_depth_mm + own.from_mm
     is_like_it = (
-        abs(2.0 * element.semi_aperture - own.diameter_mm) < 1.0
+        abs(element.z - seat_z) < NEAR_ITS_SEAT_MM
+        and abs(2.0 * element.semi_aperture - own.diameter_mm) < 1.0
         and abs(element.window.thickness_mm - own.thickness_mm) < 0.5
     )
     return is_like_it or element.z > image_z_mm - part.active_depth_mm - RIM_TOLERANCE_MM

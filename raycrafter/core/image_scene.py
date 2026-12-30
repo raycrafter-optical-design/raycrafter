@@ -47,7 +47,10 @@ class ImageScene:
     source_name : str
         What the light comes from: "Beam", "Scanner", "Source" or "Object".
     aperture_mm : float or None
-        Of a relay, the diameter of the back aperture or the mirror that the light goes onto.
+        Of a relay, the diameter of the back aperture, or of the widest beam that the next mirror takes;
+        None if that mirror is not named.
+    asked_mm : float or None
+        Of a relay, how wide the light is to be there.
     """
 
     key: str
@@ -55,6 +58,7 @@ class ImageScene:
     limits: str
     source_name: str
     aperture_mm: float | None = None
+    asked_mm: float | None = None
 
     @property
     def is_parallel(self) -> bool:
@@ -87,8 +91,9 @@ class ImageScene:
 
     @property
     def mapping(self) -> str:
-        """What the place of the image should go by: a scanner turns evenly in angle."""
-        return F_THETA if self.is_scanned else F_TAN
+        """What the place of the image should go by: a scanner turns evenly in angle. Behind a relay an ideal
+        lens makes the image, by the tangent: an error of that rule is the relay's own."""
+        return F_THETA if self.is_scanned and not self.is_relay else F_TAN
 
 
 def asked_image_scene(key: str, values: Values, asked: str) -> ImageScene | None:
@@ -96,10 +101,22 @@ def asked_image_scene(key: str, values: Values, asked: str) -> ImageScene | None
     asked for; None for a search that is not judged by an image."""
     if key not in SOURCES:
         return None
-    aperture_mm = None
+    aperture_mm = asked_mm = None
     if key in RELAYS:
         from raycrafter.core.scan_relay_form import light_goes_onto_mm
 
-        aperture_mm = float(light_goes_onto_mm(values))
+        aperture_mm = asked_mm = float(light_goes_onto_mm(values))
+    if key == MIRROR_RELAY:
+        aperture_mm = _next_mirror_takes_mm(values)
     limits = limits_of(values, SOURCES[key])
-    return ImageScene(key, asked, limits.words, SOURCES[key], aperture_mm)
+    return ImageScene(key, asked, limits.words, SOURCES[key], aperture_mm, asked_mm)
+
+
+def _next_mirror_takes_mm(values: Values) -> float | None:
+    """The widest beam that stays on the next mirror as it stands at rest; None if it is not named."""
+    from raycrafter.core.scan_lens_request import widest_beam_mm
+    from raycrafter.core.scan_relay_form import PLAIN
+    from raycrafter.lenscatalog.scanners import find_scanner
+
+    name = values.get("next_mirror", PLAIN)
+    return None if name == PLAIN else float(widest_beam_mm(find_scanner(name), 0.0))

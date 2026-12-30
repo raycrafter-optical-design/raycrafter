@@ -749,12 +749,13 @@ def scene_from_plain(plain: dict[str, Any]) -> CollectionScene:
     rest = {
         name: value for name, value in plain.items() if name not in ("source", "parts", "detector")
     }
-    if "build_errors" in rest:
-        rest["build_errors"] = made(BuildErrors, rest["build_errors"], "The build errors")
     source = plain["source"]
     kind = source.get("kind", GUIDE) if isinstance(source, dict) else GUIDE
-    if kind == GUIDE:
-        rest.setdefault("build_errors", GUIDE_ERRORS)
+    start = GUIDE_ERRORS if kind == GUIDE else BuildErrors()
+    if "build_errors" in rest:
+        made(BuildErrors, rest["build_errors"], "The build errors")  # refuses what is wrong
+        start = replace(start, **rest["build_errors"])
+    rest["build_errors"] = start
     if kind not in (GUIDE, PHANTOM):
         raise ValueError(f"A source's kind is {GUIDE} or {PHANTOM}, not {kind!r}")
     if isinstance(source, dict):

@@ -229,4 +229,4 @@ In `log/collection.md`: read it only before changing or reversing a decision; ad
 - **A detector's own window** (`detector_parts.json` `window`, `DetectorHousing.window`; the PDA45 has one, its coating assumed): `c.detector_window`. In
   the trace it is in `PathData.detector` (`_through_window`, `_on_detector(detector, variant, ...)`; callers give where the ray would land WITHOUT it), so
   every design has the same one; `BuildablePath` and the judging of a user's design take it off the bench first (`without_window`, `is_own_window`).
-  `design_state` puts it on the bench as an ordinary element. Tests `test_detector_window`.
+  `design_state` puts it on the bench as an ordinary element. `is_own_window`: by its label, within `NEAR_ITS_SEAT_MM` of its seat, or in the housing. Tests `test_detector_window`.

@@ -733,7 +733,9 @@ def build_comparison_html(
     if isinstance(scene, CollectionScene):
         return _collection_page(designs, searched_for, scene)
     if scene is not None and all(
-        each.figures and (each.figures.builds or scene.leaves_parallel) for each in designs
+        each.figures
+        and (each.figures.builds or (scene.leaves_parallel and each.figures.practice is None))
+        for each in designs
     ):
         return _imaging_page(designs, searched_for, scene)
     count = len(designs)
@@ -797,8 +799,15 @@ def build_comparison_html(
     unbuilt = len(shown) == count and all(
         not each.builds and each.practice is None and each.light_percent is None for each in shown
     )
+    bare = [each.name for each in designs if each.figures and not each.figures.builds]
     if scene is None and not unbuilt:
         no_builds = ""
+    elif bare and len(bare) < count:
+        no_builds = (
+            f'<p class="when"><b>Not judged as built: {html.escape(", ".join(bare))}.</b> The search was '
+            "ended before that, or could not do it (its notes say so). The page that shows the simulated builds "
+            "needs them of every design: compare the others for it.</p>"
+        )
     elif not has_practice:
         no_builds = (
             '<p class="when"><b>No builds were simulated for this search:</b> every figure is for parts '

@@ -3,26 +3,32 @@
 Light takes the same path backwards, so lenses that focus a parallel beam onto a point make the light
 of a source at that point parallel, with the same errors. The search for a collimator
 (``collimator_adapter``) therefore looks for a lens that focuses, as a tube lens does, and what it
-found is turned round here: the lenses for the bench (``collimating``), and what is said of
-them, whose lenses and gaps are then counted from the other end (``adjustments_turned``). It
+found is turned round here: the lenses for the bench (``collimating``), for its simulated builds, in
+which the source is to be off its place (``to_judge``), and what is said of them, whose
+lenses and gaps are then counted from the other end (``adjustments_turned``). It
 has no Qt code.
 """
 
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Sequence
 from dataclasses import replace
 
 from raycrafter.core import light_guide
 from raycrafter.core.adjustments import GAP, ORDINALS, AdjustmentAdvice, advice_sentence
 from raycrafter.core.assemblies import turned_round
+from raycrafter.core.back_aperture import clear_radius_mm
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.relay_measures import PERFECT_OBJECTIVE_F_NUMBER
 from raycrafter.core.state import AnyElement, ObjectPoint, OpticalState
+from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
 FIRST_LENS_MM = 100.0  # where the first lens goes on the bench, if the source has room there
+IDEAL_BEHIND_MM = 10.0  # where an ideal lens stands behind light that leaves parallel
 PLANE_BEHIND_MM = 50.0  # the evaluation plane behind the last lens, where the light is parallel
 
 
@@ -57,6 +63,7 @@ def collimating(
     distance_mm = float(focusing.image_z - focusing.elements[-1].back_z)
     first_mm = max(FIRST_LENS_MM, distance_mm + 10.0)
     state.elements = mirrored(focusing.elements, first_mm)
+    state.tolerances = copy.deepcopy(focusing.tolerances)
     state.source_gap_locked = False
     state.source_z = first_mm - distance_mm
     state.image_z = float(state.elements[-1].back_z) + PLANE_BEHIND_MM
@@ -70,6 +77,37 @@ def collimating(
     if source_mm > 0.0:
         light_guide.set_light_guide(state, source_mm, numerical_aperture)
     return state
+
+
+def with_ideal_lens(state: OpticalState) -> OpticalState:
+    """A collimator with an ideal lens behind it, which makes an image of its parallel light and has no
+    errors of its own."""
+    model = OpticalModel(empty=True)
+    model.state = copy.deepcopy(state)
+    last = len(model.state.elements) - 1
+    last_z = float(model.state.elements[last].back_z)
+    widest = max(2.0 * float(clear_radius_mm(each) or 0.0) for each in state.elements)
+    focal_mm = PERFECT_OBJECTIVE_F_NUMBER * widest
+    lens = model.make_paraxial_lens(focal_mm, last_z + IDEAL_BEHIND_MM, 2.0 * widest)
+    model.insert_element(lens)
+    model.set_image_z(last_z + IDEAL_BEHIND_MM + focal_mm)
+    model.set_element_tolerances(
+        last + 1, decentre_mm=0.0, tilt_deg=0.0, gap_mm=0.0, focal_length_percent=0.0
+    )
+    model.set_element_tolerances(last, gap_mm=0.0)
+    return model.state
+
+
+def to_judge(focusing: OpticalState, request: TubeLensRequest) -> OpticalState:
+    """The same design as it will stand, to simulate builds of: a source, the lenses turned round, and an
+    ideal lens that shows how parallel the light is. In the design that focuses, an error of "the source"
+    would be one of the parallel beam, which costs something else.
+
+    The source is as wide, and shines into the angle, that the beam of the ``request`` and its spread stand
+    for."""
+    source_mm = 2.0 * request.focal_length_mm * math.tan(math.radians(request.field_deg))
+    aperture = 0.5 * request.beam_diameter_mm / request.focal_length_mm
+    return with_ideal_lens(collimating(focusing, source_mm, aperture, request.wavelengths_nm))
 
 
 def adjustments_turned(advice: AdjustmentAdvice, lens_count: int) -> AdjustmentAdvice:

@@ -24,3 +24,9 @@ def test_no_search_claims_more_than_it_does():
     assert "not for three" in said(EXPANDER, most_lenses=3)
     for key in (PHANTOM_PATH, TUBE_LENS, EXPANDER, IMAGING, SCAN_LENS):
         assert search_coverage.SAME_AGAIN in said(key) or "same" in said(key)
+
+
+def test_what_is_said_fits_the_number_of_lenses():
+    assert "pair" not in said(IMAGING, most_lenses=1)
+    assert "gap in between" not in said(TUBE_LENS) and "gap in between" in said(IMAGING)
+    assert "exchanged" in said(SCAN_LENS, most_lenses=3)

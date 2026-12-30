@@ -18,7 +18,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core.collection_trace import COSINE_STEPS
-from raycrafter.core.detector_parts import DetectorPart, is_own_window
+from raycrafter.core.detector_parts import DetectorPart, is_own_window, own_window_label
 from raycrafter.core.face_reflection import VARIANTS, face_reflectance
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.ray_losses import design_faces
@@ -36,7 +36,7 @@ def make_own_window(part: DetectorPart, image_z_mm: float) -> PlacedLens:
     made = make_window(
         window.diameter_mm, window.thickness_mm, window.material, window.coating, front_z
     )
-    return replace(made, label=f"window of the {part.part_number}")
+    return replace(made, label=own_window_label(part))
 
 
 def add_window(state: OpticalState, part: DetectorPart | None) -> None:

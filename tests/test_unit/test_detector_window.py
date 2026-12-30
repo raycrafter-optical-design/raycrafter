@@ -71,3 +71,17 @@ def test_on_the_bench_it_is_a_window_that_belongs_to_the_detector():
         bare,
         None,
     )  # another window is none of the detector's
+
+
+def test_a_plate_of_its_size_far_from_it_is_none_of_the_detectors():
+    state = OpticalState(elements=[make_window(10.0, 0.8, z=60.0)], image_z=100.0)
+    set_detector(state, part_number="PDA45")
+    assert without_window(state, PDA.part)[1] is None
+    assert "comes with the detector" not in str(parts_list(state, load_catalog()))
+    seat_z = 100.0 - PDA.part.active_depth_mm + PDA.part.window.from_mm
+    state.elements[0].z = seat_z - 2.0
+    assert without_window(state, PDA.part)[1] is not None
+    state.elements.clear()
+    add_window(state, PDA.part)
+    state.image_z += 20.0  # the image plane was moved since: its label tells it
+    assert without_window(state, PDA.part)[1] is not None

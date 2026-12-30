@@ -109,6 +109,8 @@ def errors_problem(errors: BuildErrors) -> str:
     """Why these limits cannot be used; empty if they can."""
     for key, kind in KIND.items():
         value = getattr(errors, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return f"{kind.name}: a number is needed, not {value!r}"
         if not math.isfinite(value) or not 0.0 <= value <= kind.most:
             return f"{kind.name}: 0 to {kind.most:g}{kind.unit}, not {value:g}"
     return ""
