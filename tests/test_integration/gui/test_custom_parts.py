@@ -91,7 +91,6 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
         "Add custom mirror",
         "Add custom ETL",
         "Add saved assembly",
-        "Add beam expander",
     ]
     palette.custom_family_menu.actions()[1].trigger()
     assert window.tools.tool == Tool.ADD_CUSTOM_MIRROR

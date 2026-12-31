@@ -56,6 +56,16 @@ def test_the_tool_lists_the_expanders_and_a_click_adds_one_to_the_bench(window):
     assert not panel.rename_button.isHidden() and not panel.delete_button.isHidden()
 
 
+def test_it_is_nested_under_the_lens_button(window):
+    palette = window.tool_palette
+    texts = [action.text() for action in palette.lens_family_menu.actions()]
+    assert texts == ["Add catalogue lens (L)", "Add beam expander"]
+    palette.lens_family_menu.actions()[1].trigger()
+    assert window.tools.tool == Tool.ADD_BEAM_EXPANDER
+    assert palette.tool_actions[Tool.ADD_BEAM_EXPANDER].isVisible()
+    assert not palette.tool_actions[Tool.ADD_CATALOGUE_LENS].isVisible()
+
+
 def test_only_its_focus_is_on_the_bar_and_applies_at_once(window):
     place(window)
     settings = window.instruments.settings

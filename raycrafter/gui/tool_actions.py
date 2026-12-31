@@ -105,6 +105,8 @@ if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
+# The tools whose parts are listed in the custom parts drawer, the bought expanders among them.
+DRAWER_PART_TOOLS = (*CUSTOM_FAMILY, Tool.ADD_BEAM_EXPANDER)
 # Why a mirror of a return pass (#588) cannot be curved, scan or, for the one behind it, be turned.
 SENDS_BACK_TIP = "It sends the light back: delete the mirror to change this"
 MET_TWICE_TIP = "The light meets it twice: delete the return mirror to change this"
@@ -223,7 +225,7 @@ class ToolActions:
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         # The paraxial lens's ghost has no settings to show: the bar is empty until it is
         # placed. The Custom button's tools and the objective have theirs in a drawer.
-        if tool in (Tool.ADD_PARAXIAL_LENS, Tool.ADD_OBJECTIVE, *CUSTOM_FAMILY):
+        if tool in (Tool.ADD_PARAXIAL_LENS, Tool.ADD_OBJECTIVE, *DRAWER_PART_TOOLS):
             self.bar.show_empty_page()
         else:
             self.bar.show_page(tool)
@@ -233,7 +235,7 @@ class ToolActions:
             Tool.ADD_CAGE_CUBE: window.optomech_browser,
             Tool.ADD_SCANNER: window.scanner_browser,
             **dict.fromkeys(POLARISATION_FAMILY, window.polarisation_browser),
-            **dict.fromkeys(CUSTOM_FAMILY, window.custom_parts_panel),
+            **dict.fromkeys(DRAWER_PART_TOOLS, window.custom_parts_panel),
             Tool.ADD_OBJECTIVE: window.objective_panel,
             Tool.ADD_FIELD: window.field_editor,
         }
@@ -341,7 +343,7 @@ class ToolActions:
             return  # it is selected again at once
         side_view = self.window.side_view
         if (
-            self.tool in (Tool.ADD_CATALOGUE_LENS, *CUSTOM_FAMILY)
+            self.tool in (Tool.ADD_CATALOGUE_LENS, *DRAWER_PART_TOOLS)
             and element_index is not None
             and side_view.placement is None
             and not self.window.lens_browser.replacing
