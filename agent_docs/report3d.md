@@ -159,7 +159,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   their own legend), the footprint at a picked surface.
 - `r.scan_fields`: how the design report speaks of a bench that scans (`is_scan`: every field a scan position): a field is
   named by its angles (`field_label`, never `field_name` in a report card; `with_labels` for the core's sentences), the
-  ray diagram has one line of light (`report_cards.scanned_light_html`), the back aperture and detector the least and most (`extreme_shares_html`), the footprint diagram
+  ray diagram has one line of light (`report_cards.scanned_light_html`), the back aperture, detector and light on the target the least and most (`extreme_shares_html`), a sweep off the
+  other scanners' centre its zero by angles, not "axial" (`sweep_zero_name`), the footprint diagram
   a key of the colours (`colour_key`; not in the report's card, which is `plot_only`), the bar a grid of dots (`scan_grid_html`; `.scan-line` = a row or column) in
   place of chips; more than two scanners: chips. Tests: unit `test_scan_fields`, browser.
 - Tolerance report (stage 6): the same shell (`report_page.page_html` with `scripts`, `head_script`, `footer`;
@@ -194,8 +195,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   focus and MTF get their own shape (`FIGURE_ASPECTS`), the ray diagram thinner rays (`thin_rays`). The readouts
   (`summary_rows`) are one panel per design, a line each, not folded (`_readouts_row`, Rob 261214). Not done:
   a crosshair synchronised across the figures (they are matplotlib SVGs).
-- Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing at the 96 px
-  scroll margin below the sticky bar), `/` opens a filter list of sections and plots to jump to, the "Data" button
+- Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing just
+  below the sticky bar, whose height it measures: `--bar-height`), `/` opens a filter list of sections and plots to jump to, the "Data" button
   downloads every chart's series as one JSON (charts register in `globalThis.raycrafterCharts`), the page icon is an
   inline SVG data address (`report_page.FAVICON`). Not done: sharing a link of the state, lesson pages on this shell
   (Rob decided: not now).
@@ -213,7 +214,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   odd; `span-6` cards untouched), so `width_class` only says narrow (`span-2`), half (`span-3`) or full. Heights are
   capped: charts by `chart_specs.CHART_MAX_HEIGHT_PX`, figures by `report.css`. `figure_to_inline_svg` crops a figure's
   empty margins (`crop=False` where plots side by side share a scale: comparison, lessons). Field curvature is always
-  zeroed on the axial focus, and `field_curvature_zero_text` says where that is.
+  zeroed on the axial focus, and `field_curvature_zero_text` says where that is (the real
+  distance; the curves are in air).
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
   tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)

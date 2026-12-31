@@ -116,6 +116,7 @@ from raycrafter.report.scan_fields import (
     field_label,
     is_scan,
     label_with_position,
+    sweep_zero_name,
     with_labels,
 )
 from raycrafter.report.theme import report_css
@@ -221,8 +222,10 @@ def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
     plot = chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
     if kind != "field_curvature":
         return plot
-    curvature = compute_field_curvature(evaluated_state(state))
-    zeroed = chart_specs.field_curvature_zero_text(curvature, "evaluation plane")
+    evaluated = evaluated_state(state)
+    zeroed = chart_specs.field_curvature_zero_text(
+        evaluated, compute_field_curvature(evaluated), "evaluation plane"
+    )
     return f"<p><b>{html.escape(zeroed)}</b></p>{plot}"
 
 
@@ -494,9 +497,13 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "field",
             "Field curvature",
             curvature.unavailable_reason,
-            f"<b>{html.escape(chart_specs.field_curvature_zero_text(curvature))}</b>",
+            f"<b>{html.escape(chart_specs.field_curvature_zero_text(state, curvature))}</b>",
             lambda: chart_specs.plot_html(
-                chart_specs.field_curvature_chart(curvature, chief_ray_angle_deg(state, selected)),
+                chart_specs.field_curvature_chart(
+                    curvature,
+                    chief_ray_angle_deg(state, selected),
+                    sweep_zero_name(state, state.selected_field_index),
+                ),
                 lambda: figures.draw_field_curvature(
                     curvature, chief_ray_angle_deg(state, selected), zero_on_axis=True
                 ),

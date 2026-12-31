@@ -24,6 +24,7 @@ from raycrafter.core.focus_curves import (
     ThroughFocusResult,
     compute_field_curvature,
 )
+from raycrafter.core.media import image_index
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -49,6 +50,7 @@ from raycrafter.report.charts import (
     Series,
     chart_html,
 )
+from raycrafter.report.scan_fields import sweep_zero_name
 
 # The RMS wavefront error (waves) of a Strehl ratio of 0.8, for small errors (Marechal).
 DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) / (2.0 * np.pi))
@@ -155,18 +157,21 @@ def ray_fan_chart(fan) -> Chart:
     )
 
 
-def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float) -> Chart | None:
+def field_curvature_chart(
+    curvature: FieldCurvatureResult, current_angle: float, zero_name: str = "axial focus"
+) -> Chart | None:
     """Focus shift against field angle; a dashed line marks the current beam angle.
 
     The shifts are always from the focus on the axis (``axial_shift_mm``), so that the plot shows
-    the curvature alone: how far the image plane is from focus is ``field_curvature_zero_text``."""
+    the curvature alone: how far the image plane is from focus is ``field_curvature_zero_text``. ``zero_name``: what
+    that focus is called (``scan_fields.sweep_zero_name``)."""
     if curvature.unavailable_reason:
         return None
     tangential = curvature.tangential_shift - curvature.axial_shift_mm
     sagittal = curvature.sagittal_shift - curvature.axial_shift_mm
     scale, unit, half_range = field_curvature_axis(largest_magnitude(tangential, sagittal))
     return Chart(
-        f"focus shift from axial focus ({unit})",
+        f"focus shift from {zero_name} ({unit})",
         curvature.angle_label,
         (-half_range, half_range),
         (0.0, curvature.max_angle_deg * 1.02),
@@ -188,7 +193,7 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
             ),
         ],
         [
-            Reference(0.0, True, palette.AIRY, width=1.5, label="0 = focus on the axis"),
+            Reference(0.0, True, palette.AIRY, width=1.5, label=f"0 = {zero_name}"),
             Reference(abs(current_angle), False, palette.FAINT, DASHED),
         ],
         independent="y",
@@ -197,14 +202,25 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
     )
 
 
-def field_curvature_zero_text(curvature: FieldCurvatureResult, plane: str = "image plane") -> str:
+def field_curvature_zero_text(
+    state: OpticalState, curvature: FieldCurvatureResult, plane: str = "image plane"
+) -> str:
     """That the plot is zeroed, and where its zero is, e.g. "Zeroed on the axial focus, which is
-    258 µm in front of the image plane" (``plane``: what the focus was worked out at)."""
-    shift_mm = curvature.axial_shift_mm
-    size = f"{abs(shift_mm):.3g} mm" if abs(shift_mm) >= 1.0 else f"{abs(shift_mm) * 1e3:.3g} µm"
+    258 µm in front of the image plane" (``plane``: what the focus was worked out at).
+    The curves are in air, as Zemax's; the distance said here is the real one, in the medium the
+    image is in."""
+    zeroed = f"Zeroed on the {sweep_zero_name(state, state.selected_field_index)}"
+    if not (
+        np.isfinite(curvature.tangential_shift).any() or np.isfinite(curvature.sagittal_shift).any()
+    ):
+        return zeroed
+    index = image_index(state, state.selected_field.wavelength_nm)
+    shift_mm = curvature.axial_shift_mm * index
+    size = f"{abs(shift_mm):.3g} mm" if abs(shift_mm) >= 0.9995 else f"{abs(shift_mm) * 1e3:.3g} µm"
     side = "in front of" if shift_mm < 0.0 else "behind"
     where = "on" if abs(shift_mm) < 5e-5 else f"{size} {side}"
-    return f"Zeroed on the axial focus, which is {where} the {plane}"
+    in_air = " (the plot is in air)" if index > 1.001 else ""
+    return f"{zeroed}, which is {where} the {plane}{in_air}"
 
 
 def distortion_chart(result: DistortionResult, current_value: float) -> Chart | None:
@@ -470,5 +486,7 @@ def evaluation_plane_chart(state: OpticalState, kind: str) -> Chart | None:
     if kind == "ray_fan":
         return ray_fan_chart(analysis.compute_ray_fan(evaluated))
     return field_curvature_chart(
-        compute_field_curvature(evaluated), chief_ray_angle_deg(evaluated, evaluated.selected_field)
+        compute_field_curvature(evaluated),
+        chief_ray_angle_deg(evaluated, evaluated.selected_field),
+        sweep_zero_name(evaluated, evaluated.selected_field_index),
     )

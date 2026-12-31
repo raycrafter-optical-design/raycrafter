@@ -274,8 +274,8 @@ nav.sections { flex-wrap: wrap; }
 .scan-line { padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--page-muted); font: inherit;
   font-size: 10.5px; line-height: 1; cursor: pointer; }
 nav.sections:has(.scan-legend) .tools { order: 1; }  /* the grid stands between the links and the tools */
-.part { scroll-margin-top: 96px; }
-body:has(.scan-legend) .part { scroll-margin-top: 150px; }
+.scan-grid caption { font-size: 10.5px; color: var(--page-muted); }
+.part { scroll-margin-top: calc(var(--bar-height, 82px) + 14px); }  /* keys.js measures the bar */
 .linked.field-hidden { display: none; }
 .linked.field-dim { opacity: .12; }
 .linked[data-element] { cursor: pointer; }
@@ -321,7 +321,7 @@ td.picked-cell { animation: picked-cell 2.2s ease-out; }
 @keyframes picked-cell { 0%, 40% { box-shadow: inset 0 0 0 100px var(--warn-bg); } 100% { box-shadow: none; } }
 
 /* Stage 8: the jump list. */
-section.card { scroll-margin-top: 96px; }
+section.card { scroll-margin-top: calc(var(--bar-height, 82px) + 14px); }
 #jump { position: fixed; inset: 0; z-index: 50; background: rgba(33, 37, 41, 0.45); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
 #jump[hidden] { display: none; }
 #jump input { width: min(520px, 90vw); box-sizing: border-box; padding: 10px 14px; font: inherit; font-size: 15px; border: 1px solid var(--line-strong);

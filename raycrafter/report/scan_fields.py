@@ -3,8 +3,8 @@
 Scanners make a field of every scan point, 25 for two of five angles, all with the same light. Named
 "Field 0" to "Field 24" and listed one by one they fill the page and say little. So the report names
 a scan point by its angles (``field_label``), sums the scan up in a line (``scan_summary_text``),
-gives the numbers of its extremes only (``extreme_shares_html``),
-and picks scan points from a small grid laid out as the scan (``scan_grid_html``).
+gives the numbers of its extremes only (``extreme_shares_html``), and picks scan points
+from a small grid laid out as the scan (``scan_grid_html``).
 
 A design without scanners is reported as ever: ``field_label`` is then the field's number.
 """
@@ -108,6 +108,22 @@ def swung_text(state: OpticalState, index: int) -> str:
     return ", ".join([f"{names[fast]} swung", *others])
 
 
+def sweep_zero_name(state: OpticalState, index: int) -> str:
+    """What angle 0 of a sweep is, for the focus there: "axial focus", or for a scan point whose
+    other scanners are turned, "focus at X scan 0\u00b0, Y scan \u221210\u00b0": that is off the axis."""
+    if not is_scan(state):
+        return "axial focus"
+    fast = scanners.fast_number(state)
+    angles = [
+        0.0 if number == fast else angle
+        for number, angle in enumerate(state.fields[index].scan_angles_deg)
+    ]
+    if not any(angles):
+        return "axial focus"
+    places = [f"{name} {angle_text(angle)}" for name, angle in zip(axis_names(state), angles)]
+    return f"focus at {', '.join(places)}"
+
+
 def swept_beam_text(state: OpticalState, index: int) -> str:
     """The beam whose crossings are looked at: "Field 0's beam scanned", or for a scan point the
     fast scanner's sweep, "The beam of the X scan, turned"."""
@@ -130,7 +146,8 @@ def extreme_shares_html(
     state: OpticalState, shares: list[float], colours: list[str], ending: str = ""
 ) -> str:
     """The share of each field's light that lands somewhere, each in its field's colour; of a scan
-    only the least and the most. ``ending`` follows each share, e.g. " inside"."""
+    only the least and the most, or one share where they are all the same. ``ending`` follows
+    each share, e.g. " inside"."""
 
     def entry(index: int, before: str = "") -> str:
         text = f"{before}{field_label(state, index)}: {detector_fraction_text(shares[index])}"
@@ -140,6 +157,8 @@ def extreme_shares_html(
         return " &middot; ".join(entry(index) for index in range(len(shares)))
     known = np.nan_to_num(np.asarray(shares, dtype=float), nan=0.0)
     least, most = int(np.argmin(known)), int(np.argmax(known))
+    if detector_fraction_text(shares[least]) == detector_fraction_text(shares[most]):
+        return f"every scan point: {html.escape(detector_fraction_text(shares[most]))}{ending}"
     return f"{entry(least, 'least at ')} &middot; {entry(most, 'most at ')}"
 
 
@@ -172,8 +191,12 @@ def scan_grid_html(state: OpticalState) -> str:
     across = names.index("X scan") if "X scan" in names else 0
     up = 1 - across if len(names) == 2 else None
     colours = field_colours(state)
+    beams = beam_groups(state)
     grids = "".join(
-        _grid_table_html(state, indices, across, up, colours) for indices in beam_groups(state)
+        _grid_table_html(
+            state, indices, across, up, colours, _beam_caption(state, indices, len(beams))
+        )
+        for indices in beams
     )
     axes = names[across] + (f" across, {names[up]} up" if up is not None else "")
     return (
@@ -182,8 +205,21 @@ def scan_grid_html(state: OpticalState) -> str:
     )
 
 
+def _beam_caption(state: OpticalState, indices: list[int], beams: int) -> str:
+    """Which beam a grid is of, "Fields 25\u201349, 900 nm"; "" where there is only one."""
+    if beams == 1:
+        return ""
+    light = state.fields[indices[0]]
+    return f"Fields {min(indices)}\u2013{max(indices)}, {light.wavelength_nm:g} nm"
+
+
 def _grid_table_html(
-    state: OpticalState, indices: list[int], across: int, up: int | None, colours: list[str]
+    state: OpticalState,
+    indices: list[int],
+    across: int,
+    up: int | None,
+    colours: list[str],
+    caption: str,
 ) -> str:
     """One beam's grid. A place the scan pattern leaves out is empty."""
 
@@ -222,4 +258,5 @@ def _grid_table_html(
     )
     foot = "".join(line_button(x, [at[x, y] for y in rows if (x, y) in at]) for x in columns)
     corner = "" if up is None else "<td></td>"
-    return f'<table class="scan-grid"><tbody>{body}<tr>{corner}{foot}</tr></tbody></table>'
+    title = f"<caption>{html.escape(caption)}</caption>" if caption else ""
+    return f'<table class="scan-grid">{title}<tbody>{body}<tr>{corner}{foot}</tr></tbody></table>'

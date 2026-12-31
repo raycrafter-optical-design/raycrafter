@@ -60,6 +60,14 @@ def test_the_cards_of_a_section_fill_its_rows():
     assert _widths(6, 3) == [6, 3]
 
 
+def test_wide_low_plots_never_stand_three_to_a_row():
+    cards = [
+        f'<section class="card span-3" data-card="{key}" id="card-{key}">'
+        for key in ("phantom-angle", "phantom-focus", "phantom-radius")
+    ]
+    assert report_sections.fill_rows(cards) == cards
+
+
 def test_the_plots_across_the_field_stand_in_pairs(page):
     """Rob 261231: field of view | grid distortion, field curvature | RMS radius, and so on."""
     keys = re.findall(r'data-card="([^"]+)"', page[page.index('id="sec-field"') :])[:6]
@@ -95,7 +103,7 @@ def test_the_page_has_one_look_and_defines_every_variable_the_style_uses(page):
     assert css.startswith(":root")
     style = resources.files("raycrafter.report").joinpath("assets", "report.css").read_text("utf-8")
     used = set(re.findall(r"var\(--([a-z0-9-]+)", style))
-    assert used - {"swatch"} <= defined, used - defined  # --swatch is set by charts.js
+    assert used - {"swatch", "bar-height"} <= defined, used - defined  # set by charts.js, keys.js
 
 
 def test_the_live_report_carries_the_designs_name_to_the_builder(focused_model):

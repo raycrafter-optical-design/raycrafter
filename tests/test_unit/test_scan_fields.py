@@ -8,9 +8,12 @@ import pytest
 from raycrafter.core import OpticalModel, scanners
 from raycrafter.core.examples import parabolic_scan_engine
 from raycrafter.core.footprint_diagram import compute_footprint_diagram
+from raycrafter.core.section_view import X_SECTION
 from raycrafter.core.state import BeamField, ColourRule, OpticalState
 from raycrafter.report import build_report_html, scan_fields
+from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.footprint_figures import draw_footprint_diagram
+from raycrafter.report.light_on_target_report import lights_on_target, target_card
 from raycrafter.report.report_linked import field_legend_html
 
 MINUS = "\u2212"
@@ -81,6 +84,51 @@ def test_the_footprint_card_has_the_plot_alone(scan):
     figure = draw_footprint_diagram(scan, compute_footprint_diagram(scan), plot_only=True)
     assert figure.axes[0].get_legend() is None and not figure.texts
     assert figure.axes[0].get_title() == ""
+
+
+def test_a_sweep_off_the_other_scanners_centre_does_not_call_its_zero_the_axis(scan):
+    centre = next(i for i, light in enumerate(scan.fields) if not any(light.scan_angles_deg))
+    assert scan_fields.sweep_zero_name(scan, centre) == "axial focus"
+    name = scan_fields.sweep_zero_name(scan, 0)
+    assert name.startswith("focus at ") and f"{MINUS}10\u00b0" in name and " 0\u00b0" in name
+
+
+def test_equal_shares_are_said_once(scan):
+    text = scan_fields.extreme_shares_html(scan, [1.0] * 25, ["#000000"] * 25, " inside")
+    assert text.startswith("every scan point: ") and text.endswith(" inside")
+
+
+def test_the_grids_of_two_beams_say_which_is_which(scan):
+    scan.fields += [replace(light, wavelength_nm=900.0) for light in scan.fields]
+    captions = re.findall(r"<caption>(.*?)</caption>", scan_fields.scan_grid_html(scan))
+    assert len(captions) == 2 and captions[1] == "Fields 25\u201349, 900 nm"
+
+
+def test_the_light_on_target_table_has_the_extremes_of_a_scan(scan):
+    scan.source_power_mw = 10.0
+    lights = lights_on_target(scan)
+    body = target_card(scan, lights)["body"]
+    assert len(lights) == 25 and 1 <= body.count("<tr><td>") <= 2
+
+
+def test_every_beam_of_the_footprint_card_can_be_picked_out(scan):
+    figure = draw_footprint_diagram(scan, compute_footprint_diagram(scan), plot_only=True)
+    svg = figure_to_inline_svg(figure)
+    assert set(re.findall(r'class="linked" data-field="(\d+)"', svg)) == {
+        str(index) for index in range(25)
+    }
+
+
+def test_the_names_of_scanners_are_escaped(scan, monkeypatch):
+    """Two scanners that scan the same way are called by their own names, which the user gives."""
+    monkeypatch.setattr(scan_fields, "scan_section", lambda state, number: X_SECTION)
+    for mirror in scanners.scanning_mirrors(scan):
+        mirror.label = "Fast <galvo>"
+    model = OpticalModel(empty=True)
+    model.state = scan
+    page = build_report_html(model)
+    assert "<galvo>" not in re.sub(r"<script.*?</script>", "", page, flags=re.S)
+    assert "Fast &lt;galvo&gt;" in page
 
 
 def test_the_report_of_a_scan_never_says_field_and_a_number(scan):

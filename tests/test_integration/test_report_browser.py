@@ -238,8 +238,17 @@ def test_the_grid_of_scan_points_hides_a_whole_line(browser, tmp_path):
     line.click()
     assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == numbers
     assert page.locator('.scan-dot[aria-pressed="false"]').count() == 5
+    assert page.locator("#card-footprint_diagram .linked.field-hidden").count() >= 5
     line.click()
     assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == []
+    for width in (1400, 800):  # the bar is higher where it wraps: a section stays clear of it
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(200)
+        page.evaluate("document.querySelector('#sec-wavefront').scrollIntoView()")
+        page.wait_for_timeout(200)
+        bar = page.locator("nav.sections").bounding_box()
+        section = page.locator("#sec-wavefront").bounding_box()
+        assert section["y"] >= bar["y"] + bar["height"]
     page.close()
 
 

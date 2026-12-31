@@ -447,8 +447,9 @@ EXPLANATIONS = {
             "Where the beam of <b>every field</b> crosses one surface of the design, seen face-on, as "
             "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
             "else the front of the first lens (the window lets you choose any element, any surface "
-            "of a lens, or the image plane). Each field has its own colour, that of the "
-            "fields at the top of the page. A cross marks each chief ray. Only the rays round the "
+            "of a lens, or the image plane). The colours are those of the "
+            "fields at the top of the page, where fields may share one; rest on a field there to pick "
+            "out its beam here, or click to hide it. A cross marks each chief ray. Only the rays round the "
             "edge of each beam are drawn, so each field is an outline (a ring) of its beam, as in "
             'Zemax; the window\'s "Fill beams" box adds the rays over the area.',
             "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "

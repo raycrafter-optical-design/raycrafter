@@ -21,6 +21,7 @@ from raycrafter.core.footprint_diagram import (
 )
 from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
+from raycrafter.report import linking
 from raycrafter.report.figures import (
     SQUARE_FIGURE_SIZE,
     SQUARE_MARGINS,
@@ -61,7 +62,8 @@ def draw_footprint_diagram(
     marker (hollow where the surface cuts them off), a cross at each chief ray, and to the
     right the legend and the summary Zemax prints. The points of a scan share one marker, and
     the legend says what their colours stand for (``scan_fields.colour_key``). ``plot_only``
-    leaves out the title, the legend and the summary, for the report's card."""
+    leaves out the title, the legend and the summary, for the report's card, where the fields at
+    the top of the page pick out a beam (``linking``)."""
     size, margins = (
         (SQUARE_FIGURE_SIZE, SQUARE_MARGINS) if plot_only else (WIDE_FIGURE_SIZE, DIAGRAM_MARGINS)
     )
@@ -88,36 +90,37 @@ def draw_footprint_diagram(
         if key is None:
             marker = FIELD_MARKERS[footprint.field_index % len(FIELD_MARKERS)]
             label = legend_label(state, footprint, several_wavelengths)
-        x, y, inside = rays_drawn(footprint, fill_beams or result.has_beam_without_rim)
-        axes.scatter(
-            x[inside],
-            y[inside],
-            s=RAY_MARKER_SIZE,
-            marker=marker,
-            color=colour,
-            linewidths=0,
-            label=label,
-            zorder=3,
-        )
-        axes.scatter(
-            x[~inside],
-            y[~inside],
-            s=RAY_MARKER_SIZE,
-            marker=marker,
-            facecolors="none",
-            edgecolors=colour,
-            linewidths=0.6,
-            zorder=3,
-        )
-        if np.isfinite(footprint.chief_ray_point).all():
-            axes.plot(
-                *footprint.chief_ray_point,
-                marker="+",
-                markersize=9,
+        with linking.tagged(axes, f"field-{footprint.field_index}"):
+            x, y, inside = rays_drawn(footprint, fill_beams or result.has_beam_without_rim)
+            axes.scatter(
+                x[inside],
+                y[inside],
+                s=RAY_MARKER_SIZE,
+                marker=marker,
                 color=colour,
-                markeredgewidth=1.2,
-                zorder=4,
+                linewidths=0,
+                label=label,
+                zorder=3,
             )
+            axes.scatter(
+                x[~inside],
+                y[~inside],
+                s=RAY_MARKER_SIZE,
+                marker=marker,
+                facecolors="none",
+                edgecolors=colour,
+                linewidths=0.6,
+                zorder=3,
+            )
+            if np.isfinite(footprint.chief_ray_point).all():
+                axes.plot(
+                    *footprint.chief_ray_point,
+                    marker="+",
+                    markersize=9,
+                    color=colour,
+                    markeredgewidth=1.2,
+                    zorder=4,
+                )
     for colour, words in key or []:
         axes.scatter([], [], s=RAY_MARKER_SIZE, color=colour, linewidths=0, label=words)
     half_width = view_half_width_mm(result)

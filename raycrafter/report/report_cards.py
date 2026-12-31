@@ -150,7 +150,7 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",
             sweep.unavailable_reason,
-            f"{swung_text(model.state, sweep.field_index)}{against}",
+            f"{html.escape(swung_text(model.state, sweep.field_index))}{against}",
             lambda: (
                 chart_specs.wavefront_vs_field_html(sweep, lambda: draw_wavefront_vs_field(sweep))
                 + figures.notes_html(sweep.notes)
@@ -268,7 +268,7 @@ def spot_card(
 def crossing_card(state: OpticalState, result: BeamCrossingResult) -> str:
     """The card on where scanned beams cross."""
     subtitle = (
-        f"{swept_beam_text(state, result.field_index)} from 0 to "
+        f"{html.escape(swept_beam_text(state, result.field_index))} from 0 to "
         f"{result.angles_deg[-1]:g}&deg;. Each line follows the centre of the beam at one angle."
     )
     card = card_html(

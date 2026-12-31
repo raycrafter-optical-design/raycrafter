@@ -20,7 +20,7 @@ from raycrafter.core.state import OpticalState
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.report.collection_report import losses_text
 from raycrafter.report.figures import notes_html
-from raycrafter.report.scan_fields import field_label
+from raycrafter.report.scan_fields import beam_groups, field_label, is_scan
 
 
 def lights_on_target(
@@ -63,6 +63,20 @@ def _row(state: OpticalState, light: LightOnTarget) -> list[str]:
     ]
 
 
+def _lights_shown(state: OpticalState, lights: list[LightOnTarget]) -> list[LightOnTarget]:
+    """The rows of the table: every field, but of a beam that is scanned only the scan points
+    with the least and the most light."""
+    if not is_scan(state):
+        return lights
+    by_field = {light.field_index: light for light in lights}
+    shown = []
+    for indices in beam_groups(state):
+        ranked = sorted((by_field[index] for index in indices), key=lambda light: light.share)
+        same = _row(state, ranked[0])[1:] == _row(state, ranked[-1])[1:]
+        shown += ranked[:1] if same else [ranked[0], ranked[-1]]
+    return shown
+
+
 def target_card(state: OpticalState, lights: list[LightOnTarget]) -> dict | None:
     """The card, as keyword arguments of ``report_cards.card_html``; None with no light to give."""
     if not lights:
@@ -78,13 +92,15 @@ def target_card(state: OpticalState, lights: list[LightOnTarget]) -> dict | None
     head = "".join(f"<th>{name}</th>" for name in heads)
     rows = "".join(
         "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in _row(state, light)) + "</tr>"
-        for light in lights
+        for light in _lights_shown(state, lights)
     )
     table = f'<table class="data"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>'
     subtitle = f"Share of the light sent in that lands on {lights[0].target}"
     source_mw = lights[0].source_power_mw
     if source_mw is not None:
         subtitle += f", with {power_text(source_mw)} in each beam"
+    if is_scan(state):
+        subtitle += ". Of the scan, the points with the least and the most (one if they are equal)"
     return dict(
         key="target",
         title=f"Light on {lights[0].target}",

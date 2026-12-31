@@ -97,13 +97,16 @@ function show() {
   controls.addEventListener('start', () => { chosenView = null; });
 
   // A section cut: everything beyond the slider's position across the bench (its x) is clipped.
+  // Of a bench lying down that is the vertical, cut from the top, where the camera looks from.
   const cut = document.getElementById('section-cut');
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
   function applyCut() {
     if (!cut) return;
     const share = Number(cut.value) / 100;
     renderer.clippingPlanes = share >= 1 ? [] : [plane];
-    plane.constant = bounds.min.y + share * (bounds.max.y - bounds.min.y);
+    const axis = lying ? 'z' : 'y';
+    plane.normal.set(0, lying ? 0 : -1, lying ? -1 : 0);
+    plane.constant = bounds.min[axis] + share * (bounds.max[axis] - bounds.min[axis]);
     render();
   }
 

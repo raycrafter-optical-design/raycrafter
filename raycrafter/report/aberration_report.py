@@ -206,7 +206,7 @@ def _incident_angle_card(state: OpticalState) -> dict | None:
     title = "Angle of incidence against image height"
     if result.unavailable_reason:
         return None
-    parts = [swung_text(state, result.field_index)]
+    parts = [html.escape(swung_text(state, result.field_index))]
     largest = result.largest_chief_angle_deg
     if np.isfinite(largest):
         parts.append(f"chief ray within {largest:.3g}° of the normal")

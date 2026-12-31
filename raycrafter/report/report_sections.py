@@ -119,16 +119,24 @@ def part_html(part_id: str, title: str, reading: str, body: str) -> str:
     )
 
 
+# Wide, low plots that cannot be read at a third of the page: they never stand three to a row.
+NEVER_THIRDS = ("phantom-loss", "phantom-angle", "phantom-focus", "phantom-radius")
+
+
 def fill_rows(cards: list[str]) -> list[str]:
     """A section's cards with widths that fill the rows of the page (six columns): two to a row,
     the last three together where their number is odd, so that no card stands alone with an empty
     space beside it or is far wider than its plot needs. Of two in a row that were made of
     different widths the narrow one stays narrow. Full-width cards, and a card with no other to
-    share its row, are left as they are."""
+    share its row, are left as they are, and so is the last where one of three would be unreadable
+    at a third of the page (``NEVER_THIRDS``)."""
     widths = [int(match.group(1)) if (match := _CARD_WIDTH.match(card)) else 6 for card in cards]
     narrow = [index for index, width in enumerate(widths) if width < 6]
     while len(narrow) > 1:
-        row, narrow = (narrow, []) if len(narrow) == 3 else (narrow[:2], narrow[2:])
+        three = len(narrow) == 3 and not any(
+            card_key(cards[index]) in NEVER_THIRDS for index in narrow
+        )
+        row, narrow = (narrow, []) if three else (narrow[:2], narrow[2:])
         if len(row) == 3:
             new_widths = [2, 2, 2]
         elif widths[row[0]] == widths[row[1]]:
@@ -171,7 +179,7 @@ def parts_html(
 
 def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
     """The bar of section names that stays at the top of the window; it also holds the
-    data and print buttons (``keys.js``, ``report.js``) and, the row of fields
+    data and print buttons (``keys.js``, ``report.js``) and the row of fields
     under them or the grid of scan points between them (``legend``)."""
     links = "".join(
         f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names

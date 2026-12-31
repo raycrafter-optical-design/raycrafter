@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.core import media
 from raycrafter.core.plot_geometry import field_curvature_axis
 from raycrafter.report import chart_specs, figures
 from raycrafter.report.charts import Chart, Series, chart_html
@@ -78,8 +79,20 @@ def test_the_field_curvature_is_zeroed_on_the_axis_and_says_where_that_is(swung_
     np.testing.assert_allclose(
         series_named(after, "sagittal").x, series_named(before, "sagittal").x, atol=1e-3
     )
-    words = chart_specs.field_curvature_zero_text(result)
+    words = chart_specs.field_curvature_zero_text(swung_model.state, result)
     assert words.startswith("Zeroed on the axial focus") and "mm in front of the image" in words
+
+
+def test_the_distance_said_is_the_real_one_in_a_medium(swung_model):
+    """The curves are in air, about 1/n of the distance in water; the sentence is not."""
+    swung_model.set_gap_medium(len(swung_model.state.elements) - 1, "water")
+    state = swung_model.state
+    first = swung_model.compute_field_curvature().axial_shift_mm * media.image_index(
+        state, state.selected_field.wavelength_nm
+    )
+    state.image_z += first + 2.0
+    words = chart_specs.field_curvature_zero_text(state, swung_model.compute_field_curvature())
+    assert "which is 2 mm in front of the image plane (the plot is in air)" in words
 
 
 def test_the_rms_chart_marks_the_cut_off_points_and_the_airy_radius(swung_model):
