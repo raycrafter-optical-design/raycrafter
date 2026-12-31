@@ -61,7 +61,7 @@ class Chart:
     """The data of one plot (see the module docstring).
 
     ``independent`` is the axis the hover follows: the read-out gives each series at the point
-    nearest the pointer along it. ``aspect`` is height over width.
+    nearest the pointer along it. ``aspect`` is height over width, up to ``max_height_px``.
     """
 
     x_label: str
@@ -72,6 +72,7 @@ class Chart:
     references: list[Reference] = field(default_factory=list)
     independent: str = "x"
     aspect: float = 0.6
+    max_height_px: int = 560
     name: str = "plot"  # the CSV's file name
 
     def to_dict(self) -> dict:
@@ -83,6 +84,7 @@ class Chart:
             "y_range": [_number(value) for value in self.y_range],
             "independent": self.independent,
             "aspect": self.aspect,
+            "max_height": self.max_height_px,
             "name": self.name,
             "series": [
                 {

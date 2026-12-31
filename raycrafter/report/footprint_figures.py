@@ -21,7 +21,12 @@ from raycrafter.core.footprint_diagram import (
 )
 from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
-from raycrafter.report.figures import WIDE_FIGURE_SIZE, new_axes
+from raycrafter.report.figures import (
+    SQUARE_FIGURE_SIZE,
+    SQUARE_MARGINS,
+    WIDE_FIGURE_SIZE,
+    new_axes,
+)
 from raycrafter.report.scan_fields import colour_key
 
 DIAGRAM_MARGINS = dict(left=0.09, right=0.55, top=0.93, bottom=0.13)
@@ -46,16 +51,24 @@ LEGEND_SUMMARY_GAP = 0.02  # figure fraction kept clear between the legend and t
 
 
 def draw_footprint_diagram(
-    state: OpticalState, result: FootprintDiagramResult, fill_beams: bool = False
+    state: OpticalState,
+    result: FootprintDiagramResult,
+    fill_beams: bool = False,
+    plot_only: bool = False,
 ) -> Figure:
     """The surface face-on: its clear aperture (a circle), each field's rim rays (an outline of
     its beam, as Zemax's; with ``fill_beams`` the rays over its area too) in its colour and
     marker (hollow where the surface cuts them off), a cross at each chief ray, and to the
     right the legend and the summary Zemax prints. The points of a scan share one marker, and
-    the legend says what their colours stand for (``scan_fields.colour_key``)."""
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, DIAGRAM_MARGINS, "x (mm)", "y (mm)")
+    the legend says what their colours stand for (``scan_fields.colour_key``). ``plot_only``
+    leaves out the title, the legend and the summary, for the report's card."""
+    size, margins = (
+        (SQUARE_FIGURE_SIZE, SQUARE_MARGINS) if plot_only else (WIDE_FIGURE_SIZE, DIAGRAM_MARGINS)
+    )
+    figure, axes = new_axes(size, margins, "x (mm)", "y (mm)")
     axes.set_aspect("equal", adjustable="box")
-    axes.set_title(result.label, fontsize=10, color=palette.TEXT)
+    if not plot_only:
+        axes.set_title(result.label, fontsize=10, color=palette.TEXT)
     lines = summary_lines(result)
     if result.unavailable_reason:
         axes.set_axis_off()
@@ -110,6 +123,8 @@ def draw_footprint_diagram(
     half_width = view_half_width_mm(result)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
+    if plot_only:
+        return figure
 
     summary = figure.text(
         SUMMARY_LEFT,

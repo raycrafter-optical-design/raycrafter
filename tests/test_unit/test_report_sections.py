@@ -45,6 +45,35 @@ def test_a_card_not_listed_goes_to_more_rather_than_being_dropped():
     assert names == [("other", "More")] and "brand_new" in parts
 
 
+def _widths(*widths: int) -> list[int]:
+    cards = [f'<section class="card span-{width}" data-card="x">' for width in widths]
+    filled = report_sections.fill_rows(cards)
+    return [int(re.search(r"span-(\d)", card).group(1)) for card in filled]
+
+
+def test_the_cards_of_a_section_fill_its_rows():
+    assert _widths(3, 3, 3, 3) == [3, 3, 3, 3]
+    assert _widths(2, 3, 2, 3) == [2, 4, 2, 4]  # a narrow plot stays narrow beside a wide one
+    assert _widths(3, 3, 2, 2, 2) == [3, 3, 2, 2, 2]
+    assert _widths(3, 3, 3) == [2, 2, 2]  # none alone in a row
+    assert _widths(6, 3, 6, 3) == [6, 3, 6, 3]
+    assert _widths(6, 3) == [6, 3]
+
+
+def test_the_plots_across_the_field_stand_in_pairs(page):
+    """Rob 261231: field of view | grid distortion, field curvature | RMS radius, and so on."""
+    keys = re.findall(r'data-card="([^"]+)"', page[page.index('id="sec-field"') :])[:6]
+    assert keys == [
+        "footprint",
+        "grid_distortion",
+        "field",
+        "rms_vs_field",
+        "vignetting",
+        "distortion",
+    ]
+    assert "Zeroed on the axial focus" in page
+
+
 def test_the_title_is_the_designs_name(focused_model, tmp_path):
     assert "<title>Lens system report</title>" in build_report_html(focused_model)
     assert "<h1>Doublet &lt;pair&gt;</h1>" in build_report_html(focused_model, "Doublet <pair>")

@@ -350,7 +350,7 @@ def _plot_cell(figure: Figure, title: str, design_name: str) -> str:
     """A cell with a plot, which a click enlarges (``assets/compare.js``)."""
     return (
         f'<td class="plot" data-plot="{html.escape(title)}" '
-        f'data-design="{html.escape(design_name)}">{figures.figure_to_inline_svg(figure)}</td>'
+        f'data-design="{html.escape(design_name)}">{figures.figure_to_inline_svg(figure, crop=False)}</td>'
     )
 
 
@@ -358,7 +358,7 @@ def _stacked_cells(row: list[Figure], title: str, names: list[str], drawn: list[
     """A row's plots one under the other, each across the page and headed by its design."""
     cells = []
     for figure, has_plot, name in zip(row, drawn, names):
-        inside = figures.figure_to_inline_svg(figure) if has_plot else "Nothing to show"
+        inside = figures.figure_to_inline_svg(figure, crop=False) if has_plot else "Nothing to show"
         cells.append(
             f'<td class="plot" colspan="{len(row)}" data-plot="{html.escape(title)}" '
             f'data-design="{html.escape(name)}"><p class="stacked-name">{html.escape(name)}</p>'

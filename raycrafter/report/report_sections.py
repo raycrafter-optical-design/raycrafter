@@ -28,7 +28,7 @@ LIGHT_FIRST = (SECTIONS[0], ("pupils", "Light and detector"), *SECTIONS[1:6], *S
 CARDS_OF_SECTION = {
     "layout": ("rays", "parts", "beam_crossing", "view_3d"),
     "rays": ("spot", "ray_fan", "through_focus", "focal_rays"),
-    "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
+    "field": ("footprint", "grid_distortion", "field", "rms_vs_field", "vignetting", "distortion"),
     "wavefront": (
         "opd_fan",
         "wavefront_map",
@@ -76,6 +76,7 @@ TOLERANCE_CARDS_OF_SECTION = {
 _CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')
 
 
+_CARD_WIDTH = re.compile(r'<section class="card span-(\d)')
 _CARD_ID = re.compile(r'<section class="card [^"]*" data-card="[^"]+" id="([^"]+)"')
 
 
@@ -118,18 +119,46 @@ def part_html(part_id: str, title: str, reading: str, body: str) -> str:
     )
 
 
+def fill_rows(cards: list[str]) -> list[str]:
+    """A section's cards with widths that fill the rows of the page (six columns): two to a row,
+    the last three together where their number is odd, so that no card stands alone with an empty
+    space beside it or is far wider than its plot needs. Of two in a row that were made of
+    different widths the narrow one stays narrow. Full-width cards, and a card with no other to
+    share its row, are left as they are."""
+    widths = [int(match.group(1)) if (match := _CARD_WIDTH.match(card)) else 6 for card in cards]
+    narrow = [index for index, width in enumerate(widths) if width < 6]
+    while len(narrow) > 1:
+        row, narrow = (narrow, []) if len(narrow) == 3 else (narrow[:2], narrow[2:])
+        if len(row) == 3:
+            new_widths = [2, 2, 2]
+        elif widths[row[0]] == widths[row[1]]:
+            new_widths = [3, 3]
+        else:
+            new_widths = [2, 4] if widths[row[0]] < widths[row[1]] else [4, 2]
+        for index, width in zip(row, new_widths, strict=True):
+            widths[index] = width
+    return [
+        _CARD_WIDTH.sub(f'<section class="card span-{width}', card, count=1)
+        for card, width in zip(cards, widths, strict=True)
+    ]
+
+
 def parts_html(
     cards: list[str],
     readings: dict[str, str],
     evaluation_body: str = "",
     sections: tuple[tuple[str, str], ...] = SECTIONS,
     cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
+    full_rows: bool = False,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The page's sections as HTML, and the (id, title) of each for the bar of names. The
-    evaluation plane's cards (already a grid, ``evaluation_body``) come last."""
+    evaluation plane's cards (already a grid, ``evaluation_body``) come last.
+    ``full_rows``: ``fill_rows`` sets the widths of the others."""
     titles = dict((*sections, OTHER))
     parts, names = [], []
     for part_id, section_cards in group_cards(cards, sections, cards_of_section).items():
+        if full_rows:
+            section_cards = fill_rows(section_cards)
         grid = f'<div class="grid">{"".join(section_cards)}</div>'
         parts.append(part_html(part_id, titles[part_id], readings.get(part_id, ""), grid))
         names.append((part_id, titles[part_id]))

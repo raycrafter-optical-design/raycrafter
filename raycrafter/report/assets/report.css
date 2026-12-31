@@ -19,7 +19,7 @@ header .when { margin: 4px 0 0; color: var(--page-muted); font-size: 14px; }
   background: var(--card); border: 1px solid var(--faint); border-radius: 14px; padding: 18px 20px 14px;
   box-shadow: 0 1px 2px var(--shadow), 0 4px 16px var(--shadow); min-width: 0;
 }
-.span-6 { grid-column: span 6; } .span-3 { grid-column: span 3; } .span-2 { grid-column: span 2; }
+.span-6 { grid-column: span 6; } .span-4 { grid-column: span 4; } .span-3 { grid-column: span 3; } .span-2 { grid-column: span 2; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .card-head h2 { margin: 0; font-size: 16px; font-weight: 620; }
 .card-head .sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -29,6 +29,8 @@ header .when { margin: 4px 0 0; color: var(--page-muted); font-size: 14px; }
 }
 .help:hover, .help:focus-visible { background: var(--accent); border-color: var(--accent); color: white; outline: none; }
 .card svg { display: block; width: 100%; height: auto; }
+/* A figure that shares its row is no higher than this, whatever its shape (charts: chart_specs.py). */
+.part-body .card:not(.span-6) svg { max-height: 370px; }
 .card.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
 #explain {
   position: absolute; z-index: 10; width: 340px; background: var(--surface); border: 1px solid var(--line);
@@ -54,7 +56,7 @@ header .when { margin: 4px 0 0; color: var(--page-muted); font-size: 14px; }
 #viewer3d-message { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--muted); font-size: 14px; }
 #viewer3d-message[hidden] { display: none; }
 footer { margin-top: 32px; font-size: 12px; color: var(--page-muted); text-align: center; }
-@media (max-width: 960px) { .span-2, .span-3 { grid-column: span 6; } main { padding: 28px 16px 40px; } }
+@media (max-width: 960px) { .span-2, .span-3, .span-4 { grid-column: span 6; } main { padding: 28px 16px 40px; } }
 @media print { body { background: var(--surface); } .help, #explain, .views { display: none; } .card { box-shadow: none; } }
 /* Tables of numbers under a plot (transmission and dispersion, #88, #87). */
 table.data { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }

@@ -40,10 +40,9 @@ def test_two_scanned_beams_keep_their_numbers_so_that_names_differ(scan):
     assert scan_fields.scan_grid_html(scan).count("<table") == 2
 
 
-def test_the_scan_is_summed_up_in_a_line_and_by_its_corners(scan):
+def test_the_scan_is_summed_up_in_a_line_and_by_its_extremes(scan):
     summary = scan_fields.scan_summary_text(scan)
     assert summary == "X scan \u00b110\u00b0, Y scan \u00b110\u00b0, 25 scan points"
-    assert scan_fields.outermost_fields(scan) == [0, 4, 20, 24]
     shares = [1.0] * 25
     shares[7] = 0.5
     text = scan_fields.extreme_shares_html(scan, shares, ["#000000"] * 25)
@@ -76,6 +75,12 @@ def test_the_footprint_diagram_of_a_scan_has_a_key_of_its_colours_not_of_25_fiel
     scan.colour_rule = ColourRule.CUSTOM  # no short key: each field is listed
     figure = draw_footprint_diagram(scan, compute_footprint_diagram(scan))
     assert len(figure.axes[0].get_legend().get_texts()) == 25
+
+
+def test_the_footprint_card_has_the_plot_alone(scan):
+    figure = draw_footprint_diagram(scan, compute_footprint_diagram(scan), plot_only=True)
+    assert figure.axes[0].get_legend() is None and not figure.texts
+    assert figure.axes[0].get_title() == ""
 
 
 def test_the_report_of_a_scan_never_says_field_and_a_number(scan):

@@ -171,7 +171,7 @@
 
     draw() {
       const width = Math.max(this.container.clientWidth, 120);
-      const height = Math.round(Math.max(150, Math.min(560, width * this.spec.aspect)));
+      const height = Math.round(Math.max(150, Math.min(this.spec.max_height || 560, width * this.spec.aspect)));
       this.width = width;
       this.height = height;
       const { x: xRange, y: yRange } = this.ranges();

@@ -7,6 +7,7 @@ why there is nothing to plot; the caller then draws the figure, which says it.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -53,10 +54,18 @@ from raycrafter.report.charts import (
 DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) / (2.0 * np.pi))
 
 
+# Charts of the design report are no higher than this, however wide their card, so that those
+# side by side match and none runs away with the page (``report.css`` does the same for figures).
+CHART_MAX_HEIGHT_PX = 310
+STACKED_CHART_MAX_HEIGHT_PX = 170  # of two charts one above the other in a card
+
+
 def plot_html(chart: Chart | None, draw: Callable[[], Figure]) -> str:
     """The chart for the page; where there is none (the analysis has nothing to plot), the
     figure ``draw`` makes, which says why."""
-    return figures.figure_to_inline_svg(draw()) if chart is None else chart_html(chart)
+    if chart is None:
+        return figures.figure_to_inline_svg(draw())
+    return chart_html(replace(chart, max_height_px=CHART_MAX_HEIGHT_PX))
 
 
 SQUARE_ASPECT = 4.4 / 4.6  # the proportions of the figures these replace
@@ -147,28 +156,31 @@ def ray_fan_chart(fan) -> Chart:
 
 
 def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float) -> Chart | None:
-    """Focus shift against field angle; a dashed line marks the current beam angle."""
+    """Focus shift against field angle; a dashed line marks the current beam angle.
+
+    The shifts are always from the focus on the axis (``axial_shift_mm``), so that the plot shows
+    the curvature alone: how far the image plane is from focus is ``field_curvature_zero_text``."""
     if curvature.unavailable_reason:
         return None
-    scale, unit, half_range = field_curvature_axis(
-        largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
-    )
+    tangential = curvature.tangential_shift - curvature.axial_shift_mm
+    sagittal = curvature.sagittal_shift - curvature.axial_shift_mm
+    scale, unit, half_range = field_curvature_axis(largest_magnitude(tangential, sagittal))
     return Chart(
-        f"focus shift from image plane ({unit})",
+        f"focus shift from axial focus ({unit})",
         curvature.angle_label,
         (-half_range, half_range),
         (0.0, curvature.max_angle_deg * 1.02),
         [
             Series(
                 "tangential",
-                curvature.tangential_shift * scale,
+                tangential * scale,
                 curvature.angles,
                 palette.TANGENTIAL,
                 marker=MARKERS[0],
             ),
             Series(
                 "sagittal",
-                curvature.sagittal_shift * scale,
+                sagittal * scale,
                 curvature.angles,
                 palette.SAGITTAL,
                 DASHED,
@@ -176,13 +188,23 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
             ),
         ],
         [
-            Reference(0.0, True, palette.IMAGE, width=2.0),
+            Reference(0.0, True, palette.AIRY, width=1.5, label="0 = focus on the axis"),
             Reference(abs(current_angle), False, palette.FAINT, DASHED),
         ],
         independent="y",
         aspect=WIDE_ASPECT,
         name="field_curvature",
     )
+
+
+def field_curvature_zero_text(curvature: FieldCurvatureResult, plane: str = "image plane") -> str:
+    """That the plot is zeroed, and where its zero is, e.g. "Zeroed on the axial focus, which is
+    258 µm in front of the image plane" (``plane``: what the focus was worked out at)."""
+    shift_mm = curvature.axial_shift_mm
+    size = f"{abs(shift_mm):.3g} mm" if abs(shift_mm) >= 1.0 else f"{abs(shift_mm) * 1e3:.3g} µm"
+    side = "in front of" if shift_mm < 0.0 else "behind"
+    where = "on" if abs(shift_mm) < 5e-5 else f"{size} {side}"
+    return f"Zeroed on the axial focus, which is {where} the {plane}"
 
 
 def distortion_chart(result: DistortionResult, current_value: float) -> Chart | None:
@@ -278,7 +300,7 @@ def vignetting_chart(result: VignettingResult) -> Chart | None:
             )
             for name, values, colour, dashed in curves
         ],
-        aspect=0.32,
+        aspect=0.5,  # with the note below it, as high as the distortion beside it
         name="vignetting",
     )
 
@@ -431,7 +453,9 @@ def wavefront_vs_field_html(result: WavefrontVsFieldResult, draw: Callable[[], F
     charts = wavefront_vs_field_charts(result)
     if charts is None:
         return figures.figure_to_inline_svg(draw())
-    return "".join(chart_html(chart) for chart in charts)
+    return "".join(
+        chart_html(replace(chart, max_height_px=STACKED_CHART_MAX_HEIGHT_PX)) for chart in charts
+    )
 
 
 def evaluation_plane_chart(state: OpticalState, kind: str) -> Chart | None:

@@ -3,7 +3,7 @@
 Scanners make a field of every scan point, 25 for two of five angles, all with the same light. Named
 "Field 0" to "Field 24" and listed one by one they fill the page and say little. So the report names
 a scan point by its angles (``field_label``), sums the scan up in a line (``scan_summary_text``),
-gives the numbers of its corners or its extremes only (``outermost_fields``, ``extreme_shares_html``),
+gives the numbers of its extremes only (``extreme_shares_html``),
 and picks scan points from a small grid laid out as the scan (``scan_grid_html``).
 
 A design without scanners is reported as ever: ``field_label`` is then the field's number.
@@ -124,15 +124,6 @@ def scan_summary_text(state: OpticalState) -> str:
         if mirror.scan is not None
     ]
     return ", ".join([*reaches, f"{len(beam_groups(state)[0])} scan points"])
-
-
-def outermost_fields(state: OpticalState) -> list[int]:
-    """The corners of the scan (the ends, with one scanner); every field of a design without."""
-    if not is_scan(state):
-        return list(range(len(state.fields)))
-    angles = np.array([light.scan_angles_deg for light in state.fields])
-    at_ends = (angles == angles.min(axis=0)) | (angles == angles.max(axis=0))
-    return [int(index) for index in np.flatnonzero(at_ends.all(axis=1))]
 
 
 def extreme_shares_html(

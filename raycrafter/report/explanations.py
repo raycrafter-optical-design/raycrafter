@@ -415,10 +415,11 @@ EXPLANATIONS = {
         [
             "Where the focus lies for beams arriving at different angles, as Zemax's field curvature plot gives "
             "it: that of rays very close to the chief ray, not the best focus of the whole beam. The vertical "
-            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from the current "
-            "image plane (zero is on the green line, negative is in front of it).",
-            "A flat detector can only be at one distance, so the further these curves bend away from the "
-            "green line, the more out of focus the edges of the field are when the centre is sharp.",
+            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from that <b>on the "
+            "axis</b>, which is always the zero (negative is in front of it). The line above the plot says how "
+            "far that zero is from the image plane.",
+            "A flat detector can only be at one distance, so the further these curves bend away from "
+            "zero, the more out of focus the edges of the field are when the centre is sharp.",
             "Blue (tangential) and orange (sagittal) separating from each other is astigmatism. The dashed "
             "horizontal line, when present, marks the selected field's angle.",
             "It is given only for a design with a field off the axis whose light comes to a focus.",
@@ -446,14 +447,13 @@ EXPLANATIONS = {
             "Where the beam of <b>every field</b> crosses one surface of the design, seen face-on, as "
             "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
             "else the front of the first lens (the window lets you choose any element, any surface "
-            "of a lens, or the image plane). Each field has its own colour and marker; the legend "
-            "gives its angle and wavelength. A cross marks each chief ray. Only the rays round the "
+            "of a lens, or the image plane). Each field has its own colour, that of the "
+            "fields at the top of the page. A cross marks each chief ray. Only the rays round the "
             "edge of each beam are drawn, so each field is an outline (a ring) of its beam, as in "
             'Zemax; the window\'s "Fill beams" box adds the rays over the area.',
             "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "
-            "hollow: they are cut off there. The numbers beside the plot are those Zemax prints: "
-            "the least and greatest x and y of any ray, the largest radius, the aperture "
-            "diameter, and the share of the light inside it.",
+            "hollow: they are cut off there. The line above the plot gives the largest radius of "
+            "any ray, the aperture diameter, and the share of the light inside it.",
             "Use it to see whether the beams fit the hardware, and how far each field walks across "
             "a lens. The extremes are the beam's edge.",
         ],

@@ -30,7 +30,6 @@ from raycrafter.core.plot_geometry import (
     field_of_view_text,
     field_position_text,
     focal_shift_text,
-    image_point_text,
     power_text,
     psf_text,
     unaimable_sweep_text,
@@ -64,7 +63,7 @@ from raycrafter.report.scan_fields import (
     beam_groups,
     extreme_shares_html,
     field_label,
-    outermost_fields,
+    label_with_position,
     scan_summary_text,
     swept_beam_text,
     swung_text,
@@ -76,6 +75,8 @@ from raycrafter.report.wavefront_figures import (
     draw_psf,
     draw_wavefront_vs_field,
 )
+
+FOCAL_RAYS_SIZE = (9.6, 3.9)  # inches: low and wide, as its card beside the through-focus plot
 
 
 def with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -381,21 +382,12 @@ def field_sweep_cards(
     state: OpticalState,
     footprint: FootprintResult,
     rms_vs_field: RmsVsFieldResult,
-    colours: list[str],
 ) -> list[str]:
     """The field of view and RMS-against-field cards; a card whose analysis has no data is left
     out, not drawn empty (Rob 261206)."""
     cards: list[str] = []
     swung = swung_text(state, footprint.field_index)
-    chief_points = [
-        f'<span style="color:{colours[index]}">{field_label(state, index)}: '
-        f"{html.escape(image_point_text(*footprint.field_chief_ray_points[index]))}</span>"
-        for index in outermost_fields(state)
-    ]
-    footprint_notes = [
-        html.escape(f"Field of view: {field_of_view_text(footprint)} ({swung})"),
-        *chief_points,
-    ]
+    footprint_notes = [html.escape(f"{field_of_view_text(footprint)} ({swung})")]
     rms_notes = [html.escape(f"{swung}, on the image plane")]
     if rms_vs_field.vignetted.any():
         rms_notes.append("hollow markers: some light is cut off")
@@ -471,7 +463,7 @@ def scan_cards(
                 "Power against scan angle",
                 html.escape(power_text(back_aperture)),
                 figures.figure_to_inline_svg(figures.draw_pupil_power(back_aperture)),
-                "span-6",
+                "span-3",
             )
         )
     return cards
@@ -541,7 +533,7 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
                     lambda: figures.draw_vignetting(vignetting),
                 )
                 + figures.notes_html(vignetting_notes(vignetting)),
-                "span-6",
+                "span-3",
             )
         )
 
@@ -551,9 +543,10 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
             card_html(
                 "focal_rays",
                 "Rays at focus",
-                "The selected field near the image plane, at every wavelength of the design",
+                f"{html.escape(label_with_position(state, state.selected_field_index))}, near the "
+                "image plane, at every wavelength of the design",
                 figures.figure_to_inline_svg(
-                    figures.draw_focal_rays(focal, figures.focus_label(state, focal))
+                    figures.draw_focal_rays(focal, "", size=FOCAL_RAYS_SIZE)
                 ),
                 "span-3",
             )
@@ -567,7 +560,7 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
                 "Footprint diagram",
                 with_orientation(state, html.escape(headline_text(diagram))),
                 figures.figure_to_inline_svg(
-                    footprint_figures.draw_footprint_diagram(state, diagram)
+                    footprint_figures.draw_footprint_diagram(state, diagram, plot_only=True)
                 ),
                 "span-3",
             )

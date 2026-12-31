@@ -127,14 +127,21 @@ def new_axes(figure_size: tuple, margins: dict, x_label: str, y_label: str):
     return figure, axes
 
 
-def figure_to_inline_svg(figure: Figure) -> str:
-    """Render a matplotlib figure to an SVG string that scales to the width of its container."""
+CROP_PADDING_IN = 0.03  # left round a cropped figure
+
+
+def figure_to_inline_svg(figure: Figure, crop: bool = True) -> str:
+    """Render a matplotlib figure to an SVG string that scales to the width of its container.
+
+    ``crop`` leaves out the empty margins round what is drawn, so that the plot fills its card.
+    Plots side by side that must share a scale are not cropped (each would be by its own labels)."""
     global _figure_counter
     _figure_counter += 1
     rcParams["svg.hashsalt"] = f"figure-{_figure_counter}"  # unique clip-path ids per figure
 
     buffer = io.StringIO()
-    figure.savefig(buffer, format="svg", transparent=True)
+    cropped = {"bbox_inches": "tight", "pad_inches": CROP_PADDING_IN} if crop else {}
+    figure.savefig(buffer, format="svg", transparent=True, **cropped)
     svg_text = buffer.getvalue()
 
     # Drop the XML header and doctype, and the fixed width and height so CSS controls the size.
@@ -721,7 +728,8 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
         )
     low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)
     axes.set_ylim(max(0.0, low - 10.0), 102.0)
-    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
+    if len(curves) > 1:  # the card's subtitle names a single one
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
     return figure
 
 

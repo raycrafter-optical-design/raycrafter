@@ -38,6 +38,7 @@ from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.glass_path import extrapolated_index_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
@@ -217,7 +218,12 @@ def evaluation_plane_section(state: OpticalState, image_plane_readouts: str) -> 
 def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
     """One plot of the evaluation-plane section: a chart for the curves, else inline SVG."""
     chart = chart_specs.evaluation_plane_chart(state, kind)
-    return chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
+    plot = chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
+    if kind != "field_curvature":
+        return plot
+    curvature = compute_field_curvature(evaluated_state(state))
+    zeroed = chart_specs.field_curvature_zero_text(curvature, "evaluation plane")
+    return f"<p><b>{html.escape(zeroed)}</b></p>{plot}"
 
 
 def counted(number: int, thing: str) -> str:
@@ -488,11 +494,11 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "field",
             "Field curvature",
             curvature.unavailable_reason,
-            "Best focus against field angle",
+            f"<b>{html.escape(chart_specs.field_curvature_zero_text(curvature))}</b>",
             lambda: chart_specs.plot_html(
                 chart_specs.field_curvature_chart(curvature, chief_ray_angle_deg(state, selected)),
                 lambda: figures.draw_field_curvature(
-                    curvature, chief_ray_angle_deg(state, selected)
+                    curvature, chief_ray_angle_deg(state, selected), zero_on_axis=True
                 ),
             ),
             "span-3",
@@ -506,7 +512,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.insert(1, crossing_card(state, crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
-    cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
+    cards += field_sweep_cards(state, footprint, rms_vs_field)
     cards += wavefront_cards(model, psf, sweep)
     cards += two_photon_cards(model)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
@@ -620,6 +626,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         readings,
         evaluation_section,
         report_sections.LIGHT_FIRST if collects else report_sections.SECTIONS,
+        full_rows=True,
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(

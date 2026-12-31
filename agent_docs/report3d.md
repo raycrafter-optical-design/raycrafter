@@ -159,9 +159,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   their own legend), the footprint at a picked surface.
 - `r.scan_fields`: how the design report speaks of a bench that scans (`is_scan`: every field a scan position): a field is
   named by its angles (`field_label`, never `field_name` in a report card; `with_labels` for the core's sentences), the
-  ray diagram has one line of light (`report_cards.scanned_light_html`), the field of view its corners
-  (`outermost_fields`), the back aperture and detector the least and most (`extreme_shares_html`), the footprint diagram
-  a key of the colours (`colour_key`), the bar a grid of dots (`scan_grid_html`; `.scan-line` = a row or column) in
+  ray diagram has one line of light (`report_cards.scanned_light_html`), the back aperture and detector the least and most (`extreme_shares_html`), the footprint diagram
+  a key of the colours (`colour_key`; not in the report's card, which is `plot_only`), the bar a grid of dots (`scan_grid_html`; `.scan-line` = a row or column) in
   place of chips; more than two scanners: chips. Tests: unit `test_scan_fields`, browser.
 - Tolerance report (stage 6): the same shell (`report_page.page_html` with `scripts`, `head_script`, `footer`;
   `report_sections.TOLERANCE_SECTIONS` / `TOLERANCE_CARDS_OF_SECTION`: Verdict, Which errors matter, Real builds,
@@ -210,6 +209,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   of every series at the point nearest along `independent`, legend click hides a series, drag-box zoom (double-click
   resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
   Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
+- Layout of the design report's cards: `report_sections.fill_rows` sets the widths (two a row, the last three together if
+  odd; `span-6` cards untouched), so `width_class` only says narrow (`span-2`), half (`span-3`) or full. Heights are
+  capped: charts by `chart_specs.CHART_MAX_HEIGHT_PX`, figures by `report.css`. `figure_to_inline_svg` crops a figure's
+  empty margins (`crop=False` where plots side by side share a scale: comparison, lessons). Field curvature is always
+  zeroed on the axial focus, and `field_curvature_zero_text` says where that is.
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
   tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
