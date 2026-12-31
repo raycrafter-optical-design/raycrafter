@@ -992,3 +992,11 @@ def test_a_search_judged_in_one_way_offers_no_choice(opened):
     window, _searches = opened
     search_to_the_end(window, forms.TUBE_LENS)
     assert window.compare_page.uses.isHidden() and window.compare_page.pane.uses.isHidden()
+
+
+def test_a_design_with_simulated_builds_asks_for_a_tolerance_analysis(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    words = window.compare_page.pane.whole_bench
+    assert words.isVisible() == searches[forms.TUBE_LENS].report.measure.in_practice
+    assert words.isVisible() and "tolerance analysis" in words.text()

@@ -255,6 +255,25 @@ def _limit(cost: Cost) -> str:
     return f"{cost.limit:.3g}{'' if unit == chr(0x2032) else ' '}{unit}"
 
 
+def whole_bench_line(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
+    """That the design chosen needs a tolerance report of its own, as HTML; empty on the page of one
+    design, which may be that report."""
+    if len(designs) < 2:
+        return ""
+    rest = "your real scan mirrors, for example" if scene.is_scanned else "its other optics"
+    line = (
+        "<b>Before you buy,</b> put the design you choose on the complete bench and run "
+        "<i>Analyse &gt; Tolerance analysis</i>, whether it is made of lenses or of mirrors. The builds here "
+        f"are of each design without the rest of the bench ({rest}), so a real one may do worse."
+    )
+    if any(is_parabola(element) for each in designs for element in each.state.elements):
+        line += (
+            " This matters most for off-axis parabolas: they are judged along the scan only, and how well "
+            "they are aligned decides the result. The report gives it after coarse and after fine alignment."
+        )
+    return line
+
+
 def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
     """What to take from the page, as sentences (HTML)."""
     ordered = sorted(designs, key=lambda each: -each.reach)
@@ -1074,7 +1093,8 @@ def sections(
         return f'<div class="stack">{"".join(cards)}</div>'
 
     if all(each.figures.builds for each in designs):
-        said = "".join(f"<p>{line}</p>" for line in verdict(designs, scene))
+        lines = [*verdict(designs, scene), whole_bench_line(designs, scene)]
+        said = "".join(f"<p>{line}</p>" for line in lines if line)
         worst = "colour" if scene.is_parallel else "place and colour"
         picture = card(
             "Sharpness, once built",
