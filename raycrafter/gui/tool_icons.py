@@ -288,7 +288,7 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def catalogue_lens_icon() -> QIcon:
+def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
     """The logo's biconvex lens and refracted ray."""
 
     def draw(ink: _Drawing) -> None:
@@ -297,7 +297,7 @@ def catalogue_lens_icon() -> QIcon:
         ink.arrow(33, 36)
         ink.arrow(87, 55, 27)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def window_icon() -> QIcon:
