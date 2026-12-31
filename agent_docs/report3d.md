@@ -131,7 +131,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `data-card` key and put in a section, `parts_html`; a card nobody listed goes to "More", a test forbids it; the
   evaluation-plane grid is the last part; its cards' ids are `card-ep-<key>`, `html_report.EVALUATION_PREFIX`, as the
   image plane's have the same keys). `report.js`: folding (kept in `sessionStorage`, so the live report keeps it; any
-  link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
+  link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name, with ": design" where the file has several (`html_report.report_title`); `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `focal_length_chips` = EFL/BFL
   chips, per section with a cylinder, with each section's magnification and f-number (#365), `indicators` = 6 statements each with its

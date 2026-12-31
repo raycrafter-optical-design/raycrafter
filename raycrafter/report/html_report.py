@@ -248,6 +248,19 @@ def build_report_from_data(state_data: dict) -> str:
     return build_report_html(model, title)
 
 
+def report_title(file_name: str, design_name: str | None, design_count: int) -> str:
+    """The report's title: the project file's name (or the default, where there is none), and
+    after a colon the named design it is of where the file has several, "Scan lens: Achromat"."""
+    title = file_name or DEFAULT_TITLE
+    return f"{title}: {design_name}" if design_name and design_count > 1 else title
+
+
+def model_report_title(model: OpticalModel) -> str:
+    """``report_title`` of what is on a model's bench."""
+    file_name = "" if model.project_path is None else model.project_path.stem
+    return report_title(file_name, model.current_design(), len(model.named_designs))
+
+
 def build_report_html(model: OpticalModel, title: str = "") -> str:
     """Trace the current system, draw every plot and return the whole report as HTML.
 
@@ -256,8 +269,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     model : OpticalModel
         The bench to report on. It is not changed.
     title : str
-        The page's title, the design's name. By default the name of the project file the model
-        was last saved to or opened from, if any, else "Lens system report".
+        The page's title. By default that of ``report_title``: the name of the project file the
+        model was last saved to or opened from, if any, else "Lens system report", and the
+        design on the bench where there are several.
 
     Returns
     -------
@@ -581,11 +595,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if state.light_guide is not None:
         collimated_note += f'<p class="when">{html.escape(LIGHT_GUIDE_NOTE)}</p>'
 
-    page_title = title or (
-        model_with_plane.project_path.stem
-        if model_with_plane.project_path is not None
-        else DEFAULT_TITLE
-    )
+    page_title = title or model_report_title(model_with_plane)
     readings = {
         "layout": f"{counted(len(state.elements), 'element')}, {counted(len(state.fields), 'field')}",
         "rays": f"{field_label(state, state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",

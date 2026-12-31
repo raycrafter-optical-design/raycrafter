@@ -283,3 +283,18 @@ def test_the_footprint_surface_and_tab_stay_across_a_switch(window):
     assert panel.chosen_key == chosen
     assert window.tabs_holding(panel).currentWidget() is panel
     assert panel.surface_box.currentText() == "Image plane"
+
+
+def test_an_open_report_is_told_the_new_name_of_a_design(window, monkeypatch):
+    """The report's title names the design where there are several; renaming changes no bench."""
+    titles = []
+    monkeypatch.setattr(
+        window.reports, "design_settled", lambda: titles.append(window.reports.report_title())
+    )
+    model = window.model
+    model.add_named_design("First")
+    model.state.image_z += 1.0
+    model.add_named_design("Second")
+    monkeypatch.setattr(window.design_bar, "ask_name_and_note", lambda *_: ("Renamed", ""))
+    window.design_bar.edit()
+    assert titles[-1].endswith(": Renamed")

@@ -139,6 +139,7 @@ from raycrafter.polarisation_methods import PolarisationMethods
 from raycrafter.polarisation_part_methods import PolarisationPartMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.report.html_report import report_title
 from raycrafter.return_pass_methods import ReturnPassMethods
 from raycrafter.scan_lens_methods import ScanLensMethods
 from raycrafter.scan_relay_methods import ScanRelayMethods
@@ -1088,7 +1089,12 @@ class Bench(
         model = OpticalModel(catalog=self._catalog, empty=True)
         model.state = self._state()
         report_path = Path(file_path).expanduser().resolve()
-        title = "" if self.project_path is None else self.project_path.stem
+        designs = self.designs
+        title = report_title(
+            "" if self.project_path is None else self.project_path.stem,
+            next((design.name for design in designs if design.is_current), None),
+            len(designs),
+        )
         report_path.write_text(build_report_html(model, title), encoding="utf-8")
         if open_in_browser:
             webbrowser.open(report_path.as_uri())

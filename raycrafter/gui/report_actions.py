@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QMessageBox
 
+from raycrafter.report.html_report import model_report_title
 from raycrafter.report.live_report import LiveReport
 from raycrafter.report.live_server import LiveReportServer
 from raycrafter.report.report_process import ReportProcess
@@ -66,9 +67,8 @@ class ReportActions:
             self.live_report.set_design(self.window.model.state, self.report_title())
 
     def report_title(self) -> str:
-        """The report's title: the name of the project file, or "" (the report's default)."""
-        project_path = self.window.model.project_path
-        return "" if project_path is None else project_path.stem
+        """The report's title: the project file and, of several, the design on the bench."""
+        return model_report_title(self.window.model)
 
     def stop(self) -> None:
         """Stop serving and building; open pages say that they are no longer updated."""

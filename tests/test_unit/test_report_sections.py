@@ -89,6 +89,17 @@ def test_the_title_is_the_designs_name(focused_model, tmp_path):
     assert "<h1>scan lens</h1>" in build_report_html(focused_model)
 
 
+def test_the_title_says_which_of_several_designs_it_is(focused_model, tmp_path):
+    focused_model.project_path = tmp_path / "scan lens.raycrafter"
+    focused_model.add_named_design("First")
+    assert "<h1>scan lens</h1>" in build_report_html(focused_model)  # the only one
+    focused_model.state.image_z += 1.0
+    focused_model.add_named_design("Wide <field>")
+    assert "<h1>scan lens: Wide &lt;field&gt;</h1>" in build_report_html(focused_model)
+    focused_model.choose_named_design("First")
+    assert "<h1>scan lens: First</h1>" in build_report_html(focused_model)
+
+
 def test_a_report_built_from_data_takes_its_title_from_the_request(focused_model):
     data = state_to_dict(focused_model.state) | {REPORT_TITLE_KEY: "From the window"}
     assert "<h1>From the window</h1>" in build_report_from_data(data)

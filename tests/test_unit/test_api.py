@@ -318,6 +318,15 @@ def test_the_report_of_an_empty_bench_says_there_is_no_lens(tmp_path):
     assert "There is no lens on the bench" in path.read_text(encoding="utf-8")
 
 
+def test_the_report_from_a_script_names_the_design_where_there_are_several(tmp_path):
+    bench = act508_bench()
+    bench.save_design("First")
+    bench.set_image_z(bench.image_z_mm + 1.0)
+    bench.save_design("Second")
+    path = bench.write_report(tmp_path / "report.html")
+    assert "<h1>Lens system report: Second</h1>" in path.read_text(encoding="utf-8")
+
+
 def test_a_collimated_output_is_given_no_f_number_in_the_report():
     page = build_report_from_data(state_to_dict(scan_relay()))
 
