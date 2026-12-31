@@ -237,8 +237,12 @@ def summary(inputs: Mapping[str, InstrumentInput]) -> str:
 
 
 def input_limits(inputs: Mapping[str, InstrumentInput]) -> dict[str, tuple[float, float]]:
-    """The range of powers of this lens."""
-    return {"power_dpt": (_number(inputs, "min_power_dpt"), _number(inputs, "max_power_dpt"))}
+    """The range of powers of this lens, to the decimals that a box shows, rounded inwards so that
+    both ends are allowed."""
+    steps = 10 ** KIND.input_spec("power_dpt").decimals
+    low = math.ceil(round(_number(inputs, "min_power_dpt") * steps, 6)) / steps
+    high = math.floor(round(_number(inputs, "max_power_dpt") * steps, 6)) / steps
+    return {"power_dpt": (low, high)}
 
 
 def new_part_inputs(settings: Mapping[str, object]) -> dict[str, InstrumentInput]:
@@ -253,7 +257,10 @@ def new_part_inputs(settings: Mapping[str, object]) -> dict[str, InstrumentInput
     """
     inputs = KIND.checked_inputs(settings)
     for name in ("min_power_dpt", "max_power_dpt"):
-        inputs[name] = round(_number(inputs, name), KIND.input_spec(name).decimals)
+        limit_dpt = _number(inputs, name)
+        inputs[name] = round(limit_dpt, KIND.input_spec(name).decimals)
+        if inputs["power_dpt"] == limit_dpt:
+            inputs["power_dpt"] = inputs[name]
     if "power_dpt" not in settings:
         low_dpt, high_dpt = _number(inputs, "min_power_dpt"), _number(inputs, "max_power_dpt")
         inputs["power_dpt"] = min(max(0.0, low_dpt), high_dpt)

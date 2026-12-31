@@ -480,7 +480,8 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         counterparts = _counterparts(
             old_elements, built_elements(kind, instrument.inputs, old_elements[0].z), new_elements
         )
-    elif _is_same_parts_reordered(old_elements, new_elements):  # a tunable lens turned round
+    elif kind.single_part and _is_same_parts_reordered(old_elements, new_elements):
+        # A tunable lens turned round. (A relay whose focal lengths are swapped is not turned.)
         of_part = {getattr(each, "part_number", ""): each for each in old_elements}
         counterparts = [of_part[getattr(each, "part_number", "")] for each in new_elements]
     _take_over(old_elements[-1], counterparts, new_elements, assembly_id)

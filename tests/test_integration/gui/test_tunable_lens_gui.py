@@ -143,7 +143,10 @@ def test_the_power_goes_on_changing_while_its_arrow_is_held_down(window):
     box = window.instruments.settings.boxes["power_dpt"]
     up_arrow = QPoint(box.width() - 6, 5)
     QTest.mousePress(box, Qt.MouseButton.LeftButton, pos=up_arrow)
-    QTest.qWait(1500)
+    for _wait in range(100):  # at most 10 s, on a busy machine
+        QTest.qWait(100)
+        if power_dpt(window) > 0.35:
+            break
     QTest.mouseRelease(box, Qt.MouseButton.LeftButton, pos=up_arrow)
     assert power_dpt(window) > 0.35
 
@@ -159,5 +162,7 @@ def test_the_inputs_dialog_refuses_a_lens_that_cannot_be_made_and_rounds_nothing
     dialog.boxes["max_power_dpt"].setValue(8.0)
     assert "must be from 5 to 8 dpt" in dialog.heading.text()
     assert not dialog.ok_button.isEnabled()
-    dialog.boxes["power_dpt"].setValue(6.0)
+    dialog.boxes["power_dpt"].lineEdit().selectAll()
+    QTest.keyClicks(dialog.boxes["power_dpt"], "6")  # typed, not yet entered
     assert dialog.ok_button.isEnabled()
+    assert dialog.input_values()["power_dpt"] == 6.0

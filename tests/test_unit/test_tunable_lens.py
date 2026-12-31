@@ -249,3 +249,17 @@ def test_the_limits_of_a_new_part_are_ones_the_window_can_show():
 def test_a_refusal_gives_the_limits_as_focal_lengths_too():
     with pytest.raises(ValueError, match=r"-500 mm through no power to f = 333.3 mm.*not 3.0004"):
         tunable_lens.build(inputs_with(power_dpt=3.0004))
+
+
+def test_a_power_at_a_limit_stays_at_it_when_the_limit_is_rounded():
+    inputs = tunable_lens.new_part_inputs({"max_power_dpt": 5.004, "power_dpt": 5.004})
+    assert inputs["power_dpt"] == inputs["max_power_dpt"] == 5.0
+
+
+def test_the_ends_of_the_range_shown_on_the_bar_are_allowed():
+    inputs = inputs_with(min_power_dpt=-1.23456, max_power_dpt=2.34551)
+    limits = tunable_lens.input_limits(inputs)["power_dpt"]
+    assert limits == (-1.234, 2.345)
+    for power_dpt in limits:
+        tunable_lens.build({**inputs, "power_dpt": power_dpt})
+    assert tunable_lens.input_limits(inputs_with())["power_dpt"] == (-2.0, 3.0)

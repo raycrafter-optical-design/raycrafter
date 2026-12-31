@@ -95,6 +95,9 @@ class InstrumentDialog(ScrollingDialog):
         for spec in self._own_inputs():
             box = input_box(spec)
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
+            if kind.single_part and isinstance(box, QDoubleSpinBox):
+                # Follow typing: OK, while it is off, takes no focus, so a click would not apply it
+                box.setKeyboardTracking(True)
             self.boxes[spec.name] = box
         self.preview = NewtonianPreview() if kind is newtonian.KIND else None
         self.results: QLabel | None = None  # a kind with no summary lists its results here
