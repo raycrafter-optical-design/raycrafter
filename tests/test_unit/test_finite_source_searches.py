@@ -238,9 +238,7 @@ def test_the_names_and_the_advice_are_in_the_order_on_the_bench():
 
 def test_the_best_with_each_number_of_lenses_is_listed_for_a_wide_source(monkeypatch):
     values = collimator_values(**{SOURCE_MM: 1.0})
-    found = collimator_adapter.find_turned(
-        values, {"as_built": False}, (300.0, 5.0), small_catalog()
-    )
+    found = collimator_adapter.find_turned(values, {}, (300.0, 5.0), small_catalog())
     assert not any("bought" in line for line in found.covered)
     single = found.designs[0]
     part = single.parts[0]
@@ -268,7 +266,7 @@ def test_a_wide_source_is_judged_by_how_little_the_lenses_add():
     assert is_wide(values) and not is_wide(collimator_values(**{SOURCE_MM: 0.01}))
     bench = OpticalModel(small_catalog(), empty=True)
     bench.add_lens("ACT508-200-B")
-    own = judge(COLLIMATOR, values, bench.state, in_practice=False)
+    own = judge(COLLIMATOR, values, bench.state)
     assert 50.0 < own.design.value <= 100.0 and own.design.low is None
     assert own.bench.light_guide is not None
     # The blur of the lens is a small part of the source's width: 100 % is the most there is
@@ -410,34 +408,14 @@ def test_an_imaging_result_is_valid_json_and_counts_each_pair_once(imaged):
         assert 0 < each.allowed <= each.looked_at
 
 
-def test_a_wide_sources_builds_say_how_parallel_a_real_one_leaves_the_light():
-    """Its Strehl ratios would all be about 0: the builds are judged by the share of the spread (#630)."""
-    values = collimator_values(**{SOURCE_MM: 0.05, "most_lenses": 2})
-    assert is_wide(values)
-    found = collimator_adapter.find_turned(
-        values,
-        {"designs": 2, "as_built_builds": 10},
-        (300.0, 5.0),
-        small_catalog(),
-    )
-    built = [design.spread_builds for design in found.designs]
-    assert all(each is not None and len(each.each) == 10 for each in built)
-    assert [each.median for each in built] == sorted((each.median for each in built), reverse=True)
-    best = built[0]
-    on_paper = collimator_adapter.parallel_share(found.designs[0], 0.05)
-    # Without errors the builds measure what the design on paper does; with them it does worse
-    assert best.designed == pytest.approx(on_paper, abs=0.02)
-    assert best.low <= best.median < best.designed and best.low < best.designed - 0.02
-    assert "nine builds in ten" in found.designs[0].notes[-1]
-    assert found.designs[0].to_plain()["parallel_share_as_built"]["builds"] == 10
-
-
-def test_a_wide_source_without_builds_says_its_share():
+def test_a_wide_source_has_no_builds_and_scripts_say_its_share():
+    model = OpticalModel(small_catalog(), empty=True)
+    model.add_lens("ACT508-200-B")
     values = collimator_values(**{SOURCE_MM: 1.0})
-    found = collimator_adapter.find_turned(
-        values, {"as_built": False}, (300.0, 5.0), small_catalog()
-    )
-    assert all(design.spread_builds is None for design in found.designs)
+    own = judge(COLLIMATOR, values, model.state)
+    assert "Builds that are sharp" not in {fact.name for fact in own.design.facts}
+    assert "in practice" not in " ".join(own.design.notes)
+    found = collimator_adapter.find_turned(values, {}, (300.0, 5.0), small_catalog())
     assert not any("their Strehl ratios differ" in line for line in found.covered)
     assert "of the spread of its beam" in found.designs[0].notes[-1]
 

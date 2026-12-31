@@ -118,9 +118,8 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
         source to the first lens. Its measures (strehl, rms_spot_um, length_mm, room_behind_mm: the
         room at the source) are those of the same lenses used backwards, focusing a parallel beam
         onto the source, which have the same errors. focal_length_mm x 2 x NA is the beam's width.
-        Designs for a wide source have as_built null and their Strehl ratios say little: they are
-        ranked by how much of the beam's spread is the source's own (the last of notes says it), in
-        the simulated builds given as parallel_share_as_built (0 to 1).
+        Designs for a wide source have as_built null, are ranked by how much of the beam's spread is
+        the source's own (the last of notes says it), and their Strehl ratios say little.
 
         single_achromat: the best single achromat for the same light. lens_count_advice, covered
         and each design's adjustments.advice are sentences to pass on; open a design with
@@ -131,7 +130,7 @@ def collimator_job_tools(jobs: CollimatorJobs) -> list[Callable]:
     def finish_collimator_search(job_id: str) -> dict:
         """End a running collimator search early, keeping the best designs so far; returns its
         status. The result follows within seconds: designs not yet judged as built have as_built
-        null (for a wide source, no parallel_share_as_built) and are ranked behind the others."""
+        null and are ranked behind the others."""
         return jobs.finish_early(job_id)
 
     def cancel_collimator_search(job_id: str) -> dict:

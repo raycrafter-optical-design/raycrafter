@@ -59,7 +59,7 @@ from raycrafter.core.search_forms import (
     is_phantom,
 )
 from raycrafter.core.search_report import OWN, ReportedDesign
-from raycrafter.core.source_forms import COLLIMATOR, IMAGING, SOURCE_MM, is_wide
+from raycrafter.core.source_forms import COLLIMATOR, IMAGING, is_wide
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import Reporter
 from raycrafter.core.tube_lens_request import checked
@@ -172,12 +172,7 @@ def _judge_collimator(
 ) -> OwnResult:
     reporter = collimator_adapter.reporter_of(values)
     design = collimator_judged(own, reporter.request)
-    wide = is_wide(values)
-    if wide and built:
-        design.spread_builds = collimator_adapter.builds_of(
-            design, reporter.request, values[SOURCE_MM], progress, stop
-        )
-    judged = _finished(design, reporter, built and not wide, progress, stop)
+    judged = _finished(design, reporter, built and not is_wide(values), progress, stop)
     assert design.state is not None
     return replace(judged, bench=reporter.bench(design.state))
 

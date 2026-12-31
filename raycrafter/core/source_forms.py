@@ -96,6 +96,13 @@ def spot_mm(values: Values) -> float:
     return 1.22 * wavelengths[len(wavelengths) // 2] * 1e-6 / values[NA]
 
 
+NO_BUILDS = (
+    "No builds are simulated",
+    "The figures are those of the design with every part in its place: parts off their places barely change "
+    "them for so wide a source. The tolerance analysis says more once the design is on the bench.",
+)
+
+
 def is_wide(values: Values) -> bool:
     """True if the source's own width spreads the beam more than diffraction does."""
     return values[SOURCE_MM] > WIDE_FROM * spot_mm(values)
@@ -107,9 +114,9 @@ def source_spread_deg(values: Values) -> float:
 
 
 def _minutes(values: Values) -> str:
-    if is_wide(values):  # its builds take longer: a focus is sought in each
-        return "5 to 10 minutes" if values["most_lenses"] > 2 else "about 5 minutes"
-    return "about 5 minutes" if values["most_lenses"] > 2 else "1 to 3 minutes"
+    if is_wide(values):  # no simulated builds
+        return "about 5 minutes" if values["most_lenses"] > 2 else "1 to 3 minutes"
+    return "about 5 minutes" if values["most_lenses"] > 2 else "1 to 2 minutes"
 
 
 def _collimator_sketch(values: Values) -> Sketch:
@@ -181,8 +188,8 @@ def collimator_form() -> SearchForm:
             first = (
                 "The width of the source spreads the beam",
                 f"By {source_spread_deg(values):.2g}\u00b0, whatever the lenses. The designs are "
-                "compared by how little they add, once built with the usual errors. A longer focal "
-                "length spreads it less, and makes a wider beam.",
+                "compared by how little they add. A longer focal length spreads it less, and makes a "
+                "wider beam.",
             )
         else:
             first = (
@@ -191,6 +198,8 @@ def collimator_form() -> SearchForm:
                 "good design many times with the usual errors, and the list is in that order.",
             )
         lines = [first, colours_words(values), time_words(_minutes(values))]
+        if is_wide(values):
+            lines.insert(1, NO_BUILDS)
         if values[NA] > 0.3:
             lines.insert(
                 1,
@@ -245,7 +254,7 @@ def collimator_form() -> SearchForm:
             ),
             space_row((BETWEEN,), 20.0, SPACE_NAMES),
             pulse_row(),
-            *limit_rows(FROM_SOURCE),
+            *limit_rows(FROM_SOURCE, lambda values: not is_wide(values)),
         ),
         sketch=_collimator_sketch,
         asked=lambda values: (

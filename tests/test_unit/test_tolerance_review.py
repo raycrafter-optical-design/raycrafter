@@ -157,4 +157,4 @@ def test_how_far_the_object_moves_in_the_builds_is_shown():
     moved = result.monte_carlo.object_change_um
     assert moved.size == 10 and np.ptp(moved) > 10.0
     assert "object_change_um" in str(result.to_dict())
-    assert "Object moved to focus" in _other_effects_table(result)
+    assert "Object focus travel" in _other_effects_table(result)
