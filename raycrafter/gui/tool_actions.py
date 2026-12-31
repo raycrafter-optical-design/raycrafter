@@ -13,7 +13,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add custom lens (the Custom button, #368): the custom parts drawer opens over Analysis,
   with the saved parts and the form that designs a glass singlet; the part chosen there
   follows the pointer and a click places it (``custom_part_actions``). Add custom mirror: the
-  same, with the saved mirrors and the form that designs a curved mirror. Add saved assembly:
+  same, with the saved mirrors and the form that designs a curved mirror. Add custom ETL: the same,
+  with the saved tunable lenses and the form that designs one. Add saved assembly:
   the same, with the saved assemblies and live instruments, and no form. Add beam expander: the
   same, with the bought beam expanders (#628).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
@@ -87,7 +88,7 @@ from raycrafter.core.windows import is_window
 from raycrafter.gui.collar_actions import CollarActions
 from raycrafter.gui.cube_actions import CubeActions
 from raycrafter.gui.custom_part_actions import CustomPartActions
-from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR, TUNABLE
 from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
@@ -250,6 +251,8 @@ class ToolActions:
             self.custom_parts.start(LENS)
         elif tool == Tool.ADD_CUSTOM_MIRROR:
             self.custom_parts.start(MIRROR)
+        elif tool == Tool.ADD_CUSTOM_ETL:
+            self.custom_parts.start(TUNABLE)
         elif tool == Tool.ADD_ASSEMBLY:
             self.custom_parts.start(ASSEMBLY)
         elif tool == Tool.ADD_BEAM_EXPANDER:
@@ -336,6 +339,8 @@ class ToolActions:
         With the catalogue or the custom parts drawer open and nothing to place, selecting an
         element ends the tool: a click on the bench is then for that element (#454, #368).
         """
+        if element_index is None and self.window.instruments.rebuilding:
+            return  # it is selected again at once
         side_view = self.window.side_view
         if (
             self.tool in (Tool.ADD_CATALOGUE_LENS, *DRAWER_PART_TOOLS)

@@ -5,6 +5,7 @@
 singlet; "Add custom mirror" with the saved mirrors and the form that designs a mirror; "Add saved
 assembly" with the saved assemblies (and live instruments) alone. The part chosen in the list
 follows the pointer and a click places it (as one assembly, or a live instrument, if it is one);
+"Add custom ETL" opens it with the saved tunable lenses and the form that designs one;
 "Add beam expander" lists the bought ones (#628), placed the same way. Rename and the red cross
 act on the chosen part, and the cross asks first. A part saved from a form is added to the list,
 chosen, and follows the pointer at once.
@@ -16,26 +17,34 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
-from raycrafter.core import beam_expander_parts, instruments
+from raycrafter.core import beam_expander_parts, instruments, tunable_lens
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.singlet_design import SingletSpec
-from raycrafter.core.state import Instrument, PlacedLens, PlacedMirror
+from raycrafter.core.state import Instrument, InstrumentInput, PlacedLens, PlacedMirror
 from raycrafter.core.user_parts import UserPart
-from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR, TUNABLE
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
 
 # The tools whose drawer lists saved parts.
-PART_TOOLS = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_ASSEMBLY)
+PART_TOOLS = (
+    Tool.ADD_CUSTOM_LENS,
+    Tool.ADD_CUSTOM_MIRROR,
+    Tool.ADD_CUSTOM_ETL,
+    Tool.ADD_ASSEMBLY,
+)
 
 STATUS_MESSAGE_MS = 5000
 
 
 def part_kind(part: UserPart) -> str:
-    """``LENS`` for a lone lens, ``MIRROR`` for a lone mirror, else ``ASSEMBLY``."""
+    """``LENS`` for a lone lens, ``MIRROR`` for a lone mirror, ``TUNABLE`` for a custom ETL, else
+    ``ASSEMBLY``."""
+    if part.instrument is not None and part.instrument.kind == tunable_lens.KIND_NAME:
+        return TUNABLE
     if part.instrument is None and len(part.elements) == 1:
         element = part.elements[0]
         if isinstance(element, PlacedLens):
@@ -50,6 +59,10 @@ def part_label(part: UserPart) -> str:
     details = f"{part.length_mm:.1f} mm"
     if part.instrument is not None:
         details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+    if part_kind(part) == TUNABLE:
+        assert part.instrument is not None
+        inputs = part.instrument.inputs
+        details = f"Ø {inputs['diameter_mm']:g} mm, {tunable_lens.range_text(inputs)}"
     if part_kind(part) == MIRROR:
         mirror = part.elements[0]
         assert isinstance(mirror, PlacedMirror)
@@ -74,25 +87,26 @@ class CustomPartActions:
         self.panel = self.window.custom_parts_panel
         # The user parts as last read from disk (``read_parts``).
         self.parts_read: list[UserPart] = []
-        # The selected field's wavelength when the singlet form was last given it (nm).
+        # The selected field's wavelength when the forms were last given it (nm).
         self.field_wavelength_nm: float | None = None
         self.panel.part_chosen.connect(lambda _name: self.start_placement())
         self.panel.rename_requested.connect(self.rename_part)
         self.panel.delete_requested.connect(self.delete_part)
 
     def start(self, kind: str) -> None:
-        """Show the drawer's parts and form of this kind (``LENS``, ``MIRROR``, ``ASSEMBLY`` or
-        ``EXPANDER``), and make the part chosen follow the pointer."""
+        """Show the drawer's parts and form of this kind (``LENS``, ``MIRROR``, ``TUNABLE``,
+        ``ASSEMBLY`` or ``EXPANDER``), and make the part chosen follow the pointer."""
         self.panel.show_kind(kind)
         if kind == EXPANDER:
             self._fill_list()
             self.start_placement()
             return
-        # The singlet's design wavelength follows the selected field when that changes; one
+        # The design wavelength of a singlet or an ETL follows the selected field when that changes; one
         # the user typed is kept otherwise.
         wavelength_nm = self.window.model.state.selected_field.wavelength_nm
         if wavelength_nm != self.field_wavelength_nm:
             self.window.singlet_form.set_wavelength_nm(wavelength_nm)
+            self.window.tunable_lens_form.set_wavelength_nm(wavelength_nm)
             self.field_wavelength_nm = wavelength_nm
         problems = self.read_parts()
         self._fill_list()
@@ -110,8 +124,8 @@ class CustomPartActions:
         return problems
 
     def part_labels(self, kind: str) -> list[tuple[str, str]]:
-        """(label, name) of each part last read of this kind (``LENS``, ``MIRROR`` or
-        ``ASSEMBLY``), or of each bought beam expander (``EXPANDER``)."""
+        """(label, name) of each part last read of this kind (``LENS``, ``MIRROR``,
+        ``TUNABLE`` or ``ASSEMBLY``), or of each bought beam expander (``EXPANDER``)."""
         if kind == EXPANDER:
             parts = beam_expander_parts.PARTS
             return [(beam_expander_parts.part_label(part), part) for part in parts]
@@ -219,6 +233,17 @@ class CustomPartActions:
         """
         _mirror, part = self.window.model.make_mirror_part(spec, name)
         self._refresh(f"Saved custom mirror {part.name!r}", part.name)
+
+    def save_tunable_lens(self, inputs: dict[str, InstrumentInput], name: str | None) -> None:
+        """Save the ETL designed in the drawer's form as a user part, then choose it.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be made or saved (the form shows why).
+        """
+        part = self.window.model.make_tunable_lens_part(inputs, name)
+        self._refresh(f"Saved custom ETL {part.name!r}", part.name)
 
     def parts_changed(self, tool_before: Tool) -> None:
         """An agent changed the saved parts while ``tool_before`` was on: if its drawer lists

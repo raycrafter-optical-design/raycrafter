@@ -9,9 +9,9 @@ button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The Lens
 button holds a catalogue lens and a bought beam expander (``LENS_FAMILY``, #628); the Custom
-button a custom lens (designed, or saved by the user), a custom mirror and a saved assembly
-(``CUSTOM_FAMILY``, #368); the Aperture button an aperture and an obstruction
-(``APERTURE_FAMILY``), and the button under Window a half-wave plate, a
+button a custom lens (designed, or saved by the user), a custom mirror, a custom ETL (tunable lens)
+and a saved assembly (``CUSTOM_FAMILY``, #368); the Aperture button an aperture and an
+obstruction (``APERTURE_FAMILY``), and the button under Window a half-wave plate, a
 quarter-wave plate, a linear polariser and a beam splitter cube (``POLARISATION_FAMILY``, #592).
 The button's menu chooses which tool it shows and starts it; each tool keeps its own shortcut and
 icon.
@@ -65,6 +65,7 @@ from raycrafter.gui.tool_icons import (
     quarter_wave_plate_icon,
     saved_assembly_icon,
     scanner_icon,
+    tunable_lens_icon,
     user_part_icon,
     window_icon,
 )
@@ -98,6 +99,7 @@ class Tool(Enum):
     ADD_BEAM_EXPANDER = "add beam expander"
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
+    ADD_CUSTOM_ETL = "add custom ETL"
     ADD_ASSEMBLY = "add saved assembly"
     ADD_WINDOW = "add window"
     ADD_HALF_WAVE_PLATE = "add half-wave plate"
@@ -143,6 +145,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Custom",
         "Add custom mirror",
         "",  # no key of its own (Rob, 2026-12-20)
+    ),
+    Tool.ADD_CUSTOM_ETL: (
+        lambda: tunable_lens_icon(with_menu_mark=True),
+        "ETL",
+        "Add custom ETL",
+        "",
     ),
     Tool.ADD_ASSEMBLY: (
         lambda: saved_assembly_icon(with_menu_mark=True),
@@ -206,6 +214,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
     Tool.ADD_CUSTOM_MIRROR,
+    Tool.ADD_CUSTOM_ETL,
     Tool.ADD_ASSEMBLY,
 )
 # Parts bought off the shelf, on the Lens button.
@@ -229,6 +238,7 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_BEAM_EXPANDER: beam_expander_icon,
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
+    Tool.ADD_CUSTOM_ETL: tunable_lens_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
     Tool.ADD_HALF_WAVE_PLATE: half_wave_plate_icon,
     Tool.ADD_QUARTER_WAVE_PLATE: quarter_wave_plate_icon,

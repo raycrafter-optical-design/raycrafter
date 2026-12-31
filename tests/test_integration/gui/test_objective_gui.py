@@ -90,7 +90,7 @@ def test_there_is_no_dialog_no_row_in_the_bar_and_no_form_among_the_custom_parts
     window = new_window(application)
     bar = window.context_bar
     assert Tool.ADD_OBJECTIVE not in bar.page_of_tool and not hasattr(bar, "objective_settings")
-    assert set(window.custom_parts_panel.forms) == {"lens", "mirror"}
+    assert set(window.custom_parts_panel.forms) == {"lens", "mirror", "tunable lens"}
 
     place_objective(window)
     assert bar.pages.currentWidget() is bar.empty_page.parentWidget()

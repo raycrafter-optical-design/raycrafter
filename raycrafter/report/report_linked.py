@@ -124,14 +124,14 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     }
 
 
-def expander_row_values(state: OpticalState, members: list[int]) -> dict[str, str]:
-    """The cells of a bought beam expander's one row (#628): its name, where it starts, the opening
-    of its input lens, and what it does."""
+def single_part_row_values(state: OpticalState, members: list[int]) -> dict[str, str]:
+    """The cells of the one row of a part such as a bought beam expander (#628) or a custom tunable
+    lens: its name, where it starts, the opening of its first lens, and what it does."""
     first = state.elements[members[0]]
     name, _, summary = instruments.describe_part(state, members[0]).partition(" \u00b7 ")
     return {
         "name": name,
-        "kind": "beam expander",
+        "kind": instruments.instrument_of(state, members[0]).kind.replace("_", " "),
         "z": f"{first.z:.1f}",
         "diameter": f"{clear_diameter_mm(first):.4g}",
         "focal": "",
@@ -187,13 +187,13 @@ def parts_table_html(state: OpticalState) -> str:
     for index, element in enumerate(state.elements):
         part = instruments.single_part_indices(state, index)
         if part is not None and index != part[0]:
-            continue  # a cage cube or a beam expander has one row, its first element's
+            continue  # a cage cube, a beam expander or a tunable lens has one row, its first element's
         if part is None:
             values = row_values(element, wavelength_nm)
         elif instruments.cage_cube_indices(state, index) is not None:
             values = cube_row_values(state, part)
         else:
-            values = expander_row_values(state, part)
+            values = single_part_row_values(state, part)
         cells = "".join(
             f"<td>{html.escape(values[key])}</td>"
             for key in ("name", "kind", "z", "diameter", "focal", "glass", "notes")

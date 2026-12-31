@@ -463,6 +463,7 @@ UNGUARDED_METHODS = {
             "choose_named_design", "replace_bench", "open_versions", "keep_bench_in_design",
             "save_user_part",
             "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
+            "make_tunable_lens_part",
         ],
         "whole design or none",
     ),
@@ -548,3 +549,13 @@ def test_removing_an_instrument_joins_the_media_across_an_open_aperture():
     assert model.state.medium_behind(aperture_index) == model.state.medium_behind(
         aperture_index - 1
     )
+
+
+def test_a_relay_whose_focal_lengths_are_swapped_keeps_its_stop_on_the_first_lens():
+    model = OpticalModel(empty=True)
+    model.add_instrument("relay_4f", {"f1_mm": 100.0, "f2_mm": 200.0})
+    first = model.state.elements[0]
+    first.is_stop, first.label, first_id = True, "L1", first.element_id
+    model.set_instrument_inputs(0, {"f1_mm": 200.0, "f2_mm": 100.0})
+    first = model.state.elements[0]
+    assert (first.is_stop, first.label, first.element_id) == (True, "L1", first_id)
