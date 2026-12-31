@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from raycrafter.core import OpticalModel
+from raycrafter.core.examples import parabolic_scan_engine
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.report import build_report_html
@@ -221,6 +223,24 @@ def test_a_field_chip_hides_and_shows_that_field_in_every_plot_and_in_3d(fields_
     page.locator('.field-chip[data-field="1"]').click()
     assert visible_count(page, '.linked[data-field="1"]') == before
     assert errors == []
+
+
+def test_the_grid_of_scan_points_hides_a_whole_line(browser, tmp_path):
+    """The angle at the end of a row hides its five scan points, and brings them back."""
+    model = OpticalModel(empty=True)
+    model.state = parabolic_scan_engine()
+    path = tmp_path / "scan.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.goto(path.as_uri())
+    line = page.locator(".scan-line").first
+    numbers = [int(each) for each in line.get_attribute("data-fields").split()]
+    line.click()
+    assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == numbers
+    assert page.locator('.scan-dot[aria-pressed="false"]').count() == 5
+    line.click()
+    assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == []
+    page.close()
 
 
 def test_resting_on_a_field_chip_dims_the_other_fields(fields_page):

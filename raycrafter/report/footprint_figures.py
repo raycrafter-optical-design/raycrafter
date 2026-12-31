@@ -22,6 +22,7 @@ from raycrafter.core.footprint_diagram import (
 from raycrafter.core.plot_geometry import opening_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.report.figures import WIDE_FIGURE_SIZE, new_axes
+from raycrafter.report.scan_fields import colour_key
 
 DIAGRAM_MARGINS = dict(left=0.09, right=0.55, top=0.93, bottom=0.13)
 # One marker for each field, in turn, as Zemax gives each its own.
@@ -39,6 +40,8 @@ LEGEND_LAYOUTS = tuple(
     for font_size in LEGEND_FONT_SIZES
     for columns, plot_right in PLOT_RIGHT_BY_COLUMNS.items()
 )
+# The short key of a scan's colours leaves the plot more room.
+SCAN_KEY_LAYOUTS = ((1, 8.5, 0.62), (2, 8.5, 0.55), (2, 7.0, 0.55), *LEGEND_LAYOUTS)
 LEGEND_SUMMARY_GAP = 0.02  # figure fraction kept clear between the legend and the summary
 
 
@@ -48,7 +51,8 @@ def draw_footprint_diagram(
     """The surface face-on: its clear aperture (a circle), each field's rim rays (an outline of
     its beam, as Zemax's; with ``fill_beams`` the rays over its area too) in its colour and
     marker (hollow where the surface cuts them off), a cross at each chief ray, and to the
-    right the legend and the summary Zemax prints."""
+    right the legend and the summary Zemax prints. The points of a scan share one marker, and
+    the legend says what their colours stand for (``scan_fields.colour_key``)."""
     figure, axes = new_axes(WIDE_FIGURE_SIZE, DIAGRAM_MARGINS, "x (mm)", "y (mm)")
     axes.set_aspect("equal", adjustable="box")
     axes.set_title(result.label, fontsize=10, color=palette.TEXT)
@@ -63,9 +67,14 @@ def draw_footprint_diagram(
         axes.plot(*outline, color=palette.APERTURE, linewidth=1.8)
     colours = field_colours(state)
     several_wavelengths = len(result.wavelengths_nm) > 1
-    for position, footprint in enumerate(result.footprints):
+    key = colour_key(state)
+    for footprint in result.footprints:
         colour = colours[footprint.field_index]
-        marker = FIELD_MARKERS[footprint.field_index % len(FIELD_MARKERS)]
+        marker = FIELD_MARKERS[0]
+        label = None
+        if key is None:
+            marker = FIELD_MARKERS[footprint.field_index % len(FIELD_MARKERS)]
+            label = legend_label(state, footprint, several_wavelengths)
         x, y, inside = rays_drawn(footprint, fill_beams or result.has_beam_without_rim)
         axes.scatter(
             x[inside],
@@ -74,7 +83,7 @@ def draw_footprint_diagram(
             marker=marker,
             color=colour,
             linewidths=0,
-            label=legend_label(state, footprint, several_wavelengths),
+            label=label,
             zorder=3,
         )
         axes.scatter(
@@ -96,6 +105,8 @@ def draw_footprint_diagram(
                 markeredgewidth=1.2,
                 zorder=4,
             )
+    for colour, words in key or []:
+        axes.scatter([], [], s=RAY_MARKER_SIZE, color=colour, linewidths=0, label=words)
     half_width = view_half_width_mm(result)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
@@ -109,18 +120,18 @@ def draw_footprint_diagram(
         va="bottom",
         family="monospace",
     )
-    place_legend(figure, axes, summary)
+    place_legend(figure, axes, summary, LEGEND_LAYOUTS if key is None else SCAN_KEY_LAYOUTS)
     return figure
 
 
-def place_legend(figure: Figure, axes, summary) -> None:
+def place_legend(figure: Figure, axes, summary, layouts=LEGEND_LAYOUTS) -> None:
     """Put the legend at the top right and the summary at the bottom right, the legend in as
     many columns as it takes to stay clear of the summary (the plot narrows to make room): with
     many fields they must not overlap."""
     # Measured with the figure's own renderer (matplotlib makes one if needed), so the figure
     # keeps whatever canvas it has.
     summary_top = summary.get_window_extent().y1 / figure.bbox.height
-    for columns, font_size, plot_right in LEGEND_LAYOUTS:
+    for columns, font_size, plot_right in layouts:
         figure.subplots_adjust(right=plot_right)
         summary.set_x(plot_right + 0.03)
         left = summary.get_position()[0]

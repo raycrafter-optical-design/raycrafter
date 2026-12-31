@@ -142,7 +142,8 @@ def parts_html(
 
 def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
     """The bar of section names that stays at the top of the window; it also holds the
-    data and print buttons (``keys.js``, ``report.js``) and, under them, the row of fields (``legend``)."""
+    data and print buttons (``keys.js``, ``report.js``) and, the row of fields
+    under them or the grid of scan points between them (``legend``)."""
     links = "".join(
         f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names
     )

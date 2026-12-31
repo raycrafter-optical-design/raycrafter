@@ -169,3 +169,7 @@ W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax com
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
 261229 D: one page a kind of search, leading with builds; imaging plots stay side by side at the end (#622, Rob).
 261229 D: "Perfect alignment" for "as designed", "Scanner position adjusted" (Rob).
+
+### 261231 Scan points are not listed one by one in the design report
+D: a bench that scans names its fields by scan angles ("Scan −10°, +5°"), picks them from a grid laid out as the scan, and says the light, the corners and the extremes once each (`r.scan_fields`). Rob agreed.
+W: 25 equal beams, "Field 0" to "Field 24", took up the bar, the ray diagram and the footprint diagram and said little.

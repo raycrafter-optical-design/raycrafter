@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.scene_camera`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_scan_fields` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -157,6 +157,12 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   layer toggles by scene-object kind, a section cut (clipping plane across the bench's x), snapshot (PNG). Not done:
   pan/zoom of the ray diagram, a ray-subset slider, wavelength chips (the plots with one series per wavelength keep
   their own legend), the footprint at a picked surface.
+- `r.scan_fields`: how the design report speaks of a bench that scans (`is_scan`: every field a scan position): a field is
+  named by its angles (`field_label`, never `field_name` in a report card; `with_labels` for the core's sentences), the
+  ray diagram has one line of light (`report_cards.scanned_light_html`), the field of view its corners
+  (`outermost_fields`), the back aperture and detector the least and most (`extreme_shares_html`), the footprint diagram
+  a key of the colours (`colour_key`), the bar a grid of dots (`scan_grid_html`; `.scan-line` = a row or column) in
+  place of chips; more than two scanners: chips. Tests: unit `test_scan_fields`, browser.
 - Tolerance report (stage 6): the same shell (`report_page.page_html` with `scripts`, `head_script`, `footer`;
   `report_sections.TOLERANCE_SECTIONS` / `TOLERANCE_CARDS_OF_SECTION`: Verdict, Which errors matter, Real builds,
   Method). `r.tolerance_charts`: `yield_chart` (step curve as a `Chart`; hover reads the share of builds, click keeps

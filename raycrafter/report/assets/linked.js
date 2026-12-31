@@ -23,11 +23,17 @@
     chips.forEach(chip => chip.setAttribute('aria-pressed', String(!hidden.has(Number(chip.dataset.field)))));
     window.dispatchEvent(new Event('raycrafter:fields'));
   }
-  function highlight(index) {
+  function highlight(indices) {  // an array of fields, or null for none
     document.querySelectorAll('.linked[data-field]').forEach(drawing => {
-      const dim = index !== null && Number(drawing.dataset.field) !== index;
+      const dim = indices !== null && !indices.includes(Number(drawing.dataset.field));
       drawing.classList.toggle('field-dim', dim);
     });
+  }
+  function highlightWhileOn(button, indices) {
+    button.addEventListener('mouseenter', () => highlight(indices));
+    button.addEventListener('mouseleave', () => highlight(null));
+    button.addEventListener('focus', () => highlight(indices));
+    button.addEventListener('blur', () => highlight(null));
   }
   chips.forEach(chip => {
     const index = Number(chip.dataset.field);
@@ -35,10 +41,17 @@
       if (hidden.has(index)) hidden.delete(index); else hidden.add(index);
       applyFields();
     });
-    chip.addEventListener('mouseenter', () => highlight(index));
-    chip.addEventListener('mouseleave', () => highlight(null));
-    chip.addEventListener('focus', () => highlight(index));
-    chip.addEventListener('blur', () => highlight(null));
+    highlightWhileOn(chip, [index]);
+  });
+  // The angles at the edge of the grid of scan points: a whole row or column at once.
+  document.querySelectorAll('.scan-line').forEach(line => {
+    const indices = line.dataset.fields.split(' ').map(Number);
+    line.addEventListener('click', () => {
+      const allHidden = indices.every(index => hidden.has(index));
+      indices.forEach(index => { if (allHidden) hidden.delete(index); else hidden.add(index); });
+      applyFields();
+    });
+    highlightWhileOn(line, indices);
   });
 
   // ---- parts ------------------------------------------------------------------------------

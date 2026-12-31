@@ -27,6 +27,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.lenscatalog import cousa
+from raycrafter.report.scan_fields import scan_grid_html
 
 AIR = "air"
 
@@ -223,9 +224,13 @@ def parts_table_html(state: OpticalState) -> str:
 
 def field_legend_html(state: OpticalState) -> str:
     """One chip for each field, in its colour: click hides or shows the field in every plot and
-    in the 3D view, and resting on it highlights the field. Empty for a single field."""
+    in the 3D view, and resting on it highlights the field. Empty for a single field. The scan
+    points of a bench that scans are a small grid instead (``scan_fields.scan_grid_html``)."""
     if len(state.fields) < 2:
         return ""
+    grid = scan_grid_html(state)
+    if grid:
+        return grid
     chips = "".join(
         f'<button type="button" class="field-chip" data-field="{index}" aria-pressed="true" '
         f'title="Click to hide or show {field_name(index)} in every plot">'

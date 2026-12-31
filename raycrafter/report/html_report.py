@@ -48,9 +48,7 @@ from raycrafter.core.plot_geometry import (
     collimation_text,
     detector_fraction_text,
     f_number_text,
-    field_name,
     field_of_view_text,
-    field_position_text,
     image_point_text,
     magnification_text,
     outside_clear_warnings,
@@ -108,9 +106,16 @@ from raycrafter.report.report_cards import (
     field_sweep_cards,
     illumination_cards,
     scan_cards,
+    scanned_light_html,
     spot_card,
     two_photon_cards,
     wavefront_cards,
+)
+from raycrafter.report.scan_fields import (
+    field_label,
+    is_scan,
+    label_with_position,
+    with_labels,
 )
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
@@ -387,13 +392,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
         )
     )
-    ray_subtitle = " &middot; ".join(
-        [element_names]
-        + [
+    warnings = [with_labels(state, warning) for warning in warnings]
+    if is_scan(state):  # every scan point has the same light
+        lights = [scanned_light_html(state, stop_values)]
+    else:
+        lights = [
             field_html(index, beam, colours[index], stop_values[index])
             for index, beam in enumerate(state.fields)
         ]
-        + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
+    ray_subtitle = " &middot; ".join(
+        [element_names] + lights + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
@@ -401,12 +409,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if len(state.fields) > 1:
         spot_subtitle = (
             f'<span style="color:{colours[state.selected_field_index]}">'
-            f"{field_name(state.selected_field_index)}: {spot_subtitle}</span>"
+            f"{field_label(state, state.selected_field_index)}: {spot_subtitle}</span>"
         )
 
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
-    angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
+    angle_text = label_with_position(state, state.selected_field_index, ", at ")
     cards = [
         card_html(
             "rays",
@@ -495,7 +503,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     crossing_note = ""
     if not crossing.unavailable_reason:
         # High up: what it shows is easy to miss in the ray diagram.
-        cards.insert(1, crossing_card(crossing))  # after the ray diagram card
+        cards.insert(1, crossing_card(state, crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
     cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
@@ -523,7 +531,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
-    landed = target_card(on_target)
+    landed = target_card(state, on_target)
     if landed is not None:
         cards.append(card_html(**landed))
 
@@ -567,7 +575,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     )
     readings = {
         "layout": f"{counted(len(state.elements), 'element')}, {counted(len(state.fields), 'field')}",
-        "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "rays": f"{field_label(state, state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
         readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
@@ -581,10 +589,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
     without_glass = report_header.lenses_without_glass(state)
-    field_names = [
-        f"{field_name(index)} at {field_position_text(light)}"
-        for index, light in enumerate(state.fields)
-    ]
+    field_names = [label_with_position(state, index) for index in range(len(state.fields))]
     facts = report_header.HeaderFacts(
         spot=chip_trace.spot,
         plane_note=at_plane,
@@ -598,7 +603,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ideal_only=ideal_only,
         without_glass=without_glass,
         objective_left_out=objective_not_counted,
-        field_name=field_name(state.selected_field_index),
+        field_name=field_label(state, state.selected_field_index),
         image_spot=spot,
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
         spots=chip_trace.spots,

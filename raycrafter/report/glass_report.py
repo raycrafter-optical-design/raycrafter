@@ -17,6 +17,7 @@ from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.polarisation import SHARE_NAME, PolarisationResult, share_words
+from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import (
     COATED,
     UNCOATED_SURFACE,
@@ -26,6 +27,7 @@ from raycrafter.core.transmission import (
 )
 from raycrafter.lenscatalog.catalog import COATING_NOT_STATED, UNCOATED
 from raycrafter.report import chart_specs, figures, glass_figures
+from raycrafter.report.scan_fields import field_label
 
 # The input pulse durations (fs) the report gives the output durations of.
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
@@ -83,7 +85,7 @@ def _transmission_card(
     """The transmission card, with its spectrum. ``result`` is without the elements of
     ``objective``; if there are any, a checkbox shows it with them instead."""
     body = _transmission_body(model, result, objective)
-    subtitle = f"{_field_name(result)}: {percent_text(result.total)} gets through"
+    subtitle = f"{_field_name(model.state, result)}: {percent_text(result.total)} gets through"
     if result.polarisation is not None:
         subtitle += ", with the share left by polarisation"
     if objective or result.objectives_not_counted:
@@ -138,7 +140,9 @@ def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
         lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
     )
     notes = list(dict.fromkeys(dispersion.notes + spectrum.notes))
-    subtitle = f"{_field_name(dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
+    subtitle = (
+        f"{_field_name(model.state, dispersion)}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
+    )
     if dispersion.objectives_not_counted:
         subtitle += ", the objective not counted"
     return dict(
@@ -150,8 +154,8 @@ def _dispersion_card(model: OpticalModel, dispersion: DispersionResult) -> dict:
     )
 
 
-def _field_name(result: TransmissionResult | DispersionResult) -> str:
-    return f"Field {result.field_index} ({result.wavelength_nm:g} nm), along its central ray"
+def _field_name(state: OpticalState, result: TransmissionResult | DispersionResult) -> str:
+    return f"{field_label(state, result.field_index)} ({result.wavelength_nm:g} nm), along its central ray"
 
 
 def _table(headings: list[str], rows: list[list[str]]) -> str:

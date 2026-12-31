@@ -14,7 +14,7 @@ import numpy as np
 
 from raycrafter.core.aberrated_lens import TERM_TITLES as WAVE_TERM_TITLES
 from raycrafter.core.encircled_energy import compute_encircled_energy
-from raycrafter.core.plot_geometry import field_name, unaimable_sweep_text
+from raycrafter.core.plot_geometry import unaimable_sweep_text
 from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
@@ -22,6 +22,7 @@ from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
 from raycrafter.core.zernike import compute_zernike
 from raycrafter.report import aberration_figures, chart_specs, figures
 from raycrafter.report.report_cards import with_orientation
+from raycrafter.report.scan_fields import field_label, swung_text
 
 
 def wavefront_detail_cards(state: OpticalState) -> list[dict]:
@@ -45,7 +46,7 @@ def zernike_card(state: OpticalState) -> dict | None:
         return None
     against = " &middot; against a plane wave" if result.collimated else ""
     subtitle = (
-        f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm &middot; Noll order, "
+        f"{field_label(state, result.field_index)}, {result.wavelength_nm:g} nm &middot; Noll order, "
         f"RMS-normalised (Zemax Standard) &middot; RMS {result.rms_waves:.3g} waves, "
         f"{result.residual_rms_waves:.2g} beyond term 21{against}"
     )
@@ -76,7 +77,7 @@ def seidel_card(state: OpticalState) -> dict | None:
         else "one wavelength, so no colour terms"
     )
     subtitle = (
-        f"Full field {html.escape(result.full_field)} &middot; {field_name(state.selected_field_index)}'s "
+        f"Full field {html.escape(result.full_field)} &middot; {field_label(state, state.selected_field_index)}'s "
         f"pupil at {result.wavelength_nm:g} nm &middot; {colour}"
     )
     body = _seidel_body(result)
@@ -144,7 +145,7 @@ def _wavefront_map_card(state: OpticalState) -> dict | None:
         return None
     against = " &middot; against a plane wave" if result.collimated else ""
     subtitle = (
-        f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm &middot; "
+        f"{field_label(state, result.field_index)}, {result.wavelength_nm:g} nm &middot; "
         f"P-V {result.peak_to_valley_waves:.3g} waves &middot; RMS {result.rms_waves:.3g} "
         f"({result.rms_without_tilt_waves:.3g} without tilt){against}"
     )
@@ -165,7 +166,7 @@ def _opd_fan_card(state: OpticalState) -> dict | None:
         return None
     against = " &middot; against a plane wave" if result.collimated else ""
     subtitle = (
-        f"{field_name(result.field_index)}, at every wavelength of the design &middot; "
+        f"{field_label(state, result.field_index)}, at every wavelength of the design &middot; "
         f"from the chief ray{against}"
     )
     body = figures.figure_to_inline_svg(aberration_figures.draw_opd_fan(result))
@@ -178,7 +179,7 @@ def _encircled_energy_card(state: OpticalState) -> dict | None:
     if result.unavailable_reason:
         return None
     curve = "diffraction" if result.diffraction.size else "geometric"
-    parts = [f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm"]
+    parts = [f"{field_label(state, result.field_index)}, {result.wavelength_nm:g} nm"]
     for share in (0.5, 0.8):
         radius = result.radius_for_share_um(share, curve)
         limit = result.radius_for_share_um(share, "limit")
@@ -205,7 +206,7 @@ def _incident_angle_card(state: OpticalState) -> dict | None:
     title = "Angle of incidence against image height"
     if result.unavailable_reason:
         return None
-    parts = [f"{field_name(result.field_index)} swung"]
+    parts = [swung_text(state, result.field_index)]
     largest = result.largest_chief_angle_deg
     if np.isfinite(largest):
         parts.append(f"chief ray within {largest:.3g}° of the normal")

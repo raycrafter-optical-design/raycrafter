@@ -14,12 +14,13 @@ from raycrafter.core.light_on_target import (
     share_text,
     title_text,
 )
-from raycrafter.core.plot_geometry import field_name, percent_text
+from raycrafter.core.plot_geometry import percent_text
 from raycrafter.core.source_power import power_text
 from raycrafter.core.state import OpticalState
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.report.collection_report import losses_text
 from raycrafter.report.figures import notes_html
+from raycrafter.report.scan_fields import field_label
 
 
 def lights_on_target(
@@ -46,14 +47,14 @@ def target_tile(light: LightOnTarget) -> tuple[str, str, str]:
     )
 
 
-def _row(light: LightOnTarget) -> list[str]:
+def _row(state: OpticalState, light: LightOnTarget) -> list[str]:
     """One field's row of the table."""
     glass = "unknown" if math.isnan(light.glass) else percent_text(light.glass)
     lands = percent_text(light.share)
     if light.power_mw is not None:
         lands += f" ({power_text(light.power_mw)})"
     return [
-        f"{field_name(light.field_index)}, {light.wavelength_nm:g} nm",
+        f"{field_label(state, light.field_index)}, {light.wavelength_nm:g} nm",
         lands,
         percent_text(light.arrives),
         glass if light.arrives > 0.0 else "-",
@@ -62,7 +63,7 @@ def _row(light: LightOnTarget) -> list[str]:
     ]
 
 
-def target_card(lights: list[LightOnTarget]) -> dict | None:
+def target_card(state: OpticalState, lights: list[LightOnTarget]) -> dict | None:
     """The card, as keyword arguments of ``report_cards.card_html``; None with no light to give."""
     if not lights:
         return None
@@ -76,7 +77,7 @@ def target_card(lights: list[LightOnTarget]) -> dict | None:
     )
     head = "".join(f"<th>{name}</th>" for name in heads)
     rows = "".join(
-        "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in _row(light)) + "</tr>"
+        "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in _row(state, light)) + "</tr>"
         for light in lights
     )
     table = f'<table class="data"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>'
