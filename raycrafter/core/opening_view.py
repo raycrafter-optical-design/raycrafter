@@ -28,7 +28,8 @@ class OpeningView:
     selected_element : int or None
         The element selected with the Move tool, so that its settings are in the context bar.
     lock_focus : bool
-        Switch "Lock focus" on, for a design whose point is how its focus moves.
+        Switch "Lock focus" on, for a design whose point is how its focus moves. The next design
+        opened switches it off again, unless the user has used the button.
     """
 
     mode: str = "Summary"

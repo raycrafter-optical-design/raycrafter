@@ -659,6 +659,9 @@ def light_sheet_tunable_lens() -> OpticalState:
     the pair can converge or diverge the light. The magnification hardly changes with its power. The
     ETL starts where the camera sees the plane at the objective's own focus.
 
+    "Light delivered" says little here: it is the share of what the first achromat would take from
+    the camera, were that a lamp, of which the objective's back aperture passes little.
+
     The paper does not give the distances, the tube lens, which part the offset lens is or which side
     of the ETL it is on; those here are ours. The distances are those of a 4f system. The offset
     lens is on the sample's side, as the paper's magnification is 9.0, below the objective's 10: the
