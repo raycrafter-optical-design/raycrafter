@@ -147,7 +147,10 @@ TOLERANCE_EXPLANATIONS = {
             "lens as designed, to the best focus. <b>Image plane position</b>: where that best focus "
             "ends up along the bench, from the design's; it also counts the gap and thickness "
             "errors (and the shim) that carry the rear of the build, so it matters for a "
-            "detector fixed to the bench, not to the last lens.",
+            "detector fixed to the bench, not to the last lens. <b>Object moved to focus</b> (a design "
+            "that magnifies): each build is focused by moving the object, as one focuses a "
+            "microscope; this is how much further from the first lens it was put than in the "
+            "design (a negative figure: nearer).",
         ],
     ),
     "tol_method": (

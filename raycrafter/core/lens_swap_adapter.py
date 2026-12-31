@@ -327,6 +327,7 @@ def report_of(asked: str, result: LensSwapResult, state: OpticalState) -> Search
             title,
             _light_warning(design, result.present),
             design.builds,
+            result.is_by_builds,
         )
 
     others = [design for design in result.designs if not design.is_present_lens]
@@ -561,10 +562,13 @@ def _reported(
     title: str = "",
     warning: str = "",
     builds: SwapBuilds | None = None,
+    is_by_builds: bool = False,
 ) -> ReportedDesign:
     """One design; ``index`` is the element that is swapped, and ``has_image`` is False where the
     light leaves parallel, so that the image plane is anywhere."""
     elements = bench.elements
+    if is_by_builds and builds is None:
+        quality = math.nan  # a spot has no place on the scale of Strehl ratios
     is_straight = not any(isinstance(each, PlacedMirror) for each in elements)
     ends = [*(each.z for each in elements[1:]), bench.image_z]
     parts = []

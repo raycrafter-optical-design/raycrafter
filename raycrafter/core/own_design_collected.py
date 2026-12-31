@@ -424,6 +424,6 @@ def with_builds(own: OwnSwap, request: LensSwapRequest, stop: Callable[[], bool]
         If it cannot be toleranced.
     """
     built = builds_of_designs([own.bench], request, lambda _number: None, stop, in_any_case=True)
-    if built is None:
+    if built is None or isinstance(built[0], str):
         raise ValueError("No builds of it can be simulated, and the list goes by them")
     return replace(own, builds=built[0])

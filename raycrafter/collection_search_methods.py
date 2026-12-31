@@ -153,4 +153,5 @@ class CollectionSearchMethods:
             if progress is None
             else lambda fraction, text: progress(share + 0.1 * fraction, text),
             threads=threads,
+            stop=stop,
         )

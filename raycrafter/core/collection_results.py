@@ -409,6 +409,7 @@ def finish(
     progress: Callable[[float, str], None] | None = None,
     check: bool = True,
     threads: int = 1,
+    stop: Callable[[], bool] | None = None,
 ) -> CollectionSearchResult:
     """Refine, check and order a search's leaders (see the module docstring).
 
@@ -420,8 +421,17 @@ def finish(
         False to leave out ``collection``'s check of each design (a second or so each).
     threads : int
         How many threads trace at the same time.
+    stop : callable, optional
+        That of the search. If it returns True for the first time once this has begun, the
+        designs not yet checked are listed without their check and builds, and say so. (A search
+        that was stopped earlier still has its best designs checked.)
     """
     progress = progress or (lambda fraction, text: None)
+    was_stopped = stop is not None and stop()
+
+    def must_end() -> bool:
+        return not was_stopped and stop is not None and stop()
+
     progress(0.0, "Tuning the gaps of the best designs")
     designs: list[FoundDesign] = []
     tried, first_try_text = None, ""
@@ -445,11 +455,21 @@ def finish(
     notes = search_notes(outcome, everyone)  # before what concerns one design only is added
     if tried is not None and is_listed:
         tried.notes.append("A person would try these lenses first")
+    unchecked = 0
     for number, design in enumerate(everyone):
         if check:
             progress(0.2 + 0.8 * number / len(everyone), "Checking the designs in full")
+            if must_end():
+                unchecked += 1
+                design.notes.append(NOT_CHECKED)
+                continue
             _check(design)
             build(design, outcome.scene, threads)
+    if unchecked:
+        notes.append(
+            f"It was ended early: {unchecked} of the {len(everyone)} designs were not checked in "
+            "full, nor were their builds simulated."
+        )
     designs = in_order(designs)
     lenses = len(outcome.scene.slots)
     counts = range(0) if outcome.scene.images_back else range(2, lenses + 1)
@@ -757,6 +777,9 @@ def place_detector(state: OpticalState, detector: DetectorChoice) -> None:
             diameter_mm=detector.size_mm,
             acceptance_na=detector.numerical_aperture,
         )
+
+
+NOT_CHECKED = "Ended early: not checked in full, and its builds were not simulated"
 
 
 def _check(design: FoundDesign) -> None:

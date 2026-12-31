@@ -41,6 +41,7 @@ def _answer(request: dict, replies: TextIO) -> dict:
         outcome,
         lambda fraction, text: progress(SEARCH_SHARE + 0.1 * fraction, text),
         threads=int(request.get("threads") or 1),
+        stop=Path(request["stop_file"]).exists,
     )
     folder = Path(request["designs_folder"])
     note_times_when_found(folder, save_projects(result, folder))

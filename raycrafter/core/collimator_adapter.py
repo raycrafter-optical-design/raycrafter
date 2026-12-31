@@ -10,7 +10,7 @@ it turns about the front focal point, as each point of a fibre or an LED shines 
 Strehl ratio as built, as every search does. A wider source (``source_forms.is_wide``) spreads the
 beam by its own width, and an error of many waves may add nothing to that. Its designs are
 compared by ``parallel_share``: the spread by the source alone over that with the lenses' blur added.
-They have no simulated builds, whose Strehl ratios would all be about 0.
+Their builds are judged by the same share (``wide_source_builds``), and order the list.
 
 See ``search_adapter`` for what an adapter is. It has no Qt code.
 """
@@ -46,6 +46,7 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
+from raycrafter.core.searched_design import Stopped
 from raycrafter.core.source_forms import (
     BEAM,
     LONGEST_SHARE,
@@ -87,12 +88,12 @@ from raycrafter.core.tube_lens_request import (
 )
 from raycrafter.core.tube_lens_result import TIE_WORDS, FoundDesign, TubeLensResult
 from raycrafter.core.tube_lens_search import find_tube_lenses, shares_of
-from raycrafter.core.turned_design import adjustments_turned, collimating
+from raycrafter.core.turned_design import adjustments_turned, collimating, to_judge
+from raycrafter.core.wide_source_builds import EVEN_DISC, SpreadBuilds, spread_builds
 
 TIMES = {READ: 5.0, FEW: 6.0, THREES: 150.0, CHECK: 25.0, BUILD: 45.0, ADJUST: 50.0}
 LISTED = 10
 SAME_SHARE = 0.005  # designs whose shares differ by less are as good
-EVEN_DISC = 1.0 / (2.0 * math.sqrt(2.0))  # the RMS radius of an evenly lit disc, over its width
 
 
 def joined_form() -> SearchForm:
@@ -132,6 +133,12 @@ def request_of(values: Values) -> TubeLensRequest:
 # ------------------------------------------------------------------------- a wide source
 
 
+RANKED = (
+    "Ranked by how much of the spread of the beam is that of the source itself, from its width. "
+    "The Strehl ratios are for a single point of it, and say little here."
+)
+
+
 def parallel_share(design: FoundDesign, source_mm: float) -> float:
     """How much of the spread of the light is the source's own (0 to 1): the RMS radius of the
     source over that with the lenses' blur in it added, where that is worst."""
@@ -146,7 +153,12 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
     assert isinstance(request, TubeLensRequest)
 
     def share(design: FoundDesign) -> float:
-        return parallel_share(design, source_mm)
+        """As built where that is known."""
+        built = design.spread_builds
+        return parallel_share(design, source_mm) if built is None else built.median
+
+    def is_built(design: FoundDesign) -> bool:
+        return design.spread_builds is not None
 
     def row(
         design: FoundDesign, position: int, searched: bool, compared: int, note: str = ""
@@ -157,7 +169,8 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
             design.name,
             position,
             share(design),
-            strehl_on_paper=share(design),
+            strehl_on_paper=parallel_share(design, source_mm),
+            as_built=is_built(design),
             length_mm=design.measures.length_mm,
             compared=compared,
             note=note,
@@ -165,7 +178,7 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
 
     rule = CountRule(
         row=row,
-        score=lambda design: (0.0, share(design)),
+        score=lambda design: (float(is_built(design)), share(design)),
         as_good=SAME_SHARE,
         worth=0.02,
         differ=SAME_SHARE,
@@ -178,7 +191,7 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
         ),
         how=("", ""),
     )
-    judged = sorted(result.designs, key=share, reverse=True)
+    judged = sorted(result.designs, key=lambda each: (is_built(each), share(each)), reverse=True)
     # The best with each number of lenses is always listed, in the place of the last of the others
     first = {each.lens_count: each for each in reversed(judged)}
     kept = {id(each) for each in first.values()}
@@ -187,7 +200,11 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
     listed = [each for each in judged if id(each) in kept]
     rank = 0
     for number, design in enumerate(listed, start=1):
-        if number == 1 or share(listed[rank - 1]) - share(design) > SAME_SHARE:
+        if (
+            number == 1
+            or is_built(design) != is_built(listed[rank - 1])
+            or share(listed[rank - 1]) - share(design) > SAME_SHARE
+        ):
             rank = number
         design.rank = rank
     searched = range(request.fewest_lenses, request.most_lenses + 1)
@@ -197,13 +214,82 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
         judged, beside, list(searched), listed=listed, ended=result.stopped, rule=rule
     )
     advice = lens_count_advice(rows, rule, max(LENS_COUNTS)) if judged else ""
-    covered = [line for line in result.covered if TIE_WORDS not in line]
-    covered.append(
-        "Ranked by how much of the spread of the beam is that of the source itself, from its width. "
-        "The Strehl ratios are for a single point of it, and say little here."
-    )
+    covered = [line for line in result.covered if TIE_WORDS not in line and line != RANKED]
+    covered.append(RANKED)
     return replace(
         result, designs=listed, by_lens_count=rows, lens_count_advice=advice, covered=covered
+    )
+
+
+def _built(
+    result: TubeLensResult,
+    source_mm: float,
+    progress: Any,
+    stop: Any,
+) -> TubeLensResult:
+    """The result with the builds of its designs, and in their order (``_by_share``, which was
+    called first: only the listed are built)."""
+    request = result.request
+    assert isinstance(request, TubeLensRequest)
+    achromat = result.single_achromat
+    jobs = [*result.designs, *([] if achromat is None else [achromat])]
+    shares = shares_of(replace(request, as_built=True, adjustments=False))
+    stopped = result.stopped
+    for number, design in enumerate(jobs):
+        if stopped or design.state is None:
+            break
+
+        def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
+            if progress is not None:
+                done = shares.search + shares.check + shares.build * (number + fraction) / len(jobs)
+                progress(done, f"As built, design {number + 1} of {len(jobs)} ({name}): {text}")
+
+        try:
+            design.spread_builds = builds_of(design, request, source_mm, tell, stop)
+        except Stopped:
+            stopped = True
+        except ValueError as reason:
+            design.notes.append(f"Not judged as built: {reason}")
+    ordered = _by_share(replace(result, stopped=stopped), source_mm)
+    # The numbers of designs compared are those of the whole search, not of the ones built
+    compared = {row.lenses: row.compared for row in result.by_lens_count}
+    rows = [
+        replace(row, compared=compared.get(row.lenses, row.compared))
+        for row in ordered.by_lens_count
+    ]
+    covered = list(ordered.covered)
+    if stopped and not result.stopped:
+        covered.append(
+            "STOPPED while the builds were simulated: designs without them are ranked behind the "
+            "others, by the design on paper."
+        )
+    return replace(ordered, by_lens_count=rows, covered=covered)
+
+
+def builds_of(
+    design: FoundDesign,
+    request: TubeLensRequest,
+    source_mm: float,
+    progress: Any = None,
+    stop: Any = None,
+) -> SpreadBuilds:
+    """The builds of one design for a wide source; ``request`` is that for the lens that focuses.
+
+    Raises
+    ------
+    searched_design.Stopped, ValueError
+        As ``wide_source_builds.spread_builds``.
+    """
+    assert design.state is not None
+    judged = request.build_limits.put_on(to_judge(design.state, request))
+    return spread_builds(
+        judged,
+        [float(each) for each in request.wavelengths_nm],
+        source_mm,
+        design.measures.focal_length_mm,
+        request.as_built_builds,
+        progress,
+        stop,
     )
 
 
@@ -245,13 +331,22 @@ class CollimatorReporter(Reporter):
         """The Strehl ratio, or of a wide source how much of the spread is its own."""
         if not self.wide:
             return super().measure(designs, built)
-        lowest = min((each.value for each in designs if each.value is not None), default=90.0)
+        figures = [each for design in designs for each in (design.value, design.low)]
+        lowest = min((each for each in figures if each is not None), default=90.0)
+        built = any(design.builds for design in designs)
         return Measure(
             name="Parallel light",
             explanation=(
                 "100 %: as parallel as the width of this source allows. Less: the lenses' blur "
                 "spreads it further."
+                + (
+                    " In practice: the middle one of many builds with the usual errors, the distance "
+                    "to the source set in each."
+                    if built
+                    else ""
+                )
             ),
+            in_practice=built,
             lowest=min(80.0, 10.0 * math.floor(0.1 * lowest)),
             highest=100.0,
             unit=" %",
@@ -277,7 +372,17 @@ class CollimatorReporter(Reporter):
         if not self.wide:
             return shown
         share = 100.0 * parallel_share(design, self.values[SOURCE_MM])
-        return replace(shown, value=share, low=None, high=None, places=())
+        as_built = design.spread_builds
+        if as_built is None:
+            return replace(shown, value=share, low=None, high=None, places=())
+        return replace(
+            shown,
+            value=100.0 * as_built.median,
+            low=100.0 * as_built.low,
+            high=100.0 * as_built.high,
+            builds=tuple(round(100.0 * each, 1) for each in as_built.each),
+            places=(("perfect", share),),
+        )
 
     def curve(self, design: FoundDesign) -> Curve | None:
         """None for a wide source, which is not judged by the Strehl ratio. What lies between its points
@@ -300,8 +405,20 @@ class CollimatorReporter(Reporter):
     def _order_words(self, built: bool, has_ties: bool) -> str:
         if not self.wide:
             return super()._order_words(built, has_ties)
-        said = "In order of how little the lenses add to the spread of the beam."
+        said = "In order of how little the lenses add to the spread of the beam"
+        said += ", in practice." if built else "."
         return f"{said} Equally good: choose by size or lens count." if has_ties else said
+
+    def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
+        """As ``Reporter.searched``, with the builds of a wide source."""
+        lines = super().searched(result, built, threes)
+        if not (self.wide and any(each.spread_builds for each in result.designs)):
+            return lines
+        return (
+            *lines,
+            f"Tolerancing: {self.request.as_built_builds} builds of each listed design, with errors of "
+            f"up to: {self.request.build_limits.words}.",
+        )
 
     def _lens_count_words(self, advice: str, built: bool) -> str:
         return advice if self.wide else super()._lens_count_words(advice, built)
@@ -393,6 +510,15 @@ def _facts(design: FoundDesign, values: Values) -> list[Fact]:
         Fact("Spread by the lenses", f"{blur_deg:.2g}\u00b0", "RMS angle, worst place and colour")
     )
     facts.append(light_lost(design, wavelengths_of(values)))
+    if design.spread_builds is not None:
+        facts.insert(
+            0,
+            Fact(
+                "Nine builds in ten reach",
+                f"{100.0 * design.spread_builds.low:.0f} %",
+                "parallel light, the distance to the source set in each",
+            ),
+        )
     return facts
 
 
@@ -400,11 +526,40 @@ def _facts(design: FoundDesign, values: Values) -> list[Fact]:
 
 
 def find(
-    values: Values, catalog: Any = None, progress: Any = None, stop: Any = None, better: Any = None
+    values: Values,
+    catalog: Any = None,
+    progress: Any = None,
+    stop: Any = None,
+    better: Any = None,
 ) -> TubeLensResult:
     """The designs, still as lenses that focus; of a wide source in the order of ``parallel_share``."""
-    result = find_tube_lenses(request_of(values), catalog, progress, stop, better)
-    return _by_share(result, values[SOURCE_MM]) if is_wide(values) else result
+    request = request_of(values)
+    if not is_wide(values):
+        return find_tube_lenses(request, catalog, progress, stop, better)
+    return _find_wide(request, values[SOURCE_MM], True, catalog, progress, stop, better)
+
+
+def _find_wide(
+    request: TubeLensRequest,
+    source_mm: float,
+    with_builds: bool,
+    catalog: Any,
+    progress: Any,
+    stop: Any,
+    better: Any = None,
+) -> TubeLensResult:
+    """The search for a wide source: the designs on paper, then the builds of those listed."""
+    scale = shares_of(replace(request, as_built=True, adjustments=False))
+    searching = None
+    if progress is not None:
+
+        def searching(fraction: float, text: str) -> None:
+            # The engine knows of no builds: its whole bar is what comes before them
+            progress(fraction * (scale.search + scale.check) if with_builds else fraction, text)
+
+    result = find_tube_lenses(request, catalog, searching, stop, better)
+    result = _by_share(result, source_mm)
+    return _built(result, source_mm, progress, stop) if with_builds else result
 
 
 def _complete(
@@ -452,9 +607,11 @@ def find_turned(
         The greatest length and the least room at the source; None for the form's own.
     """
     values, request = _complete(values, changes, lengths_mm)
-    result = find_tube_lenses(request, catalog, progress, stop)
     if is_wide(values):
-        result = _by_share(result, values[SOURCE_MM])
+        with_builds = changes.get("as_built", True)
+        result = _find_wide(request, values[SOURCE_MM], with_builds, catalog, progress, stop)
+    else:
+        result = find_tube_lenses(request, catalog, progress, stop)
 
     def on_its_bench(design: FoundDesign | None) -> FoundDesign | None:
         if design is None or design.state is None:
@@ -466,6 +623,9 @@ def find_turned(
         if is_wide(values):
             share = 100.0 * parallel_share(design, values[SOURCE_MM])
             said = f"{share:.1f} % of the spread of its beam is that of the source itself"
+            if design.spread_builds is not None:
+                low = 100.0 * design.spread_builds.low
+                said += f" with every part in its place; nine builds in ten reach {low:.1f} %"
             design.notes = [*design.notes, said]
         return design
 
@@ -539,7 +699,8 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     reporter = reporter_of(values)
     request = reporter.request
-    steps = Steps(TIMES, shares_of(request), news, {FEW: "Trying every single lens and pair"})
+    shares = shares_of(replace(request, as_built=True) if reporter.wide else request)
+    steps = Steps(TIMES, shares, news, {FEW: "Trying every single lens and pair"})
     asked = collimator_form().asked(values)
     try:
         result = find(values, None, steps, stop, lambda design: steps.show_best(reporter, design))

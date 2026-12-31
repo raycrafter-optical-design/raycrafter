@@ -376,7 +376,7 @@ def finished(
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return expander_advice(
-                *expander_search._as_judged(design),
+                *expander_search._for_advice(design),
                 spacing,
                 request.one_spacing,
                 progress=tell,

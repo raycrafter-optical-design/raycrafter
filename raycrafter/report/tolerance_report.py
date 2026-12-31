@@ -372,6 +372,11 @@ def _other_effects_table(result: ToleranceResult) -> str:
         ("Chief ray angle on the axis (°)", monte_carlo.axis_angle_deg, "{:.3f}"),
         ("Field scale change (%)", monte_carlo.scale_change_percent, "{:+.3f}"),
         ("Focus travel from the last lens (µm)", monte_carlo.refocus_um, "{:+.0f}"),
+        (
+            "Object moved to focus, away from the first lens (µm)",
+            monte_carlo.object_change_um,
+            "{:+.0f}",
+        ),
         ("Image plane position on the bench (µm)", monte_carlo.image_shift_um, "{:+.0f}"),
         ("Focal plane tilt (mrad)", monte_carlo.focal_tilt_mrad, "{:.2f}"),
         ("Focal surface P-V, tilt included (µm)", monte_carlo.focal_pv_um, "{:.0f}"),

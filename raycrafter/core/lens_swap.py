@@ -92,6 +92,7 @@ from raycrafter.core.lens_swap_request import (
     complete_request,
 )
 from raycrafter.core.lens_swap_result import (
+    NOT_BUILT,
     SAME_RANK_PERCENT,
     BestSoFar,
     LensAlternative,
@@ -687,8 +688,9 @@ class _LensSwap(LensSifting):
                 candidate.check = check
                 checks[id(candidate)] = check
         listed = self.best(listed, len(listed))
+        builds_stopped = False
         if self.request.builds and not stopped:
-            listed = self._by_builds(listed)
+            listed, builds_stopped = self._by_builds(listed)
         designs = self._with_ranks(listed)
         as_good = [
             each
@@ -726,7 +728,8 @@ class _LensSwap(LensSifting):
             candidates_searched=len(searched),
             left_out=left_out,
             coatings_unknown=sifted.coatings_unknown,
-            stopped=stopped,
+            stopped=stopped or builds_stopped,
+            builds_stopped=builds_stopped,
             trials=self.trials,
             scanner_not_imaged=self.asked.goal != FOCUS and has_scanners(self.state),
             as_good_not_listed=len(as_good),
@@ -743,9 +746,10 @@ class _LensSwap(LensSifting):
             light_note=held_cone_note(self.state),
         )
 
-    def _by_builds(self, listed: list[Candidate]) -> list[Candidate]:
+    def _by_builds(self, listed: list[Candidate]) -> tuple[list[Candidate], bool]:
         """The list in the order of its simulated builds, if they are to decide
-        (``lens_swap_builds``)."""
+        (``lens_swap_builds``), those that could not be built last; and whether the search was
+        stopped while they were simulated."""
 
         def tell(number: int) -> None:
             share = number / len(listed)
@@ -755,10 +759,18 @@ class _LensSwap(LensSifting):
             [self._applied(each) for each in listed], self.request, tell, self.stop
         )
         if found is None:
-            return listed
+            return listed, self.stop is not None and self.stop()
         for candidate, builds in zip(listed, found, strict=True):
-            candidate.builds = builds
-        return sorted(listed, key=lambda each: (each.over_limits, *self._order(each)))
+            if isinstance(builds, str):
+                candidate.not_built = builds
+            else:
+                candidate.builds = builds
+        return (
+            sorted(
+                listed, key=lambda each: (each.over_limits, each.builds is None, *self._order(each))
+            ),
+            False,
+        )
 
     def _applied(self, candidate: Candidate) -> OpticalState:
         """The bench with a candidate's lens and gaps, as ``apply_lens_swap`` makes it.
@@ -809,6 +821,8 @@ class _LensSwap(LensSifting):
             return False
         first, second = self._order(best), self._order(other)
         if best.builds is not None:
+            if other.builds is None:
+                return False
             return first[:2] == second[:2] and second[2] <= first[2] + SAME_STREHL
         share = 1.0 + SAME_RANK_PERCENT / 100.0
         return first[:2] == second[:2] and second[2] <= first[2] * share
@@ -858,7 +872,8 @@ class _LensSwap(LensSifting):
             gdd_fs2=math.nan if pulse.gdd_fs2 is None else pulse.gdd_fs2,
             searched_fully=candidate.searched_fully,
             notes=magnification_notes(self.request, candidate.check)
-            + tuple(compared_notes(pulse, self.request)),
+            + tuple(compared_notes(pulse, self.request))
+            + ((NOT_BUILT.format(candidate.not_built),) if candidate.not_built else ()),
             space_and_pulse=pulse,
             keeps_limits=not candidate.over_limits,
             builds=candidate.builds,

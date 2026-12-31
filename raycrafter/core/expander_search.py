@@ -407,9 +407,9 @@ def _why_dropped(design: ExpanderDesign, request: ExpanderRequest) -> str:
     return why_over_limits(design.space_and_pulse, request)
 
 
-def _as_judged(design: FoundDesign) -> tuple[OpticalState, list[AnyField]]:
-    """A design, and the wavelengths its builds are judged at: of many, the ends and the middle
-    say enough."""
+def _for_advice(design: FoundDesign) -> tuple[OpticalState, list[AnyField]]:
+    """A design, and the wavelengths that its adjustments are advised for: of many, the ends and
+    the middle say enough."""
     assert design.state is not None
     lights = list(design.state.fields)
     if len(lights) > 3:
@@ -430,7 +430,8 @@ def _add_as_built(
     assert isinstance(design, ExpanderDesign) and design.expander is not None
     assert design.state is not None
     design.state = request.build_limits.put_on(design.state)
-    state, lights = _as_judged(design)
+    state = design.state
+    lights = list(state.fields)  # all of them: the report says how it does at each
     try:
         built, travel_mm = expander_as_built(
             state,
@@ -766,7 +767,7 @@ def find_beam_expanders(
         stopped = advise_designs(
             designs,
             lambda design, tell, stop: expander_advice(
-                *_as_judged(design),
+                *_for_advice(design),
                 spacings[id(design)],
                 request.one_spacing,
                 progress=tell,

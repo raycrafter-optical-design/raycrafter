@@ -39,12 +39,18 @@ from raycrafter.core.collection_scene import CollectionScene
 from raycrafter.core.folded_drawing import FoldedDrawing
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.past_search_words import found_words, when_in_sentence
-from raycrafter.core.saved_searches import SavedSearch
+from raycrafter.core.saved_searches import NEWER_VERSION, OLDER_VERSION, SavedSearch
 from raycrafter.core.search_report import RunningSearch, Search, SearchReport
 from raycrafter.gui import trash
 from raycrafter.gui.comparison_opener import ComparisonOpener
 from raycrafter.gui.elided_label import ElidedLabel
-from raycrafter.gui.own_designs import AddedDesign, BenchSource, OwnDesigns, join_own_designs
+from raycrafter.gui.own_designs import (
+    OTHER_VERSION,
+    AddedDesign,
+    BenchSource,
+    OwnDesigns,
+    join_own_designs,
+)
 from raycrafter.gui.past_searches_page import PastSearchesPage
 from raycrafter.gui.result_files import (
     ask_for_folder,
@@ -358,6 +364,17 @@ class SearchWindow(QDialog):
         """Have a design judged beside those of the result that shows."""
         if self.result is not None:
             self.own.add(self.result, added)
+
+    def other_version_note(self, result: ShownResult) -> str:
+        """What a design added now to this result says, if another version ran the search."""
+        saved = result.saved or result.file
+        if self.past is None or saved is None:
+            return ""
+        marks = self.past.marks(saved)
+        for mark, which in ((OLDER_VERSION, "an older"), (NEWER_VERSION, "a newer")):
+            if mark in marks:
+                return OTHER_VERSION.format(which)
+        return ""
 
     def say_own(self) -> None:
         """Say which design is being judged, or why one was not added."""

@@ -47,6 +47,7 @@ from raycrafter.core.collection_builds import BUILDS, TRAVEL_MM
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
+    NOT_CHECKED,
     CollectionSearchResult,
     FoundDesign,
     design_state,
@@ -473,10 +474,11 @@ class _Progress:
 
     def finish(self, fraction: float, text: str) -> None:
         """What the tuning and the check of the leaders call."""
+        can_finish = self.teller.best is not None
         if text.startswith("Tuning"):
-            self.teller.tell(TUNE, 0.0)
+            self.teller.tell(TUNE, 0.0, can_finish=can_finish)
         else:
-            self.teller.tell(CHECK, (fraction - 0.2) / 0.8)
+            self.teller.tell(CHECK, (fraction - 0.2) / 0.8, can_finish=can_finish)
 
     def better(self, prepared: Prepared, candidate: Candidate) -> None:
         """The search has a new best design."""
@@ -521,7 +523,7 @@ def run(values: Values, news: News, stop: Stop, bench: OpticalState | None = Non
         )
     except ValueError as why:  # it makes sense, but there is no lens to try
         return SearchResult(_no_lens(asked, scene, str(why)), {})
-    return report_of(asked, finish(outcome, progress.finish, threads=threads))
+    return report_of(asked, finish(outcome, progress.finish, threads=threads, stop=stop))
 
 
 # --------------------------------------------------------------------- the report
@@ -590,7 +592,8 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
-        stopped=result.outcome.stopped,
+        stopped=result.outcome.stopped
+        or any(NOT_CHECKED in design.notes for design in result.designs),
     )
     return SearchResult(report, benches)
 

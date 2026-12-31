@@ -276,6 +276,7 @@ class BuildResult:
             "worst_light_through": self.worst_through,
             "image_z_mm": self.image_z_mm,
             "refocus_mm": self.refocus_mm,
+            "object_change_mm": self.object_change_mm,
             **unconverged,
             "gap_changes_mm": list(self.gap_changes_mm),
             "focal_tilt_mrad": self.focal_tilt_mrad,

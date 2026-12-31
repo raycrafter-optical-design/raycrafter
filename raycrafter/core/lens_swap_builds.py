@@ -70,23 +70,27 @@ def builds_of_designs(
     tell: Callable[[int], None],
     stop: Callable[[], bool] | None,
     in_any_case: bool = False,
-) -> list[SwapBuilds] | None:
-    """The builds of each design, given best spot first; None if they are not to be the measure: none of the
-    first few is near the diffraction limit (unless ``in_any_case``), one cannot be toleranced, or the
-    search was stopped.
+) -> list[SwapBuilds | str] | None:
+    """The builds of each design, given best spot first, or why one could not be toleranced.
+
+    None if they are not to be the measure: none of the first few is near the diffraction limit
+    (unless ``in_any_case``), none can be toleranced, or the search was stopped.
 
     ``tell`` is told the number of the design before each.
     """
-    found: list[SwapBuilds] = []
     try:
         if not in_any_case and not any(
-            _builds_of(state, request, 1, stop).design_strehl >= NEAR_THE_LIMIT
-            for state in designs[:FIRST_LOOK]
+            _is_near_the_limit(state, request, stop) for state in designs[:FIRST_LOOK]
         ):
             return None
+        found: list[SwapBuilds | str] = []
         for number, state in enumerate(designs):
             tell(number)
-            built = _builds_of(state, request, request.builds, stop)
+            try:
+                built = _builds_of(state, request, request.builds, stop)
+            except ValueError as reason:  # this lens only; the others are still compared
+                found.append(str(reason))
+                continue
             found.append(
                 SwapBuilds(
                     tuple(built.each),
@@ -96,6 +100,15 @@ def builds_of_designs(
                     built.design_strehl,
                 )
             )
-    except (ValueError, Stopped):
+    except Stopped:
         return None
-    return found
+    return found if any(isinstance(each, SwapBuilds) for each in found) else None
+
+
+def _is_near_the_limit(
+    state: OpticalState, request: LensSwapRequest, stop: Callable[[], bool] | None
+) -> bool:
+    try:
+        return _builds_of(state, request, 1, stop).design_strehl >= NEAR_THE_LIMIT
+    except ValueError:
+        return False

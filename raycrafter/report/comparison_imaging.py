@@ -69,6 +69,11 @@ FEW_BUILDS = 40  # with fewer, what nine in ten reach rests on two or three of t
 LEAST_LIGHT = 0.01  # a smaller share of the light lost is not worth a word
 LEAST_LOSS = 0.005  # a smaller one is not told from none
 FULL_BAR = 0.02  # the Strehl ratio lost that a whole bar stands for, at least
+BUILT_FACT = "Nine builds in ten reach"  # the collimator search's, of a wide source
+WIDE_BUILDS = (
+    "<b>Once built:</b> the light of so wide a source is judged by how parallel it leaves, not by the "
+    f"Strehl ratio. See \u201c{BUILT_FACT}\u201d in the table."
+)
 NO_BUILDS = "<b>This search simulates no builds:</b> every figure is for parts that are exactly in their places."
 MADE_HERE = ("Builds that are sharp", "Builds that are good", SCANNER_ADJUSTED)
 
@@ -1080,7 +1085,12 @@ def sections(
         )
         first = [f'<div class="card verdict">{said}</div>', picture]
     else:
-        first = [f'<div class="card verdict"><p>{NO_BUILDS}</p></div>']
+        # A wide source's builds are judged by how parallel the light leaves, which the table has
+        is_wide_source = scene.leaves_parallel and all(
+            any(name == BUILT_FACT for name, *_ in each.figures.facts) for each in designs
+        )
+        said_of_builds = WIDE_BUILDS if is_wide_source else NO_BUILDS
+        first = [f'<div class="card verdict"><p>{said_of_builds}</p></div>']
     found = [
         (
             "verdict",

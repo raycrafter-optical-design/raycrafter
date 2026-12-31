@@ -96,6 +96,7 @@ class Candidate:
     space_and_pulse: SpaceAndPulse | None = None  # of the whole design
     over_limits: bool = False  # for the present lens only: no other is kept then
     builds: SwapBuilds | None = None  # where the list is in their order
+    not_built: str = ""  # why its builds could not be simulated, where the others' were
 
     @property
     def is_present(self) -> bool:

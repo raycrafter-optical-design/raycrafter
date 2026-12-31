@@ -10,6 +10,7 @@ import os
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from raycrafter.core import project_file
 from raycrafter.core.adjustments import AdjustmentAdvice
@@ -21,6 +22,9 @@ from raycrafter.core.search_limits import SearchLimits, SpaceAndPulse
 from raycrafter.core.searched_design import LIKELY_ERRORS, DesignMeasures, PlacedPart, _plain
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_request import TubeLensRequest
+
+if TYPE_CHECKING:
+    from raycrafter.core.wide_source_builds import SpreadBuilds
 
 FOUND = "found"
 SINGLE_ACHROMAT = "single achromat"
@@ -75,6 +79,9 @@ class FoundDesign:
         0 for the two that the others are compared with.
     state : OpticalState
         The design itself, as a bench.
+    spread_builds : wide_source_builds.SpreadBuilds or None
+        The simulated builds of a collimator for a wide source (``collimator_adapter``), which has no
+        ``measures.as_built``.
     project_file : str
         Where it has been saved (``save_project``); empty if it has not.
     adjustments : AdjustmentAdvice or None
@@ -108,6 +115,7 @@ class FoundDesign:
     space_and_pulse: SpaceAndPulse | None = None
     rank: int = 0
     state: OpticalState | None = field(default=None, repr=False)  # pages of numbers
+    spread_builds: SpreadBuilds | None = None
     project_file: str = ""
     adjustments: AdjustmentAdvice | None = None
     good_pupil_range_mm: tuple[float, float] | None = None
@@ -145,6 +153,19 @@ class FoundDesign:
         self.project_file = str(target)
         return target
 
+    def _spread_plain(self) -> dict:
+        built = self.spread_builds
+        if built is None:
+            return {}
+        return {
+            "parallel_share_as_built": {
+                "median": built.median,
+                "nine_builds_in_ten_reach": built.low,
+                "with_perfect_alignment": built.designed,
+                "builds": len(built.each),
+            }
+        }
+
     def to_plain(self) -> dict:
         """As plain data, for JSON; the design itself is in ``project_file``, if saved."""
         return {
@@ -167,6 +188,7 @@ class FoundDesign:
             "notes": self.notes,
             "project_file": self.project_file,
             "bench_designs": [each.name for each in self.on_bench],
+            **self._spread_plain(),
         }
 
 

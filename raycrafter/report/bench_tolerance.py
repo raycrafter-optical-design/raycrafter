@@ -7,7 +7,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import asdict
 
-from raycrafter.core.bench_tolerances import left_out, scene_of_bench, with_axis_light
+from raycrafter.core.bench_tolerances import (
+    left_out,
+    left_out_of_expander,
+    scene_of_bench,
+    with_axis_light,
+)
 from raycrafter.core.build_limits import FROM_BEAM, BuildLimits
 from raycrafter.core.collection_build_errors import BuildErrors
 from raycrafter.core.expander_measures import adjusted_gap, expander_as_built
@@ -96,6 +101,7 @@ def parallel_report(state: OpticalState, title: str, progress: Progress) -> tupl
             ),
         ),
     )
+    notes = left_out_of_expander(state)
     scene = ImageScene(
         EXPANDER,
         "Parallel light on the axis. The design includes a compensator at the gap between "
@@ -105,7 +111,7 @@ def parallel_report(state: OpticalState, title: str, progress: Progress) -> tupl
         FROM_BEAM,
     )
     page = build_comparison_html(
-        [ComparedDesign(title or UNNAMED, "", state, figures, judged)], "", scene, []
+        [ComparedDesign(title or UNNAMED, "", state, figures, judged)], "", scene, notes
     )
     return page, {
         "judged_by": "how parallel the light leaves, on the axis",
@@ -114,4 +120,5 @@ def parallel_report(state: OpticalState, title: str, progress: Progress) -> tupl
         "nine_builds_in_ten_reach": built.low_strehl,
         "builds": built.builds,
         "spacing_travel_mm": travel_mm,
+        "notes": notes,
     }
