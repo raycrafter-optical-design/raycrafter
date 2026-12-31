@@ -4,7 +4,7 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
-## Unreleased
+## [0.1.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.11) (2026-12-31)
 
 **New**
 
