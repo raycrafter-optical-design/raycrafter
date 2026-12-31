@@ -250,9 +250,12 @@ class InstrumentSettings(QWidget):
         limits = {} if kind.input_limits is None else kind.input_limits(inputs)
         for input_name, box in self.boxes.items():
             if input_name in limits and isinstance(box, QDoubleSpinBox):
-                box.blockSignals(True)
-                box.setRange(*limits[input_name])
-                box.blockSignals(False)
+                low, high = (round(limit, box.decimals()) for limit in limits[input_name])
+                if (box.minimum(), box.maximum()) != (low, high):
+                    # Not each time: setting a range stops the repeating of an arrow held down.
+                    box.blockSignals(True)
+                    box.setRange(low, high)
+                    box.blockSignals(False)
             set_box_value(box, inputs[input_name])
         if self.focal_length_box is not None:
             assert kind.focal_power_input is not None

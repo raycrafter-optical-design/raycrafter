@@ -1,10 +1,14 @@
 """GUI tests: the "Add custom ETL" tool, its form, and the power and focal length on the context bar."""
 
 import pytest
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QValidator
+from PyQt6.QtTest import QTest
 
+from raycrafter.core import tunable_lens
 from raycrafter.core.instruments import instrument_of
 from raycrafter.gui.focal_length_box import INFINITY, FocalLengthBox
+from raycrafter.gui.instrument_actions import InstrumentDialog
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import CUSTOM_FAMILY, Tool
 from tests.act508 import act508_model
@@ -64,6 +68,9 @@ def test_the_form_says_what_the_lens_can_do_or_why_it_cannot_be_made(window):
     form.name_box.setText("Mine")
     form.save_button.click()
     assert form.result_label.text().startswith("Not saved")
+    form.name_box.setText("Mine too")
+    form.save_button.click()
+    assert form.result_label.text().startswith("From f =")
 
 
 def test_the_power_or_the_focal_length_is_set_on_the_bar(window):
@@ -99,9 +106,12 @@ def test_the_focal_length_box_takes_infinity_and_has_no_steps(application):
     box = FocalLengthBox()
     box.setRange(-1e6, 1e6)
     box.setSuffix(" mm")
-    states = {text: box.validate(text, 0)[0] for text in ("inf", "in", f"{INFINITY} mm", "abc")}
+    states = {
+        text: box.validate(text, 0)[0] for text in ("inf", "in", f"{INFINITY} mm", "abc", "0")
+    }
     assert states["inf"] == states[f"{INFINITY} mm"] == QValidator.State.Acceptable
     assert states["in"] == QValidator.State.Intermediate
+    assert states["0"] == QValidator.State.Intermediate  # put back on Enter: not taken as infinity
     assert states["abc"] == QValidator.State.Invalid
     box.setValue(50.0)
     box.stepUp()
@@ -126,3 +136,28 @@ def test_the_drawer_fits_a_narrow_window(window, application):
     application.processEvents()
     assert window.width() <= NARROW_SCREEN_PX
     assert window.custom_drawer.width() < window.width()
+
+
+def test_the_power_goes_on_changing_while_its_arrow_is_held_down(window):
+    place(window)
+    box = window.instruments.settings.boxes["power_dpt"]
+    up_arrow = QPoint(box.width() - 6, 5)
+    QTest.mousePress(box, Qt.MouseButton.LeftButton, pos=up_arrow)
+    QTest.qWait(1500)
+    QTest.mouseRelease(box, Qt.MouseButton.LeftButton, pos=up_arrow)
+    assert power_dpt(window) > 0.35
+
+
+def test_the_inputs_dialog_refuses_a_lens_that_cannot_be_made_and_rounds_nothing(window):
+    place(window)
+    window.instruments.settings.focal_length_box.setValue(400.5)
+    there = instrument_of(window.model.state, 1)
+    dialog = InstrumentDialog(window, tunable_lens.KIND, there.inputs)
+    assert dialog.input_values() == there.inputs  # OK with nothing changed changes nothing
+    assert dialog.ok_button.isEnabled()
+    dialog.boxes["min_power_dpt"].setValue(5.0)
+    dialog.boxes["max_power_dpt"].setValue(8.0)
+    assert "must be from 5 to 8 dpt" in dialog.heading.text()
+    assert not dialog.ok_button.isEnabled()
+    dialog.boxes["power_dpt"].setValue(6.0)
+    assert dialog.ok_button.isEnabled()

@@ -221,3 +221,31 @@ def test_refocusing_a_16x_objective_by_200_um_adds_noticeable_spherical_aberrati
     assert rms_waves[1] == pytest.approx(theory_waves, rel=0.2)
     assert rms_waves[1] > 0.0745  # the Marechal limit, a Strehl ratio of 0.8
     assert spherical_waves[1] > 0.95 * rms_waves[1]  # and it is spherical aberration
+
+
+def test_turning_it_round_keeps_the_coating_and_the_stop_on_their_own_lens():
+    model = OpticalModel(empty=True)
+    model.add_instrument("tunable_lens", {"power_dpt": 2.0}, 20.0)
+    cover, liquid = model.state.elements
+    cover.coating, liquid.is_stop = "Thorlabs A", True
+    ids = {each.part_number: each.element_id for each in (cover, liquid)}
+    model.set_instrument_inputs(0, {"facing": tunable_lens.MEMBRANE_LAST})
+    liquid, cover = model.state.elements
+    assert (liquid.part_number, cover.part_number) == ("ETL liquid lens", "ETL cover window")
+    assert cover.coating == "Thorlabs A" and not cover.is_stop
+    assert liquid.coating != "Thorlabs A" and liquid.is_stop
+    assert {each.part_number: each.element_id for each in (cover, liquid)} == ids
+
+
+def test_the_limits_of_a_new_part_are_ones_the_window_can_show():
+    inputs = tunable_lens.new_part_inputs(
+        {"min_power_dpt": 1000.0 / 350.0, "max_power_dpt": 1000.0 / 195.0, "diameter_mm": 10.0}
+    )
+    assert (inputs["min_power_dpt"], inputs["max_power_dpt"]) == (2.86, 5.13)
+    assert inputs["power_dpt"] == 2.86
+    assert tunable_lens.part_name(inputs) == "ETL Ø10 2.86 to 5.13 dpt"
+
+
+def test_a_refusal_gives_the_limits_as_focal_lengths_too():
+    with pytest.raises(ValueError, match=r"-500 mm through no power to f = 333.3 mm.*not 3.0004"):
+        tunable_lens.build(inputs_with(power_dpt=3.0004))

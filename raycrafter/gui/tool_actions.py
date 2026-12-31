@@ -337,6 +337,8 @@ class ToolActions:
         With the catalogue or the custom parts drawer open and nothing to place, selecting an
         element ends the tool: a click on the bench is then for that element (#454, #368).
         """
+        if element_index is None and self.window.instruments.rebuilding:
+            return  # it is selected again at once
         side_view = self.window.side_view
         if (
             self.tool in (Tool.ADD_CATALOGUE_LENS, *CUSTOM_FAMILY)

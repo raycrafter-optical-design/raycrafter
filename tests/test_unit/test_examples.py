@@ -176,7 +176,8 @@ def test_turning_the_plate_sets_the_power_on_the_card(plate_deg, share):
 
 def test_the_tunable_lens_moves_the_plane_in_focus_and_not_the_magnification():
     """Fahrbach et al. 2013: the camera sees another plane of the sample, with n f_r^2 P / M^2 of
-    shift for a power P (for thin lenses in contact), magnified 9.0 times whatever the power."""
+    shift for a power P (for thin lenses in contact), magnified 9.0 times
+    (8.8 here) whatever the power."""
     model = OpticalModel(empty=True)
     model.new_design_from_example("Light-sheet detection with a tunable lens (ETL)")
     state = model.state

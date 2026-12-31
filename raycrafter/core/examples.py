@@ -650,9 +650,9 @@ def light_sheet_tunable_lens() -> OpticalState:
     100 mm achromats passes on to the camera (the image plane). The ETL is half way along the relay,
     where the objective's back focal plane is imaged, with an offset lens of -75 mm in front of it,
     so that the pair can converge or diverge the light. Changing the ETL's power moves the plane in
-    the sample that is in focus on the camera, and hardly changes the magnification:
-    "Put source on focus" goes to it. The ETL starts where the camera sees the plane at the
-    objective's own focus.
+    the sample that is in focus on the camera, and hardly changes the magnification: move the
+    source plane until the spots are smallest to find it. The ETL starts where the camera sees the
+    plane at the objective's own focus.
 
     The paper does not give the distances, the tube lens, which part the offset lens is or which side
     of the ETL it is on; those here are ours. The distances are those of a 4f system. The offset

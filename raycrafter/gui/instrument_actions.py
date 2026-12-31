@@ -24,6 +24,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
 STATUS_MESSAGE_MS = 5000
 DESCRIPTION_WIDTH_PX = 320
 SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
+PART_SUMMARY_LINES = 4  # of a single part (an ETL): its longest refusal, wrapped
 RESULTS_LINES = 3  # the most results a kind with no summary has (2, the 4f relay), and one wrapped
 
 
@@ -80,6 +82,7 @@ class InstrumentDialog(ScrollingDialog):
         super().__init__(parent)
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         self.kind = kind
+        self.start_inputs = {} if inputs is None else dict(inputs)
         self.boxes = {}
         # A telescope's eyepiece inputs are one control (#419), not a box each.
         self.eyepiece_control = (
@@ -128,9 +131,8 @@ class InstrumentDialog(ScrollingDialog):
             self.lay_out(form, buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-                self.heading.setFixedHeight(
-                    SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
-                )
+                lines = PART_SUMMARY_LINES if kind.single_part else SUMMARY_LINES
+                self.heading.setFixedHeight(lines * self.heading.fontMetrics().lineSpacing())
         if self.eyepiece_control is not None:
             self.eyepiece_control.changed.connect(self.show_summary)
         if kind.summary is not None or self.results is not None:
@@ -195,6 +197,8 @@ class InstrumentDialog(ScrollingDialog):
             text, style = self.kind.summary(self.input_values()), ""
         except ValueError as error:
             text, style = str(error), f"color: {palette.WARNING_TEXT};"
+        if self.kind.single_part:  # it can be changed again at once, so nothing is lost
+            self.ok_button.setEnabled(not style)
         self.heading.setText(text)
         self.heading.setStyleSheet(style)
 
@@ -226,11 +230,21 @@ class InstrumentDialog(ScrollingDialog):
         control.readout(eyepieces.readout(scope, values))
 
     def input_values(self) -> dict[str, InstrumentInput]:
-        """Every input as its box shows it, by name."""
-        values = {name: box_value(box) for name, box in self.boxes.items()}
+        """Every input as its box shows it, by name; one that was not changed as it was given, as a
+        box rounds."""
+        values = {name: self._value(name, box) for name, box in self.boxes.items()}
         if self.eyepiece_control is not None:
             values.update(self.eyepiece_control.values())
         return values
+
+    def _value(self, name: str, box: QDoubleSpinBox | CurrentFirstComboBox) -> InstrumentInput:
+        """The value of an input's box, or what it started from if it still shows that."""
+        value = box_value(box)
+        start = self.start_inputs.get(name)
+        if isinstance(box, QDoubleSpinBox) and isinstance(start, int | float):
+            if box.textFromValue(float(start)) == box.textFromValue(box.value()):
+                return start
+        return value
 
 
 class InstrumentActions:
@@ -248,6 +262,9 @@ class InstrumentActions:
         # True while the selected instrument is rebuilt: the selection is cleared and made again,
         # and the cube drawer must stay as it is between the two (it would slide out and in).
         self.reselecting = False
+        # True while the selected instrument is rebuilt from the bar: the bar's page stays, as a box
+        # that is hidden, even for a moment, stops repeating while its arrow is held down.
+        self.rebuilding = False
         self.settings.rebuild_requested.connect(self.rebuild_selected)
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
@@ -612,12 +629,12 @@ class InstrumentActions:
         selected again, its page brought up to date, the field editor too (a telescope sets
         the fields, #459), and a redraw."""
         side_view = self.window.side_view
-        self.reselecting = True
+        self.reselecting = self.rebuilding = True
         try:
             side_view.rebuild_element_graphics()  # this clears the selection
             side_view.set_selected_element(element_index)
         finally:
-            self.reselecting = False
+            self.reselecting = self.rebuilding = False
         self.show_for(element_index)
         self.window.field_editor.refresh()
         self.window.request_update(undo_merge_key)

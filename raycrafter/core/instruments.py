@@ -480,6 +480,9 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         counterparts = _counterparts(
             old_elements, built_elements(kind, instrument.inputs, old_elements[0].z), new_elements
         )
+    elif _is_same_parts_reordered(old_elements, new_elements):  # a tunable lens turned round
+        of_part = {getattr(each, "part_number", ""): each for each in old_elements}
+        counterparts = [of_part[getattr(each, "part_number", "")] for each in new_elements]
     _take_over(old_elements[-1], counterparts, new_elements, assembly_id)
     shift_mm = new_elements[-1].back_z - old_elements[-1].back_z
 
@@ -559,6 +562,19 @@ def _moved_with_instrument(z_mm: float, old_elements: list[AnyElement], new_back
         return z_mm + new_back_z - old_back_z
     fraction = (z_mm - front_z) / (old_back_z - front_z)  # the instrument has length here
     return front_z + fraction * (new_back_z - front_z)
+
+
+def _is_same_parts_reordered(
+    old_elements: list[AnyElement], new_elements: list[AnyElement]
+) -> bool:
+    """True if the two are the same lenses, all different, in another order."""
+    old_names, new_names = (
+        [getattr(each, "part_number", "") for each in elements]
+        for elements in (old_elements, new_elements)
+    )
+    if old_names == new_names or len(set(old_names)) < len(old_names):
+        return False
+    return sorted(old_names) == sorted(new_names)
 
 
 def _counterparts(
@@ -748,8 +764,11 @@ def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
 
 def own_parts_reason(instrument: Instrument, name: str) -> str:
     """Why the elements of an instrument called ``name`` may not be changed one by one."""
-    if kind_of(instrument.kind).single_part:  # a cage cube cannot be detached
-        return f"The {name} is one part: change it as a whole, or delete it"
+    kind = kind_of(instrument.kind)
+    if kind.single_part:  # a cage cube cannot be detached
+        facing = next((spec.label for spec in kind.inputs if spec.name == "facing"), None)
+        turning = "" if facing is None else f' ("{facing}" turns it round)'
+        return f"The {name} is one part: change it as a whole{turning}, or delete it"
     return (
         f"The {name} is an instrument: its elements change only through its inputs. "
         "Change those, or Detach it to edit it freely"

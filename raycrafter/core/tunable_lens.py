@@ -21,9 +21,11 @@ another wavelength the power differs, by the liquid's dispersion.
 moves by the sag. The windows stay, so the part's length never changes and nothing else on the bench
 moves.
 
-**Not modelled:** the membrane's thickness and its departure from a sphere, the sag of the liquid
-under gravity (a coma when the axis is horizontal), drift with temperature, and what the liquid and
-the membrane absorb.
+**It lies flat.** The lens is taken to stand with its axis vertical, as these are mounted: with the
+axis horizontal the liquid sags under its own weight, which adds coma.
+
+**Not modelled:** the membrane's thickness and its departure from a sphere, drift with temperature,
+and what the liquid and the membrane absorb.
 
 This module has no Qt code.
 """
@@ -122,9 +124,12 @@ def _refuse_impossible(inputs: Mapping[str, InstrumentInput]) -> None:
             f"{inward_mm + CLEARANCE_MM:.2f} mm of liquid or more"
         )
     if not low_dpt <= _number(inputs, "power_dpt") <= high_dpt:
+        power_dpt = _number(inputs, "power_dpt")
+        through_flat = " through no power" if low_dpt < 0.0 < high_dpt else ""
         raise ValueError(
-            f"The power must be from {low_dpt:g} to {high_dpt:g} dpt, "
-            f"not {_number(inputs, 'power_dpt'):.4g}"
+            f"The power must be from {low_dpt:g} to {high_dpt:g} dpt "
+            f"({focal_length_text(low_dpt)}{through_flat} to {focal_length_text(high_dpt)}), "
+            f"not {power_dpt:g} dpt ({focal_length_text(power_dpt)})"
         )
 
 
@@ -217,7 +222,14 @@ def part_name(inputs: Mapping[str, InstrumentInput]) -> str:
 
 
 def summary(inputs: Mapping[str, InstrumentInput]) -> str:
-    """What it is set to in a few words, e.g. "tunable lens, 5 dpt, f = 200 mm"."""
+    """What it is set to in a few words, e.g. "tunable lens, 5 dpt, f = 200 mm".
+
+    Raises
+    ------
+    ValueError
+        If the lens cannot be made (as ``build``): the "Inputs…" dialog says why as they change.
+    """
+    _refuse_impossible(inputs)
     power_dpt = _number(inputs, "power_dpt")
     if power_dpt == 0.0:
         return "tunable lens, no power"
@@ -231,7 +243,8 @@ def input_limits(inputs: Mapping[str, InstrumentInput]) -> dict[str, tuple[float
 
 def new_part_inputs(settings: Mapping[str, object]) -> dict[str, InstrumentInput]:
     """The inputs of a new part: ``settings``, the defaults for the others, and, unless a power is
-    given, the power nearest none that the range allows (what the membrane does at rest).
+    given, the power nearest none that the range allows. The limits of the range are rounded to the
+    decimals that the window shows, so that its boxes can reach them.
 
     Raises
     ------
@@ -239,6 +252,8 @@ def new_part_inputs(settings: Mapping[str, object]) -> dict[str, InstrumentInput
         If an input is unknown or not allowed. (``build`` refuses a lens that cannot be made.)
     """
     inputs = KIND.checked_inputs(settings)
+    for name in ("min_power_dpt", "max_power_dpt"):
+        inputs[name] = round(_number(inputs, name), KIND.input_spec(name).decimals)
     if "power_dpt" not in settings:
         low_dpt, high_dpt = _number(inputs, "min_power_dpt"), _number(inputs, "max_power_dpt")
         inputs["power_dpt"] = min(max(0.0, low_dpt), high_dpt)

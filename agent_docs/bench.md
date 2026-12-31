@@ -375,7 +375,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   and the length constant, so tuning moves nothing. `build` refuses a range over which the membrane would touch a window or
   be too steep, whatever the power now. On the bar: `power_dpt` and the focal length (`InstrumentKind.focal_power_input`,
   `g.focal_length_box`), and Inputs…. Made as a user part with its recipe (`user_parts.part_from_recipe`, OM / Bench / MCP
-  `make_tunable_lens_part`; `new_part_inputs`: starts at the power nearest none). Not modelled: gravity coma, membrane
+  `make_tunable_lens_part`; `new_part_inputs`: starts at the power nearest none). Taken to lie flat (axis vertical; Rob). Not modelled: membrane
   thickness, absorption. Tests `test_tunable_lens`, `test_tunable_lens_gui`.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QLineEdit, QPushButton, QWidget
 
 from raycrafter.core.state import InstrumentInput
@@ -58,6 +59,9 @@ class TunableLensForm(QWidget):
         self.name_box.returnPressed.connect(self.save_part)
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
+        self.result_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        # As high for one line as for two, so that the rows below stay where they are
+        self.result_label.setMinimumHeight(2 * self.result_label.fontMetrics().lineSpacing())
 
         boxes = self.boxes
         grid_form(
@@ -83,7 +87,8 @@ class TunableLensForm(QWidget):
         self.update_design()
 
     def inputs(self) -> dict[str, InstrumentInput]:
-        """The lens the boxes ask for, at rest (``tunable_lens.new_part_inputs``)."""
+        """The lens the boxes ask for, with no power or as near as it goes
+        (``tunable_lens.new_part_inputs``)."""
         return new_part_inputs(
             {
                 name: box.currentData() if isinstance(box, CurrentFirstComboBox) else box.value()
@@ -119,10 +124,11 @@ class TunableLensForm(QWidget):
             box.interpretText()
         try:
             self.save(self.inputs(), self.name_box.text().strip() or None)
-        except ValueError as error:
+        except (ValueError, OSError) as error:  # OSError: the parts folder cannot be written to
             self.result_label.setText(f"Not saved: {error}")
             return False
         self.name_box.clear()
+        self.update_design()  # in place of why an earlier try was not saved
         return True
 
 

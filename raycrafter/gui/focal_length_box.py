@@ -48,7 +48,10 @@ class FocalLengthBox(QDoubleSpinBox):
             return QValidator.State.Acceptable, text or "", position
         if typed and any(word.startswith(typed) for word in INFINITY_WORDS):
             return QValidator.State.Intermediate, text or "", position
-        return super().validate(text, position)
+        state, fixed, position = super().validate(text, position)
+        if state == QValidator.State.Acceptable and self.valueFromText(fixed) == 0.0:
+            state = QValidator.State.Intermediate  # no lens has a focal length of 0
+        return state, fixed, position
 
     def _bare(self, text: str | None) -> str:
         return (text or "").removesuffix(self.suffix()).strip().lower()
