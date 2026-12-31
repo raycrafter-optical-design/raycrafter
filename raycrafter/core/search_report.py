@@ -237,6 +237,31 @@ class Curve:
     has_places: bool = True
 
 
+@dataclass(frozen=True)
+class UseFigures:
+    """A design's figures where some wavelengths share one focus, or one of them has its own (#636).
+
+    Attributes
+    ----------
+    wavelengths_nm : tuple of float
+    value, low, high, places, builds
+        As those of ``ReportedDesign``.
+    error : float
+        How far the value may be off, as there are only so many builds: a standard error.
+    points : tuple of CurvePoint
+        Of its ``Curve``.
+    """
+
+    wavelengths_nm: tuple[float, ...]
+    value: float
+    low: float
+    high: float
+    error: float = 0.0
+    places: tuple[tuple[str, float], ...] = ()
+    builds: tuple[float, ...] = ()
+    points: tuple[CurvePoint, ...] = ()
+
+
 # The measure of the search for lenses onto a detector: light outside a lens's stated clear aperture
 # does not count. The bench counts what gets through the whole glass (``core.collection``).
 LIGHT_IN_A_MOUNT = "Light on the detector, in a mount"
@@ -303,6 +328,10 @@ class ReportedDesign:
         What setting the scanner does; None for a search without one.
     builds_set : tuple of float
         In searches saved before #625: the builds with the scanner set, ``builds`` being those without.
+    uses : tuple of UseFigures
+        Its figures with each wavelength alone, each two together and all together
+        (``report_in_use``); its own are then with one wavelength at a time. Empty where all are
+        judged in one focus.
     """
 
     key: str
@@ -330,6 +359,7 @@ class ReportedDesign:
     builds_set: tuple[float, ...] = ()
     builds_unset: tuple[float, ...] = ()
     scanner: ScannerFigures | None = None
+    uses: tuple[UseFigures, ...] = ()
 
     @property
     def lens_count(self) -> int:
@@ -659,6 +689,14 @@ def practice_words(measure: Measure, design: ReportedDesign, brief: bool = False
         return f"{measure.text(design.value)} in practice" + ("?" if design.doubt else "")
     said = f"{measure.text(design.value)} in practice"
     return f"{said}, {design.doubt}" if design.doubt else said
+
+
+def nine_in_ten_words(measure: Measure, design: ReportedDesign) -> str:
+    """What nine simulated builds in ten reach, the figure that a tolerance report begins with; empty
+    if there were none."""
+    if not measure.in_practice or design.low is None or not design.builds:
+        return ""
+    return f"{measure.text(design.low)} in 9 of 10"
 
 
 def length_words(length_mm: float) -> str:

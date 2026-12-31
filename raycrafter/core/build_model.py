@@ -191,6 +191,34 @@ class BuildModel:
         _waves, error, _shift, travel = self._focused(errors)
         return travel, np.sqrt(np.maximum(error, 0.0))
 
+    def strehl_in_groups(self, groups: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The Strehl ratios of the design itself where only some of its lights share a focus.
+
+        Parameters
+        ----------
+        groups : ndarray [n, k] of int
+            Which lights each group has.
+
+        Returns
+        -------
+        strehl, waves : ndarray [n, k]
+            Of each light, the focus set where the worst of its group is best; and its RMS wavefront
+            error there.
+        travel_mm : ndarray [n]
+            How far the focus is moved for each group.
+        """
+        design, share, focus = self.parts[0][groups], self.share[groups], self.focus[groups]
+        square = np.einsum("glr,glr,glr->gl", design, design, share)
+        crossed = np.einsum("glr,glr,glr->gl", design, focus, share)
+        of_focus = np.einsum("glr,glr,glr->gl", focus, focus, share)
+        travel = _best_for_the_worst(square, crossed, of_focus)
+        shift = travel[:, None]
+        error = square + 2.0 * crossed * shift + of_focus * shift**2
+        waves = design + shift[:, :, None] * focus
+        tilts = self.tilts[groups]
+        strehl = _peak(waves, tilts, share, _brightest_tilt(waves, tilts, share))
+        return strehl, np.sqrt(np.maximum(error, 0.0)), travel
+
     @property
     def is_cut(self) -> bool:
         """True if some of a light's rays do not get through."""
@@ -224,20 +252,7 @@ class BuildModel:
             travel = shift[:, lights // 2]
         else:
             if self.evenly:
-                own = -crossed / of_focus
-                low, high = own.min(axis=1), own.max(axis=1)
-                for _look in range(2):
-                    across = np.linspace(0.0, 1.0, FOCUS_TRIALS)
-                    tried = low[:, None] + (high - low)[:, None] * across
-                    error = (
-                        square[:, :, None]
-                        + 2.0 * crossed[:, :, None] * tried[:, None, :]
-                        + of_focus[None, :, None] * tried[:, None, :] ** 2
-                    )
-                    best = np.argmin(error.max(axis=1), axis=1)
-                    travel = tried[np.arange(len(errors)), best]
-                    step = (high - low) / (FOCUS_TRIALS - 1)
-                    low, high = travel - step, travel + step
+                travel = _best_for_the_worst(square, crossed, of_focus)
             else:
                 travel = -crossed.sum(axis=1) / of_focus.sum()
             shift = np.repeat(travel[:, None], lights, axis=1)
@@ -245,6 +260,29 @@ class BuildModel:
             shift = shift + focus_error_mm[:, None]
         error = square + 2.0 * crossed * shift + of_focus * shift**2
         return waves, error, shift, travel
+
+
+def _best_for_the_worst(
+    square: np.ndarray, crossed: np.ndarray, of_focus: np.ndarray
+) -> np.ndarray:
+    """How far to move one focus so that the light with the largest error has the least, in each row
+    [n, lights] of mean square errors, of their products with 1 mm of focus, and of that squared."""
+    own = -crossed / of_focus
+    low, high = own.min(axis=1), own.max(axis=1)
+    of_focus = np.broadcast_to(of_focus, square.shape)
+    for _look in range(2):
+        across = np.linspace(0.0, 1.0, FOCUS_TRIALS)
+        tried = low[:, None] + (high - low)[:, None] * across
+        error = (
+            square[:, :, None]
+            + 2.0 * crossed[:, :, None] * tried[:, None, :]
+            + of_focus[:, :, None] * tried[:, None, :] ** 2
+        )
+        best = np.argmin(error.max(axis=1), axis=1)
+        travel = tried[np.arange(len(square)), best]
+        step = (high - low) / (FOCUS_TRIALS - 1)
+        low, high = travel - step, travel + step
+    return travel
 
 
 def _peak(

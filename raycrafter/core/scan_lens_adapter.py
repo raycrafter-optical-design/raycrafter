@@ -100,7 +100,7 @@ def request_of(values: Values) -> ScanLensRequest:
         field_deg=values["angle_deg"],
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
-        colours_together=values["together"],
+        colours_together=values.get("together", False),  # an older search may say so
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
         scanner=values["scanner"] or None,
@@ -122,7 +122,9 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     request = checked_scan(request_of(values))
     reporter = reporter_of(request)
-    steps = Steps(TIMES, shares_of(request), news)
+    searched = (FEW, THREES, FOURS, FIVES) if request.one_at_a_time else ()  # these, twice
+    times = {step: seconds * (2.0 if step in searched else 1.0) for step, seconds in TIMES.items()}
+    steps = Steps(times, shares_of(request), news)
     asked = scan_lens_form().asked(values)
     try:
         result = find_scan_lenses(
@@ -137,7 +139,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     beside = [
         Beside(result.single_achromat, SINGLE_KEY, SIMPLE, "Best single achromat"),
         Beside(result.achromat_pair, PAIR_KEY, SIMPLE, "One achromat, twice"),
-        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Bought whole"),
+        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Pre-built"),
     ]
     others = ", ".join(
         f"{design.name} (f = {design.measures.focal_length_mm:.0f} mm"
@@ -185,8 +187,7 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
     if scan.curvature_mm is not None:
         words = f"middle to edge; the light is sharp over \u00b1{scan.depth_of_focus_mm:.2f} mm"
         facts.append(Fact("Focus shifts by", f"{scan.curvature_mm:.2f} mm", words))
-    has_colours = request.colours_together and len(request.wavelengths_nm) > 1
-    return facts + spot_facts(design, has_colours)
+    return facts + spot_facts(design, len(request.wavelengths_nm) > 1)
 
 
 def _why_nothing(

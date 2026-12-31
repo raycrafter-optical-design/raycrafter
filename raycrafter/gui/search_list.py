@@ -52,6 +52,7 @@ from raycrafter.core.search_report import (
     ReportedDesign,
     SearchReport,
     design_figures,
+    nine_in_ten_words,
     practice_words,
 )
 from raycrafter.gui.design_drawing import common_scale, drawing_extent, paint_design
@@ -61,7 +62,9 @@ from raycrafter.report.comparison_metrics import SearchFigures
 HEADING_PX = 25
 SHORTEST_ROW_PX, TALLEST_ROW_PX = 40, 72
 MARGIN_PX = 10
-LEAST_TEXT_PX = 110  # for the part numbers
+LEAST_TEXT_PX = 132  # for what a design is
+MOST_TEXT_PX = 190
+THREE_LINES_PX = 56  # a row with a warning
 SHORT_TEXT_PX = 90  # for them where the row is narrow
 SHORTEST_SCALE_PX, LEAST_DRAWING_PX = 44, 60
 TINY_SCALE_PX, TINY_DRAWING_PX = 30, 42  # where the part numbers would have too little room even so
@@ -104,36 +107,50 @@ def bold_font(font: QFont) -> QFont:
     return bold
 
 
-def two_lines(design: ReportedDesign, width_px: float, metrics: QFontMetrics) -> tuple[str, str]:
-    """A design in two lines: its part numbers, over both where they need it, then how long it is.
-    Where one lens was swapped, that one and what it is. What has no tile in the strip above is
-    named here instead, and so is what sets a design found apart from the others."""
+def count_words(design: ReportedDesign) -> str:
+    """How many parts it has: "6 lenses", or "2 parabolas"."""
+    are_mirrors = bool(design.parts) and all(
+        "parabola" in part.what.lower() for part in design.parts
+    )
+    what = "parabola" if are_mirrors else "lens"
+    plural = "parabolas" if are_mirrors else "lenses"
+    return f"{design.lens_count} {what if design.lens_count == 1 else plural}"
+
+
+def two_lines(
+    design: ReportedDesign, width_px: float = math.inf, metrics: QFontMetrics | None = None
+) -> tuple[str, str]:
+    """A design in two short lines: what sets it apart or how many lenses it has, then how long it is.
+    The part numbers stand beside the list once it is chosen, and leave the drawing the room here
+    (#636). One lens is named, and so is one that was swapped, with what it is. A title that is
+    wider than ``width_px`` in the font of ``metrics`` runs on in the second line."""
     length = next((fact.value for fact in design.facts if fact.name == "Length"), "")
     swapped = design.swapped
     if swapped is not None:
         turned = " (turned round)" if swapped.turned else ""
         # The warning before the rest, as the last words go where there is no room (``fitted``)
-        words = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
-        return swapped.part_number + turned, DOT.join(word for word in words if word)
-    if design.key in LIST_ONLY_KEYS:
-        return design.title, design.name
-    if design.title and (design.tie_group or design.kind == OWN):
-        return design.title, DOT.join(word for word in (design.name, length) if word)
-    first, rest = [design.parts[0].part_number], [part.part_number for part in design.parts[1:]]
-    while rest and metrics.horizontalAdvance(" + ".join([*first, rest[0]])) <= width_px:
-        first.append(rest.pop(0))
-    count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
-    if rest:
-        second = [f"+ {' + '.join(rest)}", length, *scanner_words(design)]
+        about = (design.title, design.warning, swapped.what, "" if design.title else swapped.maker)
+        return swapped.part_number + turned, DOT.join(word for word in about if word)
+    rest = [length, *scanner_words(design)]
+    if design.title:
+        first, _comma, more = design.title.partition(", ")  # "Symmetric, 3 different lenses"
+        if more:
+            return DOT.join(word for word in (first, length) if word), DOT.join([more, *rest[1:]])
+        words, over = first.split(), list[str]()
+        while metrics and len(words) > 1 and metrics.horizontalAdvance(" ".join(words)) > width_px:
+            over.insert(0, words.pop())
+        named = design.name if design.lens_count == 1 else count_words(design)
+        if over:
+            first = " ".join(words)
+            rest.insert(0, " ".join(over))
+        elif "lens" not in first:
+            rest.insert(0, named)
+    elif design.lens_count == 1:
+        first = design.name
+        rest[1:1] = [f"or {design.also}" if design.also else "", design.makers]
     else:
-        second = [
-            design.title or count,
-            f"or {design.also}" if design.also else "",
-            length,
-            *scanner_words(design),
-            "" if design.title else design.makers,
-        ]
-    return " + ".join(first), DOT.join(word for word in second if word)
+        first = count_words(design)
+    return first, DOT.join(word for word in rest if word)
 
 
 def scanner_words(design: ReportedDesign) -> list[str]:
@@ -146,7 +163,9 @@ def under_the_figure(measure: Measure, design: ReportedDesign) -> str:
     """What stands under a design's figure: that in practice, and the light that a relay brings, which the
     Strehl ratio does not show."""
     words = practice_words(measure, design, brief=True)
-    scanner = design.scanner
+    scanner, reached = design.scanner, nine_in_ten_words(measure, design)
+    if reached:  # both, as a tolerance report has them: the one figure was taken for the other
+        words = f"{words.replace('in practice', 'typical')}{DOT}{reached}"
     if scanner is None or not scanner.knows_light:
         return words
     return DOT.join(each for each in (words, f"{100.0 * scanner.light:.0f} % light") if each)
@@ -375,7 +394,8 @@ def _paint_perfect(
 
 class _Columns:
     """Where the columns of a row are. The drawings have at most ``DRAWING_SHARE`` of its width, and
-    no more than the widest of them needs (``widest_px``); the figures have ``value_px``, which is
+    no more than the widest of them needs (``widest_px``), or what the words leave (``text_px``: the
+    longest of them); the figures have ``value_px``, which is
     what the longest of them needs."""
 
     def __init__(
@@ -385,6 +405,7 @@ class _Columns:
         value_px: float = VALUE_PX,
         two_figures: bool = False,
         shows_builds: bool = False,
+        text_px: float = math.inf,
     ) -> None:
         inside = row.adjusted(MARGIN_PX, 0, -MARGIN_PX, 0)
         is_narrow = inside.width() < NARROW_PX  # the part numbers then need more of it
@@ -400,6 +421,9 @@ class _Columns:
             else 0.20
         ) * inside.width()
         value = value_px
+        # What the words do not need is the drawing's
+        spare = inside.width() - value - BETWEEN_COLUMNS_PX - scale - max(text_px, LEAST_TEXT_PX)
+        drawing = min(max(drawing, spare), widest_px)
         # In a wide font the scale and then the drawing give way to the part numbers
         rest = inside.width() - value - BETWEEN_COLUMNS_PX
         for text_px, scale_px, drawing_px in (
@@ -477,13 +501,16 @@ class _Rows(QStyledItemDelegate):
         elif under_pointer:
             painter.fillRect(row, QColor(palette.ACCENT_TINT))
         columns = self.designs.columns(row)
-        paint_design(
-            painter, design.drawing, columns.drawing, self.designs.pixels_per_mm, centred=False
-        )
+        extent = drawing_extent(design.drawing)
+        own_scale = common_scale([extent], columns.drawing.width(), columns.drawing.height())
+        scale = min(self.designs.pixels_per_mm, own_scale)  # smaller only if it did not fit
+        paint_design(painter, design.drawing, columns.drawing, scale, centred=False)
         font = QFont(option.font)
         small = small_font(font)
         first, second = two_lines(design, columns.text.width(), QFontMetrics(font))
-        above = columns.text.adjusted(0, 0.5 * row.height() - 17, 0, 0)
+        warning = "" if design.swapped is not None else design.warning
+        top = 0.5 * row.height() - (25.5 if warning else 17)
+        above = columns.text.adjusted(0, top, 0, 0)
         above.setHeight(17)
         below = above.translated(0, 17)
         painter.setPen(QColor(palette.TEXT))
@@ -496,6 +523,14 @@ class _Rows(QStyledItemDelegate):
         painter.setPen(QColor(palette.TEXT_SECONDARY))
         words = fitted(second, columns.text.width(), painter.fontMetrics())
         painter.drawText(below, left, words)
+        if warning:
+            painter.setPen(QColor(palette.TOOL_RAY))
+            words = painter.fontMetrics().elidedText(
+                warning, Qt.TextElideMode.ElideRight, int(columns.text.width())
+            )
+            painter.drawText(below.translated(0, 16), left, words)
+        above.moveTop(0.5 * row.height() - 17 + row.top())
+        below = above.translated(0, 17)
         paint_scale(
             painter,
             columns.scale.adjusted(0, 3, 0, -3),
@@ -556,6 +591,7 @@ class DesignList(QListWidget):
         self.pixels_per_mm = 1.0
         self.widest_px = math.inf  # of the drawings, at that scale
         self.value_px = float(VALUE_PX)  # of the longest figures
+        self.text_px = math.inf  # of the longest words
         self.setItemDelegate(_Rows(self))
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -573,6 +609,7 @@ class DesignList(QListWidget):
             self.value_px,
             self._has_two_figures,
             self.shows_builds,
+            self.text_px,
         )
 
     @property
@@ -586,6 +623,16 @@ class DesignList(QListWidget):
         return self.report is not None and any(
             each.places or each.in_builds is not None for each in self.report.everything
         )
+
+    def _longest_words_px(self) -> float:
+        """The room that the longest of the words left of the scale need."""
+        large, small = QFontMetrics(self.font()), QFontMetrics(small_font(self.font()))
+        widths = [0.0]
+        for design in self.listed:
+            first, second = two_lines(design, LEAST_TEXT_PX, large)
+            widths += [large.horizontalAdvance(first), small.horizontalAdvance(second)]
+            widths.append(small.horizontalAdvance(design.warning))
+        return min(max(widths) + 4.0, MOST_TEXT_PX)
 
     def _longest_figures_px(self) -> float:
         """The room that the longest of the figures needs, in the fonts they are painted in."""
@@ -689,6 +736,11 @@ class DesignList(QListWidget):
             return []
         return [design.key for design in self.listed if design.key in self._ticked]
 
+    def tick(self, keys: Sequence[str]) -> None:
+        """Tick these designs and no others."""
+        for key, box in self.tick_boxes.items():
+            box.setChecked(key in keys)
+
     def clear_ticks(self) -> None:
         """Untick every design of every report: a new search starts."""
         for _report, ticked in self._ticks.values():
@@ -765,8 +817,12 @@ class DesignList(QListWidget):
         viewport = self.viewport()
         assert viewport is not None
         room = viewport.height() - HEADING_PX * (self.count() - len(designs)) - 2
-        extents = [drawing_extent(design.drawing) for design in designs]
+        # A design of the user's may be far larger, as one folded by mirrors: it is drawn smaller, not
+        # all of the others with it
+        found = [each for each in designs if each.kind != OWN] or designs
+        extents = [drawing_extent(design.drawing) for design in found]
         self.value_px = self._longest_figures_px()
+        self.text_px = self._longest_words_px()
         row = QRectF(0, 0, viewport.width(), SHORTEST_ROW_PX)
         width = self.columns(row, math.inf).drawing.width()
         widest = max(right - left for left, right, _bottom, _top in extents)
@@ -774,6 +830,8 @@ class DesignList(QListWidget):
         wanted = max(room // len(designs), SHORTEST_ROW_PX)
         if tallest > 0.5 * widest:
             wanted = max(wanted, int(width * tallest / widest) + 8)
+        if any(each.warning and each.swapped is None for each in designs):
+            wanted = max(wanted, THREE_LINES_PX)
         self.row_height = min(wanted, TALLEST_ROW_PX)
         columns = self.columns(QRectF(0, 0, viewport.width(), self.row_height), math.inf)
         self.pixels_per_mm = common_scale(

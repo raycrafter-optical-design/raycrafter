@@ -20,14 +20,17 @@ analysis calls an image that it cannot resolve 0.
 
 Where the analysis would set a gap at assembly, one is chosen by the same rule
 (``tolerance_analyses._pick_gap``), and how far it goes in each build comes from what each error by
-itself does to the wavefronts (``BuildModel.best_settings``). It has no Qt code.
+itself does to the wavefronts (``BuildModel.best_settings``).
+
+With ``uses`` each wavelength has a focus of its own in every build, and the same builds are judged with
+some wavelengths in one focus too (``wavelength_uses``, #636). It has no Qt code.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 import numpy as np
@@ -56,6 +59,7 @@ from raycrafter.core.tolerancing import (
     object_travel_mm,
     with_gap_changed,
 )
+from raycrafter.core.wavelength_uses import Use, lights_of
 
 Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
 
@@ -69,6 +73,25 @@ class Setter(Protocol):
 
 
 @dataclass
+class InUse:
+    """Builds with some wavelengths in one focus.
+
+    Attributes
+    ----------
+    strehl : ndarray [builds, points]
+        The Strehl ratio at each point of the field, the lowest of the wavelengths.
+    design : ndarray [points]
+        That of the design without errors.
+    focus_mm : float
+        How far from the image plane the design's focus is for these wavelengths.
+    """
+
+    strehl: np.ndarray
+    design: np.ndarray
+    focus_mm: float
+
+
+@dataclass
 class Builds:
     """The builds of one design, so far.
 
@@ -77,17 +100,21 @@ class Builds:
     grid : FieldGrid
         The fields and wavelengths each is judged at.
     strehl : ndarray
-        The Strehl ratio by build and by light of the grid, once the focus is set.
+        The Strehl ratio by build and by light of the grid, once the focus is set: for each
+        wavelength by itself if ``uses`` were asked for, else once for all.
     design_strehl : float
         The lowest of the design without errors.
     adjusted_gap : int or None
         The gap (its element's index) that is set in every build; None if only the focus is.
+    in_use : dict
+        What was asked for with ``uses``.
     """
 
     grid: FieldGrid
     strehl: np.ndarray
     design_strehl: float
     adjusted_gap: int | None
+    in_use: dict[Use, InUse] = field(default_factory=dict)
 
 
 def simulated_builds(
@@ -98,6 +125,7 @@ def simulated_builds(
     tell: Callable[[float, str], None],
     setter: Setter | None = None,
     along_y: bool = False,
+    uses: Sequence[Use] = (),
 ) -> Iterator[Builds]:
     """The builds so far, after every ``batch`` of them and at the end (module docstring).
 
@@ -117,6 +145,9 @@ def simulated_builds(
         What the user sets in each build beside the focus: it changes the build's errors.
     along_y : bool
         As for ``tolerancing.field_grid``.
+    uses : sequence of tuple of float
+        Wavelengths that share a focus (``wavelength_uses.uses_of``), each wavelength by itself among
+        them; empty for one focus for all.
 
     Raises
     ------
@@ -141,16 +172,34 @@ def simulated_builds(
             )
         except ValueError:  # an error keeps a field's light out: only the focus is set
             adjusted = None
-    design_strehl = float(strehl_of_build(state, grid, errors_of(coordinates, nothing[0])).min())
+
+    def judged(build: dict[int, ElementErrors]) -> tuple[np.ndarray, _InGroups | None]:
+        if not uses:
+            return strehl_of_build(state, grid, build), None
+        found = _strehl_in_uses(state, grid, build, uses)
+        alone = [found.strehl[uses.index((each,))] for each in grid.wavelengths_nm]
+        return np.concatenate(alone), found
+
+    of_design, design = judged(errors_of(coordinates, nothing[0]))
+    design_strehl = float(of_design.min())
     if setter is not None:
         setter.prepare(grid)
     strehl: list[np.ndarray] = []
+    together: list[np.ndarray] = []  # by build, use and point
     for number, row in enumerate(errors):
         tell(number / builds, f"build {number + 1} of {builds}")
         build = errors_of(coordinates, row)
-        strehl.append(strehl_of_build(state, grid, build if setter is None else setter(build)))
+        of_build, in_uses = judged(build if setter is None else setter(build))
+        strehl.append(of_build)
+        if in_uses is not None:
+            together.append(in_uses.strehl)
         if len(strehl) % batch == 0 or len(strehl) == builds:
-            yield Builds(grid, np.array(strehl), design_strehl, adjusted)
+            in_use = {}
+            if design is not None:
+                by_use = np.swapaxes(np.array(together), 0, 1)
+                parts = zip(uses, by_use, design.strehl, design.focus_mm, strict=True)
+                in_use = {use: InUse(each, own, float(mm)) for use, each, own, mm in parts}
+            yield Builds(grid, np.array(strehl), design_strehl, adjusted, in_use)
 
 
 def prepared(
@@ -205,20 +254,9 @@ def strehl_of_build(
     """The Strehl ratio of every light of ``grid`` in one build, traced with few rays, the image
     plane where its worst light is best; ``NO_STREHL`` for all if it cannot be built or a field's
     light does not get through."""
-    source = errors.get(SOURCE_INDEX)
-    if source is not None:
-        grid = replace(grid, lights=[moved_light(light, source) for light in grid.lights])
     nothing = np.zeros((1, 0))
     try:
-        if grid.sets_object:
-            errors = with_object_set(state, grid, errors)
-        build = perturbed(state, errors)
-        few = _few_lights(grid)
-        rough = imaging_model(build, replace(grid, lights=few), [], [])
-        travel_mm = float(rough.best_focus(nothing)[0][0])
-        if math.isfinite(travel_mm):
-            build = replace(build, image_z=build.image_z + travel_mm)
-        rays_of = MANY_RAYS if rough.is_cut else FEW_RAYS
+        build, grid, rays_of = _near_its_focus(state, grid, errors)
         model = imaging_model(build, grid, [], [], rays_of)
         strehl = model.strehl_of_lights(nothing)[0]
         travel_mm, waves = (each[0] for each in model.best_focus(nothing))
@@ -230,6 +268,59 @@ def strehl_of_build(
     except ValueError:
         return np.full(len(grid.lights), NO_STREHL)
     return strehl
+
+
+def _near_its_focus(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]
+) -> tuple[OpticalState, FieldGrid, tuple[int, int]]:
+    """One build with its image plane near where all its lights are best, the lights as they enter it,
+    and the rays that each needs."""
+    source = errors.get(SOURCE_INDEX)
+    if source is not None:
+        grid = replace(grid, lights=[moved_light(light, source) for light in grid.lights])
+    if grid.sets_object:
+        errors = with_object_set(state, grid, errors)
+    build = perturbed(state, errors)
+    rough = imaging_model(build, replace(grid, lights=_few_lights(grid)), [], [])
+    travel_mm = float(rough.best_focus(np.zeros((1, 0)))[0][0])
+    if math.isfinite(travel_mm):
+        build = replace(build, image_z=build.image_z + travel_mm)
+    return build, grid, MANY_RAYS if rough.is_cut else FEW_RAYS
+
+
+@dataclass
+class _InGroups:
+    """One build in several uses: the lowest Strehl ratio of the wavelengths by use and point, and how
+    far from the design's image plane the focus is for each use."""
+
+    strehl: np.ndarray
+    focus_mm: np.ndarray
+
+
+def _strehl_in_uses(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors], uses: Sequence[Use]
+) -> _InGroups:
+    """``strehl_of_build``, with one focus for the wavelengths of each use only."""
+    points = len(grid.points)
+    strehl = np.full((len(uses), points), float(NO_STREHL))
+    focus_mm = np.full(len(uses), np.nan)
+    try:
+        build, grid, rays_of = _near_its_focus(state, grid, errors)
+        model = imaging_model(build, grid, [], [], rays_of)
+        finer = None
+        for count in sorted({len(use) for use in uses}):  # those of as many wavelengths at once
+            rows = np.array([row for row, use in enumerate(uses) if len(use) == count])
+            groups = np.array([lights_of(uses[row], grid.wavelengths_nm, points) for row in rows])
+            found, waves, travel = model.strehl_in_groups(groups)
+            poor = np.flatnonzero(waves.max(axis=1) > SCATTERED_WAVES)
+            if len(poor) and rays_of != MANY_RAYS:
+                finer = finer or imaging_model(build, grid, [], [], MANY_RAYS)
+                found[poor] = finer.strehl_in_groups(groups[poor])[0]
+            strehl[rows] = found.reshape(len(rows), count, points).min(axis=1)
+            focus_mm[rows] = travel + build.image_z - state.image_z
+    except ValueError:  # it cannot be built, or a field's light does not get through
+        pass
+    return _InGroups(strehl, focus_mm)
 
 
 def _few_lights(grid: FieldGrid) -> list[AnyField]:

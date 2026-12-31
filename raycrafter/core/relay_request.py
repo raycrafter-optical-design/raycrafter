@@ -91,7 +91,9 @@ class RelayRequest(SearchLimits):
         40 to 60 mm, less where the tube lens would be longer than 250 mm; onto a next mirror 60 to
         100 mm, less where ``longest_mm`` is too short for that.
     colours_together : bool
-        As in ``ScanLensRequest``. One focus serves all wavelengths either way.
+        True if all are used at the same time, so that one focus serves them all. False: one at a
+        time, its focus set for it; what a design does with two or all of them at once is then
+        reported beside (``AsBuilt.in_one_focus``, #636).
     least_mirror_room_mm : float
         As in ``ScanLensRequest``.
     most_mirror_distance_mm : float or None
@@ -140,6 +142,11 @@ class RelayRequest(SearchLimits):
     as_built: bool = True
     as_built_builds: int = 30
     adjustments: bool = True
+
+    @property
+    def one_at_a_time(self) -> bool:
+        """True if the focus is set again for each wavelength."""
+        return not self.colours_together and len(self.wavelengths_nm) > 1
 
     @property
     def goes_to(self) -> str:
@@ -431,6 +438,7 @@ def light_of(request: RelayRequest) -> Light:
         request.field_deg,
         request.wavelengths_nm,
         request.colours_together,
+        own_focus=request.one_at_a_time,
         fill_factor=fill_factor(
             request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
         ),

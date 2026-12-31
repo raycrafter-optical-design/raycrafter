@@ -243,6 +243,22 @@ def put_on_bench(
     _add_versions(design, light, scanner, fixed)
 
 
+def in_one_colour(judged: OpticalState, light: Light) -> tuple[OpticalState, float]:
+    """A judged design with the fields of the middle wavelength alone, and that wavelength (nm)."""
+    count, middle = len(light.wavelengths_nm), light.reference
+    fields = list(judged.fields[middle::count])
+    return replace(judged, fields=fields, selected_field_index=0), light.wavelengths_nm[middle]
+
+
+def with_own_focus(first: NamedDesign, middle_nm: float) -> NamedDesign:
+    """The bench that opens where the focus is set for each wavelength, saying so."""
+    note = (
+        f"Set up and focused for {middle_nm:g} nm: for another colour type it as \u03bb and set the "
+        "focus again."
+    )
+    return replace(first, note=f"{first.note} {note}".strip())
+
+
 def parallel_on_the_whole(
     state: OpticalState, light: Light, scan_count: int
 ) -> tuple[OpticalState, float]:

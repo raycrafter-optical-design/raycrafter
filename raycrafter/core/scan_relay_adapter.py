@@ -280,9 +280,9 @@ def _beside(result: RelayResult) -> list[Beside]:
     ]
     bought = result.bought_lens
     if isinstance(bought, RelayDesign):
-        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
+        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Pre-built: fills {_share(bought)}"))
     beside.append(Beside(result.plossls, PLOSSLS_KEY, SIMPLE, "Two Plossl pairs"))
-    beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two bought lenses"))
+    beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two pre-built scan lenses"))
     return beside
 
 
@@ -363,9 +363,9 @@ def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResul
             through = twice.measures.light_through >= ALL_THE_LIGHT
             does_it = through and not not_kept_by_bought(twice, request)
             start = (
-                "Two bought scan lenses do"
+                "Two pre-built scan lenses do"
                 if does_it
-                else "Two bought scan lenses, to compare with"
+                else "Two pre-built scan lenses, to compare with"
             )
             why += f" {_figures_of_twice(twice, start, request)}."
     found = reporter.nothing(asked, why, _advice(request), None)
@@ -438,7 +438,7 @@ def _twice_in_brief(design: RelayDesign) -> str:
 
 
 def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> str:
-    """Two bought scan lenses and their figure, with what is not known of it."""
+    """Two pre-built scan lenses and their figure, with what is not known of it."""
     built = twice.measures.as_built
     strehl = min(twice.measures.strehl) if built is None else built.median_strehl
     doubt = doubt_of(twice.state) if twice.state else ""
@@ -454,12 +454,12 @@ def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> 
 
 
 def _twice_words(result: RelayResult) -> str:
-    """That two bought scan lenses do better than the best design, plainly; else nothing."""
+    """That two pre-built scan lenses do better than the best design, plainly; else nothing."""
     best, twice = result.designs[0], result.scan_lens_twice
     if twice is None or not isinstance(best, RelayDesign) or not beats_the_best(best, twice):
         return ""
     assert isinstance(result.request, RelayRequest)
-    start = "Two bought scan lenses do better than every design found"
+    start = "Two pre-built scan lenses do better than every design found"
     return f"{_figures_of_twice(twice, start, result.request)}."
 
 

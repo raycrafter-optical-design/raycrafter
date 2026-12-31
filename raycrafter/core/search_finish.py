@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from raycrafter.core.adjustments import (
     BUILDS,
@@ -34,6 +34,13 @@ NEEDS_BUILDS_SENTENCE = (
 )
 
 Advise = Callable[[FoundDesign, Progress, Stop], AdjustmentAdvice]
+
+
+_Any = TypeVar("_Any")
+
+# Where one wavelength is used at a time (#636), the best for all wavelengths in one focus too:
+TOGETHER_BUILT = 3  # built in full, beside those for one at a time
+TOGETHER_LISTED = 2  # and listed of these
 
 
 def adjustments_share(as_built: bool, adjustments: bool, share: float = ADJUSTMENTS_SHARE) -> float:
@@ -96,6 +103,26 @@ def step_shares(
     total = sum(weights[count] for count in counts)
     by_count = {count: rest * searched * weights[count] / total for count in counts}
     return StepShares(by_count, rest * (1.0 - searched), build, adjust)
+
+
+def in_turn(lists: Sequence[Sequence[_Any]], are_same: Callable[[_Any, _Any], bool]) -> list[_Any]:
+    """What is in the lists, the first of each, then the second of each and so on, nothing twice. The
+    lists are the most promising designs for one wavelength at a time and for all in one focus: their
+    merits do not compare."""
+    chosen: list[_Any] = []
+    for place in range(max(map(len, lists), default=0)):
+        for each in lists:
+            if place < len(each) and not any(are_same(each[place], other) for other in chosen):
+                chosen.append(each[place])
+    return chosen
+
+
+def strehl_together(design: FoundDesign) -> float:
+    """The Strehl ratio with all wavelengths in one focus: of the median build where it is known."""
+    built = design.measures.as_built
+    if built is not None and built.in_one_focus:
+        return built.in_one_focus[-1].median_strehl
+    return min(design.measures.strehl_in_one_focus or design.measures.strehl)
 
 
 class BestSoFar:

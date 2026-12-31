@@ -98,7 +98,7 @@ def test_the_list_says_of_a_lens_that_it_loses_clearly_more_light(searched):
     first, second = adapter.report_of("", result, bench).report.designs
     assert first.warning == "light lost in the lens 33.0 %" and second.warning == ""
     assert {fact.name: fact.value for fact in first.facts}["Light lost in the lens"] == "33.0 %"
-    assert first.warning in two_lines(first, 0.0, None)[1]
+    assert first.warning in two_lines(first)[1]
 
 
 def test_a_design_is_opened_on_the_bench_as_it_is_by_then(searched):

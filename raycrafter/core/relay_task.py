@@ -402,7 +402,7 @@ class RelayTask:
                 )
             )
         )
-        even_focus(joined)
+        even_focus(joined, light.own_focus)
         wander = np.concatenate(wanders)
         merit = even_merit(joined.rms_waves)
         if self.mounting_loss_weight:

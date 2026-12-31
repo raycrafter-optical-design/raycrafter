@@ -16,11 +16,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.report_in_use import report_in_use
 from raycrafter.core.search_report import SearchReport
 from raycrafter.gui.own_designs import JudgingLine, OwnDesignButton
 from raycrafter.gui.result_files import SaveButton
 from raycrafter.gui.search_detail import DesignPane, words_label
 from raycrafter.gui.search_list import CountStrip, DesignList, ScaleHeading
+from raycrafter.gui.search_uses import UseChooser
 from raycrafter.gui.style import check_box
 
 ENDED_EARLY = "You ended the search early: there may be better designs."
@@ -72,7 +74,9 @@ class ComparePage(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.report: SearchReport | None = None
+        self.whole: SearchReport | None = None  # as the search gave it
+        self.report: SearchReport | None = None  # for the use of the wavelengths that is chosen
+        self.uses = UseChooser()
         self.summary = words_label()
         self.strip = CountStrip()
         self.designs = DesignList()
@@ -115,10 +119,12 @@ class ComparePage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
+        layout.addWidget(self.uses)
         layout.addWidget(self.summary)
         layout.addWidget(self.strip)
         layout.addLayout(body, 1)
 
+        self.uses.use_changed.connect(self._use_changed)
         self.strip.design_chosen.connect(self.designs.choose)
         self.designs.design_chosen.connect(self._show_design)
         self.designs.design_opened.connect(lambda _key: self.look_closer.emit())
@@ -142,6 +148,22 @@ class ComparePage(QWidget):
 
     def show_report(self, report: SearchReport) -> None:
         """Compare the designs of this report."""
+        self.whole = report
+        self.uses.show_report(report)
+        self._show(report)
+
+    def _use_changed(self) -> None:
+        """Rank the designs for the use that is chosen now; the same one stays chosen, and so do the
+        ticks."""
+        if self.whole is None:
+            return
+        chosen, ticked = self.designs.chosen_key, self.designs.ticked_keys
+        self._show(report_in_use(self.whole, self.uses.use))
+        self.designs.tick(ticked)
+        if chosen:
+            self.designs.choose(chosen)
+
+    def _show(self, report: SearchReport) -> None:
         self.report = report
         self.heading.show_measure(report.measure)
         summary = report.summary if report.designs else report.why_nothing
@@ -164,6 +186,10 @@ class ComparePage(QWidget):
 
     def update_report(self, report: SearchReport) -> None:
         """Take the report with one more design of the user's: nothing else changes."""
+        self.whole = report
+        if not self.uses.uses:  # its designs may be the first with figures for each use
+            self.uses.show_report(report)
+        report = report_in_use(report, self.uses.use)
         self.report = report
         self._show_filter(report)
         self.designs.update_report(report)
@@ -180,4 +206,5 @@ class ComparePage(QWidget):
         design = self.report.find(key) if self.report is not None else None
         if self.report is not None and design is not None:
             self.pane.show_design(self.report, design)
+            self.pane.uses.show_design(design, self.uses.use)
             self.strip.mark(key)

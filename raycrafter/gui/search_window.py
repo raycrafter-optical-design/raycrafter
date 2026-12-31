@@ -397,8 +397,11 @@ class SearchWindow(QDialog):
 
     @property
     def report(self) -> SearchReport | None:
-        """Its report."""
-        return None if self.result is None else self.result.report
+        """Its report, for the use of the wavelengths that is chosen."""
+        if self.result is None:
+            return None
+        page, report = self.compare_page, self.result.report
+        return page.report if page.whole is report else report
 
     @property
     def values_page(self) -> ValuesPage | None:
@@ -967,6 +970,7 @@ class SearchWindow(QDialog):
         design = self.report.find(key) if self.report is not None else None
         if self.report is not None and design is not None:
             self.close_page.show_design(self.report, design)
+            self.close_page.uses.show_design(design, self.compare_page.uses.use)
             self._show_curve()
             self.show_page(self.close_page)
 
@@ -1016,9 +1020,10 @@ class SearchWindow(QDialog):
         """Show the ticked designs side by side on the comparison page, in the web browser. The
         bench is not touched: each design is made as "Open on the bench" would make it."""
         keys = self.compare_page.designs.ticked_keys
-        if self.search is None or self.result is None or len(keys) < 2:
+        report = self.report
+        if self.search is None or self.result is None or report is None or len(keys) < 2:
             return
-        report, search = self.result.report, self.result.search
+        search = self.result.search
         try:
             states = [search.design(key) for key in keys]
             versions = [search.versions(key) for key in keys]
@@ -1031,6 +1036,10 @@ class SearchWindow(QDialog):
             # The bench with a scan mirror has one colour; the version beside it has them all
             benches = [state, *(each.state for each in others)]
             colours = {light.wavelength_nm for each in benches for light in each.fields}
+            listed = report.find(key)
+            alone = [each.wavelengths_nm for each in listed.uses] if listed is not None else []
+            # The bench has one wavelength where they are used one at a time: all were judged
+            colours |= {use[0] for use in alone if len(use) == 1}
             figures = compared_figures(report, key, sorted(colours))
             # Not the bench to open: a real objective behind a relay takes up its errors differently
             judged = search.judged(key)

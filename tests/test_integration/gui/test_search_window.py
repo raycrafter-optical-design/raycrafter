@@ -3,6 +3,7 @@
 import dataclasses
 from functools import partial
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt
 from PyQt6.QtGui import QEnterEvent, QFont, QFontMetrics
@@ -16,7 +17,14 @@ from raycrafter.core.collection_scene import ANY_CUBE
 from raycrafter.core.scan_relay_form import scan_and_tube_form
 from raycrafter.core.search_forms import USUAL_CUBE
 from raycrafter.core.search_limits import BEFORE, BEHIND, BETWEEN
-from raycrafter.core.search_report import FirstSize, SearchProgress, design_figures, practice_words
+from raycrafter.core.search_report import (
+    OWN,
+    FirstSize,
+    SearchProgress,
+    UseFigures,
+    design_figures,
+    practice_words,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.design_drawing import RAY_COLOURS
 from raycrafter.gui.search_curve import FAILED
@@ -32,6 +40,7 @@ from raycrafter.gui.search_list import (
 )
 from raycrafter.gui.search_pages import ChoosePage, first_page_drawings, time_left_text
 from raycrafter.gui.search_sketch_view import SketchView
+from raycrafter.gui.search_uses import ONE, TWO
 from raycrafter.gui.search_values import ValuesPage
 from raycrafter.gui.search_window import FINISHING, OPENED, UNSCROLLED_SIZE, SearchWindow
 
@@ -279,20 +288,34 @@ def renamed(design, part_number):
     return dataclasses.replace(design, parts=parts)
 
 
-def test_long_names_run_on_in_the_second_line(application):
-    design = renamed(example_report(forms.TUBE_LENS).designs[0], "ACT508-1000-B-ML")
-    metrics = QFontMetrics(application.font())
-    width = metrics.horizontalAdvance("ACT508-1000-B-ML + ACT508-1000-B-ML")
-    first, second = two_lines(design, width, metrics)
-    assert first.count("ACT508") == 2 and second.count("ACT508") == 1
-    assert metrics.horizontalAdvance(first) <= width
-
-
-def test_what_sets_a_design_found_apart_is_named_first_in_its_row(application):
+def test_a_row_says_how_many_lenses_and_how_long_in_place_of_their_names(application):
     design = example_report(forms.TUBE_LENS).designs[0]
-    marked = dataclasses.replace(design, title="Symmetric, 1 kind of lens")
-    first, second = two_lines(marked, 400, QFontMetrics(application.font()))
-    assert first == marked.title and second.startswith(design.name)
+    length = next(fact.value for fact in design.facts if fact.name == "Length")
+    assert two_lines(design) == (f"{design.lens_count} lenses", length)
+    marked = dataclasses.replace(design, title="Symmetric, 2 different lenses")
+    assert two_lines(marked) == (f"Symmetric{DOT}{length}", "2 different lenses")
+    bought = dataclasses.replace(design, title="Two pre-built scan lenses")
+    assert two_lines(bought) == ("Two pre-built scan lenses", length)
+    metrics = QFontMetrics(application.font())
+    width = metrics.horizontalAdvance("Two pre-built scan")
+    assert two_lines(bought, width, metrics) == ("Two pre-built scan", f"lenses{DOT}{length}")
+    alone = dataclasses.replace(design, parts=design.parts[:1])
+    assert two_lines(alone)[0] == design.parts[0].part_number
+
+
+def test_a_large_design_of_the_users_does_not_shrink_the_other_drawings(opened, application):
+    window, _searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    designs, report = window.compare_page.designs, window.report
+    before = designs.pixels_per_mm
+    first = report.designs[0]
+    tall = dataclasses.replace(
+        first.drawing.elements[0], lines=((np.array([0.0, 0.0]), np.array([-900.0, 900.0])),)
+    )
+    drawing = dataclasses.replace(first.drawing, elements=(tall, *first.drawing.elements[1:]))
+    own = dataclasses.replace(first, key="own 1", kind=OWN, tie_group=0, drawing=drawing)
+    window.compare_page.update_report(dataclasses.replace(report, own=(own,)))
+    assert designs.pixels_per_mm == pytest.approx(before, rel=0.15)
 
 
 def test_a_very_long_name_does_not_widen_the_window(opened, application):
@@ -921,3 +944,51 @@ def test_the_form_lowers_the_number_of_lenses_that_would_take_hours(opened):
     lenses.widget.findChildren(QPushButton)[0].click()  # the user's own choice stays
     page.set_values({"cubes": 1})
     assert page.values()["most_lenses"] == 2
+
+
+def with_uses(design, together):
+    """The design with figures for 800 and 1040 nm, each alone and in one focus."""
+    uses = tuple(
+        UseFigures(use, value, value - 0.02, value + 0.02, builds=(value,) * 5)
+        for use, value in (
+            ((800.0,), design.value),
+            ((1040.0,), design.value),
+            ((800.0, 1040.0), together),
+        )
+    )
+    return dataclasses.replace(design, uses=uses)
+
+
+def test_the_use_of_the_wavelengths_is_chosen_after_the_search(opened, application):
+    window, searches = opened
+    search = searches[forms.TUBE_LENS]
+    designs = search.report.designs
+    figures = [0.5 + 0.03 * number for number in range(len(designs))]
+    marked = tuple(map(with_uses, designs, figures))
+    search.report = dataclasses.replace(search.report, designs=marked)
+    search_to_the_end(window, forms.TUBE_LENS)
+    page = window.compare_page
+    application.processEvents()
+    assert page.uses.isVisible() and page.uses.use is None
+    first = page.designs.chosen_key
+    page.designs.tick([first])
+    beside = [page.uses.way.geometry(), page.designs.width()]
+
+    page.uses.way.setCurrentText(TWO)
+    application.processEvents()
+    assert page.uses.use == (800.0, 1040.0)
+    assert [page.uses.way.geometry(), page.designs.width()] == beside  # nothing moves
+    assert window.report.designs[0].key == designs[-1].key  # the best for the two
+    assert page.designs.chosen_key == first and page.designs.ticked_keys == [first]
+    assert page.pane.uses.isVisible() and "800 + 1040 nm" in page.pane.uses.accessibleName()
+    window.look_closer()
+    assert not window.close_page.uses.isHidden()
+
+    page.uses.way.setCurrentText(ONE)
+    assert window.report is window.result.report
+
+
+def test_a_search_judged_in_one_way_offers_no_choice(opened):
+    window, _searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    assert window.compare_page.uses.isHidden() and window.compare_page.pane.uses.isHidden()

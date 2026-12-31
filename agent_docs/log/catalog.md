@@ -447,3 +447,16 @@ what cuts it (scanner face, back aperture, next mirror), else 1.5 widths, as the
 W: in even light that stops at the width typed the Strehl ratios were too high for a real laser: 4 mm on a 5 mm scanner, 980 nm, +-10 deg, the median of builds of two found relays was 0.90 and 0.91 against 0.82 and 0.83.
 N: tube lens, collimator and imaging searches keep even light: there the light comes from a sample or a source, not a laser. Saved searches read as even (`Box.before`).
 N: with aberrations this large the RMS depends a little (4 % at 0.12 waves) on where behind the lenses it is taken; the light's start sets that place.
+
+### 261230 One wavelength at a time, and every two together, after one search (#636, Rob)
+D: a relay or scan lens search over a range ranks designs with the focus set for each wavelength, and reports each two and all of them in one focus from the same builds. What they are ranked for is chosen above the results, not before the search. It looks for designs good at either.
+W: mostly one wavelength of the range is used at a time, now and then two. One focus for 780 to 1040 nm gave two LSM54 0.67 on paper, though they have 0.94 or more at each wavelength alone; the user must see both after one run.
+N: `colours_together` (API) keeps one focus for all, with lateral colour. Lateral colour is not in the figures for two.
+
+### 261231 The typical build and what 9 in 10 reach stand together (Rob)
+D: the results list, the close look, the comparison page and the tolerance report give both figures; ranking stays by the typical (median) build. A tolerance report says its beam and wavelengths at the top.
+W: the list gave the median only and the report led with 9 in 10, so one design seemed to be 0.92 in one place and 0.78 in the other.
+
+### 261230 Rows of results say how many lenses, not which (Rob)
+D: number of lenses and length in place of the part numbers, which stand beside the list; drawings take the room. "Pre-built" for scan lenses bought whole: every lens is bought.
+W: with six lenses the part numbers could not be read, and the drawings were tiny.

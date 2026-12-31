@@ -105,9 +105,11 @@ class ScanRelayMethods:
             The beam at the back aperture over that at the mirror, 1 or more. It fixes the ratio of
             the two focal lengths, not each. If left out, the beam fills the back aperture.
         wavelengths_nm : sequence of float
-            They are judged in ONE focus: nothing is refocused between them.
+            One is used at a time, its focus set for it: designs are ranked by the worst. What
+            two or all of them do in ONE focus is worked out from the same builds
+            (``measures.as_built.in_one_focus``).
         colours_together : bool
-            True if they are used at the same time, so that lateral colour counts.
+            True if they are used at the same time: ranked with ONE focus, and lateral colour counts.
         scan_focal_mm, tube_focal_mm : float or (float, float), optional
             The ranges of the two focal lengths. By default a scan lens of 40 to 60 mm, less where
             the tube lens would be longer than 250 mm; onto a next mirror 60 to 100 mm, less where

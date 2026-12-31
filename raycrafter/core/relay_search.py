@@ -13,6 +13,11 @@ judged as built, by the same tolerance analysis as in the other searches, and th
 Of the relays measured, which are the most promising is asked of a fast model of the builds
 (``build_model``), as the third-order guess that the lists use says too little about them.
 
+Where one wavelength is used at a time, designs are judged with the focus set for each
+(``RelayRequest.one_at_a_time``, #636), and ranked by that. What they do with two or all wavelengths in
+one focus is worked out from the same builds, and the best of those that are made for that are
+listed too (``TOGETHER_LISTED``), so that one search answers both.
+
 It has no Qt code.
 """
 
@@ -27,7 +32,13 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
-from raycrafter.core.found_on_bench import objective_for, put_between_mirrors, put_on_bench
+from raycrafter.core.found_on_bench import (
+    in_one_colour,
+    objective_for,
+    put_between_mirrors,
+    put_on_bench,
+    with_own_focus,
+)
 from raycrafter.core.lens_search import Found
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.mounting_loss import mounting_loss_waves
@@ -83,10 +94,14 @@ from raycrafter.core.relay_to_buy import (
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.scan_lens_result import poor_sentence
 from raycrafter.core.search_finish import (
+    TOGETHER_BUILT,
+    TOGETHER_LISTED,
     BestSoFar,
     adjustments_share,
     advise_designs,
     compare_lens_counts,
+    in_turn,
+    strehl_together,
 )
 from raycrafter.core.search_limits import (
     compared_notes,
@@ -310,6 +325,9 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
     assert request.back_aperture_mm is not None
     for design in designs:
         assert design.relay is not None
+        if light.own_focus:
+            _put_on_bench_in_one_colour(design, request)
+            continue
         if request.next_mirror is not None:
             part = None if request.next_mirror == PLAIN else request.next_mirror
             put_between_mirrors(
@@ -321,6 +339,34 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
             width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
         )
         put_on_bench(design, light, request.scanner, design.objective, design.scan_count)
+
+
+def _put_on_bench_in_one_colour(design: RelayDesign, request: RelayRequest) -> None:
+    """``_put_on_bench`` where the focus is set for each wavelength: the bench that opens has the
+    middle one, and its focus. The fixed beams beside it have them all, in one focus."""
+    assert design.state is not None
+    judged = design.state
+    _put_on_bench([design], replace(request, colours_together=True))
+    every_colour = design.on_bench
+    design.state, middle_nm = in_one_colour(judged, light_of(request))
+    try:
+        _put_on_bench([design], replace(request, wavelengths_nm=(middle_nm,)))
+    finally:
+        design.state = judged
+    design.on_bench = [with_own_focus(design.on_bench[0], middle_nm), *every_colour[1:]]
+
+
+def _expected_errors(design: RelayDesign, request: RelayRequest) -> tuple[float, float]:
+    """``_expected_error`` with the focus as it is ranked by, and with one for all wavelengths (the
+    same, unless one is used at a time)."""
+    ranked = _expected_error(design, request)
+    in_one_focus = design.measures.strehl_in_one_focus
+    if not in_one_focus:
+        return ranked, ranked
+    paper, together = (
+        rms_error_waves(min(each)) for each in (design.measures.strehl, in_one_focus)
+    )
+    return ranked, math.sqrt(max(ranked**2 - paper**2, 0.0) + together**2)
 
 
 def _expected_error(design: RelayDesign, request: RelayRequest) -> float:
@@ -343,6 +389,14 @@ def _expected_error(design: RelayDesign, request: RelayRequest) -> float:
     return math.sqrt(paper**2 + max(built**2 - unbuilt**2, 0.0))
 
 
+def _same_lenses(one: _RelayCandidate, other: _RelayCandidate) -> bool:
+    """True for the same lenses at gaps that are the same as far as a mount holds them."""
+    return (one.scan_count, one.parts) == (other.scan_count, other.parts) and all(
+        abs(first - second) <= SAME_GAP_MM
+        for first, second in zip(one.gaps_mm, other.gaps_mm, strict=True)
+    )
+
+
 def _shortlist(candidates: list[_RelayCandidate], request: RelayRequest) -> list[_RelayCandidate]:
     """The most promising relays that truly differ, for RayCrafter to check."""
     candidates = sorted(candidates, key=lambda each: each.merit_waves)
@@ -357,9 +411,11 @@ def _shortlist(candidates: list[_RelayCandidate], request: RelayRequest) -> list
     return sorted(with_coated(chosen, candidates, request), key=lambda each: each.merit_waves)
 
 
-def _to_build(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesign]:
+def _to_build(
+    designs: list[RelayDesign], together: list[RelayDesign], request: RelayRequest
+) -> list[RelayDesign]:
     """Those to be judged as built, of designs sorted by their promise: the best, and with them
-    the best of each number of lenses."""
+    the best of each number of lenses. ``together``: the best with all wavelengths in one focus."""
     preferred = request.preferred_supplier
     most = request.designs + EXTRA_AS_BUILT
     chosen = designs[:most]
@@ -370,6 +426,7 @@ def _to_build(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDe
     if preferred is not None:
         own = [each for each in designs if _wholly_of(each.parts, preferred)][: request.designs]
         chosen += [each for each in own if each not in chosen]
+    chosen += [each for each in together if not _is_among(each, chosen)]
     return with_coated(chosen, designs, request)
 
 
@@ -447,9 +504,12 @@ def _advice_for_relay(
     design: FoundDesign, request: RelayRequest, progress: Progress, stop: Stop
 ) -> AdjustmentAdvice:
     assert isinstance(design, RelayDesign) and design.state is not None and design.relay is not None
+    wavelengths = as_built_wavelengths(request)
+    if request.one_at_a_time:  # each has a focus of its own: the middle one stands for them
+        wavelengths = [request.wavelengths_nm[len(request.wavelengths_nm) // 2]]
     return relay_advice(
         request.build_limits.with_source_moved().put_on(design.state),
-        as_built_wavelengths(request),
+        wavelengths,
         design.scan_count - 1,
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),
         progress=progress,
@@ -477,9 +537,19 @@ def _what_was_searched(request: RelayRequest, lenses: SearchLenses) -> list[str]
         f"({request.tube_focal_mm[0]:.3g} to {request.tube_focal_mm[1]:.3g} mm), within 1 %. From "
         f"the mirror to {request.arrives_at} is at most {request.longest_mm:.0f} mm.",
         light_sentence(request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm),
-        where_it_stands(request) + " All angles and colours are judged in ONE focus.",
+        where_it_stands(request) + f" {focus_sentence(request)}",
         *limit_sentences(request),
     ]
+
+
+def focus_sentence(request: RelayRequest) -> str:
+    """Which wavelengths share a focus."""
+    if not request.one_at_a_time:
+        return "All angles and colours are judged in ONE focus."
+    return (
+        "One wavelength is used at a time: the focus is set for each, one for all angles, and the worst "
+        "counts. What two or all of them do in ONE focus is said beside (as_built.in_one_focus)."
+    )
 
 
 def _checked_designs(
@@ -488,9 +558,10 @@ def _checked_designs(
     catalog: LensCatalog,
     progress: Progress,
     stop: Stop,
-) -> tuple[list[RelayDesign], Counter]:
-    """The shortlist measured by RayCrafter, most promising first, and why any was dropped."""
-    designs: list[tuple[float, RelayDesign]] = []
+) -> tuple[list[RelayDesign], list[RelayDesign], Counter]:
+    """The shortlist measured by RayCrafter, most promising first; the most promising with all
+    wavelengths in one focus, where that is another question; and why any was dropped."""
+    designs: list[tuple[tuple[float, float], RelayDesign]] = []
     dropped: Counter = Counter()
     for number, candidate in enumerate(shortlist):
         stopped = stop()
@@ -509,9 +580,13 @@ def _checked_designs(
         if reason:
             dropped[reason] += 1
             continue
-        designs.append((_expected_error(design, request) if not stopped else 0.0, design))
-    designs.sort(key=lambda each: each[0])
-    return [design for _, design in designs], dropped
+        errors = _expected_errors(design, request) if not stopped else (0.0, 0.0)
+        designs.append((errors, design))
+    together = []
+    if request.one_at_a_time:
+        together = sorted(designs, key=lambda each: each[0][1])[:TOGETHER_BUILT]
+    designs.sort(key=lambda each: each[0][0])
+    return [design for _, design in designs], [design for _, design in together], dropped
 
 
 def _apart(
@@ -654,6 +729,10 @@ def _listed(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesi
     )
     if fewer and len(kept) > 1:  # a relay of fewer lenses costs less, and may be good enough
         kept[-1] = fewer[0]
+    if request.one_at_a_time:  # the best for wavelengths used together are another answer
+        together = sorted(designs, key=strehl_together, reverse=True)[:TOGETHER_LISTED]
+        kept += [each for each in together if not _is_among(each, kept)]
+        kept.sort(key=lambda design: design.score, reverse=True)
     return kept
 
 
@@ -716,14 +795,17 @@ def find_scan_relays(
     early = _EarlyBest(task, lenses, request, catalog, best_so_far) if on_better else None
     assert request.magnification is not None
     same_width = abs(request.magnification - 1.0) <= SAME_MAGNIFICATION
-    searched = searched_relays(task, counts, part(0.0, SEARCH_SHARE), stop, early, same_width)
+    for_all = replace(task, light=replace(task.light, own_focus=False))
+    searched = searched_relays(
+        for_all, counts, part(0.0, SEARCH_SHARE), stop, early, same_width, request.one_at_a_time
+    )
     covered += relay_coverage_sentences(searched.coverage, counts)
-    candidates = [
-        each
-        for relays in searched.relays.values()
-        for each in _of_relays(task, relays, lenses, request)
+    of_each_use = [
+        [each for relays in found.values() for each in _of_relays(by, relays, lenses, request)]
+        for found, by in ((searched.each_focused, task), (searched.relays, for_all))
+        if found
     ]
-    shortlist = _shortlist(candidates, request)
+    shortlist = in_turn([_shortlist(each, request) for each in of_each_use], _same_lenses)
     if stop():
         shortlist = shortlist[: request.designs]
 
@@ -742,7 +824,7 @@ def find_scan_relays(
         twice, twice_notes = scan_lenses_twice(request, catalog, stop)
         notes += twice_notes
     comparison_notes = [note for note in (apart_note, *notes, plossl_note) if note]
-    designs, dropped = _checked_designs(
+    designs, together, dropped = _checked_designs(
         shortlist, request, catalog, lambda f, text: checking(0.2 + 0.8 * f, text), stop
     )
     one_more: list[RelayDesign] = []  # the best symmetric relay, if the designs do not have it
@@ -763,7 +845,7 @@ def find_scan_relays(
 
     stopped = stop()
     if request.as_built and not stopped:
-        chosen = _to_build(designs, request)
+        chosen = _to_build(designs, together, request)
         if symmetric is not None and not _is_among(symmetric, chosen):
             one_more = [symmetric]
         compared = [each for each in (apart, *bought, plossls, *twice) if each is not None]
@@ -805,7 +887,7 @@ def find_scan_relays(
     judged = list(designs)
     designs = _listed([each for each in designs if not _is_among(each, one_more)], request)
     designs = _with_symmetric(designs, symmetric)
-    if len(designs) > request.designs:
+    if symmetric is not None and any(_is_among(each, designs) for each in one_more):
         covered.append("The best symmetric relay is listed as one more, judged as the others are.")
     give_ranks(designs)  # type: ignore[arg-type]
     if len(designs) > 1:
@@ -823,7 +905,9 @@ def find_scan_relays(
         covered.append(
             f"Ranked by the median Strehl ratio of {request.as_built_builds} builds, or of fewer for "
             "a relay clearly behind the best. A build counts by its worst scan angle at its worst "
-            f"wavelength of {', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm, and as "
+            f"wavelength of {', '.join(f'{w:g}' for w in as_built_wavelengths(request))} nm"
+            + (", each in its own focus" if request.one_at_a_time else "")
+            + ", and as "
             f"good from {GOOD_STREHL:g}. "
             + tolerance_sentence(request.build_limits, has_image=False)
         )

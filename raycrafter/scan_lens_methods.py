@@ -72,7 +72,7 @@ class ScanLensMethods:
         """Find a scan lens made of catalogue lenses: an even, flat, telecentric field.
 
         Only the focal length must be given; the rest starts at what an 8 kHz resonant scanner
-        with a 4 mm beam needs for two-photon imaging. It takes 1 to 16 minutes, most of it the
+        with a 4 mm beam needs for two-photon imaging. It takes 1 to 30 minutes, most of it the
         builds of the tolerance analysis for each design, and less with ``as_built=False``.
         The bench is neither used nor changed.
 
@@ -90,10 +90,12 @@ class ScanLensMethods:
         beam_diameter_mm : float
             Of the collimated beam at the scan mirror.
         wavelengths_nm : sequence of float
-            One or more; one flat image plane serves all of them.
+            One or more.
         colours_together : bool
-            True if the wavelengths form one image at once, so that lateral colour counts;
-            False if they are used one at a time.
+            True if the wavelengths form one image at once, on one flat image plane, so that
+            lateral colour counts. False if they are used one at a time, the focus set for each:
+            what two or all of them do on one plane is then given beside
+            (``measures.as_built.in_one_focus``).
         least_mirror_room_mm, most_mirror_distance_mm : float
             How far the middle of the mirror may be from the first glass: the room for the
             scanner and the lens's mount, which is yours to check, and the greatest distance

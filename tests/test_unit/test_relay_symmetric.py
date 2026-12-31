@@ -268,14 +268,14 @@ def test_the_same_relay_is_not_listed_twice(result, made_lists, monkeypatch):
     listed = relay_search._checked_designs
 
     def with_it(*others):
-        designs, dropped = listed(*others)
+        designs, _together, dropped = listed(*others)
         gaps_mm = [gap + 0.02 for gap in result.symmetric.gaps_mm]
         twin = replace(result.symmetric, is_mirror_pair=False, gaps_mm=gaps_mm)
-        return [twin, *designs[: ASKED.designs - 1]], dropped
+        return [twin, *designs[: ASKED.designs - 1]], [], dropped
 
     monkeypatch.setattr(relay_search, "_checked_designs", with_it)
     found = find_scan_relays(ASKED, small_relay_catalog())
-    assert len(found.designs) == ASKED.designs
+    assert len(found.designs) <= ASKED.designs + relay_search.TOGETHER_LISTED
     assert sum(each.is_mirror_pair for each in found.designs) == 1
 
 

@@ -168,6 +168,14 @@ def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> 
     return Row(COLOURS, "Wavelengths", tuple(boxes))
 
 
+def uses_words(values: Values) -> tuple[str, str]:
+    """``colours_words`` where the results say what each use of the wavelengths gives (#636)."""
+    heading, words = colours_words(values)
+    if values[FROM_NM] == values[TO_NM]:
+        return heading, words
+    return heading, "Each in its own focus, and every two in one: choose above the results."
+
+
 def colours_words(values: Values) -> tuple[str, str]:
     """At which wavelengths the range is looked at, or what it means that there is only one: a
     heading and a sentence for a form's outlook."""
@@ -406,6 +414,20 @@ SCAN_MINUTES = {
     4: "up to 12 minutes",
     5: "up to 16 minutes",
 }
+# Over a range of wavelengths the scan lenses are searched twice, for each use of them (#636): with three
+# lenses 345 s, against 159 s once (Mac, both at the same time). The others are doubled from the above
+SCAN_MINUTES_RANGE = {
+    2: "2 to 8 minutes",
+    3: "5 to 18 minutes",
+    4: "up to 25 minutes",
+    5: "up to 32 minutes",
+}
+SCAN_MINUTES_RANGE_ANY_COATING = {
+    2: "up to 10 minutes",
+    3: "up to 20 minutes",
+    4: "up to 30 minutes",
+    5: "up to 50 minutes",
+}
 EXPANDER_MINUTES = {2: "1 to 3 minutes", 3: "1 to 4 minutes"}
 # With any coating there are up to three times the lenses. On the PC with two or three other searches
 # beside each: a tube lens of one 196 s, of two 276 s, of three 856 s; a scan lens of two 272 s, of
@@ -430,8 +452,14 @@ def _minutes_of(
 
 
 _tube_minutes = _minutes_of(TUBE_MINUTES, TUBE_MINUTES_ANY_COATING)
-_scan_minutes = _minutes_of(SCAN_MINUTES, SCAN_MINUTES_ANY_COATING)
 _expander_minutes = _minutes_of(EXPANDER_MINUTES, EXPANDER_MINUTES_ANY_COATING)
+
+
+def _scan_minutes(values: Values) -> str:
+    """About how long a search for a scan lens takes."""
+    if values[FROM_NM] == values[TO_NM]:
+        return _minutes_of(SCAN_MINUTES, SCAN_MINUTES_ANY_COATING)(values)
+    return _minutes_of(SCAN_MINUTES_RANGE, SCAN_MINUTES_RANGE_ANY_COATING)(values)
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
@@ -766,7 +794,7 @@ def scan_lens_form() -> SearchForm:
                 "room for the mirror and its mount",
                 held=AT_LEAST,
             ),
-            colours_row(LASER_NM, ONE_BY_ONE),
+            colours_row(LASER_NM),
             lenses_row(MOST_SCAN_LENSES, 3, fewest=2),
         ),
         more=(
@@ -789,7 +817,7 @@ def scan_lens_form() -> SearchForm:
                 "The beam meets the image at a right angle at every scan angle, so that it works "
                 "with a tube lens behind it.",
             ),
-            colours_words(values),
+            uses_words(values),
             time_words(_scan_minutes(values)),
         ],
         folded=shared_words,

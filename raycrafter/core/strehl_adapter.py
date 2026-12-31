@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from raycrafter.core.adjustments import (
     CENTRING,
     GAP,
@@ -29,6 +31,7 @@ from raycrafter.core.collection_results import CollectionSearchResult, LensCount
 from raycrafter.core.lens_counts import LensCountQuality
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.report_in_use import FOCUS_EACH, use_facts, use_warning
 from raycrafter.core.scanner_figures import ScannerFigures, setting_steps
 from raycrafter.core.search_adapter import (
     News,
@@ -55,15 +58,22 @@ from raycrafter.core.search_report import (
     ReportedDesign,
     SearchReport,
     SearchResult,
+    UseFigures,
     drawing_of,
     length_words,
 )
-from raycrafter.core.searched_design import GOOD_STREHL, REPORTED_FIELDS, AsBuilt
+from raycrafter.core.searched_design import (
+    GOOD_STREHL,
+    REPORTED_FIELDS,
+    AsBuilt,
+    median_error,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
 WORDS = ((0.9, "very sharp"), (0.8, "sharp"), (0.5, "soft"), (0.0, "blurred"))
 WORDS_WITHOUT_IMAGE = ((0.9, "nearly perfect"), (0.8, "good"), (0.5, "fair"), (0.0, "poor"))
+FIELD_NAMES: tuple[str, ...] = ("middle", "half way", "edge")  # of ``REPORTED_FIELDS``
 USUAL_LOWEST = 0.7  # of the scale, unless a design is below it
 MOST_ADVICE = 4  # what is said to help a request that nothing can meet
 IN_THE_WAY = "IN THE WAY: "  # in the engines' sentences on the two limits
@@ -291,9 +301,15 @@ class Reporter:
         lowest = math.floor(10.0 * min(figures, default=1.0)) / 10.0
         design = "The design itself is without errors"
         if self.set_parallel:
-            design += ", with one focus for all angles and colours"
+            design += (
+                f", with one focus for all angles{FOCUS_EACH}"
+                if getattr(self.request, "one_at_a_time", False)
+                else ", with one focus for all angles and colours"
+            )
         elif self.has_image:
             design += ", focused where the image as a whole is sharpest"
+            if getattr(self.request, "one_at_a_time", False):
+                design += FOCUS_EACH
         practice = (
             f". In practice: the middle one of many builds with the usual errors, {self.judged_at}"
         )
@@ -325,7 +341,7 @@ class Reporter:
         if as_built is not None and (focuses or self.gap_set_too):
             set_gap = as_built.adjusted_gap
         shown = design.state if self.shown_as is None else self.shown_as(design)
-        return ReportedDesign(
+        reported = ReportedDesign(
             key=key,
             kind=kind,
             parts=tuple(
@@ -360,7 +376,53 @@ class Reporter:
             title=title,
             also=design.same_optics,
             doubt=doubt_of(design.state),
+            uses=self._uses(as_built),
         )
+        if not reported.uses:
+            return reported
+        return replace(
+            reported,
+            facts=(*reported.facts, *use_facts(reported)),
+            warning=use_warning(reported),
+        )
+
+    def _uses(self, as_built: AsBuilt | None) -> tuple[UseFigures, ...]:
+        """The builds with some wavelengths in one focus, as the report has them."""
+        if as_built is None or not as_built.in_one_focus:
+            return ()
+        _across, _unit, largest = self._across()
+        uses = []
+        for each in as_built.in_one_focus:
+            low, middle, high = np.percentile(each.each, (10, 50, 90))
+            own = dict(each.design)
+            strehls = [own[share] for share in REPORTED_FIELDS if share in own]
+            uses.append(
+                UseFigures(
+                    tuple(each.wavelengths_nm),
+                    value=round(float(middle), 4),
+                    low=round(float(low), 4),
+                    high=round(float(high), 4),
+                    error=round(median_error(np.array(each.each)), 4),
+                    places=self._named(FIELD_NAMES, strehls),
+                    builds=tuple(round(value, 3) for value in each.each),
+                    points=tuple(
+                        CurvePoint(
+                            there.at * largest,
+                            round(own[there.at], 4),
+                            *(
+                                round(value, 4)
+                                for value in (
+                                    there.median_strehl,
+                                    there.low_strehl,
+                                    there.high_strehl,
+                                )
+                            ),
+                        )
+                        for there in each.by_place
+                    ),
+                )
+            )
+        return tuple(uses)
 
     def _every_fact(self, design: FoundDesign) -> tuple[Fact, ...]:
         """The search's own facts; behind the second what was limited, near the end the rest."""
@@ -509,12 +571,16 @@ class Reporter:
         """The Strehl ratio of the design itself: in the middle of the image and at its edge, or
         at the shortest and the longest wavelength; between these too where it is worst there."""
         measures = design.measures
-        names: tuple[str, ...] = ("middle", "half way", "edge")
-        values = measures.strehl
+        names, values = FIELD_NAMES, measures.strehl
         if not self.has_image:
             expander = design.expander  # type: ignore[attr-defined]
             names = tuple(f"at {each:g} nm" for each in expander.wavelengths_nm)
             values = expander.strehl
+        return self._named(names, values)
+
+    def _named(
+        self, names: Sequence[str], values: Sequence[float]
+    ) -> tuple[tuple[str, float], ...]:
         named = list(zip(names, values, strict=False))
         if len(named) == 1:
             return ((self.only_place if self.has_image else "", named[0][1]),)
@@ -556,7 +622,9 @@ class Reporter:
             )
             points.append(CurvePoint(at, strehl, practice, low, high, place))
         in_an_image = not self.set_parallel
-        return Curve(across, unit, tuple(points), GOOD_STREHL, words, against_angle, in_an_image)
+        # A finer one is worked out with one focus for all wavelengths
+        finer = against_angle and not design.measures.strehl_in_one_focus
+        return Curve(across, unit, tuple(points), GOOD_STREHL, words, finer, in_an_image)
 
     def _across(self) -> tuple[str, str, float]:
         """What changes from the middle of an image to its edge: its name, its unit, and how much."""

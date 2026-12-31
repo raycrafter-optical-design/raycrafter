@@ -182,7 +182,11 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
     for quality as built.
-  - `c.scan_lens_measures`: `refocus_evenly`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
+  - `c.scan_lens_measures`: `refocus_evenly`, `measure_scan`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
+  - WAVELENGTHS ONE AT A TIME (#636), `ScanLensRequest.one_at_a_time`, as in the relay search (below): the combinations are searched twice
+    (own focus, one focus), the shortlists taken in turn (`c.search_finish` `in_turn`, `strehl_together`, `TOGETHER_BUILT/LISTED`: shared with
+    the relay), `put_scan_lens_on_bench` opens the middle wavelength in its own focus. The form has no "together" box; an older saved search may.
+    Tests: unit `test_scan_lens_uses`.
   - `c.scan_lens_request` `ScanLensRequest`, `checked_scan`, `mirror_sentence` (does the beam fit the mirror), `room_sentence`;
     `c.scan_lens_result` `ScanDesign` (`made_for`), `ScanLensResult` (`achromat_pair`, `others_to_buy`), `scan_bought_sentence`; `c.scan_lens_search` `find_scan_lenses`.
   - Tests: unit `test_scan_lens_request` `test_scan_lens_search` `test_scan_lens_growth` `test_scan_lens_jobs` `test_mounting_loss`, table `tests/small_scan_lens_table.py`.
@@ -238,6 +242,11 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     numbers, `improved_by_swaps`, `with_one_more`.
   - `c.relay_lists`: `searched_relays` (lists at each of `focal_grid`, `MIRROR_SHIFTS`, then polish, swaps, a third tube lens
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
+  - WAVELENGTHS ONE AT A TIME (#636), `RelayRequest.one_at_a_time` (more than one, not `colours_together`): `Light.own_focus` sets the focus for each in the fast
+    trace; `focus_each_wavelength` does so for `DesignMeasures.strehl` (`strehl_in_one_focus`: as before). `c.wavelength_uses`: `judged_wavelengths` (a range of three -> its ends and the
+    multiples of 40 nm), `uses_of` (each alone, every two, all). Each build is scored for all uses from the same rays: `BuildModel.strehl_in_groups`, `Builds.in_use`, `AsBuilt.in_one_focus`.
+    `searched_relays(each_focused=True)` makes the lists once and refines them for both kinds; `TOGETHER_BUILT` / `TOGETHER_LISTED` relays best in one focus are built / listed too. The bench
+    opened has the middle wavelength and its focus; the fixed beams beside it all of them in one. `c.report_in_use` `report_in_use(report, use)`: the report ranked anew for a use, no search (`ReportedDesign.uses`, `use_warning`). Test `test_wavelength_uses`.
   - `c.relay_symmetric` (#608): `mirror_pairs`, at magnification 1 only (`SAME_MAGNIFICATION`), for 2 + 2 and 3 + 3: the scan lens lists
     with their own mirror image as tube lens, lenses exchanged two at a time, gaps tied (`polish(mirrored=True)`);
     `is_mirror_pair` (same part numbers, gaps within `SAME_GAP_MM`; the two mirrors' distances may differ a little). `SearchedRelays.symmetric`.

@@ -14,7 +14,8 @@ combinations per second, all with the same number of lenses, as arrays:
 Both give ``merit``: the RMS, over the fields and the wavelengths, of the RMS wavefront error in
 waves, piston and tilt taken out, with ONE flat image plane for all of them. With
 ``Light.colours_together`` one tilt is taken out per field for all wavelengths, so that lateral
-colour counts; without it, one per field and wavelength (colours used one at a time).
+colour counts; without it, one per field and wavelength (colours used one at a time). With
+``Light.own_focus`` the image plane is set anew for each wavelength (#636).
 
 The light is a collimated beam through a pupil (a stop in air) in front of the first lens, as
 the back aperture of an objective or a scan mirror. Lenses are centred spheres
@@ -55,6 +56,9 @@ class Light:
         The field angles that are judged, as shares of ``field_deg``.
     fill_factor : float or None
         Of a Gaussian beam: its 1/e^2 width over the lit width. None: evenly lit.
+    own_focus : bool
+        True if the focus is set again for each wavelength, as where one is used at a time; False
+        for one focus for all of them.
     """
 
     semi_diameter_mm: float
@@ -63,6 +67,7 @@ class Light:
     colours_together: bool = True
     relative_fields: tuple[float, ...] = RELATIVE_FIELDS
     fill_factor: float | None = None
+    own_focus: bool = False
 
     @property
     def pupil(self) -> SearchPupil:
@@ -339,7 +344,8 @@ def _at_common_focus(
     eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """What is left of wavefronts at the best common image plane, in waves; that plane's distance
-    behind the last vertex; and what 1 mm of it does to each wavefront, tilt taken out.
+    behind the last vertex (with ``Light.own_focus`` that of the reference wavelength); and what
+    1 mm of it does to each wavefront, tilt taken out.
 
     ``eikonal`` [n, fields, wavelengths, rays] is each ray's optical path to the last vertex
     plane less what a plane wave in its direction would add there; for light converging on a
@@ -369,11 +375,14 @@ def _at_common_focus(
     eikonal = eikonal - product(eikonal, sine) / tilt_size * sine
     cosine = cosine - product(cosine, sine) / tilt_size * sine
 
+    judged_together = (1, 3) if light.own_focus else (1, 2, 3)
+
     def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        return (a * b * weights).sum(axis=(1, 2, 3))
+        return (a * b * weights).sum(axis=judged_together, keepdims=True)
 
     focus_mm = -over_all(eikonal, cosine) / over_all(cosine, cosine)
-    return eikonal + focus_mm[:, None, None, None] * cosine, focus_mm, cosine
+    of_reference = focus_mm[:, 0, light.reference if light.own_focus else 0, 0]
+    return eikonal + focus_mm * cosine, of_reference, cosine
 
 
 def trace(
@@ -622,12 +631,15 @@ def third_order(
 
             wave = wave - product(wave, tilt) / product(tilt, tilt) * tilt
 
-            def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                return np.einsum("nfwi,ij,nfwj->n", a, covariance, b, optimize=True)
+            def by_wavelength(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                return np.einsum("nfwi,ij,nfwj->nw", a, covariance, b, optimize=True)
 
-            focus = -over_all(wave, defocus) / over_all(defocus, defocus)
-            wave = wave + focus[:, None, None, None] * defocus
-            merit = np.sqrt(over_all(wave, wave) / (wavelength_count * len(fields)))
+            slope, curve = by_wavelength(wave, defocus), by_wavelength(defocus, defocus)
+            if not light.own_focus:
+                slope, curve = (each.sum(axis=1, keepdims=True) for each in (slope, curve))
+            wave = wave - (slope / curve)[:, None, :, None] * defocus
+            total = by_wavelength(wave, wave).sum(axis=1)
+            merit = np.sqrt(total / (wavelength_count * len(fields)))
         merits.append(np.where(np.isfinite(merit), merit, NO_RESULT))
         uses.append(np.where(np.isfinite(rim_use), rim_use, 9.0))
         sizes.append(spherical_sizes / 8.0 / light.wavelengths_mm[reference])

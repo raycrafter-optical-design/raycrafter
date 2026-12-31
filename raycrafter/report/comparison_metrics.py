@@ -309,11 +309,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
                 else ""
             )
             if row.name == PRACTICE and PRACTICE_LOW in metrics[index]:
-                low, high = metrics[index][PRACTICE_LOW], metrics[index][PRACTICE_HIGH]
-                delta = (
-                    f'<span class="delta">eight builds in ten: {low:.2f} to {high:.2f}</span>'
-                    + delta
-                )
+                low = metrics[index][PRACTICE_LOW]  # as the list and a tolerance report have it
+                delta = f'<span class="delta">9 builds in 10 reach {low:.2f}</span>' + delta
             if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
                 delta += " <small>objective not counted</small>"
             if row.name == LIGHT_COLLECTED and OF_ALL_THE_GUIDE_SENDS in metrics[index]:

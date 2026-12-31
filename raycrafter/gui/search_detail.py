@@ -33,11 +33,13 @@ from raycrafter.core.search_report import (
     SearchReport,
     design_figures,
     length_words,
+    nine_in_ten_words,
     practice_words,
 )
 from raycrafter.gui.design_drawing import DesignPicture
 from raycrafter.gui.search_curve import CurveView, worst_words
 from raycrafter.gui.search_list import DOT
+from raycrafter.gui.search_uses import UsesMap
 from raycrafter.gui.style import section_label, serif_family
 
 BETWEEN_FIGURES = "&nbsp;\u00b7&nbsp; "
@@ -139,6 +141,7 @@ class DesignPane(QFrame):
         self.picture = DesignPicture(96)
         self.verdict = words_label()
         self.curve = CurveView(upright=False)
+        self.uses = UsesMap()
         self.facts = FactGrid(FACT_COLUMNS)
         self.build = words_label()
         self.closer_button = QPushButton("Look closer")
@@ -157,6 +160,7 @@ class DesignPane(QFrame):
         column.addWidget(self.picture, 1)
         column.addWidget(self.verdict)
         column.addWidget(self.curve)
+        column.addWidget(self.uses)
         column.addWidget(rule())
         column.addWidget(self.facts)
         self.build_rule = rule()
@@ -221,10 +225,10 @@ def verdict_words(report: SearchReport, design: ReportedDesign) -> str:
     if design.low is not None and design.high is not None and report.range_words:
         low, high = measure.text(design.low), measure.text(design.high)
         limits = f"{low} to {high}" if low != high else f"{low} in every case"
-        text += (
-            f'<br><span style="color: {palette.TEXT_SECONDARY};">'
-            f"{escape(report.range_words)}: {limits}</span>"
-        )
+        said = f"{report.range_words}: {limits}"
+        if nine_in_ten_words(measure, design):
+            said = f"The typical build. 9 builds in 10 reach {low}"
+        text += f'<br><span style="color: {palette.TEXT_SECONDARY};">{escape(said)}</span>'
     return text
 
 
@@ -276,10 +280,14 @@ class CloseLook(QWidget):
         self.picture = DesignPicture(110)
         self.curve = CurveView(upright=True)
         self.curve.setFixedWidth(CURVE_PX)
+        self.uses = UsesMap()
         self.shown = QHBoxLayout()
         self.shown.setSpacing(24)
         self.shown.addWidget(self.picture, 1)
-        self.shown.addWidget(self.curve)
+        figures = QVBoxLayout()
+        figures.addWidget(self.curve, 1)
+        figures.addWidget(self.uses)
+        self.shown.addLayout(figures)
         self.parts = QGridLayout()
         self.parts.setHorizontalSpacing(16)
         self.parts.setVerticalSpacing(5)

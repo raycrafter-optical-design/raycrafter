@@ -28,7 +28,7 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
-from raycrafter.core.found_on_bench import parallel_on_the_whole, put_on_bench
+from raycrafter.core.found_on_bench import parallel_on_the_whole
 from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.imaging_search import advice_for_object, imaging_light, with_object_points
 from raycrafter.core.optic_builder import build_optic
@@ -44,9 +44,10 @@ from raycrafter.core.relay_measures import (
 )
 from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.relay_result import RelayDesign, over_the_wander_limit, relay_name
-from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
+from raycrafter.core.scan_lens_measures import measure_scan, refocus_evenly, scan_measures
 from raycrafter.core.scan_lens_request import ScanLensRequest, less_mirror_room
 from raycrafter.core.scan_lens_result import ScanDesign
+from raycrafter.core.scan_lens_search import put_scan_lens_on_bench
 from raycrafter.core.search_finish import advise_designs
 from raycrafter.core.search_limits import compared_notes, space_and_pulse
 from raycrafter.core.search_report import OWN
@@ -119,7 +120,7 @@ def scan_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, mirror_mm)
     refocus_evenly(state, light)
-    measures = measure(state, light, catalog)
+    measures = measure_scan(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     scan = scan_measures(state, light, measures, catalog)
@@ -399,7 +400,7 @@ def finished(
     if isinstance(design, RelayDesign):
         relay_search._put_on_bench([design], request)
     elif isinstance(design, ScanDesign):
-        put_on_bench(design, tube_lens_search._light(request), request.scanner)
+        put_scan_lens_on_bench(design, request)
 
 
 # ------------------------------------------------------------------------- to first order

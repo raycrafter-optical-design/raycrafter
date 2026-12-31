@@ -57,7 +57,7 @@ def test_a_job_finds_a_design_that_load_project_opens(server, tmp_path):
         status = call(server, "scan_lens_search_status", {"job_id": started["job_id"]})
     assert status["state"] == "done", status
     result = call(server, "scan_lens_search_result", {"job_id": started["job_id"]})
-    (design,) = result["designs"]
+    design, *_for_together = result["designs"]
     assert design["lenses"] == 2 and design["field"].startswith("The field is")
     assert result["achromat_pair"]["scan"]["evenness"] < 0.9
     opened = call(server, "load_project", {"file_path": design["project_file"]})

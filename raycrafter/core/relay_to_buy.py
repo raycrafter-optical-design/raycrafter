@@ -163,7 +163,7 @@ def _pair_to_buy(
             catalog, parts, gap_mm, mirror_mm, request, *focal_lengths_mm
         )
         focus_relay(state, light)
-        lowest, through, _ = field_at_a_glance(state)
+        lowest, through, _ = field_at_a_glance(state, light)
         if best is None or lowest * through > best[0]:
             best = (lowest * through, state, gap_mm, mirror_mm, objective_mm)
     assert best is not None

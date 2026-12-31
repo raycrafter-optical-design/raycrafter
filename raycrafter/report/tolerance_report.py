@@ -54,6 +54,7 @@ from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
+from raycrafter.report.tolerance_light import light_words
 from raycrafter.report.tolerance_summary import (
     END_OF_RANGE,
     headline,
@@ -209,11 +210,13 @@ def build_tolerance_report(
       {generated} by RayCrafter in {result.seconds:.0f} s</p>
     <h1 class="finding">{html.escape(finding)}</h1>
     <p class="finding-context">{html.escape(finding_context)}</p>
+    <p class="finding-context"><b>Light</b>: {html.escape(light_words(result, state))}.</p>
   </header>"""
     readings = {
         "verdict": "The design is blurred before any build error"
         if advice.design_is_blurred
-        else f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}",
+        else f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}, "
+        f"the typical build {advice.median_strehl:.2f}",
         "errors": f"{len(result.sensitivity)} errors tested, each alone at its tolerance",
     }
     if result.monte_carlo is not None:

@@ -168,7 +168,9 @@ def test_two_bought_lenses_that_do_better_come_first(result):
     assert said.startswith("TWO BOUGHT SCAN LENSES DO BETTER THAN EVERY DESIGN FOUND: two LSM54")
     assert "is not known and not counted" in said
     words = scan_relay_adapter._twice_words(result)
-    assert words.startswith("Two bought scan lenses do better than every design found: two LSM54")
+    assert words.startswith(
+        "Two pre-built scan lenses do better than every design found: two LSM54"
+    )
     # The better one first: nothing in the window's summary, but a sentence for scripts
     good = replace(result, designs=[twice], scan_lens_twice=best)
     assert not beats_the_best(twice, best) and scan_relay_adapter._twice_words(good) == ""
@@ -186,7 +188,7 @@ def test_two_bought_lenses_that_break_a_limit_or_lose_light_are_not_called_bette
     assert "do better" in words and "not all that was asked is kept" in words
     none = replace(result, designs=[], by_lens_count=[], lens_count_advice="", request=tight)
     why = scan_relay_adapter._nothing("", none, reporter_of_the_window(tight)).report.why_nothing
-    assert "Two bought scan lenses, to compare with" in why and "lenses do:" not in why
+    assert "Two pre-built scan lenses, to compare with" in why and "lenses do:" not in why
 
     cut = replace(twice, measures=replace(twice.measures, light_through=0.8))
     best = result.designs[0]
@@ -229,7 +231,7 @@ def test_the_summary_is_short_and_what_it_leaves_out_is_said_elsewhere(result):
     report = scan_relay_adapter._report("", result, reporter_of_the_window()).report
     summary = report.summary
     assert len(summary) < 420  # three lines of a window 1040 pixels wide
-    order = ["Two bought scan lenses do better", "Best design"]
+    order = ["Two pre-built scan lenses do better", "Best design"]
     assert summary.startswith(order[0]) and order[1] in summary
     assert "errors in their own making not counted" in summary
     assert not any(each.part_number in summary for each in report.designs[0].parts)
@@ -243,7 +245,7 @@ def test_with_no_design_the_others_are_shown_all_the_same(result):
     found = scan_relay_adapter._nothing("", none, reporter_of_the_window())
     report = found.report
     assert not report.designs and report.try_instead
-    assert "Two bought scan lenses do: two LSM54" in report.why_nothing
+    assert "Two pre-built scan lenses do: two LSM54" in report.why_nothing
     assert {PLOSSLS_KEY, TWICE_KEY} <= {each.key for each in report.beside} == set(found.benches)
     # They were not judged alike when the search was ended
     ended = scan_relay_adapter._nothing(
@@ -261,10 +263,10 @@ def test_the_window_has_a_row_for_each_and_no_tile(result):
     assert {PLOSSLS_KEY, TWICE_KEY} <= set(LIST_ONLY_KEYS)
     assert "Others bought twice: Thorlabs SL50-2P2" in beside[TWICE_KEY].notes[1]
     assert "beyond the maker's data (11.5\u00b0)" in beside[TWICE_KEY].notes[1]
-    assert found.report.summary.startswith("Two bought scan lenses do better")
+    assert found.report.summary.startswith("Two pre-built scan lenses do better")
     assert {PLOSSLS_KEY, TWICE_KEY} <= set(found.benches)
     assert beside[PLOSSLS_KEY].title == "Two Plossl pairs"
-    assert beside[TWICE_KEY].title == "Two bought lenses"
+    assert beside[TWICE_KEY].title == "Two pre-built scan lenses"
 
 
 def test_at_another_magnification_no_scan_lens_is_bought_twice():

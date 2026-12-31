@@ -36,6 +36,7 @@ from raycrafter.core.searched_design import (
     PlacedPart,
     _plain,
     _selected,
+    focus_each_wavelength,
     measure,
     reported_fields,
     set_light,
@@ -201,7 +202,7 @@ def with_ideal_objective(
 
 def focus_relay(state: OpticalState, light: Light) -> None:
     """Put the image behind the ideal lens where the worst angle and colour is best: the one focus
-    for all."""
+    for all. (With ``Light.own_focus`` the figures are with one for each: ``measure_relay``.)"""
     refocus_evenly(state, light)
 
 
@@ -295,6 +296,8 @@ def measure_relay(
 
     measures = measure(state, light, catalog)
     count = len(light.wavelengths_nm)
+    if light.own_focus:
+        focus_each_wavelength(measures, state, count)
     edge = (len(reported_fields(light)) - 1) * count
     objective = state.elements[-1]
     lenses = state.elements[:-1]

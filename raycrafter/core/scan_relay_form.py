@@ -402,7 +402,10 @@ def relay_colours_words(values: Values) -> tuple[str, str]:
     if len(found) < 3:
         return colours_words(values)
     named = f"{found[0]:g}, {found[1]:g} and {found[2]:g} nm"
-    return f"Looked at {named}", "All are judged in one focus, at every angle."
+    return (
+        f"Looked at {named}",
+        "Each in its own focus, and every two in one: choose above the results.",
+    )
 
 
 def three_wavelengths(values: Values) -> tuple[float, ...]:

@@ -63,7 +63,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
-        even, flat, telecentric field. Runs in the background, 1 to 16 minutes (less with
+        even, flat, telecentric field. Runs in the background, 1 to 30 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 
@@ -72,8 +72,9 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         list_scanners, for its largest scan angle; null: give field_deg); field_deg, the largest
         angle of the beam to the axis, half the optical scan angle peak to peak (13 for the
         CRS 8 kHz); beam_diameter_mm, the collimated beam at the scan mirror (4);
-        wavelengths_nm (920, 980, 1040), used one at a time unless colours_together is true (then
-        lateral colour counts). One flat image plane serves all of them.
+        wavelengths_nm (920, 980, 1040), used one at a time, the focus set for each, unless
+        colours_together is true (then one flat image plane serves all and lateral colour counts).
+        One at a time, as_built.in_one_focus says what each two and all of them do at once.
 
         The mirror: least_mirror_room_mm (18), the least distance from the middle of the mirror
         to the first glass. 18 is only an assumption, and the best designs often use all of it:

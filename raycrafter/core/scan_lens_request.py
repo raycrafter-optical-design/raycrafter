@@ -56,8 +56,9 @@ class ScanLensRequest(TubeLensRequest):
         which is as much as the mirror itself turns from end to end. None: ``scanner``'s
         largest.
     colours_together : bool
-        False to start with: a laser is tuned to one wavelength at a time, so each may land at
-        its own height. One flat image plane serves all of them either way.
+        False to start with: a laser is tuned to one wavelength at a time. The focus is then set
+        for each, and each may land at its own height; what a design does with two or all of them
+        at once, on one flat image plane, is reported beside (``AsBuilt.in_one_focus``, #636).
     pupil_distance_mm : None
         Not used: the search puts the mirror where each design wants it.
     longest_mm : float or None
@@ -108,6 +109,11 @@ class ScanLensRequest(TubeLensRequest):
     telecentric_limit_deg: float = 1.0
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
+
+    @property
+    def one_at_a_time(self) -> bool:
+        """True if the focus is set again for each wavelength."""
+        return not self.colours_together and len(self.wavelengths_nm) > 1
 
     @property
     def lit_diameter_mm(self) -> float:

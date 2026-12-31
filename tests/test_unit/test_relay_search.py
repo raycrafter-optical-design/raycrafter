@@ -125,7 +125,8 @@ def test_errors_of_scan_lens_and_tube_lens_add(task_and_lenses):
 
 
 def test_designs_keep_what_is_asked(result):
-    assert 1 <= len(result.designs) <= 2
+    # Two were asked for, and up to two more are best with all wavelengths in one focus
+    assert 1 <= len(result.designs) <= 2 + relay_search.TOGETHER_LISTED
     for design in result.designs:
         relay, measures = design.relay, design.measures
         assert relay.magnification == pytest.approx(5.0, rel=0.02)
