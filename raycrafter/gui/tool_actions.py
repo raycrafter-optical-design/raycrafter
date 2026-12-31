@@ -73,6 +73,7 @@ from raycrafter.core.obstructions import obstruction_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.plate_tilt import is_flat_plate, tilt_angles_deg
 from raycrafter.core.return_pass import is_met_twice, layout
+from raycrafter.core.scanners import beam_fill
 from raycrafter.core.state import (
     AnyElement,
     Detector,
@@ -166,6 +167,7 @@ class ToolActions:
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.aperture_rectangle_changed.connect(self.on_aperture_rectangle_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
+        self.bar.mirror_settings.fill_changed.connect(self.scanner_tool.on_fill_chosen)
         self.bar.obstruction_settings.settings_changed.connect(self.on_obstruction_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
@@ -499,7 +501,10 @@ class ToolActions:
             sends_back = places is not None and index == places.mirror
             held = MET_TWICE_TIP if is_met_twice(state, index) else ""
             self.bar.mirror_settings.show_mirror(
-                mirror, SENDS_BACK_TIP if sends_back else held, sends_back=sends_back
+                mirror,
+                SENDS_BACK_TIP if sends_back else held,
+                sends_back=sends_back,
+                beam_fill=None if mirror.scan is None else beam_fill(state),
             )
 
     def on_mirror_changed(self, settings: dict) -> None:

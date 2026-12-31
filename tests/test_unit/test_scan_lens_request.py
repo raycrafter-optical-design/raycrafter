@@ -23,7 +23,9 @@ def test_only_the_focal_length_is_needed():
     assert request.wavelengths_nm == (920.0, 980.0, 1040.0) and not request.colours_together
     assert request.most_mirror_distance_mm == 75.0 and request.longest_mm == 125.0
     assert request.least_room_behind_mm == 15.0 and request.largest_diameter_mm == 52.0
-    assert request.clear_diameter_needed_mm == pytest.approx(4.0 + 2 * 18.0 * 0.23087, abs=0.01)
+    assert request.clear_diameter_needed_mm == pytest.approx(
+        5.4 + 2 * 18.0 * 0.23087, abs=0.01
+    )  # the scanner's face
     assert checked_scan(request) == request  # as when a filled-in one is sent again
 
 

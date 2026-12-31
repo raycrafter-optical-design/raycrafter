@@ -27,6 +27,7 @@ from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.image_scene import F_THETA, ImageScene
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_measures import share_inside
 from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.scanner_figures import setting_steps
@@ -58,6 +59,7 @@ LOSS = 0.05  # what a part off its place may cost in "to lose at most"
 SCAN_POINTS = 9  # of the footprints
 MOST_THREADS = 3
 CURVES = ("source", "source_along", "lens", "lens_along")  # of ``KINDS``: those with a chart
+MIRROR_CURVES = ("tilt", "turn")  # and beside curved mirrors, which mind these most
 CURVE_REACH, LEAST_REACH = 2.0, 0.2  # how far it goes: this many times the limit, or this (mm)
 BETTER_THAN_PERFECT = (
     " Some builds do better than that: an error can happen to cancel some of a design\u2019s own aberration, or "
@@ -168,16 +170,21 @@ def study(
     """Work out everything that the page says of these designs: name, note, bench, the design as the search
     judged it (the same, or without the scan mirror of the bench), and what the search knows."""
     threads = max(1, min(MOST_THREADS, (os.cpu_count() or 2) // 2))
+    has_parabolas = any(is_parabola(part) for each in designs for part in each[3].elements)
+    kinds = CURVES + MIRROR_CURVES * has_parabolas
     with ThreadPoolExecutor(threads) as pool:
-        return list(pool.map(lambda job: _studied(job[0], job[1], scene), enumerate(designs)))
+        return list(
+            pool.map(lambda job: _studied(job[0], job[1], scene, kinds), enumerate(designs))
+        )
 
 
 def _studied(
     number: int,
     design: tuple[str, str, OpticalState, OpticalState, SearchFigures],
     scene: ImageScene,
+    kinds: Sequence[str],
 ) -> ImagingDesign:
-    """One design of ``study``."""
+    """One design of ``study``, with a curve for each of ``kinds`` of error."""
     name, note, state, judged, figures = design
     colours = figures.wavelengths_nm or tuple(
         sorted({light.wavelength_nm for light in judged.fields})
@@ -191,7 +198,7 @@ def _studied(
         )
     costs = [] if errors is None else errors.costs()
     curves = {}
-    for key in CURVES if errors is not None else ():
+    for key in kinds if errors is not None else ():
         limits = [CURVE_REACH * cost.limit for cost in costs if cost.kind == key]
         curves[key] = errors.curve(KIND[key], max([LEAST_REACH, *limits]))
     beams = None
@@ -295,7 +302,9 @@ def verdict(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str]:
         lines.append(f"The one error that costs the most: {'; '.join(minds)}.")
     scanner_lines = _scanner_lines(designs, scene)
     light = "" if scanner_lines else _light_line(designs, scene)
-    lines += filter(None, [*scanner_lines, light, _symmetry_line(designs)])
+    lines += filter(
+        None, [*scanner_lines, light, _parabolas_line(designs), _symmetry_line(designs)]
+    )
     if scanner_lines:
         return lines
     if all(each.reach_set is not None for each in designs):
@@ -396,6 +405,18 @@ def _light_line(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     return (
         f"<b>Centre the scanner:</b> {off_mm:g} mm off, it moves the beam across the {scene.goes_onto}, and the light "
         f"that misses it is lost: {listed(found)}. The Strehl ratio does not show this."
+    )
+
+
+def _parabolas_line(designs: Sequence[ImagingDesign]) -> str:
+    """Of relays of off-axis parabolas (#631): that their figures are for one direction of the scan."""
+    found = [each.badge for each in designs if any(map(is_parabola, each.state.elements))]
+    if not found:
+        return ""
+    return (
+        f"<b>{listed(found)} must be scanned in one direction only</b>, that of the scanner in front on the bench it "
+        "is from, and is judged for that one: the next mirror adds the other direction behind the relay. With both "
+        "scanners in front of them, off-axis parabolas may do far worse."
     )
 
 
@@ -902,7 +923,7 @@ def costs_table(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
     return table(designs, rows, "Strehl ratio lost") + (
         '<p class="said">Each error alone, at the end of its limit and in the worse direction, with '
         f"{_set_anew(scene)} set anew and all else in its place: \u22120.05 takes 0.90 to 0.85. Of several "
-        "lenses, the one that minds it most is given. In the simulated builds every part has all of its "
+        "parts, the one that minds it most is given. In the simulated builds every part has all of its "
         "errors at once, each drawn evenly within its limit.</p>"
     )
 
@@ -914,7 +935,7 @@ def curve_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         return ""
     y_range = max(0.0, 0.1 * math.floor(10.0 * min(map(np.min, found)))), 1.0
     cards = []
-    for key in CURVES:
+    for key in CURVES + MIRROR_CURVES:
         if key == "source" and scene.is_relay and scene.aperture_mm:
             cards += _light_card(designs, scene)
             continue
@@ -925,7 +946,7 @@ def curve_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         limits = {cost.limit for each in shown for cost in each.costs if cost.kind == key}
         furthest = max(float(each.curves[key][0][-1]) for each in shown)
         chart = Chart(
-            f"off its place ({kind.unit})",
+            f"{'off its angle' if key in MIRROR_CURVES else 'off its place'} ({kind.unit})",
             f"Strehl ratio, worst {'colour' if scene.is_parallel else 'place'}",
             (0.0, furthest),
             y_range,
@@ -950,7 +971,7 @@ def curve_charts(designs: Sequence[ImagingDesign], scene: ImageScene) -> str:
         cards.append(
             card(
                 kind.name.format(scene.source_name),
-                "" if kind.of_source else "The lens that minds it most",
+                "" if kind.of_source else "The part that minds it most",
                 f'{chart_html(chart)}<div class="rooms">To lose at most {LOSS:g}: {rooms}</div>',
                 "span-3",
             )

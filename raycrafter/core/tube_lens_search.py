@@ -59,7 +59,7 @@ from raycrafter.core.oriented_lenses import (
     lenses_for_search,
 )
 from raycrafter.core.own_design_parabolas import is_parabola
-from raycrafter.core.relay_request import RelayRequest
+from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
     BestSoFar,
@@ -79,6 +79,7 @@ from raycrafter.core.search_limits import (
     task_limits,
     why_over_limits,
 )
+from raycrafter.core.search_pupil import fill_factor
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -238,10 +239,13 @@ def _light_at(request: TubeLensRequest, focal_mm: float) -> Light:
 
 def _light(request: TubeLensRequest) -> Light:
     return Light(
-        request.beam_diameter_mm / 2.0,
+        request.lit_diameter_mm / 2.0,
         request.field_deg,
         request.wavelengths_nm,
         request.colours_together,
+        fill_factor=fill_factor(
+            request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
+        ),
     )
 
 
@@ -629,7 +633,13 @@ def _scanner_setter(design: FoundDesign, request: AnyRequest) -> ScannerSetter:
     if relay is None or not isinstance(request, RelayRequest):
         return ScannerSetter(design.state, limits, moves)
     return ScannerSetter(
-        design.state, limits, moves, True, request.takes_beam_mm, float(relay.beam_mm)
+        design.state,
+        limits,
+        moves,
+        True,
+        request.takes_beam_mm,
+        float(relay.lit_mm),
+        light_of(request).fill_factor,
     )
 
 

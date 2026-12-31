@@ -53,6 +53,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
@@ -60,7 +61,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         Optics): parallel light in, parallel light out. Runs in the background, 1 to 4 minutes; returns
         a job_id at once. It does not use or change the design on the bench.
 
-        Needed: beam_in_mm (an evenly lit beam's diameter; a Gaussian's at 1/e^2), and
+        Needed: beam_in_mm (at 1/e^2 for a Gaussian beam), and
         beam_out_mm or ratio (3 for 3x, under 1 for a reducer). Check with the user:
         wavelengths_nm (920, 980, 1040); one_spacing: true if all of them are used at one spacing
         of the lenses, false if it is set again for each; longest_mm, first glass to last (200, or
@@ -78,6 +79,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         use; designs: how many to return (10). as_built false skips the simulated builds: a
         quick look, ranked on paper only.
         adjustments false skips looking for compensators in each design (a minute in all).
+        beam_profile: "gaussian" (default; the beam's width is then that at 1/e^2) or "uniform" (evenly lit).
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
@@ -99,6 +101,7 @@ def beam_expander_job_tools(jobs: BeamExpanderJobs) -> list[Callable]:
         """
         request = ExpanderRequest(
             beam_in_mm=beam_in_mm,
+            beam_profile=beam_profile,
             beam_out_mm=beam_out_mm,
             ratio=ratio,
             wavelengths_nm=tuple(wavelengths_nm or (920.0, 980.0, 1040.0)),

@@ -147,7 +147,7 @@ def expander_judged(
     catalog = load_catalog() if catalog is None else catalog
     _check_two_lenses(own)
     assert request.ratio is not None and request.longest_mm is not None
-    light = Light(0.5 * request.beam_in_mm, 0.0, tuple(request.wavelengths_nm), False)
+    light = request.light
     start = in_light(own, light, 0.0, PLANE_BEHIND_MM)
     start, _moved = _parallel_to_first_order(start, light, None)
     try:

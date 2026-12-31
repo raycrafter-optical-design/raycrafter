@@ -342,7 +342,10 @@ def test_a_scan_lens_search_from_values_to_report(monkeypatch):
     assert heading == "Telecentric, to within 1\u00b0"
     assert "a right angle at every scan angle" in words and "tube lens" in words
     assert form.problem({**values, "angle_deg": 20.0})[0] == "angle"  # more than the scanner turns
-    assert "lost" in form.hints({**values, "beam_mm": 9.0})["beam"]
+    assert "too wide" in form.hints({**values, "beam_mm": 9.0})["beam"]
+    assert form.hints({**values, "beam_mm": 4.0})["beam"].startswith("fill 73 %, power ")
+    assert form.hints({**values, "scanner": ""}).get("beam") is None  # nothing to fill
+    assert "fill 73 %" in form.asked({**values, "beam_mm": 4.0})
 
 
 def test_a_light_search_from_values_to_report(few_collecting_lenses):

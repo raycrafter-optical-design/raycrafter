@@ -28,6 +28,7 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
+from raycrafter.core.scanner_parts import part_beam_fill
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -65,6 +66,7 @@ from raycrafter.core.search_objective import (
     tube_lens_mm,
     unconfirmed_words,
 )
+from raycrafter.core.search_pupil import EVEN, GAUSSIAN
 from raycrafter.core.search_sketch import (
     MIRROR,
     REAR_FOCAL_PLANE,
@@ -109,6 +111,39 @@ USUAL_CUBE = "DFM1/M"
 
 
 # ------------------------------------------------------------------- shared rows
+
+
+def profile_box() -> Box:
+    """How a laser beam is lit across. Searches of before #632 were all judged in even light."""
+    return Box(
+        BEAM_PROFILE,
+        CHOICE,
+        GAUSSIAN,
+        choices=((GAUSSIAN, "at 1/e\u00b2, Gaussian"), (EVEN, "evenly lit")),
+        tip="The beam's profile",
+        before=lambda _values: EVEN,
+    )
+
+
+def profile_of(values: Values) -> str:
+    """The profile asked for."""
+    return str(values.get(BEAM_PROFILE, EVEN))
+
+
+def profile_words(values: Values) -> str:
+    """The profile in the line of what is asked, and how the beam fills the scanner."""
+    kind = "Gaussian" if profile_of(values) == GAUSSIAN else "evenly lit"
+    return ", ".join(filter(None, [kind, fill_words(values)]))
+
+
+def fill_words(values: Values) -> str:
+    """How the beam fills the scanner chosen, as the bench has it (#635); "" with none."""
+    if not values.get("scanner"):
+        return ""
+    fill = part_beam_fill(values["scanner"], values["beam_mm"], profile_of(values))
+    if fill is None:
+        return ""
+    return f"fill {fill.fill_percent} %, power {fill.power_percent} %"
 
 
 def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> Row:
@@ -482,6 +517,7 @@ FROM_THE_BACK = "from the back of the objective"
 DRAWN_AT_SHARE = 0.4  # of the focal length: where the drawing has the first lens if any will do
 LARGEST_ANGLE_DEG, LARGEST_SCAN_DEG = 30.0, 40.0
 BACK_APERTURE = "Back aperture diameter"  # of the objective
+BEAM_PROFILE = "beam_profile"
 BEAM_DIAMETER = "Beam diameter"  # of the laser, on the scanning mirror
 TOO_SHORT = "Too short for this focal length"
 
@@ -707,7 +743,7 @@ def scan_lens_form() -> SearchForm:
             Row(
                 "beam",
                 BEAM_DIAMETER,
-                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
+                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1), profile_box()),
                 "on the scanning mirror",
                 held=EXACTLY,
             ),
@@ -743,7 +779,8 @@ def scan_lens_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm, "
+            f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm "
+            f"({profile_words(values)}), "
             f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -797,7 +834,7 @@ def expander_form() -> SearchForm:
             Row(
                 "in",
                 "Beam in",
-                (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),),
+                (number("in_mm", 2.0, " mm", (0.1, 100.0), 1), profile_box()),
                 "its diameter",
                 held=EXACTLY,
             ),
@@ -832,7 +869,7 @@ def expander_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"{values['in_mm']:g} mm to {values['out_mm']:g} mm, "
+            f"{values['in_mm']:g} mm to {values['out_mm']:g} mm ({profile_words(values)}), "
             f"{in_words(values)}, at most {values['longest']:g} mm long"
         ),
         outlook=lambda values: [

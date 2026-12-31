@@ -63,6 +63,7 @@ class ScanLensMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
@@ -150,6 +151,8 @@ class ScanLensMethods:
         adjustments : bool
             False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        beam_profile : str
+            "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -201,6 +204,7 @@ class ScanLensMethods:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             wavelengths_nm=as_list(wavelengths_nm),
             colours_together=colours_together,
             least_mirror_room_mm=least_mirror_room_mm,

@@ -6,7 +6,7 @@
 `l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
 `whitebox.json.gz`, `scanners.json.gz`, `off_axis_parabolas.json.gz`, `edmund_mirrors.json.gz`), `scripts/measure_scanners.py`, `scripts/data/scanners.json`,
 `scripts/make_oap_catalogue.py`, `scripts/make_mirror_catalogue.py`,
-`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.lens_search` `c.searched_design` `c.found_on_bench` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
+`c.lens_support` `c.lens_file_reader` `c.lens_shapes` `c.lens_shape_arrays` `c.oriented_lenses` `c.fast_trace` `c.search_pupil` `c.lens_search` `c.searched_design` `c.found_on_bench` `c.tube_lens_request` `c.tube_lens_result` `c.tube_lens_distance` `c.tube_lens_search` `c.mounting_loss` `c.scan_lens_task` `c.scan_lens_combinations` `c.scan_lens_growth` `c.scan_lens_measures` `c.scan_lens_request` `c.scan_lens_result` `c.scan_lens_search` `c.search_limits` `c.build_model` `c.quick_builds` `c.adjustments` `c.lens_counts` `c.search_finish` `c.expander_task` `c.expander_combinations` `c.expander_measures` `c.expander_request` `c.expander_result` `c.expander_search` `c.diode_windows` `c.user_parts` `c.singlet_design` `c.mirror_design` `c.oap_parts` `c.parts_list`, `scripts/make_catalogs.py`.
 Tests: unit `test_discontinued` `test_oap_catalogue` (#481: every part's RFL = 2 f_p / (1 + cos theta) and its vendor's stated size,
 MPD129 / MPD269 equal the Zemax-matched imports, a placed part equals the Mirror tool's mirror with
 the tag, search, `add_mirror(part_number=)`, editing the shape is refused, project and user-part round trips)
@@ -133,6 +133,15 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
     -> `Traced` (RMS wavefront in waves per field and wavelength at one flat plane, tilt and common focus fitted out;
     `rim_use` > 1: light at a rim); `third_order` -> `Sums` (Seidel sums over the real surfaces at the real gaps, each
     wavelength, and `spherical_sizes_waves`); `last_gap_for_focal_length`. A ranking tool, never a result.
+  - `c.search_pupil` (#632): how the searched light lies across the pupil. `Light.semi_diameter_mm` is half the LIT width
+    (`lit_width_mm`: a Gaussian beam goes out to the scanner's face, the back aperture or next mirror, else 1.5 x its 1/e^2 width),
+    `Light.fill_factor` the 1/e^2 width over it (None: even), `Light.beam_mm` the beam's own width. `search_pupil(fill)`: the rays,
+    weights and shape covariances for `fast_trace`, `mounting_loss`, `relay_combinations`; `radial_rule` for the expander's fan.
+    Requests have `beam_profile` and `lit_diameter_mm`; `searched_design.set_light` puts both on the bench, `found_on_bench`
+    turns them back to the 1/e^2 width in front of a scanner. Report `beam_mm`, compute with the lit width.
+    The forms and the line of what is asked give fill and power too (`search_forms.fill_words`, by `scanner_parts.part_beam_fill`, the bench's own
+    `beam_fill` of the part alone, so that both agree, #635): of the whole face, not the clear aperture.
+    `searched_design.shares_through`: light lost is counted by power for a Gaussian beam. Test `test_search_pupil`.
   - `c.lens_search`: `search(SearchTask, lens_count 1..3, progress, stop)` -> (`Found` best first, `Coverage`). All
     pairs traced; all triples (first gap at `FIRST_GAP_SHARES`, last from the focal length) summed, the best
     `TRACED_TRIPLES` traced; first gap of the best `REFINED` moved with real rays (`refine`). The focal length is held
@@ -525,4 +534,6 @@ In `log/catalog.md`: read it only before changing or reversing a decision; add n
   it says nothing of the scanner's place.
 - The Strehl ratio of a relay RISES with the scanner off centre: the ideal lens cuts the beam. The page gives the light
   lost instead (`relay_measures.share_inside`).
+- OAP relays (#631) are judged there along the scan only (`along_y`), as their search did: all round, the design itself is worth 0 and no
+  error costs anything. `turn` is an error of its own; tilt and turn get a chart (`MIRROR_CURVES`) when a design has OAPs.
 - Tests: `test_single_errors`, `test_comparison_imaging`.

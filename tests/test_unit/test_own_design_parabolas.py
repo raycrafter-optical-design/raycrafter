@@ -14,12 +14,20 @@ from raycrafter.core.own_design_adapter import judge
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.quick_builds import strehl_of_build
 from raycrafter.core.search_forms import MIRROR_RELAY, SCAN_AND_TUBE, SCAN_LENS
+from raycrafter.core.single_errors import SingleErrors
 from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.lenscatalog.vendors import load_catalog
 
-# The engine's own light, evenly lit as that of every search
-LIGHT = {"beam_mm": 5.0, "next_mm": 5.0, "angle_deg": 10.0, "from_nm": 790.0, "to_nm": 790.0}
+# The engine's own light, but even, for which the figures below are known
+LIGHT = {
+    "beam_mm": 5.0,
+    "next_mm": 5.0,
+    "angle_deg": 10.0,
+    "from_nm": 790.0,
+    "to_nm": 790.0,
+    "beam_profile": "uniform",
+}
 VALUES = {**scan_relay_adapter.joined_form(to_mirror=True).starting_values(), **LIGHT}
 
 
@@ -144,3 +152,13 @@ def test_a_relay_of_parabolas_and_lenses_is_refused(engine):
 def test_other_searches_say_that_it_is_the_curved_mirrors(engine, search):
     with pytest.raises(ValueError, match="curved mirror, and this search judges lenses only"):
         judge(search, {}, engine)
+
+
+def test_the_comparison_page_shows_what_its_errors_cost(judged):
+    """The page judged it in every direction, where it is worth nothing in some, so that no error cost it
+    anything; and it left out the turn about the axis, which costs the most."""
+    errors = SingleErrors(judged.bench, [790.0], parallel=False)
+    assert errors.designed > 0.99
+    worst = errors.costs()[0]
+    assert (worst.kind, worst.part) == ("turn", "Parabola 1")
+    assert worst.lost > 0.05

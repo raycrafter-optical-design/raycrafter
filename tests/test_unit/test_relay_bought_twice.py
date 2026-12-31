@@ -28,6 +28,7 @@ ASKED = RelayRequest(
     wander_limit_percent=6.0,
     designs=1,
     as_built=False,
+    beam_profile="uniform",  # the figures below are for even light
 )
 FIVE_TIMES = replace(ASKED, back_aperture_mm=20.0, next_mirror=None)
 

@@ -367,7 +367,8 @@ def test_windows_are_no_lenses_of_an_expander():
     design, spacing = expander_of("front", "behind", apart_mm=250.0)
     assert spacing.gap == plain_spacing.gap + 1 == 1
     assert design.gaps_mm[1] == pytest.approx(plain.gaps_mm[0], abs=0.5)
-    assert min(design.expander.strehl) == pytest.approx(min(plain.expander.strehl), abs=0.02)
+    # Where the light starts sets where so aberrated a wavefront is looked at, which counts a little
+    assert min(design.expander.strehl) == pytest.approx(min(plain.expander.strehl), abs=0.03)
     assert design.expander.inner_focus.behind_lens == 1
     assert math.isfinite(design.expander.inner_focus.airy_radius_um)
     assert len(design.expander.decentre_error_mm) == 2

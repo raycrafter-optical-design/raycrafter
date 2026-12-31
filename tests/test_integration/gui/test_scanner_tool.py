@@ -202,6 +202,7 @@ def test_the_specs_name_the_catalogue_figures(application):
     alone = dict(spec_rows(catalogue.find_scanner("GVS002"), 1))
     assert "Shaft spacing" not in alone and "one mirror of a GVS002 pair" in alone["Kind"]
     resonant = dict(spec_rows(catalogue.find_scanner("CRS 8 kHz"), None))
+    assert resonant["Clear aperture"] == "5 \u00d7 7.2 mm"
     assert "kHz" in resonant["Frequency"]
 
 
@@ -559,6 +560,7 @@ def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
     application.processEvents()
     assert state.selected_field.diameter_mm == pytest.approx(2.0 * mirror.half_width_mm)
     assert controls.power_label.text().startswith("power ")
+    assert controls.width_label.text() == f"{state.selected_field.diameter_mm:.1f} mm"
     assert controls.picture.fill is not None and controls.picture.fill.fraction == pytest.approx(
         1.0
     )

@@ -29,6 +29,7 @@ import numpy as np
 from raycrafter.core import fast_trace
 from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 from raycrafter.core.search_limits import TaskLimits
+from raycrafter.core.search_pupil import radial_moments, radial_rule
 
 LEAST_WIDTH_ON_GLASS = 0.2
 SAME_RATIO = 1e-3  # a ratio is taken as the one asked for within this share
@@ -38,13 +39,7 @@ CLEARANCE_MM = 1.0  # the least air between two lenses, on the axis and at the r
 GAP_MARGIN_MM = 0.02
 NO_RESULT = 99.0
 
-# The fan: Gauss-Legendre points in the square of the pupil's radius, which integrate over the
-# disc, then the ray at the edge of the light, which has no weight
-_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(4)
-FAN_HEIGHTS = np.r_[np.sqrt((_NODES + 1.0) / 2.0), 1.0]
-FAN_WEIGHTS = np.r_[_WEIGHTS / 2.0, 0.0]
-# Over the disc, of rho^4 and rho^2 (piston taken out)
-_VARIANCE_FOURTH, _VARIANCE_SQUARE = 4.0 / 45.0, 1.0 / 12.0  # their covariance is 1/12 too
+FAN_POINTS = 4  # rays of the fan that have a weight
 
 
 @dataclass
@@ -69,6 +64,10 @@ class ExpanderTask:
         True if all wavelengths are judged at one setting of the gap; False if it is set for each.
     width_factor : float
         A lens's clear diameter must be this many times the light's width on it.
+    lit_share : float
+        How wide the light is that counts, over ``beam_in_mm``: more than 1 for a Gaussian beam.
+    fill_factor : float or None
+        As ``fast_trace.Light``'s.
     limits : TaskLimits or None
         A free space and a greatest pulse stretching (``search_limits``).
     """
@@ -82,12 +81,34 @@ class ExpanderTask:
     with_focus: bool = False
     one_spacing: bool = True
     width_factor: float = 1.5
+    lit_share: float = 1.0
+    fill_factor: float | None = None
     limits: TaskLimits | None = None
 
     @property
     def reference(self) -> int:
         """The index of the wavelength that the gaps are set for to first order."""
         return len(self.lenses.wavelengths_nm) // 2
+
+    @property
+    def fan(self) -> tuple[np.ndarray, np.ndarray]:
+        """The heights of the rays, over half of ``beam_in_mm``, and their weights: the points of a
+        quadrature over the light (``search_pupil.radial_rule``), then the ray at the beam's own
+        width, which has no weight and gives the ratio."""
+        square, weights = radial_rule(FAN_POINTS, self.fill_factor)
+        return np.r_[self.lit_share * np.sqrt(square), 1.0], np.r_[weights, 0.0]
+
+    @property
+    def variances(self) -> tuple[float, float, float]:
+        """Over the light, the variances of h^4 and of h^2 and their covariance, h being the height
+        over half of ``beam_in_mm``."""
+        _, second, fourth, sixth, eighth = radial_moments(self.fill_factor, 4)
+        share = self.lit_share**2
+        return (
+            float(eighth - fourth**2) * share**4,
+            float(fourth - second**2) * share**2,
+            float(sixth - fourth * second) * share**3,
+        )
 
     @property
     def signs(self) -> tuple[float, ...]:
@@ -215,11 +236,8 @@ class ExpanderTask:
         fourth = (-spherical / 8.0)[:, None] / self.wavelengths_mm
         square = 0.5 * height * slope / self.wavelengths_mm
         square = square - self._best_square(fourth, square)
-        variance = (
-            fourth**2 * _VARIANCE_FOURTH
-            + 2.0 * fourth * square * _VARIANCE_SQUARE
-            + square**2 * _VARIANCE_SQUARE
-        )
+        of_fourth, of_square, of_both = self.variances
+        variance = fourth**2 * of_fourth + 2.0 * fourth * square * of_both + square**2 * of_square
         merit = np.sqrt(np.maximum(variance, 0.0).mean(axis=1))
         merit = np.where(good & np.isfinite(merit), merit, NO_RESULT)
         return ExpanderSums(merit, foci, sizes / 8.0 / self.wavelengths_mm[reference])
@@ -228,9 +246,11 @@ class ExpanderTask:
         """The rho^2 [n, wavelengths] that setting the gap takes out: moving a lens changes the
         light's divergence by the same amount at every wavelength."""
         per_wave = 1.0 / self.wavelengths_mm
+        _, of_square, of_both = self.variances
+        wanted = square + fourth * (of_both / of_square)
         if not self.one_spacing:
-            return square + fourth
-        common = ((square + fourth) * per_wave).sum(axis=1) / (per_wave**2).sum()
+            return wanted
+        common = (wanted * per_wave).sum(axis=1) / (per_wave**2).sum()
         return common[:, None] * per_wave
 
     def trace(self, combination: np.ndarray, gaps_mm: np.ndarray, chunk: int = 20_000):
@@ -246,9 +266,10 @@ class ExpanderTask:
     def _trace(self, combination: np.ndarray, gaps_mm: np.ndarray) -> ExpanderRays:
         lenses = self.lenses
         count, wavelength_count = len(combination), len(lenses.wavelengths_nm)
-        shape = (count, wavelength_count, len(FAN_HEIGHTS))
+        heights, weights = self.fan
+        shape = (count, wavelength_count, len(heights))
         semi_mm = 0.5 * self.beam_in_mm
-        y = np.broadcast_to(semi_mm * FAN_HEIGHTS, shape).copy()
+        y = np.broadcast_to(semi_mm * heights, shape).copy()
         z = np.zeros(shape)  # from the vertex of the surface that comes next
         sine, cosine = np.zeros(shape), np.ones(shape)
         path = np.zeros(shape)
@@ -260,7 +281,7 @@ class ExpanderTask:
                 which = combination[:, place]
                 if place:
                     z = z - gaps_mm[:, place - 1][:, None, None]
-                    slope_last = (sine / cosine)[:, self.reference, 0] / FAN_HEIGHTS[0]
+                    slope_last = (sine / cosine)[:, self.reference, 0] / heights[0]
                 for slot in range(MAX_SURFACES):
                     curvature = lenses.curvatures[which, slot][:, None, None]
                     index_after = lenses.indices[which, slot][:, :, None]
@@ -273,10 +294,9 @@ class ExpanderTask:
                     y = y + step * sine
                     z = step * cosine
                     path = path + index_before * step
-                    widest = np.abs(y[:, self.reference]).max(axis=1)
-                    rim_use = np.maximum(
-                        rim_use, widest * self.width_factor / lenses.clear_radius[which]
-                    )
+                    reach = np.abs(y[:, self.reference])
+                    widest = np.maximum(reach[:, -1] * self.width_factor, reach.max(axis=1))
+                    rim_use = np.maximum(rim_use, widest / lenses.clear_radius[which])
                     normal_y, normal_z = -curvature * y, 1.0 - curvature * z
                     cos_in = normal_y * sine + normal_z * cosine
                     index_ratio = index_before / index_after
@@ -293,19 +313,19 @@ class ExpanderTask:
             square = 0.5 * y * y / self.wavelengths_mm[None, :, None]
 
             def centred(values: np.ndarray) -> np.ndarray:
-                return values - (values * FAN_WEIGHTS).sum(axis=-1, keepdims=True)
+                return values - (values * weights).sum(axis=-1, keepdims=True)
 
             wave, square = centred(wave), centred(square)
             axes = (1, 2) if self.one_spacing else (2,)
-            vergence = (wave * square * FAN_WEIGHTS).sum(axis=axes, keepdims=True) / (
-                square * square * FAN_WEIGHTS
+            vergence = (wave * square * weights).sum(axis=axes, keepdims=True) / (
+                square * square * weights
             ).sum(axis=axes, keepdims=True)  # 1/mm: 1 over the distance the light seems to be from
             left = wave - vergence * square
-            rms = np.sqrt((left * left * FAN_WEIGHTS).sum(axis=-1))
+            rms = np.sqrt((left * left * weights).sum(axis=-1))
             # A longer last gap changes the slope behind by (power of the last lens) x (slope
             # in front of it) per mm, at the height of the light there
             power = lenses.power[combination[:, -1], self.reference]
-            edge = y[:, self.reference, 0] / FAN_HEIGHTS[0]
+            edge = y[:, self.reference, 0] / heights[0]
             per_mm = -power * slope_last / edge
             change = -vergence.reshape(count, -1).mean(axis=1) / per_mm
             ratio = np.abs(y[:, self.reference, -1]) / semi_mm

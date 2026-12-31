@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import expander_measures, quick_builds
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms
@@ -43,6 +44,7 @@ KINDS = (
     ErrorKind("lens", ACROSS, False, "Lens off centre", "mm"),
     ErrorKind("lens_along", ("gap_mm",), False, "Lens along the axis", "mm"),
     ErrorKind("tilt", TILTS, False, "Lens or mirror tilted", "\u2032", 60.0),
+    ErrorKind("turn", ("turn_deg",), False, "Lens or mirror turned about the axis", "\u2032", 60.0),
     ErrorKind("focal", ("focal_length_percent",), False, "Focal length", "%"),
     ErrorKind("thickness", ("centre_thickness_mm",), False, "Thickness of the glass", "mm"),
     ErrorKind("wedge", ("wedge_x_deg", "wedge_y_deg"), False, "Wedge of the glass", "\u2032", 60.0),
@@ -62,7 +64,7 @@ class Cost:
 
 
 def kind_of(term: ErrorTerm) -> ErrorKind | None:
-    """The kind an error is of; None for one that is not told apart here (a lens's turn)."""
+    """The kind an error is of; None for one that is not told apart here."""
     is_source = term.element_index == SOURCE_INDEX
     for kind in KINDS:
         if kind.of_source == is_source and term.error in kind.errors:
@@ -90,7 +92,10 @@ class SingleErrors:
             self.terms = error_terms(state, [self.spacing.gap])
         else:
             self.grid, self.terms, self.adjusted = quick_builds.prepared(
-                state, [float(each) for each in wavelengths_nm]
+                state,
+                [float(each) for each in wavelengths_nm],
+                # As its search did: no use in the other direction, whatever its errors (#631)
+                along_y=any(map(is_parabola, state.elements)),
             )
         self._worst: dict[str, tuple[int, float]] | None = None  # of each kind: which of ``terms``
         self.designed = float(self.strehls(np.zeros((1, len(self.terms))))[0])

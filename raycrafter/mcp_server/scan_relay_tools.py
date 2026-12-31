@@ -61,6 +61,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         designs: int = 5,
         as_built: bool = True,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
@@ -94,6 +95,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         stretching as in start_scan_lens_search (largest_gdd_fs2, or pulse_fs with
         longest_pulse_fs); suppliers, preferred_supplier, lens diameters, any_coating, leave_out,
         designs (5), as_built, adjustments and save_folder as there.
+        beam_profile: "gaussian" (default; the beam's width is then that at 1/e^2) or "uniform" (evenly lit).
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
@@ -114,6 +116,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             magnification=magnification,
             wavelengths_nm=tuple(wavelengths_nm or RelayRequest.wavelengths_nm),
             colours_together=colours_together,

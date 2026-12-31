@@ -329,3 +329,26 @@ def test_fields_that_fill_the_stop_are_set_by_the_stop_and_clipped_by_the_face()
     result = field_sweep.compute_back_aperture(state, 2, SCAN_DEG, 3)
     assert result.mirror_share.size == 0
     assert result.share_inside[1] < 0.5
+
+
+@pytest.mark.parametrize("profile", ["gaussian", "uniform"])
+@pytest.mark.parametrize("part_number", ["CRS 8 kHz", "GVS002"])
+def test_a_lens_search_says_the_same_of_a_beam_as_the_bench(part_number, profile):
+    """The fill and the power beside the beam's width in the search's form (#635)."""
+    model = OpticalModel(empty=True)
+    entry = scanner_catalogue.find_scanner(part_number)
+    model.add_scanner(part_number)
+    model.set_field_values(0, {"diameter_mm": 4.0})
+    model.set_beam_profile(profile)
+    on_bench = scanners.beam_fill(model.state)
+    in_search = scanner_parts.part_beam_fill(entry.part_number, 4.0, profile)
+    assert in_search == on_bench
+    assert in_search.beam_mm == pytest.approx(4.0)
+
+
+def test_the_fill_and_power_of_a_gaussian_beam_on_a_resonant_scanner():
+    """4 mm on the 5.5 mm wide face: 73 %, and nearly all the power by the closed form."""
+    fill = scanner_parts.part_beam_fill("CRS 8 kHz", 4.0, "gaussian")
+    round_face = 1.0 - math.exp(-2.0 * (5.5 / 4.0) ** 2)
+    assert fill.fill_percent == 73
+    assert fill.power_caught == pytest.approx(round_face, abs=0.005)

@@ -48,6 +48,8 @@ from raycrafter.core.search_forms import (
     lens_number_words,
     maker_words,
     makers_row,
+    profile_box,
+    profile_words,
     pulse_row,
     scanner_row,
     shared_hints,
@@ -182,7 +184,8 @@ def too_wide_words(values: Values) -> str:
 def asked_in_words(values: Values) -> str:
     """What is asked for, in one line."""
     return (
-        f"beam diameter {values['beam_mm']:g} mm at \u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
+        f"beam diameter {values['beam_mm']:g} mm ({profile_words(values)}) at "
+        f"\u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
         f"onto {light_goes_onto_mm(values):g} mm"
         f"{' on the next mirror' if onto_mirror(values) else ''}, {in_words(values)}"
     )
@@ -300,7 +303,7 @@ def scan_and_tube_form(
             Row(
                 "beam",
                 BEAM_DIAMETER,
-                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
+                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1), profile_box()),
                 "on the scanning mirror",
                 held=EXACTLY,
             ),

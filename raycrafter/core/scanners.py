@@ -445,6 +445,21 @@ class BeamFill:
     power_caught: float
 
     @property
+    def beam_mm(self) -> float:
+        """The beam's width, a Gaussian one's at 1/e^2."""
+        return self.fraction * self.across_mm
+
+    @property
+    def fill_percent(self) -> int:
+        """The beam's width in per cent of the face's, as it is shown."""
+        return round(100.0 * self.fraction)
+
+    @property
+    def power_percent(self) -> int:
+        """The power on the face in per cent, rounded down, so that 100 means all of it."""
+        return math.floor(100.0 * self.power_caught + 1e-9)
+
+    @property
     def edges_across_mm(self) -> tuple[float, float]:
         """Where the face ends on the line across the tilt through the beam's centre: across, on
         the negative side and on the positive one."""
