@@ -221,6 +221,8 @@ class AnalysisTabControl(_MainWindowPart):
         if view.selected_element is not None:
             self.tools.choose_tool(Tool.MOVE)
             self.tools.select_element(state.elements[view.selected_element])
+        if view.lock_focus:
+            self.lock_focus_button.setChecked(True)
 
     def is_in_front(self, panel: QWidget) -> bool:
         """True if ``panel`` is the tab in front of its pane, and the pane is not covered by a

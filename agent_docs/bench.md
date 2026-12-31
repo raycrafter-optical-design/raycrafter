@@ -717,10 +717,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `OpeningView`
   (`show_opening_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
   example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
-  `light_sheet_tunable_lens` (Fahrbach et al. 2013, doi 10.1364/OE.21.021010): an ideal 10x/0.3 W and tube lens, a 4f
-  relay of two AC254-100-A, and in its middle an LC1582-A then the custom ETL. Its membrane is on the image of the objective's back focal
-  plane as the offset lens shifts it, so the magnification (8.8; the paper's 9.0) stays within 0.5 % while tuning. The
-  paper gives no spacings, tube lens or order of the two: those are ours.
+  `light_sheet_tunable_lens` (Fahrbach et al. 2013, doi 10.1364/OE.21.021010), **traced backwards**, camera = SP, sample = IP
+  (Rob: from the sample, tuning it looked like having to move the camera): a 4f relay of two AC254-100-A, in its middle the custom ETL
+  then an LC1582-A; an ideal tube lens, back aperture (the stop, filled) and 10x/0.3 W. The IP, with "Lock focus" on
+  (`OpeningView.lock_focus`), is the plane the camera sees: 0.17 mm nearer the objective per dioptre. The membrane is on the
+  image of the objective's back focal plane as the offset lens shifts it, so the magnification (8.8; the paper's 9.0) stays within
+  0.5 % while tuning. The paper gives no spacings, tube lens or order of the two: those are ours.
   `laser_power_control`: linear light, a half-wave plate 22.5 degrees off it, a polarising cube, the card.
   Collimating gaps are solved when built, then locked.
 
