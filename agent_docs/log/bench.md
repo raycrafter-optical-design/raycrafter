@@ -632,3 +632,9 @@ D: Help's scanning examples keep the version from catalogue parts, renamed to sa
 261229 D: results as one file + benches as an extra, not benches alone: they lose ranking, builds, settings (#620, Rob agreed).
 261230 D: Detach also splits the instrument's assembly: single elements, gaps unlocked (Rob). W: it left a plain assembly, whose gaps stayed locked though the messages said Detach frees them.
 261230 D: a relay of OAPs may be one's own design in the search from one scan mirror onto the next, no other search; the search itself finds lenses only (#631, Rob). Judged, builds too, along the scan of its own bench alone, and a note says so. W: the parabolic scan engine is to be compared with the lens relays found; across the scan its relay is 6 to 9 waves off, where no single scan mirror sends light. X: the full grid of fields as for lenses (Strehl ratio 0 with no error at all).
+
+### 261231 A wide source's builds are judged by the share of the spread (#630)
+D: collimators for wide sources are built as the others, each build judged by `parallel_share` (widest RMS spot
+at the middle and four edge points, every colour, source distance set in each), and ordered by the median.
+W: their Strehl ratios are about 0. Builds tell them apart where paper does not (0.015 mm source: 95 % on paper,
+48 % built). Costs about 5 minutes: only the designs listed on paper are built.

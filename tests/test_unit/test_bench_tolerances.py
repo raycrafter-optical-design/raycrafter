@@ -27,6 +27,7 @@ from raycrafter.core.collection_build_errors import ACROSS, ALL_WAYS, ALONG, FIX
 from raycrafter.core.collection_builds import BuildablePath, simulated
 from raycrafter.core.expander_measures import _powered, adjusted_gap
 from raycrafter.core.state import Detector, state_to_dict
+from raycrafter.core.tolerance_set import INCLUDED_NAMES, ElementTolerances
 from raycrafter.report.bench_tolerance import light_report, parallel_report
 from raycrafter.report.tolerance_data import data_script, read_data
 
@@ -212,3 +213,21 @@ def test_from_a_fibre_into_a_guide_each_end_has_its_own_name(monkeypatch):
         "guide to receiving guide" in page
         and "etector" not in page.split("<body")[1].split("<script")[0]
     )
+
+
+def test_the_beam_expander_report_says_which_limits_differ_or_are_left_out():
+    state = expander()
+    first = state.elements[0]
+    own = ElementTolerances(decentre_mm=0.01)
+    included = [name for name in INCLUDED_NAMES if name != "tilt_deg"]
+    state.tolerances = replace(
+        state.tolerances,
+        monte_carlo_builds=10,
+        element_tolerances={first.element_id: own},
+        included_tolerances=included,
+    )
+    said = bench_tolerances.left_out_of_expander(state)
+    assert said[0].startswith(f"{first.name}: limits of its own")
+    assert said[1].endswith(": tilt")
+    page, numbers = parallel_report(state, "", NOTHING)
+    assert numbers["notes"] == said and "limits of its own" in page

@@ -270,3 +270,18 @@ def test_a_part_to_leave_out_must_be_in_the_catalogue():
             ExpanderRequest(4.0, (980.0,), ratio=3.0, leave_out=("NOSUCH",)),
             small_expander_catalog(),
         )
+
+
+def test_the_builds_are_judged_at_every_wavelength():
+    wavelengths_nm = (920.0, 950.0, 980.0, 1010.0, 1040.0)
+    asked = replace(
+        ASKED,
+        wavelengths_nm=wavelengths_nm,
+        as_built=True,
+        as_built_builds=10,
+        adjustments=False,
+        most_lenses=2,
+        designs=1,
+    )
+    best = find_beam_expanders(asked, small_expander_catalog()).designs[0]
+    assert best.measures.as_built.wavelengths_nm == list(wavelengths_nm)

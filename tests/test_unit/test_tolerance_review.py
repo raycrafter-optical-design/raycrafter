@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from raycrafter import Bench
@@ -13,6 +14,7 @@ from raycrafter.core.found_on_bench import with_scanner
 from raycrafter.core.gap_search import GapChange, GapsOptimisation
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, is_known_only_as_a_whole
 from raycrafter.core.quick_builds import simulated_builds, strehl_of_build
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import lens_tolerances
 from raycrafter.core.tolerancing import (
     evaluate_build,
@@ -20,6 +22,7 @@ from raycrafter.core.tolerancing import (
     tolerancing_unavailable_reason,
 )
 from raycrafter.report.comparison_metrics import MetricRow, best_columns
+from raycrafter.report.tolerance_report import _other_effects_table
 
 
 def microscope(focal_mm: float = 20.0, aperture: float = 0.5) -> Bench:
@@ -145,3 +148,13 @@ def test_the_gap_optimiser_says_when_the_detector_gets_less_light():
     assert result.notes()[0].startswith("Less light on the detector: 53.2 %")
     better = replace(result, light_on_detector=(0.5, 0.6))
     assert better.notes() == ["60.0 % of the light reaches the detector, and 50.0 % before"]
+
+
+def test_how_far_the_object_moves_in_the_builds_is_shown():
+    state = microscope().state()
+    state.tolerances = replace(state.tolerances, monte_carlo_builds=10)
+    result = run_tolerance_analysis(state, builds_only=True)
+    moved = result.monte_carlo.object_change_um
+    assert moved.size == 10 and np.ptp(moved) > 10.0
+    assert "object_change_um" in str(result.to_dict())
+    assert "Object moved to focus" in _other_effects_table(result)
