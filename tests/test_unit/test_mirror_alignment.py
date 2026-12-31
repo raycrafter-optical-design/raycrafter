@@ -97,3 +97,17 @@ def test_both_angles_are_saved_and_an_older_file_has_the_defaults():
     assert tolerances_from_file(data, ids, "t").mirror_fine_tilt_deg == FINE
     changed = replace(state.tolerances, mirror_coarse_tilt_deg=0.1, mirror_fine_tilt_deg=0.02)
     assert tolerances_from_file(tolerances_to_file(changed, ids), ids, "t") == changed
+
+
+def test_fine_alignment_cannot_be_the_coarser():
+    model = OpticalModel(empty=True)
+    with pytest.raises(ValueError, match="cannot leave mirrors further off"):
+        model.set_tolerances(mirror_coarse_tilt_deg=0.05, mirror_fine_tilt_deg=0.1)
+
+
+def test_a_figure_from_fewer_builds_says_so(analysed):
+    """A report stopped during the second set of builds must not pass them off as all."""
+    state, result, _partial = analysed
+    fine = replace(result.fine_alignment, planned_builds=500)
+    page = build_tolerance_report(replace(result, fine_alignment=fine), "Engine", state)
+    assert f"so far: {fine.builds} of 500 builds" in page

@@ -162,3 +162,28 @@ def test_the_comparison_page_shows_what_its_errors_cost(judged):
     worst = errors.costs()[0]
     assert (worst.kind, worst.part) == ("turn", "Parabola 1")
     assert worst.lost > 0.05
+
+
+def test_a_relay_of_parabolas_is_judged_after_both_alignments(engine):
+    """#642: the angles are the bench's own, and what fine alignment is worth stands beside."""
+    engine.tolerances.mirror_coarse_tilt_deg = 20.0 / 60.0
+    engine.tolerances.mirror_fine_tilt_deg = 2.0 / 60.0
+    result = judge(MIRROR_RELAY, VALUES, engine)
+    assert result.bench.tolerances.mirror_coarse_tilt_deg == pytest.approx(20.0 / 60.0)
+    facts = {fact.name: fact for fact in result.design.facts}
+    coarse = facts["After coarse alignment only (±20′)"]
+    fine = facts["After fine alignment (±2′)"]
+    assert float(coarse.value) == pytest.approx(result.design.value, abs=0.006)
+    assert float(fine.value) > float(coarse.value) + 0.05
+    assert "wavefront sensor" in fine.detail
+
+
+def test_a_tilted_parabola_costs_the_search_what_it_costs_the_tolerance_report(engine):
+    """The search once took parabolas as perfectly placed, and so rated them too high."""
+    bench = judge(MIRROR_RELAY, VALUES, engine, in_practice=False).bench
+    grid = tolerancing.field_grid(bench, [790.0], True)
+    errors = {0: ElementErrors(turn_deg=10.0 / 60.0)}
+    quick = float(strehl_of_build(bench, grid, errors).min())
+    full = tolerancing.evaluate_build(bench, grid, errors).worst_strehl
+    assert quick == pytest.approx(full, abs=0.01)
+    assert full < 0.99

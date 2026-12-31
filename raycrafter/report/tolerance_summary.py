@@ -28,7 +28,12 @@ from raycrafter.core.tolerance_advice import (
     ShimAdvice,
     ToleranceAdvice,
 )
-from raycrafter.core.tolerance_analyses import MOST_LIMIT_FACTOR, TWIN_OF, ToleranceResult
+from raycrafter.core.tolerance_analyses import (
+    MOST_LIMIT_FACTOR,
+    TWIN_OF,
+    MonteCarloResult,
+    ToleranceResult,
+)
 from raycrafter.core.tolerance_terms import ERROR_WORDS, SOURCE_ERROR_WORDS
 from raycrafter.core.tolerancing import GAP_SEARCH_SPAN_MM, MIN_COMPENSATOR_GAP_MM
 from raycrafter.report import (
@@ -102,6 +107,9 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
                 f" after coarse alignment only of the mirrors, and {advice.fine_nine_in_ten:.2f} after "
                 "fine alignment"
             )
+            fine = result.fine_alignment
+            if fine is not None and not fine.is_complete:
+                finding += f" (so far: {fine.builds} of {fine.planned_builds} builds)"
         if monte_carlo is not None and not monte_carlo.is_complete:
             finding += f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"
 
@@ -125,7 +133,11 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
             assumed.append("each assembly moved as one body")
     coarse_deg = settings.get("mirror_coarse_tilt_deg", 0.0)  # missing from an older report
     fine_deg = settings.get("mirror_fine_tilt_deg", 0.0)
-    if settings.get("mirrors") and coarse_deg and "tilt_deg" in settings["included_tolerances"]:
+    if (
+        settings.get("mirrors")
+        and coarse_deg
+        and {"tilt_deg", "turn_deg"} & set(settings["included_tolerances"])
+    ):
         angles = f"mirrors' angles within ±{coarse_deg * 60:.3g}′"
         if math.isfinite(advice.fine_nine_in_ten):
             angles += f" (coarse alignment only) or ±{fine_deg * 60:.3g}′ (fine alignment)"
@@ -204,7 +216,8 @@ def stopped_page(page: str, builds: int) -> str:
         return page
     note = (
         f'<div class="live-banner stopped">The analysis was stopped after <b>{builds}</b> '
-        "builds: the numbers below are from those alone.</div>"
+        "builds: the numbers below are from those alone. One that says <i>so far</i> is from fewer."
+        "</div>"
     )
     return page[:start] + note + page[end + len(LIVE_END) :]
 
@@ -506,7 +519,7 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         kpis.append(
             _kpi(
                 f"{advice.fine_nine_in_ten:.2f}",
-                "The same after fine alignment of the mirrors",
+                "The same after fine alignment of the mirrors" + _so_far(result.fine_alignment),
                 hero=True,
             )
         )
@@ -515,7 +528,12 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         _kpi(f"{advice.median_strehl:.2f}", f"Typical (median) build{coarsely}{estimated}"),
     ]
     if has_fine:
-        kpis.append(_kpi(f"{advice.fine_median:.2f}", "Typical build, fine alignment"))
+        kpis.append(
+            _kpi(
+                f"{advice.fine_median:.2f}",
+                "Typical build, fine alignment" + _so_far(result.fine_alignment),
+            )
+        )
     if advice.diffraction_limited_share is not None:
         kpis.append(
             _kpi(
@@ -559,6 +577,13 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
             f'<div class="top-band"><div class="kpis">{"".join(kpis)}</div><div>{plot}</div></div>'
         )
     return card_html("tol_yield", "How good real builds are", subtitle, body, "span-6")
+
+
+def _so_far(builds: MonteCarloResult | None) -> str:
+    """How many builds a figure is from, while not all are done; else empty."""
+    if builds is None or builds.is_complete:
+        return ""
+    return f" (so far: {builds.builds} of {builds.planned_builds} builds)"
 
 
 def _kpi(value: str, label: str, hero: bool = False) -> str:

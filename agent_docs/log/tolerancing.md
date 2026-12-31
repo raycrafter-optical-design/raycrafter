@@ -97,3 +97,5 @@ W: a relay of two parabolas with a 7.75 mm beam read as hopeless (0.19 in 9 buil
 N: the plan assumes aberrations measured perfectly. A finer alignment may be possible, depending on skill and equipment.
 D: mirrors' angles have numbers of their own, not the lens mount's: 10' after coarse alignment only, 3' after fine alignment (Rob; assumed, no source). Both are editable and every report where they matter shows both, on the same builds.
 W: for parabolas the alignment decides the result, so one assumed number misleads. A mirror is on a tip/tilt mount, a lens is not.
+D: the relay search shows both for a relay of parabolas added as the user's own (Rob), ranked by the coarse one. Its builds are still judged along the scan only (#631), which flatters them a little beside a full report.
+N: `tilt_deg`, and the searches' tilt of a lens, no longer reach the mirrors of an older file: they get 10' and 3'.

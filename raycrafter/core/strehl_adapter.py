@@ -69,6 +69,7 @@ from raycrafter.core.searched_design import (
     median_error,
 )
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_set import ToleranceSet
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 
 WORDS = ((0.9, "very sharp"), (0.8, "sharp"), (0.5, "soft"), (0.0, "blurred"))
@@ -435,6 +436,8 @@ class Reporter:
             words = f"Strehl ratio {GOOD_STREHL:g} or more"
             name = "Builds that are sharp" if self.has_image else "Builds that are good"
             facts.append(Fact(name, good, words))
+            if as_built.fine is not None and design.state is not None:
+                facts[0:0] = _alignment_facts(as_built, as_built.fine, design.state.tolerances)
             if as_built.scanner is not None:
                 facts[0:0] = self._scanner_facts(as_built.scanner)
         return (*facts, *others)
@@ -815,6 +818,31 @@ def _adjustments(
             )
         )
     return tuple(made)
+
+
+def _alignment_facts(coarse: AsBuilt, fine: AsBuilt, tolerances: ToleranceSet) -> list[Fact]:
+    """Of a design with mirrors (#642): what it is worth after each alignment of their angles."""
+    return [
+        Fact(
+            f"After {name} (\u00b1{60.0 * angle_deg:.3g}\u2032)",
+            f"{built.median_strehl:.2f}",
+            f"Strehl ratio in practice; 9 builds in 10 reach {built.low_strehl:.2f}. {note}",
+        )
+        for name, angle_deg, built, note in (
+            (
+                "coarse alignment only",
+                tolerances.mirror_coarse_tilt_deg,
+                coarse,
+                "The design is listed by this",
+            ),
+            (
+                "fine alignment",
+                tolerances.mirror_fine_tilt_deg,
+                fine,
+                "Finer may be possible, depending on skill and equipment (e.g. a wavefront sensor)",
+            ),
+        )
+    ]
 
 
 def _both_ways(kind: str) -> str:

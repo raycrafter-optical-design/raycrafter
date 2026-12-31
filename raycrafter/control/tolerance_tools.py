@@ -203,8 +203,11 @@ class ToleranceTools:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
         and holder spec, and 0.1 to 0.4 s per Monte Carlo build (minutes for the default 500;
-        use fewer builds, or monte_carlo=false, for a quick look). This call waits for the
-        result, and an MCP client usually gives up after about a minute: keep it to runs under
+        use fewer builds, or monte_carlo=false, for a quick look); with wide beams on curved mirrors
+        1 s or more a build. The builds are made twice if the angles of mirrors matter
+        (fine_alignment), and up to 40 are traced again after each adjustment tried (adjustments).
+        This call waits for the result, and an MCP client usually gives up after about a minute: keep
+        it to runs under
         about 30 s (monte_carlo=false, or about 50 builds), and for a longer one use
         start_tolerance_analysis (same arguments), tolerance_status and tolerance_result.
 

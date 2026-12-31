@@ -229,7 +229,8 @@ class BuildResult:
     tilted_plane_strehl : float
         The lowest Strehl ratio over the fields with the plane judged tilted to fit the build (as
         well as refocused): what is lost beyond it is blur, and what is won by it was the tilt of
-        the focal plane (#642).
+        the focal plane (#642). NaN unless ``evaluate_build`` is asked for it
+        (``with_tilted_plane``), as it takes 10 to 35 % longer.
     through : numpy.ndarray
         The share of each field's light that no rim or aperture stops (0 to 1; #611).
     """
@@ -440,6 +441,7 @@ def evaluate_build(
     grid: FieldGrid,
     errors: Mapping[int, ElementErrors],
     compensator_gaps: list[int] = (),  # type: ignore[assignment]
+    with_tilted_plane: bool = False,
 ) -> BuildResult:
     """One build: the design with ``errors`` (by element index), its compensator gaps
     shimmed and its image plane refocused, then measured (see the module docstring).
@@ -455,6 +457,8 @@ def evaluate_build(
         ``perturbation.SOURCE_INDEX`` (its decentre and tilt move the grid's light).
     compensator_gaps : list of int
         Element indices of the gaps to shim; empty to refocus only.
+    with_tilted_plane : bool
+        Work out ``BuildResult.tilted_plane_strehl`` too.
     """
     errors = dict(errors)
     source_errors = errors.get(SOURCE_INDEX)
@@ -493,7 +497,7 @@ def evaluate_build(
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
         waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
-    result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result = _measured(evaluated_state(build), grid, waves, gap_changes, with_tilted_plane)
     result.gaps_at_limit = gaps_at_limit
     result.object_change_mm = object_mm
     result.refocus_converged = converged
@@ -704,7 +708,11 @@ def _best_common_focus(waves: list[PupilWave]) -> float:
 
 
 def _measured(
-    build: OpticalState, grid: FieldGrid, waves: list[PupilWave], gap_changes: list[float]
+    build: OpticalState,
+    grid: FieldGrid,
+    waves: list[PupilWave],
+    gap_changes: list[float],
+    with_tilted_plane: bool = False,
 ) -> BuildResult:
     """The result of a build whose image plane is set, from its waves there."""
     strehl = np.full(len(waves), NO_STREHL)
@@ -739,7 +747,8 @@ def _measured(
             [0.0 if wave.unavailable_reason else wave.fraction_through for wave in waves]
         ),
     )
-    result.tilted_plane_strehl = _strehl_on_tilted_plane(waves, result.worst_strehl)
+    if with_tilted_plane:
+        result.tilted_plane_strehl = _strehl_on_tilted_plane(waves, result.worst_strehl)
     first = waves[: len(grid.points)]  # at the first wavelength
     _measure_focal_surface(result, build, first)
     axis = first[AXIS_POINT]

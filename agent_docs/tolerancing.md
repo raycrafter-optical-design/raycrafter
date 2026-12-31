@@ -62,7 +62,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   without its own; `tilt_deg` is lenses' only), `has_fine_alignment` -> `ErrorTerm.fine_tolerance`; `fine_terms_of` + same seed ->
   `ToleranceResult.fine_alignment`, if those angles cost `WORTH_STREHL` summed. All else is coarse. `ToleranceResult.is_complete`: both done.
 - Tilt against blur (#642): `BuildResult.tilted_plane_strehl` (`_strehl_on_tilted_plane`: Lawson minimax over planes, waves moved by
-  `PupilWave.refocused`, nothing traced) -> `MonteCarloResult.tilted_plane_strehl` -> `ToleranceAdvice.untilted_*`.
+  `PupilWave.refocused`, nothing traced; only with `evaluate_build(with_tilted_plane=True)`, as it takes 10-35 % longer) -> `MonteCarloResult.tilted_plane_strehl` -> `ToleranceAdvice.untilted_*`.
 - `c.tolerance_coverage` (#614): `checked_parts` -> `CheckedPart` for the source and **every** element: errors
   tried, kinds not tried and why, `is_unchecked_optic` (a lens, mirror or cube taken as perfect: the report
   warns). In `ToleranceResult.checked_parts` / `to_dict`. A new element kind needs its `part_kind` and `_reason`.

@@ -23,7 +23,7 @@ def adjustments_card(plan: AdjustmentPlan) -> str:
     ]
     rows += [
         f"<tr><td><b>{html.escape(_what(each))}</b></td>"
-        f"<td>±{_amount(each.travel, each.is_angle)}</td>"
+        f"<td>±{_amount(each.travel, each.is_angle)}{' or more' if each.travel_is_limit else ''}</td>"
         f"<td>±{_amount(each.precision, each.is_angle)}</td>"
         f"<td><b>{each.nine_in_ten_strehl:.2f}</b></td><td>{each.median_strehl:.2f}</td></tr>"
         for each in plan.adjustments

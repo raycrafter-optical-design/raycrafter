@@ -306,8 +306,11 @@ def _is_beyond_chance(gains: np.ndarray, shimmed: np.ndarray, refocused: np.ndar
     """True if one of ``gains`` is worth having and would be there with other builds too: the
     builds are drawn again from themselves (a bootstrap), each with its two Strehl ratios."""
     generator = np.random.default_rng(0)  # the same report every time
-    drawn = generator.integers(0, len(shimmed), (REDRAWS, len(shimmed)))
-    least = np.percentile(_gains(shimmed[drawn], refocused[drawn]), 2.5, axis=1)
+    drawn_gains = []
+    for _redraw in range(REDRAWS):  # one by one: together 20,000 builds take 500 MB
+        drawn = generator.integers(0, len(shimmed), len(shimmed))
+        drawn_gains.append(_gains(shimmed[drawn], refocused[drawn]))
+    least = np.percentile(drawn_gains, 2.5, axis=0)
     return bool(np.any((gains >= WORTH_STREHL) & (least > 0.0)))
 
 

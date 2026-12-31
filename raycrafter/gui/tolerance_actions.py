@@ -49,11 +49,12 @@ from raycrafter.core.assembly_errors import bodies
 from raycrafter.core.bench_tolerances import LIGHT, PARALLEL, judged_by, starting_errors
 from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
-from raycrafter.core.state import PlacedLens, PlacedMirror, state_to_dict
+from raycrafter.core.state import PlacedLens, state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
     NOT_APPLICABLE_BASES,
     compensator_gap_indices,
+    has_aligned_mirrors,
     is_objective,
     return_mirror_tolerances,
     source_name,
@@ -249,13 +250,17 @@ class ToleranceDialog(ScrollingDialog):
         # What each alignment leaves of the mirrors' angles (#642), for a design with mirrors
         self.mirror_coarse: QDoubleSpinBox | None = None
         self.mirror_fine: QDoubleSpinBox | None = None
-        if any(isinstance(each, PlacedMirror) for each in model.state.elements):
+        self.saved_fine_deg = tolerances.mirror_fine_tilt_deg
+        if has_aligned_mirrors(model.state):
             self.mirror_coarse = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
             self.mirror_coarse.setValue(tolerances.mirror_coarse_tilt_deg * 60.0)
             self.mirror_coarse.setToolTip("Mirror angles left after coarse alignment only")
+        if self.mirror_coarse is not None and not is_parallel:  # those have one result
             self.mirror_fine = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
             self.mirror_fine.setValue(tolerances.mirror_fine_tilt_deg * 60.0)
             self.mirror_fine.setToolTip("Mirror angles left after fine alignment")
+            self.mirror_fine.setMaximum(self.mirror_coarse.value())
+            self.mirror_coarse.valueChanged.connect(self.mirror_fine.setMaximum)
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
@@ -349,8 +354,9 @@ class ToleranceDialog(ScrollingDialog):
             layout.addRow("Objective: max decentre", self.objective)
         if self.assemblies is not None:
             layout.addRow("Assemblies", self.assemblies)
-        if self.mirror_coarse is not None and self.mirror_fine is not None:
+        if self.mirror_coarse is not None:
             layout.addRow("Mirrors, coarse alignment only: max tilt", self.mirror_coarse)
+        if self.mirror_fine is not None:
             layout.addRow("Mirrors, fine alignment: max tilt", self.mirror_fine)
         if self.return_mirror_tilt is not None:
             layout.addRow("Return mirror: max tilt", self.return_mirror_tilt)
@@ -419,8 +425,12 @@ class ToleranceDialog(ScrollingDialog):
             settings["objective_decentre_mm"] = self.objective.value() / 1000.0
         if self.assemblies is not None:
             settings["assemblies_as_one"] = bool(self.assemblies.currentData())
-        if self.mirror_coarse is not None and self.mirror_fine is not None:
-            settings["mirror_coarse_tilt_deg"] = self.mirror_coarse.value() / 60.0
+        if self.mirror_coarse is not None:
+            coarse_deg = self.mirror_coarse.value() / 60.0
+            settings["mirror_coarse_tilt_deg"] = coarse_deg
+            if self.mirror_fine is None:  # not asked for here, but never the coarser of the two
+                settings["mirror_fine_tilt_deg"] = min(self.saved_fine_deg, coarse_deg)
+        if self.mirror_fine is not None:
             settings["mirror_fine_tilt_deg"] = self.mirror_fine.value() / 60.0
         if self.return_mirror_tilt is not None:
             settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0

@@ -6,8 +6,8 @@ if it can be, adjusted. The Monte Carlo therefore judges parts that stay where t
 looking at the image.
 
 **What can be set.** The tip and tilt of a mirror (one kinematic mount), its turn about the light, a
-lens across the axis (one x-y mount), and a gap. An ideal lens only stands for a real one, so it is not
-offered.
+lens across the axis (one x-y mount), and a gap; not a lens or a gap inside an assembly, which holds
+them. An ideal lens only stands for a real one, so it is not offered.
 
 **From the least upward.** Starting from the focus alone, the adjustment that raises the builds most
 (the mean of the median and of what 9 in 10 reach) is added, then the next beside it, while one adds
@@ -35,7 +35,7 @@ import numpy as np
 
 from raycrafter.core.build_model import MANY_RAYS, BuildModel, imaging_model
 from raycrafter.core.evaluation_plane import evaluation_z
-from raycrafter.core.gaps import touching_gap_mm
+from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import build_name, error_terms
@@ -96,6 +96,7 @@ class Adjustment:
     precision: float
     nine_in_ten_strehl: float
     median_strehl: float
+    travel_is_limit: bool = False  # it went as far as was tried: more may be needed
 
     @property
     def is_angle(self) -> bool:
@@ -165,18 +166,20 @@ def plan_adjustments(
     choices = _choices(state, model)
     if not choices:
         return None
+    # No more than the analysis asks for, so that a quick run stays quick
+    traced_builds = min(TRACED_BUILDS, max(state.tolerances.monte_carlo_builds, 1))
     generator = np.random.default_rng(state.tolerances.seed)
     errors = model.draw(BUILDS, generator)
 
     def traced(settled: np.ndarray) -> tuple[float, float]:
         strehls = []
-        for row in settled[:TRACED_BUILDS]:
+        for row in settled[:traced_builds]:
             progress("What to make adjustable")
             strehls.append(_traced_strehl(state, grid, _as_errors(model, row)))
         return _low_and_median(np.array(strehls))
 
     before = traced(errors)
-    plan = AdjustmentPlan(TRACED_BUILDS, *before)
+    plan = AdjustmentPlan(traced_builds, *before)
     chosen: list[_Choice] = []
     while len(chosen) < MOST_ADJUSTMENTS:
         left = [choice for choice in choices if choice not in chosen]
@@ -208,16 +211,21 @@ def plan_adjustments(
 def _choices(state: OpticalState, model: BuildModel) -> list[_Choice]:
     """All that could be set: only what has an error of its own."""
     choices = []
+    fixed_gaps = {gap.element_index for gap in air_gaps(state) if gap.in_assembly}
     for index, element in enumerate(state.elements):
         if isinstance(element, PlacedMirror):
             kinds = {TIP_TILT: ANGLE_SPAN_DEG, TURN: ANGLE_SPAN_DEG}
-        elif isinstance(element, PlacedLens) and not element.is_paraxial:
+        elif (
+            isinstance(element, PlacedLens)
+            and not element.is_paraxial
+            and not {index - 1, index} & fixed_gaps  # its assembly holds it
+        ):
             kinds = {CENTRING: CENTRING_SPAN_MM}
         else:
             kinds = {}
         name = build_name(state, index)
         spans = {kind: (name, -span, span) for kind, span in kinds.items()}
-        if index + 1 < len(state.elements):
+        if index + 1 < len(state.elements) and index not in fixed_gaps:
             behind = state.elements[index + 1]
             room_mm = behind.z - element.back_z - touching_gap_mm(element, behind)
             shorter_mm = min(GAP_SEARCH_SPAN_MM, max(room_mm - MIN_COMPENSATOR_GAP_MM, 0.0))
@@ -287,6 +295,7 @@ def _add_travel_and_precision(
         moves = settings[:, first : first + len(choice.columns)]
         first += len(choice.columns)
         adjustment.travel = float(np.percentile(np.abs(moves).max(axis=1), TRAVEL_PERCENT))
+        adjustment.travel_is_limit = adjustment.travel >= 0.99 * choice.highest
         offsets = generator.uniform(-1.0, 1.0, moves.shape)
         tried = ANGLE_PRECISIONS_DEG if adjustment.is_angle else LENGTH_PRECISIONS_MM
         for precision in tried:

@@ -6,11 +6,13 @@ import numpy as np
 import pytest
 
 from raycrafter.core import tolerance_adjustments
+from raycrafter.core.build_model import imaging_model
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.perturbation import ElementErrors, perturbed
 from raycrafter.core.tolerance_adjustments import CENTRING, TIP_TILT, plan_adjustments
 from raycrafter.core.tolerance_advice import advise
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerances import set_element_tolerances, set_tolerances
 from raycrafter.core.tolerancing import (
     STREHL_PUPIL_SAMPLES,
@@ -109,12 +111,16 @@ def test_a_wave_refocused_is_the_wave_traced_there(parabolas):
 def test_tilting_the_plane_takes_out_the_tilt_and_not_the_blur(parabolas):
     """The scan mirror's tilt mostly tilts the focal plane; a parabola's blurs every field."""
     grid = field_grid(parabolas)
-    design = evaluate_build(parabolas, grid, {}).worst_strehl
-    of_scanner = evaluate_build(parabolas, grid, {0: ElementErrors(tilt_x_deg=1.0 / 6.0)})
+    design = evaluate_build(parabolas, grid, {}, with_tilted_plane=True).worst_strehl
+    of_scanner = evaluate_build(
+        parabolas, grid, {0: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_tilted_plane=True
+    )
     assert of_scanner.focal_tilt_mrad > 5.0
     assert of_scanner.worst_strehl < design - 0.1
     assert of_scanner.tilted_plane_strehl > design - 0.03
-    of_parabola = evaluate_build(parabolas, grid, {1: ElementErrors(tilt_x_deg=1.0 / 6.0)})
+    of_parabola = evaluate_build(
+        parabolas, grid, {1: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_tilted_plane=True
+    )
     assert of_parabola.worst_strehl <= of_parabola.tilted_plane_strehl < design - 0.2
 
 
@@ -127,3 +133,12 @@ def test_the_analysis_holds_the_plan_and_the_tilted_plane(parabolas, monkeypatch
     advice = advise(result)
     assert advice.untilted_median >= advice.median_strehl
     assert told == sorted(told) and told[-1] == 1.0
+
+
+def test_nothing_inside_an_assembly_is_offered():
+    model = OpticalModel(empty=True)
+    model.add_instrument("parabolic_scan_engine", {})
+    terms = error_terms(model.state, [])
+    build_model = imaging_model(model.state, field_grid(model.state), terms, [])
+    kinds = {choice.kind for choice in tolerance_adjustments._choices(model.state, build_model)}
+    assert kinds == {tolerance_adjustments.TIP_TILT, tolerance_adjustments.TURN}

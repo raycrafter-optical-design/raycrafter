@@ -153,6 +153,9 @@ class AsBuilt:
         The same builds with each wavelength alone, each two together and all together. All the
         others above are then with one wavelength at a time, its focus set for it. Empty in a search
         that judges all wavelengths in one focus: the others above are then that.
+    fine : AsBuilt or None
+        Of a design with mirrors (a relay of parabolas, #642): the same builds after fine alignment of
+        them. All the others above are then after coarse alignment only.
     """
 
     median_strehl: float
@@ -170,6 +173,7 @@ class AsBuilt:
     each_unset: list[float] = field(default_factory=list)
     scanner: ScannerFigures | None = None
     in_one_focus: list[InOneFocus] = field(default_factory=list)
+    fine: AsBuilt | None = None
 
 
 @dataclass

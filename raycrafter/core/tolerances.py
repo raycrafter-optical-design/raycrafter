@@ -515,6 +515,18 @@ def mirror_tolerances(state: OpticalState, element_index: int) -> LensTolerances
     return LensTolerances(**values, basis=basis)
 
 
+def has_aligned_mirrors(state: OpticalState) -> bool:
+    """True if a mirror's angles come from how it is aligned (``mirror_tolerances``), so that the two
+    angles of the set apply: not if the only mirror is the one that sends the light back."""
+    places = layout(state)
+    return any(
+        isinstance(element, PlacedMirror)
+        and not (places is not None and index == places.mirror)
+        and mirror_tolerances(state, index).basis["tilt_deg"] != MIRROR_MET_AGAIN_BASIS
+        for index, element in enumerate(state.elements)
+    )
+
+
 def has_fine_alignment(state: OpticalState, element_index: int, error: str) -> bool:
     """True if an error is an angle of a mirror that fine alignment makes smaller
     (``ToleranceSet.mirror_fine_tilt_deg``, #642): not one with a tolerance of the mirror's own, nor of the
@@ -633,6 +645,11 @@ def set_tolerances(
     ):
         if value is not None:
             setattr(tolerances, name, _checked_tolerance(name, value))
+    if tolerances.mirror_fine_tilt_deg > tolerances.mirror_coarse_tilt_deg:
+        raise ValueError(
+            "Fine alignment (mirror_fine_tilt_deg) cannot leave mirrors further off than coarse "
+            "alignment (mirror_coarse_tilt_deg)"
+        )
     if compensator_gaps is not None:
         tolerances.compensator_gaps = [
             state.elements[index].element_id for index in _checked_gaps(state, compensator_gaps)

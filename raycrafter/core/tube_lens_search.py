@@ -93,6 +93,7 @@ from raycrafter.core.searched_design import (
     refocus,
 )
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_terms import error_terms, fine_terms_of
 from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
 from raycrafter.core.tube_lens_request import (
     MOST_LENSES,
@@ -633,6 +634,21 @@ def _add_as_built(
             unset, as_set = (other, built.each) if is_moved else (built.each, other)
             built.each_unset = unset if is_moved else []
             built.scanner = setter.figures(limits.source_moves, unset, as_set)
+        if fine_terms_of(error_terms(judged, [])):  # of mirrors: the same builds, better aligned
+            fine_deg = judged.tolerances.mirror_fine_tilt_deg
+            aligned = replace(
+                judged, tolerances=replace(judged.tolerances, mirror_coarse_tilt_deg=fine_deg)
+            )
+            built.fine = as_built(
+                aligned,
+                wavelengths,
+                built.builds,
+                lambda fraction, text: progress(1.0, f"after fine alignment, {text}"),
+                stop,
+                setter=setter if is_moved else None,
+                along_y=along_y,
+                uses=uses,
+            )
         if judged is not design.state and built.adjusted_gap is not None:
             number = len(design.parts) - built.adjusted_gap  # counted from the other end
             built = replace(built, adjusted_gap=number or None)

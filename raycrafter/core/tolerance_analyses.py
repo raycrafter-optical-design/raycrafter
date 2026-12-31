@@ -103,7 +103,6 @@ PERCENTILES = (10, 50, 90)
 # While the Monte Carlo runs, the result so far is handed out every this many builds (a report
 # that fills in as it goes, #252).
 PARTIAL_EVERY_BUILDS = 100
-ADJUSTED_BUILDS = 4 * TRACED_BUILDS  # about what ``plan_adjustments`` traces, for the progress
 EVALUATION_PLANE_NOTE = (
     "Every build is judged at the evaluation plane (z = {z_mm:.1f} mm), not at the image plane, "
     "and it is the evaluation plane that is refocused: lenses behind it change nothing"
@@ -445,7 +444,7 @@ def evaluate_errors(
         gaps = compensator_gap_indices(chosen)
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
-    build = evaluate_build(state, grid, errors, gaps)
+    build = evaluate_build(state, grid, errors, gaps, with_tilted_plane=True)
     notes = _source_notes(state, errors.get(SOURCE_INDEX, ElementErrors()))
     return {
         "errors": {
@@ -529,7 +528,7 @@ def run_tolerance_analysis(
         2 * len(alone) * (2 if not builds_only and (chosen_gaps or settings.auto_pick_gap) else 1)
         + (0 if builds_only else HOLDER_SPEC_BUILDS * len(terms))
         + 2 * builds
-        + (0 if builds_only or not builds else ADJUSTED_BUILDS)
+        + (0 if builds_only or not builds else 4 * min(TRACED_BUILDS, builds))
         + (0 if builds_only or not fine_terms_of(terms) else 2 * builds)
         + 1,
     )
@@ -697,10 +696,10 @@ class _Work:
         self.report(min(1.0, self.done / self.total), self.text)
 
 
-def _evaluate(state, grid, errors, gaps) -> BuildResult | None:
+def _evaluate(state, grid, errors, gaps, with_tilted_plane=False) -> BuildResult | None:
     """A build, or None if its errors are impossible (e.g. a lens with no glass left)."""
     try:
-        return evaluate_build(state, grid, errors, gaps)
+        return evaluate_build(state, grid, errors, gaps, with_tilted_plane)
     except ValueError:
         return None
 
@@ -907,7 +906,7 @@ def _monte_carlo(
     for number in range(builds):
         work.say(f"Monte Carlo: build {number + 1} of {builds}")
         errors = _drawn_errors(generator, terms)
-        results.append(_evaluate(state, grid, errors, gaps))
+        results.append(_evaluate(state, grid, errors, gaps, with_tilted_plane=on_batch is not None))
         if with_refocus_only:
             for index, own in _drawn_errors(gap_generator, gap_terms).items():
                 errors[index] = errors.get(index, ElementErrors()).plus(own)

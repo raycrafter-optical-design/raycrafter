@@ -274,7 +274,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
   (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
   criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
-  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file); `objective_decentre_mm` (1 mm), `assemblies_as_one` (`c.assembly_errors`) (#611); `return_mirror_tilt_deg` (#588, return_pass.md).
+  `source_tilt_deg`, `source_gap_mm`, #254; saved in the file); `objective_decentre_mm` (1 mm), `assemblies_as_one` (`c.assembly_errors`) (#611); `return_mirror_tilt_deg` (#588, return_pass.md); `mirror_coarse_tilt_deg`, `mirror_fine_tilt_deg` (#642, tolerancing.md).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.phantom_settings` (2p_tissue_phantom #13 #14): the design's tissue phantom and emitter
@@ -642,6 +642,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   Relay between scan mirrors only (#631): a relay of OAPs, `c.own_design_parabolas` (`relay_parabolas`: which, between the two scanners;
   `turned_to_scan`: turned about the axis until its bench's scan is along y, the one direction the searches judge). Its builds are judged at
   `LINE_POINTS` (`along_y` of `field_grid`, `quick_builds`, `as_built`, `relay_advice`), as an OAP relay is waves off across its scan. Tests `test_own_design_parabolas`.
+  Coarse and fine alignment (#642): `_judge_relay` takes both angles from the user's bench; `c.tube_lens_search._add_as_built` makes the same builds again
+  with the fine one (`AsBuilt.fine`); `c.strehl_adapter._alignment_facts` shows both. The design is ranked by the coarse one.
   Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
   the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
   designs added during, afterwards and to a past search. `WorkerSearch.own_keys`: which of `benches` are the user's.
