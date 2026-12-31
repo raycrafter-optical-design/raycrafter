@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter.core import beam_expander_parts
 from raycrafter.core.adjustments import expander_advice
 from raycrafter.core.expander_combinations import KEPT, Expanders, all_pairs, all_triples
 from raycrafter.core.expander_measures import (
@@ -128,6 +129,7 @@ RATIO_STEPS = (0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2)
 ENOUGH_PAIRS = 4
 GOOD_ERROR_WAVES = 1.0 / 14.0  # RMS: a Strehl ratio of 0.8
 RATIO_NEAR = 0.01  # nearer than this, as a share, no two ratios are told apart in a tie
+BOUGHT_RATIO_TOLERANCE = 0.1  # a bought expander within this share of the ratio is named
 RATIO_SHOWN = 3e-3  # a ratio further off than this, as a share, gets a note
 # Designs expected to be this good as built (waves RMS, a Strehl ratio of 0.98) are all as good as
 # a perfect one for any use: among them fewer lenses, then a shorter design, come first
@@ -493,18 +495,25 @@ def _simple_pair(
     return None, None, missing
 
 
-def _bought_expander_note(catalog: LensCatalog) -> str:
-    """What the catalogue holds of beam expanders made to be bought whole."""
-    found = sorted(
-        entry.part_number
-        for entry in catalog.values()
-        if "expander" in f"{entry.category} {entry.description}".lower()
-    )
+def _bought_expander_note(request: ExpanderRequest) -> str:
+    """Which of the beam expanders to buy whole (#628) suit the ratio and the wavelengths asked for."""
+    assert request.ratio is not None  # filled in by ``checked_expander``
+    found = [
+        part
+        for part in beam_expander_parts.parts_for(request.wavelengths_nm)
+        if math.isclose(
+            beam_expander_parts.nominal_magnification(part),
+            request.ratio,
+            rel_tol=BOUGHT_RATIO_TOLERANCE,
+        )
+    ]
     if not found:
-        return "The catalogue holds no beam expander to buy whole, so none is compared"
+        return (
+            "No beam expander to buy whole has this ratio at these wavelengths, so none is compared"
+        )
     return (
-        f"The catalogue holds beam expanders to buy ({', '.join(found[:5])}), which this search "
-        "does not measure: compare them on the bench"
+        f"To buy whole: Thorlabs' {' or '.join(found)}, which this search does not measure. To "
+        "compare it, put it on the bench and add it as your own design"
     )
 
 
@@ -657,7 +666,7 @@ def find_beam_expanders(
 
     report(done, "Checking the best with RayCrafter's analyses")
     simple, simple_spacing, simple_note = _simple_pair(request, table, catalog)
-    comparison_notes = [each for each in (simple_note, _bought_expander_note(catalog)) if each]
+    comparison_notes = [each for each in (simple_note, _bought_expander_note(request)) if each]
     shortlist = _shortlist(candidates, request, stopped)
     designs: list[FoundDesign] = []
     spacings: dict[int, Spacing] = {}

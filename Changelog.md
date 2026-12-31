@@ -10,6 +10,22 @@ Each release also has a release message on
 
 - **Custom ETLs**: *Add custom ETL*, on the *Custom* button, designs an electrically tunable lens: give its range of powers, its diameter and, if you like, its liquid, windows and thicknesses, and save it as a part. On the bench, set its *Power* or its *focal length* on the context bar, within that range; its length never changes, so nothing else moves. It is a generic liquid lens, not a maker's. It is taken to lie flat, as ETLs are mounted. For scripts and agents: `make_tunable_lens_part`. New example: *Light-sheet detection with an ETL, camera to sample*, after Fahrbach et al. 2013. It is traced backwards, from the camera, so that the image plane is the plane of the sample that the camera sees: change the ETL's power and it moves through the sample.
 - **Beam expanders you can buy** ([#628](https://github.com/raycrafter-optical-design/raycrafter/issues/628)): a new tool on the *Lens* button (click its corner triangle), *Add beam expander*, puts one of Thorlabs' 18 GBE expanders (2x, 3x, 5x, 10x, 15x and 20x, each with coating A, B or C: 390 to 1680 nm in all) on the bench as one part, in its housing. Choose it in the list and click where it goes. It is placed with its focus set so that the selected beam leaves parallel. *Focus*, on the context bar, does what its focus ring does, *Collimate* sets it for the beam again (after a change of wavelength, say), also for a beam that converges or diverges by up to 4 dioptres, and the part says for which wavelength parallel light leaves parallel at that setting. Their lenses are fitted to Thorlabs' Zemax files, and agree with Zemax at every one of Thorlabs' focus settings. Their transmission is taken as 98 % within the coating's range, from Thorlabs' limit of 0.5 % reflected at each surface, without what the glass absorbs. The limits of *Focus* are not those of the real ring, which are not known.
+- **One search for every use of your laser wavelengths** ([#636](https://github.com/raycrafter-optical-design/raycrafter/issues/636)): a search for a scan lens or a relay over a range of wavelengths says how each design does at each wavelength alone, with every two together, and with all of them in one focus. Choose the use above the results, and they are ranked for it at once.
+- **How the beam fills the scanner** ([#633](https://github.com/raycrafter-optical-design/raycrafter/issues/633), [#635](https://github.com/raycrafter-optical-design/raycrafter/issues/635)): the forms and results of the scan lens and relay searches say the fill and the power on the chosen scanner. The bench shows the beam's width in mm beside *Fill*, and plain mirrors that scan have the fill too.
+- **Off-axis parabolas beside the relays found** ([#631](https://github.com/raycrafter-optical-design/raycrafter/issues/631)): in the search from one scan mirror onto the next, *Add your own design…* also takes a relay of two parabolas.
+- **Simulated builds say more** ([#630](https://github.com/raycrafter-optical-design/raycrafter/issues/630)): how far the object has to move, which limits of a beam expander differ or are left out, and when a design is judged by another version than its search. A light search can be ended in its last step.
+
+**Results that change**
+
+- **Lens searches judge a Gaussian beam** ([#632](https://github.com/raycrafter-optical-design/raycrafter/issues/632)), its width at 1/e², out to where something cuts it. They took it as evenly lit before, so Strehl ratios are now lower where the beam's edge matters. Even light can be chosen, and saved searches keep it.
+- **Beam expander searches** simulate builds at every wavelength, not at three of five ([#630](https://github.com/raycrafter-optical-design/raycrafter/issues/630)).
+
+**Fixes**
+
+- *Detach* splits an instrument into single parts with unlocked gaps, as its messages said.
+- One mirror of a scanner pair, used alone in an assembly, can be turned.
+- One lens that cannot be toleranced no longer drops the simulated builds of all the others in *Find a better lens*.
+- The comparison page counts the light lost with a scanner off centre for the beam's own profile, and a tolerance report gives a Gaussian beam's width at 1/e², not that of its edge.
 
 
 ## [0.1.10](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.10) (2026-12-30)

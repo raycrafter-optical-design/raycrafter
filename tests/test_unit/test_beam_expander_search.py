@@ -12,7 +12,12 @@ from raycrafter.control.tube_lens_worker import request_from_plain
 from raycrafter.core.beam_profile import equivalent_airy_ratio
 from raycrafter.core.examples import galilean_beam_expander
 from raycrafter.core.expander_request import ExpanderRequest, checked_expander
-from raycrafter.core.expander_search import _lenses_for, _task, find_beam_expanders
+from raycrafter.core.expander_search import (
+    _bought_expander_note,
+    _lenses_for,
+    _task,
+    find_beam_expanders,
+)
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.state import BeamField
 from raycrafter.core.wavefront import trace_wavefronts, with_quadrature
@@ -198,7 +203,7 @@ def test_a_reducer_is_the_expander_turned_round(result):
 def test_it_says_what_it_compared_with_and_what_stood_in_the_way(result, tmp_path):
     assert result.simple_pair is not None and result.simple_pair.lens_count == 2
     assert any("simple lenses (" + result.simple_pair.name in each for each in result.covered)
-    assert any("no beam expander to buy" in note for note in result.comparison_notes)
+    assert any("Thorlabs' GBE03-B" in note for note in result.comparison_notes)
     lines = result.table().splitlines()
     assert len(lines) == len(result.designs) + 2
     json.dumps(result.to_plain())
@@ -285,3 +290,10 @@ def test_the_builds_are_judged_at_every_wavelength():
     )
     best = find_beam_expanders(asked, small_expander_catalog()).designs[0]
     assert best.measures.as_built.wavelengths_nm == list(wavelengths_nm)
+
+
+def test_the_bought_expanders_of_the_ratio_and_the_wavelengths_are_named():
+    asked = checked_expander(replace(ASKED, ratio=5.0, beam_out_mm=None, wavelengths_nm=(780.0,)))
+    assert "GBE05-B" in _bought_expander_note(asked)
+    assert "GBE05-A" not in _bought_expander_note(asked)  # its coating ends below 780 nm
+    assert "No beam expander" in _bought_expander_note(replace(asked, ratio=7.0))

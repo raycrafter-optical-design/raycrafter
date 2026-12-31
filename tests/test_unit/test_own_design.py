@@ -435,3 +435,15 @@ def test_an_expander_may_set_its_third_gap():
     bench.add_lens("AC254-150-B", front_z_mm=305.0)
     design = judge(EXPANDER, {**values_of(EXPANDER), **ONE_COLOUR}, bench.state(), None, False)
     assert any("the gap behind AC254-050-B alone" in fact.detail for fact in design.design.facts)
+
+
+def test_a_bought_expander_that_is_not_made_for_a_new_benchs_wavelength_is_judged():
+    """The focus inside it is looked for on a bench of its own, which starts at 555 nm: a B part
+    refused that."""
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=780.0)
+    bench.add_instrument("beam_expander", 30.0, part="GBE05-B")
+    values = {**values_of(EXPANDER), FREE_SPACE: False, PULSE: False}
+    values |= {"in_mm": 2.0, "out_mm": 10.0, "from_nm": 780.0, "to_nm": 780.0}
+    design = judge(EXPANDER, values, bench.state(), None, False).design
+    assert design.lens_count == 2

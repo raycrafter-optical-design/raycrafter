@@ -127,7 +127,7 @@ class ScanLensMethods:
             Of the lenses. By default from the width of the light at the first lens to 52 mm.
         any_coating : bool
             False: only parts sold with a coating made for all the wavelengths. True: any part,
-            which takes up to 25 minutes; the result's ``other_coatings`` says what they gain.
+            which takes up to 50 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional

@@ -347,6 +347,8 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
     lenses = _powered(state)
     for count in range(lenses[0] + 1, lenses[-1] + 1):
         model = OpticalModel(catalog, empty=True)
+        # Before the lenses: a black box refuses the new design's own wavelength if out of its range
+        model.state.fields = [copy.deepcopy(reference)]
         model.state.elements = copy.deepcopy(state.elements[:count])
         model.state.source_z = state.elements[0].z  # the beams start at the first lens
         model.state.beam_profile = state.beam_profile

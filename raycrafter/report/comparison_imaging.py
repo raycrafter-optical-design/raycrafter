@@ -21,6 +21,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.beam_profile import BeamProfile
 from raycrafter.core.build_limits import IN_XYZ, MOVES, SCANNER_ADJUSTED
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.field_sweep import compute_back_aperture
@@ -134,12 +135,14 @@ class ImagingDesign(Lettered):
 
     def light_kept(self, off_mm: float, aperture_mm: float) -> float | None:
         """Of a relay: the share of the light that still falls inside the aperture with the scanner this far off
-        centre, over that with it in its place (an evenly lit beam)."""
+        centre, over that with it in its place, in the light of the design."""
         if self.spread is None:
             return None
         times, wide_mm = self.spread
-        inside = share_inside(aperture_mm, wide_mm, times * off_mm)
-        return inside / share_inside(aperture_mm, wide_mm, 0.0)
+        is_gaussian = self.state.beam_profile == BeamProfile.GAUSSIAN
+        fill = self.state.gaussian_fill_factor if is_gaussian else None
+        inside = share_inside(aperture_mm, wide_mm, times * off_mm, fill)
+        return inside / share_inside(aperture_mm, wide_mm, 0.0, fill)
 
     def fact(self, name: str) -> tuple[str, str] | None:
         """What the search says of ``name``: the figure, and what it is of."""
@@ -1008,7 +1011,7 @@ def _light_card(designs: Sequence[ImagingDesign], scene: ImageScene) -> list[str
     return [
         card(
             f"{scene.source_name} off centre",
-            "The light that still gets in, of an evenly lit beam",
+            "The light that still gets in",
             f'{chart_html(chart)}<div class="rooms">To lose at most {100.0 * LIGHT_LOSS:.0f}\u00a0%: {rooms}</div>',
             "span-3",
         )

@@ -93,7 +93,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         lens is listed only if better than the preferred one's best by more than
         preference_margin_percent (5) of the Strehl ratio; lens diameters: from the width of the
         light at the first lens to 52 mm; any_coating false: only parts sold with a coating made
-        for all the wavelengths (true: any part, up to 25 minutes; other_coatings says what they
+        for all the wavelengths (true: any part, up to 50 minutes; other_coatings says what they
         gain and what light they lose); leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.

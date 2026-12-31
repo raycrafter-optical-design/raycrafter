@@ -26,3 +26,12 @@ def test_the_beam_its_fill_and_the_wavelengths_are_said():
 
 def test_without_the_design_the_wavelengths_are_said():
     assert light_words(_result(800.0, 1040.0), None) == "800, 1040 nm"
+
+
+def test_a_gaussian_beam_with_a_wider_edge_is_said_at_its_own_width():
+    """With no scanner the diameter is the edge's, as in the designs that the searches find."""
+    model = OpticalModel(load_catalog(), empty=True)
+    model.set_field_values(0, {"diameter_mm": 6.0})
+    model.state.beam_profile = BeamProfile.GAUSSIAN
+    model.set_gaussian_fill_factor(4.0 / 6.0)
+    assert "Gaussian beam 4 mm wide at 1/e\u00b2" in light_words(_result(920.0), model.state)

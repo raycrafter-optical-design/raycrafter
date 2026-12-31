@@ -17,9 +17,14 @@ def light_words(result: ToleranceResult, state: OpticalState | None) -> str:
     beams = [] if state is None else [each for each in state.fields if isinstance(each, BeamField)]
     if state is None or not beams:
         return wavelengths
-    widths = sorted({round(each.diameter_mm, 3) for each in beams})
+    # A Gaussian beam's diameter is that of its edge, of which the 1/e^2 width is the fill factor's
+    # share; in front of a scanner it is the 1/e^2 width itself (``core.beam_profile``)
+    is_gaussian = state.beam_profile == BeamProfile.GAUSSIAN
+    is_edge = is_gaussian and not scanners.has_scanners(state)
+    share = state.gaussian_fill_factor if is_edge else 1.0
+    widths = sorted({round(each.diameter_mm * share, 3) for each in beams})
     wide = f"{widths[0]:g}" if len(widths) == 1 else f"{widths[0]:g} to {widths[-1]:g}"
-    if state.beam_profile == BeamProfile.GAUSSIAN:
+    if is_gaussian:
         beam = f"Gaussian beam {wide} mm wide at 1/e\u00b2"
     else:
         beam = f"evenly lit beam {wide} mm wide"

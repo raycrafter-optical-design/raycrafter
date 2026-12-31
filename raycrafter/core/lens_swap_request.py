@@ -49,6 +49,7 @@ from raycrafter.core.design_request import (
     task_problem,
 )
 from raycrafter.core.gap_optimisation import COLLIMATE
+from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.lens_swap_limits import (
     checked_swap_place,
     free_space_gaps,
@@ -183,6 +184,10 @@ def swap_problem(state: OpticalState, element_index: int) -> str | None:
         return "An objective is not swapped: no single lens of the catalogue does its work"
     if is_shaped(lens):
         return "A cylindrical or rectangular lens cannot be swapped for a better one yet"
+    if single_part_indices(state, element_index) is not None:
+        return (
+            "This lens is inside a part that is bought or made whole, and cannot be swapped alone"
+        )
     if lens.assembly_id is not None:
         return (
             "This lens is part of an assembly, whose lenses belong together: split the assembly "
