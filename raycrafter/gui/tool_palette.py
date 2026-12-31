@@ -7,12 +7,13 @@ menu chooses what best focus means; the icon shows that choice (S or W).
 A corner triangle marks a button with a menu: clicking the triangle (or right-clicking the
 button) opens it beside the palette.
 
-Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The
-Custom button holds a custom lens (designed, or saved by the user), a custom mirror and a saved
-assembly (``CUSTOM_FAMILY``, #368); the Aperture button holds an aperture and an obstruction
-(``APERTURE_FAMILY``), and the button under Window a half-wave plate, a quarter-wave plate, a linear
-polariser and a beam splitter cube (``POLARISATION_FAMILY``, #592). The button's menu chooses which
-tool it shows and starts it; each tool keeps its own shortcut and icon.
+Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The Custom
+button holds a custom lens (designed, or saved by the user), a custom mirror, a saved assembly and
+a bought beam expander (``CUSTOM_FAMILY``, #368, #628); the Aperture button holds an aperture and
+an obstruction (``APERTURE_FAMILY``), and the button under Window a half-wave plate, a
+quarter-wave plate, a linear polariser and a beam splitter cube (``POLARISATION_FAMILY``, #592).
+The button's menu chooses which tool it shows and starts it; each tool keeps its own shortcut and
+icon.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -45,6 +46,7 @@ from raycrafter.gui.style import TOOL_ICON_SIZE_PX
 from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
+    beam_expander_icon,
     beam_splitter_cube_icon,
     catalogue_lens_icon,
     custom_mirror_icon,
@@ -95,6 +97,7 @@ class Tool(Enum):
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
     ADD_ASSEMBLY = "add saved assembly"
+    ADD_BEAM_EXPANDER = "add beam expander"
     ADD_WINDOW = "add window"
     ADD_HALF_WAVE_PLATE = "add half-wave plate"
     ADD_QUARTER_WAVE_PLATE = "add quarter-wave plate"
@@ -133,6 +136,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         lambda: saved_assembly_icon(with_menu_mark=True),
         "Custom",
         "Add saved assembly",
+        "",
+    ),
+    Tool.ADD_BEAM_EXPANDER: (
+        lambda: beam_expander_icon(with_menu_mark=True),
+        "Expander",
+        "Add beam expander",
         "",
     ),
     Tool.ADD_WINDOW: (window_icon, "Window", "Add window", "W"),
@@ -192,6 +201,7 @@ CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
     Tool.ADD_CUSTOM_MIRROR,
     Tool.ADD_ASSEMBLY,
+    Tool.ADD_BEAM_EXPANDER,
 )
 APERTURE_FAMILY = (Tool.ADD_APERTURE, Tool.ADD_OBSTRUCTION)
 # Wave plates and polarisers (#592): each tool and the kind of plate it adds, in the order of the
@@ -211,6 +221,7 @@ FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
+    Tool.ADD_BEAM_EXPANDER: beam_expander_icon,
     Tool.ADD_HALF_WAVE_PLATE: half_wave_plate_icon,
     Tool.ADD_QUARTER_WAVE_PLATE: quarter_wave_plate_icon,
     Tool.ADD_POLARISER: polariser_icon,

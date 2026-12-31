@@ -14,7 +14,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   with the saved parts and the form that designs a glass singlet; the part chosen there
   follows the pointer and a click places it (``custom_part_actions``). Add custom mirror: the
   same, with the saved mirrors and the form that designs a curved mirror. Add saved assembly:
-  the same, with the saved assemblies and live instruments, and no form.
+  the same, with the saved assemblies and live instruments, and no form. Add beam expander: the
+  same, with the bought beam expanders (#628).
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add obstruction (#374): the same, for an obstruction with the body and spider vanes in the
@@ -86,7 +87,7 @@ from raycrafter.core.windows import is_window
 from raycrafter.gui.collar_actions import CollarActions
 from raycrafter.gui.cube_actions import CubeActions
 from raycrafter.gui.custom_part_actions import CustomPartActions
-from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR
 from raycrafter.gui.lens_coating_actions import LensCoatingActions
 from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.objective_actions import ObjectiveActions, is_objective
@@ -249,6 +250,8 @@ class ToolActions:
             self.custom_parts.start(MIRROR)
         elif tool == Tool.ADD_ASSEMBLY:
             self.custom_parts.start(ASSEMBLY)
+        elif tool == Tool.ADD_BEAM_EXPANDER:
+            self.custom_parts.start(EXPANDER)
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
@@ -883,9 +886,12 @@ class ToolActions:
         kind = instruments.kind_of(cage_cubes.KIND_NAME)
         checked = kind.checked_inputs(inputs)
         new_elements = instruments.built_elements(kind, checked, 0.0)
-        self._replace_placement(
-            new_elements, kind.default_name(checked), Instrument(kind.name, checked)
-        )
+        self.place_instrument(new_elements, Instrument(kind.name, checked))
+
+    def place_instrument(self, new_elements: list[AnyElement], instrument: Instrument) -> None:
+        """Let an instrument's elements follow the pointer until a click puts it on the bench."""
+        name = instruments.kind_of(instrument.kind).default_name(instrument.inputs)
+        self._replace_placement(new_elements, name, instrument)
 
     # ------------------------------------------------------------------ replacing
 

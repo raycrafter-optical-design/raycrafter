@@ -16,6 +16,7 @@ from raycrafter import palette
 from raycrafter.core import obstructions
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_splitter_cube import diagonal_corners_mm
+from raycrafter.core.box_shells import box_shell
 from raycrafter.core.cylinders import power_axis, side_section
 from raycrafter.core.fold_mirrors import (
     face_profile_mm,
@@ -297,6 +298,8 @@ def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
     """
     if not lens.is_black_box:
         return None
+    if (expander := whitebox.expander_of(lens.black_box)) is not None:
+        return _expander_stamp(lens, expander)
     towards_output = (-1.0, 0.0) if lens.flipped else (1.0, 0.0)
     return BoxStamp(
         black_box_short_name(lens),
@@ -305,6 +308,21 @@ def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
         lens.back_z - lens.z,
         2.0 * lens.semi_aperture,
         focus_direction=towards_output if whitebox.is_packaged(lens.part_number) else None,
+    )
+
+
+def _expander_stamp(lens: PlacedLens, expander: str) -> BoxStamp | None:
+    """The part number of a beam expander (#628), once, on the body round its output group, where the
+    maker engraves it; None for its input group."""
+    shell = box_shell(lens)
+    if shell is None or lens.black_box != whitebox.expander_groups(expander)[1]:
+        return None
+    return BoxStamp(
+        expander.partition(" ")[2],
+        0.5 * (shell.front_z + shell.back_z),
+        0.0,
+        shell.back_z - shell.front_z,
+        2.0 * shell.radius_mm,
     )
 
 

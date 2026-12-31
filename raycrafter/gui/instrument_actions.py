@@ -32,7 +32,17 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core import (
+    cage_cubes,
+    eyepieces,
+    hubble,
+    instruments,
+    newtonian,
+    part_focus,
+    refractor,
+    relay_4f,
+    sct,
+)
 from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
@@ -241,6 +251,8 @@ class InstrumentActions:
         self.settings.rebuild_requested.connect(self.rebuild_selected)
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
+        self.settings.part_adjusted.connect(self.adjust_selected_part)
+        self.settings.collimate_requested.connect(self.collimate_selected_part)
         self.settings.systems_requested.connect(self.choose_another)
         self.panel = window.instrument_panel
         self.panel.changed.connect(self.change_from_panel)
@@ -251,7 +263,7 @@ class InstrumentActions:
         """Fill the Instruments menu: one entry per kind, then, below a divider, those taken from a
         paper (``InstrumentKind.publication``). The 4f relay is left out: files, scripts and agents
         still have it. So are the kinds placed from a window of their own
-        (``InstrumentKind.in_instruments_menu``: cage cubes)."""
+        (``InstrumentKind.in_instruments_menu``: cage cubes, beam expanders)."""
         kinds = [
             kind
             for kind in instruments.KINDS.values()
@@ -378,7 +390,7 @@ class InstrumentActions:
         self.settings.show_instrument(
             instruments.instrument_name(state, instrument_id), kind, instrument.inputs
         )
-        if kind.single_part and not self.window.optomech_drawer.isHidden():
+        if kind.name == cage_cubes.KIND_NAME and not self.window.optomech_drawer.isHidden():
             # A cage cube is changed in its drawer, which follows it as the bar would (#450).
             self.window.optomech_browser.show_inputs(instrument.inputs)
         self.window.context_bar.show_instrument_page()
@@ -422,6 +434,24 @@ class InstrumentActions:
             return False
         self._redraw_with_selected(index, undo_merge_key)
         return True
+
+    def adjust_selected_part(self, values: dict[str, InstrumentInput]) -> None:
+        """A box of a part's own page was changed (a beam expander's focus): apply it at once.
+        Steps in a row are undone together."""
+        self.rebuild_selected(values, ("part adjusted", self.selected_index()))
+
+    def collimate_selected_part(self) -> None:
+        """Focus the selected part (a beam expander) so that the selected beam leaves parallel."""
+        element_index = self.selected_index()
+        if element_index is None:
+            return
+        try:
+            inputs, problem = part_focus.collimated_inputs(self.window.model.state, element_index)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if self.rebuild_selected(inputs) and problem:
+            self.window.statusBar().showMessage(problem, STATUS_MESSAGE_MS)
 
     def _rebuild(self, element_index: int, values: Mapping[str, InstrumentInput]) -> int:
         """Rebuild the instrument of this element and return which element to select then: the same
@@ -474,7 +504,7 @@ class InstrumentActions:
 
     def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
         """Add Detach and Remove to the element menu of an instrument's element; only Delete
-        for a single-part one (a cage cube)."""
+        for a single-part one (a cage cube, a beam expander)."""
         menu.addSeparator()
         if instruments.single_part_indices(self.window.model.state, element_index) is not None:
             menu.addAction("Delete\tDel").triggered.connect(lambda: self.remove(element_index))
@@ -550,7 +580,7 @@ class InstrumentActions:
             if not window.instrument_drawer.isHidden():
                 window.show_in_bottom_right(window.right_tabs)
         cube = (
-            None if element_index is None else instruments.single_part_indices(state, element_index)
+            None if element_index is None else instruments.cage_cube_indices(state, element_index)
         )
         if cube is None:
             if self.reselecting:
@@ -567,7 +597,7 @@ class InstrumentActions:
         are."""
         index = self.window.side_view.selected_index
         state = self.window.model.state
-        if index is None or instruments.single_part_indices(state, index) is None:
+        if index is None or instruments.cage_cube_indices(state, index) is None:
             return
         before = instruments.instrument_of(state, index).inputs
         changed = {name for name in inputs if inputs[name] != before.get(name)}

@@ -31,6 +31,7 @@ CHOICE_BOX_MARGIN_PX = 40  # a drop-down's arrow and margins, beside its text
 # A kind with more inputs than this has them in a dialog, as the bar has no room for them at
 # 1150 px.
 MAX_INPUTS_ON_BAR = 4
+BAR_INPUT_STEP = 0.01  # a click of a part's box (a focus, in mm)
 WIDE_TITLE_WIDTH_PX = 190  # holds "Schmidt-Cassegrain telescope" in Windows' wider serif
 BUTTON_WIDTH_PX = 74
 TITLE_WIDTH_PX = 90
@@ -88,6 +89,10 @@ class InstrumentSettings(QWidget):
         "Inputs…" was pressed (a kind with its inputs in a dialog).
     detach_requested
         Detach was pressed.
+    part_adjusted(dict)
+        A box of a part's page was changed (``InstrumentKind.bar_inputs``): what the boxes show.
+    collimate_requested
+        Collimate was pressed (a part with ``InstrumentKind.collimated_inputs``).
     systems_requested
         "Systems…" was pressed (an instrument chosen from a list, ``InstrumentKind.presets``).
     """
@@ -95,6 +100,8 @@ class InstrumentSettings(QWidget):
     rebuild_requested = pyqtSignal(dict)
     inputs_requested = pyqtSignal()
     detach_requested = pyqtSignal()
+    part_adjusted = pyqtSignal(dict)
+    collimate_requested = pyqtSignal()
     systems_requested = pyqtSignal()
 
     def __init__(self) -> None:
@@ -111,6 +118,7 @@ class InstrumentSettings(QWidget):
         self.kind_shown: str | None = None
         self.boxes: dict[str, QDoubleSpinBox | CurrentFirstComboBox] = {}
         self.inputs_button: QPushButton | None = None
+        self.collimate_button: QPushButton | None = None
         self.eyepiece_bar: EyepieceBar | None = None
         self.inputs_in_dialog = False
 
@@ -140,11 +148,31 @@ class InstrumentSettings(QWidget):
                 item.widget().deleteLater()
         self.boxes = {}
         self.inputs_button = None
+        self.collimate_button = None
         self.eyepiece_bar = None
         self.inputs_in_dialog = kind.inputs_in_dialog or len(kind.inputs) > MAX_INPUTS_ON_BAR
         in_panel = kind.explorer is not None  # its inputs are in ``InstrumentPanel`` (#605)
         if kind.single_part:
-            pass  # a cage cube is changed in its drawer (#450), not on the bar
+            # Only what can be adjusted on the part, at once: a beam expander's focus. A cage cube
+            # has nothing here, as it is changed in its drawer (#450).
+            for spec in kind.inputs:
+                if spec.name in kind.bar_inputs:
+                    box = input_box(spec)
+                    box.setSingleStep(BAR_INPUT_STEP)
+                    box.valueChanged.connect(
+                        lambda _value: self.part_adjusted.emit(self.input_values())
+                    )
+                    self.boxes[spec.name] = box
+                    self.inputs_row.addWidget(group(f"{spec.label} =", box))
+            if kind.collimated_inputs is not None:
+                button = QPushButton("Collimate")
+                button.setToolTip("Focus it so that the selected beam leaves parallel")
+                button.setMinimumWidth(BUTTON_WIDTH_PX)  # wider where the font needs it
+                button.setFixedHeight(BOX_HEIGHT_PX)
+                button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                button.clicked.connect(lambda _checked: self.collimate_requested.emit())
+                self.collimate_button = button
+                self.inputs_row.addWidget(button)
         elif in_panel:
             button = QPushButton("Systems…")
             button.setToolTip("Choose another one")
@@ -191,7 +219,12 @@ class InstrumentSettings(QWidget):
         self.title_label.set_full_text(name)
         self.title_label.setToolTip(kind.title)
         self.detach_button.setVisible(not kind.single_part)  # a cage cube is one part
+        limits = {} if kind.input_limits is None else kind.input_limits(inputs)
         for input_name, box in self.boxes.items():
+            if input_name in limits and isinstance(box, QDoubleSpinBox):
+                box.blockSignals(True)
+                box.setRange(*limits[input_name])
+                box.blockSignals(False)
             set_box_value(box, inputs[input_name])
         if self.eyepiece_bar is not None:
             assert kind.telescope_optics is not None

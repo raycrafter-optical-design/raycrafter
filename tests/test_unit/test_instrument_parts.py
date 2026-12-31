@@ -24,6 +24,7 @@ INPUTS = {
     "twinkle": {"scan_deg": 6.0, "beam_mm": 3.0},
     "remote_focusing": {"system": "matched_pair", "mirror_mm": 0.05, "scan_um": 50.0},
     "remote_focusing_play": {"magnification": 1.05, "mirror_mm": 0.03, "beam_mm": 8.0},
+    "beam_expander": {"part": "GBE02-B", "focus_mm": 0.05},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",
@@ -32,6 +33,9 @@ INPUTS = {
         "dichroic_thickness_mm": 2.0,
     },
 }
+
+# The wavelength (nm) of the light on the bench, for a kind that refuses a new design's.
+WAVELENGTH_NM = {"beam_expander": 780.0}
 
 
 def test_every_kind_has_inputs_here():
@@ -57,13 +61,15 @@ def place_part(model: OpticalModel, name: str, front_z: float) -> list[int]:
 
 @pytest.mark.parametrize("kind_name", sorted(INPUTS))
 def test_a_placed_part_is_the_same_live_instrument_with_the_same_spot(kind_name, tmp_path):
-    original = new_model(tmp_path)
+    original, placed = new_model(tmp_path), new_model(tmp_path)
+    if kind_name in WAVELENGTH_NM:
+        for model in (original, placed):
+            model.set_field_value(0, "wavelength_nm", WAVELENGTH_NM[kind_name])
     original.add_instrument(kind_name, INPUTS[kind_name])
     original.save_user_part(0, "saved")
     saved_data = json.loads(next(tmp_path.glob("*.raycrafter-part")).read_text())
     assert saved_data["instrument"]["kind"] == kind_name
 
-    placed = new_model(tmp_path)
     new_indices = place_part(placed, "saved", original.state.elements[0].z)
     assert new_indices == list(range(len(original.state.elements)))
     (instrument,) = placed.state.instruments.values()
@@ -249,8 +255,9 @@ def gap_media(model: OpticalModel) -> list[str]:
     return [element.medium_after for element in model.state.elements]
 
 
-# The Hubble is almost 10 m long: it does not fit between the bench's two lenses, 3 m apart.
-@pytest.mark.parametrize("kind_name", sorted(set(INPUTS) - {"hubble"}))
+# The Hubble is almost 10 m long: it does not fit between the bench's two lenses, 3 m apart. A bought
+# beam expander is known in air only (``test_beam_expander_parts``).
+@pytest.mark.parametrize("kind_name", sorted(set(INPUTS) - {"hubble", "beam_expander"}))
 def test_in_water_the_menu_and_the_part_give_the_same_media_and_the_bench_stays_editable(
     kind_name, tmp_path
 ):

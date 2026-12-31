@@ -304,6 +304,8 @@ def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
                 scanner_mirrors.setdefault(key, []).append((index, part.mirror_index))
             else:
                 _add_mirror(rows, catalog, index, element)
+        elif isinstance(element, PlacedLens) and whitebox.expander_of(element.black_box):
+            _add_expander_group(rows, state, index, element)
         elif isinstance(element, PlacedLens):
             _add_lens(rows, catalog, state, diode_plates, index, element)
 
@@ -593,6 +595,36 @@ def _add_scanners(
                 description="Scanner" if entry is None else _capitalised(entry.description),
                 link=link_for(maker, part_number),
             )
+
+
+def _add_expander_group(
+    rows: _Collector, state: OpticalState, index: int, group: PlacedLens
+) -> None:
+    """A beam expander, bought as one part, from the two groups it is on the bench (#628): counted
+    at its input group, or at an output group that has none in front of it."""
+    expander = whitebox.expander_of(group.black_box)
+    assert expander is not None
+    input_group, output_group = whitebox.expander_groups(expander)
+
+    def holds(place: int, name: str) -> bool:
+        if not 0 <= place < len(state.elements):
+            return False
+        element = state.elements[place]
+        return isinstance(element, PlacedLens) and element.black_box == name
+
+    if group.black_box == output_group and holds(index - 1, input_group):
+        return
+    has_output = group.black_box == input_group and holds(index + 1, output_group)
+    supplier, _, part_number = expander.partition(" ")
+    rows.add_order(
+        (supplier, part_number),
+        (index, index + 1) if has_output else (index,),
+        supplier=supplier,
+        part_number=part_number,
+        catalogue_number=part_number,
+        description="Beam expander with a focus ring",
+        link=link_for(supplier, part_number),
+    )
 
 
 def _add_cage_cubes(

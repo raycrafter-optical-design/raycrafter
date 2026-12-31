@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    beam_expander_parts,
     beam_profile,
     cage_cubes,
     diesel2p,
@@ -102,6 +103,7 @@ KINDS: dict[str, InstrumentKind] = {
     kind.name: kind
     for kind in (
         relay_4f.KIND,
+        beam_expander_parts.KIND,
         newtonian.KIND,
         refractor.KIND,
         sct.KIND,
@@ -175,6 +177,14 @@ def single_part_indices(state: OpticalState, element_index: int) -> list[int] | 
     if assembly_id is None or not kind_of(state.instruments[assembly_id].kind).single_part:
         return None
     return assemblies.assembly_indices(state, element_index)
+
+
+def cage_cube_indices(state: OpticalState, element_index: int) -> list[int] | None:
+    """``single_part_indices`` for a cage cube only: None for any other part."""
+    members = single_part_indices(state, element_index)
+    if members is None or instrument_of(state, element_index).kind != cage_cubes.KIND_NAME:
+        return None
+    return members
 
 
 def rename_single_part(state: OpticalState, element_index: int, name: str) -> None:

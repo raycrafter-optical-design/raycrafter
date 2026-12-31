@@ -722,7 +722,7 @@ def _polarisation_part_from_dict(data: dict, where: str) -> PlacedLens:
 
 def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
     part_number = read_text(data["part_number"], f"{where} part_number")
-    entry = whitebox.load_lenses().get(part_number)
+    entry = whitebox.entry_with_groups(part_number)
     if entry is None:
         known = ", ".join(sorted(whitebox.load_lenses()))
         raise ProjectFileError(
