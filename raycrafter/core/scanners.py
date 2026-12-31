@@ -145,7 +145,9 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     half its optical angle (a positive angle makes the face seen narrower). The beam that leaves is that, so its
     rays are launched across it instead of across the laser's whole width, most of which the face would block.
 
-    Over a round or elliptical face they are launched across the face itself. Over one with
+    Over a round or elliptical face centred on the beam they are launched across the face itself.
+    Over one that the turn about its pivot has moved off the centre they are launched across a
+    centred ellipse that just holds it. Over one with
     corners they are launched across an ellipse that holds the corners
     (``scanner_face.launch_ellipse``, #507), and over an elliptical one that is wider than the
     beam one way and narrower the other across the whole beam (#532). The face clips the rest in
@@ -181,7 +183,8 @@ class FaceSeen:
     """The first scanner's face as a beam sees it (``face_seen``): its half widths across the
     tilt and along it (mm), whether it is a rectangle, and its outline where rays launched over an
     ellipse cannot fill it and no more: a face with corners (a rectangle or a polygon), or an
-    ellipse whose edge crosses the beam's (None: any other ellipse)."""
+    ellipse whose edge crosses the beam's or that is off the beam's centre (None: any other
+    ellipse)."""
 
     half_across_mm: float
     half_along_mm: float
@@ -221,14 +224,14 @@ def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
     elif half_along_mm > 0.0:
         beam_mm = _beam_reach(state) * 0.5 * light.diameter_mm
         narrower, wider = sorted((half_across_mm, half_along_mm))
-        if narrower + EDGE_TOLERANCE_MM < beam_mm < wider - EDGE_TOLERANCE_MM:
-            outline = ellipse_seen(
-                half_across_mm,
-                first.half_length_mm,
-                first.incidence_deg,
-                turned_deg,
-                pivot_depth_mm,
-            )
+        seen = ellipse_seen(
+            half_across_mm, first.half_length_mm, first.incidence_deg, turned_deg, pivot_depth_mm
+        )
+        # An outline of its own where rays over an ellipse about the beam's centre cannot fill
+        # it: the edges cross, or the turn about the pivot has moved the face off the centre.
+        edges_cross = narrower + EDGE_TOLERANCE_MM < beam_mm < wider - EDGE_TOLERANCE_MM
+        if edges_cross or abs(seen.middle_along_mm) > EDGE_TOLERANCE_MM:
+            outline = seen
     if outline is not None and not outline.holds_centre:
         return None  # the beam's middle misses it: launched as it is typed
     return FaceSeen(

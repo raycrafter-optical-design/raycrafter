@@ -1027,3 +1027,18 @@ def test_a_bench_click_with_the_catalogue_open_selects_the_element(application):
     assert window.tools.tool == Tool.MOVE
     assert window.side_view.selected_index == 0
     window.close()
+
+
+def test_the_fill_is_greyed_while_a_scanner_sets_the_beam(application):
+    """A scanned beam's width is its own 1/e^2 diameter: the fill factor does nothing to it."""
+    window, editor = editor_of_a_new_window(application)
+    assert editor.fill_group.isEnabled()
+
+    window.model.add_scanner("CRS 8 kHz")
+    window.recompute_and_redraw()
+    assert not editor.fill_group.isEnabled()
+
+    window.model.undo()
+    window.recompute_and_redraw()
+    assert editor.fill_group.isEnabled()
+    window.close()

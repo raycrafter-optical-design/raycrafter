@@ -282,6 +282,9 @@ class FieldMethods:
         ray by its brightness, and the Airy radius is scaled to the cut Gaussian's (an equivalent
         Airy radius). Object points stay uniform.
 
+        A beam that a scanner shapes takes its own diameter as its 1/e^2 diameter: the fill
+        factor does nothing to it (unless the fields fill the stop).
+
         Raises
         ------
         ValueError

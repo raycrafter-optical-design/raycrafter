@@ -22,6 +22,8 @@ Each release also has a release message on
 
 **Fixes**
 
+- Footprints no longer draw half rings for a scanner with an elliptical mirror that turns about a point behind its face, such as a resonant scanner. The rim of the beam was launched a little off the turned mirror; no real light was missing. The power on such a mirror at each scan angle now allows for that shift too, which changes it by up to about 0.2 %.
+- The beam's *fill factor* box is greyed out on a scanned beam, where it does nothing: the beam's diameter is its 1/e² diameter.
 - *Detach* splits an instrument into single parts with unlocked gaps, as its messages said.
 - One mirror of a scanner pair, used alone in an assembly, can be turned.
 - One lens that cannot be toleranced no longer drops the simulated builds of all the others in *Find a better lens*.

@@ -10,7 +10,14 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, field_sweep, placement, scanner_parts, scanners
+from raycrafter.core import (
+    OpticalModel,
+    beam_profile,
+    field_sweep,
+    placement,
+    scanner_parts,
+    scanners,
+)
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.state import BeamField, BeamProfile, MirrorShape, OpticalState
@@ -352,3 +359,26 @@ def test_the_fill_and_power_of_a_gaussian_beam_on_a_resonant_scanner():
     round_face = 1.0 - math.exp(-2.0 * (5.5 / 4.0) ** 2)
     assert fill.fill_percent == 73
     assert fill.power_caught == pytest.approx(round_face, abs=0.005)
+
+
+def test_the_rim_is_whole_on_an_elliptical_face_that_turns_about_a_point_behind_it():
+    """The turn moves the face off the beam's centre: rays launched round the centre missed it on
+    one side, so the footprint drew half rings for a resonant scanner."""
+    model = OpticalModel(empty=True)
+    model.add_scanner("CRS 8 kHz")
+    model.set_field_values(0, {"diameter_mm": 4.0})
+    model.set_beam_profile("gaussian")
+    state = model.state
+
+    planes, _ = field_sweep.trace_to_surface(state, None, list(state.fields))
+
+    assert any(light.scan_angles_deg[0] != 0.0 for light in state.fields)
+    for plane in planes:
+        assert np.isfinite(plane.rim_x).all()
+
+
+def test_the_fill_factor_does_nothing_to_a_beam_on_a_scanner():
+    model = OpticalModel(empty=True)
+    assert beam_profile.fill_factor_applies(model.state)
+    model.add_scanner("CRS 8 kHz")
+    assert not beam_profile.fill_factor_applies(model.state)
