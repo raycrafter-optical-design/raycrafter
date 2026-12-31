@@ -363,7 +363,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   at `ZONE` of the maker's beam; limits per part, for +-4 dioptres (Rob, 261230; `focus_limits_mm`, `InstrumentKind.input_limits`). The front stays and the output group moves (the real ring moves the input group). One housing drawn as two
   shells (`box_shells`, `_OUTPUT_PLANE_MM`), stamped once, one row in the parts list. Tests `test_beam_expander_parts`
   (Zemax's rays), `test_beam_expander_gui`. To the user a part, not an instrument (Rob, 261230): tool `ADD_BEAM_EXPANDER`
-  (Custom button, gui.md), `single_part` (`cage_cube_indices` where only a cube is meant), `bar_inputs`: Focus alone on the
+  (Lens button, gui.md), `single_part` (`cage_cube_indices` where only a cube is meant), `bar_inputs`: Focus alone on the
   bar, applied at once. Another part: fit both groups in evaluation (one box at a time), add it to `EXPANDER_RIMS_MM`,
   `box_shells._EXPANDERS` and `_EXPANDER_PLANES_MM`, `PARTS`, `BEAM_MM`, `RANGES_NM`; Zemax's rays: `tests/beam_expander_rays.py`.
   Placed focused for the selected beam; Collimate on the bar does it again (`InstrumentKind.collimated_inputs`,

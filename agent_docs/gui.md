@@ -694,9 +694,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly, beam expander (no keys; `custom_parts_panel.EXPANDER`, #628);
-  #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, beam splitter cube, #592); Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
+  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens L, beam expander (no key; `custom_parts_panel.EXPANDER`, its list is in the custom parts drawer, #628)),
+  the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly; #368), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, beam splitter cube, #592); Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
