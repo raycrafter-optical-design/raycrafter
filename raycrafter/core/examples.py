@@ -93,10 +93,11 @@ ETL_RELAY_PART, ETL_OFFSET_PART = "AC254-100-A", "LC1582-A"
 ETL_WATER_INDEX = 1.3355  # at 520 nm, 20 °C
 ETL_OFFSET_FOCAL_LENGTH_MM = 75.0  # diverging
 OFFSET_LENS_TO_ETL_MM = 5.0  # not in the paper
-ETL_FIELD_MM = 0.3
+ETL_FIELD_MM = 0.3  # in the sample
+ETL_MAGNIFICATION = 8.8  # of the whole, from the sample to the camera
 ETL_START_POWER_DPT = 11.87
 ETL_NM = 520.0  # about where the green light of GFP is
-ETL_LIQUID_MM, ETL_WINDOW_MM = 2.65, 0.5
+ETL_LIQUID_MM, ETL_AIR_MM, ETL_WINDOW_MM = 2.65, 5.0, 0.5
 ETL_LENS = {
     "min_power_dpt": 7.0,
     "max_power_dpt": 25.0,
@@ -104,10 +105,10 @@ ETL_LENS = {
     "liquid_index": 1.3,
     "liquid_abbe": 100.0,
     "liquid_mm": ETL_LIQUID_MM,
-    "air_mm": 5.0,
+    "air_mm": ETL_AIR_MM,
     "window_mm": ETL_WINDOW_MM,
     "window_glass": "N-BK7",
-    "facing": tunable_lens.MEMBRANE_LAST,
+    "facing": tunable_lens.MEMBRANE_FIRST,
     "wavelength_nm": ETL_NM,
 }
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
@@ -644,65 +645,86 @@ def two_photon_cousa() -> OpticalState:
 
 def light_sheet_tunable_lens() -> OpticalState:
     """The detection path of a light-sheet microscope focused by a tunable lens (ETL), after Fahrbach
-    et al., "Rapid 3D light-sheet microscopy with a tunable lens", Opt. Express 21, 21010 (2013).
+    et al., "Rapid 3D light-sheet microscopy with a tunable lens", Opt. Express 21, 21010 (2013),
+    **traced backwards**: from the camera (the source plane) to the sample (the image plane).
 
-    A 10x/0.3 objective in water and its tube lens (both ideal) make an image, which a 4f relay of two
-    100 mm achromats passes on to the camera (the image plane). The ETL is half way along the relay,
-    where the objective's back focal plane is imaged, with an offset lens of -75 mm in front of it,
-    so that the pair can converge or diverge the light. Changing the ETL's power moves the plane in
-    the sample that is in focus on the camera, and hardly changes the magnification: move the
-    source plane until the spots are smallest to find it. The ETL starts where the camera sees the
-    plane at the objective's own focus.
+    In the microscope the light goes from the sample to a camera that stays still, and the ETL sets
+    which plane of the sample the camera sees sharply. Light goes the same way back, so that plane
+    is where light from the camera comes to a focus: tune the ETL with "Lock focus" on, and the image
+    plane is the plane that the camera sees.
+
+    From the camera: a 4f relay of two 100 mm achromats, to the image that the tube lens makes; the
+    tube lens; and a 10x/0.3 objective in water (both ideal). The ETL is half way along the relay,
+    where the objective's back focal plane is imaged, with an offset lens of -75 mm behind it, so that
+    the pair can converge or diverge the light. The magnification hardly changes with its power. The
+    ETL starts where the camera sees the plane at the objective's own focus.
+
+    "Light delivered" says little here: it is the share of what the first achromat would take from
+    the camera, were that a lamp, of which the objective's back aperture passes little.
 
     The paper does not give the distances, the tube lens, which part the offset lens is or which side
     of the ETL it is on; those here are ours. The distances are those of a 4f system. The offset
-    lens is in front, as the paper's magnification is 9.0, below the objective's 10: the other way
-    round it would be above.
+    lens is on the sample's side, as the paper's magnification is 9.0, below the objective's 10: the
+    other way round it would be above.
     """
-    sample_z = OBJECT_Z_MM
-    objective_z = sample_z + ETL_OBJECTIVE_FOCAL_LENGTH_MM * ETL_WATER_INDEX
-    tube_z = objective_z + ETL_OBJECTIVE_FOCAL_LENGTH_MM + ETL_TUBE_FOCAL_LENGTH_MM
+    camera_z = OBJECT_Z_MM
     state = OpticalState(
-        elements=[
-            make_ideal_relay_lens(ETL_OBJECTIVE_FOCAL_LENGTH_MM, objective_z, 16.0),
-            make_ideal_relay_lens(ETL_TUBE_FOCAL_LENGTH_MM, tube_z, 30.0),
-        ],
         fields=[
             ObjectPoint(
-                height_y_mm=height_mm, numerical_aperture=ETL_OBJECTIVE_NA, wavelength_nm=ETL_NM
+                height_y_mm=height_mm,
+                numerical_aperture=ETL_OBJECTIVE_NA / ETL_MAGNIFICATION,
+                wavelength_nm=ETL_NM,
             )
-            for height_mm in (0.0, ETL_FIELD_MM)
+            for height_mm in (0.0, ETL_FIELD_MM * ETL_MAGNIFICATION)
         ],
-        source_z=sample_z,
+        source_z=camera_z,
         source_gap_locked=False,
-        source_medium="WATER",
         colour_rule=ColourRule.ANGLE,
     )
-    state.elements[0].label, state.elements[1].label = "Objective", "Tube lens"
     # The first achromat makes the light parallel, so its more curved face is behind.
-    image_z = tube_z + ETL_TUBE_FOCAL_LENGTH_MM
+    focus_z = camera_z
     for flipped in (True, False):
         relay_lens = _catalogue_lens(ETL_RELAY_PART, flipped=flipped)
         before_mm, behind_mm = _focal_distances_mm(relay_lens, ETL_NM)
-        relay_lens.z = image_z + before_mm
+        relay_lens.z = focus_z + before_mm
         state.elements.append(relay_lens)
-        pupil_z = relay_lens.back_z + behind_mm  # of the first: where the ETL goes
-        image_z = pupil_z  # the second's front focus is there too, and its back one is the camera
+        # Of the first: where the ETL goes, and the second's front focus; of the second: the image
+        focus_z = relay_lens.back_z + behind_mm
         if flipped:
-            membrane_z = pupil_z
-    state.image_z = image_z
-    # The membrane is behind the liquid, on the side where the light is nearly parallel. The offset
-    # lens moves the image of the objective's back focal plane a little further on (1/a - 1/b = 1/75).
-    etl_glass_mm = ETL_LIQUID_MM + ETL_WINDOW_MM
-    offset_lens = _catalogue_lens(ETL_OFFSET_PART)
-    from_offset_mm = offset_lens.thickness + OFFSET_LENS_TO_ETL_MM + etl_glass_mm
-    membrane_z += from_offset_mm**2 / ETL_OFFSET_FOCAL_LENGTH_MM
-    front_z = membrane_z - etl_glass_mm
-    offset_lens.z = front_z - OFFSET_LENS_TO_ETL_MM - offset_lens.thickness
+            membrane_z = focus_z
+    tube_z = focus_z + ETL_TUBE_FOCAL_LENGTH_MM
+    objective_z = tube_z + ETL_TUBE_FOCAL_LENGTH_MM + ETL_OBJECTIVE_FOCAL_LENGTH_MM
+    state.elements += [
+        make_ideal_relay_lens(ETL_TUBE_FOCAL_LENGTH_MM, tube_z, 30.0),
+        make_ideal_relay_lens(ETL_OBJECTIVE_FOCAL_LENGTH_MM, objective_z, 16.0),
+    ]
+    state.elements[-2].label, state.elements[-1].label = "Tube lens", "Objective"
+    # The objective's back aperture limits the light, on its back focal plane. Filled from every
+    # point of the camera, as the light of the microscope passes it.
+    back_aperture = apertures.make_aperture(
+        objective_z - ETL_OBJECTIVE_FOCAL_LENGTH_MM,
+        2.0 * ETL_OBJECTIVE_FOCAL_LENGTH_MM * ETL_OBJECTIVE_NA,
+    )
+    back_aperture.label = "Objective's back aperture"
+    back_aperture.is_stop = True
+    state.fields_fill_stop = True
+    placement.insert_elements(state, [back_aperture])
+    state.image_z = objective_z + ETL_OBJECTIVE_FOCAL_LENGTH_MM * ETL_WATER_INDEX
+    media.set_gap_medium(state, len(state.elements) - 1, "WATER")
+
+    # The membrane is in front of the liquid, on the side where the light is nearly parallel. The
+    # offset lens moves the image of the objective's back focal plane a little (1/a - 1/b = 1/75).
+    offset_lens = _catalogue_lens(ETL_OFFSET_PART, flipped=True)
+    to_offset_mm = ETL_LIQUID_MM + ETL_WINDOW_MM + OFFSET_LENS_TO_ETL_MM + offset_lens.thickness
+    membrane_z -= to_offset_mm**2 / ETL_OFFSET_FOCAL_LENGTH_MM
+    offset_lens.z = membrane_z + to_offset_mm - offset_lens.thickness
     offset_lens.label = "Offset lens"
     placement.insert_elements(state, [offset_lens])
     etl_id = instruments.add_instrument(
-        state, tunable_lens.KIND_NAME, {**ETL_LENS, "power_dpt": ETL_START_POWER_DPT}, front_z
+        state,
+        tunable_lens.KIND_NAME,
+        {**ETL_LENS, "power_dpt": ETL_START_POWER_DPT},
+        membrane_z - ETL_AIR_MM - ETL_WINDOW_MM,
     )
     state.assembly_names[etl_id] = "ETL"
     return state
@@ -870,9 +892,10 @@ EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView
             OpeningView(plots=("spot", "distortion", "mtf")),
         ),
         "Cooke triplet (Optiland)": (cooke_triplet, OpeningView()),
-        "Light-sheet detection with a tunable lens (ETL)": (
+        "Light-sheet detection with an ETL, camera to sample": (
             light_sheet_tunable_lens,
-            OpeningView(plots=("spot", "wavefront_map")),
+            # The ETL is selected, and the image plane follows the plane that the camera sees
+            OpeningView(plots=("spot", "wavefront_map"), selected_element=1, lock_focus=True),
         ),
     },
     "Examples: scanning": {

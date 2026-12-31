@@ -608,6 +608,8 @@ class FileActions:
         """Redraw for a design that has just taken the place of the one on the bench, as New,
         Open and Import do (see ``MainWindow.show_replaced_design``)."""
         self.window.lock_focus_released = False  # that was for the design before
+        if self.window.lock_focus_set_by_example:  # likewise: it would move this one's image plane
+            self.window.lock_focus_button.setChecked(False)
         self.window.aberrations.forget_lens()  # its lens was in the design before
         self.window.docked.frame_next_scene()  # the camera was placed for the design before
         self.window.side_view.zoom.fit()  # likewise what was zoomed in on
