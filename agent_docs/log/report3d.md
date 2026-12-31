@@ -177,3 +177,7 @@ W: 25 equal beams, "Field 0" to "Field 24", took up the bar, the ray diagram and
 ### 261231 Report cards two to a row, low, and without the detail beside the plot
 D: the cards of a section fill its rows, heights are capped, figures are cropped to what is drawn. Field curvature is always zeroed on the axial focus, the distance to the image plane said in words. The footprint card has no legend or Zemax summary (the window, exports and `Bench.plot` keep them), the field of view no list of image positions. Rob's requests.
 W: lone and full-width plots took far more page than they said; an offset of the image plane hid the curvature.
+
+### 261231 The tolerance verdict comes first, with the gap to shim boxed on top (Rob)
+D: "In plain terms" is the first card, before "What was checked". Must do is one box for the gap to shim, then a table with a row per part (each error's limit, what was assumed), not a paragraph per error; what else to expect is a line each.
+W: ten like paragraphs in a third of the page hid the shim, the one step that matters most.

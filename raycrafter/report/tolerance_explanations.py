@@ -29,7 +29,9 @@ TOLERANCE_EXPLANATIONS = {
             "build will be, and what to do so that it is.",
             "<b>Must do</b>: an error that, at the tolerance assumed, costs more than the design "
             "can afford, so the part needs a better holder, an adjustment, or a tighter spec; "
-            "and any gap worth shimming. <b>Take care</b>: an error whose limit is within twice "
+            "and any gap worth shimming, which comes first. The table has a row for each part: the limit "
+            "of each error, what the analysis assumed, and the Strehl ratio that the worst of them "
+            "costs alone. <b>Take care</b>: an error whose limit is within twice "
             "its tolerance, so a holder a little worse than assumed would be felt. "
             "<b>Relaxed</b>: errors so harmless that an ordinary holder will do. A design that is "
             "blurred before any error (a Strehl ratio below 0.1) has nothing left to lose, so "
