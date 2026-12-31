@@ -202,6 +202,7 @@ def test_the_specs_name_the_catalogue_figures(application):
     alone = dict(spec_rows(catalogue.find_scanner("GVS002"), 1))
     assert "Shaft spacing" not in alone and "one mirror of a GVS002 pair" in alone["Kind"]
     resonant = dict(spec_rows(catalogue.find_scanner("CRS 8 kHz"), None))
+    assert resonant["Clear aperture"] == "5 \u00d7 7.2 mm"
     assert "kHz" in resonant["Frequency"]
 
 
@@ -339,6 +340,29 @@ def test_splitting_a_placed_pair_makes_two_independent_scanners(application):
     window.undo()
     window.recompute_and_redraw()
     assert mirrors_of(window)[1].turn_deg == second_turn
+    window.close()
+
+
+@pytest.mark.parametrize("mirror_index", [0, 1])
+def test_a_lone_mirror_of_a_pair_in_an_assembly_can_be_turned(application, mirror_index):
+    """A pair's mirror used alone in a scan engine's assembly was taken for half of a pair."""
+    from raycrafter.gui.element_menu import build_element_menu
+
+    window = window_with_the_scanner_tool(application)
+    pick_part(window, "Saturn 5B-5mm", mirror_index)
+    click_at(window, 200.0)
+    for element in window.model.state.elements:  # the lens and the mirror
+        element.assembly_id = 1
+    window.side_view.set_selected_element(1)
+    application.processEvents()
+    settings = window.context_bar.scanner_settings
+    assert settings.rotation_group.isVisible()
+    settings.rotation_box.setCurrentIndex(settings.rotation_box.findData(270.0))
+    settings.rotation_box.activated.emit(settings.rotation_box.currentIndex())
+    window.recompute_and_redraw()
+    assert mirrors_of(window)[0].turn_deg == 270.0
+    entries = [action.text() for action in build_element_menu(window, 1).actions()]
+    assert "Split assembly" in entries and "Split into two scanners" not in entries
     window.close()
 
 
@@ -536,6 +560,7 @@ def test_the_beam_fill_box_sets_the_beam_width_and_shows_the_edge(application):
     application.processEvents()
     assert state.selected_field.diameter_mm == pytest.approx(2.0 * mirror.half_width_mm)
     assert controls.power_label.text().startswith("power ")
+    assert controls.width_label.text() == f"{state.selected_field.diameter_mm:.1f} mm"
     assert controls.picture.fill is not None and controls.picture.fill.fraction == pytest.approx(
         1.0
     )

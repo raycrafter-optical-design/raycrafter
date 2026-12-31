@@ -98,8 +98,8 @@ def spot_mm(values: Values) -> float:
 
 NO_BUILDS = (
     "No builds are simulated",
-    "The figures are those of the design with every part in its place. What parts off their places cost, the "
-    "tolerance analysis says once the design is on the bench.",
+    "The figures are those of the design with every part in its place: parts off their places barely change "
+    "them for so wide a source. The tolerance analysis says more once the design is on the bench.",
 )
 
 

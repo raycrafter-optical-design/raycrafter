@@ -14,7 +14,8 @@ combinations per second, all with the same number of lenses, as arrays:
 Both give ``merit``: the RMS, over the fields and the wavelengths, of the RMS wavefront error in
 waves, piston and tilt taken out, with ONE flat image plane for all of them. With
 ``Light.colours_together`` one tilt is taken out per field for all wavelengths, so that lateral
-colour counts; without it, one per field and wavelength (colours used one at a time).
+colour counts; without it, one per field and wavelength (colours used one at a time). With
+``Light.own_focus`` the image plane is set anew for each wavelength (#636).
 
 The light is a collimated beam through a pupil (a stop in air) in front of the first lens, as
 the back aperture of an objective or a scan mirror. Lenses are centred spheres
@@ -29,30 +30,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
+from raycrafter.core.search_pupil import SearchPupil, search_pupil
 
-# The pupil: 3 rings by 4 azimuths over half the pupil (the light is symmetric about the plane
-# of the field), which gives the variance of any third-order wavefront exactly; then, of no weight,
-# three rays at the rim, that only say how wide the light gets, and the chief ray.
-_RING_NODES, _RING_WEIGHTS = np.polynomial.legendre.leggauss(3)
-_RING_RADII = np.sqrt((_RING_NODES + 1.0) / 2.0)
-_AZIMUTHS = np.deg2rad([22.5, 67.5, 112.5, 157.5])
-PUPIL_X = np.r_[np.outer(_RING_RADII, np.sin(_AZIMUTHS)).ravel(), 0.0, 0.0, 1.0, 0.0]
-PUPIL_Y = np.r_[np.outer(_RING_RADII, np.cos(_AZIMUTHS)).ravel(), 1.0, -1.0, 0.0, 0.0]
-PUPIL_WEIGHTS = np.r_[np.repeat(_RING_WEIGHTS / 2.0 / 4.0, 4), 0.0, 0.0, 0.0, 0.0]
-WEIGHTED_RAYS = 12  # the rays that have a weight
 CHIEF = -1  # the chief ray's place
 
 RELATIVE_FIELDS = (0.0, 0.5, 0.75, 1.0)
 NO_RESULT = 99.0  # the merit of a combination whose rays miss a surface
-
-# The covariances over the unit disc of the five third-order shapes of a wavefront:
-# rho^4, rho^3 cos, rho^2 cos^2, rho^2, rho cos (piston taken out)
-_radius_squared = PUPIL_X**2 + PUPIL_Y**2
-_shapes = np.stack(
-    [_radius_squared**2, _radius_squared * PUPIL_Y, PUPIL_Y**2, _radius_squared, PUPIL_Y]
-)[:, :WEIGHTED_RAYS]
-_shapes = _shapes - (_shapes * PUPIL_WEIGHTS[:WEIGHTED_RAYS]).sum(axis=1, keepdims=True)
-SHAPE_COVARIANCE = (_shapes * PUPIL_WEIGHTS[:WEIGHTED_RAYS]) @ _shapes.T
 
 
 @dataclass(frozen=True)
@@ -62,7 +45,7 @@ class Light:
     Attributes
     ----------
     semi_diameter_mm : float
-        Half the beam's diameter at the pupil.
+        Half the lit diameter at the pupil (``search_pupil.lit_width_mm``).
     field_deg : float
         The largest angle of the beam to the axis.
     wavelengths_nm : tuple of float
@@ -71,6 +54,11 @@ class Light:
         True if the wavelengths form one image, so that lateral colour counts.
     relative_fields : tuple of float
         The field angles that are judged, as shares of ``field_deg``.
+    fill_factor : float or None
+        Of a Gaussian beam: its 1/e^2 width over the lit width. None: evenly lit.
+    own_focus : bool
+        True if the focus is set again for each wavelength, as where one is used at a time; False
+        for one focus for all of them.
     """
 
     semi_diameter_mm: float
@@ -78,6 +66,19 @@ class Light:
     wavelengths_nm: tuple[float, ...]
     colours_together: bool = True
     relative_fields: tuple[float, ...] = RELATIVE_FIELDS
+    fill_factor: float | None = None
+    own_focus: bool = False
+
+    @property
+    def pupil(self) -> SearchPupil:
+        """The rays it is judged by, and their weights."""
+        return search_pupil(self.fill_factor)
+
+    @property
+    def beam_mm(self) -> float:
+        """The beam's diameter: at 1/e^2 for a Gaussian one, its whole width in even light."""
+        share = 1.0 if self.fill_factor is None else self.fill_factor
+        return 2.0 * self.semi_diameter_mm * share
 
     @property
     def reference(self) -> int:
@@ -93,12 +94,12 @@ class Light:
         the optical path, each [n, fields, wavelengths, rays]."""
         angles = np.deg2rad(self.field_deg * np.asarray(self.relative_fields))
         count = len(pupil_distance_mm)
-        shape = (count, len(angles), len(self.wavelengths_nm), len(PUPIL_X))
+        shape = (count, len(angles), len(self.wavelengths_nm), len(self.pupil.x))
         direction_x = np.zeros(shape)
         direction_y = np.broadcast_to(np.sin(angles)[None, :, None, None], shape).copy()
         direction_z = np.broadcast_to(np.cos(angles)[None, :, None, None], shape).copy()
-        x = np.broadcast_to(self.semi_diameter_mm * PUPIL_X, shape).copy()
-        y = np.broadcast_to(self.semi_diameter_mm * PUPIL_Y, shape).copy()
+        x = np.broadcast_to(self.semi_diameter_mm * self.pupil.x, shape).copy()
+        y = np.broadcast_to(self.semi_diameter_mm * self.pupil.y, shape).copy()
         # z from the vertex of the surface that comes next; the rays start in the pupil plane
         z = np.broadcast_to(-pupil_distance_mm[:, None, None, None], shape).copy()
         path = y * direction_y  # a plane wave leaning by the field angle, at the pupil plane
@@ -147,10 +148,10 @@ class PointLight(Light):
         below the axis, so that their light goes up, as that of ``Light``'s fields."""
         heights = -self.object_half_mm * np.asarray(self.relative_fields)
         count = len(pupil_distance_mm)
-        shape = (count, len(heights), len(self.wavelengths_nm), len(PUPIL_X))
+        shape = (count, len(heights), len(self.wavelengths_nm), len(self.pupil.x))
         distance = pupil_distance_mm[:, None, None, None]
-        x = np.broadcast_to(self.slope * distance * PUPIL_X, shape).copy()
-        y = np.broadcast_to(self.slope * distance * PUPIL_Y, shape).copy()
+        x = np.broadcast_to(self.slope * distance * self.pupil.x, shape).copy()
+        y = np.broadcast_to(self.slope * distance * self.pupil.y, shape).copy()
         rise = y - heights[None, :, None, None]
         path = np.sqrt(x * x + rise * rise + distance * distance)
         return x, y, np.zeros(shape), x / path, rise / path, distance / path, path
@@ -323,7 +324,7 @@ def rms_at_common_focus(
     that plane's distance behind the last vertex, and ``Traced``'s ``focus_linear`` and
     ``focus_square``. Parameters as ``_at_common_focus``."""
     residual, focus_mm, cosine = _at_common_focus(eikonal, sine, cosine, light)
-    weights = PUPIL_WEIGHTS
+    weights = light.pupil.weights
     return (
         np.sqrt((residual * residual * weights).sum(axis=-1)),
         focus_mm,
@@ -343,7 +344,8 @@ def _at_common_focus(
     eikonal: np.ndarray, sine: np.ndarray, cosine: np.ndarray, light: Light
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """What is left of wavefronts at the best common image plane, in waves; that plane's distance
-    behind the last vertex; and what 1 mm of it does to each wavefront, tilt taken out.
+    behind the last vertex (with ``Light.own_focus`` that of the reference wavelength); and what
+    1 mm of it does to each wavefront, tilt taken out.
 
     ``eikonal`` [n, fields, wavelengths, rays] is each ray's optical path to the last vertex
     plane less what a plane wave in its direction would add there; for light converging on a
@@ -351,7 +353,7 @@ def _at_common_focus(
     ray's direction cosines). So taking out the part that goes as ``sine`` is taking out the
     tilt, and the part that goes as ``cosine`` gives the focus.
     """
-    weights = PUPIL_WEIGHTS
+    weights = light.pupil.weights
     wavelengths = light.wavelengths_mm[None, None, :, None]
 
     def centred(values: np.ndarray) -> np.ndarray:
@@ -373,11 +375,14 @@ def _at_common_focus(
     eikonal = eikonal - product(eikonal, sine) / tilt_size * sine
     cosine = cosine - product(cosine, sine) / tilt_size * sine
 
+    judged_together = (1, 3) if light.own_focus else (1, 2, 3)
+
     def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        return (a * b * weights).sum(axis=(1, 2, 3))
+        return (a * b * weights).sum(axis=judged_together, keepdims=True)
 
     focus_mm = -over_all(eikonal, cosine) / over_all(cosine, cosine)
-    return eikonal + focus_mm[:, None, None, None] * cosine, focus_mm, cosine
+    of_reference = focus_mm[:, 0, light.reference if light.own_focus else 0, 0]
+    return eikonal + focus_mm * cosine, of_reference, cosine
 
 
 def trace(
@@ -444,7 +449,7 @@ def trace(
 @dataclass
 class Rays:
     """Rays behind the last surface of each combination, as arrays [n, fields, wavelengths, rays]
-    (``PUPIL_X``, ``PUPIL_Y``); not finite where a ray is lost.
+    (``Light.pupil``); not finite where a ray is lost.
 
     Attributes
     ----------
@@ -546,6 +551,7 @@ def third_order(
     fields = np.asarray(light.relative_fields)
     wavelength_count, reference = len(light.wavelengths_nm), light.reference
     wavelengths = light.wavelengths_mm[None, None, :]
+    covariance = light.pupil.shape_covariance
     merits, uses, sizes = [], [], []
     for start in range(0, total, chunk):
         part = slice(start, start + chunk)
@@ -615,22 +621,25 @@ def third_order(
             if light.colours_together:
 
                 def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                    summed = np.einsum("nfwi,ij,nfwj->nf", a, SHAPE_COVARIANCE, b, optimize=True)
+                    summed = np.einsum("nfwi,ij,nfwj->nf", a, covariance, b, optimize=True)
                     return summed[..., None, None]
             else:
 
                 def product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                    summed = np.einsum("nfwi,ij,nfwj->nfw", a, SHAPE_COVARIANCE, b, optimize=True)
+                    summed = np.einsum("nfwi,ij,nfwj->nfw", a, covariance, b, optimize=True)
                     return summed[..., None]
 
             wave = wave - product(wave, tilt) / product(tilt, tilt) * tilt
 
-            def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                return np.einsum("nfwi,ij,nfwj->n", a, SHAPE_COVARIANCE, b, optimize=True)
+            def by_wavelength(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                return np.einsum("nfwi,ij,nfwj->nw", a, covariance, b, optimize=True)
 
-            focus = -over_all(wave, defocus) / over_all(defocus, defocus)
-            wave = wave + focus[:, None, None, None] * defocus
-            merit = np.sqrt(over_all(wave, wave) / (wavelength_count * len(fields)))
+            slope, curve = by_wavelength(wave, defocus), by_wavelength(defocus, defocus)
+            if not light.own_focus:
+                slope, curve = (each.sum(axis=1, keepdims=True) for each in (slope, curve))
+            wave = wave - (slope / curve)[:, None, :, None] * defocus
+            total = by_wavelength(wave, wave).sum(axis=1)
+            merit = np.sqrt(total / (wavelength_count * len(fields)))
         merits.append(np.where(np.isfinite(merit), merit, NO_RESULT))
         uses.append(np.where(np.isfinite(rim_use), rim_use, 9.0))
         sizes.append(spherical_sizes / 8.0 / light.wavelengths_mm[reference])

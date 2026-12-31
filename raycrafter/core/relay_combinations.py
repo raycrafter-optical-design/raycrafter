@@ -26,11 +26,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import fast_trace
-from raycrafter.core.fast_trace import PUPIL_WEIGHTS, WEIGHTED_RAYS, Light
+from raycrafter.core.fast_trace import Light
 from raycrafter.core.lens_search import NOT_ALLOWED
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.relay_task import Relays, RelayTask, polish
 from raycrafter.core.search_limits import reach_behind, reach_in_front
+from raycrafter.core.search_pupil import WEIGHTED_RAYS
 
 NUMBERS_KEPT = 14  # of the row that stands for a wavefront: more change nothing
 ROWS_AT_A_TIME = 60_000
@@ -262,7 +263,7 @@ def _waves(rays: fast_trace.Rays, light: Light, is_tube: bool) -> np.ndarray:
         # bottom of that at the back aperture. The rays of a ring are symmetric about the middle
         shape = left.shape
         left = left.reshape(*shape[:-1], 3, 4)[..., ::-1].reshape(shape)
-    share = PUPIL_WEIGHTS[:WEIGHTED_RAYS] / (left.shape[1] * left.shape[2])
+    share = light.pupil.weights[:WEIGHTED_RAYS] / (left.shape[1] * left.shape[2])
     return (left * np.sqrt(share)).reshape(len(left), -1).astype(np.float32)
 
 

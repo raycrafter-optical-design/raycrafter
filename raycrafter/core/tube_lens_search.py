@@ -58,7 +58,8 @@ from raycrafter.core.oriented_lenses import (
     has_coating_for,
     lenses_for_search,
 )
-from raycrafter.core.relay_request import RelayRequest
+from raycrafter.core.own_design_parabolas import is_parabola
+from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
     BestSoFar,
@@ -78,6 +79,7 @@ from raycrafter.core.search_limits import (
     task_limits,
     why_over_limits,
 )
+from raycrafter.core.search_pupil import fill_factor
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
@@ -115,6 +117,7 @@ from raycrafter.core.tube_lens_result import (
     tie_sentence,
     tolerance_sentence,
 )
+from raycrafter.core.wavelength_uses import Use, judged_wavelengths, uses_of
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -237,10 +240,14 @@ def _light_at(request: TubeLensRequest, focal_mm: float) -> Light:
 
 def _light(request: TubeLensRequest) -> Light:
     return Light(
-        request.beam_diameter_mm / 2.0,
+        request.lit_diameter_mm / 2.0,
         request.field_deg,
         request.wavelengths_nm,
         request.colours_together,
+        own_focus=one_at_a_time(request),
+        fill_factor=fill_factor(
+            request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
+        ),
     )
 
 
@@ -528,8 +535,16 @@ def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: fl
 def as_built_wavelengths(request: AnyRequest) -> list[float]:
     """The wavelengths a design is judged at as built: those of the design itself. With fewer the
     builds could seem better than the design (#593: in the visible, three wavelengths gave a
-    worst Strehl ratio up to 0.08 above that of seventeen)."""
+    worst Strehl ratio up to 0.08 above that of seventeen). Where one is used at a time, those of
+    ``wavelength_uses``."""
+    if one_at_a_time(request):
+        return judged_wavelengths(request.wavelengths_nm)
     return list(request.wavelengths_nm)
+
+
+def one_at_a_time(request: AnyRequest) -> bool:
+    """True if the focus is set again for each wavelength of the light (#636)."""
+    return bool(getattr(request, "one_at_a_time", False))
 
 
 def advice_for_image(
@@ -546,7 +561,10 @@ def advice_for_image(
 
         assert isinstance(request, TubeLensRequest)
         return advice_for_collimator(design.state, request, progress, stop)
-    return imaging_advice(state, as_built_wavelengths(request), progress=progress, stop=stop)
+    wavelengths = as_built_wavelengths(request)
+    if one_at_a_time(request):  # each has a focus of its own: the middle one stands for them
+        wavelengths = [request.wavelengths_nm[len(request.wavelengths_nm) // 2]]
+    return imaging_advice(state, wavelengths, progress=progress, stop=stop)
 
 
 def _is_behind(so_far: AsBuilt, best: AsBuilt | None) -> bool:
@@ -579,6 +597,10 @@ def _add_as_built(
     setter = _scanner_setter(design, request) if limits.can_set_source else None
     both = 0.5 if setter is not None else 1.0
     is_moved = limits.source_moves != FIXED_THERE
+    along_y = any(map(is_parabola, design.state.elements))  # judged in one direction (#631)
+    wavelengths = as_built_wavelengths(request)
+    alone: list[Use] = [(each,) for each in wavelengths] if one_at_a_time(request) else []
+    uses = uses_of(wavelengths) if alone else []
     try:
         judged = design.state
         if limits.source_name == FROM_SOURCE:  # a collimator, looked for the other way round
@@ -588,21 +610,25 @@ def _add_as_built(
             judged = to_judge(judged, request)
         built = as_built(
             judged,
-            as_built_wavelengths(request),
+            wavelengths,
             request.as_built_builds,
             lambda fraction, text: progress(both * fraction, text),
             stop,
             lambda so_far: _is_behind(so_far, best),
             setter if is_moved else None,
+            along_y,
+            uses,
         )
         if setter is not None:  # the same builds, as the random numbers are the same
             other = as_built(
                 judged,
-                as_built_wavelengths(request),
+                wavelengths,
                 built.builds,
                 lambda fraction, text: progress(both * (1.0 + fraction), text),
                 stop,
                 setter=None if is_moved else setter,
+                along_y=along_y,
+                uses=alone,
             ).each
             unset, as_set = (other, built.each) if is_moved else (built.each, other)
             built.each_unset = unset if is_moved else []
@@ -625,7 +651,13 @@ def _scanner_setter(design: FoundDesign, request: AnyRequest) -> ScannerSetter:
     if relay is None or not isinstance(request, RelayRequest):
         return ScannerSetter(design.state, limits, moves)
     return ScannerSetter(
-        design.state, limits, moves, True, request.takes_beam_mm, float(relay.beam_mm)
+        design.state,
+        limits,
+        moves,
+        True,
+        request.takes_beam_mm,
+        float(relay.lit_mm),
+        light_of(request).fill_factor,
     )
 
 
@@ -649,8 +681,16 @@ def _promise(candidate: _Candidate) -> float:
 
 def _promise_measured(design: FoundDesign) -> float:
     """The same of a design RayCrafter has measured, from its worst Strehl ratio on paper."""
-    error_waves = rms_error_waves(min(design.measures.strehl))
-    return _expected_error(error_waves, design.spherical_sizes_waves or 0.0)
+    return _promise_at(min(design.measures.strehl), design)
+
+
+def promise_together(design: FoundDesign) -> float:
+    """``_promise_measured`` with all wavelengths in one focus."""
+    return _promise_at(min(design.measures.strehl_in_one_focus or design.measures.strehl), design)
+
+
+def _promise_at(strehl: float, design: FoundDesign) -> float:
+    return _expected_error(rms_error_waves(strehl), design.spherical_sizes_waves or 0.0)
 
 
 def _single_achromat(

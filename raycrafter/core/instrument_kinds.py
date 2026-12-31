@@ -414,12 +414,30 @@ class InstrumentKind:
         whose name depends on its inputs (a cage cube's part number); None for its title.
         While the user has not renamed it, it is renamed when its inputs change.
     in_instruments_menu : bool
-        False for a kind placed from a window of its own (cage cubes, from the optomechanics
-        drawer) rather than from the Instruments menu.
+        False for a kind placed with a tool of its own (cage cubes, bought beam expanders,
+        custom tunable lenses) rather
+        than from the Instruments menu.
     single_part : bool
         True for a kind the user sees as one part, whose elements are only how it is built (a
-        cage cube's openings and optic): it is listed, named and deleted as one, and cannot
-        be detached, since its elements mean nothing apart.
+        cage cube's openings and optic, a bought beam expander's two groups): it is listed, named
+        and deleted as one, and cannot be detached, since its elements mean nothing apart.
+    bar_inputs : tuple of str
+        For a single-part kind, the inputs that the context bar shows, each applied as it is
+        changed: what can be adjusted on the part itself, not which part it is.
+    input_limits : callable or None
+        ``input_limits(inputs)``: the smallest and largest value of some inputs, by name, where they
+        depend on the others (a beam expander's focus, by its part); within the ``InputSpec``'s own.
+        ``build`` refuses a value outside them. None if none do.
+    collimated_inputs : callable or None
+        ``collimated_inputs(inputs, wavelength_nm, convergence_per_mm)``: the inputs with the part
+        focused so that light of this wavelength (nm), which converges by this much where it meets the
+        part (1 / the distance to its focus; 0 if parallel), leaves parallel (a beam expander); and
+        why that is not quite reached, or "". ``core.part_focus`` measures the light on the bench. The
+        window does this when the part is placed, and again with the context bar's Collimate. None
+        if it has no such setting.
+    focal_power_input : str or None
+        For a single-part kind, which of its ``bar_inputs`` is a focal power in dioptres: the
+        context bar then shows the focal length too, and either may be set (a tunable lens).
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -461,6 +479,17 @@ class InstrumentKind:
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
     single_part: bool = False
+    bar_inputs: tuple[str, ...] = ()
+    input_limits: (
+        Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]] | None
+    ) = None
+    collimated_inputs: (
+        Callable[
+            [Mapping[str, InstrumentInput], float, float], tuple[dict[str, InstrumentInput], str]
+        ]
+        | None
+    ) = None
+    focal_power_input: str | None = None
     opens_folded: bool = False
     opening_view: OpeningView | None = None
     image_medium: str = AIR

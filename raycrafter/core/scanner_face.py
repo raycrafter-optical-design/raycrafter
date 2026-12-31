@@ -172,10 +172,21 @@ def launch_ellipse(outline: SeenOutline | SeenEllipse, beam_reach_mm: float) -> 
     sides, less for cut corners. Where that would stick out of the beam, the longer half axis
     is the beam's and the other as short as still holds every corner. With a corner outside
     the beam only the whole beam holds everything lit. The same goes for an elliptical face that
-    is wider than the beam one way and narrower the other: the two edges cross.
+    is wider than the beam one way and narrower the other: the two edges cross. An elliptical face
+    within the beam, moved off its centre by the turn about its pivot, gets a centred ellipse that
+    just holds it.
     """
     if isinstance(outline, SeenEllipse):
-        return beam_reach_mm, beam_reach_mm
+        # The smallest ellipse of about the face's proportions, centred on the beam, that holds
+        # the whole (shifted) face; the whole beam where that would stick out of it.
+        across_mm = outline.half_across_mm
+        along_mm = outline.half_along_mm + abs(outline.middle_along_mm)
+        cosine, sine = _directions()
+        reach_mm = outline.reach_mm(cosine, sine)
+        scale = float(np.hypot(reach_mm * cosine / across_mm, reach_mm * sine / along_mm).max())
+        if scale * max(across_mm, along_mm) > beam_reach_mm:
+            return beam_reach_mm, beam_reach_mm
+        return scale * across_mm, scale * along_mm
     corners = np.abs(outline.corners_mm)
     if np.hypot(corners[:, 0], corners[:, 1]).max() >= beam_reach_mm:
         return beam_reach_mm, beam_reach_mm

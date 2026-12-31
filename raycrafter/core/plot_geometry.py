@@ -18,6 +18,7 @@ from raycrafter.core.analysis import FNumberResult, RayPaths
 from raycrafter.core.beam_profile import (
     airy_name,
     airy_scale,
+    fill_factor_applies,
     is_gaussian,
 )
 from raycrafter.core.box_shells import box_shell
@@ -636,7 +637,8 @@ def beam_profile_text(state: OpticalState) -> str:
     if filled_stop(state) is not None:
         fraction = state.stop_fill_fraction
         edge = "the stop" if fraction == 1.0 else f"{fraction:.0%} of the stop's radius"
-    return f"Gaussian, 1/e² diameter {state.gaussian_fill_factor:g} × {edge}"
+    fill_factor = state.gaussian_fill_factor if fill_factor_applies(state) else 1.0
+    return f"Gaussian, 1/e² diameter {fill_factor:g} × {edge}"
 
 
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:

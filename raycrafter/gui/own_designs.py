@@ -44,6 +44,11 @@ ON_THE_BENCH, FROM_A_FILE = "The design on your bench", "From a file\u2026"
 EMPTY_BENCH = "There is nothing on the bench in this file."
 UNNAMED = "Your design"
 PROJECT_FILES = "RayCrafter projects (*.raycrafter)"
+OTHER_VERSION_STARTS = "Judged by this version of RayCrafter"
+OTHER_VERSION = (
+    OTHER_VERSION_STARTS + ". The search was run with {} one, so its designs' figures "
+    "are not quite comparable with these."
+)
 CROSS_PX = 12
 LINE_PX = 22  # the height of a line with a cross
 JUDGE_POLL_MS = 300
@@ -262,6 +267,8 @@ class OwnDesigns(QObject):
         self.waiting: list[AddedDesign] = []  # for the search under way to end
         self.queue: list[tuple[ShownResult, AddedDesign]] = []  # the first is being judged
         self.running: RunningJudge | None = None
+        # Says of a result what to know of a design judged now and listed with it, or ""
+        self.note_for: Callable[[ShownResult], str] = lambda _result: ""
         # Why designs were not added, with the result they were to be added to
         self.refusals: list[tuple[ShownResult, str]] = []
         self.timer = QTimer(self)
@@ -385,6 +392,8 @@ class OwnDesigns(QObject):
     def _take(self, result: ShownResult, added: AddedDesign, judged: Any) -> None:
         assert result.asked is not None
         design = replace(judged.design, key=added.title, title=added.title)
+        if note := self.note_for(result):
+            design = replace(design, notes=(note, *design.notes))
         result.search.add_own(design.key, judged, result.asked.bench)
         report: SearchReport = result.report
         result.report = replace(report, own=(*report.own, design))
@@ -398,6 +407,7 @@ def join_own_designs(window: SearchWindow, source: BenchSource | None) -> None:
     if source is not None:
         panel.button.set_source(source)
         page.own_button.set_source(source)
+    own.note_for = window.other_version_note
     panel.button.added.connect(own.wait)
     panel.button.refused.connect(window.message.setText)
     panel.removed.connect(own.forget)

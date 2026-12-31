@@ -28,11 +28,12 @@ from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
-from raycrafter.core.found_on_bench import parallel_on_the_whole, put_on_bench
+from raycrafter.core.found_on_bench import parallel_on_the_whole
 from raycrafter.core.imaging_request import ImagingRequest
 from raycrafter.core.imaging_search import advice_for_object, imaging_light, with_object_points
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.own_design import IDEAL_BEHIND, OwnLenses, has_power, in_light, on_a_bench
+from raycrafter.core.own_design_parabolas import catalogue_entry
 from raycrafter.core.relay_measures import (
     focus_relay,
     ideal_lens_label,
@@ -43,14 +44,15 @@ from raycrafter.core.relay_measures import (
 )
 from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.relay_result import RelayDesign, over_the_wander_limit, relay_name
-from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
+from raycrafter.core.scan_lens_measures import measure_scan, refocus_evenly, scan_measures
 from raycrafter.core.scan_lens_request import ScanLensRequest, less_mirror_room
 from raycrafter.core.scan_lens_result import ScanDesign
+from raycrafter.core.scan_lens_search import put_scan_lens_on_bench
 from raycrafter.core.search_finish import advise_designs
 from raycrafter.core.search_limits import compared_notes, space_and_pulse
 from raycrafter.core.search_report import OWN
 from raycrafter.core.searched_design import DesignMeasures, measure, refocus
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.core.tube_lens_search import FOCAL_LENGTH_SHOWN, advice_for_image
@@ -118,7 +120,7 @@ def scan_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, mirror_mm)
     refocus_evenly(state, light)
-    measures = measure(state, light, catalog)
+    measures = measure_scan(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     scan = scan_measures(state, light, measures, catalog)
@@ -146,7 +148,7 @@ def expander_judged(
     catalog = load_catalog() if catalog is None else catalog
     _check_two_lenses(own)
     assert request.ratio is not None and request.longest_mm is not None
-    light = Light(0.5 * request.beam_in_mm, 0.0, tuple(request.wavelengths_nm), False)
+    light = request.light
     start = in_light(own, light, 0.0, PLANE_BEHIND_MM)
     start, _moved = _parallel_to_first_order(start, light, None)
     try:
@@ -259,7 +261,7 @@ def relay_judged(
 
 
 def _check_two_lenses(own: OwnLenses) -> None:
-    if sum(has_power(each) for each in own.lenses) < 2:
+    if sum(has_power(each) or isinstance(each, PlacedMirror) for each in own.lenses) < 2:
         raise ValueError(TWO_LENSES)
 
 
@@ -374,7 +376,7 @@ def finished(
 
         def advise(design: FoundDesign, tell: Progress, stop: Stop) -> AdjustmentAdvice:
             return expander_advice(
-                *expander_search._as_judged(design),
+                *expander_search._for_advice(design),
                 spacing,
                 request.one_spacing,
                 progress=tell,
@@ -398,7 +400,7 @@ def finished(
     if isinstance(design, RelayDesign):
         relay_search._put_on_bench([design], request)
     elif isinstance(design, ScanDesign):
-        put_on_bench(design, tube_lens_search._light(request), request.scanner)
+        put_scan_lens_on_bench(design, request)
 
 
 # ------------------------------------------------------------------------- to first order
@@ -621,7 +623,12 @@ def _common(
     catalog = load_catalog()
     parts = own.parts
     # None for the user's own lens, or one that is no longer sold
-    entries = [catalog.get(lens.part_number, lens.vendor or None) for lens in own.lenses]
+    entries = [
+        catalogue_entry(lens)
+        if isinstance(lens, PlacedMirror)
+        else catalog.get(lens.part_number, lens.vendor or None)
+        for lens in own.lenses
+    ]
     lenses = state.elements[: len(own.lenses)]
     return {
         "kind": OWN,

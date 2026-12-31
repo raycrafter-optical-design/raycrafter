@@ -19,7 +19,11 @@ from raycrafter.core.searched_design import (
     _each_field,
     _plain,
     _selected,
+    each_in_focus,
+    focus_each_wavelength,
+    measure,
     reported_fields,
+    shares_through,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
@@ -92,15 +96,34 @@ def refocus_evenly(state: OpticalState, light: Light) -> float:
     return state.image_z
 
 
-def field_at_a_glance(state: OpticalState) -> tuple[float, float, float]:
+def measure_scan(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
+    """``searched_design.measure``, with the focus set for each wavelength by itself where one is used
+    at a time (``Light.own_focus``)."""
+    measures = measure(state, light, catalog)
+    if light.own_focus:
+        focus_each_wavelength(measures, state, len(light.wavelengths_nm))
+    return measures
+
+
+def _strehls(state: OpticalState, light: Light) -> np.ndarray:
+    """The Strehl ratio of each field, each wavelength in its own focus with ``Light.own_focus``."""
+    if light.own_focus:
+        try:
+            return each_in_focus(state, len(light.wavelengths_nm))[0]
+        except ValueError:  # no light of a field gets through
+            return np.zeros(1)
+    return np.array([compute_psf(each, with_picture=False).strehl for each in _each_field(state)])
+
+
+def field_at_a_glance(state: OpticalState, light: Light) -> tuple[float, float, float]:
     """The lowest Strehl ratio of a design's fields, the least share of a field's light that
     gets through, and the largest angle to the axis of a chief ray at the image."""
-    strehls = [compute_psf(each, with_picture=False).strehl for each in _each_field(state)]
+    strehls = _strehls(state, light)
     summary = compute_design_summary(state)
-    through = np.array(summary.rays_transmitted) / np.array(summary.rays_launched)
+    through = shares_through(state, summary)
     last = _selected(state, len(state.fields) - 1)
     angle_deg = compute_incident_angles(last).largest_chief_angle_deg
-    return float(np.nan_to_num(strehls).min()), float(through.min()), angle_deg
+    return float(np.nan_to_num(strehls).min()), min(through), angle_deg
 
 
 def scan_measures(
@@ -124,6 +147,7 @@ def scan_measures(
         for focus in (measures.tangential_focus_mm, measures.sagittal_focus_mm)
         if focus is not None and np.isfinite(focus)
     ]
+    through = shares_through(state, summary)
     brightness: float | None = 1.0
     for number in range(wavelength_count):
         shares = []
@@ -131,8 +155,7 @@ def scan_measures(
             passed = compute_transmission(state, field_index, catalog)
             if passed.unavailable_reason or not np.isfinite(passed.total):
                 break
-            through = summary.rays_transmitted[field_index] / summary.rays_launched[field_index]
-            shares.append(passed.total * through)
+            shares.append(passed.total * through[field_index])
         if len(shares) < 2 or not shares[0]:
             brightness = None
             break

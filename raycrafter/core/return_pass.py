@@ -201,8 +201,12 @@ def _negated(value: float) -> float:
 
 def element_problem(state: OpticalState, element: AnyElement) -> str | None:
     """Why light cannot be sent back through this element; None if it can."""
+    from raycrafter.core.instruments import kind_of  # it uses this module, through others
+
     name = element.name
     if element.assembly_id in state.instruments and element.assembly_id != owner(state):
+        if kind_of(state.instruments[element.assembly_id].kind).single_part:
+            return f"{name} is in a part that light can go through only once"
         return f"{name} is part of an instrument, which is met only once: detach it first"
     if isinstance(element, PlacedCubeSection):
         return f"{name} is part of a cage cube, which is met only once"

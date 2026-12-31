@@ -8,10 +8,12 @@ from dataclasses import replace
 
 import pytest
 
+from raycrafter.core.beam_profile import BeamProfile
 from raycrafter.core.design_request import EXPAND, FOCUS_TO_SPOT
 from raycrafter.core.image_scene import ImageScene, asked_image_scene
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.relay_measures import share_inside
 from raycrafter.core.relay_request import PLAIN
 from raycrafter.core.relay_symmetric import is_symmetric_bench
 from raycrafter.core.search_forms import (
@@ -24,6 +26,7 @@ from raycrafter.core.search_forms import (
 )
 from raycrafter.core.source_forms import COLLIMATOR
 from raycrafter.core.state import state_to_dict
+from raycrafter.lenscatalog.vendors import load_catalog
 from raycrafter.report import comparison_imaging
 from raycrafter.report.comparison import (
     ComparedDesign,
@@ -244,3 +247,19 @@ def test_a_better_lens_in_a_beam_expander_is_not_judged_by_spots(builds):
         not builds
     ):  # the plain page of the same designs, not known to leave parallel light, has them
         assert "Spot radius" in page([each, each], None)
+
+
+def test_light_missing_the_aperture_is_that_of_the_designs_own_beam(monkeypatch):
+    """A Gaussian beam loses less at its edge than an evenly lit one as wide (#632)."""
+    monkeypatch.setattr(comparison_imaging.ImagingDesign, "spread", (3.0, 18.0))
+    model = OpticalModel(load_catalog(), empty=True)
+    made = comparison_imaging.ImagingDesign(
+        "one", "", "A", "#123456", model.state, SearchFigures(builds=BUILDS), None
+    )
+    even = made.light_kept(0.5, 18.0)
+    model.state.beam_profile = BeamProfile.GAUSSIAN
+    model.state.gaussian_fill_factor = 4.0 / 6.0
+    fill = model.state.gaussian_fill_factor
+    whole = share_inside(18.0, 18.0, 0.0, fill)
+    assert made.light_kept(0.5, 18.0) == pytest.approx(share_inside(18.0, 18.0, 1.5, fill) / whole)
+    assert made.light_kept(0.5, 18.0) > even

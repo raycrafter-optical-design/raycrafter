@@ -25,10 +25,26 @@ from raycrafter.core.expander_measures import _powered
 from raycrafter.core.own_design_phantom import has_guide_path, has_phantom_path
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import AnyField, BeamField, Detector, DetectorShape, OpticalState
-from raycrafter.core.tolerance_set import INCLUDED_NAMES, ElementTolerances, ToleranceSet
+from raycrafter.core.tolerance_set import (
+    INCLUDED_NAMES,
+    SOURCE_KIND,
+    ElementTolerances,
+    ToleranceSet,
+)
 from raycrafter.core.wavefront import output_is_collimated
 
 IMAGE, LIGHT, PARALLEL = "image", "light", "parallel"
+# The kinds of tolerance, in the words of a report
+EXPANDER_KINDS = {
+    "decentre_mm": "lenses off centre",
+    "tilt_deg": "tilt",
+    "gap_mm": "distances along the axis",
+    "focal_length_percent": "focal length",
+    "centre_thickness_mm": "lens thickness",
+    "wedge_deg": "wedge",
+    "turn_deg": "a lens's turn about the axis",
+    SOURCE_KIND: "the light's placing",
+}
 SPOT_MM = 0.05  # an emitter narrower than this is the laser's focus, not the field it scans
 
 
@@ -147,4 +163,30 @@ def left_out(state: OpticalState) -> list[str]:
         said.append("The limits set for single lenses are not used here: every lens has the same")
     if set(tolerances.included_tolerances) != set(INCLUDED_NAMES):
         said.append("Every kind of error is simulated here, also those switched off for the design")
+    return said
+
+
+def left_out_of_expander(state: OpticalState) -> list[str]:
+    """Where a beam expander's builds differ from the limits that its report states for all."""
+    tolerances = state.tolerances
+    said = []
+    names = [
+        element.name
+        for element in state.elements
+        if tolerances.element_tolerances.get(element.element_id, ElementTolerances())
+        != ElementTolerances()
+    ]
+    if names:
+        said.append(
+            f"{', '.join(names)}: limits of its own, which the builds use in place of those stated"
+        )
+    off = [
+        words
+        for name, words in EXPANDER_KINDS.items()
+        if name not in tolerances.included_tolerances
+    ]
+    if off:
+        said.append(
+            f"Switched off for this design, so not simulated whatever is stated: {', '.join(off)}"
+        )
     return said

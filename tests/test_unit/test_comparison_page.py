@@ -44,7 +44,7 @@ def test_the_figure_in_practice_stands_under_the_worst_strehl_ratio_with_its_ran
     order = [WORST, PRACTICE, "Length", "Telecentric to within"]
     assert [html.index(name) for name in order] == sorted(html.index(name) for name in order)
     row = html.split(PRACTICE)[1].split("</tr>")[0]
-    assert "eight builds in ten: 0.85 to 0.87" in row and "0.86" in row
+    assert "9 builds in 10 reach 0.85" in row and "0.86" in row
     assert row.count("best-mark") == 1
     assert "best-mark" not in html.split("<th>Length")[1].split("</tr>")[0]
     assert "0.3°" in html

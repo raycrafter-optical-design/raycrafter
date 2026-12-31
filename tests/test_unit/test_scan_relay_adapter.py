@@ -170,7 +170,7 @@ def test_a_search_from_values_to_report(searched):
     assert told[-1].best.low is not None  # judged as built
     apart, bought, plossls = report.beside  # at another magnification nothing symmetric
     assert (apart.kind, bought.kind, plossls.kind) == (SIMPLE, BOUGHT, SIMPLE)
-    assert bought.title.startswith("Bought: fills ") and bought.title.endswith("%")
+    assert bought.title.startswith("Pre-built: fills ") and bought.title.endswith("%")
     facts = {fact.name: fact.value for fact in report.designs[0].facts}
     assert facts["Fills"].startswith("100") and "%" in facts["Beam moves by"]
     plain = json.loads(json.dumps(report_to_plain(report)))

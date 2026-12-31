@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core import scanners
 from raycrafter.core.analysis import StopSetValues
-from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.beam_profile import fill_factor_applies, is_gaussian
 from raycrafter.core.field_colours import (
     AUTOMATIC,
     available_rules,
@@ -327,6 +327,7 @@ class FieldEditorDisplay(_FieldEditorPart):
         self.fill_box.setValue(state.gaussian_fill_factor)
         self.fill_box.blockSignals(False)
         self.fill_group.setVisible(is_gaussian(state))
+        self.fill_group.setEnabled(fill_factor_applies(state))  # greyed on a scanned beam
         self.polarisation_row.show_source(state.source_polarisation)
         self.power_row.show_power(state.source_power_mw)
         self.power_row.setVisible(not state.has_finite_object)  # the light on a target is a beam's

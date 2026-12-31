@@ -89,7 +89,7 @@ def test_the_worker_saves_a_design_with_its_scanner(tmp_path, server):
         find,
     )
     replies.close()
-    (design,) = answer["result"]["designs"]
+    design = answer["result"]["designs"][0]
     assert design["lenses"] == 4 and design["scan_lens_count"] == 2
     assert design["light"].startswith("At the back aperture")
     opened = call(server, "load_project", {"file_path": design["project_file"]})

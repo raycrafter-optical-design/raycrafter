@@ -319,6 +319,87 @@ class AssemblyMethods:
         )
         return result["name"]
 
+    def make_tunable_lens_part(
+        self,
+        min_power_dpt: float,
+        max_power_dpt: float,
+        diameter_mm: float,
+        power_dpt: float | None = None,
+        wavelength_nm: float | None = None,
+        liquid_index: float | None = None,
+        liquid_abbe: float | None = None,
+        liquid_mm: float | None = None,
+        air_mm: float | None = None,
+        window_mm: float | None = None,
+        window_glass: str | None = None,
+        facing: str | None = None,
+        name: str | None = None,
+        overwrite: bool = False,
+    ) -> str:
+        """Save a custom electrically tunable lens (ETL) as a user part; return the part's name,
+        for ``insert_user_part``.
+
+        It is a generic liquid lens, no maker's (``raycrafter.core.tunable_lens``). On the bench
+        its power is set with ``set_instrument_inputs(element, power_dpt=...)``.
+
+        Parameters
+        ----------
+        min_power_dpt, max_power_dpt : float
+            The tuning range (dioptres; negative: diverging). A focal length f mm is 1000 / f.
+        diameter_mm : float
+            Clear diameter.
+        power_dpt : float, optional
+            What it is set to at first; by default the power nearest none in the range.
+        wavelength_nm : float, optional
+            Where the powers are meant; the selected field's wavelength if left out.
+        liquid_index, liquid_abbe : float, optional
+            Of the liquid, at 587.6 nm.
+        liquid_mm, air_mm : float, optional
+            With the membrane flat: the thickness of the liquid, and the air between the
+            membrane and the cover window.
+        window_mm : float, optional
+            Thickness of each window.
+        window_glass : str, optional
+            Glass of both windows: "N-BK7", "SILICA", "B270", "BOROFLOAT33", ...
+        facing : str, optional
+            "membrane_first" (the light meets the membrane before the liquid) or
+            "membrane_last".
+        name : str, optional
+            The part's name; by default one from the design, e.g. "ETL Ø16 -2 to 3 dpt".
+        overwrite : bool
+            Replace a part of that name.
+
+        Raises
+        ------
+        ValueError
+            If no such lens can be made, or the name is taken and ``overwrite`` is False.
+
+        Example
+        -------
+        >>> from raycrafter import Bench
+        >>> bench = Bench(empty=True)
+        >>> bench.make_tunable_lens_part(-2.0, 3.0, 16.0)  # doctest: +SKIP
+        'ETL Ø16 -2 to 3 dpt'
+        """
+        result = self._call(
+            "make_tunable_lens_part",
+            min_power_dpt=min_power_dpt,
+            max_power_dpt=max_power_dpt,
+            diameter_mm=diameter_mm,
+            power_dpt=power_dpt,
+            wavelength_nm=wavelength_nm,
+            liquid_index=liquid_index,
+            liquid_abbe=liquid_abbe,
+            liquid_mm=liquid_mm,
+            air_mm=air_mm,
+            window_mm=window_mm,
+            window_glass=window_glass,
+            facing=facing,
+            name=name,
+            overwrite=bool(overwrite),
+        )
+        return result["name"]
+
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part with its front as near ``front_z_mm`` as fits.
 

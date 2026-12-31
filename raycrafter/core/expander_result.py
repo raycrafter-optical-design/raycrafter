@@ -15,6 +15,7 @@ from raycrafter.core.expander_request import FOCUS_ONLY, NO_FOCUS, ExpanderReque
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_result import written_beside
 from raycrafter.core.search_limits import compared_notes
+from raycrafter.core.search_pupil import light_sentence
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult, comparison
 
 SIMPLE_PAIR = "simple lenses"
@@ -179,8 +180,9 @@ def kinds_sentence(request: ExpanderRequest) -> str:
 def judged_sentence(request: ExpanderRequest) -> str:
     """How the wavelengths are judged."""
     count = len(request.wavelengths_nm)
-    text = "The Strehl ratio is that of the parallel light that leaves, for an evenly lit beam " + (
-        f"{request.beam_in_mm:g} mm wide; a Gaussian beam of that width at 1/e^2 does better."
+    lit_mm = 2.0 * request.light.semi_diameter_mm
+    text = "The Strehl ratio is that of the parallel light that leaves. " + light_sentence(
+        request.beam_in_mm, request.beam_profile, lit_mm
     )
     if count == 1:
         return text

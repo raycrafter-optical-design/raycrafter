@@ -108,6 +108,112 @@ _FTH100_1064 = (
     Section(43.5, 50.7, 44.5, 44.5, band=True),
 )
 
+# Thorlabs' GBE beam expanders, from their STEP files: one housing, mm behind the end of its input
+# thread, drawn in two parts, one with each group of lenses (``lenscatalog.whitebox``). The coatings
+# share a housing. The input end is the same in all but for where the focus ring stands.
+BODY_START_MM = 34.6  # where the second part begins, at the maker's setting
+
+
+def _expander_input(ring_start_mm: float) -> tuple[Section, ...]:
+    ring_end_mm = ring_start_mm + 16.4
+    return (
+        Section(0.0, 1.8, 13.1, 13.1, "knurl"),  # thread
+        Section(1.8, 3.0, 12.5, 12.5),
+        Section(3.0, 10.7, 15.25, 15.25),  # its face is the input mounting plane
+        Section(10.7, ring_start_mm, 14.1, 14.1),
+        Section(ring_start_mm, ring_end_mm, 15.15, 15.15, "knurl"),  # focus ring
+        Section(ring_end_mm, BODY_START_MM, 14.1, 14.1, "scale"),
+    )
+
+
+def _expander_shells(name: str) -> tuple[tuple[Section, ...], tuple[Section, ...]]:
+    """The two parts of an expander's housing. The scale of the first runs on under the second, by as
+    much as the part's focus can move that away, so that no gap opens between them."""
+    front, back = _EXPANDERS[name[:5]]
+    scale_end_mm = BODY_START_MM + _EXPANDER_PLANES_MM[name][2]
+    return (*front[:-1], replace(front[-1], end_mm=scale_end_mm)), back
+
+
+def _expander_output(
+    cone_mm: tuple[float, float],
+    body_radius_mm: float,
+    ends_mm: tuple[float, float, float],
+    thread_radii_mm: tuple[float, float],
+) -> tuple[Section, ...]:
+    """A tube, a cone from and to ``cone_mm`` and a body; ``ends_mm``: the output mounting plane,
+    the start of the thread and its end."""
+    face_mm, thread_mm, end_mm = ends_mm
+    neck_radius_mm, thread_radius_mm = thread_radii_mm
+    return (
+        Section(BODY_START_MM, cone_mm[0], 15.25, 15.25),
+        Section(*cone_mm, 15.25, body_radius_mm),
+        Section(cone_mm[1], face_mm, body_radius_mm, body_radius_mm),
+        Section(face_mm, thread_mm, neck_radius_mm, neck_radius_mm),
+        Section(thread_mm, end_mm, thread_radius_mm, thread_radius_mm, "knurl"),
+    )
+
+
+_GBE_3X_AND_5X = (
+    _expander_input(10.93),
+    _expander_output((47.0, 67.0), 22.5, (82.0, 82.85, 85.5), (20.9, 21.5)),
+)
+_EXPANDERS = {
+    "GBE02": (
+        _expander_input(11.95),
+        (
+            Section(BODY_START_MM, 49.0, 15.25, 15.25),
+            Section(49.0, 49.65, 12.5, 12.5),  # the face at 49.0 is the output mounting plane
+            Section(49.65, 52.0, 13.1, 13.1, "knurl"),  # thread
+        ),
+    ),
+    "GBE03": _GBE_3X_AND_5X,
+    "GBE05": _GBE_3X_AND_5X,
+    "GBE10": (
+        _expander_input(12.01),
+        _expander_output((78.6, 98.5), 22.5, (131.5, 132.5, 135.0), (20.9, 21.5)),
+    ),
+    "GBE15": (
+        _expander_input(11.87),
+        _expander_output((78.6, 122.8), 27.94, (198.9, 199.5, 202.0), (25.24, 25.84)),
+    ),
+    "GBE20": (
+        _expander_input(11.95),
+        _expander_output((78.6, 122.8), 27.94, (263.9, 264.9, 267.0), (25.24, 25.84)),
+    ),
+}
+
+# Where the output planes of an expander's two groups are within its housing (mm behind the end of
+# the input thread), at the maker's setting: from the maker's Zemax files. Third, how far its scale
+# runs on under the body (mm): 0.1 more than its largest focus (``beam_expander_parts.PARTS``).
+_EXPANDER_PLANES_MM = {
+    "GBE02-A": (12.00, 49.13, 4.3),
+    "GBE02-B": (11.90, 49.14, 4.5),
+    "GBE02-C": (11.75, 49.15, 4.9),
+    "GBE03-A": (11.55, 83.24, 4.3),
+    "GBE03-B": (11.37, 83.26, 4.6),
+    "GBE03-C": (11.04, 83.25, 5.4),
+    "GBE05-A": (11.13, 84.25, 1.6),
+    "GBE05-B": (10.92, 84.25, 1.8),
+    "GBE05-C": (10.58, 84.25, 2.5),
+    "GBE10-A": (12.72, 132.90, 1.3),
+    "GBE10-B": (12.30, 132.90, 1.6),
+    "GBE10-C": (11.70, 132.91, 2.8),
+    "GBE15-A": (13.73, 199.11, 1.4),
+    "GBE15-B": (13.04, 199.10, 2.0),
+    "GBE15-C": (12.08, 199.11, 3.8),
+    "GBE20-A": (14.76, 264.50, 1.5),
+    "GBE20-B": (13.79, 264.51, 2.4),
+    "GBE20-C": (12.45, 264.51, 4.9),
+}
+
+# Where a box's output plane is within its housing (mm behind the rear end), for one that is not at
+# the housing's end: from the vendor's Zemax file.
+_OUTPUT_PLANE_MM = {
+    f"Thorlabs {name} {group} group": plane_mm
+    for name, planes_mm in _EXPANDER_PLANES_MM.items()
+    for group, plane_mm in zip(("input", "output"), planes_mm[:2], strict=True)
+}
+
 # Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
 _SHELLS = {
     "Pacific Optica Cousa": (_COUSA, "blue"),
@@ -117,6 +223,11 @@ _SHELLS = {
     "Thorlabs SL50-2P2": (_SL50_2P2, "graphite"),
     "Thorlabs TL200-2P2": (_TL200_2P2, "graphite"),
     "Thorlabs FTH100-1064": (_FTH100_1064, "graphite"),
+    **{
+        f"Thorlabs {name} {group} group": (sections, "graphite")
+        for name in _EXPANDER_PLANES_MM
+        for group, sections in zip(("input", "output"), _expander_shells(name), strict=True)
+    },
 }
 
 
@@ -178,11 +289,12 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         return None
     sections, tint = outline
     length = sections[-1].end_mm
+    output_plane_mm = _OUTPUT_PLANE_MM.get(lens.black_box or "", length)
     output_z = lens.z if lens.flipped else lens.z + lens.thickness
     direction = -1.0 if lens.flipped else 1.0  # which way along z the front of the part is
 
     def place(behind_rear_mm: np.ndarray) -> np.ndarray:
-        return output_z + direction * (np.asarray(behind_rear_mm) - length)
+        return output_z + direction * (np.asarray(behind_rear_mm) - output_plane_mm)
 
     # A housing that ends with a painted ring ends in the ring's curve, whose middle is at the
     # true end: a flat end would leave a sliver of housing beyond the ring at the top and bottom.
@@ -216,7 +328,7 @@ def box_shell(lens: PlacedLens) -> BoxShell | None:
         details.append(_bowed_edge(after.start_mm, radius))
     for section in () if is_cut_open else sections:
         details += _markings(section)
-    ends = place(np.array([0.0, length]))
+    ends = place(np.array([sections[0].start_mm, length]))
     return BoxShell(
         silhouette,
         [(place(z), y) for z, y in details],

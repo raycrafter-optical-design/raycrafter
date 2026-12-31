@@ -21,7 +21,7 @@ from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import FOCAL_WITHIN, scan_lens_form
+from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -72,8 +72,8 @@ def joined_form() -> SearchForm:
             scanner = find_scanner(values["scanner"])
             widest_mm = widest_beam_mm(scanner, values["angle_deg"])
             words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            if values["beam_mm"] > widest_mm:
-                words["beam"] = "wider than the mirror takes: the rest is lost"
+            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
+            words["beam"] = fill_words(values) + too_wide
         return words
 
     def problem(values: Values) -> tuple[str, str]:
@@ -96,10 +96,11 @@ def request_of(values: Values) -> ScanLensRequest:
     return ScanLensRequest(
         focal_length_mm=values["focal_mm"],
         beam_diameter_mm=values["beam_mm"],
+        beam_profile=profile_of(values),
         field_deg=values["angle_deg"],
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
-        colours_together=values["together"],
+        colours_together=values.get("together", False),  # an older search may say so
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
         scanner=values["scanner"] or None,
@@ -121,7 +122,9 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     """
     request = checked_scan(request_of(values))
     reporter = reporter_of(request)
-    steps = Steps(TIMES, shares_of(request), news)
+    searched = (FEW, THREES, FOURS, FIVES) if request.one_at_a_time else ()  # these, twice
+    times = {step: seconds * (2.0 if step in searched else 1.0) for step, seconds in TIMES.items()}
+    steps = Steps(times, shares_of(request), news)
     asked = scan_lens_form().asked(values)
     try:
         result = find_scan_lenses(
@@ -136,7 +139,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
     beside = [
         Beside(result.single_achromat, SINGLE_KEY, SIMPLE, "Best single achromat"),
         Beside(result.achromat_pair, PAIR_KEY, SIMPLE, "One achromat, twice"),
-        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Bought whole"),
+        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Pre-built"),
     ]
     others = ", ".join(
         f"{design.name} (f = {design.measures.focal_length_mm:.0f} mm"
@@ -184,8 +187,7 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
     if scan.curvature_mm is not None:
         words = f"middle to edge; the light is sharp over \u00b1{scan.depth_of_focus_mm:.2f} mm"
         facts.append(Fact("Focus shifts by", f"{scan.curvature_mm:.2f} mm", words))
-    has_colours = request.colours_together and len(request.wavelengths_nm) > 1
-    return facts + spot_facts(design, has_colours)
+    return facts + spot_facts(design, len(request.wavelengths_nm) > 1)
 
 
 def _why_nothing(

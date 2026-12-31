@@ -288,7 +288,7 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw, axis=True)
 
 
-def catalogue_lens_icon() -> QIcon:
+def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
     """The logo's biconvex lens and refracted ray."""
 
     def draw(ink: _Drawing) -> None:
@@ -297,7 +297,7 @@ def catalogue_lens_icon() -> QIcon:
         ink.arrow(33, 36)
         ink.arrow(87, 55, 27)
 
-    return _tool_icon(draw, axis=True)
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
 def window_icon() -> QIcon:
@@ -418,6 +418,43 @@ def saved_assembly_icon(with_menu_mark: bool = False) -> QIcon:
             ink.lens(x, 23, 6)
         for y in (19, 74):
             ink.box(14, y, 86, y + 7, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
+def tunable_lens_icon(with_menu_mark: bool = False) -> QIcon:
+    """A liquid behind a membrane that bulges by more or less, in a brass ring: a custom ETL."""
+
+    def draw(ink: _Drawing) -> None:
+        def membrane(bulge: float) -> list[tuple[float, float]]:
+            heights = range(-26, 27, 4)
+            return [(46 - bulge * (1 - (height / 26) ** 2), 50 + height) for height in heights]
+
+        ink.shape([*membrane(18), (66, 76), (66, 24)], palette.TOOL_WATER)
+        ink.stroke(*membrane(-7), width=2)
+        ink.box(66, 23, 73, 77, palette.TOOL_GLASS)
+        for y in (15, 77):
+            ink.box(30, y, 76, y + 8, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
+def beam_expander_icon(with_menu_mark: bool = False) -> QIcon:
+    """A narrow beam spread by a small lens and made parallel by a large one, in a stepped brass
+    housing: a bought beam expander (#628)."""
+
+    def draw(ink: _Drawing) -> None:
+        for side in (-1, 1):
+            narrow, wide = 50 + 6 * side, 50 + 17 * side
+            ink.stroke(
+                (5, narrow), (28, narrow), (70, wide), (95, wide), width=3, colour=palette.TOOL_RAY
+            )
+        ink.lens(28, 14, 5)
+        ink.lens(70, 25, 6)
+        for top, bottom in ((28, 35), (65, 72)):
+            ink.box(16, top, 48, bottom, palette.TOOL_BRASS, hatch=True)
+        for top, bottom in ((17, 24), (76, 83)):
+            ink.box(48, top, 84, bottom, palette.TOOL_BRASS, hatch=True)
 
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 

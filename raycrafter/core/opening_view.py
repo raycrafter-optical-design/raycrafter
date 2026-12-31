@@ -27,6 +27,9 @@ class OpeningView:
         The view of the "Quality" tab.
     selected_element : int or None
         The element selected with the Move tool, so that its settings are in the context bar.
+    lock_focus : bool
+        Switch "Lock focus" on, for a design whose point is how its focus moves. The next design
+        opened switches it off again, unless the user has used the button.
     """
 
     mode: str = "Summary"
@@ -35,6 +38,7 @@ class OpeningView:
     footprints_on_image: bool = False
     quality: str = "RMS spot"
     selected_element: int | None = None
+    lock_focus: bool = False
 
 
 # For a design with scanners: how the mirrors stand, and where every scan point lands on the image

@@ -111,6 +111,12 @@ def is_gaussian(state: OpticalState) -> bool:
     return not state.has_finite_object or state.light_guide is not None
 
 
+def fill_factor_applies(state: OpticalState) -> bool:
+    """False where a scanner sets how far the selected beam's rays go (``scanners.launch_window``):
+    its width is then its own 1/e^2 diameter, and the fill factor does nothing."""
+    return scanners.launch_window(state, state.selected_field) is None
+
+
 def airy_scale(light_fill_factor: float | None) -> float:
     """What the Airy radius of some light is multiplied by to give the radius shown: 1 for
     uniform light (None), else ``equivalent_airy_ratio`` of the fill factor of what gets

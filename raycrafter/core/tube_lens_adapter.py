@@ -122,7 +122,7 @@ def run(values: Values, news: News, stop: Stop) -> SearchResult:
         return reporter.nothing(asked, why, advice, result, THREES_WORDS, result.covered)
     beside = [
         Beside(result.single_achromat, SINGLE_KEY, SIMPLE, "Best single achromat"),
-        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Bought whole"),
+        Beside(result.bought_lens, BOUGHT_KEY, BOUGHT, "Pre-built"),
     ]
     lenses = {each.lens_count: each.lenses for each in result.coverage}
     fewer = lenses.get(3, 0) < lenses.get(1, lenses.get(2, 0)) and 3 in lenses

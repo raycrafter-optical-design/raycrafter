@@ -2,7 +2,7 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.polarisation_parts` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.beam_expander_parts` `c.part_focus` `c.tunable_lens` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_saved_searches` `test_past_searches` `test_design_form` `test_undo` `test_unsaved_changes`
@@ -334,7 +334,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `kind`, `inputs` by name); the elements are a plain asm (2+ elements). `KINDS` (registry), `kind_of`,
   `instrument_id` / `instrument_of` (by element index), `add_instrument` (behind the last element or at
   `front_z`, asm named after the kind), `insert_instrument` (elements a recipe built, placed live: how
-  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach`, `remove_instrument`,
+  `add_instrument` and a user part's placing end, #398), `set_inputs` (rebuild in place), `detach` (splits the asm too: single elements, gaps unlocked), `remove_instrument`,
   `instrument_results` (the kind's results, warnings first), `describe` (report line), `edit_problem` (the guard), `instruments_to_file` /
   `instruments_from_file` (files.md; a kind in `RETIRED_KINDS`, #453, is left out of the instruments with a note: its assembly stays plain), `recipe_to_file` / `recipe_from_file` (a user part's, catalog.md).
   Save ZMX writes plain elements and lists the recipe as left out (`c.zmx_left_out`). Rules in its docstring. A kind's `stop_index` element becomes the
@@ -358,6 +358,25 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   says before placing it, and `list_instrument_kinds`' `publication`).
   Scanners in an instrument: `set_inputs` ends with `scanners.sync_fields`; `_same_instrument` ignores a catalogue
   mirror's `outline_mm`, which `resync_parts` derives from the mirrors in front.
+- `c.beam_expander_parts` (#628): `KIND` "beam_expander", bought expanders (`PARTS`: Thorlabs' 18 GBE) as two fitted groups
+  (`l.whitebox.EXPANDER_GROUPS`, catalog.md) and `focus_mm`, which changes only the gap; `collimating_focus_mm` by a ray
+  at `ZONE` of the maker's beam; limits per part, for +-4 dioptres (Rob, 261230; `focus_limits_mm`, `InstrumentKind.input_limits`). The front stays and the output group moves (the real ring moves the input group). One housing drawn as two
+  shells (`box_shells`, `_OUTPUT_PLANE_MM`), stamped once, one row in the parts list. Tests `test_beam_expander_parts`
+  (Zemax's rays), `test_beam_expander_gui`. To the user a part, not an instrument (Rob, 261230): tool `ADD_BEAM_EXPANDER`
+  (Lens button, gui.md), `single_part` (`cage_cube_indices` where only a cube is meant), `bar_inputs`: Focus alone on the
+  bar, applied at once. Another part: fit both groups in evaluation (one box at a time), add it to `EXPANDER_RIMS_MM`,
+  `box_shells._EXPANDERS` and `_EXPANDER_PLANES_MM`, `PARTS`, `BEAM_MM`, `RANGES_NM`; Zemax's rays: `tests/beam_expander_rays.py`.
+  Placed focused for the selected beam; Collimate on the bar does it again (`InstrumentKind.collimated_inputs`,
+  given by `c.part_focus` the convergence of the beam that arrives, traced on the bench; at a limit it says so); a change of
+  wavelength leaves the focus alone, as a real ring (Rob, 261230). Scripts and agents: focus 0 unless given. Transmission: 0.99 per group (`whitebox.BOX_TRANSMISSION`), from the maker's coating limit, not a measurement.
+- `c.tunable_lens`: `KIND` "tunable_lens", a custom ETL, generic: **its numbers are
+  from public datasheets only**, no maker's own model. Two elements, cover window and liquid lens
+  (membrane, liquid, back window), `single_part`; P = (n - 1) / R exactly, at `wavelength_nm`; the membrane's rim is fixed
+  and the length constant, so tuning moves nothing. `build` refuses a range over which the membrane would touch a window or
+  be too steep, whatever the power now. On the bar: `power_dpt` and the focal length (`InstrumentKind.focal_power_input`,
+  `g.focal_length_box`), and Inputs…. Made as a user part with its recipe (`user_parts.part_from_recipe`, OM / Bench / MCP
+  `make_tunable_lens_part`; `new_part_inputs`: starts at the power nearest none). Taken to lie flat (axis vertical; Rob). Not modelled: membrane
+  thickness, absorption. Tests `test_tunable_lens`, `test_tunable_lens_gui`.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the
   corners), image at its focus. One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut).
@@ -620,6 +639,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   how it is made: the search's `figure_rays` go through the bench itself (`collection._behind_objective`), in clear apertures, on the search's detector
   (where most light arrives if the bench has none; a housing that does not fit is said). Tests in `test_collection_phantom`.
   `c.own_design_adapter.judge(search, values, bench, start)` -> `OwnResult`: one entry for every form; a new form needs a line there.
+  Relay between scan mirrors only (#631): a relay of OAPs, `c.own_design_parabolas` (`relay_parabolas`: which, between the two scanners;
+  `turned_to_scan`: turned about the axis until its bench's scan is along y, the one direction the searches judge). Its builds are judged at
+  `LINE_POINTS` (`along_y` of `field_grid`, `quick_builds`, `as_built`, `relay_advice`), as an OAP relay is waves off across its scan. Tests `test_own_design_parabolas`.
   Kind `OWN`, in `SearchReport.own`: in no ranking, tie, lens count or advice. Main check (`test_own_design`): a found design added as one's own gets
   the same figures. Always judged after the search, by a job of its own (`ct.lens_search_jobs.WorkerJudge`, worker key `judge`): one way for
   designs added during, afterwards and to a past search. `WorkerSearch.own_keys`: which of `benches` are the user's.
@@ -695,6 +717,13 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   bench with no teaching text. Help's submenus and what each opens with are `EXAMPLE_MENUS` and `OpeningView`
   (`show_opening_view` applies it); `scan_relay` and `phantom_relay` are in no menu (`UNLISTED_EXAMPLES`: `new_design(example=)` still has them). The Cousa
   example scans with a GVS002 pair, so its elements are two mirrors, then the lenses.
+  `light_sheet_tunable_lens` (Fahrbach et al. 2013, doi 10.1364/OE.21.021010), **traced backwards**, camera = SP, sample = IP
+  (Rob: from the sample, tuning it looked like having to move the camera): a 4f relay of two AC254-100-A, in its middle the custom ETL
+  then an LC1582-A; an ideal tube lens, back aperture (the stop, filled) and 10x/0.3 W. The IP, with "Lock focus" on
+  (`OpeningView.lock_focus`), is the plane the camera sees: 0.17 mm nearer the objective per dioptre. The membrane is on the
+  image of the objective's back focal plane as the offset lens shifts it, so the magnification (8.8; the paper's 9.0) stays within
+  1 % over the ETL's range. "Light delivered" (6 %) means nothing here: of what the first achromat takes from the camera.
+  The next design switches the lock off again (`MW.lock_focus_set_by_example`). The paper gives no spacings, tube lens or order of the two: those are ours.
   `laser_power_control`: linear light, a half-wave plate 22.5 degrees off it, a polarising cube, the card.
   Collimating gaps are solved when built, then locked.
 
@@ -743,11 +772,12 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   the first mirror's `turn_deg` (the unit's rotation; user-free) and the number of mirrors in front
   (`fold_path`'s axes after a mirror are mirror images), leaving right values alone (2 us per call).
   Editing a pair's second `turn_deg` is refused; a single's turn is free. A pair is a pair only while
-  its mirrors share an assembly (`assembly_id` not None): a split pair's mirrors, and one mirror placed
+  its mirrors are neighbours in one assembly: always ask `scanners.pair_partner`, never `assembly_id`
+  (a lone mirror may be in a scan engine's assembly). A split pair's mirrors, and one mirror placed
   alone (`make_scanner/place_scanner/insert_scanner(mirror_index=)`, #487; label "<part> mirror 1/2",
   default rotation 90), are single scanners with free turns (outline still per mirror from the part).
   Rule (b) of `automatic_fast_number`, `scanner_planes`' midpoint, `_pair_anchors` and the rated-beam
-  warning's "first mirror stands for the pair" all check the assembly. New edit paths that reorder
+  warning's "first mirror stands for the pair" all ask it, as do the GUI's Orientation and split entry. New edit paths that reorder
   or add mirrors must reach `sync_fields`.
   A pair's gap is `pivot_spacing - (depth1 + depth2) cos 45` (not `face_spacing_mm`: the straight
   distance between the face points). Splitting a pair's assembly keeps the tags and names.

@@ -66,6 +66,7 @@ class ScanRelayMethods:
         as_built: bool = True,
         as_built_builds: int = 30,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
@@ -104,9 +105,11 @@ class ScanRelayMethods:
             The beam at the back aperture over that at the mirror, 1 or more. It fixes the ratio of
             the two focal lengths, not each. If left out, the beam fills the back aperture.
         wavelengths_nm : sequence of float
-            They are judged in ONE focus: nothing is refocused between them.
+            One is used at a time, its focus set for it: designs are ranked by the worst. What
+            two or all of them do in ONE focus is worked out from the same builds
+            (``measures.as_built.in_one_focus``).
         colours_together : bool
-            True if they are used at the same time, so that lateral colour counts.
+            True if they are used at the same time: ranked with ONE focus, and lateral colour counts.
         scan_focal_mm, tube_focal_mm : float or (float, float), optional
             The ranges of the two focal lengths. By default a scan lens of 40 to 60 mm, less where
             the tube lens would be longer than 250 mm; onto a next mirror 60 to 100 mm, less where
@@ -123,6 +126,8 @@ class ScanRelayMethods:
             of its diameter.
         fewest_lenses, most_lenses : int
             Of the two together, 3 to 6: the scan lens has 2 or 3 and the tube lens 1 to 3.
+        beam_profile : str
+            "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -182,6 +187,7 @@ class ScanRelayMethods:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             magnification=magnification,
             wavelengths_nm=as_list(wavelengths_nm),
             colours_together=colours_together,

@@ -3,6 +3,10 @@ the fields it makes and the pattern of two scanners."""
 
 from PyQt6.QtCore import Qt
 
+from raycrafter.core.scanners import beam_fill
+from raycrafter.core.state import MirrorShape
+
+from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX
 from .test_fold_mirrors import mirror_of, window_with_a_placed_mirror
 
 
@@ -104,4 +108,63 @@ def test_the_side_view_shows_the_scanners_swing(application):
     window.model.set_mirror_scan(1, scanning=False)
     window.recompute_and_redraw()
     assert shown() == 0
+    window.close()
+
+
+def test_a_plain_scanning_mirror_shows_how_the_beam_fills_it(application):
+    """#633: the group that a catalogue scanner has, on the mirror page while the mirror scans."""
+    window = window_with_a_placed_mirror(application, z_mm=30.0)  # in front of the lens
+    settings = window.context_bar.mirror_settings
+    controls = settings.beam_fill
+    assert not controls.isVisible()
+
+    def places() -> list:
+        window.recompute_and_redraw()
+        application.processEvents()
+        others = (settings.shape_slot, settings.face_settings, settings.quick_scan)
+        return [each.geometry() for each in others]
+
+    before = places()
+    settings.quick_scan.scans_box.setChecked(True)
+    assert places() == before  # nothing moves
+    fill = beam_fill(window.model.state)
+    assert controls.isVisible() and controls.picture.fill == fill
+    assert controls.fill_box.value() == round(100.0 * fill.fraction)
+    assert "power" in controls.pictures.toolTip()
+
+    controls.fill_box.setValue(50.0)
+    window.recompute_and_redraw()
+    assert abs(beam_fill(window.model.state).fraction - 0.5) < 0.01
+
+    # Beside the two sizes of a rectangle there is room for the picture alone
+    for shape in (MirrorShape.ELLIPSE, MirrorShape.RECTANGLE):
+        window.model.set_mirror(0, shape=shape)
+        window.recompute_and_redraw()
+        window.tools.show_selected_mirror()
+        application.processEvents()
+        assert controls.isVisible() and controls.picture.isVisible()
+        assert controls.fill_box.isVisible() == (shape != MirrorShape.RECTANGLE)
+        assert window.minimumSizeHint().width() <= WIDEST_MINIMUM_PX
+
+    settings.quick_scan.scans_box.setChecked(False)
+    window.recompute_and_redraw()
+    assert not controls.isVisible()
+    window.close()
+
+
+def test_the_beam_fill_gives_way_to_the_designs_in_a_narrow_window(application):
+    """#635: the mirror's settings already fill the bar of the narrowest screen."""
+    window = window_with_a_placed_mirror(application, z_mm=30.0)
+    window.model.add_named_design("A design with a fairly long name", "")
+    window.design_bar.refresh()
+    settings = window.context_bar.mirror_settings
+    settings.quick_scan.scans_box.setChecked(True)
+    window.recompute_and_redraw()
+    for width_px in (NARROW_SCREEN_PX, 1600, NARROW_SCREEN_PX, 1600):
+        window.resize(width_px, 800)
+        for _ in range(3):
+            application.processEvents()
+        assert window.context_bar.pages.isVisible() and window.design_bar.isVisible()
+        assert settings.beam_fill.isVisible() == (width_px > NARROW_SCREEN_PX)
+    window.model.is_modified = False
     window.close()

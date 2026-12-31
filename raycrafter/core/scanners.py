@@ -91,7 +91,9 @@ from raycrafter.core.state import (
     MirrorScan,
     MirrorShape,
     OpticalState,
+    PlacedAperture,
     PlacedMirror,
+    PlacedObstruction,
     ScannerPart,
     ScanPattern,
 )
@@ -143,7 +145,9 @@ def face_window(state: OpticalState, light: AnyField) -> tuple[float, float] | N
     half its optical angle (a positive angle makes the face seen narrower). The beam that leaves is that, so its
     rays are launched across it instead of across the laser's whole width, most of which the face would block.
 
-    Over a round or elliptical face they are launched across the face itself. Over one with
+    Over a round or elliptical face centred on the beam they are launched across the face itself.
+    Over one that the turn about its pivot has moved off the centre they are launched across a
+    centred ellipse that just holds it. Over one with
     corners they are launched across an ellipse that holds the corners
     (``scanner_face.launch_ellipse``, #507), and over an elliptical one that is wider than the
     beam one way and narrower the other across the whole beam (#532). The face clips the rest in
@@ -179,7 +183,8 @@ class FaceSeen:
     """The first scanner's face as a beam sees it (``face_seen``): its half widths across the
     tilt and along it (mm), whether it is a rectangle, and its outline where rays launched over an
     ellipse cannot fill it and no more: a face with corners (a rectangle or a polygon), or an
-    ellipse whose edge crosses the beam's (None: any other ellipse)."""
+    ellipse whose edge crosses the beam's or that is off the beam's centre (None: any other
+    ellipse)."""
 
     half_across_mm: float
     half_along_mm: float
@@ -219,14 +224,14 @@ def face_seen(state: OpticalState, light: AnyField) -> FaceSeen | None:
     elif half_along_mm > 0.0:
         beam_mm = _beam_reach(state) * 0.5 * light.diameter_mm
         narrower, wider = sorted((half_across_mm, half_along_mm))
-        if narrower + EDGE_TOLERANCE_MM < beam_mm < wider - EDGE_TOLERANCE_MM:
-            outline = ellipse_seen(
-                half_across_mm,
-                first.half_length_mm,
-                first.incidence_deg,
-                turned_deg,
-                pivot_depth_mm,
-            )
+        seen = ellipse_seen(
+            half_across_mm, first.half_length_mm, first.incidence_deg, turned_deg, pivot_depth_mm
+        )
+        # An outline of its own where rays over an ellipse about the beam's centre cannot fill
+        # it: the edges cross, or the turn about the pivot has moved the face off the centre.
+        edges_cross = narrower + EDGE_TOLERANCE_MM < beam_mm < wider - EDGE_TOLERANCE_MM
+        if edges_cross or abs(seen.middle_along_mm) > EDGE_TOLERANCE_MM:
+            outline = seen
     if outline is not None and not outline.holds_centre:
         return None  # the beam's middle misses it: launched as it is typed
     return FaceSeen(
@@ -441,6 +446,21 @@ class BeamFill:
     along_mm: float
     corners_mm: tuple[tuple[float, float], ...]
     power_caught: float
+
+    @property
+    def beam_mm(self) -> float:
+        """The beam's width, a Gaussian one's at 1/e^2."""
+        return self.fraction * self.across_mm
+
+    @property
+    def fill_percent(self) -> int:
+        """The beam's width in per cent of the face's, as it is shown."""
+        return round(100.0 * self.fraction)
+
+    @property
+    def power_percent(self) -> int:
+        """The power on the face in per cent, rounded down, so that 100 means all of it."""
+        return math.floor(100.0 * self.power_caught + 1e-9)
 
     @property
     def edges_across_mm(self) -> tuple[float, float]:
@@ -939,6 +959,45 @@ def part_entry(mirror: PlacedMirror) -> scanner_catalogue.ScannerEntry | None:
         return None
 
 
+def pair_partner(state: OpticalState, mirror: PlacedMirror) -> PlacedMirror | None:
+    """The other mirror of the close-coupled catalogue pair that ``mirror`` is part of, or None
+    if it is a scanner by itself.
+
+    Two mirrors are a pair while they are the two of one part, next to each other on the path
+    (an aperture or obstruction may stand between them) and in the same assembly. A mirror of a
+    split pair is single, and so is one placed alone, also inside an assembly of other things (a
+    scan engine), even if the part's other mirror is used as another scanner further along that
+    assembly.
+    """
+    entry = part_entry(mirror)
+    if entry is None or not entry.is_pair or mirror.assembly_id is None:
+        return None
+    assert mirror.scan is not None and mirror.scan.part is not None  # as part_entry found
+    part = mirror.scan.part
+    solid = [
+        element
+        for element in state.elements
+        if not isinstance(element, (PlacedAperture, PlacedObstruction))
+    ]
+    index = next(number for number, other in enumerate(solid) if other is mirror)
+    # The first mirror's partner is behind it and the second's in front, unless turned round.
+    steps = (1, -1) if part.mirror_index == 0 else (-1, 1)
+    for neighbour in (index + step for step in steps):
+        if not 0 <= neighbour < len(solid):
+            continue
+        other = solid[neighbour]
+        if (
+            isinstance(other, PlacedMirror)
+            and other.assembly_id == mirror.assembly_id
+            and other.scan is not None
+            and other.scan.part is not None
+            and other.scan.part.part_number == part.part_number
+            and other.scan.part.mirror_index != part.mirror_index
+        ):
+            return other
+    return None
+
+
 def automatic_fast_number(state: OpticalState) -> int:
     """Which scanning mirror (its place among ``scanning_mirrors``) is the fast axis when the
     user has not chosen: the one most likely to draw the fast line of a raster. The first rule
@@ -957,8 +1016,8 @@ def automatic_fast_number(state: OpticalState) -> int:
     for number, entry in enumerate(entries):
         if entry is not None and entry.kind == "resonant":
             return number
-    for number, (mirror, entry) in enumerate(zip(mirrors, entries, strict=True)):
-        if entry is not None and entry.is_pair and mirror.assembly_id is not None:
+    for number, mirror in enumerate(mirrors):
+        if pair_partner(state, mirror) is not None:
             if mirror.scan is not None and mirror.scan.part is not None:
                 if mirror.scan.part.mirror_index == 0:
                     return number

@@ -48,7 +48,9 @@ class ScannerSetter:
     is_relay : bool
         True if its last element is the ideal lens in the objective's back aperture.
     aperture_mm, beam_mm : float or None
-        Of a relay: the width of what the light goes onto, and of the beam there.
+        Of a relay: the width of what the light goes onto, and of the light there.
+    fill_factor : float or None
+        Of a Gaussian beam, as ``fast_trace.Light``'s.
     """
 
     state: OpticalState
@@ -57,6 +59,7 @@ class ScannerSetter:
     is_relay: bool = False
     aperture_mm: float | None = None
     beam_mm: float | None = None
+    fill_factor: float | None = None
     travels_xy_mm: list[float] = field(default_factory=list)
     travels_z_mm: list[float] = field(default_factory=list)
     light_before: list[float] = field(default_factory=list)
@@ -113,7 +116,7 @@ class ScannerSetter:
         if self.aperture_mm is None or self.beam_mm is None:
             return math.nan
         off = float(np.hypot(*places.T).max())
-        return share_inside(self.aperture_mm, self.beam_mm, off)
+        return share_inside(self.aperture_mm, self.beam_mm, off, self.fill_factor)
 
     def __call__(self, errors: Errors) -> Errors:
         """The errors of a build once its scanner is set."""

@@ -9,7 +9,7 @@ elements is selected with Move, the context bar shows its inputs (its warnings a
 side view, its results in its dialog)
 (``gui.instrument_settings``; a kind with many inputs has them in ``InstrumentDialog``, opened
 by "Inputs…"; a telescope's eyepiece and view are on the bar too, #459): Rebuild builds it
-again from the inputs, Detach makes it a plain assembly. The
+again from the inputs, Detach makes it single elements. The
 element menu adds Detach and Remove for an instrument's element. Every edit goes through
 ``OpticalModel``; the rules, and the reason an edit of one of its elements is refused, are those
 of ``raycrafter.core.instruments``."""
@@ -24,6 +24,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -32,7 +33,17 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core import eyepieces, hubble, instruments, newtonian, refractor, relay_4f, sct
+from raycrafter.core import (
+    cage_cubes,
+    eyepieces,
+    hubble,
+    instruments,
+    newtonian,
+    part_focus,
+    refractor,
+    relay_4f,
+    sct,
+)
 from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.instrument_kinds import InputSpec, InstrumentKind
 from raycrafter.core.state import InstrumentInput, OpticalState
@@ -54,6 +65,7 @@ if TYPE_CHECKING:
 STATUS_MESSAGE_MS = 5000
 DESCRIPTION_WIDTH_PX = 320
 SUMMARY_LINES = 8  # the longest summary, with a line or two wrapped
+PART_SUMMARY_LINES = 4  # of a single part (an ETL): its longest refusal, wrapped
 RESULTS_LINES = 3  # the most results a kind with no summary has (2, the 4f relay), and one wrapped
 
 
@@ -70,6 +82,7 @@ class InstrumentDialog(ScrollingDialog):
         super().__init__(parent)
         self.setWindowTitle(f"New {kind.title}" if inputs is None else f"{kind.title} inputs")
         self.kind = kind
+        self.start_inputs = {} if inputs is None else dict(inputs)
         self.boxes = {}
         # A telescope's eyepiece inputs are one control (#419), not a box each.
         self.eyepiece_control = (
@@ -82,6 +95,9 @@ class InstrumentDialog(ScrollingDialog):
         for spec in self._own_inputs():
             box = input_box(spec)
             set_box_value(box, spec.default if inputs is None else inputs[spec.name])
+            if kind.single_part and isinstance(box, QDoubleSpinBox):
+                # Follow typing: OK, while it is off, takes no focus, so a click would not apply it
+                box.setKeyboardTracking(True)
             self.boxes[spec.name] = box
         self.preview = NewtonianPreview() if kind is newtonian.KIND else None
         self.results: QLabel | None = None  # a kind with no summary lists its results here
@@ -118,9 +134,8 @@ class InstrumentDialog(ScrollingDialog):
             self.lay_out(form, buttons)
             if kind.summary is not None:
                 self.heading.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-                self.heading.setFixedHeight(
-                    SUMMARY_LINES * self.heading.fontMetrics().lineSpacing()
-                )
+                lines = PART_SUMMARY_LINES if kind.single_part else SUMMARY_LINES
+                self.heading.setFixedHeight(lines * self.heading.fontMetrics().lineSpacing())
         if self.eyepiece_control is not None:
             self.eyepiece_control.changed.connect(self.show_summary)
         if kind.summary is not None or self.results is not None:
@@ -185,6 +200,8 @@ class InstrumentDialog(ScrollingDialog):
             text, style = self.kind.summary(self.input_values()), ""
         except ValueError as error:
             text, style = str(error), f"color: {palette.WARNING_TEXT};"
+        if self.kind.single_part:  # it can be changed again at once, so nothing is lost
+            self.ok_button.setEnabled(not style)
         self.heading.setText(text)
         self.heading.setStyleSheet(style)
 
@@ -216,11 +233,21 @@ class InstrumentDialog(ScrollingDialog):
         control.readout(eyepieces.readout(scope, values))
 
     def input_values(self) -> dict[str, InstrumentInput]:
-        """Every input as its box shows it, by name."""
-        values = {name: box_value(box) for name, box in self.boxes.items()}
+        """Every input as its box shows it, by name; one that was not changed as it was given, as a
+        box rounds."""
+        values = {name: self._value(name, box) for name, box in self.boxes.items()}
         if self.eyepiece_control is not None:
             values.update(self.eyepiece_control.values())
         return values
+
+    def _value(self, name: str, box: QDoubleSpinBox | CurrentFirstComboBox) -> InstrumentInput:
+        """The value of an input's box, or what it started from if it still shows that."""
+        value = box_value(box)
+        start = self.start_inputs.get(name)
+        if isinstance(box, QDoubleSpinBox) and isinstance(start, int | float):
+            if box.textFromValue(float(start)) == box.textFromValue(box.value()):
+                return start
+        return value
 
 
 class InstrumentActions:
@@ -238,9 +265,14 @@ class InstrumentActions:
         # True while the selected instrument is rebuilt: the selection is cleared and made again,
         # and the cube drawer must stay as it is between the two (it would slide out and in).
         self.reselecting = False
+        # True while the selected instrument is rebuilt from the bar: the bar's page stays, as a box
+        # that is hidden, even for a moment, stops repeating while its arrow is held down.
+        self.rebuilding = False
         self.settings.rebuild_requested.connect(self.rebuild_selected)
         self.settings.inputs_requested.connect(self.edit_selected_inputs)
         self.settings.detach_requested.connect(self.detach_selected)
+        self.settings.part_adjusted.connect(self.adjust_selected_part)
+        self.settings.collimate_requested.connect(self.collimate_selected_part)
         self.settings.systems_requested.connect(self.choose_another)
         self.panel = window.instrument_panel
         self.panel.changed.connect(self.change_from_panel)
@@ -251,7 +283,7 @@ class InstrumentActions:
         """Fill the Instruments menu: one entry per kind, then, below a divider, those taken from a
         paper (``InstrumentKind.publication``). The 4f relay is left out: files, scripts and agents
         still have it. So are the kinds placed from a window of their own
-        (``InstrumentKind.in_instruments_menu``: cage cubes)."""
+        (``InstrumentKind.in_instruments_menu``: cage cubes, beam expanders)."""
         kinds = [
             kind
             for kind in instruments.KINDS.values()
@@ -378,7 +410,7 @@ class InstrumentActions:
         self.settings.show_instrument(
             instruments.instrument_name(state, instrument_id), kind, instrument.inputs
         )
-        if kind.single_part and not self.window.optomech_drawer.isHidden():
+        if kind.name == cage_cubes.KIND_NAME and not self.window.optomech_drawer.isHidden():
             # A cage cube is changed in its drawer, which follows it as the bar would (#450).
             self.window.optomech_browser.show_inputs(instrument.inputs)
         self.window.context_bar.show_instrument_page()
@@ -423,6 +455,24 @@ class InstrumentActions:
         self._redraw_with_selected(index, undo_merge_key)
         return True
 
+    def adjust_selected_part(self, values: dict[str, InstrumentInput]) -> None:
+        """A box of a part's own page was changed (a beam expander's focus): apply it at once.
+        Steps in a row are undone together."""
+        self.rebuild_selected(values, ("part adjusted", self.selected_index()))
+
+    def collimate_selected_part(self) -> None:
+        """Focus the selected part (a beam expander) so that the selected beam leaves parallel."""
+        element_index = self.selected_index()
+        if element_index is None:
+            return
+        try:
+            inputs, problem = part_focus.collimated_inputs(self.window.model.state, element_index)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if self.rebuild_selected(inputs) and problem:
+            self.window.statusBar().showMessage(problem, STATUS_MESSAGE_MS)
+
     def _rebuild(self, element_index: int, values: Mapping[str, InstrumentInput]) -> int:
         """Rebuild the instrument of this element and return which element to select then: the same
         one, or the instrument's last where it has fewer elements now."""
@@ -450,14 +500,14 @@ class InstrumentActions:
                 return
 
     def detach_selected(self) -> None:
-        """Make the selected instrument a plain assembly; the bar then shows the element's own
+        """Make the selected instrument single elements; the bar then shows the element's own
         settings."""
         index = self.selected_index()
         if index is not None:
             self.detach(index)
 
     def detach(self, element_index: int) -> None:
-        """Make the instrument of this element a plain assembly (one undo step)."""
+        """Make the instrument of this element single elements (one undo step)."""
         self.window.model.detach_instrument(element_index)
         self.window.tools.on_element_selected(element_index)  # its own settings now
         self.window.request_update()
@@ -474,7 +524,7 @@ class InstrumentActions:
 
     def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
         """Add Detach and Remove to the element menu of an instrument's element; only Delete
-        for a single-part one (a cage cube)."""
+        for a single-part one (a cage cube, a beam expander)."""
         menu.addSeparator()
         if instruments.single_part_indices(self.window.model.state, element_index) is not None:
             menu.addAction("Delete\tDel").triggered.connect(lambda: self.remove(element_index))
@@ -550,7 +600,7 @@ class InstrumentActions:
             if not window.instrument_drawer.isHidden():
                 window.show_in_bottom_right(window.right_tabs)
         cube = (
-            None if element_index is None else instruments.single_part_indices(state, element_index)
+            None if element_index is None else instruments.cage_cube_indices(state, element_index)
         )
         if cube is None:
             if self.reselecting:
@@ -567,7 +617,7 @@ class InstrumentActions:
         are."""
         index = self.window.side_view.selected_index
         state = self.window.model.state
-        if index is None or instruments.single_part_indices(state, index) is None:
+        if index is None or instruments.cage_cube_indices(state, index) is None:
             return
         before = instruments.instrument_of(state, index).inputs
         changed = {name for name in inputs if inputs[name] != before.get(name)}
@@ -582,12 +632,12 @@ class InstrumentActions:
         selected again, its page brought up to date, the field editor too (a telescope sets
         the fields, #459), and a redraw."""
         side_view = self.window.side_view
-        self.reselecting = True
+        self.reselecting = self.rebuilding = True
         try:
             side_view.rebuild_element_graphics()  # this clears the selection
             side_view.set_selected_element(element_index)
         finally:
-            self.reselecting = False
+            self.reselecting = self.rebuilding = False
         self.show_for(element_index)
         self.window.field_editor.refresh()
         self.window.request_update(undo_merge_key)

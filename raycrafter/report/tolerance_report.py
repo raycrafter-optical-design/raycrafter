@@ -54,6 +54,7 @@ from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
+from raycrafter.report.tolerance_light import light_words
 from raycrafter.report.tolerance_summary import (
     END_OF_RANGE,
     headline,
@@ -209,11 +210,13 @@ def build_tolerance_report(
       {generated} by RayCrafter in {result.seconds:.0f} s</p>
     <h1 class="finding">{html.escape(finding)}</h1>
     <p class="finding-context">{html.escape(finding_context)}</p>
+    <p class="finding-context"><b>Light</b>: {html.escape(light_words(result, state))}.</p>
   </header>"""
     readings = {
         "verdict": "The design is blurred before any build error"
         if advice.design_is_blurred
-        else f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}",
+        else f"9 builds in 10 reach a worst Strehl ratio of {advice.nine_in_ten_strehl:.2f}, "
+        f"the typical build {advice.median_strehl:.2f}",
         "errors": f"{len(result.sensitivity)} errors tested, each alone at its tolerance",
     }
     if result.monte_carlo is not None:
@@ -369,6 +372,11 @@ def _other_effects_table(result: ToleranceResult) -> str:
         ("Chief ray angle on the axis (°)", monte_carlo.axis_angle_deg, "{:.3f}"),
         ("Field scale change (%)", monte_carlo.scale_change_percent, "{:+.3f}"),
         ("Focus travel from the last lens (µm)", monte_carlo.refocus_um, "{:+.0f}"),
+        (
+            "Object focus travel, away from the first lens (µm)",
+            monte_carlo.object_change_um,
+            "{:+.0f}",
+        ),
         ("Image plane position on the bench (µm)", monte_carlo.image_shift_um, "{:+.0f}"),
         ("Focal plane tilt (mrad)", monte_carlo.focal_tilt_mrad, "{:.2f}"),
         ("Focal surface P-V, tilt included (µm)", monte_carlo.focal_pv_um, "{:.0f}"),

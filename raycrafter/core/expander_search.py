@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from raycrafter.core import beam_expander_parts
 from raycrafter.core.adjustments import expander_advice
 from raycrafter.core.expander_combinations import KEPT, Expanders, all_pairs, all_triples
 from raycrafter.core.expander_measures import (
@@ -128,6 +129,7 @@ RATIO_STEPS = (0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2)
 ENOUGH_PAIRS = 4
 GOOD_ERROR_WAVES = 1.0 / 14.0  # RMS: a Strehl ratio of 0.8
 RATIO_NEAR = 0.01  # nearer than this, as a share, no two ratios are told apart in a tie
+BOUGHT_RATIO_TOLERANCE = 0.1  # a bought expander within this share of the ratio is named
 RATIO_SHOWN = 3e-3  # a ratio further off than this, as a share, gets a note
 # Designs expected to be this good as built (waves RMS, a Strehl ratio of 0.98) are all as good as
 # a perfect one for any use: among them fewer lenses, then a shorter design, come first
@@ -232,6 +234,8 @@ def _task(request: ExpanderRequest, lenses: OrientedLenses) -> ExpanderTask:
         with_focus=request.focus != NO_FOCUS,
         one_spacing=request.one_spacing,
         width_factor=request.lens_width_factor,
+        lit_share=2.0 * request.light.semi_diameter_mm / request.beam_in_mm,
+        fill_factor=request.light.fill_factor,
         limits=task_limits(request, lenses),
     )
 
@@ -335,9 +339,7 @@ def _measured(
     ValueError
         If RayCrafter cannot place the lenses like this or no light gets through.
     """
-    state = build_expander(
-        catalog, candidate.parts, candidate.gaps_mm, request.beam_in_mm, request.wavelengths_nm
-    )
+    state = build_expander(catalog, candidate.parts, candidate.gaps_mm, request.light)
     gaussian_through = 1.0 - math.exp(-2.0 * candidate.rim_room**2)
     state, measures, expander, spacing = measure_expander(
         state, catalog, request.one_spacing, gaussian_through
@@ -407,9 +409,9 @@ def _why_dropped(design: ExpanderDesign, request: ExpanderRequest) -> str:
     return why_over_limits(design.space_and_pulse, request)
 
 
-def _as_judged(design: FoundDesign) -> tuple[OpticalState, list[AnyField]]:
-    """A design, and the wavelengths its builds are judged at: of many, the ends and the middle
-    say enough."""
+def _for_advice(design: FoundDesign) -> tuple[OpticalState, list[AnyField]]:
+    """A design, and the wavelengths that its adjustments are advised for: of many, the ends and
+    the middle say enough."""
     assert design.state is not None
     lights = list(design.state.fields)
     if len(lights) > 3:
@@ -430,7 +432,8 @@ def _add_as_built(
     assert isinstance(design, ExpanderDesign) and design.expander is not None
     assert design.state is not None
     design.state = request.build_limits.put_on(design.state)
-    state, lights = _as_judged(design)
+    state = design.state
+    lights = list(state.fields)  # all of them: the report says how it does at each
     try:
         built, travel_mm = expander_as_built(
             state,
@@ -492,18 +495,25 @@ def _simple_pair(
     return None, None, missing
 
 
-def _bought_expander_note(catalog: LensCatalog) -> str:
-    """What the catalogue holds of beam expanders made to be bought whole."""
-    found = sorted(
-        entry.part_number
-        for entry in catalog.values()
-        if "expander" in f"{entry.category} {entry.description}".lower()
-    )
+def _bought_expander_note(request: ExpanderRequest) -> str:
+    """Which of the beam expanders to buy whole (#628) suit the ratio and the wavelengths asked for."""
+    assert request.ratio is not None  # filled in by ``checked_expander``
+    found = [
+        part
+        for part in beam_expander_parts.parts_for(request.wavelengths_nm)
+        if math.isclose(
+            beam_expander_parts.nominal_magnification(part),
+            request.ratio,
+            rel_tol=BOUGHT_RATIO_TOLERANCE,
+        )
+    ]
     if not found:
-        return "The catalogue holds no beam expander to buy whole, so none is compared"
+        return (
+            "No beam expander to buy whole has this ratio at these wavelengths, so none is compared"
+        )
     return (
-        f"The catalogue holds beam expanders to buy ({', '.join(found[:5])}), which this search "
-        "does not measure: compare them on the bench"
+        f"To buy whole: Thorlabs' {' or '.join(found)}, which this search does not measure. To "
+        "compare it, put it on the bench and add it as your own design"
     )
 
 
@@ -656,7 +666,7 @@ def find_beam_expanders(
 
     report(done, "Checking the best with RayCrafter's analyses")
     simple, simple_spacing, simple_note = _simple_pair(request, table, catalog)
-    comparison_notes = [each for each in (simple_note, _bought_expander_note(catalog)) if each]
+    comparison_notes = [each for each in (simple_note, _bought_expander_note(request)) if each]
     shortlist = _shortlist(candidates, request, stopped)
     designs: list[FoundDesign] = []
     spacings: dict[int, Spacing] = {}
@@ -766,7 +776,7 @@ def find_beam_expanders(
         stopped = advise_designs(
             designs,
             lambda design, tell, stop: expander_advice(
-                *_as_judged(design),
+                *_for_advice(design),
                 spacings[id(design)],
                 request.one_spacing,
                 progress=tell,

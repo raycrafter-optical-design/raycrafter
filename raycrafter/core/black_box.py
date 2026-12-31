@@ -523,6 +523,7 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
         if part_number is None:
             continue
         surrogate = whitebox.surrogate(part_number)
+        name = whitebox.expander_of(part_number) or f"black box {element.name}"
         for nm in wanted_nm:
             um = nm / 1000.0
             band = surrogate.band_holding(um)
@@ -530,7 +531,7 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
                 low_um, high_um = surrogate.wavelength_range_um
                 in_gap = low_um < um < high_um  # inside the range but between two bands
                 raise ValueError(
-                    f"The black box {element.name} is known only {surrogate.range_text()}, "
+                    f"The {name} is known only {surrogate.range_text()}, "
                     f"and a beam is at {nm:g} nm{' (in the gap between its bands)' if in_gap else ''}"
                 )
             # With too few wavelengths to interpolate between (``Surrogate.at``), only the
@@ -540,8 +541,7 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
             if len(held_um) < INTERPOLATION_FEWEST and not held_exactly:
                 known = ", ".join(f"{held * 1000:g}" for held in held_um)
                 raise ValueError(
-                    f"The black box {element.name} is known only at {known} nm, and a beam is "
-                    f"at {nm:g} nm"
+                    f"The {name} is known only at {known} nm, and a beam is at {nm:g} nm"
                 )
 
 

@@ -61,6 +61,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         designs: int = 5,
         as_built: bool = True,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
@@ -79,7 +80,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         give field_deg, half the optical scan angle peak to peak); beam_diameter_mm at the scan
         mirror (4); magnification, the beam at the back aperture over that at the mirror (by
         default the beam fills the aperture): it fixes the ratio of the two focal lengths;
-        wavelengths_nm (920, 980, 1040), all judged in one focus; colours_together true if they are
+        wavelengths_nm (920, 980, 1040), one at a time, each in its own focus; the result says
+        what two or all do in one focus too; colours_together true only if they are always
         used at the same time; objective_angle_deg, the largest angle the objective takes (half its
         field number over its maker's tube lens's focal length): a scan beyond it is refused.
 
@@ -94,6 +96,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         stretching as in start_scan_lens_search (largest_gdd_fs2, or pulse_fs with
         longest_pulse_fs); suppliers, preferred_supplier, lens diameters, any_coating, leave_out,
         designs (5), as_built, adjustments and save_folder as there.
+        beam_profile: "gaussian" (default; the beam's width is then that at 1/e^2) or "uniform" (evenly lit).
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
@@ -114,6 +117,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             magnification=magnification,
             wavelengths_nm=tuple(wavelengths_nm or RelayRequest.wavelengths_nm),
             colours_together=colours_together,
@@ -161,11 +165,14 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         back), parts (vendor, part_number, reversed), scan_lens_count, gaps_mm (vertex to vertex),
         mirror_distance_mm (scan mirror to first vertex), scan_to_tube_mm, objective_distance_mm
         (last vertex to the back aperture), strehl and rms_wavefront_waves on the axis, at half and
-        at full scan, each the worst of the wavelengths, in one focus; relay: magnification,
+        at full scan, each the worst of the wavelengths, each in its own focus unless
+        colours_together (strehl_in_one_focus: with one for all); relay: magnification,
         scan_focal_length_mm, tube_focal_length_mm, beam_mm and fills (at the back aperture),
         objective_angle_deg, wander_mm and wander_share (how far the beam moves there),
         edge_share, lateral_colour_airy, curvature_depths, f_theta_percent, relay_length_mm; then
-        as_built (median_strehl is what they are ranked by), transmission, gdd_fs2, free_behind_mm
+        as_built (median_strehl is what they are ranked by; in_one_focus: the same for each
+        wavelength alone, every two and all of them in one focus: tell the user of a pair that is
+        much worse), transmission, gdd_fs2, free_behind_mm
         and adjustments, as scan_lens_search_result describes them. The focus stands for the
         distance between scan lens and tube lens.
 
@@ -180,7 +187,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         search; where the beam keeps its width, scan_lens_twice, a scan lens to buy and the same
         turned round behind it, and other_scan_lenses_twice. ALWAYS show these, with their notes:
         one may be better than every design. bought_twice: ALWAYS pass this on where it is not empty:
-        whether two bought scan lenses do better, and if their figures are in doubt. by_lens_count and
+        whether two pre-built scan lenses do better, and if their figures are in doubt. by_lens_count and
         lens_count_advice: whether more lenses are worth it. covered: sentences to pass on, what is
         the user's to check first, then what was searched and what was not. project_file: open it
         with load_project: the scan mirror is on the bench, scanning as far as asked, at the middle

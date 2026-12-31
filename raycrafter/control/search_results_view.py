@@ -455,7 +455,8 @@ def plain_report(
     def bare(design: ReportedDesign) -> ReportedDesign:  # first: a drawing takes long to write
         curve = design.curve if include_curves else None
         notes = tuple(note for note in design.notes if note not in of_every)
-        return replace(design, drawing=None, lengths=(), curve=curve, notes=notes)  # type: ignore[arg-type]
+        uses = tuple(replace(each, builds=(), points=()) for each in design.uses)
+        return replace(design, drawing=None, lengths=(), curve=curve, notes=notes, uses=uses)  # type: ignore[arg-type]
 
     def given(some: Iterable[tuple[dict, ReportedDesign]]) -> list[dict]:
         return [

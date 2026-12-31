@@ -12,6 +12,7 @@ from raycrafter.core.element_drawing import black_box_facing
 from raycrafter.core.instruments import instrument_id, single_part_indices
 from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.return_pass import is_met_twice, part_index
+from raycrafter.core.scanners import pair_partner
 from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
@@ -213,10 +214,11 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     )
     assembly_action.triggered.connect(lambda: window.make_assembly(element_index))
     if in_assembly:
+        # A pair and nothing else: a pair in a larger assembly comes apart with the rest of it.
         is_scanner_pair = (
             isinstance(element, PlacedMirror)
-            and element.scan is not None
-            and element.scan.part is not None
+            and pair_partner(window.model.state, element) is not None
+            and len(window.model.assembly_indices(element_index)) == 2
         )
         # A catalogue pair's galvos can be used apart (#487): each becomes a scanner of its own.
         split_action = menu.addAction(

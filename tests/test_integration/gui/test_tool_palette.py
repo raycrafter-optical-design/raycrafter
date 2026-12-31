@@ -18,6 +18,7 @@ from raycrafter.gui.tool_palette import (
 )
 
 MENU_NAMES = [
+    "lens_family_menu",
     "custom_family_menu",
     "polarisation_family_menu",
     "aperture_family_menu",
@@ -45,6 +46,7 @@ def _click(palette, action, in_corner):
 @pytest.mark.parametrize("menu_name", MENU_NAMES[:3])
 def test_the_corner_triangle_opens_the_menu_and_nothing_else(palette, menu_name):
     action = {
+        "lens_family_menu": palette.tool_actions[Tool.ADD_CATALOGUE_LENS],
         "custom_family_menu": palette.tool_actions[Tool.ADD_CUSTOM_LENS],
         "polarisation_family_menu": palette.tool_actions[Tool.ADD_QUARTER_WAVE_PLATE],
         "aperture_family_menu": palette.tool_actions[Tool.ADD_APERTURE],

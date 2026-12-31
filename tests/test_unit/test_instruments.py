@@ -274,11 +274,18 @@ def test_an_instrument_alone_does_not_count_as_a_change_since_import():
 # ------------------------------------------------------------------ detach and remove
 
 
-def test_detach_leaves_a_plain_assembly_that_can_be_edited():
+def test_detach_leaves_single_elements_that_can_be_edited():
+    """The gaps stayed locked after Detach, in an assembly that had to be split as well."""
     model = model_with_relay()
+    model.set_gap_locked(1, True)  # behind the instrument: not its own gap
+    positions_mm = [element.z for element in model.state.elements]
     model.detach_instrument(1)
-    assert model.state.instruments == {}
-    assert model.assembly_name(0) == "4f relay"
+    assert model.state.instruments == {} and model.state.assembly_names == {}
+    assert [element.assembly_id for element in model.state.elements] == [None] * 3
+    assert [element.z for element in model.state.elements] == positions_mm
+    assert [gap.locked for gap in model.air_gaps()[:2]] == [False, True]
+    model.set_gap(0, 120.0)
+    assert model.air_gaps()[0].width_mm == pytest.approx(120.0)
     model.set_paraxial_lens(0, 30.0, 20.0)  # allowed now
     assert relay_lenses(model)[0].paraxial_focal_length_mm == 30.0
     with pytest.raises(ValueError, match="not part of an instrument"):
@@ -342,6 +349,7 @@ def test_a_gap_inside_an_instrument_points_to_its_inputs_not_to_split(edit):
 def test_a_gap_inside_a_plain_assembly_still_says_split_it():
     model = model_with_relay()
     model.detach_instrument(0)
+    model.make_assembly(0, 1)
     with pytest.raises(ValueError, match="split it"):
         model.set_gap(0, 120.0)
 
@@ -455,6 +463,7 @@ UNGUARDED_METHODS = {
             "choose_named_design", "replace_bench", "open_versions", "keep_bench_in_design",
             "save_user_part",
             "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
+            "make_tunable_lens_part",
         ],
         "whole design or none",
     ),
@@ -540,3 +549,13 @@ def test_removing_an_instrument_joins_the_media_across_an_open_aperture():
     assert model.state.medium_behind(aperture_index) == model.state.medium_behind(
         aperture_index - 1
     )
+
+
+def test_a_relay_whose_focal_lengths_are_swapped_keeps_its_stop_on_the_first_lens():
+    model = OpticalModel(empty=True)
+    model.add_instrument("relay_4f", {"f1_mm": 100.0, "f2_mm": 200.0})
+    first = model.state.elements[0]
+    first.is_stop, first.label, first_id = True, "L1", first.element_id
+    model.set_instrument_inputs(0, {"f1_mm": 200.0, "f2_mm": 100.0})
+    first = model.state.elements[0]
+    assert (first.is_stop, first.label, first.element_id) == (True, "L1", first_id)

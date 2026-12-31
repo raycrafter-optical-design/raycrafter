@@ -231,6 +231,8 @@ def test_detach_shows_the_elements_own_settings_and_frees_them(application, acce
     bar.instrument_settings.detach_button.click()
     assert window.model.state.instruments == {}
     assert bar.pages.currentWidget() is bar.paraxial_page.parentWidget()
+    lock_action = window.build_gap_menu(0).actions()[0]
+    assert lock_action.text() == "Lock gap" and lock_action.isEnabled()  # it is unlocked
     window.delete_element(1)
     assert len(window.model.state.elements) == 1
     window.close()
@@ -685,7 +687,7 @@ def test_the_bench_viewer_shows_the_instrument_and_nothing_moves_when_it_goes(
     window.instruments.detach(0)
     window.docked.refresh_bench()
     application.processEvents()
-    assert f"in 4f relay ({instrument_id})" in rows[0].text(3)
+    assert "4f relay" not in rows[0].text(3)  # Detach splits the assembly too
     assert geometry() == before
     window.close()
 

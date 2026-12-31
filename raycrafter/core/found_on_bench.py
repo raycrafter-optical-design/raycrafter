@@ -34,6 +34,7 @@ import copy
 import math
 from dataclasses import dataclass, replace
 
+from raycrafter.core.beam_profile import DEFAULT_FILL_FACTOR
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.fold_mirrors import make_mirror
 from raycrafter.core.model import OpticalModel
@@ -133,6 +134,13 @@ def plain_mirror_mm(beam_mm: float, field_deg: float) -> float:
     return math.ceil(2.0 * WIDER_THAN_BEAM * covered) / 2.0
 
 
+def _at_its_own_width(model: OpticalModel, light: Light) -> None:
+    """Make the beam in front of a scanner as wide as it is itself: there the mirror's face cuts a
+    Gaussian one, not an edge of its own."""
+    model.set_gaussian_fill_factor(DEFAULT_FILL_FACTOR)
+    model.set_field_values(0, {"diameter_mm": light.beam_mm})
+
+
 def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> OpticalState:
     """A found design with a scan mirror where its source plane was, scanning as far as the light's
     field: the same design as a user has it on the bench. The light has one wavelength, the middle
@@ -183,7 +191,7 @@ def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> Opti
     model.set_mirror_scan(number, max_angle_deg=light.field_deg, angle_count=SCAN_ANGLES)
     # A new scanner gets the Gaussian beam that fills it; the design was judged with this one
     model.state.beam_profile = BeamProfile(profile)
-    model.set_field_values(0, {"diameter_mm": 2.0 * light.semi_diameter_mm})
+    _at_its_own_width(model, light)
     model.select_field(len(model.state.fields) // 2)  # straight on
     return model.state
 
@@ -233,6 +241,22 @@ def put_on_bench(
         every = [float(each) for each in light.wavelengths_nm]
         fixed.tolerances = replace(fixed.tolerances, wavelengths_nm=every)
     _add_versions(design, light, scanner, fixed)
+
+
+def in_one_colour(judged: OpticalState, light: Light) -> tuple[OpticalState, float]:
+    """A judged design with the fields of the middle wavelength alone, and that wavelength (nm)."""
+    count, middle = len(light.wavelengths_nm), light.reference
+    fields = list(judged.fields[middle::count])
+    return replace(judged, fields=fields, selected_field_index=0), light.wavelengths_nm[middle]
+
+
+def with_own_focus(first: NamedDesign, middle_nm: float) -> NamedDesign:
+    """The bench that opens where the focus is set for each wavelength, saying so."""
+    note = (
+        f"Set up and focused for {middle_nm:g} nm: for another colour type it as \u03bb and set the "
+        "focus again."
+    )
+    return replace(first, note=f"{first.note} {note}".strip())
 
 
 def parallel_on_the_whole(
@@ -377,7 +401,7 @@ def put_between_mirrors(
         model.set_image_z(image_z)
         # A new scanner gets the Gaussian beam that fills it: back to the beam asked for
         model.state.beam_profile = BeamProfile(fixed.beam_profile)
-        model.set_field_values(0, {"diameter_mm": 2.0 * light.semi_diameter_mm})
+        _at_its_own_width(model, light)
         model.select_field(len(model.state.fields) // 2)  # straight on
     except ValueError as reason:
         design.notes.append(f"The {next_scanner} is a plain mirror on the bench: {reason}")

@@ -10,7 +10,14 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core import OpticalModel, field_sweep, placement, scanner_parts, scanners
+from raycrafter.core import (
+    OpticalModel,
+    beam_profile,
+    field_sweep,
+    placement,
+    scanner_parts,
+    scanners,
+)
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.state import BeamField, BeamProfile, MirrorShape, OpticalState
@@ -329,3 +336,49 @@ def test_fields_that_fill_the_stop_are_set_by_the_stop_and_clipped_by_the_face()
     result = field_sweep.compute_back_aperture(state, 2, SCAN_DEG, 3)
     assert result.mirror_share.size == 0
     assert result.share_inside[1] < 0.5
+
+
+@pytest.mark.parametrize("profile", ["gaussian", "uniform"])
+@pytest.mark.parametrize("part_number", ["CRS 8 kHz", "GVS002"])
+def test_a_lens_search_says_the_same_of_a_beam_as_the_bench(part_number, profile):
+    """The fill and the power beside the beam's width in the search's form (#635)."""
+    model = OpticalModel(empty=True)
+    entry = scanner_catalogue.find_scanner(part_number)
+    model.add_scanner(part_number)
+    model.set_field_values(0, {"diameter_mm": 4.0})
+    model.set_beam_profile(profile)
+    on_bench = scanners.beam_fill(model.state)
+    in_search = scanner_parts.part_beam_fill(entry.part_number, 4.0, profile)
+    assert in_search == on_bench
+    assert in_search.beam_mm == pytest.approx(4.0)
+
+
+def test_the_fill_and_power_of_a_gaussian_beam_on_a_resonant_scanner():
+    """4 mm on the 5.5 mm wide face: 73 %, and nearly all the power by the closed form."""
+    fill = scanner_parts.part_beam_fill("CRS 8 kHz", 4.0, "gaussian")
+    round_face = 1.0 - math.exp(-2.0 * (5.5 / 4.0) ** 2)
+    assert fill.fill_percent == 73
+    assert fill.power_caught == pytest.approx(round_face, abs=0.005)
+
+
+def test_the_rim_is_whole_on_an_elliptical_face_that_turns_about_a_point_behind_it():
+    """The turn moves the face off the beam's centre: rays launched round the centre missed it on
+    one side, so the footprint drew half rings for a resonant scanner."""
+    model = OpticalModel(empty=True)
+    model.add_scanner("CRS 8 kHz")
+    model.set_field_values(0, {"diameter_mm": 4.0})
+    model.set_beam_profile("gaussian")
+    state = model.state
+
+    planes, _ = field_sweep.trace_to_surface(state, None, list(state.fields))
+
+    assert any(light.scan_angles_deg[0] != 0.0 for light in state.fields)
+    for plane in planes:
+        assert np.isfinite(plane.rim_x).all()
+
+
+def test_the_fill_factor_does_nothing_to_a_beam_on_a_scanner():
+    model = OpticalModel(empty=True)
+    assert beam_profile.fill_factor_applies(model.state)
+    model.add_scanner("CRS 8 kHz")
+    assert not beam_profile.fill_factor_applies(model.state)

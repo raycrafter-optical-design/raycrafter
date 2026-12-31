@@ -328,7 +328,7 @@ D: designs expected to be within 0.02 waves are taken as equally good: the ratio
 W: at 3x, 4 mm, 920 to 1040 nm all of the first ten had a Strehl ratio of 1.00, and the list was of long triples while a pair of 105 mm did as well.
 D: no focus between the lenses unless asked for. W: longer, and a strong pulse can ionise air there (the operator, #593).
 D: the ratio of two lenses: the narrowest of 0.2, 0.5, 1, 2, 5 % that has four good pairs. W: a pair gives what its focal lengths give.
-D: judged for an evenly lit beam, lenses clear over 1.5 times the light. W: strict for a Gaussian of that 1/e^2 width, which loses 1.1 % per lens.
+D: lenses clear over 1.5 times the beam. W: a Gaussian of that 1/e^2 width loses 1.1 % per lens. (The light: 261230, #632.)
 D: own Monte Carlo, the spacing reset by moving the lens. W: `field_grid` refuses parallel light, and a user sets the spacing.
 
 ### 261226 A space kept free and a limit on pulse stretching (#593)
@@ -440,3 +440,23 @@ N: values saved before have no mount: they count as own values (`Box.before`). O
 D: `lens_counts.lens_count_advice` makes the sentences for all: "Two lenses capture up to about 51 % of the light; adding a third is worthwhile, as it increases this to 59 %. Further lenses may gain more. Best design: ...". `CountRule.reach` has the words of each measure. "Best design with fewer lenses" where one with more is a little better.
 D: what the user chose on the form is not repeated under the list; the web page has it.
 D: the most that any lenses could do ("Best possible collection result") is shown only below 100 %.
+
+### 261230 Laser beams in the searches are Gaussian (#632, Rob)
+D: the searches for a scan lens, both scan relays and a beam expander judge a Gaussian beam to start with, the width typed being that at 1/e^2; even light can be chosen. It counts out to
+what cuts it (scanner face, back aperture, next mirror), else 1.5 widths, as the bench traces it. The ranking, the final figures, the builds, the user's own designs and the bench opened all have this light.
+W: in even light that stops at the width typed the Strehl ratios were too high for a real laser: 4 mm on a 5 mm scanner, 980 nm, +-10 deg, the median of builds of two found relays was 0.90 and 0.91 against 0.82 and 0.83.
+N: tube lens, collimator and imaging searches keep even light: there the light comes from a sample or a source, not a laser. Saved searches read as even (`Box.before`).
+N: with aberrations this large the RMS depends a little (4 % at 0.12 waves) on where behind the lenses it is taken; the light's start sets that place.
+
+### 261230 One wavelength at a time, and every two together, after one search (#636, Rob)
+D: a relay or scan lens search over a range ranks designs with the focus set for each wavelength, and reports each two and all of them in one focus from the same builds. What they are ranked for is chosen above the results, not before the search. It looks for designs good at either.
+W: mostly one wavelength of the range is used at a time, now and then two. One focus for 780 to 1040 nm gave two LSM54 0.67 on paper, though they have 0.94 or more at each wavelength alone; the user must see both after one run.
+N: `colours_together` (API) keeps one focus for all, with lateral colour. Lateral colour is not in the figures for two.
+
+### 261231 The typical build and what 9 in 10 reach stand together (Rob)
+D: the results list, the close look, the comparison page and the tolerance report give both figures; ranking stays by the typical (median) build. A tolerance report says its beam and wavelengths at the top.
+W: the list gave the median only and the report led with 9 in 10, so one design seemed to be 0.92 in one place and 0.78 in the other.
+
+### 261230 Rows of results say how many lenses, not which (Rob)
+D: number of lenses and length in place of the part numbers, which stand beside the list; drawings take the room. "Pre-built" for scan lenses bought whole: every lens is bought.
+W: with six lenses the part numbers could not be read, and the drawings were tiny.

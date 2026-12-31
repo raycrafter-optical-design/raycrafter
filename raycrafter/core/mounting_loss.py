@@ -23,14 +23,11 @@ import math
 
 import numpy as np
 
-from raycrafter.core.fast_trace import SHAPE_COVARIANCE, Light, _stack
+from raycrafter.core.fast_trace import Light, _stack
 from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.oriented_lenses import MAX_SURFACES, OrientedLenses
 
-# Places in ``SHAPE_COVARIANCE``, and the variances over the disc of rho^3 cos with its tilt taken
-# out and of rho^2 sin cos
-ASTIGMATISM, FOCUS = 2, 3
-COMA_VARIANCE, OBLIQUE_ASTIGMATISM_VARIANCE = 1.0 / 72.0, 1.0 / 24.0
+ASTIGMATISM, FOCUS = 2, 3  # places in ``SearchPupil.shape_covariance``
 
 
 def mounting_loss_waves(
@@ -130,13 +127,15 @@ def _loss(
             added_height = added_height + thickness[:, None] * added_angle
             from_centre = from_centre + thickness
         # An error in the plane of the field, and one across it: each lens has both
+        pupil = light.pupil
+        covariance = pupil.shape_covariance
         in_plane = (
-            astigmatism**2 * SHAPE_COVARIANCE[ASTIGMATISM, ASTIGMATISM]
-            + 2.0 * astigmatism * focus * SHAPE_COVARIANCE[ASTIGMATISM, FOCUS]
-            + focus**2 * SHAPE_COVARIANCE[FOCUS, FOCUS]
+            astigmatism**2 * covariance[ASTIGMATISM, ASTIGMATISM]
+            + 2.0 * astigmatism * focus * covariance[ASTIGMATISM, FOCUS]
+            + focus**2 * covariance[FOCUS, FOCUS]
         )
-        across = astigmatism**2 * OBLIQUE_ASTIGMATISM_VARIANCE
-        square = 2.0 * coma**2 * COMA_VARIANCE + in_plane + across
+        across = astigmatism**2 * pupil.oblique_astigmatism_variance
+        square = 2.0 * coma**2 * pupil.coma_variance + in_plane + across
         largest = np.tile([mount.decentre_mm, math.radians(mount.tilt_deg)], lens_count)
         # The mean square of an error that is anywhere up to its largest is a third of that's
         loss = np.sqrt((square * largest**2 / 3.0).sum(axis=1))

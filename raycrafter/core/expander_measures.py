@@ -54,6 +54,7 @@ from raycrafter.core.searched_design import (
     _plain,
     build_design,
     median_error,
+    shares_through,
 )
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import error_terms
@@ -84,7 +85,7 @@ class InnerFocus:
     distance_mm : float
         From that lens's last vertex.
     airy_radius_um : float
-        The radius of the first dark ring there, for an evenly lit beam.
+        The Airy radius there; the equivalent one of a Gaussian beam.
     rms_radius_um : float
         Of the rays there.
     """
@@ -326,8 +327,7 @@ def build_expander(
     catalog: LensCatalog,
     parts: Sequence[PlacedPart],
     gaps_mm: Sequence[float],
-    beam_in_mm: float,
-    wavelengths_nm: Sequence[float],
+    light: Light,
 ) -> OpticalState:
     """The expander as a bench: the parts on the axis, the light defined at the first lens (one
     field for each wavelength), the image plane where the light is looked at.
@@ -337,7 +337,6 @@ def build_expander(
     ValueError
         If a part is not in the catalogue, or the lenses cannot be placed like this.
     """
-    light = Light(0.5 * beam_in_mm, 0.0, tuple(wavelengths_nm), False)
     return build_design(catalog, parts, gaps_mm, 0.0, light, PLANE_BEHIND_MM)
 
 
@@ -348,8 +347,12 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
     lenses = _powered(state)
     for count in range(lenses[0] + 1, lenses[-1] + 1):
         model = OpticalModel(catalog, empty=True)
+        # Before the lenses: a black box refuses the new design's own wavelength if out of its range
+        model.state.fields = [copy.deepcopy(reference)]
         model.state.elements = copy.deepcopy(state.elements[:count])
         model.state.source_z = state.elements[0].z  # the beams start at the first lens
+        model.state.beam_profile = state.beam_profile
+        model.state.gaussian_fill_factor = state.gaussian_fill_factor
         model.set_field_values(
             0,
             {
@@ -436,10 +439,7 @@ def measure_expander(
         gap.width_mm + closest_sag_difference_mm(front, back)
         for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
     ]
-    through = [
-        passed / launched if launched else 0.0
-        for passed, launched in zip(summary.rays_transmitted, summary.rays_launched, strict=True)
-    ]
+    through = shares_through(state, summary, [wave.fraction_through for wave in setting.waves])
     measures = DesignMeasures(
         focal_length_mm=float("nan"),
         rms_spot_um=[],

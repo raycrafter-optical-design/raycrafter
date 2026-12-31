@@ -114,7 +114,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 
 **An instrument's own return pass** (#605, `owner(state)`): the instrument makes its elements and both passes, and only
 its inputs change them. The guards in `c.model_guards` treat such a bench as one with no rule (`_has_free_return_pass`):
-the instrument's guard refuses the rest, and `match_ways` gives a name or a coating to both passes. Detach leaves the
+the instrument's guard refuses the rest, and `match_ways` gives a name or a coating to both passes. Detach leaves single
 elements with an ordinary return pass. A second return pass is refused either way round.
 
 A new OM method that can change elements must be guarded and added to `_HANDLERS` and here

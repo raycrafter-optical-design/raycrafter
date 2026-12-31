@@ -58,6 +58,7 @@ class BeamExpanderMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: Mapping[str, float] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
@@ -71,8 +72,7 @@ class BeamExpanderMethods:
         Parameters
         ----------
         beam_in_mm : float
-            The beam diameter in front: an evenly lit beam's diameter, a Gaussian beam's at
-            1/e^2.
+            The beam diameter in front: at 1/e^2 for a Gaussian beam.
         beam_out_mm, ratio : float, optional
             The width behind, or how many times that in front it is. Give one. Under the width in
             front (a ratio under 1) for a reducer.
@@ -131,6 +131,8 @@ class BeamExpanderMethods:
         adjustments : bool
             False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        beam_profile : str
+            "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -179,6 +181,7 @@ class BeamExpanderMethods:
         """
         request = ExpanderRequest(
             beam_in_mm=beam_in_mm,
+            beam_profile=beam_profile,
             beam_out_mm=beam_out_mm,
             ratio=ratio,
             wavelengths_nm=as_list(wavelengths_nm),

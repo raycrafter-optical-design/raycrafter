@@ -10,7 +10,8 @@ it turns about the front focal point, as each point of a fibre or an LED shines 
 Strehl ratio as built, as every search does. A wider source (``source_forms.is_wide``) spreads the
 beam by its own width, and an error of many waves may add nothing to that. Its designs are
 compared by ``parallel_share``: the spread by the source alone over that with the lenses' blur added.
-They have no simulated builds, whose Strehl ratios would all be about 0.
+They have no simulated builds: their Strehl ratios would all be about 0, and parts off their places
+barely change ``parallel_share`` (#630).
 
 See ``search_adapter`` for what an adapter is. It has no Qt code.
 """

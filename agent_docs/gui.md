@@ -163,7 +163,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `scanner_fill`: `ScannerFillControls` ("Fill [ 100 % ] (pictures) power 93 %" on the scanner page: the beam's width over the first
   scanner's, in per cent; `FillPicture` draws the face as the beam sees it (its true outline, `BeamFill.corners_mm`, #532) with the beam on it (brightness per pixel,
   `ray_image`), `ProfilePicture` beside it the beam's profile across the face (Rob 261221: both, A then B); the group keeps its room when
-  hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Numbers: `c.scanners.beam_fill`.
+  hidden; `ScannerActions.on_fill_chosen` sets the selected beam's width). Also last on the mirror page while a plain mirror scans
+  (#633, `is_compact`: the power is in the pictures' tooltip; `show_picture_alone` beside a rectangle's two sizes; no room kept there, and hidden where the bar has none: `ContextBar._fit_beam_fill`).
+  The beam's width in mm is beside the fill (#635), as the searches ask for it. Numbers: `c.scanners.beam_fill`.
 - Check boxes: always `style.check_box(text)`, not `QCheckBox(text)` (macOS cut the last letter; a test checks).
 - `scanner_settings` (#451, #487): `ScannerSettings`, the context bar's page for the Scanner tool (`Tool.ADD_SCANNER`,
   "S"): the part's name in bold where a page's title is (`part_label`, read-only: the part is chosen in the
@@ -461,6 +463,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `SearchForm`; what is wrong stands beside its row where there is room, and always beside the Search button: `problem_words`) with `search_sketch_view` (`SketchView`), `search_list` (`DesignList`: designs that tie stand under one
   heading, `heading_of`; `CountStrip`: the best with each number of lenses, up to five; in narrow tiles the name shrinks and the figures lose their words), `search_detail` (`DesignPane`, `CloseLook`), both
   with a `search_curve` `CurveView` (the Strehl ratio at each angle; `CurveAsker` has it made finer).
+  A row of `DesignList` has no part numbers, but how many lenses and how long (`two_lines`): the drawing has the room. The common scale is that of the designs found; a larger one of the
+  user's (folded by mirrors) is drawn smaller. Under a figure: the typical build AND what 9 in 10 reach (`nine_in_ten_words`), as a tolerance report has them. `search_uses` (#636): `UseChooser` above the list (`ComparePage.whole` is the search's report, `.report` that for the use chosen), `UsesMap` in both views of a design.
   `design_drawing` paints a `FoldedDrawing` small (`paint_design`, `common_scale`, `DesignPicture`), in the look of the
   side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row, or four with more than six cards (a family of searches has one card,
   `choose_card` goes to the one used last; a card whose search the bench lacks something for is greyed, `ChoiceCard.look_again`), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
@@ -690,9 +694,10 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `_lens_items` only the rows built). The last column holds the count on group rows. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`; a button may hold a family of tools (`TOOL_FAMILIES`, named in its tooltip after "Corner:",
-  `FAMILY_OF`): the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, saved assembly (no keys);
-  #368), the
-  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, beam splitter cube, #592); Lens, Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
+  `FAMILY_OF`): the Lens button `LENS_FAMILY` (catalogue lens L, beam expander (no key; `custom_parts_panel.EXPANDER`, its list is in the custom parts drawer, #628)),
+  the Custom button `CUSTOM_FAMILY` (custom lens, custom mirror, custom ETL (`custom_parts_panel.TUNABLE`, form `tunable_lens_form`;
+  its power and focal length on the bar, `focal_length_box`), saved assembly; #368), the
+  Aperture button `APERTURE_FAMILY` (aperture, obstruction), the button under Window `POLARISATION_FAMILY` (half-wave plate, quarter-wave plate, linear polariser, beam splitter cube, #592); Objective (#587), Window and Immersion have buttons of their own; chosen by corner click or right-click,
   one tool shown at a time (`show_in_button`), family shortcuts (U, A B) as `QShortcut`s since a
   hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their

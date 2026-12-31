@@ -183,7 +183,7 @@ def _transmission_table(result: TransmissionResult) -> str:
             ]
         )
     for box in result.black_boxes:  # measured for the whole box (#289)
-        rows.append([box.lens_name, "measured, whole box", "", "", percent_text(box.transmission)])
+        rows.append([box.lens_name, "whole box", "", "", percent_text(box.transmission)])
     if result.polarisation is not None:  # (#592); the polarisation card says where it goes
         left = _share_left(result.polarisation)
         rows.append([SHARE_NAME, "", "", "", left])

@@ -98,10 +98,13 @@ class RelayDesign(FoundDesign):
         if self.next_mirror is not None:
             at = over = "next mirror"
             over = "beam's width"
+        focus = "all angles and colours in one focus"
+        if self.measures.strehl_in_one_focus:
+            focus = "all angles in one focus, set for each colour"
         text = (
             f"At the {at} the light gives a Strehl ratio of {strehl[0]:.2f} on the axis, "
-            f"{strehl[1]:.2f} at half and {strehl[-1]:.2f} at full scan, all angles and colours in "
-            f"one focus. The beam is {relay.beam_mm:.1f} mm wide ({relay.magnification:.2f} x) and "
+            f"{strehl[1]:.2f} at half and {strehl[-1]:.2f} at full scan, {focus}. "
+            f"The beam is {relay.beam_mm:.1f} mm wide ({relay.magnification:.2f} x) and "
             f"moves by {relay.wander_mm:.2f} mm over the scan ({100.0 * relay.wander_share:.1f} % of "
             f"the {over})"
         )
@@ -429,9 +432,9 @@ def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: 
     if best is None:
         does_it = through >= ALL_THE_LIGHT and not limits
         start = (
-            "Two bought scan lenses can do it"
+            "Two pre-built scan lenses can do it"
             if does_it
-            else "Two bought scan lenses, to compare with"
+            else "Two pre-built scan lenses, to compare with"
         )
         text = f"{start}: two {name} back to back, {theirs}"
     else:
@@ -444,7 +447,7 @@ def twice_sentence(best: RelayDesign | None, twice: RelayDesign | None, limits: 
         else:
             verdict = comparison(best, twice, unknown_loss=True)[0]
             if verdict == "not as good as":
-                text = f"Two bought {name} back to back are sharper but lose light: {theirs}"
+                text = f"Two pre-built {name} back to back are sharper but lose light: {theirs}"
             else:
                 text = f"The first design is {verdict} two bought {name} back to back: {theirs}"
     text += ". What the bought lenses lose in their own making is not known and not counted"

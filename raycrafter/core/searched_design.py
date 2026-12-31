@@ -22,17 +22,20 @@ from dataclasses import asdict, dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import focusing
-from raycrafter.core.design_summary import compute_design_summary
+from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.build_model import MANY_RAYS, imaging_model
+from raycrafter.core.design_summary import DesignSummary, compute_design_summary
 from raycrafter.core.fast_trace import Light
 from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.quick_builds import Builds, Setter, simulated_builds
 from raycrafter.core.scanner_figures import ScannerFigures
-from raycrafter.core.state import OpticalState, PlacedLens
-from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, judged_waves
+from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
+from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, FieldGrid, judged_waves
 from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.wavelength_uses import Use
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 REPORTED_FIELDS = (0.0, 0.5, 1.0)  # the axis, half field and full field
@@ -79,6 +82,40 @@ class AsBuiltAt:
 
 
 @dataclass
+class InOneFocus:
+    """A design where some wavelengths share one focus, or one of them has its own (#636).
+
+    Attributes
+    ----------
+    wavelengths_nm : list of float
+        One: used by itself. Two or more: used at the same time.
+    design : list of (float, float)
+        The place in the image, as a share of the largest angle, and the design's own Strehl ratio
+        there, the lowest of these wavelengths.
+    by_place : list of AsBuiltAt
+        The builds at the same places.
+    each : list of float
+        The worst Strehl ratio of every build.
+    focus_mm : float
+        How far from the design's image plane its focus is for these wavelengths.
+    """
+
+    wavelengths_nm: list[float]
+    design: list[tuple[float, float]]
+    by_place: list[AsBuiltAt]
+    each: list[float]
+    focus_mm: float
+
+    @property
+    def design_strehl(self) -> float:
+        return min(strehl for _at, strehl in self.design)
+
+    @property
+    def median_strehl(self) -> float:
+        return float(np.median(self.each))
+
+
+@dataclass
 class AsBuilt:
     """A design's quality when it is built with its default tolerances (``tolerance_analyses``:
     the Monte Carlo's worst Strehl ratio over the field of each build, refocused).
@@ -112,6 +149,10 @@ class AsBuilt:
         cannot be moved.
     scanner : ScannerFigures or None
         What setting the scanner does (``scanner_setting``).
+    in_one_focus : list of InOneFocus
+        The same builds with each wavelength alone, each two together and all together. All the
+        others above are then with one wavelength at a time, its focus set for it. Empty in a search
+        that judges all wavelengths in one focus: the others above are then that.
     """
 
     median_strehl: float
@@ -128,6 +169,7 @@ class AsBuilt:
     each: list[float] = field(default_factory=list)
     each_unset: list[float] = field(default_factory=list)
     scanner: ScannerFigures | None = None
+    in_one_focus: list[InOneFocus] = field(default_factory=list)
 
 
 @dataclass
@@ -163,6 +205,9 @@ class DesignMeasures:
         The design summary's.
     as_built : AsBuilt or None
         None until it has been worked out.
+    strehl_in_one_focus : list of float
+        ``strehl`` with one focus for all wavelengths, where that is with a focus for each (#636);
+        else empty.
     """
 
     focal_length_mm: float
@@ -181,6 +226,7 @@ class DesignMeasures:
     smallest_air_mm: float | None
     warnings: list[str] = field(default_factory=list)
     as_built: AsBuilt | None = None
+    strehl_in_one_focus: list[float] = field(default_factory=list)
 
     def to_plain(self) -> dict:
         """As plain data, for JSON (NaN becomes None)."""
@@ -206,7 +252,8 @@ def reported_fields(light: Light) -> tuple[float, ...]:
 
 def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> None:
     """Give a model the task's beams: one field per reported angle and wavelength, defined in
-    the pupil, ``pupil_distance_mm`` in front of the first lens."""
+    the pupil, ``pupil_distance_mm`` in front of the first lens. A Gaussian beam is as wide as its
+    light goes, with the 1/e^2 width as its fill factor."""
     model.set_source_gap_locked(False)
     model.set_source_gap(float(pupil_distance_mm))
     while len(model.state.fields) > 1:
@@ -227,6 +274,9 @@ def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> No
     if len(light.wavelengths_nm) > 1:
         model.set_field_wavelengths([float(w) for w in light.wavelengths_nm])
     model.select_field(0)
+    is_even = light.fill_factor is None
+    model.set_beam_profile(BeamProfile.UNIFORM if is_even else BeamProfile.GAUSSIAN)
+    model.set_gaussian_fill_factor(1.0 if light.fill_factor is None else light.fill_factor)
 
 
 def _last_glass_z(state: OpticalState) -> float:
@@ -334,6 +384,25 @@ def _worst_by_field(values: Sequence[float], wavelength_count: int, worst: Calla
     return [float(worst(row)) for row in table]
 
 
+def shares_through(
+    state: OpticalState, summary: DesignSummary, fractions: Sequence[float] | None = None
+) -> list[float]:
+    """The share of each field's light that gets through: of its rays in even light; of the power
+    of a Gaussian beam, whose outer rays have little (#632). ``fractions``: the wavefronts'
+    ``fraction_through`` of every field, if they are known."""
+    if not is_gaussian(state):
+        return [
+            passed / launched if launched else 0.0
+            for passed, launched in zip(
+                summary.rays_transmitted, summary.rays_launched, strict=True
+            )
+        ]
+    if fractions is None:
+        waves = judged_waves(state, list(state.fields), SEARCH_PUPIL_SAMPLES)
+        fractions = [wave.fraction_through for wave in waves]
+    return [float(np.nan_to_num(each)) for each in fractions]
+
+
 def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
     """What RayCrafter's analyses say of a design built by ``build_design`` or
     ``build_bought_lens`` (its fields must be those ``set_light`` gives)."""
@@ -374,10 +443,7 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
         gap.width_mm + closest_sag_difference_mm(front, back)
         for gap, front, back in zip(air_gaps(state), lenses, lenses[1:], strict=False)
     ]
-    through = [
-        passed / launched if launched else 0.0
-        for passed, launched in zip(summary.rays_transmitted, summary.rays_launched, strict=True)
-    ]
+    through = shares_through(state, summary, [psf.fraction_through for psf in psfs])
     reference_field = light.reference
     return DesignMeasures(
         focal_length_mm=float(summary.effective_focal_length_mm or float("nan")),
@@ -398,6 +464,37 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
         smallest_air_mm=float(min(air)) if air else None,
         warnings=list(summary.warnings),
     )
+
+
+def each_in_focus(state: OpticalState, wavelength_count: int) -> tuple[np.ndarray, np.ndarray]:
+    """The Strehl ratios and the wavefront errors [wavelength, place in the field] of a design whose
+    fields are those of ``set_light``, with the focus set for each wavelength by itself.
+
+    Raises
+    ------
+    ValueError
+        If no light of a field gets through.
+    """
+    lights = list(state.fields)
+    places = np.arange(len(lights)).reshape(-1, wavelength_count)  # as ``set_light`` orders them
+    grid = FieldGrid(lights, [], [], 0.0, 0)
+    model = imaging_model(state, grid, [], [], MANY_RAYS)
+    strehl, waves, _travel = model.strehl_in_groups(places.T)
+    return strehl, waves
+
+
+def focus_each_wavelength(
+    measures: DesignMeasures, state: OpticalState, wavelength_count: int
+) -> None:
+    """Make the Strehl ratio and the wavefront error of ``measure`` those with the focus set for each
+    wavelength by itself."""
+    try:
+        strehl, waves = each_in_focus(state, wavelength_count)
+    except ValueError:  # no light of a field gets through: what was measured stands
+        return
+    measures.strehl_in_one_focus = measures.strehl
+    measures.strehl = [float(each) for each in strehl.min(axis=0)]
+    measures.rms_wavefront_waves = [float(each) for each in waves.max(axis=0)]
 
 
 class Stopped(Exception):
@@ -431,6 +528,22 @@ def _as_built_of(builds: Builds, wavelengths_nm: list[float]) -> AsBuilt:
         adjusted_gap=None if builds.adjusted_gap is None else builds.adjusted_gap + 1,
         by_place=_by_place(builds),
         each=[float(value) for value in worst],
+        in_one_focus=[_in_one_focus(builds, use) for use in builds.in_use],
+    )
+
+
+def _in_one_focus(builds: Builds, use: Use) -> InOneFocus:
+    """What the builds say of some wavelengths in one focus."""
+    found = builds.in_use[use]
+    share = np.round([math.hypot(*point) for point in builds.grid.points], 6)
+    return InOneFocus(
+        wavelengths_nm=list(use),
+        design=[(float(at), float(found.design[share == at].min())) for at in np.unique(share)],
+        by_place=[
+            AsBuiltAt.of(at, found.strehl[:, share == at].min(axis=1)) for at in np.unique(share)
+        ],
+        each=[float(value) for value in found.strehl.min(axis=1)],
+        focus_mm=found.focus_mm,
     )
 
 
@@ -452,6 +565,8 @@ def as_built(
     stop: Callable[[], bool] | None = None,
     is_behind: Callable[[AsBuilt], bool] | None = None,
     setter: Setter | None = None,
+    along_y: bool = False,
+    uses: Sequence[Use] = (),
 ) -> AsBuilt:
     """The quality of a design as built: the builds of the tolerance analysis's Monte Carlo, with
     the design's default tolerances and mount, judged at ``wavelengths_nm``. They are traced with
@@ -474,6 +589,10 @@ def as_built(
         save the time of a design that is clearly behind another.
     setter : Setter, optional
         As for ``quick_builds.simulated_builds``.
+    along_y : bool
+        As for ``tolerancing.field_grid``.
+    uses : sequence of tuple of float
+        As for ``quick_builds.simulated_builds``: with them each wavelength has a focus of its own.
 
     Raises
     ------
@@ -496,7 +615,9 @@ def as_built(
     # (the catalogue: a million objects) is set aside meanwhile, or each collection takes a second.
     gc.freeze()
     try:
-        for so_far in simulated_builds(state, wavelengths, builds, FEWEST_BUILDS, tell, setter):
+        for so_far in simulated_builds(
+            state, wavelengths, builds, FEWEST_BUILDS, tell, setter, along_y, uses
+        ):
             gc.collect()
             found = _as_built_of(so_far, wavelengths)
             if is_behind is not None and is_behind(found):

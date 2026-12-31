@@ -7,7 +7,7 @@ import pytest
 from optiland.samples.objectives import CookeTriplet, ReverseTelephoto
 
 from raycrafter import palette
-from raycrafter.core import analysis, examples, polarisation_plates
+from raycrafter.core import analysis, examples, focusing, polarisation_plates
 from raycrafter.core.alignment_card import card_planes, compute_alignment_card
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.collimation import compute_collimation
@@ -171,3 +171,37 @@ def test_turning_the_plate_sets_the_power_on_the_card(plate_deg, share):
         if plane.key.endswith(":0") and plane.key.startswith(str(state.elements[1].element_id))
     )
     assert compute_alignment_card(state, in_front).light_share == pytest.approx(1.0)
+
+
+def test_the_tunable_lens_moves_the_plane_the_camera_sees_and_not_the_magnification():
+    """Fahrbach et al. 2013, traced from the camera to the sample: tuned, only the focus in the
+    sample moves, by n f_r^2 P / M^2 for a power P (for thin lenses in contact), magnified 9.0 times
+    (8.8 here) whatever the power."""
+    model = OpticalModel(empty=True)
+    model.new_design_from_example("Light-sheet detection with an ETL, camera to sample")
+    state = model.state
+    etl = 1
+    assert state.elements[etl].part_number == "ETL cover window"
+    others = [0, *range(3, len(state.elements))]
+    places = [state.elements[index].z for index in others]
+    camera_z, start_z = state.source_z, state.image_z
+    assert focusing.focus_z(state) == pytest.approx(start_z, abs=0.001)
+
+    focus_mm, magnifications = [], []
+    for power_dpt in (10.0, 11.87, 14.0):
+        model.set_instrument_inputs(etl, {"power_dpt": power_dpt})
+        focus_mm.append(model.autofocus(move_source=False))
+        assert state.source_z == camera_z
+        assert places == [state.elements[index].z for index in others]
+        centre, edge = analysis.trace_fast(state).spots
+        assert centre.x.size == edge.x.size == 127  # no light is cut off
+        on_camera_mm = state.fields[1].height_y_mm - state.fields[0].height_y_mm
+        magnifications.append(on_camera_mm / abs(edge.centroid_y - centre.centroid_y))
+        assert edge.rms_radius < 0.61 * 0.52e-3 / 0.3  # inside the Airy disc
+    # More power brings the plane nearer the objective
+    per_dioptre_mm = (focus_mm[0] - focus_mm[2]) / 4.0
+    thin_in_contact_mm = 1.3355 * 100.0**2 / 10.0**2 / 1000.0
+    # The offset lens, 9 mm from it, makes the beam wider at the ETL: by 1.1 to 1.15, squared
+    assert 1.1**2 < per_dioptre_mm / thin_in_contact_mm < 1.15**2
+    assert magnifications == pytest.approx([9.0] * 3, rel=0.03)
+    assert np.ptp(magnifications) < 0.005 * 9.0

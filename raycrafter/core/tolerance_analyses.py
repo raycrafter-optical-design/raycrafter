@@ -215,6 +215,9 @@ class MonteCarloResult:
     strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     # Of each build, the share of its light that the worst field gets past the rims
     worst_through: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Of each build, how far the object was moved to focus it from where the build put it, less the
+    # design's own (um), where every build is focused by it (``FieldGrid.sets_object``); empty where not.
+    object_change_um: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -252,6 +255,8 @@ class MonteCarloResult:
             "image_plane_shift_um": self.image_shift_um,
             "worst_light_through": self.worst_through,
         }
+        if self.object_change_um.size:
+            quantities["object_change_um"] = self.object_change_um
         if self.refocus_only_worst_strehl is not None:
             quantities["refocus_only_worst_strehl"] = self.refocus_only_worst_strehl
         for number in range(self.gap_changes_mm.shape[1]):
@@ -427,6 +432,7 @@ def evaluate_errors(
         "build": build.to_dict(grid),
         "worst_strehl_change": build.worst_strehl - design.worst_strehl,
         "refocus_um": _travel_um(build, design),
+        "object_change_um": (build.object_change_mm - design.object_change_mm) * 1e3,
         "image_plane_shift_um": (build.image_z_mm - design.image_z_mm) * 1e3,
         "axis_image_shift_um": _distance_um(build, design),
         "field_scale_change_percent": _scale_change_percent(build, design),
@@ -843,8 +849,8 @@ def _monte_carlo(
         work.count(2)
         done = number + 1
         if on_batch is not None and done < builds and done % every == 0:
-            on_batch(_monte_carlo_result(state, gaps, nominal, results, refocus_only, builds))
-    return _monte_carlo_result(state, gaps, nominal, results, refocus_only, builds)
+            on_batch(_monte_carlo_result(state, grid, gaps, nominal, results, refocus_only, builds))
+    return _monte_carlo_result(state, grid, gaps, nominal, results, refocus_only, builds)
 
 
 def _drawn_errors(generator, terms) -> dict[int, ElementErrors]:
@@ -855,7 +861,9 @@ def _drawn_errors(generator, terms) -> dict[int, ElementErrors]:
     return {index: ElementErrors(**values) for index, values in errors.items()}
 
 
-def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) -> MonteCarloResult:
+def _monte_carlo_result(
+    state, grid, gaps, nominal, results, refocus_only, planned
+) -> MonteCarloResult:
     """The Monte Carlo's numbers from the builds simulated so far."""
     builds = len(results)
 
@@ -885,6 +893,11 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         worst_through=np.array([_through(r) for r in results]),
+        object_change_um=(
+            each(lambda r: (r.object_change_mm - nominal.object_change_mm) * 1e3)
+            if grid.sets_object
+            else np.empty(0)
+        ),
         planned_builds=planned,
         unconverged_builds=sum(
             1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged

@@ -18,7 +18,7 @@ from raycrafter.core.build_fingerprint import made_with_now
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.project_file import save_project
-from raycrafter.core.saved_searches import SavedSearch
+from raycrafter.core.saved_searches import OLDER_VERSION, SavedSearch
 from raycrafter.core.search_report import OWN
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.own_designs import AddedDesign, with_title
@@ -333,3 +333,13 @@ def test_a_new_search_goes_before_a_design_that_is_being_judged(opened):
     window.start()
     assert refused and window.running is not None
     assert [added.title for _of, added in window.own.queue] == ["First"]  # judged after all
+
+
+def test_a_design_added_to_an_older_versions_search_says_so(opened):
+    window, _search, judges, _own = opened
+    found(window)
+    window.past.marks = lambda _saved: [OLDER_VERSION]
+    choose(window.compare_page.own_button, "The design on your bench")
+    judges[0].is_ready = True
+    window.own.look()
+    assert "an older one" in window.report.own[0].notes[0]

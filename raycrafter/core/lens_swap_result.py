@@ -32,6 +32,10 @@ ON_PAPER = (
     "All figures are for lenses made and mounted perfectly; real ones do worse, and may come in "
     "another order: run the tolerance analysis on the design you choose"
 )
+NOT_BUILT = "Its builds could not be simulated, so it is listed after the others ({})"
+BUILDS_STOPPED = (
+    "It was stopped while the builds were simulated: the list goes by the designs on paper"
+)
 NOTHING_WITHIN_THE_LIMITS = (
     "No lens was found that keeps the limits asked for and loses no light that gets through now"
 )
@@ -204,11 +208,12 @@ class LensSwapResult:
     present_is_ideal: bool
     limits_in_the_way: tuple[str, ...] = ()
     light_note: str = ""  # on a tissue phantom's rays (``emitter_points.held_cone_note``)
+    builds_stopped: bool = False  # stopped once the lenses were searched; ``stopped`` is True too
 
     @property
     def is_by_builds(self) -> bool:
         """True if the designs are in the order of their simulated builds, not of their spots."""
-        return self.designs[0].builds is not None
+        return any(design.builds is not None for design in self.designs)
 
     @property
     def wider_focal_lengths_mm(self) -> tuple[float, float] | None:
@@ -242,7 +247,9 @@ class LensSwapResult:
         """What the user should know about the result, in sentences."""
         notes = []
         request, best, present = self.request, self.designs[0], self.present
-        if self.stopped:
+        if self.builds_stopped:
+            notes.append(BUILDS_STOPPED)
+        elif self.stopped:
             notes.append(
                 "It was stopped before it was done: these are the best so far, from "
                 f"{self.candidates_searched} of {self.candidates} lenses"

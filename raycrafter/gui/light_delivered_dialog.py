@@ -43,7 +43,7 @@ def glass_rows(result: TransmissionResult) -> list[tuple[str, str, str]]:
         surfaces = [each for each in result.surfaces if each.element_index == lens.element_index]
         rows.append((lens.lens_name, coating_text(surfaces), percent_text(1.0 - lens.total)))
     for box in result.black_boxes:
-        rows.append((box.lens_name, "Measured, whole box", percent_text(1.0 - box.transmission)))
+        rows.append((box.lens_name, "Whole box", percent_text(1.0 - box.transmission)))
     for medium in result.media:
         rows.append((medium.lens_name, "", percent_text(1.0 - medium.internal_transmission)))
     if result.polarisation is not None:  # (#592)

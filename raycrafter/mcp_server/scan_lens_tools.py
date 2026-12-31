@@ -58,11 +58,12 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         designs: int = 10,
         as_built: bool = True,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: dict | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
-        even, flat, telecentric field. Runs in the background, 1 to 16 minutes (less with
+        even, flat, telecentric field. Runs in the background, 1 to 30 minutes (less with
         as_built false); returns a job_id at once. It does not use or change the design on the
         bench.
 
@@ -71,8 +72,9 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         list_scanners, for its largest scan angle; null: give field_deg); field_deg, the largest
         angle of the beam to the axis, half the optical scan angle peak to peak (13 for the
         CRS 8 kHz); beam_diameter_mm, the collimated beam at the scan mirror (4);
-        wavelengths_nm (920, 980, 1040), used one at a time unless colours_together is true (then
-        lateral colour counts). One flat image plane serves all of them.
+        wavelengths_nm (920, 980, 1040), used one at a time, the focus set for each, unless
+        colours_together is true (then one flat image plane serves all and lateral colour counts).
+        One at a time, as_built.in_one_focus says what each two and all of them do at once.
 
         The mirror: least_mirror_room_mm (18), the least distance from the middle of the mirror
         to the first glass. 18 is only an assumption, and the best designs often use all of it:
@@ -91,11 +93,12 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         lens is listed only if better than the preferred one's best by more than
         preference_margin_percent (5) of the Strehl ratio; lens diameters: from the width of the
         light at the first lens to 52 mm; any_coating false: only parts sold with a coating made
-        for all the wavelengths (true: any part, up to 25 minutes; other_coatings says what they
+        for all the wavelengths (true: any part, up to 50 minutes; other_coatings says what they
         gain and what light they lose); leave_out: part numbers not to use; designs: how many to return
         (10). as_built false skips the tolerance analysis of each design, which takes most of
         the time: a quick look, ranked on paper only.
         adjustments false skips looking for compensators in each design (a minute in all).
+        beam_profile: "gaussian" (default; the beam's width is then that at 1/e^2) or "uniform" (evenly lit).
         build_errors: how far parts may be off in the simulated builds, plus or minus; ask the user if
         they build in machined mounts. {"lens_mm": 0.15, "lens_along_mm": 0.5, "tilt_arcmin": 10} is
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
@@ -121,6 +124,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             wavelengths_nm=tuple(wavelengths_nm or ScanLensRequest.wavelengths_nm),
             colours_together=colours_together,
             least_mirror_room_mm=least_mirror_room_mm,

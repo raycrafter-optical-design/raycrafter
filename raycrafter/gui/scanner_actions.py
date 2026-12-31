@@ -155,35 +155,20 @@ class ScannerActions:
 
     def first_mirror_index(self, index: int) -> int:
         """The index of the mirror that turns the unit the mirror at ``index`` belongs to: its
-        own, or for a pair's second the first of that assembly."""
+        own, or for a pair's second the pair's first."""
         elements = self.tools.window.model.state.elements
         mirror = elements[index]
         assert isinstance(mirror, PlacedMirror) and mirror.scan is not None
-        part = mirror.scan.part
-        assert part is not None
-        if part.mirror_index == 0 or mirror.assembly_id is None:  # a split pair's mirror is single
+        assert mirror.scan.part is not None
+        partner = scanners.pair_partner(self.tools.window.model.state, mirror)
+        if partner is None or mirror.scan.part.mirror_index == 0:
             return index
-        for other_index, other in enumerate(elements):
-            other_part = other.scan.part if isinstance(other, PlacedMirror) and other.scan else None
-            if (
-                other_part is not None
-                and other_part.part_number == part.part_number
-                and other_part.mirror_index == 0
-                and other.assembly_id == mirror.assembly_id
-            ):
-                return other_index
-        return index
+        return next(number for number, other in enumerate(elements) if other is partner)
 
-    @staticmethod
-    def is_pair_mirror(mirror: PlacedMirror) -> bool:
+    def is_pair_mirror(self, mirror: PlacedMirror) -> bool:
         """True if the mirror is one of a close-coupled pair still held in one assembly (a
         split pair's mirrors, and one placed alone, are single scanners)."""
-        part = mirror.scan.part if mirror.scan else None
-        return (
-            part is not None
-            and mirror.assembly_id is not None
-            and scanner_catalogue.find_scanner(part.part_number).is_pair
-        )
+        return scanners.pair_partner(self.tools.window.model.state, mirror) is not None
 
     def show_selected(self) -> None:
         """Bring the page up to date with the selected scanner mirror (if one is selected)."""
@@ -226,7 +211,7 @@ class ScannerActions:
             window.model.set_field_value(state.selected_field_index, "diameter_mm", width_mm)
         except ValueError as error:
             window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-            self.show_selected()
+            self.tools.show_selected_mirror()  # on this page or the plain mirror's
             return
         window.request_update(undo_merge_key=("scanner beam fill",))
 

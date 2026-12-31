@@ -456,7 +456,9 @@ D: (Rob, 261221) `scanners.face_window`: with a scanner, a beam's rays are launc
 sees it (across: half width; along: half length x cos(incidence + a/2), as #79), not across the typed width with the face
 blocking the rest. A face with corners is launched over an ellipse that holds its lit part; the trace clips it, and rays
 beside it weigh 0 (#507; rejected: mapping the pupil onto the outline, as the wavefront grids assume an even pupil). For a Gaussian beam the typed width is its 1/e^2 diameter, rays go out to the face or to 1.5 radii (1.1 % as
-bright), and the weights are exp(-2 r^2) in those radii: the design's fill factor F and edge do not apply. The scanner page's
+bright), and the weights are exp(-2 r^2) in those radii: the design's fill factor F and edge do not apply (its box is greyed,
+Rob 261231). An elliptical face that the turn about its pivot has moved off the beam's centre has an outline of its own, as a
+face with corners has: rays launched round the centre missed it on one side (half rings in the footprint). The scanner page's
 "Fill" is that width over the scanner's width (100 % puts the edge at 13.5 %; Rob wants 10-15 %).
 W: 0.1.0's scan mirror showed same-height rays of beams at different angles crossing at different z (622-669 mm on the Plossl +
 ACT508 design), because its beam width followed the face seen; the scanners (#375) launched a fixed width and drew 1 z. Checked:

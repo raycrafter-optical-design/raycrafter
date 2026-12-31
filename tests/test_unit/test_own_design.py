@@ -367,7 +367,8 @@ def test_windows_are_no_lenses_of_an_expander():
     design, spacing = expander_of("front", "behind", apart_mm=250.0)
     assert spacing.gap == plain_spacing.gap + 1 == 1
     assert design.gaps_mm[1] == pytest.approx(plain.gaps_mm[0], abs=0.5)
-    assert min(design.expander.strehl) == pytest.approx(min(plain.expander.strehl), abs=0.02)
+    # Where the light starts sets where so aberrated a wavefront is looked at, which counts a little
+    assert min(design.expander.strehl) == pytest.approx(min(plain.expander.strehl), abs=0.03)
     assert design.expander.inner_focus.behind_lens == 1
     assert math.isfinite(design.expander.inner_focus.airy_radius_um)
     assert len(design.expander.decentre_error_mm) == 2
@@ -434,3 +435,15 @@ def test_an_expander_may_set_its_third_gap():
     bench.add_lens("AC254-150-B", front_z_mm=305.0)
     design = judge(EXPANDER, {**values_of(EXPANDER), **ONE_COLOUR}, bench.state(), None, False)
     assert any("the gap behind AC254-050-B alone" in fact.detail for fact in design.design.facts)
+
+
+def test_a_bought_expander_that_is_not_made_for_a_new_benchs_wavelength_is_judged():
+    """The focus inside it is looked for on a bench of its own, which starts at 555 nm: a B part
+    refused that."""
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=780.0)
+    bench.add_instrument("beam_expander", 30.0, part="GBE05-B")
+    values = {**values_of(EXPANDER), FREE_SPACE: False, PULSE: False}
+    values |= {"in_mm": 2.0, "out_mm": 10.0, "from_nm": 780.0, "to_nm": 780.0}
+    design = judge(EXPANDER, values, bench.state(), None, False).design
+    assert design.lens_count == 2

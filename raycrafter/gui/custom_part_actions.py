@@ -2,11 +2,13 @@
 (``custom_parts_panel``), the saved user parts and the bench.
 
 "Add custom lens" (U) opens the drawer with the saved lenses and the form that designs a glass
-singlet; "Add custom mirror" with the saved mirrors and the form that designs a mirror; "Add
-saved assembly" with the saved assemblies (and live instruments) alone. The part chosen in the
-list follows the pointer and a click places it (as one assembly, or a live instrument, if it is
-one); Rename and the red cross act on the chosen part, and the cross asks first. A part saved
-from a form is added to the list, chosen, and follows the pointer at once.
+singlet; "Add custom mirror" with the saved mirrors and the form that designs a mirror; "Add saved
+assembly" with the saved assemblies (and live instruments) alone. The part chosen in the list
+follows the pointer and a click places it (as one assembly, or a live instrument, if it is one);
+"Add custom ETL" opens it with the saved tunable lenses and the form that designs one;
+"Add beam expander" lists the bought ones (#628), placed the same way. Rename and the red cross
+act on the chosen part, and the cross asks first. A part saved from a form is added to the list,
+chosen, and follows the pointer at once.
 """
 
 from __future__ import annotations
@@ -15,25 +17,34 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
-from raycrafter.core import instruments
+from raycrafter.core import beam_expander_parts, instruments, tunable_lens
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.singlet_design import SingletSpec
-from raycrafter.core.state import PlacedLens, PlacedMirror
+from raycrafter.core.state import Instrument, InstrumentInput, PlacedLens, PlacedMirror
 from raycrafter.core.user_parts import UserPart
-from raycrafter.gui.custom_parts_panel import ASSEMBLY, LENS, MIRROR
+from raycrafter.gui.custom_parts_panel import ASSEMBLY, EXPANDER, LENS, MIRROR, TUNABLE
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
     from raycrafter.gui.tool_actions import ToolActions
 
 # The tools whose drawer lists saved parts.
-PART_TOOLS = (Tool.ADD_CUSTOM_LENS, Tool.ADD_CUSTOM_MIRROR, Tool.ADD_ASSEMBLY)
+PART_TOOLS = (
+    Tool.ADD_CUSTOM_LENS,
+    Tool.ADD_CUSTOM_MIRROR,
+    Tool.ADD_CUSTOM_ETL,
+    Tool.ADD_ASSEMBLY,
+)
 
 STATUS_MESSAGE_MS = 5000
 
 
 def part_kind(part: UserPart) -> str:
-    """``LENS`` for a lone lens, ``MIRROR`` for a lone mirror, else ``ASSEMBLY``."""
+    """``LENS`` for a lone lens, ``MIRROR`` for a lone mirror, ``TUNABLE`` for a custom ETL, else
+    ``ASSEMBLY``."""
+    if part.instrument is not None and part.instrument.kind == tunable_lens.KIND_NAME:
+        return TUNABLE
     if part.instrument is None and len(part.elements) == 1:
         element = part.elements[0]
         if isinstance(element, PlacedLens):
@@ -48,6 +59,10 @@ def part_label(part: UserPart) -> str:
     details = f"{part.length_mm:.1f} mm"
     if part.instrument is not None:
         details = f"{instruments.kind_of(part.instrument.kind).title}, {details}"
+    if part_kind(part) == TUNABLE:
+        assert part.instrument is not None
+        inputs = part.instrument.inputs
+        details = f"Ø {inputs['diameter_mm']:g} mm, {tunable_lens.range_text(inputs)}"
     if part_kind(part) == MIRROR:
         mirror = part.elements[0]
         assert isinstance(mirror, PlacedMirror)
@@ -72,21 +87,26 @@ class CustomPartActions:
         self.panel = self.window.custom_parts_panel
         # The user parts as last read from disk (``read_parts``).
         self.parts_read: list[UserPart] = []
-        # The selected field's wavelength when the singlet form was last given it (nm).
+        # The selected field's wavelength when the forms were last given it (nm).
         self.field_wavelength_nm: float | None = None
         self.panel.part_chosen.connect(lambda _name: self.start_placement())
         self.panel.rename_requested.connect(self.rename_part)
         self.panel.delete_requested.connect(self.delete_part)
 
     def start(self, kind: str) -> None:
-        """Show the drawer's parts and form of this kind (``LENS``, ``MIRROR`` or
-        ``ASSEMBLY``), and make the part chosen follow the pointer."""
+        """Show the drawer's parts and form of this kind (``LENS``, ``MIRROR``, ``TUNABLE``,
+        ``ASSEMBLY`` or ``EXPANDER``), and make the part chosen follow the pointer."""
         self.panel.show_kind(kind)
-        # The singlet's design wavelength follows the selected field when that changes; one
+        if kind == EXPANDER:
+            self._fill_list()
+            self.start_placement()
+            return
+        # The design wavelength of a singlet or an ETL follows the selected field when that changes; one
         # the user typed is kept otherwise.
         wavelength_nm = self.window.model.state.selected_field.wavelength_nm
         if wavelength_nm != self.field_wavelength_nm:
             self.window.singlet_form.set_wavelength_nm(wavelength_nm)
+            self.window.tunable_lens_form.set_wavelength_nm(wavelength_nm)
             self.field_wavelength_nm = wavelength_nm
         problems = self.read_parts()
         self._fill_list()
@@ -104,8 +124,11 @@ class CustomPartActions:
         return problems
 
     def part_labels(self, kind: str) -> list[tuple[str, str]]:
-        """(label, name) of each part last read of this kind (``LENS``, ``MIRROR`` or
-        ``ASSEMBLY``)."""
+        """(label, name) of each part last read of this kind (``LENS``, ``MIRROR``,
+        ``TUNABLE`` or ``ASSEMBLY``), or of each bought beam expander (``EXPANDER``)."""
+        if kind == EXPANDER:
+            parts = beam_expander_parts.PARTS
+            return [(beam_expander_parts.part_label(part), part) for part in parts]
         return [
             (part_label(part), part.name) for part in self.parts_read if part_kind(part) == kind
         ]
@@ -114,6 +137,9 @@ class CustomPartActions:
         """The part chosen in the drawer follows the pointer, as one assembly (a live
         instrument, if it holds one)."""
         name = self.panel.chosen_part()
+        if self.panel.kind == EXPANDER:
+            self._start_expander(name)
+            return
         parts = {part.name: part for part in self.parts_read}
         if name not in parts:
             self.tools._replace_placement(None)
@@ -122,6 +148,35 @@ class CustomPartActions:
         self.tools._replace_placement(part.elements_at(0.0), name, part.instrument)
         if part.note:  # e.g. saved from an instrument RayCrafter no longer has (#453)
             self.window.statusBar().showMessage(part.note, STATUS_MESSAGE_MS)
+
+    def _start_expander(self, part: str | None) -> None:
+        """This beam expander follows the pointer, or, if a beam cannot go through it, the drawer
+        says why."""
+        self.panel.show_refusal("")
+        if part is None:
+            self.tools._replace_placement(None)
+            return
+        kind = beam_expander_parts.KIND
+        inputs = kind.checked_inputs({**kind.default_inputs(), "part": part})
+        state = self.window.model.state
+        wavelengths_nm = [light.wavelength_nm for light in state.fields]
+        try:
+            check_black_box_wavelengths(
+                instruments.built_elements(kind, inputs, 0.0), wavelengths_nm
+            )
+        except ValueError as error:
+            self.tools._replace_placement(None)
+            self.panel.show_refusal(f"{error}.")
+            return
+        # The ghost is focused for parallel light, and the part for the beam that meets it, once placed
+        inputs, _problem = beam_expander_parts.collimated_inputs(
+            inputs, state.selected_field.wavelength_nm
+        )
+        elements = instruments.built_elements(kind, inputs, 0.0)
+        self.tools.place_instrument(elements, Instrument(kind.name, inputs))
+        placement = self.window.side_view.placement
+        if placement is not None:
+            placement.is_collimated_when_placed = True
 
     def rename_part(self, name: str) -> None:
         """Ask for a new name for a saved part, and rename it."""
@@ -179,6 +234,17 @@ class CustomPartActions:
         _mirror, part = self.window.model.make_mirror_part(spec, name)
         self._refresh(f"Saved custom mirror {part.name!r}", part.name)
 
+    def save_tunable_lens(self, inputs: dict[str, InstrumentInput], name: str | None) -> None:
+        """Save the ETL designed in the drawer's form as a user part, then choose it.
+
+        Raises
+        ------
+        ValueError
+            If it cannot be made or saved (the form shows why).
+        """
+        part = self.window.model.make_tunable_lens_part(inputs, name)
+        self._refresh(f"Saved custom ETL {part.name!r}", part.name)
+
     def parts_changed(self, tool_before: Tool) -> None:
         """An agent changed the saved parts while ``tool_before`` was on: if its drawer lists
         them, list them again, keeping the part chosen if it is still there, and start its
@@ -194,7 +260,19 @@ class CustomPartActions:
             self.window.tool_palette.tool_actions[tool_before].trigger()
 
     def _fill_list(self, chosen_name: str | None = None) -> None:
+        if self.panel.kind == EXPANDER and chosen_name is None:
+            chosen_name = self._expander_for_the_beams()
         self.panel.set_parts(self.part_labels(self.panel.kind), chosen_name)
+
+    def _expander_for_the_beams(self) -> str | None:
+        """The beam expander chosen last, or, if the beams cannot go through it, the first that
+        they can; None if they can go through none."""
+        wavelengths_nm = [light.wavelength_nm for light in self.window.model.state.fields]
+        suitable = beam_expander_parts.parts_for(wavelengths_nm)
+        chosen = self.panel.chosen_part()
+        if chosen in suitable:
+            return chosen
+        return suitable[0] if suitable else None
 
     def _refresh(self, message: str, chosen_name: str | None = None) -> None:
         """Read the saved parts again, restart the ghost, then show ``message``."""

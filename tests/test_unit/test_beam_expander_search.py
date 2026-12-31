@@ -9,10 +9,15 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tube_lens_worker import request_from_plain
+from raycrafter.core.beam_profile import equivalent_airy_ratio
 from raycrafter.core.examples import galilean_beam_expander
 from raycrafter.core.expander_request import ExpanderRequest, checked_expander
-from raycrafter.core.expander_search import _lenses_for, _task, find_beam_expanders
-from raycrafter.core.expander_task import FAN_HEIGHTS
+from raycrafter.core.expander_search import (
+    _bought_expander_note,
+    _lenses_for,
+    _task,
+    find_beam_expanders,
+)
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.state import BeamField
 from raycrafter.core.wavefront import trace_wavefronts, with_quadrature
@@ -39,7 +44,8 @@ def rebuilt(design) -> Bench:
         z_mm = bench.state().elements[number].back_z + 1.0
     for number, gap_mm in enumerate(design.gaps_mm):
         bench.set_gap(number, gap_mm)
-    bench.set_field(0, diameter_mm=4.0, wavelength_nm=980.0, vergence_dioptres=0.0, angle_deg=0.0)
+    bench.set_field(0, diameter_mm=6.0, wavelength_nm=980.0, vergence_dioptres=0.0, angle_deg=0.0)
+    bench.set_beam_profile("gaussian", fill_factor=4.0 / 6.0)
     return bench
 
 
@@ -129,7 +135,7 @@ def test_the_fast_code_agrees_with_raycrafter(result):
         gaps_mm, _ = task.solved(np.array([ways]), ratio=on_axis)
         on_axis *= 3.0 / task.trace(np.array([ways]), gaps_mm).ratio[0]
     assert gaps_mm[0] == pytest.approx(design.gaps_mm, abs=0.3)
-    assert FAN_HEIGHTS[-1] == 1.0
+    assert task.fan[0][-1] == 1.0
 
 
 def test_a_focus_is_had_only_if_asked_for():
@@ -147,8 +153,10 @@ def test_the_inner_focus_is_where_and_as_small_as_the_first_lens_makes_it():
     found = find_beam_expanders(replace(ASKED, focus="only"), small_expander_catalog())
     design = next(d for d in found.designs if d.expander.inner_focus.behind_lens == 1)
     focus = design.expander.inner_focus
-    f_number = focus.distance_mm / 4.0  # nearly: the back focal length for the focal length
-    assert focus.airy_radius_um == pytest.approx(1.22 * 0.98 * f_number, rel=0.1)
+    # Nearly: the back focal length for the focal length. A Gaussian's beam is lit 6 mm wide
+    f_number = focus.distance_mm / 6.0
+    airy_um = 1.22 * 0.98 * f_number * equivalent_airy_ratio(4.0 / 6.0)
+    assert focus.airy_radius_um == pytest.approx(airy_um, rel=0.1)
 
 
 def test_each_wavelength_may_have_its_own_spacing(result):
@@ -195,7 +203,7 @@ def test_a_reducer_is_the_expander_turned_round(result):
 def test_it_says_what_it_compared_with_and_what_stood_in_the_way(result, tmp_path):
     assert result.simple_pair is not None and result.simple_pair.lens_count == 2
     assert any("simple lenses (" + result.simple_pair.name in each for each in result.covered)
-    assert any("no beam expander to buy" in note for note in result.comparison_notes)
+    assert any("Thorlabs' GBE03-B" in note for note in result.comparison_notes)
     lines = result.table().splitlines()
     assert len(lines) == len(result.designs) + 2
     json.dumps(result.to_plain())
@@ -256,7 +264,9 @@ def test_bench_finds_and_opens_a_design():
     bench.open_found_design(found.designs[0])
     assert len(bench.state().elements) == 2
     assert isinstance(bench.state().fields[0], BeamField)
-    assert math.isclose(bench.state().fields[0].diameter_mm, 4.0)
+    # Lit out to 1.5 times its 1/e^2 width
+    assert math.isclose(bench.state().fields[0].diameter_mm, 6.0)
+    assert math.isclose(bench.state().gaussian_fill_factor, 4.0 / 6.0)
 
 
 def test_a_part_to_leave_out_must_be_in_the_catalogue():
@@ -265,3 +275,25 @@ def test_a_part_to_leave_out_must_be_in_the_catalogue():
             ExpanderRequest(4.0, (980.0,), ratio=3.0, leave_out=("NOSUCH",)),
             small_expander_catalog(),
         )
+
+
+def test_the_builds_are_judged_at_every_wavelength():
+    wavelengths_nm = (920.0, 950.0, 980.0, 1010.0, 1040.0)
+    asked = replace(
+        ASKED,
+        wavelengths_nm=wavelengths_nm,
+        as_built=True,
+        as_built_builds=10,
+        adjustments=False,
+        most_lenses=2,
+        designs=1,
+    )
+    best = find_beam_expanders(asked, small_expander_catalog()).designs[0]
+    assert best.measures.as_built.wavelengths_nm == list(wavelengths_nm)
+
+
+def test_the_bought_expanders_of_the_ratio_and_the_wavelengths_are_named():
+    asked = checked_expander(replace(ASKED, ratio=5.0, beam_out_mm=None, wavelengths_nm=(780.0,)))
+    assert "GBE05-B" in _bought_expander_note(asked)
+    assert "GBE05-A" not in _bought_expander_note(asked)  # its coating ends below 780 nm
+    assert "No beam expander" in _bought_expander_note(replace(asked, ratio=7.0))

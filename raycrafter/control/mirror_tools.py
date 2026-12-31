@@ -30,7 +30,8 @@ class MirrorTools:
         fill it. ``fill_factor`` is its 1/e^2 diameter over the
         edge's diameter, from 0.1 to 10: 1 (the default) cuts it at its 1/e^2 radius, letting
         86.5% of the light through; above 1 overfills the edge (more even, more lost), below 1
-        underfills it. It has no effect on uniform light.
+        underfills it. It has no effect on uniform light, nor on a beam on a scanner (unless
+        the fields fill the stop): that beam's diameter is its 1/e^2 diameter.
 
         Each ray then counts by its brightness in spot sizes, best focus and the shares of
         light on the detector, back aperture and through the system, and the MTF, PSF, Strehl

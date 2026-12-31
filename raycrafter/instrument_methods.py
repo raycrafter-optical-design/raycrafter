@@ -3,7 +3,7 @@ rebuild when an input changes.
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. The rules
 are those of ``raycrafter.core.instruments``: an instrument's elements change only through
-its inputs, it may be moved as a whole, and detaching it leaves a plain assembly.
+its inputs, it may be moved as a whole, and detaching it leaves single elements.
 
 >>> from raycrafter import Bench
 >>> bench = Bench(empty=True)
@@ -161,7 +161,7 @@ class InstrumentMethods:
         return self.instrument(element)
 
     def detach_instrument(self, element: int | str) -> None:
-        """Make the instrument ``element`` belongs to a plain assembly that never rebuilds.
+        """Make the instrument ``element`` belongs to single elements, their gaps unlocked.
 
         Example
         -------
@@ -170,7 +170,7 @@ class InstrumentMethods:
         >>> _ = bench.add_instrument("relay_4f")
         >>> bench.detach_instrument(0)
         >>> bench.instruments, bench.elements[0].assembly_name
-        ([], '4f relay')
+        ([], None)
         """
         self._call("detach_instrument", element=plain_reference(element))
 

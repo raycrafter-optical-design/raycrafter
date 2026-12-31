@@ -46,7 +46,8 @@ the fields are made again (``scanners.sync_fields``), so after every edit, undo,
 part insert. Editing a pair's second ``turn_deg`` is refused (``fold_mirrors``). A single's turn
 is free.
 
-**A pair is a pair only while its two mirrors are in one assembly** (a non-None ``assembly_id``).
+**A pair is a pair only while its two mirrors are next to each other in one assembly**
+(``scanners.pair_partner``).
 Once the assembly is split (``assemblies.split_assembly``), or for one mirror of a pair placed
 alone (``make_scanner(..., mirror_index=...)``, #487), each mirror is a single scanner: its turn is
 its own and free, and its outline stays the part's, per mirror (``face_settings``). The pair
@@ -294,7 +295,7 @@ def resync_parts(state: OpticalState) -> None:
     """
     catalogue = scanner_catalogue.load_scanners()  # cached
     mirrors_before = 0
-    first_of_pair: dict[tuple[str, int], tuple[PlacedMirror, int]] = {}
+    before_each: dict[int, int] = {}  # by the id() of each mirror passed so far
     for element in state.elements:
         if not isinstance(element, PlacedMirror):
             continue
@@ -305,16 +306,13 @@ def resync_parts(state: OpticalState) -> None:
             for name, value in wanted.items():
                 if getattr(element, name) != value:
                     setattr(element, name, value)
-            # A pair only while its mirrors share an assembly: a split or lone mirror is single.
-            if element.assembly_id is not None:
-                key = (part.part_number, element.assembly_id)
-                if part.mirror_index == 0:
-                    first_of_pair[key] = (element, mirrors_before)
-                elif key in first_of_pair:
-                    first, before_first = first_of_pair[key]
-                    turn = unit_turns_deg(entry, first.turn_deg, before_first)[1]
-                    if element.turn_deg != turn:
-                        element.turn_deg = turn
+            # Only a pair's second mirror follows its first: a split or lone mirror is single.
+            first = scanners.pair_partner(state, element) if part.mirror_index == 1 else None
+            if first is not None and id(first) in before_each:
+                turn = unit_turns_deg(entry, first.turn_deg, before_each[id(first)])[1]
+                if element.turn_deg != turn:
+                    element.turn_deg = turn
+        before_each[id(element)] = mirrors_before
         mirrors_before += 1
 
 
@@ -523,8 +521,8 @@ def _scanner_units(state: OpticalState) -> list[tuple[str, float, PlacedMirror]]
         part = None if mirror.scan is None else mirror.scan.part
         if part is None or scanner_catalogue.load_scanners().get(part.part_number) is None:
             continue
-        whole_pair = mirror.assembly_id is not None and _is_whole_pair(state, mirror)
-        key = (part.part_number, mirror.assembly_id) if whole_pair else id(mirror)
+        partner = scanners.pair_partner(state, mirror)
+        key = id(mirror) if partner is None else frozenset((id(mirror), id(partner)))
         units.setdefault(key, []).append(mirror)
     result = []
     for mirrors in units.values():
@@ -540,23 +538,6 @@ def _scanner_units(state: OpticalState) -> list[tuple[str, float, PlacedMirror]]
         first = min(mirrors, key=lambda mirror: mirror.z)
         result.append((name, passing_beam_mm(part.part_number, alone, angles), first))
     return result
-
-
-def _is_whole_pair(state: OpticalState, mirror: PlacedMirror) -> bool:
-    """True if ``mirror`` is a mirror of a catalogue pair whose two mirrors share an assembly."""
-    part = mirror.scan.part if mirror.scan is not None else None
-    if part is None or not scanner_catalogue.find_scanner(part.part_number).is_pair:
-        return False
-    partners = [
-        other
-        for other in state.elements
-        if isinstance(other, PlacedMirror)
-        and other.assembly_id == mirror.assembly_id
-        and other.scan is not None
-        and other.scan.part is not None
-        and other.scan.part.part_number == part.part_number
-    ]
-    return len(partners) == 2
 
 
 # Searching for the widest beam that passes: to this precision (mm), from a start well above the
@@ -628,6 +609,31 @@ def passing_beam_mm(
         middle_mm = 0.5 * (low_mm + high_mm)
         low_mm, high_mm = (middle_mm, high_mm) if passes(middle_mm) else (low_mm, middle_mm)
     return math.floor(low_mm * 10.0 + 1e-9) / 10.0
+
+
+@functools.lru_cache(maxsize=256)
+def part_beam_fill(part_number: str, beam_mm: float, profile: str) -> scanners.BeamFill | None:
+    """How a beam would fill a catalogue scanner: ``scanners.beam_fill`` of a bench with the part
+    alone (#635), so that a lens search and the bench say the same of the same beam.
+
+    Parameters
+    ----------
+    part_number : str
+    beam_mm : float
+        Its width, a Gaussian beam's at 1/e^2.
+    profile : str
+        A ``BeamProfile``.
+    """
+    bench = OpticalState(elements=[], fields=[BeamField()], image_z=310.0)
+    insert_scanner(bench, scanner_catalogue.find_scanner(part_number), 30.0)
+    # Placing the scanner gave the beam the width and the profile that suit it
+    bench.beam_profile = BeamProfile(profile)
+    bench.fields = [
+        replace(light, diameter_mm=beam_mm)
+        for light in bench.fields
+        if isinstance(light, BeamField)
+    ]
+    return scanners.beam_fill(bench)
 
 
 PASSING_RINGS = 8  # rings of rays across the beam, the rim among them

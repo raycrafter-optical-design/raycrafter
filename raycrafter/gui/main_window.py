@@ -220,6 +220,8 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.lock_focus_released = False
         # It was last switched for a design, not by the user: undo and redo then switch it too.
         self.lock_focus_set_for_design = False
+        # An example switched it on (``OpeningView.lock_focus``): the next design switches it off.
+        self.lock_focus_set_by_example = False
         self.lifted_to_top = False  # see showEvent
         # What went wrong while redrawing (``safety_net``): whether the last redraw of the design
         # failed, and the errors of the parts of the update under way (None between updates).
@@ -510,6 +512,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.lock_focus_released = False  # the button now says what is wanted
         self.model.focus_is_locked = locked  # what is moved is then not held by the image plane
         self.lock_focus_set_for_design = False
+        self.lock_focus_set_by_example = False
         self.side_view.set_image_line_locked(locked)
         self.request_update()
 

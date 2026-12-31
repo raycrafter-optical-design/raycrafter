@@ -18,8 +18,8 @@ The rules (Rob, 2026-12-15):
 - **Moving the whole instrument is allowed**, as is anything that changes no element of it:
   naming it or its elements, giving its lenses a coating (#316), making one of them the stop
   or the back aperture, the gaps and media either side of it.
-- **Detach** (``detach``) forgets the recipe and leaves a plain assembly, which can then be
-  edited as any other and never rebuilds.
+- **Detach** (``detach``) forgets the recipe and splits the assembly: its elements stay where
+  they are, as single elements with the gaps between them unlocked, and are never rebuilt.
 - **Rebuilding keeps its place.** Its front stays where it is; everything behind it (the
   elements, the image plane, the evaluation plane) moves by the change in its length, so the
   gaps behind it are kept. An evaluation plane inside the instrument keeps its place as a
@@ -61,6 +61,7 @@ import numpy as np
 
 from raycrafter.core import (
     assemblies,
+    beam_expander_parts,
     beam_profile,
     cage_cubes,
     diesel2p,
@@ -79,6 +80,7 @@ from raycrafter.core import (
     sct,
     stop,
     telescope_fields,
+    tunable_lens,
     twinkle,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentLight, InstrumentResult
@@ -102,6 +104,8 @@ KINDS: dict[str, InstrumentKind] = {
     kind.name: kind
     for kind in (
         relay_4f.KIND,
+        beam_expander_parts.KIND,
+        tunable_lens.KIND,
         newtonian.KIND,
         refractor.KIND,
         sct.KIND,
@@ -143,7 +147,7 @@ def kind_of(name: str) -> InstrumentKind:
 
 def has_telescope(state: OpticalState) -> bool:
     """True if a live instrument of a telescope kind (``InstrumentKind.is_telescope``) is on the
-    bench. A detached one is a plain assembly, so it does not count. Cheap: safe on the fast
+    bench. A detached one is only its elements, so it does not count. Cheap: safe on the fast
     path."""
     return any(KINDS[instrument.kind].is_telescope for instrument in state.instruments.values())
 
@@ -175,6 +179,14 @@ def single_part_indices(state: OpticalState, element_index: int) -> list[int] | 
     if assembly_id is None or not kind_of(state.instruments[assembly_id].kind).single_part:
         return None
     return assemblies.assembly_indices(state, element_index)
+
+
+def cage_cube_indices(state: OpticalState, element_index: int) -> list[int] | None:
+    """``single_part_indices`` for a cage cube only: None for any other part."""
+    members = single_part_indices(state, element_index)
+    if members is None or instrument_of(state, element_index).kind != cage_cubes.KIND_NAME:
+        return None
+    return members
 
 
 def rename_single_part(state: OpticalState, element_index: int, name: str) -> None:
@@ -468,6 +480,10 @@ def set_inputs(state: OpticalState, element_index: int, changes: Mapping[str, ob
         counterparts = _counterparts(
             old_elements, built_elements(kind, instrument.inputs, old_elements[0].z), new_elements
         )
+    elif kind.single_part and _is_same_parts_reordered(old_elements, new_elements):
+        # A tunable lens turned round. (A relay whose focal lengths are swapped is not turned.)
+        of_part = {getattr(each, "part_number", ""): each for each in old_elements}
+        counterparts = [of_part[getattr(each, "part_number", "")] for each in new_elements]
     _take_over(old_elements[-1], counterparts, new_elements, assembly_id)
     shift_mm = new_elements[-1].back_z - old_elements[-1].back_z
 
@@ -547,6 +563,19 @@ def _moved_with_instrument(z_mm: float, old_elements: list[AnyElement], new_back
         return z_mm + new_back_z - old_back_z
     fraction = (z_mm - front_z) / (old_back_z - front_z)  # the instrument has length here
     return front_z + fraction * (new_back_z - front_z)
+
+
+def _is_same_parts_reordered(
+    old_elements: list[AnyElement], new_elements: list[AnyElement]
+) -> bool:
+    """True if the two are the same lenses, all different, in another order."""
+    old_names, new_names = (
+        [getattr(each, "part_number", "") for each in elements]
+        for elements in (old_elements, new_elements)
+    )
+    if old_names == new_names or len(set(old_names)) < len(old_names):
+        return False
+    return sorted(old_names) == sorted(new_names)
 
 
 def _counterparts(
@@ -631,10 +660,9 @@ def _overlap_problem(
 
 
 def detach(state: OpticalState, element_index: int) -> None:
-    """Make an instrument a plain assembly: its elements stay as they are, can be edited
-    freely, and are never rebuilt. One with a mirror that sends the light back becomes single
-    elements: an assembly cannot hold both passes, and the way back follows each of them
-    (``return_pass``).
+    """Make an instrument single elements: they stay where they are, the gaps between them are
+    unlocked, and they are never rebuilt. If one of them is a mirror that sends the light back,
+    the way back then follows each of them (``return_pass``).
 
     Raises
     ------
@@ -648,13 +676,12 @@ def detach(state: OpticalState, element_index: int) -> None:
     if kind.single_part:
         raise ValueError(f"A {kind.title.lower()} is one part: it cannot be detached")
     del state.instruments[assembly_id]
-    if kind.return_pass is not None:
-        members = [element for element in state.elements if element.assembly_id == assembly_id]
-        for element in members:
-            element.assembly_id = None
-        for element in members[:-1]:
-            element.locked_to_next = False
-        state.assembly_names.pop(assembly_id, None)
+    members = [element for element in state.elements if element.assembly_id == assembly_id]
+    for element in members:
+        element.assembly_id = None
+    for element in members[:-1]:  # the gap behind the instrument keeps its lock
+        element.locked_to_next = False
+    state.assembly_names.pop(assembly_id, None)
 
 
 def remove_instrument(state: OpticalState, element_index: int) -> None:
@@ -738,8 +765,11 @@ def edit_problem(before: OpticalState, after: OpticalState) -> str | None:
 
 def own_parts_reason(instrument: Instrument, name: str) -> str:
     """Why the elements of an instrument called ``name`` may not be changed one by one."""
-    if kind_of(instrument.kind).single_part:  # a cage cube cannot be detached
-        return f"The {name} is one part: change it as a whole, or delete it"
+    kind = kind_of(instrument.kind)
+    if kind.single_part:  # a cage cube cannot be detached
+        facing = next((spec.label for spec in kind.inputs if spec.name == "facing"), None)
+        turning = "" if facing is None else f' ("{facing}" turns it round)'
+        return f"The {name} is one part: change it as a whole{turning}, or delete it"
     return (
         f"The {name} is an instrument: its elements change only through its inputs. "
         "Change those, or Detach it to edit it freely"

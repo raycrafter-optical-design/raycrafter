@@ -72,6 +72,7 @@ USER_PART_TOOL_NAMES = {
     "delete_user_part",
     "make_singlet_part",
     "make_mirror_part",
+    "make_tunable_lens_part",
 }
 REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets a clear answer
 STATUS_MESSAGE_MS = 3000

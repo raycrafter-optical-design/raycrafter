@@ -16,6 +16,7 @@ from raycrafter.core.build_limits import SCANNER_LIMITS, BuildLimits
 from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
 from raycrafter.core.scanner_parts import passing_beam_mm
 from raycrafter.core.search_limits import BEFORE, checked_place
+from raycrafter.core.search_pupil import GAUSSIAN, lit_width_mm
 from raycrafter.core.tube_lens_request import (
     TubeLensRequest,
     checked,
@@ -55,8 +56,9 @@ class ScanLensRequest(TubeLensRequest):
         which is as much as the mirror itself turns from end to end. None: ``scanner``'s
         largest.
     colours_together : bool
-        False to start with: a laser is tuned to one wavelength at a time, so each may land at
-        its own height. One flat image plane serves all of them either way.
+        False to start with: a laser is tuned to one wavelength at a time. The focus is then set
+        for each, and each may land at its own height; what a design does with two or all of them
+        at once, on one flat image plane, is reported beside (``AsBuilt.in_one_focus``, #636).
     pupil_distance_mm : None
         Not used: the search puts the mirror where each design wants it.
     longest_mm : float or None
@@ -94,6 +96,7 @@ class ScanLensRequest(TubeLensRequest):
     """
 
     beam_diameter_mm: float = 4.0
+    beam_profile: str = GAUSSIAN
     field_deg: float | None = None  # type: ignore[assignment]  # filled in by ``checked_scan``
     wavelengths_nm: tuple[float, ...] = (920.0, 980.0, 1040.0)
     colours_together: bool = False
@@ -106,6 +109,17 @@ class ScanLensRequest(TubeLensRequest):
     telecentric_limit_deg: float = 1.0
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
+
+    @property
+    def one_at_a_time(self) -> bool:
+        """True if the focus is set again for each wavelength."""
+        return not self.colours_together and len(self.wavelengths_nm) > 1
+
+    @property
+    def lit_diameter_mm(self) -> float:
+        """As ``TubeLensRequest``'s; the scanner's face cuts a Gaussian beam."""
+        cut_mm = None if self.scanner is None else face_width_mm(_scanner(self.scanner))
+        return lit_width_mm(self.beam_diameter_mm, self.beam_profile, [cut_mm])
 
 
 def _scanner(part_number: str) -> ScannerEntry:
@@ -184,6 +198,13 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     result = checked(filled, MOST_LENSES)
     assert isinstance(result, ScanLensRequest)
     return result
+
+
+def face_width_mm(entry: ScannerEntry) -> float:
+    """The width of the round beam that a scanner's mirror nearest the lenses takes at rest, on its
+    whole face: beyond a stated clear aperture a mirror still sends light on."""
+    last = len(entry.mirrors) - 1 if entry.is_pair else None
+    return passing_beam_mm(entry.part_number, last, (0.0,))
 
 
 def widest_beam_mm(entry: ScannerEntry, field_deg: float) -> float:

@@ -795,3 +795,19 @@ def test_an_agent_starts_follows_and_opens_over_mcp(monkeypatch, tmp_path):
         assert process.poll() is not None and not list(tmp_path.glob("raycrafter_collection_*"))
     finally:
         jobs.close()
+
+
+@pytest.mark.usefixtures("quick_search")
+def test_it_can_be_ended_in_its_last_step():
+    outcome = search_collection(small_scene())
+    asked = []
+    result = collection_results.finish(outcome, stop=lambda: bool(asked) or asked.append(True))
+    assert all(design.builds is None for design in result.designs)
+    assert all(collection_results.NOT_CHECKED in design.notes for design in result.designs)
+    assert any(note.startswith("It was ended early") for note in result.notes)
+
+
+@pytest.mark.usefixtures("quick_search")
+def test_a_search_stopped_earlier_still_checks_its_designs():
+    result = collection_results.finish(search_collection(small_scene()), stop=lambda: True)
+    assert not any(collection_results.NOT_CHECKED in design.notes for design in result.designs)

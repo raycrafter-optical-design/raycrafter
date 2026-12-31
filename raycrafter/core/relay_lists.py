@@ -11,7 +11,12 @@ relays with two by adding a lens.
 
 ``found_apart`` is the comparison that says what all this gains: the best scan lenses and the best
 tube lenses, each chosen by itself, put together. For relays that keep the beam's width the best that
-are the same lenses twice are found apart from the others (``relay_symmetric``). It has no Qt code.
+are the same lenses twice are found apart from the others (``relay_symmetric``).
+
+Where one wavelength is used at a time, the relays that are best with a focus for each are not those
+that are best with one focus for all (#636). Both are found in one run (``each_focused``): the lists,
+which take most of the time, are the same, and only what is made of them is done twice. It has no Qt
+code.
 """
 
 from __future__ import annotations
@@ -134,12 +139,15 @@ class RelayCoverage:
 class SearchedRelays:
     """``searched_relays``'s result: the relays by the numbers of lenses of their two parts, best
     first; for each focal length the best two found apart (none where there is none); and the mirror
-    pairs, where they were asked for, a ``Relays`` for each focal length and number of lenses."""
+    pairs, where they were asked for, a ``Relays`` for each focal length and number of lenses.
+    ``each_focused``: the relays that are best with a focus for each wavelength, if they were asked
+    for."""
 
     relays: dict[tuple[int, int], Relays]
     apart: list[Relays]
     coverage: RelayCoverage
     symmetric: list[Relays] = field(default_factory=list)
+    each_focused: dict[tuple[int, int], Relays] = field(default_factory=dict)
 
 
 def focal_grid(low_mm: float, high_mm: float) -> list[float]:
@@ -419,11 +427,13 @@ def searched_relays(
     stop: Stop,
     on_found: Callable[[Relays], None] | None = None,
     symmetric: bool = False,
+    each_focused: bool = False,
 ) -> SearchedRelays:
     """The best relays with each of ``counts``: (lenses in the scan lens, in the tube lens)
     (module docstring). ``on_found`` is called with those of each step that may be the best so
     far. ``symmetric``: the best mirror pairs of these numbers of lenses are looked for too, which
-    changes nothing in the others."""
+    changes nothing in the others. ``each_focused``: those that are best with a focus for each
+    wavelength are looked for too, which changes nothing in the others either."""
     pool = representatives(task.lenses)
     of_pairs = few_representatives(task.lenses, 1.0, MOST_IN_PAIRS)
     finer = few_representatives(task.lenses, FINER_FOR_TRIPLES)
@@ -444,6 +454,11 @@ def searched_relays(
     apart: list[Relays] = []
     mirrored: list[Relays] = []
     to_beat: dict[tuple[int, int], float] = {}
+    own_task = replace(task, light=replace(task.light, own_focus=True))
+    own_results: dict[tuple[int, int], Relays] = {}
+    own_to_beat: dict[tuple[int, int], float] = {}
+    # Where in the time of one focal length each step ends: the last two are done twice
+    joined_at, gone_on_at = (0.45, 0.7) if each_focused else (0.6, 1.0)
     for number, focal_mm in enumerate(focals):
         if stop() or not len(wide):
             break
@@ -478,7 +493,7 @@ def searched_relays(
         if together is not None and on_found is not None:
             on_found(together)  # minutes before the first of those chosen together
         found = _joined_at(
-            task, scans.groups, tubes.groups, focal_mm, coverage, tell(0.3, 0.6), stop
+            task, scans.groups, tubes.groups, focal_mm, coverage, tell(0.3, joined_at), stop
         )
         if together is not None:  # so that nothing found apart can be better
             apart.append(together)
@@ -489,12 +504,26 @@ def searched_relays(
             for relays in found.values():
                 on_found(relays)
         # Each focal length by itself: together, the best of one crowd out what would become better
-        here = _gone_on_from(task, found, counts, (pool, wide), to_beat, tell(0.6, 1.0), stop)
+        here = _gone_on_from(
+            task, found, counts, (pool, wide), to_beat, tell(joined_at, gone_on_at), stop
+        )
         for key, relays in here.items():
             results[key] = results[key].joined(relays) if key in results else relays
             if on_found is not None:
                 on_found(relays)
+        if each_focused:
+            own_found = _joined_at(
+                own_task, scans.groups, tubes.groups, focal_mm, coverage, tell(0.7, 0.8), stop
+            )
+            own_here = _gone_on_from(
+                own_task, own_found, counts, (pool, wide), own_to_beat, tell(0.8, 1.0), stop
+            )
+            for key, relays in own_here.items():
+                own_results[key] = own_results[key].joined(relays) if key in own_results else relays
         coverage.focal_mm.append(focal_mm)
     coverage.finished = not stop()
     best = {key: results[key].best(BEST_LENGTH) for key in sorted(counts) if key in results}
-    return SearchedRelays(best, apart, coverage, mirrored)
+    own_best = {
+        key: own_results[key].best(BEST_LENGTH) for key in sorted(counts) if key in own_results
+    }
+    return SearchedRelays(best, apart, coverage, mirrored, own_best)

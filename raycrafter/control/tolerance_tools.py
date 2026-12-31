@@ -284,6 +284,8 @@ class ToleranceTools:
         focal plane's tilt and P-V, where the axis is imaged, gap_changes_mm),
         worst_strehl_change, refocus_um (focus travel: the image plane moved from where the
         build puts it, i.e. the change of its distance behind the last element),
+        object_change_um (a design that magnifies: how far the object is moved from where the build
+        puts it, to focus),
         image_plane_shift_um (where it ends up, from the design's), axis_image_shift_um and
         field_scale_change_percent.
         """

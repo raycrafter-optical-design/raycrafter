@@ -44,8 +44,10 @@ from raycrafter.core import (
     polarisation_plates,
     replacement,
     return_pass,
+    tunable_lens,
     windows,
 )
+from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.beam_splitter_cube import share_text
 from raycrafter.core.element_drawing import mirror_size_text
 from raycrafter.core.materials import material_label
@@ -297,6 +299,8 @@ def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
             cube_sections.setdefault(element.part_number, []).append((index, element))
         elif (cube := _cage_cube_of(state, element.assembly_id)) is not None:
             _add_cage_cube_optic(rows, cube, index)
+        elif (tunable := _tunable_lens_of(state, element.assembly_id)) is not None:
+            _add_tunable_lens(rows, state, tunable, index)
         elif isinstance(element, PlacedMirror):
             part = None if element.scan is None else element.scan.part
             if part is not None:
@@ -304,6 +308,8 @@ def parts_list(state: OpticalState, catalog: LensCatalog) -> PartsList:
                 scanner_mirrors.setdefault(key, []).append((index, part.mirror_index))
             else:
                 _add_mirror(rows, catalog, index, element)
+        elif isinstance(element, PlacedLens) and whitebox.expander_of(element.black_box):
+            _add_expander_group(rows, state, index, element)
         elif isinstance(element, PlacedLens):
             _add_lens(rows, catalog, state, diode_plates, index, element)
 
@@ -595,6 +601,36 @@ def _add_scanners(
             )
 
 
+def _add_expander_group(
+    rows: _Collector, state: OpticalState, index: int, group: PlacedLens
+) -> None:
+    """A beam expander, bought as one part, from the two groups it is on the bench (#628): counted
+    at its input group, or at an output group that has none in front of it."""
+    expander = whitebox.expander_of(group.black_box)
+    assert expander is not None
+    input_group, output_group = whitebox.expander_groups(expander)
+
+    def holds(place: int, name: str) -> bool:
+        if not 0 <= place < len(state.elements):
+            return False
+        element = state.elements[place]
+        return isinstance(element, PlacedLens) and element.black_box == name
+
+    if group.black_box == output_group and holds(index - 1, input_group):
+        return
+    has_output = group.black_box == input_group and holds(index + 1, output_group)
+    supplier, _, part_number = expander.partition(" ")
+    rows.add_order(
+        (supplier, part_number),
+        (index, index + 1) if has_output else (index,),
+        supplier=supplier,
+        part_number=part_number,
+        catalogue_number=part_number,
+        description="Beam expander with a focus ring",
+        link=link_for(supplier, part_number),
+    )
+
+
 def _add_cage_cubes(
     rows: _Collector, sections_of_part: dict[str, list[tuple[int, PlacedCubeSection]]]
 ) -> None:
@@ -619,6 +655,34 @@ def _cage_cube_of(state: OpticalState, assembly_id: int | None) -> Instrument | 
     instrument = None if assembly_id is None else state.instruments.get(assembly_id)
     is_cube = instrument is not None and instrument.kind == cage_cubes.KIND_NAME
     return instrument if is_cube else None
+
+
+def _tunable_lens_of(state: OpticalState, assembly_id: int | None) -> Instrument | None:
+    """The custom tunable lens this assembly is; None if it is another assembly, or none."""
+    instrument = None if assembly_id is None else state.instruments.get(assembly_id)
+    is_tunable = instrument is not None and instrument.kind == tunable_lens.KIND_NAME
+    return instrument if is_tunable else None
+
+
+def _add_tunable_lens(
+    rows: _Collector, state: OpticalState, tunable: Instrument, index: int
+) -> None:
+    """A custom tunable lens, one part, counted at the first of its two elements."""
+    members = assembly_indices(state, index)
+    if index != members[0]:
+        return
+    inputs = tunable.inputs
+    # Two set to different powers, or turned round, are the same part.
+    settings = {key: value for key, value in inputs.items() if key not in ("power_dpt", "facing")}
+    rows.add_other(
+        ("tunable lens", tuple(sorted(settings.items()))),
+        tuple(members),
+        description=f"Tunable lens, {tunable_lens.range_text(inputs)}",
+        focal_length_mm=None,
+        size=f"Ø{float(inputs['diameter_mm']):g} mm",
+        glass="",
+        reason="A generic tunable lens designed here: choose a real one.",
+    )
 
 
 def _add_cage_cube_optic(rows: _Collector, cube: Instrument, index: int) -> None:

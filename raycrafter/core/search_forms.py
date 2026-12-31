@@ -28,6 +28,7 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
+from raycrafter.core.scanner_parts import part_beam_fill
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -65,6 +66,7 @@ from raycrafter.core.search_objective import (
     tube_lens_mm,
     unconfirmed_words,
 )
+from raycrafter.core.search_pupil import EVEN, GAUSSIAN
 from raycrafter.core.search_sketch import (
     MIRROR,
     REAR_FOCAL_PLANE,
@@ -111,6 +113,39 @@ USUAL_CUBE = "DFM1/M"
 # ------------------------------------------------------------------- shared rows
 
 
+def profile_box() -> Box:
+    """How a laser beam is lit across. Searches of before #632 were all judged in even light."""
+    return Box(
+        BEAM_PROFILE,
+        CHOICE,
+        GAUSSIAN,
+        choices=((GAUSSIAN, "at 1/e\u00b2, Gaussian"), (EVEN, "evenly lit")),
+        tip="The beam's profile",
+        before=lambda _values: EVEN,
+    )
+
+
+def profile_of(values: Values) -> str:
+    """The profile asked for."""
+    return str(values.get(BEAM_PROFILE, EVEN))
+
+
+def profile_words(values: Values) -> str:
+    """The profile in the line of what is asked, and how the beam fills the scanner."""
+    kind = "Gaussian" if profile_of(values) == GAUSSIAN else "evenly lit"
+    return ", ".join(filter(None, [kind, fill_words(values)]))
+
+
+def fill_words(values: Values) -> str:
+    """How the beam fills the scanner chosen, as the bench has it (#635); "" with none."""
+    if not values.get("scanner"):
+        return ""
+    fill = part_beam_fill(values["scanner"], values["beam_mm"], profile_of(values))
+    if fill is None:
+        return ""
+    return f"fill {fill.fill_percent} %, power {fill.power_percent} %"
+
+
 def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> Row:
     """The range of wavelengths and, unless ``together`` is None, whether they are used at the
     same time, with that to start with."""
@@ -131,6 +166,14 @@ def colours_row(range_nm: tuple[float, float], together: bool | None = None) -> 
             )
         )
     return Row(COLOURS, "Wavelengths", tuple(boxes))
+
+
+def uses_words(values: Values) -> tuple[str, str]:
+    """``colours_words`` where the results say what each use of the wavelengths gives (#636)."""
+    heading, words = colours_words(values)
+    if values[FROM_NM] == values[TO_NM]:
+        return heading, words
+    return heading, "Each in its own focus, and every two in one: choose above the results."
 
 
 def colours_words(values: Values) -> tuple[str, str]:
@@ -371,6 +414,20 @@ SCAN_MINUTES = {
     4: "up to 12 minutes",
     5: "up to 16 minutes",
 }
+# Over a range of wavelengths the scan lenses are searched twice, for each use of them (#636): with three
+# lenses 345 s, against 159 s once (Mac, both at the same time). The others are doubled from the above
+SCAN_MINUTES_RANGE = {
+    2: "2 to 8 minutes",
+    3: "5 to 18 minutes",
+    4: "up to 25 minutes",
+    5: "up to 32 minutes",
+}
+SCAN_MINUTES_RANGE_ANY_COATING = {
+    2: "up to 10 minutes",
+    3: "up to 20 minutes",
+    4: "up to 30 minutes",
+    5: "up to 50 minutes",
+}
 EXPANDER_MINUTES = {2: "1 to 3 minutes", 3: "1 to 4 minutes"}
 # With any coating there are up to three times the lenses. On the PC with two or three other searches
 # beside each: a tube lens of one 196 s, of two 276 s, of three 856 s; a scan lens of two 272 s, of
@@ -395,8 +452,14 @@ def _minutes_of(
 
 
 _tube_minutes = _minutes_of(TUBE_MINUTES, TUBE_MINUTES_ANY_COATING)
-_scan_minutes = _minutes_of(SCAN_MINUTES, SCAN_MINUTES_ANY_COATING)
 _expander_minutes = _minutes_of(EXPANDER_MINUTES, EXPANDER_MINUTES_ANY_COATING)
+
+
+def _scan_minutes(values: Values) -> str:
+    """About how long a search for a scan lens takes."""
+    if values[FROM_NM] == values[TO_NM]:
+        return _minutes_of(SCAN_MINUTES, SCAN_MINUTES_ANY_COATING)(values)
+    return _minutes_of(SCAN_MINUTES_RANGE, SCAN_MINUTES_RANGE_ANY_COATING)(values)
 
 
 # Onto a detector, with one kind of cube, by the number of lenses. Measured as above: two 56 s, three
@@ -482,6 +545,7 @@ FROM_THE_BACK = "from the back of the objective"
 DRAWN_AT_SHARE = 0.4  # of the focal length: where the drawing has the first lens if any will do
 LARGEST_ANGLE_DEG, LARGEST_SCAN_DEG = 30.0, 40.0
 BACK_APERTURE = "Back aperture diameter"  # of the objective
+BEAM_PROFILE = "beam_profile"
 BEAM_DIAMETER = "Beam diameter"  # of the laser, on the scanning mirror
 TOO_SHORT = "Too short for this focal length"
 
@@ -707,7 +771,7 @@ def scan_lens_form() -> SearchForm:
             Row(
                 "beam",
                 BEAM_DIAMETER,
-                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1),),
+                (number("beam_mm", 4.0, " mm", (0.2, 50.0), 1), profile_box()),
                 "on the scanning mirror",
                 held=EXACTLY,
             ),
@@ -730,7 +794,7 @@ def scan_lens_form() -> SearchForm:
                 "room for the mirror and its mount",
                 held=AT_LEAST,
             ),
-            colours_row(LASER_NM, ONE_BY_ONE),
+            colours_row(LASER_NM),
             lenses_row(MOST_SCAN_LENSES, 3, fewest=2),
         ),
         more=(
@@ -743,7 +807,8 @@ def scan_lens_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm, "
+            f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm "
+            f"({profile_words(values)}), "
             f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
         ),
         outlook=lambda values: [
@@ -752,7 +817,7 @@ def scan_lens_form() -> SearchForm:
                 "The beam meets the image at a right angle at every scan angle, so that it works "
                 "with a tube lens behind it.",
             ),
-            colours_words(values),
+            uses_words(values),
             time_words(_scan_minutes(values)),
         ],
         folded=shared_words,
@@ -797,7 +862,7 @@ def expander_form() -> SearchForm:
             Row(
                 "in",
                 "Beam in",
-                (number("in_mm", 2.0, " mm", (0.1, 100.0), 1),),
+                (number("in_mm", 2.0, " mm", (0.1, 100.0), 1), profile_box()),
                 "its diameter",
                 held=EXACTLY,
             ),
@@ -832,7 +897,7 @@ def expander_form() -> SearchForm:
         ),
         sketch=sketch,
         asked=lambda values: (
-            f"{values['in_mm']:g} mm to {values['out_mm']:g} mm, "
+            f"{values['in_mm']:g} mm to {values['out_mm']:g} mm ({profile_words(values)}), "
             f"{in_words(values)}, at most {values['longest']:g} mm long"
         ),
         outlook=lambda values: [

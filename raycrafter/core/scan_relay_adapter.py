@@ -17,6 +17,7 @@ import numpy as np
 
 from raycrafter.core.build_limits import FROM_SCANNER
 from raycrafter.core.lens_counts import BEST, BEST_OF_FEWER, COUNT_WORDS, MORE_LENSES
+from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_measures import without_objective
 from raycrafter.core.relay_request import LONGEST_SHARE, PLAIN, RelayRequest, checked_relay
 from raycrafter.core.relay_result import (
@@ -55,7 +56,7 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE
+from raycrafter.core.search_forms import PULSE, fill_words, profile_of
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -131,8 +132,8 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
         if values["scanner"]:
             widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
             words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            if values["beam_mm"] > widest_mm:
-                words["beam"] = "wider than the mirror takes: the rest is lost"
+            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
+            words["beam"] = fill_words(values) + too_wide
         if onto_mirror(values) and values["next_mirror"] != PLAIN:
             widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
             words["next"] += f"; takes {widest_mm:.1f} mm"
@@ -179,6 +180,7 @@ def request_of(values: Values) -> RelayRequest:
         scanner=values["scanner"] or None,
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
+        beam_profile=profile_of(values),
         wavelengths_nm=three_wavelengths(values),
         least_mirror_room_mm=values["to_lens_mm"],
         longest_mm=values["longest"],
@@ -278,9 +280,9 @@ def _beside(result: RelayResult) -> list[Beside]:
     ]
     bought = result.bought_lens
     if isinstance(bought, RelayDesign):
-        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Bought: fills {_share(bought)}"))
+        beside.append(Beside(bought, BOUGHT_KEY, BOUGHT, f"Pre-built: fills {_share(bought)}"))
     beside.append(Beside(result.plossls, PLOSSLS_KEY, SIMPLE, "Two Plossl pairs"))
-    beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two bought lenses"))
+    beside.append(Beside(result.scan_lens_twice, TWICE_KEY, BOUGHT, "Two pre-built scan lenses"))
     return beside
 
 
@@ -361,9 +363,9 @@ def _nothing(asked: str, result: RelayResult, reporter: Reporter) -> SearchResul
             through = twice.measures.light_through >= ALL_THE_LIGHT
             does_it = through and not not_kept_by_bought(twice, request)
             start = (
-                "Two bought scan lenses do"
+                "Two pre-built scan lenses do"
                 if does_it
-                else "Two bought scan lenses, to compare with"
+                else "Two pre-built scan lenses, to compare with"
             )
             why += f" {_figures_of_twice(twice, start, request)}."
     found = reporter.nothing(asked, why, _advice(request), None)
@@ -436,7 +438,7 @@ def _twice_in_brief(design: RelayDesign) -> str:
 
 
 def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> str:
-    """Two bought scan lenses and their figure, with what is not known of it."""
+    """Two pre-built scan lenses and their figure, with what is not known of it."""
     built = twice.measures.as_built
     strehl = min(twice.measures.strehl) if built is None else built.median_strehl
     doubt = doubt_of(twice.state) if twice.state else ""
@@ -452,12 +454,12 @@ def _figures_of_twice(twice: RelayDesign, start: str, request: RelayRequest) -> 
 
 
 def _twice_words(result: RelayResult) -> str:
-    """That two bought scan lenses do better than the best design, plainly; else nothing."""
+    """That two pre-built scan lenses do better than the best design, plainly; else nothing."""
     best, twice = result.designs[0], result.scan_lens_twice
     if twice is None or not isinstance(best, RelayDesign) or not beats_the_best(best, twice):
         return ""
     assert isinstance(result.request, RelayRequest)
-    start = "Two bought scan lenses do better than every design found"
+    start = "Two pre-built scan lenses do better than every design found"
     return f"{_figures_of_twice(twice, start, result.request)}."
 
 
@@ -497,6 +499,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
     assert isinstance(design, RelayDesign) and design.relay is not None
     relay = design.relay
     cut = 100.0 * (1.0 - relay.edge_share)
+    # The user's own relay may be of off-axis parabolas (#631)
+    of_mirrors = design.state is not None and any(map(is_parabola, design.state.elements))
+    part = "mirror" if of_mirrors else "lens"
     goal, plane = request.goes_to.removeprefix("the "), request.arrives_at
     facts = [
         Fact("Fills", _fills(design), f"beam diameter there: {relay.beam_mm:.1f} mm"),
@@ -520,10 +525,10 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
             f"{relay.scan_focal_length_mm:.1f} and {relay.tube_focal_length_mm:.0f} mm",
             "scan lens and tube lens"
             if request.next_mirror is None
-            else "first and second relay lens",
+            else f"first and second relay {part}",
         ),
         Fact("Length", f"{relay.relay_length_mm:.0f} mm", f"scanner to {goal}"),
-        Fact("Scanner to first lens", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
+        Fact(f"Scanner to first {part}", f"{design.pupil_distance_mm:.0f} mm", "along the axis"),
         Fact(
             f"Angle at the {goal}", f"\u00b1{relay.objective_angle_deg:.2f}\u00b0", "at full scan"
         ),

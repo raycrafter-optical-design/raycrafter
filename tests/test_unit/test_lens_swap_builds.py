@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from raycrafter.core import lens_swap_adapter
+from raycrafter.core import lens_swap_adapter, lens_swap_builds
 from raycrafter.core.design_request import FOCUS_TO_SPOT
 from raycrafter.core.lens_shapes import LensShapeTable
 from raycrafter.core.lens_swap import find_better_lenses
@@ -86,3 +86,38 @@ def test_without_builds_or_far_from_the_limit_the_spot_decides(table, changed):
     assert not result.is_by_builds
     spots = [design.check.quality for design in result.designs]
     assert spots == sorted(spots)
+
+
+def test_one_lens_that_cannot_be_toleranced_leaves_the_others_their_builds(table, monkeypatch):
+    builds_of, calls = lens_swap_builds._builds_of, []
+
+    def fails_once(state, request, builds, stop):
+        if builds > 1:
+            calls.append(None)
+            if len(calls) == 2:
+                raise ValueError("no such error can be made")
+        return builds_of(state, request, builds, stop)
+
+    monkeypatch.setattr(lens_swap_builds, "_builds_of", fails_once)
+    result = find_better_lenses(bench(), ASKED, table=table)
+    assert result.is_by_builds and not result.stopped
+    assert [design.builds is None for design in result.designs].count(True) == 1
+    last = result.designs[-1]
+    assert last.builds is None and "could not be simulated" in last.notes[-1]
+    shown = lens_swap_adapter.report_of("asked", result, bench()).report
+    values = [each.value for each in shown.everything]
+    assert values.count(None) == 1  # not its spot on the scale of Strehl ratios
+
+
+def test_stopped_during_the_builds_it_says_so(table, monkeypatch):
+    builds_of, is_stopped = lens_swap_builds._builds_of, []
+
+    def stopped_at_the_builds(state, request, builds, stop):
+        if builds > 1:
+            is_stopped.append(True)
+        return builds_of(state, request, builds, stop)
+
+    monkeypatch.setattr(lens_swap_builds, "_builds_of", stopped_at_the_builds)
+    result = find_better_lenses(bench(), ASKED, table=table, stop=lambda: bool(is_stopped))
+    assert result.stopped and not result.is_by_builds
+    assert "stopped while the builds" in result.notes()[0]

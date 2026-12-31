@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from raycrafter.core.assemblies import assembly_indices, assembly_name
-from raycrafter.core.instruments import single_part_indices
+from raycrafter.core.instruments import cage_cube_indices
 from raycrafter.core.state import OpticalState, PlacedLens, is_beam_splitter_cube
 
 if TYPE_CHECKING:
@@ -65,7 +65,7 @@ def bodies(state: OpticalState) -> dict[int, list[int]]:
             and sum(each.window is None for each in lenses) > 1
             and len(lenses) == sum(not _is_only_an_opening(each) for each in parts)
             and not any(map(is_beam_splitter_cube, lenses))
-            and single_part_indices(state, index) is None
+            and cage_cube_indices(state, index) is None
         ):
             found[body_index(index)] = members
     return found

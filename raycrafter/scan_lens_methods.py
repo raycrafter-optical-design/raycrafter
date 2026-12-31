@@ -63,6 +63,7 @@ class ScanLensMethods:
         as_built: bool = True,
         as_built_builds: int = 60,
         adjustments: bool = True,
+        beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
@@ -71,7 +72,7 @@ class ScanLensMethods:
         """Find a scan lens made of catalogue lenses: an even, flat, telecentric field.
 
         Only the focal length must be given; the rest starts at what an 8 kHz resonant scanner
-        with a 4 mm beam needs for two-photon imaging. It takes 1 to 16 minutes, most of it the
+        with a 4 mm beam needs for two-photon imaging. It takes 1 to 30 minutes, most of it the
         builds of the tolerance analysis for each design, and less with ``as_built=False``.
         The bench is neither used nor changed.
 
@@ -89,10 +90,12 @@ class ScanLensMethods:
         beam_diameter_mm : float
             Of the collimated beam at the scan mirror.
         wavelengths_nm : sequence of float
-            One or more; one flat image plane serves all of them.
+            One or more.
         colours_together : bool
-            True if the wavelengths form one image at once, so that lateral colour counts;
-            False if they are used one at a time.
+            True if the wavelengths form one image at once, on one flat image plane, so that
+            lateral colour counts. False if they are used one at a time, the focus set for each:
+            what two or all of them do on one plane is then given beside
+            (``measures.as_built.in_one_focus``).
         least_mirror_room_mm, most_mirror_distance_mm : float
             How far the middle of the mirror may be from the first glass: the room for the
             scanner and the lens's mount, which is yours to check, and the greatest distance
@@ -124,7 +127,7 @@ class ScanLensMethods:
             Of the lenses. By default from the width of the light at the first lens to 52 mm.
         any_coating : bool
             False: only parts sold with a coating made for all the wavelengths. True: any part,
-            which takes up to 25 minutes; the result's ``other_coatings`` says what they gain.
+            which takes up to 50 minutes; the result's ``other_coatings`` says what they gain.
         leave_out : sequence of str
             Part numbers not to use.
         free_space_mm : float, optional
@@ -150,6 +153,8 @@ class ScanLensMethods:
         adjustments : bool
             False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        beam_profile : str
+            "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -201,6 +206,7 @@ class ScanLensMethods:
             scanner=scanner,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
+            beam_profile=beam_profile,
             wavelengths_nm=as_list(wavelengths_nm),
             colours_together=colours_together,
             least_mirror_room_mm=least_mirror_room_mm,

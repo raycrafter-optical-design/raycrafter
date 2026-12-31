@@ -188,7 +188,7 @@ class ScanTask(SearchTask):
         errors and what errors of mounting add, plus what the focal length, the angle at the
         image and the error of the scan add."""
         traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
-        even_focus(traced)
+        even_focus(traced, self.light.own_focus)
         merit = self.with_mounting_loss(
             even_merit(traced.rms_waves), combination, gaps_mm, pupil_distance_mm
         )
@@ -214,18 +214,27 @@ def even_merit(rms_waves: np.ndarray) -> np.ndarray:
     return (rms_waves**EVENNESS_POWER).mean(axis=(1, 2)) ** (1.0 / EVENNESS_POWER)
 
 
-def even_focus(traced: Traced) -> None:
+def even_focus(traced: Traced, own_focus: bool = False) -> None:
     """Move the common image plane of each combination, in place, to where the worst field and
-    wavelength is best: ``fast_trace`` puts it where the mean square error is least."""
+    wavelength is best: ``fast_trace`` puts it where the mean square error is least. ``own_focus``:
+    each wavelength has a plane of its own (``Light.own_focus``)."""
     if not len(traced.focus_mm):
         return
     usable = np.where(traced.rms_waves.max(axis=(1, 2)) < fast_trace.NO_RESULT)[0]
     count = len(usable)
     if not count:
         return
-    square = traced.focus_square[usable].reshape(count, -1)
-    linear = traced.focus_linear[usable].reshape(count, -1)
-    at_mean = traced.rms_waves[usable].reshape(count, -1) ** 2
+    fields, wavelengths = traced.rms_waves.shape[1:]
+
+    def by_plane(values: np.ndarray) -> np.ndarray:
+        """A row for each image plane, of the points that are judged on it."""
+        if own_focus:
+            return np.swapaxes(values, 1, 2).reshape(count * wavelengths, fields)
+        return values.reshape(count, -1)
+
+    square = by_plane(traced.focus_square[usable])
+    linear = by_plane(traced.focus_linear[usable])
+    at_mean = by_plane(traced.rms_waves[usable] ** 2)
     # Each point's own best plane: the best for the worst lies between the first and the last
     own = -linear / np.maximum(square, 1e-30)
     low, high = own.min(axis=1), own.max(axis=1)
@@ -239,16 +248,21 @@ def even_focus(traced: Traced) -> None:
         )
         best = squared.max(axis=2).argmin(axis=1)
         step = (high - low) / (_FOCUS_TRIALS - 1)
-        chosen = shift[np.arange(count), best]
+        chosen = shift[np.arange(len(shift)), best]
         low, high = chosen - step, chosen + step
     squared = at_mean + 2.0 * linear * chosen[:, None] + square * chosen[:, None] ** 2
-    shape = (count, *traced.rms_waves.shape[1:])
-    traced.rms_waves[usable] = np.sqrt(np.maximum(squared, 0.0)).reshape(shape)
-    traced.focus_mm[usable] += chosen
-    traced.focus_linear[usable] += traced.focus_square[usable] * chosen[:, None, None]
+    rms = np.sqrt(np.maximum(squared, 0.0))
+    if own_focus:
+        moved = chosen.reshape(count, 1, wavelengths)
+        rms = np.swapaxes(rms.reshape(count, wavelengths, fields), 1, 2)
+    else:
+        moved = chosen[:, None, None]
+    traced.rms_waves[usable] = rms.reshape(count, fields, wavelengths)
+    traced.focus_mm[usable] += moved[:, 0, wavelengths // 2 if own_focus else 0]
+    traced.focus_linear[usable] += traced.focus_square[usable] * moved
     # The middle of a beam lands elsewhere on another plane, by its slope there
     slope = traced.slope[usable]
-    traced.height_mm[usable] += chosen[:, None, None] * slope / np.sqrt(1.0 - slope**2)
+    traced.height_mm[usable] += moved * slope / np.sqrt(1.0 - slope**2)
 
 
 def polish(
