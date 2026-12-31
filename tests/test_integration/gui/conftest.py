@@ -2,9 +2,16 @@
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
+if sys.platform == "darwin":
+    # Qt's pretend screen is 800 px wide, so windows open too narrow for the Mac's context bar,
+    # which has larger text and room for the window buttons, and its last controls are hidden.
+    # On Linux the bar fits, and GitHub's tests set the plain "offscreen" themselves.
+    screen_file = Path(__file__).with_name("offscreen_screen.json")
+    os.environ.setdefault("QT_QPA_PLATFORM", f"offscreen:configfile={screen_file}")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     # Off screen, Qt does not ask Windows for its fonts. Without any, all text is measured wrong.
