@@ -56,6 +56,7 @@ from raycrafter.core.search_report import (
     practice_words,
 )
 from raycrafter.gui.design_drawing import common_scale, drawing_extent, paint_design
+from raycrafter.gui.own_designs import OTHER_VERSION_STARTS
 from raycrafter.gui.style import check_box, colour_with_alpha, serif_family
 from raycrafter.report.comparison_metrics import SearchFigures
 
@@ -196,6 +197,8 @@ def compared_names(report: SearchReport, keys: list[str]) -> list[tuple[str, str
         count = f"{design.lens_count} lens{'' if design.lens_count == 1 else 'es'}"
         also = f"or {design.also}" if design.also else ""
         what = [design.title, also, design.doubt] if design.title else [count, length]
+        # A design judged by another version than the search says so here too
+        what += [each for each in design.notes if each.startswith(OTHER_VERSION_STARTS)]
         note = DOT.join(word for word in what if word)
         # The page tells designs apart by name in its overlaid plots
         number, unique = 1, name

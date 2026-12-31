@@ -215,8 +215,8 @@ class MonteCarloResult:
     strehls: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     # Of each build, the share of its light that the worst field gets past the rims
     worst_through: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # Of each build, how much further the object was put than in the design (um), where every build
-    # is focused by it (``FieldGrid.sets_object``); empty where it is not.
+    # Of each build, how far the object was moved to focus it from where the build put it, less the
+    # design's own (um), where every build is focused by it (``FieldGrid.sets_object``); empty where not.
     object_change_um: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property

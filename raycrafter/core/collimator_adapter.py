@@ -22,6 +22,8 @@ from collections.abc import Sequence
 from dataclasses import fields, replace
 from typing import Any
 
+import numpy as np
+
 from raycrafter.core.adjustments import beside_as_built
 from raycrafter.core.build_limits import FROM_SOURCE
 from raycrafter.core.collimator_request import CollimatorRequest
@@ -46,7 +48,7 @@ from raycrafter.core.search_report import (
     SearchResult,
     drawing_of,
 )
-from raycrafter.core.searched_design import Stopped
+from raycrafter.core.searched_design import Stopped, median_error
 from raycrafter.core.source_forms import (
     BEAM,
     LONGEST_SHARE,
@@ -169,8 +171,9 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
             design.name,
             position,
             share(design),
-            strehl_on_paper=parallel_share(design, source_mm),
+            strehl_on_paper=_perfect_share(design, source_mm),
             as_built=is_built(design),
+            strehl_error=_median_error(design),
             length_mm=design.measures.length_mm,
             compared=compared,
             note=note,
@@ -219,6 +222,18 @@ def _by_share(result: TubeLensResult, source_mm: float) -> TubeLensResult:
     return replace(
         result, designs=listed, by_lens_count=rows, lens_count_advice=advice, covered=covered
     )
+
+
+def _perfect_share(design: FoundDesign, source_mm: float) -> float:
+    """With every part in its place: focused as its builds are, where it has been built."""
+    built = design.spread_builds
+    return parallel_share(design, source_mm) if built is None else built.designed
+
+
+def _median_error(design: FoundDesign) -> float:
+    """How far the median of so few builds is likely to be from that of very many."""
+    built = design.spread_builds
+    return 0.0 if built is None else median_error(np.asarray(built.each))
 
 
 def _built(
@@ -319,6 +334,10 @@ class CollimatorReporter(Reporter):
     values: Values
     wide: bool
 
+    def is_built(self, design: FoundDesign) -> bool:
+        """A wide source's builds are not Strehl ratios (``FoundDesign.spread_builds``)."""
+        return design.spread_builds is not None if self.wide else super().is_built(design)
+
     def bench(self, state: OpticalState) -> OpticalState:
         """A design's bench turned round, with the source."""
         values = self.values
@@ -333,7 +352,7 @@ class CollimatorReporter(Reporter):
             return super().measure(designs, built)
         figures = [each for design in designs for each in (design.value, design.low)]
         lowest = min((each for each in figures if each is not None), default=90.0)
-        built = any(design.builds for design in designs)
+        built = built or any(design.builds for design in designs)
         return Measure(
             name="Parallel light",
             explanation=(
@@ -374,6 +393,9 @@ class CollimatorReporter(Reporter):
         share = 100.0 * parallel_share(design, self.values[SOURCE_MM])
         as_built = design.spread_builds
         if as_built is None:
+            if built:  # its figure on paper is no figure in practice
+                perfect = (("perfect", share),)
+                return replace(shown, value=None, low=None, high=None, places=perfect)
             return replace(shown, value=share, low=None, high=None, places=())
         return replace(
             shown,
@@ -381,7 +403,7 @@ class CollimatorReporter(Reporter):
             low=100.0 * as_built.low,
             high=100.0 * as_built.high,
             builds=tuple(round(100.0 * each, 1) for each in as_built.each),
-            places=(("perfect", share),),
+            places=(("perfect", 100.0 * as_built.designed),),
         )
 
     def curve(self, design: FoundDesign) -> Curve | None:
@@ -408,17 +430,6 @@ class CollimatorReporter(Reporter):
         said = "In order of how little the lenses add to the spread of the beam"
         said += ", in practice." if built else "."
         return f"{said} Equally good: choose by size or lens count." if has_ties else said
-
-    def searched(self, result: TubeLensResult, built: bool, threes: str) -> tuple[str, ...]:
-        """As ``Reporter.searched``, with the builds of a wide source."""
-        lines = super().searched(result, built, threes)
-        if not (self.wide and any(each.spread_builds for each in result.designs)):
-            return lines
-        return (
-            *lines,
-            f"Tolerancing: {self.request.as_built_builds} builds of each listed design, with errors of "
-            f"up to: {self.request.build_limits.words}.",
-        )
 
     def _lens_count_words(self, advice: str, built: bool) -> str:
         return advice if self.wide else super()._lens_count_words(advice, built)
@@ -621,7 +632,7 @@ def find_turned(
             turned(design), state=bench, pupil_distance_mm=design.measures.room_behind_mm
         )
         if is_wide(values):
-            share = 100.0 * parallel_share(design, values[SOURCE_MM])
+            share = 100.0 * _perfect_share(design, values[SOURCE_MM])
             said = f"{share:.1f} % of the spread of its beam is that of the source itself"
             if design.spread_builds is not None:
                 low = 100.0 * design.spread_builds.low

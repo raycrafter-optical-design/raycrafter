@@ -44,8 +44,9 @@ ON_THE_BENCH, FROM_A_FILE = "The design on your bench", "From a file\u2026"
 EMPTY_BENCH = "There is nothing on the bench in this file."
 UNNAMED = "Your design"
 PROJECT_FILES = "RayCrafter projects (*.raycrafter)"
+OTHER_VERSION_STARTS = "Judged by this version of RayCrafter"
 OTHER_VERSION = (
-    "Judged by this version of RayCrafter. The search was run with {} one, so its designs' figures "
+    OTHER_VERSION_STARTS + ". The search was run with {} one, so its designs' figures "
     "are not quite comparable with these."
 )
 CROSS_PX = 12

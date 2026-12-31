@@ -279,6 +279,8 @@ class TubeLensResult:
         for design in [*self.designs, *compared]:
             measures = design.measures
             built = "-" if measures.as_built is None else f"{measures.as_built.median_strehl:.2f}"
+            if design.spread_builds is not None:  # a wide source: the share of the spread
+                built = f"{design.spread_builds.median:.0%}"
             tied = sum(other.rank == design.rank for other in self.designs) > 1
             rank = f"{design.rank}{' (tie)' if tied else ''}" if design.rank else design.kind
             pulse = design.space_and_pulse

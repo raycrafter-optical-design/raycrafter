@@ -47,7 +47,6 @@ from raycrafter.core.collection_builds import BUILDS, TRAVEL_MM
 from raycrafter.core.collection_phantom import PhantomSource, starts_at
 from raycrafter.core.collection_problem import Prepared, cube_inputs
 from raycrafter.core.collection_results import (
-    NOT_CHECKED,
     CollectionSearchResult,
     FoundDesign,
     design_state,
@@ -592,8 +591,7 @@ def report_of(asked: str, result: CollectionSearchResult) -> SearchResult:
         ).strip(),
         searched=_searched(result),
         left_out=_left_out(result),
-        stopped=result.outcome.stopped
-        or any(NOT_CHECKED in design.notes for design in result.designs),
+        stopped=result.stopped,
     )
     return SearchResult(report, benches)
 

@@ -399,6 +399,11 @@ class CollectionSearchResult:
     first_lens_advice: str = ""
 
     @property
+    def stopped(self) -> bool:
+        """True if the search, or the check of its designs, was ended early."""
+        return self.outcome.stopped or any(NOT_CHECKED in each.notes for each in self.designs)
+
+    @property
     def first_try_is_listed(self) -> bool:
         """True if the person's first try is one of ``designs``."""
         return any(design is self.first_try for design in self.designs)
@@ -1019,7 +1024,7 @@ def result_to_plain(result: CollectionSearchResult) -> dict:
         "first_try": first,
         "first_try_text": result.first_try_text,
         "notes": result.notes,
-        "stopped": outcome.stopped,
+        "stopped": result.stopped,
         "combinations": outcome.combinations,
         "tried": outcome.tried,
         "looked_up": outcome.looked_up,

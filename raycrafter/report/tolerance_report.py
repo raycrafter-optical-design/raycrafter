@@ -373,7 +373,7 @@ def _other_effects_table(result: ToleranceResult) -> str:
         ("Field scale change (%)", monte_carlo.scale_change_percent, "{:+.3f}"),
         ("Focus travel from the last lens (µm)", monte_carlo.refocus_um, "{:+.0f}"),
         (
-            "Object moved to focus, away from the first lens (µm)",
+            "Object focus travel, away from the first lens (µm)",
             monte_carlo.object_change_um,
             "{:+.0f}",
         ),

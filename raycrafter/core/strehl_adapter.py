@@ -525,7 +525,7 @@ class Reporter:
         """
         # With no design there may still be something to compare with, which a caller may show
         judged = result.designs or [each.design for each in beside if each.design is not None]
-        built = any(design.measures.as_built is not None for design in judged)
+        built = any(self.is_built(design) for design in judged)
         groups = tie_groups([design.rank for design in result.designs])
         benches: dict[str, OpticalState] = {}
         on_bench: dict[str, list[NamedDesign]] = {}
@@ -561,6 +561,10 @@ class Reporter:
             stopped=result.stopped,
         )
         return SearchResult(report, benches, {key: each for key, each in on_bench.items() if each})
+
+    def is_built(self, design: FoundDesign) -> bool:
+        """True if the builds of a design are known."""
+        return design.measures.as_built is not None
 
     def _as_opened(self, state: OpticalState) -> OpticalState:
         """The design with the middle colour's beam selected, straight on: the bench then says the

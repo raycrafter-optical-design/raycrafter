@@ -245,7 +245,7 @@ def collimator_form() -> SearchForm:
             ),
             space_row((BETWEEN,), 20.0, SPACE_NAMES),
             pulse_row(),
-            *limit_rows(FROM_SOURCE, lambda values: not is_wide(values)),
+            *limit_rows(FROM_SOURCE),
         ),
         sketch=_collimator_sketch,
         asked=lambda values: (

@@ -213,7 +213,7 @@ class LensSwapResult:
     @property
     def is_by_builds(self) -> bool:
         """True if the designs are in the order of their simulated builds, not of their spots."""
-        return self.designs[0].builds is not None
+        return any(design.builds is not None for design in self.designs)
 
     @property
     def wider_focal_lengths_mm(self) -> tuple[float, float] | None:
