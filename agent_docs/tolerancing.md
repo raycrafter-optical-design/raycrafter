@@ -1,9 +1,9 @@
 # tolerancing: holder specs and Monte Carlo from a design
 
 ## Scope
-`c.tolerancing` `c.tolerance_analyses` `c.tolerance_terms` `c.tolerance_coverage` `c.mirror_errors` `c.tolerance_advice`; the tolerance set itself (`c.tolerance_set`) is bench.md.
+`c.tolerancing` `c.tolerance_analyses` `c.tolerance_terms` `c.tolerance_coverage` `c.mirror_errors` `c.tolerance_advice` `c.tolerance_adjustments`; the tolerance set itself (`c.tolerance_set`) is bench.md.
 Tests: unit `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`
-`test_mirror_errors` (against a folded trace of its own) `test_tolerance_coverage`;
+`test_mirror_errors` (against a folded trace of its own) `test_tolerance_coverage` `test_tolerance_adjustments`;
 integration `test_tolerance_run` (Monte Carlo, report).
 
 ## Map
@@ -50,10 +50,19 @@ integration `test_tolerance_run` (Monte Carlo, report).
   quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
   error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
   `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds; `helps` False: the shims win under
-  `AUTO_PICK_GAIN` over refocus alone, all of them together, so the report says they need not be
+  `WORTH_STREHL` over refocus alone, or no more than chance (paired bootstrap, `_is_beyond_chance`, #641), all of them together, so the report says they need not be
   adjustable; `runs_to_limit`: over `MOST_AT_LIMIT` of builds end at the range's end, so no range is given), focal tilt and edge
   defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
 
+- `c.tolerance_adjustments` (#642): `plan_adjustments(OS, grid, progress)` -> `AdjustmentPlan` | None: greedy, on `c.build_model`'s
+  builds: a mirror's tip+tilt, its turn, a lens's centring, a gap; Strehl ratios traced (`TRACED_BUILDS` at each step), model only
+  chooses. None: separate EP, return pass, `sets_object`. Run last in `run_tolerance_analysis`, if builds lose `WORTH_STREHL`
+  (`is_worth_asking`) -> `ToleranceResult.adjustments`; card `r.tolerance_adjustable`. The searches' `c.adjustments` is separate (no mirror angles).
+- Coarse and fine alignment (#642): `ToleranceSet.mirror_coarse_tilt_deg` / `mirror_fine_tilt_deg` (10', 3'; angles of every mirror
+  without its own; `tilt_deg` is lenses' only), `has_fine_alignment` -> `ErrorTerm.fine_tolerance`; `fine_terms_of` + same seed ->
+  `ToleranceResult.fine_alignment`, if those angles cost `WORTH_STREHL` summed. All else is coarse. `ToleranceResult.is_complete`: both done.
+- Tilt against blur (#642): `BuildResult.tilted_plane_strehl` (`_strehl_on_tilted_plane`: Lawson minimax over planes, waves moved by
+  `PupilWave.refocused`, nothing traced) -> `MonteCarloResult.tilted_plane_strehl` -> `ToleranceAdvice.untilted_*`.
 - `c.tolerance_coverage` (#614): `checked_parts` -> `CheckedPart` for the source and **every** element: errors
   tried, kinds not tried and why, `is_unchecked_optic` (a lens, mirror or cube taken as perfect: the report
   warns). In `ToleranceResult.checked_parts` / `to_dict`. A new element kind needs its `part_kind` and `_reason`.

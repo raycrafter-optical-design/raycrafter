@@ -39,6 +39,7 @@ from raycrafter.report import (
 )
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.report_cards import card_html
+from raycrafter.report.tolerance_adjustable import adjustments_card
 from raycrafter.report.tolerance_figures import tolerance_text
 
 # The words of an error that stands for x and y alike on a round design.
@@ -50,6 +51,15 @@ BOTH_AXES_WORDS = {
 END_OF_RANGE = (
     f"the end of the range it may be set in (±{GAP_SEARCH_SPAN_MM:g} mm, at least "
     f"{MIN_COMPENSATOR_GAP_MM:g} mm from touching)"
+)
+# What a tolerance stands for (#642): the builds are not aligned any further than this.
+ALIGNMENT_ERROR_WORDS = (
+    "These are alignment errors: what is left in each part once it is mounted and, if it can be, "
+    "adjusted."
+)
+FINER_ALIGNMENT_WORDS = (
+    "Finer alignment may be possible, depending on your skill and equipment (e.g. a wavefront "
+    "sensor)."
 )
 # How often a report that is still filling in reloads itself (ms). The script keeps the
 # reader's place on the page across reloads; the finished report has no such script.
@@ -87,6 +97,11 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     else:
         finding = f"9 builds in 10 should have a Strehl ratio of at least {strehl} {field}"
         monte_carlo = result.monte_carlo
+        if math.isfinite(advice.fine_nine_in_ten):
+            finding += (
+                f" after coarse alignment only of the mirrors, and {advice.fine_nine_in_ten:.2f} after "
+                "fine alignment"
+            )
         if monte_carlo is not None and not monte_carlo.is_complete:
             finding += f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"
 
@@ -98,6 +113,8 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         included = settings["included_tolerances"]
         if settings.get("tilt_deg") and "tilt_deg" in included:
             held += f", ±{settings['tilt_deg'] * 60:.3g}′ tilt"
+            if settings.get("mirrors"):
+                held += " of the lenses"
         if settings.get("gap_mm") and "gap_mm" in included:
             held += f", ±{settings['gap_mm']:.3g} mm along the axis"
         # The kind of mount (#259); None for the user's own values, and a report made before
@@ -106,10 +123,20 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         assumed.append(f"{held} ({MOUNT_PRESETS[mount].name})" if mount in MOUNT_PRESETS else held)
         if settings.get("assemblies"):
             assumed.append("each assembly moved as one body")
+    coarse_deg = settings.get("mirror_coarse_tilt_deg", 0.0)  # missing from an older report
+    fine_deg = settings.get("mirror_fine_tilt_deg", 0.0)
+    if settings.get("mirrors") and coarse_deg and "tilt_deg" in settings["included_tolerances"]:
+        angles = f"mirrors' angles within ±{coarse_deg * 60:.3g}′"
+        if math.isfinite(advice.fine_nine_in_ten):
+            angles += f" (coarse alignment only) or ±{fine_deg * 60:.3g}′ (fine alignment)"
+        assumed.append(angles)
     # Three figures, so that a design at 0.997 does not read as a perfect 1.00.
     said = [f"The perfectly built design has a Strehl ratio of {advice.design_strehl:.3g}."]
     if assumed:
         said.append(f"Assumes {' and '.join(assumed)}.")
+        said.append(ALIGNMENT_ERROR_WORDS)
+        if math.isfinite(advice.fine_nine_in_ten):
+            said.append(FINER_ALIGNMENT_WORDS)
     if result.evaluation_z_mm is not None:
         said.append(
             "The evaluation plane, where builds are judged, will need refocusing after assembly."
@@ -139,7 +166,9 @@ def _compensator_words(result: ToleranceResult, advice: ToleranceAdvice) -> list
         what, this = "compensators", "These"
         where = f"at the gaps between {'; and between '.join(names)}"
     if advice.shims and not any(shim.helps for shim in advice.shims):
-        return [f"The design includes {what} {where}, but adjusting {this.lower()} gains nothing."]
+        return [
+            f"The design includes {what} {where}, but adjusting {this.lower()} gains too little to matter."
+        ]
     return [
         f"The design includes {what} (arrowed in the bench below) {where}. {this} can be shimmed or "
         "adjusted to improve performance."
@@ -151,11 +180,15 @@ def live_banner_html(result: ToleranceResult) -> str:
     script that reloads the page (between ``LIVE_START`` and ``LIVE_END``, so that
     ``stopped_page`` can take it out). Empty for a finished report."""
     monte_carlo = result.monte_carlo
-    if monte_carlo is None or monte_carlo.is_complete:
+    if monte_carlo is None or result.is_complete:
         return ""
+    done, what = monte_carlo.builds, "Monte Carlo"
+    if monte_carlo.is_complete:
+        what = "Monte Carlo after fine alignment"
+        done = 0 if result.fine_alignment is None else result.fine_alignment.builds
     return (
         f"{LIVE_START}"
-        f'<div class="live-banner">Monte Carlo under way: <b>{monte_carlo.builds} of '
+        f'<div class="live-banner">{what} under way: <b>{done} of '
         f"{monte_carlo.planned_builds}</b> builds so far. This page updates itself as more "
         "come in; the numbers firm up as it goes.</div>"
         f"<script>{_reload_script()}</script>"
@@ -201,6 +234,8 @@ def top_cards(
     if state is not None:
         cards.append(_design_card(result, advice, state))
     cards.append(_numbers_card(result, advice))
+    if result.adjustments is not None:
+        cards.append(adjustments_card(result.adjustments))
     return cards
 
 
@@ -308,7 +343,8 @@ def _holds_table(holders: list[HolderAdvice], limit_heading: str) -> str:
         limits = "".join(
             f'<span class="hold">{html.escape(_error_words(each))} '
             f"<b>±{html.escape(limit_text(each))}</b> "
-            f"<small>(assumed ±{html.escape(tolerance_text(each.tolerance, each.error))})</small>"
+            f"<small>(assumed ±{html.escape(tolerance_text(each.tolerance, each.error))}"
+            f"{'; fine alignment is enough' if each.is_met_by_fine_alignment else ''})</small>"
             "</span>"
             for each in errors
         )
@@ -323,11 +359,17 @@ def _holds_table(holders: list[HolderAdvice], limit_heading: str) -> str:
     )
 
 
-def _shim_step(shim: ShimAdvice) -> str:
+def _shim_step(shim: ShimAdvice, advice: ToleranceAdvice) -> str:
     """The step that sets a compensator gap: what to do in bold, how far, then why."""
     gain = ""
+    if shim.nine_in_ten_gain or shim.median_gain:
+        low, middle = advice.nine_in_ten_strehl, advice.median_strehl
+        gain = (
+            f" With it set, 9 builds in 10 reach {low:.2f} (not {low - shim.nine_in_ten_gain:.2f}) "
+            f"and the typical build {middle:.2f} (not {middle - shim.median_gain:.2f})."
+        )
     if shim.yield_gain > 0.005:
-        gain = f" It makes {shim.yield_gain * 100:.0f} more builds in 100 diffraction-limited."
+        gain += f" It makes {shim.yield_gain * 100:.0f} more builds in 100 diffraction-limited."
     if shim.runs_to_limit:
         detail = (
             f"<b>How far is not known yet</b>: {share_text(shim.at_limit_share)} of builds ran to "
@@ -355,11 +397,17 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
             '<p class="step"><b class="do">Improve the design first</b> or judge it over a smaller '
             "field or with a narrower beam, and run the analysis again.</p>"
         )
-    must += "".join(_shim_step(shim) for shim in advice.shims if shim.helps)
+    must += "".join(_shim_step(shim, advice) for shim in advice.shims if shim.helps)
     if holders := advice.of_status(MUST):
         must += (
             '<p class="step"><b class="do">Hold these parts better than assumed</b> '
-            "Use a better holder, or make it adjustable and align it.</p>"
+            "Use a better holder, or make it adjustable and align it"
+            + (
+                " (<b>What to make adjustable</b>, below, says which are enough)"
+                if result.adjustments is not None and result.adjustments.adjustments
+                else ""
+            )
+            + ".</p>"
             + _holds_table(holders, "Hold to")
         )
     if not must:
@@ -404,7 +452,7 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
             f"<b>Tilted focal plane</b>: up to {advice.focal_tilt_90_mrad:.1f} mrad, which puts "
             f"the edge of the field {advice.edge_defocus_90_um:.0f} µm out of focus (the design's "
             f"own field curvature: {advice.focal_flatness_design_um:.0f} µm). Tilting the detector "
-            "or sample can take it out."
+            "or sample can take it out." + _tilt_and_blur_words(advice)
         )
     if math.isfinite(advice.axis_shift_90_um) and advice.axis_shift_90_um >= 1.0:
         also.append(
@@ -416,15 +464,26 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
     return must, care, "".join(f"<p>{item}</p>" for item in relaxed_items), also
 
 
+def _tilt_and_blur_words(advice: ToleranceAdvice) -> str:
+    """How much of the loss is that tilt, and how much blur (#642)."""
+    if not math.isfinite(advice.untilted_median):
+        return ""
+    return (
+        f" With it taken out of every build, 9 in 10 reach {advice.untilted_nine_in_ten:.2f} "
+        f"(not {advice.nine_in_ten_strehl:.2f}) and the typical build {advice.untilted_median:.2f} "
+        f"(not {advice.median_strehl:.2f}); the rest of the loss is blur."
+    )
+
+
 def _needless_shim_text(shim: ShimAdvice, advice: ToleranceAdvice) -> str:
-    """That a gap chosen to be shimmed wins nothing, as HTML."""
+    """That a gap chosen to be shimmed wins too little to matter, as HTML."""
     ran_out = (
         f" In {share_text(shim.at_limit_share)} of builds it ran to {END_OF_RANGE}."
         if shim.runs_to_limit
         else ""
     )
     return (
-        f"The gap {html.escape(shim.name)} need not be adjustable: setting it wins nothing. "
+        f"The gap {html.escape(shim.name)} need not be adjustable: setting it wins too little to matter. "
         f"9 builds in 10 reach {advice.nine_in_ten_strehl:.3f} with it set, and "
         f"{advice.nine_in_ten_strehl - shim.nine_in_ten_gain:.3f} with refocusing alone.{ran_out} "
         f"A plain spacer of {shim.nominal_mm:.2f} mm will do."
@@ -434,20 +493,35 @@ def _needless_shim_text(shim: ShimAdvice, advice: ToleranceAdvice) -> str:
 def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     """The key numbers, the 9-in-10 build first and largest, beside the yield curve."""
     estimated = "" if advice.from_monte_carlo else " (estimated)"
+    has_fine = math.isfinite(advice.fine_nine_in_ten)
+    coarsely = ", coarse alignment only" if has_fine else ""
     kpis = [
         _kpi(
             f"{advice.nine_in_ten_strehl:.2f}",
-            f"Worst Strehl ratio that 9 builds in 10 reach{estimated}",
+            f"Worst Strehl ratio that 9 builds in 10 reach{coarsely}{estimated}",
             hero=True,
         ),
-        _kpi(f"{advice.design_strehl:.3f}", "As designed (no errors)"),
-        _kpi(f"{advice.median_strehl:.2f}", f"Typical (median) build{estimated}"),
     ]
+    if has_fine:
+        kpis.append(
+            _kpi(
+                f"{advice.fine_nine_in_ten:.2f}",
+                "The same after fine alignment of the mirrors",
+                hero=True,
+            )
+        )
+    kpis += [
+        _kpi(f"{advice.design_strehl:.3f}", "As designed (no errors)"),
+        _kpi(f"{advice.median_strehl:.2f}", f"Typical (median) build{coarsely}{estimated}"),
+    ]
+    if has_fine:
+        kpis.append(_kpi(f"{advice.fine_median:.2f}", "Typical build, fine alignment"))
     if advice.diffraction_limited_share is not None:
         kpis.append(
             _kpi(
                 share_text(advice.diffraction_limited_share),
-                f"Builds diffraction-limited (Strehl ≥ {DIFFRACTION_LIMITED_STREHL:g}) everywhere",
+                f"Builds diffraction-limited (Strehl ≥ {DIFFRACTION_LIMITED_STREHL:g}) everywhere"
+                f"{coarsely}",
             )
         )
     if advice.loses_light:

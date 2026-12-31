@@ -30,7 +30,10 @@ element with ``ToleranceResult.name_of``, which knows it.
   gains at least ``AUTO_PICK_GAIN``.
 
 ``ToleranceResult.checked_parts`` says of every part on the bench what was tried on it, and what was
-taken as perfect (``tolerance_coverage``, #614).
+taken as perfect (``tolerance_coverage``, #614). Where builds lose much,
+``ToleranceResult.adjustments`` says which parts to make adjustable and what builds then
+reach (``tolerance_adjustments``, #642). Where the angles of mirrors cost ``WORTH_STREHL`` or more, the
+same builds are simulated again as fine alignment leaves them (``ToleranceResult.fine_alignment``).
 
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
@@ -64,11 +67,18 @@ from raycrafter.core.state import (
     is_beam_splitter_cube,
     is_fold_mirror,
 )
+from raycrafter.core.tolerance_adjustments import (
+    TRACED_BUILDS,
+    WORTH_STREHL,
+    AdjustmentPlan,
+    is_worth_asking,
+    plan_adjustments,
+)
 from raycrafter.core.tolerance_coverage import CheckedPart, checked_parts
 from raycrafter.core.tolerance_set import (
     SOURCE_KIND,
 )
-from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms
+from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms, fine_terms_of
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
     source_name,
@@ -93,6 +103,7 @@ PERCENTILES = (10, 50, 90)
 # While the Monte Carlo runs, the result so far is handed out every this many builds (a report
 # that fills in as it goes, #252).
 PARTIAL_EVERY_BUILDS = 100
+ADJUSTED_BUILDS = 4 * TRACED_BUILDS  # about what ``plan_adjustments`` traces, for the progress
 EVALUATION_PLANE_NOTE = (
     "Every build is judged at the evaluation plane (z = {z_mm:.1f} mm), not at the image plane, "
     "and it is the evaluation plane that is refocused: lenses behind it change nothing"
@@ -218,6 +229,8 @@ class MonteCarloResult:
     # Of each build, how far the object was moved to focus it from where the build put it, less the
     # design's own (um), where every build is focused by it (``FieldGrid.sets_object``); empty where not.
     object_change_um: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Of each build, the worst Strehl ratio with the plane judged tilted to fit it (#642)
+    tilted_plane_strehl: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -254,6 +267,7 @@ class MonteCarloResult:
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
             "worst_light_through": self.worst_through,
+            "worst_strehl_on_tilted_plane": self.tilted_plane_strehl,
         }
         if self.object_change_um.size:
             quantities["object_change_um"] = self.object_change_um
@@ -315,6 +329,13 @@ class ToleranceResult:
     checked_parts: list[CheckedPart] = field(default_factory=list)
     # Of the assemblies moved as one body, by the key of their errors (``assembly_errors``)
     body_names: dict[int, str] = field(default_factory=dict)
+    # What to make adjustable (#642); None if it was not worked out (``plan_adjustments``), as while
+    # the builds still run
+    adjustments: AdjustmentPlan | None = None
+    # The builds of ``monte_carlo`` again, their mirrors' angles as fine alignment leaves them (#642);
+    # None where that would change little, and until the first of them are done
+    fine_alignment: MonteCarloResult | None = None
+    is_complete: bool = True  # False: builds are still being simulated
 
     @property
     def unchecked_optics(self) -> list[CheckedPart]:
@@ -366,6 +387,10 @@ class ToleranceResult:
             "sensitivity": [row.to_dict() for row in self.ranked()],
             "holder_spec": [limit.to_dict() for limit in self.holder_limits],
             "monte_carlo": None if self.monte_carlo is None else self.monte_carlo.to_dict(),
+            "fine_alignment": (
+                None if self.fine_alignment is None else self.fine_alignment.to_dict()
+            ),
+            "adjustments": None if self.adjustments is None else self.adjustments.to_dict(),
             "seconds": self.seconds,
             "notes": list(self.notes),
         }
@@ -504,6 +529,8 @@ def run_tolerance_analysis(
         2 * len(alone) * (2 if not builds_only and (chosen_gaps or settings.auto_pick_gap) else 1)
         + (0 if builds_only else HOLDER_SPEC_BUILDS * len(terms))
         + 2 * builds
+        + (0 if builds_only or not builds else ADJUSTED_BUILDS)
+        + (0 if builds_only or not fine_terms_of(terms) else 2 * builds)
         + 1,
     )
 
@@ -559,12 +586,17 @@ def run_tolerance_analysis(
         if r is not None
     ]
 
-    def result_with(mc: MonteCarloResult | None) -> ToleranceResult:
+    def result_with(
+        mc: MonteCarloResult | None, fine: MonteCarloResult | None = None, is_complete: bool = True
+    ) -> ToleranceResult:
         count = sum(not r.refocus_converged for r in judged)
         total = len(judged)
         if mc is not None:
             count += mc.unconverged_builds
             total += mc.builds * (1 if mc.refocus_only_worst_strehl is None else 2)
+        if fine is not None:
+            count += fine.unconverged_builds
+            total += fine.builds
         return ToleranceResult(
             element_names=[build_name(state, index) for index in range(len(state.elements))],
             grid=grid,
@@ -584,11 +616,13 @@ def run_tolerance_analysis(
             evaluation_z_mm=evaluation_z_mm,
             checked_parts=checked_parts(state, terms, gaps),
             body_names={index: body_name(state, index) for index in bodies_toleranced(state)},
+            fine_alignment=fine,
+            is_complete=is_complete,
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:
         if on_partial is not None:
-            on_partial(result_with(so_far))
+            on_partial(result_with(so_far, is_complete=False))
 
     mc = (
         _monte_carlo(
@@ -611,8 +645,40 @@ def run_tolerance_analysis(
         if builds
         else None
     )
+    fine = None
+    fine_terms = fine_terms_of(terms)
+    if mc is not None and not builds_only and fine_terms:
+        loss = -sum(row.strehl_change for row in sensitivity if row.term.fine_tolerance is not None)
+        if loss < WORTH_STREHL:
+            work.total -= 2 * builds
+        else:
+            if on_partial is not None:
+                on_partial(result_with(mc, is_complete=False))
+            fine = _monte_carlo(
+                state,
+                grid,
+                fine_terms,
+                gaps,
+                nominal_compensated,
+                builds,
+                work,
+                lambda so_far: on_partial and on_partial(result_with(mc, so_far, False)),
+                partial_every,
+            )
+    result = result_with(mc, fine)
+    if mc is not None and not builds_only:
+        low_strehl = mc.percentiles(mc.worst_strehl)[0]
+        if is_worth_asking(nominal_compensated.worst_strehl, low_strehl):
+
+            def adjusting(text: str) -> None:
+                work.text = text
+                work.count()
+
+            result.adjustments = plan_adjustments(state, grid, adjusting)
+            result.seconds = time.monotonic() - started
+    work.done = work.total  # whatever was not needed
     work.say("Done")
-    return result_with(mc)
+    return result
 
 
 class _Work:
@@ -893,6 +959,9 @@ def _monte_carlo_result(
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         worst_through=np.array([_through(r) for r in results]),
+        tilted_plane_strehl=np.array(
+            [0.0 if r is None else r.tilted_plane_strehl for r in results]
+        ),
         object_change_um=(
             each(lambda r: (r.object_change_mm - nominal.object_change_mm) * 1e3)
             if grid.sets_object

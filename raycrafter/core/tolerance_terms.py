@@ -8,7 +8,7 @@ code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from raycrafter.core import assembly_errors
 from raycrafter.core.assembly_errors import bodies_toleranced, body_name
@@ -25,6 +25,7 @@ from raycrafter.core.tolerance_set import (
 )
 from raycrafter.core.tolerances import (
     body_tolerances,
+    has_fine_alignment,
     lens_tolerances,
     mirror_tolerances,
     return_mirror_tolerances,
@@ -60,6 +61,9 @@ class ErrorTerm:
     error: str  # a name of ``perturbation.ERROR_KINDS``
     tolerance: float
     name: str  # e.g. "AC300-100-B: decentre x"
+    # An angle of a mirror (#642): what fine alignment leaves, ``tolerance`` being what coarse alignment
+    # leaves; None for every other error
+    fine_tolerance: float | None = None
 
     def errors(self, value: float) -> dict[int, ElementErrors]:
         """The build errors with this error at ``value`` and every other at 0."""
@@ -72,7 +76,19 @@ class ErrorTerm:
             "error": self.error,
             "tolerance": self.tolerance,
             "name": self.name,
+            "fine_tolerance": self.fine_tolerance,
         }
+
+
+def fine_terms_of(terms: list[ErrorTerm]) -> list[ErrorTerm]:
+    """``terms`` with the mirrors' angles as fine alignment leaves them, in the same order, so that the
+    same random numbers draw the same builds, better aligned (#642). Empty if there are none."""
+    if all(term.fine_tolerance is None for term in terms):
+        return []
+    return [
+        term if term.fine_tolerance is None else replace(term, tolerance=term.fine_tolerance)
+        for term in terms
+    ]
 
 
 def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
@@ -128,8 +144,15 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                 continue
             for error in errors_of[name]:
                 name_of_part = build_name(state, index)
+                is_finer = has_fine_alignment(state, index, error)
                 terms.append(
-                    ErrorTerm(index, error, tolerance, f"{name_of_part}: {ERROR_WORDS[error]}")
+                    ErrorTerm(
+                        index,
+                        error,
+                        tolerance,
+                        f"{name_of_part}: {ERROR_WORDS[error]}",
+                        state.tolerances.mirror_fine_tilt_deg if is_finer else None,
+                    )
                 )
     return terms
 

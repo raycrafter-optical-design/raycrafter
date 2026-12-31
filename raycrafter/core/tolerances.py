@@ -224,7 +224,7 @@ ROUND_TURN_BASIS = "a round lens: turning it changes nothing"
 MIRROR_MET_AGAIN_BASIS = "the same mirror on the way back: its errors are those of its first pass"
 MET_AGAIN_BASIS = "the same lens on the way back: its errors are those of its first pass"
 MIRROR_MOUNT_BASIS = "assumed: a mirror is placed as well as the lenses are"
-MIRROR_TURN_BASIS = "assumed: a mirror is turned about the axis by no more than it is tipped"
+MIRROR_ANGLE_BASIS = "assumed: what coarse alignment leaves of a mirror's angles"
 MIRROR_FOCAL_LENGTH_BASIS = (
     "assumed: a typical catalogue focal length ±1% (check the vendor's spec)"
 )
@@ -461,7 +461,8 @@ def source_tolerances(state: OpticalState) -> LensTolerances:
 
 def mirror_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     """The tolerances of one mirror (#613), flat, scanning, curved or off-axis: its own where set,
-    else the lenses' mounting tolerances, the tilt for its turn about the axis, and a typical ±1 % of
+    else the lenses' decentre and gap, the design's ``mirror_coarse_tilt_deg`` for its tilt and its turn
+    about the axis (``has_fine_alignment``: what fine alignment leaves), and a typical ±1 % of
     a curved one's focal length. No vendor states how well a mirror is placed, so each basis says it
     is assumed.
 
@@ -484,8 +485,9 @@ def mirror_tolerances(state: OpticalState, element_index: int) -> LensTolerances
     defaults = {
         name: (getattr(tolerances, name), MIRROR_MOUNT_BASIS) for name in MOUNTING_TOLERANCE_NAMES
     } | {
+        "tilt_deg": (tolerances.mirror_coarse_tilt_deg, MIRROR_ANGLE_BASIS),
+        "turn_deg": (tolerances.mirror_coarse_tilt_deg, MIRROR_ANGLE_BASIS),
         "focal_length_percent": (TYPICAL_MIRROR_FOCAL_LENGTH_PERCENT, MIRROR_FOCAL_LENGTH_BASIS),
-        "turn_deg": (tolerances.tilt_deg, MIRROR_TURN_BASIS),
     }
     left_out = {"centre_thickness_mm": NOT_A_LENS_BASIS, "wedge_deg": NOT_A_LENS_BASIS}
     if not mirror.is_curved:
@@ -511,6 +513,24 @@ def mirror_tolerances(state: OpticalState, element_index: int) -> LensTolerances
         else:
             values[name], basis[name] = defaults[name]
     return LensTolerances(**values, basis=basis)
+
+
+def has_fine_alignment(state: OpticalState, element_index: int, error: str) -> bool:
+    """True if an error is an angle of a mirror that fine alignment makes smaller
+    (``ToleranceSet.mirror_fine_tilt_deg``, #642): not one with a tolerance of the mirror's own, nor of the
+    mirror that sends the light back."""
+    tolerances = state.tolerances
+    if error not in ("tilt_x_deg", "tilt_y_deg", "turn_deg") or element_index < 0:
+        return False
+    if not tolerances.mirror_fine_tilt_deg < tolerances.mirror_coarse_tilt_deg:
+        return False
+    element, places = state.elements[element_index], layout(state)
+    if not isinstance(element, PlacedMirror) or (
+        places is not None and element_index == places.mirror
+    ):
+        return False
+    own = tolerances.element_tolerances.get(element.element_id, ElementTolerances())
+    return (own.turn_deg if error == "turn_deg" else own.tilt_deg) is None
 
 
 def return_mirror_tolerances(state: OpticalState) -> LensTolerances | None:
@@ -546,13 +566,19 @@ def set_tolerances(
     return_mirror_tilt_deg: float | None = None,
     objective_decentre_mm: float | None = None,
     assemblies_as_one: bool | None = None,
+    mirror_coarse_tilt_deg: float | None = None,
+    mirror_fine_tilt_deg: float | None = None,
 ) -> None:
     """Change the design's tolerance set; each value left as None stays as it is.
 
     Parameters
     ----------
     decentre_mm, tilt_deg, gap_mm : float, optional
-        The mounting tolerances of every lens and mirror without its own (± each, >= 0).
+        The mounting tolerances of every lens without its own (± each, >= 0); decentre and gap
+        are the mirrors' too.
+    mirror_coarse_tilt_deg, mirror_fine_tilt_deg : float, optional
+        How far the angles of every mirror without its own are left off, after coarse alignment
+        only and after fine alignment (± each, >= 0). The results are given for both.
     compensator_gaps : list of int, optional
         Element indices: the gap behind each is shimmed at assembly. [] for none (then the
         image plane alone is refocused, unless ``auto_pick_gap``). A gap behind the last
@@ -602,6 +628,8 @@ def set_tolerances(
         ("source_gap_mm", source_gap_mm),
         ("return_mirror_tilt_deg", return_mirror_tilt_deg),
         ("objective_decentre_mm", objective_decentre_mm),
+        ("mirror_coarse_tilt_deg", mirror_coarse_tilt_deg),
+        ("mirror_fine_tilt_deg", mirror_fine_tilt_deg),
     ):
         if value is not None:
             setattr(tolerances, name, _checked_tolerance(name, value))
@@ -795,6 +823,8 @@ def tolerance_set_summary(state: OpticalState) -> dict:
         "decentre_mm": tolerances.decentre_mm,
         "tilt_deg": tolerances.tilt_deg,
         "gap_mm": tolerances.gap_mm,
+        "mirror_coarse_tilt_deg": tolerances.mirror_coarse_tilt_deg,
+        "mirror_fine_tilt_deg": tolerances.mirror_fine_tilt_deg,
         "compensator_gaps": compensator_gap_indices(state),
         "auto_pick_gap": tolerances.auto_pick_gap,
         "included_tolerances": list(tolerances.included_tolerances),

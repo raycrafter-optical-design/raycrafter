@@ -89,3 +89,11 @@ D: the light through the worst builds is told (card, headline, verdict) where th
 
 ### 261230 What the header of the tolerance report says (Rob)
 D: "The perfectly built design has a Strehl ratio of 0.999. Assumes ... It will need refocusing after assembly. The design includes a compensator (arrowed in the bench below) at the gap between A and B." No word of a detector (a scan lens has none) and none of the 0.8 limit there. The drawing calls the gap a compensator, not a shim.
+
+### 261231 What an alignment error is, and what to make adjustable (#642, Rob)
+D: a tolerance is an alignment error: what is left in a part once mounted and, if it can be, adjusted. The header says so. A card says which few adjustments win back most and what builds then reach.
+D: the loss is told as tilt of the focal plane (what a tilted plane wins back) and blur. The headline stays on one flat plane.
+W: a relay of two parabolas with a 7.75 mm beam read as hopeless (0.19 in 9 builds of 10), where setting the angles of the two parabolas gives about 0.9.
+N: the plan assumes aberrations measured perfectly. A finer alignment may be possible, depending on skill and equipment.
+D: mirrors' angles have numbers of their own, not the lens mount's: 10' after coarse alignment only, 3' after fine alignment (Rob; assumed, no source). Both are editable and every report where they matter shows both, on the same builds.
+W: for parabolas the alignment decides the result, so one assumed number misleads. A mirror is on a tip/tilt mount, a lens is not.

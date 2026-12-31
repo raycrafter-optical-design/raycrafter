@@ -522,7 +522,7 @@ def _method_html(result: ToleranceResult) -> str:
             else "; and an assembly moving as one body (its lenses move one by one)"
         )
         + ". Allow some margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
-        "are taken as put in place, not as aligned afterwards.",
+        "are taken as left with these errors, after any aligning.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (
@@ -597,7 +597,7 @@ def _shim_subtitle(shim: ShimAdvice) -> str:
         else f"9 builds in 10 change it by {shim.range_90_mm[0]:+.2f} to "
         f"{shim.range_90_mm[1]:+.2f} mm"
     )
-    needless = "" if shim.helps else "; it wins nothing"
+    needless = "" if shim.helps else "; it wins too little to matter"
     return f"Design length {shim.nominal_mm:.2f} mm; {moved}{needless}"
 
 

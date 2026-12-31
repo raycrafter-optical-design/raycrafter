@@ -316,6 +316,8 @@ def _tolerance_job_tools(
         return_mirror_tilt_deg: float | None = None,
         objective_decentre_mm: float | None = None,
         assemblies_as_one: bool | None = None,
+        mirror_coarse_tilt_deg: float | None = None,
+        mirror_fine_tilt_deg: float | None = None,
     ) -> dict:
         """Start run_tolerance_analysis (same arguments) in the background and return at
         once with a job_id: use this for any run longer than about 30 s, e.g. the default 500
@@ -347,6 +349,8 @@ def _tolerance_job_tools(
                 return_mirror_tilt_deg=return_mirror_tilt_deg,
                 objective_decentre_mm=objective_decentre_mm,
                 assemblies_as_one=assemblies_as_one,
+                mirror_coarse_tilt_deg=mirror_coarse_tilt_deg,
+                mirror_fine_tilt_deg=mirror_fine_tilt_deg,
             ),
             element_tolerances,
         )

@@ -496,6 +496,28 @@ class PupilWave:
             float(np.sum(weight * defocus**2)),
         )
 
+    def refocused(self, shift_mm: float) -> PupilWave:
+        """This wave at a plane ``shift_mm`` further along the axis, without tracing it again: t N is
+        added to each phase, as ``focus_parabola`` explains. P is carried along the axis, not
+        along the chief ray, so the image is off P by the tilt that leaves; ``strehl`` looks for
+        its peak there."""
+
+        def moved(wave: PupilWave) -> PupilWave:
+            def along(cosine_l: np.ndarray, cosine_m: np.ndarray) -> np.ndarray:
+                return np.sqrt(wave.image_index**2 - cosine_l**2 - cosine_m**2)
+
+            wavelets = wave.wavelet_phase_mm
+            if wavelets.size:
+                wavelets = wavelets + shift_mm * along(wave.wavelet_l, wave.wavelet_m)
+            return replace(
+                wave,
+                phase_mm=wave.phase_mm + shift_mm * along(wave.cosine_l, wave.cosine_m),
+                wavelet_phase_mm=wavelets,
+            )
+
+        points = None if self.quadrature is None else moved(self.quadrature)
+        return replace(moved(self), quadrature=points)
+
     def best_focus_offset_mm(self) -> float:
         """How far behind the image plane (mm) the RMS wavefront error is smallest: the lowest
         point of ``focus_parabola``, over the same ``nodes`` as ``rms_waves`` (so, for an uncut

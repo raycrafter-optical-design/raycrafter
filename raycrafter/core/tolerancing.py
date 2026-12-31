@@ -133,6 +133,7 @@ GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present len
 GAP_SEARCH_TOLERANCE_MM = 0.001
 OBJECT_STEP_DEPTHS, OBJECT_NEAR_DEPTHS = 4.0, 0.05  # of the object's distance (#611)
 GAP_SEARCH_MOST_STEPS = 6
+TILT_STEPS = 40  # to the best tilt of the plane judged (``_strehl_on_tilted_plane``)
 MIN_COMPENSATOR_GAP_MM = 0.1  # a shimmed gap stays this much wider than touching
 # Foci spread across their main direction by less than this share of their spread along it lie
 # on one line (``_measure_focal_surface``).
@@ -225,6 +226,10 @@ class BuildResult:
     half_field_mm : float
         Half the distance between the images of the full field in +y and -y (with scanners,
         the ends of the fast scanner's scan, in whichever direction it scans).
+    tilted_plane_strehl : float
+        The lowest Strehl ratio over the fields with the plane judged tilted to fit the build (as
+        well as refocused): what is lost beyond it is blur, and what is won by it was the tilt of
+        the focal plane (#642).
     through : numpy.ndarray
         The share of each field's light that no rim or aperture stops (0 to 1; #611).
     """
@@ -244,6 +249,7 @@ class BuildResult:
     axis_image_um: tuple[float, float] = (float("nan"), float("nan"))
     axis_angle_deg: float = float("nan")
     half_field_mm: float = float("nan")
+    tilted_plane_strehl: float = float("nan")
     through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
@@ -261,6 +267,9 @@ class BuildResult:
         unconverged = {} if self.refocus_converged else {"refocus_converged": False}
         return {
             "worst_strehl": self.worst_strehl,
+            "worst_strehl_on_tilted_plane": (
+                None if math.isnan(self.tilted_plane_strehl) else self.tilted_plane_strehl
+            ),
             "fields": [
                 {
                     "x_field": grid.points[number % len(grid.points)][0],
@@ -730,6 +739,7 @@ def _measured(
             [0.0 if wave.unavailable_reason else wave.fraction_through for wave in waves]
         ),
     )
+    result.tilted_plane_strehl = _strehl_on_tilted_plane(waves, result.worst_strehl)
     first = waves[: len(grid.points)]  # at the first wavelength
     _measure_focal_surface(result, build, first)
     axis = first[AXIS_POINT]
@@ -745,6 +755,42 @@ def _measured(
             np.hypot(*np.subtract(plus.chief_point_mm, minus.chief_point_mm))
         )
     return result
+
+
+def _strehl_on_tilted_plane(waves: list[PupilWave], on_flat_plane: float) -> float:
+    """The lowest Strehl ratio with the plane judged also tilted, as is best for the worst field:
+    never less than ``on_flat_plane``, which is what it is where a field has no light or is not
+    resolved.
+
+    The largest of the fields' variances (``PupilWave.focus_parabola``, each a parabola in where the
+    plane is at that field) is made smallest by Lawson's method: a weighted least-squares plane, the
+    weight of each field then multiplied by its variance, again and again."""
+    if len(waves) < 3 or any(w.unavailable_reason or not w.is_resolved for w in waves):
+        return on_flat_plane
+    a, b, c = np.array([wave.focus_parabola() for wave in waves]).T
+    if not np.all(c > 0.0):
+        return on_flat_plane
+    places = np.array([wave.chief_point_mm for wave in waves])
+    places = places - places.mean(axis=0)
+    basis = np.column_stack([np.ones(len(waves)), places / max(np.abs(places).max(), 1e-9)])
+    weights = np.full(len(waves), 1.0 / len(waves))
+    lowest, shifts = math.inf, np.zeros(len(waves))
+    for _step in range(TILT_STEPS):
+        root = np.sqrt(weights * c)
+        plane = np.linalg.lstsq(basis * root[:, None], -b / c * root, rcond=None)[0]
+        tried = basis @ plane
+        variance = np.maximum(a + 2.0 * b * tried + c * tried**2, 0.0)
+        if variance.max() < lowest:
+            lowest, shifts = float(variance.max()), tried
+        weights = weights * variance
+        if not weights.sum() > 0.0:
+            break
+        weights = weights / weights.sum()
+    strehls = [
+        wave.refocused(float(shift)).strehl(over_quadrature=True)[0]
+        for wave, shift in zip(waves, shifts, strict=True)
+    ]
+    return max(on_flat_plane, float(min(strehls)))
 
 
 def _measure_focal_surface(

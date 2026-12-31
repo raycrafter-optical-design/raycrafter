@@ -296,7 +296,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,
   other effects, assumptions and method (tolerances with footnote marks for their sources).
   Its top is `r.tolerance_summary`: the finding as h1 (`headline`), then the verdict card, then the design drawn with marks
-  (header: `r.tolerance_light` `light_words`, the beam's width and profile, the scanner's fill, the wavelengths; `r.tolerance_checked`, #614: `draw_checked`, arrows for each error tried and a cross on an optic taken as perfect; `checked_table_html`, a row per part; `not_checked_html`, the warning on top), "In plain terms": must do at full width (the gap to shim boxed on top, `_shim_step`; then a table with a row per part, `_holds_table`), take care and
+  (header: `r.tolerance_light` `light_words`, the beam's width and profile, the scanner's fill, the wavelengths; `r.tolerance_adjustable`, #642: what to make adjustable; `r.tolerance_checked`, #614: `draw_checked`, arrows for each error tried and a cross on an optic taken as perfect; `checked_table_html`, a row per part; `not_checked_html`, the warning on top), "In plain terms": must do at full width (the gap to shim boxed on top, `_shim_step`; then a table with a row per part, `_holds_table`), take care and
   relaxed below it (from `c.tolerance_advice`), KPIs with the 9-in-10 Strehl as hero beside the yield
   curve. A partial result (Monte Carlo under way, `MonteCarloResult.is_complete` False) gets a
   live banner and reloads itself (`live_banner_html`); `stopped_page` freezes one when a run

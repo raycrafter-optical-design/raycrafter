@@ -68,6 +68,12 @@ DEFAULT_TURN_DEG = 0.5
 # Thorlabs mount (#259), 10'.
 DEFAULT_RETURN_MIRROR_TILT_DEG = 10.0 / 60.0
 
+# How far off a mirror's angles (tip, tilt and turn) are left (#642, Rob): after coarse alignment only,
+# and after fine alignment. Assumed: no source states them. Finer may be possible, depending on
+# skill and equipment, e.g. with a wavefront sensor.
+DEFAULT_MIRROR_COARSE_TILT_DEG = 10.0 / 60.0
+DEFAULT_MIRROR_FINE_TILT_DEG = 3.0 / 60.0
+
 # The kinds of tolerance, as each lens's are named (``ElementTolerances``), and the errors of
 # ``perturbation.ElementErrors`` each one draws (a decentre is one in x and one in y).
 TOLERANCE_NAMES = (
@@ -169,6 +175,10 @@ class ToleranceSet:
         its lenses by less against each other (``assembly_errors``); False: each lens on its own.
     return_mirror_tilt_deg : float
         How far the mirror that sends the light back may be turned, about x and about y each.
+    mirror_coarse_tilt_deg, mirror_fine_tilt_deg : float
+        How far the angles (tip, tilt and turn) of every mirror without its own are left off, after
+        coarse alignment only and after fine alignment. The analysis uses the first throughout, and
+        simulates its builds again with the second (#642).
     included_tolerances : list of str
         The kinds of tolerance (``INCLUDED_NAMES``: ``TOLERANCE_NAMES`` and ``SOURCE_KIND``) the
         analysis draws errors from.
@@ -200,6 +210,8 @@ class ToleranceSet:
     return_mirror_tilt_deg: float = DEFAULT_RETURN_MIRROR_TILT_DEG
     objective_decentre_mm: float = DEFAULT_OBJECTIVE_DECENTRE_MM
     assemblies_as_one: bool = False
+    mirror_coarse_tilt_deg: float = DEFAULT_MIRROR_COARSE_TILT_DEG
+    mirror_fine_tilt_deg: float = DEFAULT_MIRROR_FINE_TILT_DEG
 
 
 def tolerance_set_from_dict(data: dict) -> ToleranceSet:
@@ -232,7 +244,16 @@ SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
 RETURN_MIRROR_FILE_KEY = "return_mirror_tilt_deg"
 OBJECTIVE_FILE_KEY = "objective_decentre_mm"  # likewise (#611)
 ASSEMBLIES_FILE_KEY = "assemblies_as_one"  # likewise (#611)
-OPTIONAL_FILE_KEYS = (RETURN_MIRROR_FILE_KEY, OBJECTIVE_FILE_KEY, ASSEMBLIES_FILE_KEY)
+MIRROR_FILE_DEFAULTS = {  # likewise (#642)
+    "mirror_coarse_tilt_deg": DEFAULT_MIRROR_COARSE_TILT_DEG,
+    "mirror_fine_tilt_deg": DEFAULT_MIRROR_FINE_TILT_DEG,
+}
+OPTIONAL_FILE_KEYS = (
+    RETURN_MIRROR_FILE_KEY,
+    OBJECTIVE_FILE_KEY,
+    ASSEMBLIES_FILE_KEY,
+    *MIRROR_FILE_DEFAULTS,
+)
 ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
 OPTIONAL_ELEMENT_FILE_KEYS = ("turn_deg",)  # added in #402
 
@@ -279,6 +300,11 @@ def tolerances_to_file(
             else {}
         ),
         **({ASSEMBLIES_FILE_KEY: True} if tolerances.assemblies_as_one else {}),
+        **{
+            key: getattr(tolerances, key)
+            for key, default in MIRROR_FILE_DEFAULTS.items()
+            if getattr(tolerances, key) != default
+        },
     }
 
 
@@ -321,6 +347,9 @@ def tolerances_from_file(data: object, element_ids: list[str], where: str) -> To
         tolerances.assemblies_as_one = _flag(
             entries[ASSEMBLIES_FILE_KEY], f"{where} {ASSEMBLIES_FILE_KEY}"
         )
+    for key in MIRROR_FILE_DEFAULTS:
+        if key in entries:
+            setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
     for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
         here = f"{where} elements {number}"
         # A file from before the turn tolerance (#402) has none: the lens takes the default

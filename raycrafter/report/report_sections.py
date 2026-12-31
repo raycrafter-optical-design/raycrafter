@@ -68,7 +68,7 @@ TOLERANCE_SECTIONS = (
     ("method", "Method"),
 )
 TOLERANCE_CARDS_OF_SECTION = {
-    "verdict": ("tol_verdict", "tol_design", "tol_yield"),
+    "verdict": ("tol_verdict", "tol_design", "tol_yield", "tol_adjust"),
     "errors": ("tol_ranked", "tol_holder"),
     "builds": ("tol_light", "tol_focal", "tol_shim", "tol_other"),
     "method": ("tol_method",),

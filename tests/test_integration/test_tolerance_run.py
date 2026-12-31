@@ -200,10 +200,27 @@ def test_a_gap_that_wins_nothing_need_not_be_adjustable(shimmed_run):
         page = build_tolerance_report(shown, "Pair", state)
         columns = verdict_columns(page)
         assert "Shim the gap" not in columns["must"]
-        assert "need not be adjustable: setting it wins nothing" in columns["relaxed"]
+        assert "need not be adjustable: setting it wins too little to matter" in columns["relaxed"]
         assert ("it ran to the end of the range" in columns["relaxed"]) == at_limit
         assert "The only adjustment needed after assembly" in page
-        assert "but adjusting this gains nothing." in page
+        assert "but adjusting this gains too little to matter." in page
+
+
+def test_a_gain_that_is_only_chance_is_no_reason_to_shim(shimmed_run):
+    """#641: a shim that helps some builds and harms as many can still move a percentile."""
+    _state, result = shimmed_run
+    generator = np.random.default_rng(1)
+    refocused = generator.uniform(0.1, 0.6, 80)
+
+    def helps(shimmed):
+        monte_carlo = replace(
+            result.monte_carlo, worst_strehl=shimmed, refocus_only_worst_strehl=refocused
+        )
+        return advise(replace(result, monte_carlo=monte_carlo)).shims[0].helps
+
+    chance = [helps(refocused + generator.normal(0.0, 0.03, 80)) for _run in range(20)]
+    assert sum(chance) <= 2
+    assert helps(refocused + 0.05) and not helps(refocused + 0.015)
 
 
 def test_a_gap_worth_setting_is_named_as_the_compensator(shimmed_run):

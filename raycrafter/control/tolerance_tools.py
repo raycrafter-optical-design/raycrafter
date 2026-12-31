@@ -95,11 +95,16 @@ class ToleranceTools:
         return_mirror_tilt_deg: float | None = None,
         objective_decentre_mm: float | None = None,
         assemblies_as_one: bool | None = None,
+        mirror_coarse_tilt_deg: float | None = None,
+        mirror_fine_tilt_deg: float | None = None,
     ) -> dict:
         """Change the design's saved tolerance set; what is left out stays as it is.
 
         decentre_mm, tilt_deg (degrees: 3 arcminutes is 0.05) and gap_mm are the mounting
-        tolerances of every lens and mirror without its own. mount sets those three by kind of mount:
+        tolerances of every lens without its own (decentre and gap: of every mirror too).
+        mirror_coarse_tilt_deg and mirror_fine_tilt_deg: how far a mirror's angles are left off after
+        coarse alignment only (10 arcminutes) and after fine alignment (3); results are given for both,
+        and finer may be possible, depending on skill and equipment. mount sets those three by kind of mount:
         thorlabs_parts (the default: SM lens tubes) or
         custom_machined (bores and holders); one given too replaces the mount's. compensator_gaps: element indices whose
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
@@ -131,6 +136,8 @@ class ToleranceTools:
             return_mirror_tilt_deg=return_mirror_tilt_deg,
             objective_decentre_mm=objective_decentre_mm,
             assemblies_as_one=assemblies_as_one,
+            mirror_coarse_tilt_deg=mirror_coarse_tilt_deg,
+            mirror_fine_tilt_deg=mirror_fine_tilt_deg,
         )
         return self.get_tolerances()
 
@@ -190,6 +197,8 @@ class ToleranceTools:
         return_mirror_tilt_deg: float | None = None,
         objective_decentre_mm: float | None = None,
         assemblies_as_one: bool | None = None,
+        mirror_coarse_tilt_deg: float | None = None,
+        mirror_fine_tilt_deg: float | None = None,
     ) -> dict:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
@@ -207,7 +216,13 @@ class ToleranceTools:
         must / care / relaxed, shims with the gap change covering 90 and 95 % of builds (helps
         false: it need not be adjustable; at_limit_share: builds at the end of the range tried),
         focal-plane tilt and edge defocus, image shift, refocus_range_90_um: the focus travel
-        from where the build puts the image plane), sensitivity (each
+        from where the build puts the image plane; untilted_nine_in_ten and untilted_median: the
+        builds with the tilt of the focal plane taken out, the rest of the loss being blur),
+        adjustments (which few parts to make adjustable, travel and precision in degrees or mm, and
+        what builds then reach; null if builds lose too little to ask), fine_alignment (as
+        monte_carlo, which has the mirrors' angles as coarse alignment leaves them, but after fine
+        alignment; null where it would change little; advice has fine_nine_in_ten and fine_median),
+        sensitivity (each
         error alone at ± its tolerance, costliest first: strehl_change with the compensators
         and refocus_only_strehl_change, focal_tilt_mrad, axis_image_shift_um, ...),
         holder_spec (each error's limit for a drop of strehl_drop; null = none within 16x),
@@ -234,6 +249,8 @@ class ToleranceTools:
                 return_mirror_tilt_deg=return_mirror_tilt_deg,
                 objective_decentre_mm=objective_decentre_mm,
                 assemblies_as_one=assemblies_as_one,
+                mirror_coarse_tilt_deg=mirror_coarse_tilt_deg,
+                mirror_fine_tilt_deg=mirror_fine_tilt_deg,
             ),
             element_tolerances,
         )

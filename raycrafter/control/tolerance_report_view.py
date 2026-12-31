@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from raycrafter.core.tolerance_set import (
+    DEFAULT_MIRROR_COARSE_TILT_DEG,
+    DEFAULT_MIRROR_FINE_TILT_DEG,
     DEFAULT_OBJECTIVE_DECENTRE_MM,
     DEFAULT_RETURN_MIRROR_TILT_DEG,
 )
@@ -119,10 +121,12 @@ ReportSource = Callable[[], ReportSnapshot]
 def without_builds(result: dict) -> dict:
     """A tolerance result without every build's values (``monte_carlo["per_build"]``); the
     percentiles, yields, minima and maxima stay. The input is not changed."""
-    monte_carlo = result.get("monte_carlo")
-    if monte_carlo is None or "per_build" not in monte_carlo:
-        return result
-    return {**result, "monte_carlo": {k: v for k, v in monte_carlo.items() if k != "per_build"}}
+    shorter = {
+        name: {key: value for key, value in builds.items() if key != "per_build"}
+        for name in ("monte_carlo", "fine_alignment")
+        if "per_build" in (builds := result.get(name) or {})
+    }
+    return {**result, **shorter} if shorter else result
 
 
 def design_changes(then: dict, now: dict) -> list[str]:
@@ -222,6 +226,8 @@ def _comparable(design: dict) -> dict:
             "return_mirror_tilt_deg": DEFAULT_RETURN_MIRROR_TILT_DEG,
             "objective_decentre_mm": DEFAULT_OBJECTIVE_DECENTRE_MM,
             "assemblies_as_one": False,
+            "mirror_coarse_tilt_deg": DEFAULT_MIRROR_COARSE_TILT_DEG,
+            "mirror_fine_tilt_deg": DEFAULT_MIRROR_FINE_TILT_DEG,
             **tolerances,
             "element_tolerances": {
                 position[element_id]: values

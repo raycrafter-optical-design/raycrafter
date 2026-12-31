@@ -11,11 +11,12 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.tolerance_analyses import ToleranceResult
-from raycrafter.report.charts import DASHED, DOTTED, SOLID, Chart, Reference, Series
+from raycrafter.report.charts import DASH_DOT, DASHED, DOTTED, SOLID, Chart, Reference, Series
 from raycrafter.report.tolerance_figures import (
     COMPENSATED,
     DESIGN,
     DIFFRACTION_LIMITED_STREHL,
+    FINE_ALIGNMENT,
     RANKED_ROWS,
     REFOCUS_ONLY,
     short_name,
@@ -28,7 +29,11 @@ def yield_chart(result: ToleranceResult) -> Chart | None:
     monte_carlo = result.monte_carlo
     if monte_carlo is None:
         return None
-    curves = [(monte_carlo.worst_strehl, COMPENSATED, SOLID, "with compensators")]
+    fine = result.fine_alignment
+    label = "with compensators" if fine is None else "coarse alignment only"
+    curves = [(monte_carlo.worst_strehl, COMPENSATED, SOLID, label)]
+    if fine is not None:
+        curves.append((fine.worst_strehl, FINE_ALIGNMENT, DASH_DOT, "fine alignment"))
     if monte_carlo.refocus_only_worst_strehl is not None:
         curves.append((monte_carlo.refocus_only_worst_strehl, REFOCUS_ONLY, DASHED, "refocus only"))
     series, lowest = [], DIFFRACTION_LIMITED_STREHL

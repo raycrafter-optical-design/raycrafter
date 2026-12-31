@@ -43,6 +43,23 @@ TOLERANCE_EXPLANATIONS = {
             "criterion: an RMS wavefront error of about 1/14 of a wave).",
         ],
     ),
+    "tol_adjust": (
+        "What to make adjustable",
+        [
+            "Every tolerance here is an <b>alignment error</b>: what is left in a part once it is "
+            "mounted and, if it can be, adjusted. The rest of the report takes the parts as left "
+            "there. This card asks what builds reach if a few parts are then set by looking at the "
+            "image.",
+            "Starting from the focus alone, the adjustment that helps most is added, then the next "
+            "beside it, until none adds enough to be worth it. A mirror's tip and tilt count as "
+            "one (an ordinary mirror mount), its turn about the light as another; a lens can be "
+            "centred, and a gap set. Errors of different parts can cancel, so a few adjustments "
+            "often make up for parts that are not adjustable.",
+            "<b>Travel</b> is enough for 95 % of builds. <b>Set to within</b> is the coarsest "
+            "setting that costs no more than 0.01, with the others at their best; the part must "
+            "also stay there. The aberrations of every field are taken as measured perfectly.",
+        ],
+    ),
     "tol_yield": (
         "How good real builds are",
         [
@@ -50,6 +67,12 @@ TOLERANCE_EXPLANATIONS = {
             "that 9 builds in 10 reach or beat. Beside it: the design itself, the typical "
             "(median) build, the share of builds diffraction-limited everywhere, and how far "
             "any gap worth shimming has to move.",
+            "Where the angles of mirrors matter, there are two results: after <b>coarse alignment "
+            "only</b>, and after <b>fine alignment</b>. They are the same simulated builds, with the "
+            "mirrors' angles made smaller, so the difference is what the alignment is worth. How "
+            "far off each leaves a mirror is assumed, and can be changed in the dialog. Finer "
+            "alignment may be possible, depending on skill and equipment, such as a wavefront "
+            "sensor. All else on the page is for coarse alignment.",
             "Many builds are simulated, each with every error drawn at random within its "
             "tolerance (the Monte Carlo). The curve gives, for each Strehl ratio along the "
             "bottom, the share of builds whose <b>worst field</b> is at least that good.",
