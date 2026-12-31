@@ -1,7 +1,7 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.scene_camera`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
 Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
@@ -82,6 +82,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `cube_ways(state)` (shares, `c.polarisation`; no trace; a cube that sends all one way is left out), `ways_drawing` (straight, or folded with `legs`), `aside_in_space` (3D).
   **Rule**: a cube is its own mirror image in its diagonal, so on the leg behind it the other way out is always towards `turn_deg`, whether the design turns or not; a ray's stub is the mirror image of how it goes on. Light going back along the design's own (to the source) has
   an arrow, no lines (`_is_along_the_path`); out of the page: a ring with a cross or dot. Drawn by `g.cube_ways_marks`, `r.cube_ways_figure`, `c.scene.cube_way_objects` (dashes cut from lines, paler colour: the viewers have neither dashes nor see-through lines; no words). On a long bench the report's words would lie over each other: `r.tag_placement.move_if_covered` then moves them, once the tags are placed (`clear_cube_words`). Tests: unit `test_cube_ways`.
+- `c.scene_camera`: where a 3D view looks from, for `g.view_3d` and `r.viewer_3d`: a bench folded upwards lies on its
+  side in the opening view (`is_tall`, `to_view`), at the angle that shows it largest (`opening_view`, `best_oblique_angles`).
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
@@ -140,8 +142,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it and its bound is over 0.01; at most 0.01 it is 0, graded as such and read "≈ 0 (< 0.01)", `worst_strehl_text`; NaN, not known to be below 0.01, stays the worst, its sentence giving the bound, `bound_sentence_text`; ties of 0 go to the lowest bound; the comparison table shows 0 so and never marks it best, #551) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
-  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
-  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
+  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (nothing but plain ideal lenses focuses; one with aberrations, #323, or a curved mirror does not count) grey the spot,
+  focus, Strehl and transmission indicators; `lenses_without_glass` (ideal lenses, mirrors or not) the transmission alone; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
   (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
   they are of the ballistic light, and "Light through" is grey (`PHANTOM_LIGHT_THROUGH`: it would contradict the phantom's number); the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and

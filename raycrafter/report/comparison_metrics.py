@@ -30,6 +30,7 @@ from raycrafter.report.phantom_report import phantom_result, usable
 from raycrafter.report.report_header import (
     airy_scale,
     ideal_lenses_only,
+    lenses_without_glass,
     worst_spot,
     worst_strehl,
     worst_strehl_text,
@@ -232,6 +233,8 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
+    if lenses_without_glass(state):
+        return values
     # Without a microscope objective's own losses, as the design report has it (#429).
     objective = objective_to_leave_out(at_image.state)
     transmission = at_image.compute_transmission(objective)

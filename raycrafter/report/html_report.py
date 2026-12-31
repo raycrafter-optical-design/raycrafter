@@ -580,6 +580,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
+    without_glass = report_header.lenses_without_glass(state)
     field_names = [
         f"{field_name(index)} at {field_position_text(light)}"
         for index, light in enumerate(state.fields)
@@ -595,6 +596,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings=warnings,
         has_stop=stop is not None,
         ideal_only=ideal_only,
+        without_glass=without_glass,
         objective_left_out=objective_not_counted,
         field_name=field_name(state.selected_field_index),
         image_spot=spot,
@@ -629,6 +631,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
+            without_glass=without_glass,
             objective_left_out=objective_not_counted,
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,

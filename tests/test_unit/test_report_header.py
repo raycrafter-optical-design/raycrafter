@@ -8,7 +8,10 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import OpticalModel
+from raycrafter.core.examples import parabolic_scan_engine
+from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.report import build_report_html, report_header
+from raycrafter.report.comparison_metrics import TRANSMISSION, design_metrics
 from raycrafter.report.report_header import BEYOND, NEAR, UNASSESSED, WITHIN
 
 
@@ -287,3 +290,27 @@ def test_a_design_with_every_field_on_the_axis_is_judged_on_the_axis_only():
     on_axis = report_header.vignetting_indicator(light, 0.0)
     assert on_axis.status == WITHIN and "on the axis" in on_axis.sentence
     assert report_header.vignetting_indicator(light).status == BEYOND
+
+
+def test_parabolas_beside_an_ideal_lens_are_judged_but_no_glass_is():
+    """Off-axis parabolas have aberrations, so the spot, focus and Strehl ratio mean something
+    though the only lens is ideal; with no real glass the transmission does not."""
+    state = parabolic_scan_engine()
+    lens_z = state.elements[-1].z  # an ideal scan lens, where the example has an aperture
+    state.elements[-1] = make_paraxial_lens(100.0, lens_z, diameter_mm=70.0)
+    state.image_z = lens_z + 100.0
+    assert state.lenses and all(lens.is_paraxial for lens in state.lenses)
+    assert not report_header.ideal_lenses_only(state)
+    assert report_header.lenses_without_glass(state)
+    model = OpticalModel(empty=True)
+    model.state = state
+    page = build_report_html(model)
+    statuses = dict(
+        re.findall(r'<b>([^<]+)</b><span class="word">([^<]+)</span>', page.split("<details")[0])
+    )
+    assert all(statuses[name] != "Not assessed" for name in ("Spot size", "Focus", "Wavefront"))
+    assert statuses[report_header.TRANSMISSION_NAME] == "Not assessed"
+    assert "Worst Strehl ratio</span>" in page
+    assert f"{report_header.TRANSMISSION_NAME}</span>" not in page.split("<details")[0]
+    figures = design_metrics(model.state)
+    assert "RMS spot radius (worst field)" in figures and TRANSMISSION not in figures

@@ -21,6 +21,7 @@ import json
 from importlib import resources
 
 from raycrafter.core.scene import STANDARD_VIEWS, Scene, scene_to_dict
+from raycrafter.core.scene_camera import DEFAULT_VIEW, opening_view
 
 # The names the viewer script imports, and the packaged files that provide them.
 THREE_MODULES = {
@@ -40,6 +41,10 @@ def json_for_script(data: object) -> str:
     # the real end, so no "<" is written as itself (JSON reads "\u003c" as "<").
     return json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
+
+# The box the view is drawn in, width over height, on a full-width page (``report.css``): the
+# opening angles are chosen for it, and the script then fits the distance to the real box.
+VIEWER_ASPECT = 2.8
 
 # What the layer buttons switch, by the kinds of scene object (``core.scene``) each holds.
 LAYERS = {
@@ -92,7 +97,9 @@ def packed_script_html(name: str, text: str) -> str:
 
 def scripts_html(scene: Scene) -> str:
     """The data and scripts that fill in the view; they go at the end of the page."""
-    data = {**scene_to_dict(scene), "views": STANDARD_VIEWS}
+    lying, azimuth_deg, elevation_deg = opening_view(scene, VIEWER_ASPECT)
+    views = {**STANDARD_VIEWS, DEFAULT_VIEW: (azimuth_deg, elevation_deg)}
+    data = {**scene_to_dict(scene), "views": views, "opening_view_lies": lying}
     packed = [
         packed_script_html(name, read_asset(file_name)) for name, file_name in THREE_MODULES.items()
     ]

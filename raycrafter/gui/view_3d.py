@@ -13,7 +13,8 @@ The camera is a turntable: it goes round and up and down, but OpenGL's up stays 
 screen. A design folded upwards (a periscope) is then taller than it is wide whatever the
 angle, and would fill a wide window badly. So the opening view (``DEFAULT_VIEW``) lays such
 a design on its side, turning it a quarter turn about the optical axis (``lying``); the
-named views (Side, Top, End) always show it upright, as their names say.
+named views (Side, Top, End) always show it upright, as their names say. The arithmetic is in
+``raycrafter.core.scene_camera``, shared with the HTML report.
 """
 
 from __future__ import annotations
@@ -42,18 +43,20 @@ from raycrafter.core.scene import (
     Scene,
     SceneObject,
 )
+from raycrafter.core.scene_camera import (
+    DEFAULT_VIEW,
+    FIELD_OF_VIEW_DEG,
+    best_oblique_angles,
+    fitting_distance,
+    is_tall,
+    to_view,
+)
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, CONTROL_GAP_PX, rounded_button
 from raycrafter.gui.tool_icons import attach_icon, detach_icon
 
-DEFAULT_VIEW = "3D"
 DETACH_TIP = "Detach: show the 3D view in its own window"
 ATTACH_TIP = "Attach: put the 3D view back in the main window"
 ICON_BUTTON_EXTRA_WIDTH_PX = 6  # the icon button is a little wider than it is high
-FIELD_OF_VIEW_DEG = 30.0  # horizontal; narrow, so that a long bench is not much distorted
-FIT_MARGIN = 1.08  # room left round the scene when a view is chosen
-OBLIQUE_MIN_TURN_DEG = 20.0  # least turn from the side view that still looks 3D
-OBLIQUE_MIN_ELEVATION_DEG = 15.0
-LONG_SIDE_MAX_TURN_DEG = 60.0  # how far the scene's long side may turn from across the window
 LINE_WIDTH_PX = {
     LENS: 1.5,
     APERTURE: 1.5,
@@ -258,80 +261,6 @@ class View3D(QWidget):
         self.gl_view.setCameraPosition(
             pos=QVector3D(*centre), distance=distance, azimuth=azimuth, elevation=elevation
         )
-
-
-def to_view(points: np.ndarray, lying: bool = False) -> np.ndarray:
-    """Bench coordinates (x, y, z) as OpenGL's (z, x, y): the axis across, y up.
-
-    Lying, the bench is turned a quarter turn about its axis, to OpenGL's (z, y, -x): x up.
-    """
-    points = np.asarray(points)
-    if lying:
-        return np.stack([points[..., 2], points[..., 1], -points[..., 0]], axis=-1)
-    return points[..., [2, 0, 1]]
-
-
-def is_tall(scene: Scene) -> bool:
-    """True if the scene reaches further up and down (bench y) than sideways (bench x): a
-    design folded upwards, which the opening view lays on its side."""
-    low, high = scene.bounds()
-    return bool(high[1] - low[1] > high[0] - low[0])
-
-
-def best_oblique_angles(corners: np.ndarray, aspect: float) -> tuple[float, float]:
-    """The oblique (azimuth, elevation) in degrees that shows the scene largest in the window.
-
-    The scene's longer horizontal side (the axis, or the way a folded bench runs) is kept
-    within ``LONG_SIDE_MAX_TURN_DEG`` of lying across the window: seen end-on, a long bench
-    would fit very small distances but hide its length. Within that, the angles that still
-    look three-dimensional (some elevation, and some turn away from the side view) are
-    searched for the smallest fitting distance, which depends on the window's aspect ratio.
-    The camera is always upright, on the bench's -y side. Ties go to the standard view's
-    angles.
-    """
-    standard_azimuth, standard_elevation = STANDARD_VIEWS[DEFAULT_VIEW]
-    best = (standard_azimuth, standard_elevation)
-    best_distance = fitting_distance(corners, *best, aspect)
-    extent = corners.max(axis=0) - corners.min(axis=0)
-    long_side = np.array([1.0, 0.0]) if extent[0] >= extent[1] else np.array([0.0, 1.0])
-    for azimuth in np.arange(-175.0, -4.0, 5.0):  # -90 is the side view
-        if abs(azimuth + 90.0) < OBLIQUE_MIN_TURN_DEG:
-            continue
-        right = np.array([-np.sin(np.radians(azimuth)), np.cos(np.radians(azimuth))])
-        if abs(long_side @ right) < np.cos(np.radians(LONG_SIDE_MAX_TURN_DEG)):
-            continue
-        for elevation in np.arange(OBLIQUE_MIN_ELEVATION_DEG, 61.0, 5.0):
-            distance = fitting_distance(corners, azimuth, elevation, aspect)
-            if distance < best_distance * 0.98:  # a clear gain, not noise
-                best, best_distance = (float(azimuth), float(elevation)), distance
-    return best
-
-
-def fitting_distance(
-    corners: np.ndarray, azimuth_deg: float, elevation_deg: float, aspect: float
-) -> float:
-    """How far the camera must be from the centre to see every corner.
-
-    ``corners`` are the corners of the scene's bounding box relative to the point looked at,
-    in OpenGL coordinates; ``aspect`` is the window's width over its height.
-    """
-    azimuth, elevation = np.radians(azimuth_deg), np.radians(elevation_deg)
-    to_camera = np.array(
-        [
-            np.cos(elevation) * np.cos(azimuth),
-            np.cos(elevation) * np.sin(azimuth),
-            np.sin(elevation),
-        ]
-    )
-    right = np.array([-np.sin(azimuth), np.cos(azimuth), 0.0])
-    up = np.cross(to_camera, right)
-    tan_half_width = np.tan(np.radians(FIELD_OF_VIEW_DEG) / 2.0)
-    tan_half_height = tan_half_width / aspect
-    # A corner nearer the camera than the centre needs that much more distance.
-    needed = np.maximum(
-        np.abs(corners @ right) / tan_half_width, np.abs(corners @ up) / tan_half_height
-    )
-    return float(FIT_MARGIN * np.max(needed + corners @ to_camera))
 
 
 def gl_items(part: SceneObject, lying: bool = False) -> list:
