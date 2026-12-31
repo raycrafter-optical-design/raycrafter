@@ -25,6 +25,7 @@ INPUTS = {
     "remote_focusing": {"system": "matched_pair", "mirror_mm": 0.05, "scan_um": 50.0},
     "remote_focusing_play": {"magnification": 1.05, "mirror_mm": 0.03, "beam_mm": 8.0},
     "beam_expander": {"part": "GBE02-B", "focus_mm": 0.05},
+    "tunable_lens": {"power_dpt": -1.5, "liquid_mm": 5.0, "facing": "membrane_last"},
     "cage_cube": {
         "part": "DFM2",
         "insert": "dichroic_passes",

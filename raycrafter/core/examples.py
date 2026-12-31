@@ -25,6 +25,7 @@ from raycrafter.core import (
     focusing,
     gap_optimisation,
     gaps,
+    instruments,
     key_planes,
     light_guide,
     media,
@@ -36,13 +37,14 @@ from raycrafter.core import (
     polarisation_plates,
     scanner_parts,
     scanners,
+    tunable_lens,
     windows,
 )
 from raycrafter.core import parabolic_scan_engine as pse
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.opening_view import SCAN_FOOTPRINT_VIEW, OpeningView
 from raycrafter.core.overlays import compute_annotations
-from raycrafter.core.placement import make_lens, make_paraxial_lens
+from raycrafter.core.placement import make_ideal_relay_lens, make_lens, make_paraxial_lens
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -80,6 +82,34 @@ POWER_PLATE_Z_MM = 40.0
 POWER_CUBE_Z_MM = 70.0
 POWER_CARD_Z_MM = 150.0
 POWER_COATING = "Thorlabs A"  # for the red laser
+# The light-sheet microscope with a tunable lens (Fahrbach et al. 2013). From the paper: the 10x/0.3
+# water objective, the 100 mm relay lenses, the ETL's focal lengths of about 40 to 140 mm and its
+# offset lens of -75 mm. The ETL's inside is that of the public datasheet of a 10 mm ETL.
+ETL_OBJECTIVE_FOCAL_LENGTH_MM = 20.0  # 10x with a tube lens of 200 mm, as Leica's are
+ETL_TUBE_FOCAL_LENGTH_MM = 200.0
+ETL_OBJECTIVE_NA = 0.3
+ETL_RELAY_FOCAL_LENGTH_MM = 100.0
+ETL_RELAY_PART, ETL_OFFSET_PART = "AC254-100-A", "LC1582-A"
+ETL_WATER_INDEX = 1.3355  # at 520 nm, 20 °C
+ETL_OFFSET_FOCAL_LENGTH_MM = 75.0  # diverging
+OFFSET_LENS_TO_ETL_MM = 5.0  # not in the paper
+ETL_FIELD_MM = 0.3
+ETL_START_POWER_DPT = 11.87
+ETL_NM = 520.0  # about where the green light of GFP is
+ETL_LIQUID_MM, ETL_WINDOW_MM = 2.65, 0.5
+ETL_LENS = {
+    "min_power_dpt": 7.0,
+    "max_power_dpt": 25.0,
+    "diameter_mm": 10.0,
+    "liquid_index": 1.3,
+    "liquid_abbe": 100.0,
+    "liquid_mm": ETL_LIQUID_MM,
+    "air_mm": 5.0,
+    "window_mm": ETL_WINDOW_MM,
+    "window_glass": "N-BK7",
+    "facing": tunable_lens.MEMBRANE_LAST,
+    "wavelength_nm": ETL_NM,
+}
 SAME_SURFACE_MM = 1e-6  # vertices this close, in RayCrafter's bench and Optiland's, are one surface
 
 
@@ -612,6 +642,84 @@ def two_photon_cousa() -> OpticalState:
     return state
 
 
+def light_sheet_tunable_lens() -> OpticalState:
+    """The detection path of a light-sheet microscope focused by a tunable lens (ETL), after Fahrbach
+    et al., "Rapid 3D light-sheet microscopy with a tunable lens", Opt. Express 21, 21010 (2013).
+
+    A 10x/0.3 objective in water and its tube lens (both ideal) make an image, which a 4f relay of two
+    100 mm achromats passes on to the camera (the image plane). The ETL is half way along the relay,
+    where the objective's back focal plane is imaged, with an offset lens of -75 mm in front of it,
+    so that the pair can converge or diverge the light. Changing the ETL's power moves the plane in
+    the sample that is in focus on the camera, and hardly changes the magnification:
+    "Put source on focus" goes to it. The ETL starts where the camera sees the plane at the
+    objective's own focus.
+
+    The paper does not give the distances, the tube lens, which part the offset lens is or which side
+    of the ETL it is on; those here are ours. The distances are those of a 4f system. The offset
+    lens is in front, as the paper's magnification is 9.0, below the objective's 10: the other way
+    round it would be above.
+    """
+    sample_z = OBJECT_Z_MM
+    objective_z = sample_z + ETL_OBJECTIVE_FOCAL_LENGTH_MM * ETL_WATER_INDEX
+    tube_z = objective_z + ETL_OBJECTIVE_FOCAL_LENGTH_MM + ETL_TUBE_FOCAL_LENGTH_MM
+    state = OpticalState(
+        elements=[
+            make_ideal_relay_lens(ETL_OBJECTIVE_FOCAL_LENGTH_MM, objective_z, 16.0),
+            make_ideal_relay_lens(ETL_TUBE_FOCAL_LENGTH_MM, tube_z, 30.0),
+        ],
+        fields=[
+            ObjectPoint(
+                height_y_mm=height_mm, numerical_aperture=ETL_OBJECTIVE_NA, wavelength_nm=ETL_NM
+            )
+            for height_mm in (0.0, ETL_FIELD_MM)
+        ],
+        source_z=sample_z,
+        source_gap_locked=False,
+        source_medium="WATER",
+        colour_rule=ColourRule.ANGLE,
+    )
+    state.elements[0].label, state.elements[1].label = "Objective", "Tube lens"
+    # The first achromat makes the light parallel, so its more curved face is behind.
+    image_z = tube_z + ETL_TUBE_FOCAL_LENGTH_MM
+    for flipped in (True, False):
+        relay_lens = _catalogue_lens(ETL_RELAY_PART, flipped=flipped)
+        before_mm, behind_mm = _focal_distances_mm(relay_lens, ETL_NM)
+        relay_lens.z = image_z + before_mm
+        state.elements.append(relay_lens)
+        pupil_z = relay_lens.back_z + behind_mm  # of the first: where the ETL goes
+        image_z = pupil_z  # the second's front focus is there too, and its back one is the camera
+        if flipped:
+            membrane_z = pupil_z
+    state.image_z = image_z
+    # The membrane is behind the liquid, on the side where the light is nearly parallel. The offset
+    # lens moves the image of the objective's back focal plane a little further on (1/a - 1/b = 1/75).
+    etl_glass_mm = ETL_LIQUID_MM + ETL_WINDOW_MM
+    offset_lens = _catalogue_lens(ETL_OFFSET_PART)
+    from_offset_mm = offset_lens.thickness + OFFSET_LENS_TO_ETL_MM + etl_glass_mm
+    membrane_z += from_offset_mm**2 / ETL_OFFSET_FOCAL_LENGTH_MM
+    front_z = membrane_z - etl_glass_mm
+    offset_lens.z = front_z - OFFSET_LENS_TO_ETL_MM - offset_lens.thickness
+    offset_lens.label = "Offset lens"
+    placement.insert_elements(state, [offset_lens])
+    etl_id = instruments.add_instrument(
+        state, tunable_lens.KIND_NAME, {**ETL_LENS, "power_dpt": ETL_START_POWER_DPT}, front_z
+    )
+    state.assembly_names[etl_id] = "ETL"
+    return state
+
+
+def _focal_distances_mm(lens: PlacedLens, wavelength_nm: float) -> tuple[float, float]:
+    """From a lens's front focus to its front, and from its back to its back focus (mm)."""
+    alone = OpticalState(elements=[lens], fields=[BeamField(wavelength_nm=wavelength_nm)])
+    distances_mm = {
+        plane.kind: plane.distance_mm for plane in key_planes.own_focal_planes(alone, 0)
+    }
+    before_mm = distances_mm[key_planes.FRONT_FOCAL]
+    behind_mm = distances_mm[key_planes.REAR_FOCAL]
+    assert before_mm is not None and behind_mm is not None  # a lens's focal points have one
+    return before_mm, behind_mm
+
+
 def laser_power_control() -> OpticalState:
     """Setting a laser's power with a half-wave plate and a polarising cube (#592).
 
@@ -762,6 +870,10 @@ EXAMPLE_MENUS: dict[str, dict[str, tuple[Callable[[], OpticalState], OpeningView
             OpeningView(plots=("spot", "distortion", "mtf")),
         ),
         "Cooke triplet (Optiland)": (cooke_triplet, OpeningView()),
+        "Light-sheet detection with a tunable lens (ETL)": (
+            light_sheet_tunable_lens,
+            OpeningView(plots=("spot", "wavefront_map")),
+        ),
     },
     "Examples: scanning": {
         "Parabolic scan engine from catalogue parts": (

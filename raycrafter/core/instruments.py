@@ -80,6 +80,7 @@ from raycrafter.core import (
     sct,
     stop,
     telescope_fields,
+    tunable_lens,
     twinkle,
 )
 from raycrafter.core.instrument_kinds import InstrumentKind, InstrumentLight, InstrumentResult
@@ -104,6 +105,7 @@ KINDS: dict[str, InstrumentKind] = {
     for kind in (
         relay_4f.KIND,
         beam_expander_parts.KIND,
+        tunable_lens.KIND,
         newtonian.KIND,
         refractor.KIND,
         sct.KIND,

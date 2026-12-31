@@ -6,7 +6,7 @@ parts folder.
 from __future__ import annotations
 
 import copy
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,6 +20,7 @@ from raycrafter.core import (
     singlet_design,
     step_export,
     svg_export,
+    tunable_lens,
     user_parts,
     zmx_export,
     zmx_import,
@@ -32,6 +33,7 @@ from raycrafter.core.mirror_design import MirrorSpec
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.singlet_design import SingletDesign, SingletSpec
 from raycrafter.core.state import (
+    Instrument,
     OpticalState,
     PlacedMirror,
 )
@@ -106,6 +108,15 @@ class ModelFiles:
     ) -> tuple[PlacedMirror, UserPart]:
         """Design a curved mirror; save it as a user part (``mirror_design.save_mirror_part``)."""
         return mirror_design.save_mirror_part(spec, self.parts_folder, name, overwrite)
+
+    def make_tunable_lens_part(
+        self, settings: Mapping[str, object], name: str | None = None, overwrite: bool = False
+    ) -> UserPart:
+        """Save a custom tunable lens as a user part (``tunable_lens.new_part_inputs``)."""
+        recipe = Instrument(tunable_lens.KIND_NAME, tunable_lens.new_part_inputs(settings))
+        part = user_parts.part_from_recipe(recipe, name or "")
+        user_parts.save_part(part, self.parts_folder, overwrite)
+        return part
 
     @property
     def chosen_design(self) -> str | None:

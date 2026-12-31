@@ -141,6 +141,23 @@ def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
     return UserPart(name=name, elements=copies)
 
 
+def part_from_recipe(instrument: Instrument, name: str = "") -> UserPart:
+    """A part that is a live instrument of this kind and inputs, not taken from a bench: a custom
+    tunable lens designed in a form. A blank name gives the kind's (``InstrumentKind.default_name``).
+
+    Raises
+    ------
+    ValueError
+        If an input is not allowed, or the kind cannot be built from them.
+    """
+    kind = instruments.kind_of(instrument.kind)
+    inputs = kind.checked_inputs(instrument.inputs)
+    elements = instruments.built_elements(kind, inputs, 0.0)
+    part = part_from_elements(name.strip() or kind.default_name(inputs), elements)
+    part.instrument = Instrument(kind.name, inputs)
+    return part
+
+
 def part_from_bench(
     state: OpticalState,
     element_index: int,

@@ -50,7 +50,7 @@ from raycrafter.gui.analysis_panels import (
 from raycrafter.gui.collection_readout import CollectionReadout
 from raycrafter.gui.context_bar import ContextBar
 from raycrafter.gui.cube_ways_marks import CUBE_WAYS_TEXT, ways_shown_setting
-from raycrafter.gui.custom_parts_panel import LENS, MIRROR, CustomPartsPanel
+from raycrafter.gui.custom_parts_panel import LENS, MIRROR, TUNABLE, CustomPartsPanel
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.docked_views import DockedViews
@@ -104,6 +104,7 @@ from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, Vigne
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_icons import focus_lock_icon
 from raycrafter.gui.tool_palette import PALETTE_WIDTH_PX, Tool, ToolPalette
+from raycrafter.gui.tunable_lens_form import TunableLensForm
 from raycrafter.gui.two_photon_panel import TwoPhotonPanel
 from raycrafter.gui.view_buttons import ViewButtons
 from raycrafter.gui.wavefront_panels import (
@@ -300,8 +301,16 @@ class WindowLayout(_MainWindowPart):
         self.mirror_form = MirrorForm(
             lambda spec, name: self.tools.custom_parts.save_mirror(spec, name)
         )
+        self.tunable_lens_form = TunableLensForm(
+            self.model.state.selected_field.wavelength_nm,
+            lambda inputs, name: self.tools.custom_parts.save_tunable_lens(inputs, name),
+        )
         self.custom_parts_panel = CustomPartsPanel(
-            {LENS: self.singlet_form, MIRROR: self.mirror_form}
+            {
+                LENS: self.singlet_form,
+                MIRROR: self.mirror_form,
+                TUNABLE: self.tunable_lens_form,
+            }
         )
         self.objective_panel = ObjectivePanel()  # the next or the selected objective's (#587)
         self.field_editor = FieldEditor(self.model)

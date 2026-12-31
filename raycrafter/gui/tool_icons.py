@@ -422,6 +422,23 @@ def saved_assembly_icon(with_menu_mark: bool = False) -> QIcon:
     return _tool_icon(draw, axis=True, menu=with_menu_mark)
 
 
+def tunable_lens_icon(with_menu_mark: bool = False) -> QIcon:
+    """A liquid behind a membrane that bulges by more or less, in a brass ring: a custom ETL."""
+
+    def draw(ink: _Drawing) -> None:
+        def membrane(bulge: float) -> list[tuple[float, float]]:
+            heights = range(-26, 27, 4)
+            return [(46 - bulge * (1 - (height / 26) ** 2), 50 + height) for height in heights]
+
+        ink.shape([*membrane(18), (66, 76), (66, 24)], palette.TOOL_WATER)
+        ink.stroke(*membrane(-7), width=2)
+        ink.box(66, 23, 73, 77, palette.TOOL_GLASS)
+        for y in (15, 77):
+            ink.box(30, y, 76, y + 8, palette.TOOL_BRASS, hatch=True)
+
+    return _tool_icon(draw, axis=True, menu=with_menu_mark)
+
+
 def beam_expander_icon(with_menu_mark: bool = False) -> QIcon:
     """A narrow beam spread by a small lens and made parallel by a large one, in a stepped brass
     housing: a bought beam expander (#628)."""

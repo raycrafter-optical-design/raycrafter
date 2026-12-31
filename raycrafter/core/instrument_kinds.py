@@ -414,7 +414,8 @@ class InstrumentKind:
         whose name depends on its inputs (a cage cube's part number); None for its title.
         While the user has not renamed it, it is renamed when its inputs change.
     in_instruments_menu : bool
-        False for a kind placed with a tool of its own (cage cubes, bought beam expanders) rather
+        False for a kind placed with a tool of its own (cage cubes, bought beam expanders,
+        custom tunable lenses) rather
         than from the Instruments menu.
     single_part : bool
         True for a kind the user sees as one part, whose elements are only how it is built (a
@@ -434,6 +435,9 @@ class InstrumentKind:
         why that is not quite reached, or "". ``core.part_focus`` measures the light on the bench. The
         window does this when the part is placed, and again with the context bar's Collimate. None
         if it has no such setting.
+    focal_power_input : str or None
+        For a single-part kind, which of its ``bar_inputs`` is a focal power in dioptres: the
+        context bar then shows the focal length too, and either may be set (a tunable lens).
     inputs_in_dialog : bool
         True to have the window keep the inputs in its dialog ("Inputs…" on the context bar)
         even when there are few enough of them for the bar, e.g. the refractor, whose dialog
@@ -485,6 +489,7 @@ class InstrumentKind:
         ]
         | None
     ) = None
+    focal_power_input: str | None = None
     opens_folded: bool = False
     opening_view: OpeningView | None = None
     image_medium: str = AIR

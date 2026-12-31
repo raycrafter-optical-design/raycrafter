@@ -463,6 +463,7 @@ UNGUARDED_METHODS = {
             "choose_named_design", "replace_bench", "open_versions", "keep_bench_in_design",
             "save_user_part",
             "rename_user_part", "delete_user_part", "make_singlet_part", "make_mirror_part",
+            "make_tunable_lens_part",
         ],
         "whole design or none",
     ),

@@ -89,6 +89,7 @@ def test_a_mirror_is_made_in_the_drawer_listed_apart_from_the_lenses_and_placed(
     assert texts == [
         "Add custom lens (U)",
         "Add custom mirror",
+        "Add custom ETL",
         "Add saved assembly",
         "Add beam expander",
     ]

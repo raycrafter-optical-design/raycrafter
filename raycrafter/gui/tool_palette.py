@@ -8,10 +8,11 @@ A corner triangle marks a button with a menu: clicking the triangle (or right-cl
 button) opens it beside the palette.
 
 Some buttons hold a family of tools (``TOOL_FAMILIES``) and show one of them at a time. The Custom
-button holds a custom lens (designed, or saved by the user), a custom mirror, a saved assembly and
-a bought beam expander (``CUSTOM_FAMILY``, #368, #628); the Aperture button holds an aperture and
-an obstruction (``APERTURE_FAMILY``), and the button under Window a half-wave plate, a
-quarter-wave plate, a linear polariser and a beam splitter cube (``POLARISATION_FAMILY``, #592).
+button holds a custom lens (designed, or saved by the user), a custom mirror, a custom ETL (tunable
+lens), a saved assembly and a bought beam expander (``CUSTOM_FAMILY``, #368, #628); the Aperture
+button holds an aperture and an obstruction (``APERTURE_FAMILY``), and the button under Window a
+half-wave plate, a quarter-wave plate, a linear polariser and a beam splitter cube
+(``POLARISATION_FAMILY``, #592).
 The button's menu chooses which tool it shows and starts it; each tool keeps its own shortcut and
 icon.
 
@@ -64,6 +65,7 @@ from raycrafter.gui.tool_icons import (
     quarter_wave_plate_icon,
     saved_assembly_icon,
     scanner_icon,
+    tunable_lens_icon,
     user_part_icon,
     window_icon,
 )
@@ -96,6 +98,7 @@ class Tool(Enum):
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_CUSTOM_LENS = "add custom lens"
     ADD_CUSTOM_MIRROR = "add custom mirror"
+    ADD_CUSTOM_ETL = "add custom ETL"
     ADD_ASSEMBLY = "add saved assembly"
     ADD_BEAM_EXPANDER = "add beam expander"
     ADD_WINDOW = "add window"
@@ -131,6 +134,12 @@ TOOL_DETAILS: dict[Tool, tuple] = {
         "Custom",
         "Add custom mirror",
         "",  # no key of its own (Rob, 2026-12-20)
+    ),
+    Tool.ADD_CUSTOM_ETL: (
+        lambda: tunable_lens_icon(with_menu_mark=True),
+        "ETL",
+        "Add custom ETL",
+        "",
     ),
     Tool.ADD_ASSEMBLY: (
         lambda: saved_assembly_icon(with_menu_mark=True),
@@ -200,6 +209,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
 CUSTOM_FAMILY = (
     Tool.ADD_CUSTOM_LENS,
     Tool.ADD_CUSTOM_MIRROR,
+    Tool.ADD_CUSTOM_ETL,
     Tool.ADD_ASSEMBLY,
     Tool.ADD_BEAM_EXPANDER,
 )
@@ -220,6 +230,7 @@ SHOWN_AT_START = {POLARISATION_FAMILY: Tool.ADD_QUARTER_WAVE_PLATE}
 FAMILY_MENU_ICONS = {
     Tool.ADD_CUSTOM_LENS: user_part_icon,
     Tool.ADD_CUSTOM_MIRROR: custom_mirror_icon,
+    Tool.ADD_CUSTOM_ETL: tunable_lens_icon,
     Tool.ADD_ASSEMBLY: saved_assembly_icon,
     Tool.ADD_BEAM_EXPANDER: beam_expander_icon,
     Tool.ADD_HALF_WAVE_PLATE: half_wave_plate_icon,

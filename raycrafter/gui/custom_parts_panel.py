@@ -7,7 +7,8 @@ the left, custom lenses, custom mirrors or saved assemblies, with Rename and the
 under it; on the right the form that designs a new part of that kind, saved into the list (an
 assembly has none: it is saved from the bench). The bought beam expanders (#628) are listed the
 same way, with neither form nor buttons. Choosing a part makes its ghost follow the
-pointer. The drawer is as wide as what it shows. This module only displays;
+pointer. The user's tunable lenses (ETLs) are listed apart from the assemblies, with
+a form of their own. The drawer is as wide as what it shows. This module only displays;
 ``custom_part_actions`` does the work.
 """
 
@@ -31,20 +32,23 @@ from raycrafter.gui.tool_icons import delete_icon
 # What the drawer shows. An assembly is a saved part of two or more elements, or a live
 # instrument: it has no form.
 LENS, MIRROR, ASSEMBLY = "lens", "mirror", "assembly"
+TUNABLE = "tunable lens"  # a custom ETL
 EXPANDER = "beam expander"  # bought ones (#628), not the user's: no Rename or Delete
 TITLES = {
     LENS: "Custom lenses",
     MIRROR: "Custom mirrors",
     ASSEMBLY: "Saved assemblies",
+    TUNABLE: "Custom ETLs",
     EXPANDER: "Beam expanders",
 }
 LIST_HEADER = "Saved"
 EXPANDER_HEADER = "Part"
-FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror"}
+FORM_TITLES = {LENS: "New lens", MIRROR: "New mirror", TUNABLE: "New ETL"}
 NO_PARTS = {
     LENS: "No custom lenses yet",
     MIRROR: "No custom mirrors yet",
     ASSEMBLY: "No saved assemblies yet",
+    TUNABLE: "No custom ETLs yet",
     EXPANDER: "No beam expanders",
 }
 LIST_WIDTH_PX = 190  # a part's label, e.g. "N-BK7 f=55 Ø52.4 equi (17.8 mm)", may be elided
@@ -59,7 +63,7 @@ class CustomPartsPanel(DrawerPage):
     Parameters
     ----------
     forms : dict
-        The form of each kind that has one (``LENS``, ``MIRROR``).
+        The form of each kind that has one (``LENS``, ``MIRROR``, ``TUNABLE``).
 
     Signals
     -------
@@ -124,7 +128,7 @@ class CustomPartsPanel(DrawerPage):
         self.content.addWidget(form_scroll, stretch=1)
 
     def show_kind(self, kind: str) -> None:
-        """Show the saved parts and the form of this kind (``LENS`` or ``MIRROR``), or the
+        """Show the saved parts and the form of this kind (a key of ``forms``), or the
         saved assemblies or the beam expanders alone (``ASSEMBLY``, ``EXPANDER``)."""
         self.kind = kind
         self.show_refusal("")

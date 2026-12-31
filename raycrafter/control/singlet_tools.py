@@ -1,9 +1,10 @@
 """The agent tools that design a part and save it as a user part (#368): a glass singlet,
-round or rectangular, spherical or cylindrical (#365), or a curved mirror.
+round or rectangular, spherical or cylindrical (#365), a curved mirror, or an electrically
+tunable lens.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits them. The designs are
-``raycrafter.core.singlet_design``'s and ``raycrafter.core.mirror_design``'s; a refused
-request raises their ``ValueError``.
+``raycrafter.core.singlet_design``'s, ``raycrafter.core.mirror_design``'s and
+``raycrafter.core.tunable_lens``'s; a refused request raises their ``ValueError``.
 """
 
 from __future__ import annotations
@@ -22,7 +23,8 @@ from raycrafter.core.singlet_design import (
 
 
 class SingletTools:
-    """Making a glass singlet or a curved mirror as a user part, for ``DesignTools``."""
+    """Making a glass singlet, a curved mirror or a tunable lens as a user part, for
+    ``DesignTools``."""
 
     model: OpticalModel
 
@@ -179,5 +181,86 @@ class SingletTools:
                 "focal_length_mm": json_number(mirror.focal_length_mm, 6),
                 "rim_sag_mm": json_number(rim_sag_mm(mirror), 6),
             },
+            **self.list_user_parts(),
+        }
+
+    def make_tunable_lens_part(
+        self,
+        min_power_dpt: float,
+        max_power_dpt: float,
+        diameter_mm: float,
+        power_dpt: float | None = None,
+        wavelength_nm: float | None = None,
+        liquid_index: float | None = None,
+        liquid_abbe: float | None = None,
+        liquid_mm: float | None = None,
+        air_mm: float | None = None,
+        window_mm: float | None = None,
+        window_glass: str | None = None,
+        facing: str | None = None,
+        name: str | None = None,
+        overwrite: bool = False,
+    ) -> dict:
+        """Save a custom electrically tunable lens (ETL) as a user part, to be placed with
+        ``insert_user_part``. The bench is not changed.
+
+        It is a generic liquid lens, no maker's: a liquid between a flat window and a membrane
+        whose curvature sets the power, behind a cover window. On the bench its power is set with
+        ``set_instrument_inputs`` (``power_dpt``), within its range; its length does not change.
+
+        Parameters
+        ----------
+        min_power_dpt, max_power_dpt : float
+            The tuning range (dioptres; negative: diverging). A focal length f mm is 1000 / f.
+        diameter_mm : float
+            Clear diameter.
+        power_dpt : float, optional
+            What it is set to at first; by default the power nearest none in the range.
+        wavelength_nm : float, optional
+            Where the powers are meant; the selected field's wavelength if left out.
+        liquid_index, liquid_abbe : float, optional
+            Of the liquid, at 587.6 nm.
+        liquid_mm, air_mm : float, optional
+            With the membrane flat: the thickness of the liquid, and the air between the
+            membrane and the cover window.
+        window_mm : float, optional
+            Thickness of each window.
+        window_glass : str, optional
+            Glass of both windows: "N-BK7", "SILICA", "B270", "BOROFLOAT33", ...
+        facing : str, optional
+            "membrane_first" (the light meets the membrane before the liquid) or
+            "membrane_last".
+        name : str, optional
+            The part's name; by default one from the design, e.g. "ETL Ø16 -2 to 3 dpt".
+        overwrite : bool
+            Replace a part of that name.
+
+        The result has ``name``, ``file``, ``inputs`` (all of them, as saved), ``length_mm`` (from
+        window to window) and ``user_parts``.
+        """
+        if wavelength_nm is None:
+            wavelength_nm = self.model.state.selected_field.wavelength_nm
+        settings = {
+            "min_power_dpt": min_power_dpt,
+            "max_power_dpt": max_power_dpt,
+            "diameter_mm": diameter_mm,
+            "power_dpt": power_dpt,
+            "wavelength_nm": wavelength_nm,
+            "liquid_index": liquid_index,
+            "liquid_abbe": liquid_abbe,
+            "liquid_mm": liquid_mm,
+            "air_mm": air_mm,
+            "window_mm": window_mm,
+            "window_glass": window_glass,
+            "facing": facing,
+        }
+        given = {key: value for key, value in settings.items() if value is not None}
+        part = self.model.make_tunable_lens_part(given, name, overwrite)
+        assert part.instrument is not None  # it is one
+        return {
+            "name": part.name,
+            "file": str(part.file_path),
+            "inputs": dict(part.instrument.inputs),
+            "length_mm": json_number(part.length_mm),
             **self.list_user_parts(),
         }
