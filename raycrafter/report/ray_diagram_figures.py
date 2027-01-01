@@ -69,6 +69,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.core.stop import stop_index
+from raycrafter.core.stopped_rays import stopped_ends
 from raycrafter.report import linking
 from raycrafter.report.cube_ways_figure import Words, clear_cube_words, draw_cube_ways
 from raycrafter.report.figures import new_axes
@@ -631,6 +632,16 @@ def draw_bench(
                 alpha=ray_alpha,
                 gid=f"field-{field_index}",
             )
+        axes.plot(  # a cross where a ray is stopped, as in the window
+            *stopped_ends(paths.z, paths.y),
+            linestyle="none",
+            marker="x",
+            markersize=4.0,
+            color=field_colour,
+            zorder=3,
+            alpha=ray_alpha,
+            gid=f"field-{field_index}",
+        )
     cube_words = draw_cube_ways(axes, state, field_paths, ray_alpha, colours)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)

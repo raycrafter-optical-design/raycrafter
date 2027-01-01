@@ -911,7 +911,8 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   Exception: what does not focus (iris, fold mirror, window, cube, plate) stops before a real focus, or beams' crossing,
   which it cannot move; not where the IP only follows the last element (one collimated beam). New edit that brings
   the last element nearer to the IP: add it to `MOVES` or `RETURN_PASS_EDITS`.
-- Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
+- Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind. Except autofocus (not "Lock focus")
+  with only windows behind the last lens (`focusing.sample_gap_index`): they and the IP move together (`focus_by_moving_sample`).
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap); a replacement that overlaps opens a free gap instead.
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
   `recompute_and_redraw`), so a drag = one step; `undo_merge_key` merges spun values.

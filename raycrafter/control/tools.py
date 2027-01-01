@@ -954,6 +954,10 @@ class DesignTools(
         lens); beams at two or more angles put it at the image of the source plane, where
         they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
         focus, which is an error, and nothing is moved.
+
+        With the gap to the image plane locked (``lock_gap``) and a cover glass (a window) in
+        front of it, the glass and the image plane move together instead, as a sample under a
+        microscope: the water between them keeps its thickness.
         """
         if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")

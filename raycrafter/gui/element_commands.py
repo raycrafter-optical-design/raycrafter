@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.focal_links import SCANNER, put_source_on_focus_text, source_link
-from raycrafter.core.focusing import SourceOffFocusError
+from raycrafter.core.focusing import SourceOffFocusError, sample_gap_index
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.return_pass import is_met_twice, layout, part_index
 from raycrafter.core.state import AnyElement, Instrument, PlacedLens
@@ -417,7 +417,14 @@ class ElementCommands(_MainWindowPart):
                 self.source_focus_offer.offer(str(error))
             return
         self.source_focus_offer.hide()
-        message = self.gap_optimiser.describe_image_plane(focus_z)
+        sample_gap = (
+            sample_gap_index(self.model.state) if self.model.state.image_gap_locked else None
+        )
+        if sample_gap is None:
+            message = self.gap_optimiser.describe_image_plane(focus_z)
+        else:
+            width_mm = self.model.air_gaps()[sample_gap].width_mm
+            message = f"Cover glass and image plane moved together: {width_mm:.3f} mm to the glass"
         if message:
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
         self.request_update()

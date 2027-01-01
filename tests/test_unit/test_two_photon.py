@@ -8,15 +8,17 @@ from scipy.special import jv
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import two_photon, two_photon_light
+from raycrafter.core import focusing, two_photon, two_photon_light
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polarisation import set_source
 from raycrafter.core.project_file import load_project
 from raycrafter.core.state import BeamField, BeamProfile, OpticalState
 from raycrafter.core.two_photon import (
+    TwoPhotonSpot,
     compute_two_photon_scan,
     compute_two_photon_spot,
+    fill_text,
     light_text,
     missing_text,
 )
@@ -348,7 +350,8 @@ def test_the_panel_says_that_the_models_correction_collar_is_fixed():
     thick = compute_two_photon_spot(cousa_over(0.5, 0.35).state)
     bare = compute_two_photon_spot(load_project(COUSA_BENCH))
 
-    assert "collar fixed for 0.17 mm" in right.included and right.notes == []
+    assert "corrected for 0.17 mm of cover glass and 0.35 mm of water" in right.included
+    assert right.notes == []
     assert "you would turn the collar" in thick.notes[0]
     assert thick.width_um[2] > 1.1 * right.width_um[2]
     assert "collar" not in bare.included
@@ -444,3 +447,52 @@ def test_a_scan_does_not_go_on_with_an_ideal_lens_where_no_objective_takes_the_b
     assert seen.tolist() == sorted(seen, reverse=True) and seen[0] and not seen[-1]
     assert (np.abs(np.diff(np.log(result.width_um[2, seen]))) < 0.7).all()
     assert "objective of this focal length does not take" in two_photon.missing_text(result)
+
+
+def avocado_over(water_mm: float, diameter_mm: float) -> OpticalModel:
+    """The Avocado over 0.17 mm of cover glass and water, its light in focus there."""
+    model = OpticalModel(empty=True)
+    model.add_lens("Pacific Optica Avocado", "Whitebox")
+    tools = DesignTools(model)
+    tools.add_window(
+        front_z_mm=model.state.last_back_z() + 9.7, thickness_mm=0.17, diameter_mm=25.4
+    )
+    tools.set_gap_medium(1, "WATER")
+    tools.set_field(0, diameter_mm=diameter_mm, wavelength_nm=920.0)
+    tools.set_gap(1, water_mm)
+    tools.lock_gap(1)
+    tools.autofocus()
+    return model
+
+
+def test_it_says_how_full_the_objective_is():
+    """Its opening is 20 mm across. A beam 16 mm wide gave 6.9 um along the light, for 4.3 filled, and
+    nothing said why."""
+    narrow = compute_two_photon_spot(avocado_over(0.30, 16.0).state)
+    full = compute_two_photon_spot(avocado_over(0.30, 20.0).state)
+    wide = compute_two_photon_spot(avocado_over(0.30, 24.0).state)
+
+    assert fill_text(narrow).startswith("Beam fills 79 % of NA 0.6: underfilled")
+    assert fill_text(full) == "Beam fills the objective; almost no light is clipped"
+    assert "Beam fills the objective; " in fill_text(wide) and "is clipped" in fill_text(wide)
+    assert wide.light_through < 0.9
+    assert fill_text(TwoPhotonSpot(0, 920.0)) == ""
+
+
+def test_focus_moves_the_glass_and_keeps_the_water_where_its_gap_is_locked():
+    model = avocado_over(0.30, 20.0)
+    glass = model.state.elements[1]
+
+    assert model.state.image_z - glass.back_z == pytest.approx(0.30)
+    assert focusing.focus_z(model.state) == pytest.approx(model.state.image_z, abs=1e-4)
+    assert glass.z - model.state.elements[0].back_z == pytest.approx(9.69, abs=0.02)
+    spot = compute_two_photon_spot(model.state)
+    assert spot.peak_share > 0.95 and spot.notes == []
+
+
+def test_too_little_water_is_said_with_what_the_lens_is_corrected_for():
+    spot = compute_two_photon_spot(avocado_over(0.158, 20.0).state)
+
+    (note,) = spot.notes
+    assert "0.17 mm of cover glass and 0.30 mm of water" in note and "0.17 and 0.16 mm" in note
+    assert "turn the collar" not in note  # not known that it has one

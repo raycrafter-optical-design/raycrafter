@@ -15,7 +15,7 @@ from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
-from raycrafter.core.two_photon import missing_text
+from raycrafter.core.two_photon import fill_text, filled_share, missing_text
 from raycrafter.core.zernike import compute_zernike
 
 
@@ -97,6 +97,9 @@ class WavefrontTools:
         medium, with no aberrations: what makers quote (null where no NA is stated). peak_share
         is the squared peak over the best's. focus_offset_um is how far behind the
         image plane (the evaluation plane, if in use; negative: in front) the spot is brightest.
+        filled_share is the light's NA over the objective's stated one (null where none is),
+        light_through the share of the beam, as wide as it is set, that is not clipped, and fill
+        says both in words: whether the beam underfills the objective.
         included says what is and is not counted: an ideal lens, which is taken as an objective
         of its focal length, and the tissue add no aberrations. notes say what to put right for
         the sizes to be those in the sample, e.g. an objective's cover glass and water that are
@@ -120,6 +123,9 @@ class WavefrontTools:
             "peak_share": _number(spot.peak_share),
             "focus_offset_um": _number(spot.focus_offset_um, 3),
             "numerical_aperture": _number(spot.numerical_aperture),
+            "filled_share": _number(filled_share(spot)),
+            "light_through": _number(spot.light_through),
+            "fill": fill_text(spot),
             "medium": spot.medium,
             "polarisation": spot.polarisation,
             "included": spot.included,

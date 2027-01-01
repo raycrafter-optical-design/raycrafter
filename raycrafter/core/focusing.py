@@ -53,6 +53,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -74,6 +75,7 @@ from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.spots import SpotResult, rms_through_focus
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+from raycrafter.core.windows import is_window
 
 FOCUS_ON_SPOT = "spot"  # the smallest RMS spot
 FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
@@ -91,6 +93,8 @@ WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 # An image of the source plane, or a crossing of beams, further than this (mm) behind the last
 # lens is none. (A focus of the light itself follows ``focus_is_near_enough`` instead.)
 FURTHEST_IMAGE_MM = 10000.0
+SAMPLE_FOCUS_STEPS = 12  # most steps of ``focus_by_moving_sample``
+SAMPLE_FOCUS_TOLERANCE_MM = 1e-5
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
 
@@ -325,6 +329,46 @@ def autofocus(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     else:
         state.image_z = image_z
     return image_z
+
+
+def sample_gap_index(state: OpticalState) -> int | None:
+    """The element in front of the sample's gap: the last one, where only windows (a cover glass)
+    stand behind it. None if there is no window there, or the gap in front of it is locked."""
+    behind = len(state.elements)
+    while behind > 0 and is_window(state.elements[behind - 1]):
+        behind -= 1
+    if behind in (0, len(state.elements)):
+        return None
+    gap = gaps.air_gaps(state)[behind - 1]
+    return None if gap.locked or gap.in_assembly else behind - 1
+
+
+def focus_by_moving_sample(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
+    """Focus as at a microscope: move the cover glass and the image plane behind it together, the
+    distance between them kept, until the image plane is in focus. Returns its z (mm).
+
+    For a design whose gap to the image plane is locked and that has a cover glass
+    (``sample_gap_index``).
+
+    Raises
+    ------
+    ValueError
+        As ``focus_z``, or if the glass would meet the lens. Nothing is moved then.
+    """
+    index = sample_gap_index(state)
+    if index is None:
+        raise ValueError("There is no cover glass to move behind the last lens")
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    for _step in range(SAMPLE_FOCUS_STEPS):
+        # The focus all but stays where it is as a plane plate moves, so each step is nearly exact
+        step_mm = focus_z(trial, criterion) - trial.image_z
+        gaps.set_gap(trial, index, gaps.air_gaps(trial)[index].width_mm + step_mm)
+        if abs(step_mm) < SAMPLE_FOCUS_TOLERANCE_MM:
+            break
+    else:
+        raise ValueError("No position of the cover glass brings the image plane into focus")
+    gaps.set_gap(state, index, gaps.air_gaps(trial)[index].width_mm)
+    return state.image_z
 
 
 def _scans(state: OpticalState) -> bool:

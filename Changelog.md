@@ -9,6 +9,9 @@ Each release also has a release message on
 **New**
 
 - **Pacific Optica's Avocado objective** (NA 0.6, 10 mm working distance, 405 to 1300 nm), among the microscope objectives of the vendor *Whitebox*, as a black box fitted to its maker's Zemax file, with its housing and its name on it. It is fitted to 14°, well past the 4° of its maker's file. Its stop is inside: a scanned beam stays centred if it turns about a point 9.9 mm behind the front of the optics.
+- **The two-photon spot says how full the objective is**: "Beam fills 79 % of NA 0.6: underfilled, so a wider beam gives a smaller spot", or how much of the light is clipped. It also says what glass and water an objective's black box is corrected for, beside what is on the bench.
+- **Focus can move the sample**: lock the gap between a cover glass and the image plane, and Focus moves the two together, so the water under the glass keeps its thickness. It used to refuse.
+- **A beam that just fills a lens is drawn whole**: its outermost rays were drawn as stopped where the lens's edge was a few µm inside them. A ray that is stopped has a small cross at its end.
 - **Searches and tolerance analyses use several cores** ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)): on a laptop with four fast cores a relay search took half the time, and a tolerance analysis of two parabolas 9 minutes, not 27. RayCrafter leaves one core free, and uses fewer, or one, where little memory is free. The results are the same. Set `RAYCRAFTER_CORES` to choose the number yourself (1: as before).
 
 **Fixes**

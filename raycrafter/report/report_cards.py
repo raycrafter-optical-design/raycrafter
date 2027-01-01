@@ -45,7 +45,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedLens,
 )
-from raycrafter.core.two_photon import light_text, missing_text, spot_text
+from raycrafter.core.two_photon import fill_text, light_text, missing_text, spot_text
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.report import (
     chart_specs,
@@ -167,7 +167,7 @@ def two_photon_cards(model: OpticalModel) -> list[str]:
     spot = model.compute_two_photon_spot()
     if spot.unavailable_reason:
         return []
-    words = [spot_text(spot), light_text(spot), spot.included]
+    words = [spot_text(spot), light_text(spot), fill_text(spot), spot.included]
     cards = [
         analysis_card_html(
             "two_photon",

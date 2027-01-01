@@ -54,6 +54,7 @@ from raycrafter.core.two_photon import (
     TwoPhotonSpot,
     TwoPhotonSpotPlan,
     figure_text,
+    fill_text,
     finish_two_photon_scan,
     finish_two_photon_spot,
     light_text,
@@ -288,13 +289,14 @@ class SpotText(QWidget):
         table.setColumnStretch(0, 1)
         self.table = table
         self.light = _label("", palette.TEXT_SECONDARY, 9, wrap=True)
+        self.fill = _label("", palette.TEXT, 9, wrap=True)
         self.included = _label("", palette.TEXT_MUTED, 9, wrap=True)
         self.notes = _notice()  # what to put right, so it stands out
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
         layout.addLayout(table)
-        for label in (self.light, self.included, self.notes):
+        for label in (self.light, self.fill, self.included, self.notes):
             layout.addWidget(label)
         layout.addStretch(1)
 
@@ -309,6 +311,9 @@ class SpotText(QWidget):
             for label in (name_label, *labels):
                 label.setVisible(bool(name))
         self.light.setText(_unbroken(light_text(result)))
+        fill = fill_text(result)
+        self.fill.setText(_unbroken(fill))
+        self.fill.setVisible(bool(fill))
         self.included.setText(_unbroken(result.included))
         _show_notice(self.notes, ". ".join(result.notes))
 

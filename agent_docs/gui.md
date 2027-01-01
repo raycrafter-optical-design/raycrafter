@@ -356,7 +356,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
 - `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width (less the document's name's), whole in its tooltip. `DocumentNameReadout`: the file name (no `.raycrafter`), serif italic, right-aligned in the row above the plot (`SIDE_PLOT_TOP_GAP_PX`), outside the data area so it never covers an element; set by `FileActions.update_title`.
-- `ray_curves`: width, colour and antialiasing of the SV's rays.
+- `ray_curves`: width, colour and antialiasing of the SV's rays. `c.stopped_rays`: the fan's outermost rays have stand-ins 0.5 %
+  inside them, drawn where only the outermost is stopped (`trace_fast`, paths only); crosses at the ends of stopped rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor_display` (`show_stop`).

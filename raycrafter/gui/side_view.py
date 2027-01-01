@@ -76,6 +76,7 @@ from raycrafter.core.state import (
     AnyElement,
     OpticalState,
 )
+from raycrafter.core.stopped_rays import stopped_ends
 from raycrafter.gui.bench_zoom import AxisRange, BenchViewBox, BenchZoom
 from raycrafter.gui.cube_ways_marks import CubeWaysMarks, elements_mm
 from raycrafter.gui.detector_graphics import SideDetector
@@ -119,6 +120,7 @@ TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 # The image and source lines are under the rays (0) and mirrors (-0.5), and so are their
 # captions while not hovered, just above them (#537).
 PLANE_LINE_Z_VALUE = -0.8
+STOPPED_MARK_PX = 7
 
 
 class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
@@ -243,6 +245,9 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.section_switch = SectionSwitch(self)  # y-z or x-z (#449)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
+        self.stopped_marks = pg.ScatterPlotItem(symbol="x", size=STOPPED_MARK_PX)
+        self.stopped_marks.setZValue(1)
+        side.addItem(self.stopped_marks)
         # "Colour by height" (#360, set by the main window): the one field's rays are
         # drawn with a curve per height in the pupil instead, in ``palette.HEIGHT_COLOURS``.
         self.colour_by_height = False
@@ -459,6 +464,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
             ray_z, ray_y = join_with_gaps([z for z, _ in rays], [y for _, y in rays])
             curve.setData(ray_z, ray_y)
         self.restyle_ray_curves()
+        self._mark_stopped_rays(light_drawn)
 
         # Move the draggable image line without re-triggering its own change signal.
         self.image_line.blockSignals(True)
@@ -477,6 +483,15 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.refresh_element_colours()
         self.update_gap_dimensions()
         self.update_cube_ways(field_paths)
+
+    def _mark_stopped_rays(self, light_drawn: list[RayPaths]) -> None:
+        """A small cross where a ray is stopped, so that it is not taken for a fault."""
+        places: list[dict] = []
+        for paths, colour in zip(light_drawn, field_colours(self.model.state)):
+            across = paths.x if self.section != Y_SECTION else paths.y
+            pen = pg.mkPen(colour, width=1.3)
+            places += [{"pos": end, "pen": pen} for end in zip(*stopped_ends(paths.z, across))]
+        self.stopped_marks.setData(places)
 
     def update_cube_ways(self, field_paths: list[RayPaths]) -> None:
         """Draw the light that leaves beam splitter cubes the other way, if it is switched on."""

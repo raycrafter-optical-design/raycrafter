@@ -71,6 +71,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 
@@ -81,7 +82,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.polarisation import compute_polarisation
-from raycrafter.core.state import EvaluatedState, OpticalState
+from raycrafter.core.state import EvaluatedState, OpticalState, PlacedLens
 from raycrafter.core.two_photon_light import (
     TOO_ABERRATED_REASON,
     VOLUME_POINT_STEP,
@@ -156,14 +157,26 @@ LEANING_NOTE = (
 LEANING_REASON = "An objective of this focal length does not take a beam that leans so steeply"
 COVER_GLASS_NOTE = (
     "{name} is made to focus through a cover glass into water or tissue. Put both on the bench (a "
-    "window, and water behind it), or the spot is not the one in your sample"
+    "window, and water behind it{amounts}), or the spot is not the one in your sample"
 )
-COLLAR_FIXED_NOTE = "Correction collar fixed for {glass:g} mm of cover glass"
+COLLAR_FIXED_NOTE = (
+    "{name} is corrected for {glass:.2f} mm of cover glass and {water:.2f} mm of water (here "
+    "{glass_here:.2f} and {water_here:.2f} mm)"
+)
 COLLAR_WRONG_NOTE = (
-    "The glass and water on the bench are not what this model's correction collar is fixed for "
-    "({glass:g} mm of glass, {water:g} mm of water). On the real {name} you would turn the collar, "
-    "and could get a smaller spot"
+    "{name} is corrected for {glass:.2f} mm of cover glass and {water:.2f} mm of water, and the bench "
+    "has {glass_here:.2f} and {water_here:.2f} mm: the spot is larger for it"
 )
+SET_WATER_NOTE = (
+    ". Set the gap behind the glass to {water:.2f} mm, lock it and press Focus: the glass and the "
+    "image plane then move together"
+)
+TURN_COLLAR_NOTE = ". On the real {name} you would turn the collar"
+# The makers who state that the lens has a collar (the black box itself has it fixed)
+WITH_COLLAR = ("Pacific Optica Cousa",)
+# The light fills an objective if its NA is at least this share of the stated one
+FILLED_SHARE = 0.97
+CLIPPED_WORTH_SAYING = 0.005  # of the light
 COLLAR_SET_NOTE = "Correction collar at {glass:.2f} mm of cover glass"
 COLLAR_TURN_NOTE = (
     "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not for "
@@ -174,7 +187,7 @@ COLLAR_AT_END_NOTE = (
 )
 COLLAR_GOOD_PEAK_SHARE = 0.8  # below it, the spot is no longer near the best
 COLLAR_GLASS_LEEWAY_MM = 0.05  # so near the setting, neither makes a spot poor
-COLLAR_WATER_LEEWAY_MM = 0.15
+COLLAR_WATER_LEEWAY_MM = 0.05
 # A collar that turns: water has this share of the effect of as much glass, and the mark is right
 # to this much glass from 850 to 1300 nm.
 WATER_AS_GLASS = 0.92
@@ -212,6 +225,8 @@ class TwoPhotonSpot:
         evaluation plane, where that is in use (``plane_name``).
     numerical_aperture : float
         Of the light at the focus, out to its edge.
+    light_through : float
+        The share of the beam, as wide as it is set, that is not cut off on the way.
     index : float
         Refractive index of the medium the focus is in.
     medium : str
@@ -245,6 +260,7 @@ class TwoPhotonSpot:
     peak_share: float = math.nan
     focus_offset_um: float = math.nan
     numerical_aperture: float = math.nan
+    light_through: float = math.nan
     index: float = 1.0
     medium: str = "air"
     polarisation: str = ""
@@ -439,6 +455,7 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
     if isinstance(light, str):
         return TwoPhotonSpotPlan(replace(result, unavailable_reason=light))
     result.numerical_aperture, result.index = light.numerical_aperture, light.index
+    result.light_through = light.power
     result.medium = state.image_medium()
     if isinstance(state, EvaluatedState):
         result.plane_name = "evaluation plane"
@@ -512,17 +529,20 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
     last = last_lens(state)
     if last is not None and has_collar(last):
         if state.image_medium() == AIR:
-            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=SHORT_NAME)]
+            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=SHORT_NAME, amounts="")]
         return f"{TISSUE_NOTE}. {COLLAR_SET_NOTE.format(glass=cover_glass_mm(last))}", []
     if last is None or not (last.is_paraxial or last.is_black_box):
         return TISSUE_NOTE, []
     if last.is_black_box:
         in_air = state.image_medium() == AIR
+        setting = collar_setting_mm(last.black_box or "")
         if in_air and is_microscope_objective(last.black_box or ""):
-            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=short_name(last.name))]
-        setting = None if in_air else collar_setting_mm(last.black_box or "")
-        if setting is not None:
-            return f"{TISSUE_NOTE}. {COLLAR_FIXED_NOTE.format(glass=setting[0])}", []
+            amounts = "" if setting is None else ": {:.2f} and {:.2f} mm".format(*setting)
+            note = COVER_GLASS_NOTE.format(name=short_name(last.name), amounts=amounts)
+            return TISSUE_NOTE, [note]
+        if setting is not None and not in_air:
+            fixed = COLLAR_FIXED_NOTE.format(**_glass_and_water(state, last, setting))
+            return f"{TISSUE_NOTE}. {fixed}", []
         return TISSUE_NOTE, []
     if not last.is_ideal_thin_lens or last.sine_condition:  # it obeys the sine condition itself
         return IDEAL_LENS_NOTE, []
@@ -539,6 +559,27 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
     return included, [LEANING_NOTE if leans else TOO_WIDE_NOTE]
 
 
+def _behind(state: OpticalState, last: PlacedLens) -> tuple[float, float]:
+    """The glass and the water (mm) between an objective and the image plane."""
+    behind = [element for element in state.elements if element.back_z > last.back_z]
+    water_mm = state.image_z - max([last.back_z, *(element.back_z for element in behind)])
+    return sum(element.thickness for element in behind), water_mm
+
+
+def _glass_and_water(
+    state: OpticalState, last: PlacedLens, setting: tuple[float, float]
+) -> dict[str, Any]:
+    """What a note says of the glass and water a black box is corrected for, and those here."""
+    glass_mm, water_mm = _behind(state, last)
+    return {
+        "name": short_name(last.name),
+        "glass": setting[0],
+        "water": setting[1],
+        "glass_here": glass_mm,
+        "water_here": water_mm,
+    }
+
+
 def _collar_note(state: OpticalState) -> str:
     """That the glass and water behind an objective are not those its black box's correction collar
     is fixed for, or its own collar is turned to, or "". A box's collar cannot be turned."""
@@ -549,9 +590,7 @@ def _collar_note(state: OpticalState) -> str:
     setting = collar_setting_mm(last.black_box or "")
     if setting is None and not turns:
         return ""
-    behind = [element for element in state.elements if element.back_z > last.back_z]
-    glass_mm = sum(element.thickness for element in behind)
-    water_mm = state.image_z - max([last.back_z, *(element.back_z for element in behind)])
+    glass_mm, water_mm = _behind(state, last)
     if turns:
         set_for_mm = cover_glass_mm(last)
         as_glass_mm = glass_mm + WATER_AS_GLASS * (water_mm - WATER_BEHIND_GLASS_MM)
@@ -563,12 +602,15 @@ def _collar_note(state: OpticalState) -> str:
             return COLLAR_AT_END_NOTE.format(more=more, name=SHORT_NAME)
         return COLLAR_TURN_NOTE.format(glass=set_for_mm, water=WATER_BEHIND_GLASS_MM)
     assert setting is not None
-    if (
-        abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
-        and abs(water_mm - setting[1]) <= COLLAR_WATER_LEEWAY_MM
-    ):
+    glass_is_right = abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
+    if glass_is_right and abs(water_mm - setting[1]) <= COLLAR_WATER_LEEWAY_MM:
         return ""  # near enough: a poor spot has another cause, such as a steep angle
-    return COLLAR_WRONG_NOTE.format(name=short_name(last.name), glass=setting[0], water=setting[1])
+    note = COLLAR_WRONG_NOTE
+    if glass_is_right:
+        note += SET_WATER_NOTE
+    elif last.black_box in WITH_COLLAR:
+        note += TURN_COLLAR_NOTE
+    return note.format(**_glass_and_water(state, last, setting))
 
 
 @dataclass
@@ -720,6 +762,28 @@ def missing_text(result: TwoPhotonScan) -> str:
     else:
         where = "At " + ", ".join(f"{angle:.3g}°" for angle in without)
     return f"{where}: {result.missing_reason[0].lower()}{result.missing_reason[1:]}"
+
+
+def filled_share(result: TwoPhotonSpot) -> float:
+    """How much of the objective's stated NA the light uses, 1 if all; NaN where none is stated."""
+    return float(np.minimum(1.0, result.numerical_aperture / result.stated_numerical_aperture))
+
+
+def fill_text(result: TwoPhotonSpot) -> str:
+    """How full the beam makes the objective and how much of it is clipped, or "" where no NA is
+    stated."""
+    share = filled_share(result)
+    if result.unavailable_reason or not math.isfinite(share):
+        return ""
+    lost = 1.0 - result.light_through
+    clipped = f"{100.0 * lost:.2g} % of the light is clipped" if lost > CLIPPED_WORTH_SAYING else ""
+    if share < FILLED_SHARE:
+        text = (
+            f"Beam fills {100.0 * share:.0f} % of NA {result.stated_numerical_aperture:g}: "
+            "underfilled, so a wider beam gives a smaller spot"
+        )
+        return f"{text}; {clipped}" if clipped else text
+    return f"Beam fills the objective; {clipped or 'almost no light is clipped'}"
 
 
 def light_text(result: TwoPhotonSpot) -> str:

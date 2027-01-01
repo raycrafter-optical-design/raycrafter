@@ -118,7 +118,7 @@ choose, as Zemax's plot, else -1 to 1) and
   lines, `_whole_signal` over the volume (1 %). `prepare_*` trace (Optiland), `finish_*` sum (numpy:
   ~0.05 to 0.3 s; a scan 0.3 to 3 s); `FocusedLight.should_stop` is asked before each plane. Shown:
   `g.two_photon_panel`, `r.two_photon_figures`, `get_two_photon_spot`, `Bench.two_photon_spot`,
-  `Bench.two_photon_scan`. Tests: `test_two_photon`, `test_two_photon_panel`.
+  `Bench.two_photon_scan`. `fill_text`: the light's NA over the stated one, and the light clipped. Tests: `test_two_photon`, `test_two_photon_panel`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
   `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the

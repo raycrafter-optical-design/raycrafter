@@ -1181,13 +1181,22 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         ``move_source`` False, as for "Lock focus", only the image plane moves
         (``focusing.focus_z``). ``criterion`` is ``focus_criterion`` if left out.
 
+        With the gap to the image plane locked and a cover glass in front of it, the two move
+        together instead (``focusing.focus_by_moving_sample``).
+
         Raises
         ------
         ValueError
             If the gap to the image plane is locked, or there is nowhere to focus.
         """
-        placement.refuse_if_image_gap_locked(self.state, "focus")
         criterion = self.focus_criterion if criterion is None else criterion
+        if (
+            move_source
+            and self.state.image_gap_locked
+            and focusing.sample_gap_index(self.state) is not None
+        ):
+            return focusing.focus_by_moving_sample(self.state, criterion)
+        placement.refuse_if_image_gap_locked(self.state, "focus")
         if move_source:
             return focusing.autofocus(self.state, criterion)
         self.state.image_z = focusing.focus_z(self.state, criterion)

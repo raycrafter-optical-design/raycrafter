@@ -36,6 +36,7 @@ from raycrafter.core import (
     pupil_fit,
     ray_fan_vanes,
     scanners,
+    stopped_rays,
 )
 from raycrafter.core.aim_memory import (
     AimMemory,
@@ -529,10 +530,11 @@ def trace_fast(
     grid_x, grid_y = np.empty(0), np.empty(0)
     if exact_lit_pupil and obstructions.has_obstructions(state):
         grid_x, grid_y = grid_trace.grid_pupil()
+    inner_x, inner_y = stopped_rays.stand_ins(fan_x, fan_y)
     # Each field's rays are its spot's, then its fan's, the ends of one along y (if the fan is
-    # not), its detector's (if any), its grid's.
-    pupil_x = np.concatenate([spot_x, fan_x, ends_x, detector_x, grid_x])
-    pupil_y = np.concatenate([spot_y, fan_y, ends_y, detector_y, grid_y])
+    # not), the stand-ins for the fan's outermost, its detector's (if any), its grid's.
+    pupil_x = np.concatenate([spot_x, fan_x, ends_x, inner_x, detector_x, grid_x])
+    pupil_y = np.concatenate([spot_y, fan_y, ends_y, inner_y, detector_y, grid_y])
     fan_end = spot_x.size + fan_x.size
     y_fan = slice(fan_end, fan_end + ends_x.size) if ends_x.size else slice(spot_x.size, fan_end)
     launched, unaimable = launch_fields_reporting(
@@ -542,7 +544,7 @@ def trace_fast(
         pupil_x,
         pupil_y,
         memory,
-        drawn_in=slice(spot_x.size, fan_end + ends_x.size),
+        drawn_in=slice(spot_x.size, fan_end + ends_x.size + inner_x.size),
         effort=aiming.WHILE_DRAGGING if dragging else aiming.EXACT,
     )
     joined = join_rays(launched)
@@ -578,7 +580,7 @@ def trace_fast(
         spot_rays = slice(first_ray, first_ray + spot_x.size)
         fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
         if detector_ray_count:
-            first_detector_ray = fan_rays.stop + ends_x.size
+            first_detector_ray = fan_rays.stop + ends_x.size + inner_x.size
             detector_rays = slice(first_detector_ray, first_detector_ray + detector_x.size)
             detector_weights = ray_weights(state, beam, detector_x, detector_y)
             detector_light.append(
@@ -600,7 +602,15 @@ def trace_fast(
             )
         )
         if beam_paths is None:
-            paths.append(_from_tissue(state, beam, _ray_paths(state, optic, fan_rays)))
+            fan_paths = _ray_paths(state, optic, fan_rays)
+            if not stopped_rays.gets_through(fan_paths.z, fan_paths.y)[[0, -1]].all():
+                first_inner = fan_rays.stop + ends_x.size
+                inner = _ray_paths(state, optic, slice(first_inner, first_inner + inner_x.size))
+                z, y, x = stopped_rays.with_stand_ins(
+                    (fan_paths.z, fan_paths.y, fan_paths.x), (inner.z, inner.y, inner.x)
+                )
+                fan_paths = RayPaths(z=z, y=y, x=x)
+            paths.append(_from_tissue(state, beam, fan_paths))
         else:
             paths.append(beam_paths[field_number])
         chief_ray = spot_rays.stop + fan_ray_count // 2  # the middle of the fan
