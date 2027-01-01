@@ -218,10 +218,11 @@ SAME_OPTICS = ({"Thorlabs LSM54-850": 850.0, "Thorlabs LSM54-1050": 1050.0},)
 # browser's tooltip and the agents' tools give it.
 BOX_NOTES = {
     "Pacific Optica Avocado": (
-        "Its stop is inside, so a scanned beam stays centred if it turns about a point 9.9 mm behind "
-        "the front of the optics, not at the front. The model is fixed at one setting, for 0.17 mm of "
-        "cover glass. It follows its maker's Zemax file, which is made for up to 4 degrees; the fit "
-        "goes to 14. What the lens absorbs and reflects is not in this model."
+        "Corrected for 0.17 mm of cover glass, with 0.30 mm of water behind it: this model has no "
+        "correction collar to set it for another thickness. Its stop is inside, so a scanned beam stays "
+        "centred if it turns about a point 9.9 mm behind the front of the optics, not at the front. It "
+        "follows its maker's Zemax file, which is made for up to 4 degrees; the fit goes to 14. What the "
+        "lens absorbs and reflects is not in this model."
     ),
     "Thorlabs LSM54-1050": (
         "At the widest angles the real lens may pass less light than shown. This model follows "
