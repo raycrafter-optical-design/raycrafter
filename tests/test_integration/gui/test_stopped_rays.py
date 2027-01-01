@@ -46,3 +46,29 @@ def test_a_click_on_a_cross_is_left_for_the_lens_under_it(application):
     marks.mouseClickEvent(click)
     window.close()
     assert click.ignored
+
+
+def test_an_open_iris_is_as_wide_as_the_rays_that_reach_it_not_their_stand_ins():
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-050-A")
+    DesignTools(model).set_field(0, diameter_mm=25.43)  # the outermost rays miss the lens
+    model.autofocus()
+    model.add_aperture(None)
+    sizes = [
+        trace_fast(model.state, fan_along=along).aperture_open_diameters_mm[1] for along in "yx"
+    ]
+
+    assert sizes == pytest.approx([18.991, 18.991], abs=0.001)
+
+
+def test_the_side_view_draws_the_crosses(application):
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-050-A")
+    DesignTools(model).set_field(0, diameter_mm=30.0)
+    window = MainWindow(model)
+    window.show()
+    window.finish_pending_redraw()
+    crosses = len(window.side_view.stopped_marks.data)
+    window.close()
+
+    assert crosses == 2

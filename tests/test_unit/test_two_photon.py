@@ -9,6 +9,7 @@ from scipy.special import jv
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import focusing, two_photon, two_photon_light
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polarisation import set_source
@@ -23,6 +24,7 @@ from raycrafter.core.two_photon import (
     missing_text,
 )
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -499,6 +501,75 @@ def test_focus_finds_the_sample_from_far_away(start_mm):
     gap, water = model.air_gaps()
 
     assert gap.width_mm == pytest.approx(9.69, abs=0.02) and water.width_mm == pytest.approx(0.30)
+
+
+@pytest.mark.parametrize("criterion", ["spot", "wavefront"])
+@pytest.mark.parametrize(("glass_mm", "water_mm"), [(1.0, 1.0), (0.17, 0.3)])
+def test_focus_finds_a_sample_in_water_at_a_high_na(glass_mm, water_mm, criterion):
+    """Each step overshot by nearly half, so that twelve were too few."""
+    model = OpticalModel(empty=True)
+    model.add_lens("ACL12708U-A")
+    tools = DesignTools(model)
+    tools.set_field(0, diameter_mm=11.0)
+    tools.add_window(
+        front_z_mm=model.state.last_back_z() + 3.0, thickness_mm=glass_mm, diameter_mm=25.4
+    )
+    tools.set_gap_medium(1, "WATER")
+    tools.set_gap(1, water_mm)
+    tools.lock_gap(1)
+    model.autofocus(criterion=criterion)
+
+    image_z = model.state.image_z
+    assert focusing.focus_z(model.state, criterion) == pytest.approx(image_z, abs=1e-4)
+    assert model.air_gaps()[1].width_mm == pytest.approx(water_mm)
+
+
+def test_focus_moves_no_sample_without_light():
+    """It moved the glass by what it shifts a focus, at every press."""
+    model = avocado_over(0.30, 20.0)
+    DesignTools(model).add_aperture(front_z_mm=model.state.elements[0].z - 5.0, diameter_mm=0.0)
+    places = [element.z for element in model.state.elements]
+    model.autofocus()
+
+    assert len(places) == 3 and [element.z for element in model.state.elements] == places
+
+
+def test_focus_moves_no_glass_the_light_meets_twice():
+    """One copy of the window moved and the other did not."""
+    model = OpticalModel(empty=True)
+    tools = DesignTools(model)
+    tools.add_window(front_z_mm=0.0, thickness_mm=1.0, diameter_mm=25.4)
+    model.add_lens("AC254-100-A")
+    tools.add_mirror(incidence_deg=0.0)
+    tools.send_light_back(2, 0)
+    tools.lock_gap(len(model.state.elements) - 1)
+    assert is_window(model.state.elements[-1])
+
+    assert focusing.sample_gap_index(model.state) is None
+
+
+def test_a_beam_cut_on_the_way_is_not_told_to_be_wider():
+    """A 14 mm iris in front sets the spot, however wide the beam."""
+    spot = TwoPhotonSpot(0, 920.0, stated_numerical_aperture=0.6, filled_share=0.69)
+    spot.light_through = 0.22
+
+    assert fill_text(spot) == "Beam fills 69 % of NA 0.6; 78 % of the light is clipped"
+
+
+@pytest.mark.parametrize("diameter_mm", [2.5, 3.5, 4.5])
+def test_a_scanned_gaussian_fills_as_much_as_an_even_beam_of_its_width(diameter_mm):
+    """It is launched out to 1.5 times its width, and filled the objective by that."""
+    model = OpticalModel(empty=True)
+    (make,) = [make for name, make in EXAMPLES.items() if "Cousa" in name]
+    model.state = make()
+    tools = DesignTools(model)
+    tools.set_field(0, diameter_mm=diameter_mm)
+    shares = []
+    for profile in ("uniform", "gaussian"):
+        tools.set_beam_profile(profile)
+        shares.append(compute_two_photon_spot(model.state).filled_share)
+
+    assert shares[1] == pytest.approx(shares[0], abs=0.03)
 
 
 def test_too_little_water_is_said_with_what_the_lens_is_corrected_for():

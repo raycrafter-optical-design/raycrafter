@@ -76,6 +76,7 @@ from typing import Any
 import numpy as np
 
 from raycrafter.core import scanners
+from raycrafter.core.beam_profile import has_gaussian_profile
 from raycrafter.core.correction_collar import collar_gap_mm, cover_glass_mm, has_collar
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -176,7 +177,8 @@ TURN_COLLAR_NOTE = ". On the real {name} you would turn the collar"
 WITH_COLLAR = ("Pacific Optica Cousa",)
 # The light fills an objective if its NA is at least this share of the stated one
 FILLED_SHARE = 0.97
-CLIPPED_WORTH_SAYING = 0.005  # of the light
+CLIPPED_WORTH_SAYING = 0.02  # of the light
+GAUSSIAN_EDGE_NOTE = " (not counting the Gaussian's light outside the beam's edge)"
 COLLAR_SET_NOTE = "Correction collar at {glass:.2f} mm of cover glass"
 COLLAR_TURN_NOTE = (
     "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not for "
@@ -227,6 +229,11 @@ class TwoPhotonSpot:
         Of the light at the focus, out to its edge.
     light_through : float
         The share of the beam, as wide as it is set, that is not cut off on the way.
+    gaussian_edge_left_out : bool
+        True for a Gaussian beam launched out to its edge only: ``light_through`` leaves out what is
+        further out (13.5 % of it, where the edge is its 1/e^2 width).
+    filled_share : float
+        How much of the stated NA the beam fills, 1 if all; NaN where none is stated.
     index : float
         Refractive index of the medium the focus is in.
     medium : str
@@ -261,6 +268,8 @@ class TwoPhotonSpot:
     focus_offset_um: float = math.nan
     numerical_aperture: float = math.nan
     light_through: float = math.nan
+    gaussian_edge_left_out: bool = False
+    filled_share: float = math.nan
     index: float = 1.0
     medium: str = "air"
     polarisation: str = ""
@@ -456,6 +465,10 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
         return TwoPhotonSpotPlan(replace(result, unavailable_reason=light))
     result.numerical_aperture, result.index = light.numerical_aperture, light.index
     result.light_through = light.power
+    result.gaussian_edge_left_out = (
+        has_gaussian_profile(state, state.selected_field)
+        and scanners.launched_power_share(state, state.selected_field) is None
+    )
     result.medium = state.image_medium()
     if isinstance(state, EvaluatedState):
         result.plane_name = "evaluation plane"
@@ -467,6 +480,7 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
     stated = stated_numerical_aperture(state)
     if stated < light.index:  # not NaN either
         result.stated_numerical_aperture = stated
+        result.filled_share = _filled_share(state, light, stated)
         filled = evenly_filled_light(state, state.selected_field, stated, light.index)
     return TwoPhotonSpotPlan(result, light, filled, _collar_note(state))
 
@@ -764,26 +778,42 @@ def missing_text(result: TwoPhotonScan) -> str:
     return f"{where}: {result.missing_reason[0].lower()}{result.missing_reason[1:]}"
 
 
-def filled_share(result: TwoPhotonSpot) -> float:
-    """How much of the objective's stated NA the light uses, 1 if all; NaN where none is stated."""
-    return float(np.minimum(1.0, result.numerical_aperture / result.stated_numerical_aperture))
+def _filled_share(state: OpticalState, light: FocusedLight, stated: float) -> float:
+    """How much of the objective's stated NA the beam fills, 1 if all: an even beam out to its edge, a
+    Gaussian out to its 1/e^2 width.
+
+    A scanned Gaussian is launched further out than that (``scanners.launch_window``). The rays that
+    get through reach as far as they were launched, or to the radius a of the opening that cuts
+    them: of a Gaussian of 1/e^2 radius w it passes 1 - exp(-2 (a / w)^2).
+    """
+    share = light.numerical_aperture / stated
+    beam = state.selected_field
+    window = scanners.launch_window(state, beam)
+    if has_gaussian_profile(state, beam) and window is not None:
+        reach = min(window)  # in 1/e^2 radii
+        if 0.0 < light.power < 1.0:
+            reach = min(reach, math.sqrt(-0.5 * math.log(1.0 - light.power)))
+        share /= reach
+    return min(1.0, share)
 
 
 def fill_text(result: TwoPhotonSpot) -> str:
     """How full the beam makes the objective and how much of it is clipped, or "" where no NA is
     stated."""
-    share = filled_share(result)
-    if result.unavailable_reason or not math.isfinite(share):
+    if result.unavailable_reason or not math.isfinite(result.filled_share):
         return ""
     lost = 1.0 - result.light_through
-    clipped = f"{100.0 * lost:.2g} % of the light is clipped" if lost > CLIPPED_WORTH_SAYING else ""
-    if share < FILLED_SHARE:
-        text = (
-            f"Beam fills {100.0 * share:.0f} % of NA {result.stated_numerical_aperture:g}: "
-            "underfilled, so a wider beam gives a smaller spot"
-        )
-        return f"{text}; {clipped}" if clipped else text
-    return f"Beam fills the objective; {clipped or 'almost no light is clipped'}"
+    is_clipped = lost > CLIPPED_WORTH_SAYING
+    clipped = f"{100.0 * lost:.0f} % of the light is clipped" if is_clipped else ""
+    edge = GAUSSIAN_EDGE_NOTE if result.gaussian_edge_left_out else ""
+    if result.filled_share >= FILLED_SHARE:
+        return f"Beam fills the objective; {clipped or 'almost no light is clipped'}{edge}"
+    filled = (
+        f"Beam fills {100.0 * result.filled_share:.0f} % of NA {result.stated_numerical_aperture:g}"
+    )
+    if is_clipped:  # something on the way cuts it: a wider beam need not help
+        return f"{filled}; {clipped}{edge}"
+    return f"{filled}: underfilled, so a wider beam gives a smaller spot"
 
 
 def light_text(result: TwoPhotonSpot) -> str:

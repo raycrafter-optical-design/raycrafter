@@ -120,7 +120,7 @@ TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 # The image and source lines are under the rays (0) and mirrors (-0.5), and so are their
 # captions while not hovered, just above them (#537).
 PLANE_LINE_Z_VALUE = -0.8
-STOPPED_MARK_PX = 7
+STOPPED_MARK_PX = 5
 
 
 class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
@@ -489,10 +489,16 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     def _mark_stopped_rays(self, light_drawn: list[RayPaths]) -> None:
         """A small cross where a ray is stopped, so that it is not taken for a fault."""
         places: list[dict] = []
-        for paths, colour in zip(light_drawn, field_colours(self.model.state)):
+        for paths, field_colour in zip(light_drawn, field_colours(self.model.state)):
             across = paths.x if self.section != Y_SECTION else paths.y
-            pen = pg.mkPen(colour, width=1.3)
-            places += [{"pos": end, "pen": pen} for end in zip(*stopped_ends(paths.z, across))]
+            colours = [(field_colour, np.full(paths.z.shape[1], True))]
+            if self.curves_by_height:
+                classes = fan_ray_classes(paths.z.shape[1])
+                colours = [(c, classes == n) for n, c in enumerate(palette.HEIGHT_COLOURS)]
+            for colour, rays in colours:
+                pen = pg.mkPen(colour, width=1.3)
+                ends = stopped_ends(paths.z[:, rays], across[:, rays])
+                places += [{"pos": end, "pen": pen} for end in zip(*ends)]
         self.stopped_marks.setData(places)
 
     def update_cube_ways(self, field_paths: list[RayPaths]) -> None:
@@ -524,13 +530,15 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         if self.curves_by_height:  # a curve per height, not per field
             colours, highlighted = list(palette.HEIGHT_COLOURS), ()
             ray_total = len(fan_ray_classes())
+        faded = self.teaching.active and self.section == Y_SECTION  # drawn in y-z only
+        self.stopped_marks.setOpacity(palette.FADED_RAY_ALPHA if faded else 1.0)
         style_ray_curves(
             self.ray_curves,
             colours,
             highlighted_indices=highlighted,
             ray_total=ray_total,
             settled=self.rays_settled and self.placement is None and not self.zoom.is_moving,
-            faded=self.teaching.active and self.section == Y_SECTION,  # drawn in y-z only
+            faded=faded,
         )
 
     def set_rays_settled(self, settled: bool) -> None:

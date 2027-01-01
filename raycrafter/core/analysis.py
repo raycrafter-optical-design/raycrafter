@@ -392,10 +392,11 @@ def _aperture_open_diameters(
     """For every aperture, the diameter (mm) it has while open, from the most recent trace.
 
     It follows the widest ray that reaches the aperture, leaving out the rays at the indices
-    ``ignored_rays``: ``trace_fast`` gives it the lit-pupil grid's, which only a settled trace
-    has, so that the drawn size is the same while dragging and after (#415). After the surfaces in front of it a
-    ray is a straight line, so its position there is that on the last of those surfaces plus
-    slope times distance. Rays blocked before then do not count; rays the aperture itself
+    ``ignored_rays``: ``trace_fast`` gives it the stand-ins for the drawn edge rays
+    (``stopped_rays``) and the lit-pupil grid's, which only a settled trace has, so that the drawn
+    size is the same while dragging and after (#415). After the surfaces in front of it a ray is a
+    straight line, so its position there is that on the last of those surfaces plus slope times
+    distance. Rays blocked before then do not count; rays the aperture itself
     blocks do, so a set aperture reports what its open size would be.
     """
     diameters = {}
@@ -553,6 +554,8 @@ def trace_fast(
     field_starts = np.arange(len(state.fields)) * pupil_x.size
     chief_rays = field_starts + spot_x.size + fan_ray_count // 2
     grid_start = pupil_x.size - grid_x.size
+    first_inner = fan_end + ends_x.size
+    inner_rays = (field_starts[:, None] + first_inner + np.arange(inner_x.size)).ravel()
     grid_rays = (field_starts[:, None] + grid_start + np.arange(grid_x.size)[None, :]).ravel()
     # And its drawn spot rays, to see whether only obstructions cut them (both paths alike, #546).
     drawn_rays = (field_starts[:, None] + np.flatnonzero(pattern.drawn)[None, :]).ravel()
@@ -560,7 +563,9 @@ def trace_fast(
         state, joined, np.concatenate([chief_rays, grid_rays, drawn_rays]).astype(int)
     )
     rays = trace_rays(optic, joined)
-    lit_outside_clear = lenses_lit_outside(state, optic)  # of this trace, not a later one
+    lit_outside_clear = lenses_lit_outside(
+        state, optic, inner_rays
+    )  # of this trace, not a later one
     keep_pattern = [False] * len(state.fields)
     only_obstructed = [False] * len(state.fields)  # no rim cuts the drawn rays (#546)
     if not exact_lit_pupil:  # read from this trace, before anything traces again
@@ -604,8 +609,8 @@ def trace_fast(
         if beam_paths is None:
             fan_paths = _ray_paths(state, optic, fan_rays)
             if not stopped_rays.gets_through(fan_paths.z, fan_paths.y)[[0, -1]].all():
-                first_inner = fan_rays.stop + ends_x.size
-                inner = _ray_paths(state, optic, slice(first_inner, first_inner + inner_x.size))
+                start_inner = fan_rays.stop + ends_x.size
+                inner = _ray_paths(state, optic, slice(start_inner, start_inner + inner_x.size))
                 z, y, x = stopped_rays.with_stand_ins(
                     (fan_paths.z, fan_paths.y, fan_paths.x), (inner.z, inner.y, inner.x)
                 )
@@ -619,7 +624,9 @@ def trace_fast(
         else:
             chief_ray_image_points.append((float("nan"), float("nan")))
     summary = system_summary(state, optic)
-    open_diameters = _aperture_open_diameters(state, optic, grid_rays)
+    open_diameters = _aperture_open_diameters(
+        state, optic, np.concatenate([grid_rays, inner_rays]).astype(int)
+    )
     grids = None
     if reference is not None:  # read after the paths and diameters above, as it traces again
         # Traced with the rims seen through as well, for the grids; the chief rays are still

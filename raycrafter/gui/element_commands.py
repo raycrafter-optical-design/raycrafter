@@ -409,6 +409,7 @@ class ElementCommands(_MainWindowPart):
 
     def run_autofocus(self) -> None:
         """Move the image plane to focus (``OpticalModel.autofocus``), or say why not."""
+        image_z_before = self.model.state.image_z
         try:
             focus_z = self.model.autofocus()
         except ValueError as error:
@@ -422,9 +423,11 @@ class ElementCommands(_MainWindowPart):
         )
         if sample_gap is None:
             message = self.gap_optimiser.describe_image_plane(focus_z)
+        elif focus_z == image_z_before:  # in focus already, or no light to focus
+            message = ""
         else:
             width_mm = self.model.air_gaps()[sample_gap].width_mm
-            message = f"Cover glass and image plane moved together: {width_mm:.3f} mm to the glass"
+            message = f"Glass and image plane moved together: {width_mm:.3f} mm to the glass"
         if message:
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
         self.request_update()
