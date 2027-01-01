@@ -9,7 +9,11 @@ Each release also has a release message on
 **New**
 
 - **Pacific Optica's Avocado objective** (NA 0.6, 10 mm working distance, 405 to 1300 nm), among the microscope objectives of the vendor *Whitebox*, as a black box fitted to its maker's Zemax file, with its housing and its name on it. It is fitted to 14°, well past the 4° of its maker's file. Its stop is inside: a scanned beam stays centred if it turns about a point 9.9 mm behind the front of the optics.
-- **Searches and tolerance analyses use several cores** ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)): a relay search took half the time on a laptop with four fast cores. RayCrafter leaves one core free, and uses fewer, or one, where little memory is free. The results are the same. Set `RAYCRAFTER_CORES` to choose the number yourself (1: as before).
+- **Searches and tolerance analyses use several cores** ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)): on a laptop with four fast cores a relay search took half the time, and a tolerance analysis of two parabolas 9 minutes, not 27. RayCrafter leaves one core free, and uses fewer, or one, where little memory is free. The results are the same. Set `RAYCRAFTER_CORES` to choose the number yourself (1: as before).
+
+**Fixes**
+
+- A saved search could be marked as made with another version when nothing had changed: files that are compiled while RayCrafter runs counted as its code ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)).
 
 
 ## [0.1.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.11) (2026-12-31)
