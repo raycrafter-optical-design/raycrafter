@@ -69,6 +69,7 @@ from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
+from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import as_centred
@@ -95,6 +96,7 @@ WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 FURTHEST_IMAGE_MM = 10000.0
 SAMPLE_FOCUS_STEPS = 12  # most steps of ``focus_by_moving_sample``
 SAMPLE_FOCUS_TOLERANCE_MM = 1e-5
+PLATE_SHIFT = 0.3  # 0.25 for water, 0.34 for glass
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
 
@@ -359,6 +361,7 @@ def focus_by_moving_sample(state: OpticalState, criterion: str = FOCUS_ON_SPOT) 
     if index is None:
         raise ValueError("There is no cover glass to move behind the last lens")
     trial = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    _put_sample_near_focus(trial, index, criterion)
     for _step in range(SAMPLE_FOCUS_STEPS):
         # The focus all but stays where it is as a plane plate moves, so each step is nearly exact
         step_mm = focus_z(trial, criterion) - trial.image_z
@@ -369,6 +372,25 @@ def focus_by_moving_sample(state: OpticalState, criterion: str = FOCUS_ON_SPOT) 
         raise ValueError("No position of the cover glass brings the image plane into focus")
     gaps.set_gap(state, index, gaps.air_gaps(trial)[index].width_mm)
     return state.image_z
+
+
+def _put_sample_near_focus(state: OpticalState, lens_index: int, criterion: str) -> None:
+    """Move the cover glass and the image plane near the focus, wherever they were: from far off the
+    light is so spread out, or so far past its focus, that no focus is found through the glass.
+
+    The focus is found with the glass and water taken away. They put it further off by their
+    thickness times ``1 - 1 / n``, near enough ``PLATE_SHIFT`` of it.
+    """
+    lens = state.elements[lens_index]
+    bare = copy.deepcopy(replace(state, imported_from=None))
+    bare.elements = bare.elements[: lens_index + 1]
+    bare.elements[-1].medium_after = AIR
+    bare.image_gap_locked = False
+    bare.image_z = max(bare.image_z, behind_last_element_z(bare))
+    sample_mm = state.image_z - state.elements[lens_index + 1].z
+    wanted_z = focus_z(bare, criterion) + PLATE_SHIFT * sample_mm
+    gap_mm = wanted_z - sample_mm - lens.back_z
+    gaps.set_gap(state, lens_index, max(gap_mm, gaps.minimum_gap_mm(state, lens_index)))
 
 
 def _scans(state: OpticalState) -> bool:

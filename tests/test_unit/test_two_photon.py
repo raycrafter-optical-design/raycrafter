@@ -490,6 +490,17 @@ def test_focus_moves_the_glass_and_keeps_the_water_where_its_gap_is_locked():
     assert spot.peak_share > 0.95 and spot.notes == []
 
 
+@pytest.mark.parametrize("start_mm", [1.0, 7.7, 9.0, 11.0, 30.0])
+def test_focus_finds_the_sample_from_far_away(start_mm):
+    """From 2 mm too near it said that the light comes to no focus, and moved nothing."""
+    model = avocado_over(0.30, 20.0)
+    model.set_gap(0, start_mm)
+    model.autofocus()
+    gap, water = model.air_gaps()
+
+    assert gap.width_mm == pytest.approx(9.69, abs=0.02) and water.width_mm == pytest.approx(0.30)
+
+
 def test_too_little_water_is_said_with_what_the_lens_is_corrected_for():
     spot = compute_two_photon_spot(avocado_over(0.158, 20.0).state)
 
