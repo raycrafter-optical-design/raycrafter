@@ -204,3 +204,24 @@ def test_the_result_says_that_the_next_mirrors_housing_must_fit():
     said = adapter._housing_words(asked)
     assert "housing fits behind the last lens" in said and "18 mm" in said
     assert adapter._housing_words(replace(asked, next_mirror=None)) == ""
+
+
+def test_the_form_onto_a_mirror_says_whether_it_enlarges_the_beam():
+    form = adapter.joined_form(to_mirror=True)
+    values = {**form.starting_values(), "beam_mm": 3.0, "next_mm": 3.0}
+    assert form.hints(values)["next"] == "keeps the beam's width (1:1)"
+    assert form.outlook(values)[0][0] == "Keeps the beam's width (1:1)"
+    wider = {**values, "next_mm": 8.0, "next_mirror": "QS7X-AG"}
+    said = form.hints(wider)["next"]
+    assert said.startswith("enlarges the beam 2.67\u00d7") and "TOO WIDE for this mirror" in said
+    heading, words = form.outlook(wider)[0]
+    assert heading == "Enlarges the beam 2.67\u00d7"
+    assert "From 3 mm" in words and "to 8 mm" in words and "only work 1:1" in words
+    assert "enlarges the beam 2.67\u00d7" in form.asked(wider)
+    assert "up to" in form.hints({**wider, "next_mm": 6.0})["next"]
+    narrower = {**values, "beam_mm": 8.0, "next_mm": 4.0}  # which the search refuses
+    assert "enlarges the beam" not in form.hints(narrower)["next"] + str(form.outlook(narrower)[0])
+    assert form.problem(narrower)[0] == "next"
+    # Into an objective it always widens the beam, and says so at the back aperture
+    into_objective = adapter.joined_form()
+    assert "1:1" not in str(into_objective.outlook(into_objective.starting_values()))

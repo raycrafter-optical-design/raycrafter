@@ -138,7 +138,11 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
         words |= scanner_hints(values, angle_at_mirror_deg(values), fill_words(values))
         if onto_mirror(values) and values["next_mirror"] != PLAIN:
             widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
-            words["next"] += f"; takes {widest_mm:.1f} mm"
+            words["next"] += (
+                f"; TOO WIDE for this mirror, which takes {widest_mm:.1f} mm"
+                if values["next_mm"] > widest_mm
+                else f"; this mirror takes up to {widest_mm:.1f} mm"
+            )
         return words
 
     def problem(values: Values) -> tuple[str, str]:

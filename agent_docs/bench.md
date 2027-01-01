@@ -601,7 +601,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   A search saved while one form had both sources is read as that of its source (`saved_searches._saved_from`). Name the adapter in `lens_search_worker.RUN` and `lens_search_jobs.joined_searches` (scripting.md)
   and it is in the window. They map the engine's progress by how its sentences begin: `test_search_adapters` fails if a
   stage is never told. What a search does not work out is left out of the report, never filled in.
-- Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (the scan angle and how much wider the laser is made
+- Scan lens and tube lens together in the window (#593): `c.scan_relay_form` (between mirrors `enlarged_words`, `width_outlook` say whether it enlarges the beam or is 1:1, which symmetric relays and a scan lens bought twice need; the scan angle and how much wider the laser is made
   follow from the objective, its field and its back aperture; `three_wavelengths`, not five: each costs minutes),
   `c.scan_relay_adapter` (`Reporter.set_parallel`, `shown_as`: drawn up to the back aperture, as the ideal lens behind it only stands
   for the objective, and no places "in the image"). At 1:1 the best symmetric relay is one of the designs, marked by its `title` (`SYMMETRIC_KEY` beside them is only in past searches). Beside the designs: at 1:1 the best scan lens bought twice, always two Plössl pairs (#608), `apart` and the first pair to buy, with how much of

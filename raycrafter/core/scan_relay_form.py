@@ -17,6 +17,7 @@ from dataclasses import replace
 from raycrafter.core.build_limits import FROM_SCANNER, limit_rows
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.relay_request import PLAIN
+from raycrafter.core.relay_to_buy import SAME_MAGNIFICATION
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -152,6 +153,7 @@ def _goal_row(to_mirror: bool) -> Row:
             ),
         ),
         held=EXACTLY,
+        words_below=True,
     )
 
 
@@ -163,6 +165,36 @@ def _minutes(values: Values) -> str:
 def widened(values: Values) -> float:
     """How many times wider the relay makes the laser: what fills the back aperture."""
     return light_goes_onto_mm(values) / values["beam_mm"]
+
+
+def keeps_width(values: Values) -> bool:
+    """True if the beam is as wide on the next mirror as on the first, as far as the search goes by: only
+    then does it look at symmetric relays and at one scan lens bought twice."""
+    return abs(widened(values) - 1.0) <= SAME_MAGNIFICATION
+
+
+def enlarged_words(values: Values) -> str:
+    """What a relay between mirrors does to the beam's width, in a few words."""
+    if keeps_width(values):
+        return "keeps the beam's width (1:1)"
+    if widened(values) < 1.0:  # refused: these searches only keep or enlarge the beam
+        return "narrower than on the first mirror"
+    return f"enlarges the beam {widened(values):.3g}\u00d7"
+
+
+def width_outlook(values: Values) -> tuple[str, str]:
+    """The same as a heading, and what follows from it."""
+    words = enlarged_words(values)
+    heading = f"{words[0].upper()}{words[1:]}"
+    if keeps_width(values):
+        return heading, "To enlarge it, ask for a wider beam on the next mirror."
+    if widened(values) < 1.0:
+        return heading, "This search only keeps the beam's width or enlarges it."
+    return heading, (
+        f"From {values['beam_mm']:g} mm on the first mirror to {values['next_mm']:g} mm on the next. "
+        "Symmetric relays, and two of one pre-built scan lens, only work 1:1: to see those too, set both "
+        "beams to the same width."
+    )
 
 
 def angle_at_mirror_deg(values: Values) -> float:
@@ -195,7 +227,7 @@ def asked_in_words(values: Values) -> str:
         f"beam diameter {values['beam_mm']:g} mm ({profile_words(values)}) at "
         f"\u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
         f"onto {light_goes_onto_mm(values):g} mm"
-        f"{' on the next mirror' if onto_mirror(values) else ''}, {in_words(values)}"
+        f"{f' on the next mirror ({enlarged_words(values)})' if onto_mirror(values) else ''}, {in_words(values)}"
     )
 
 
@@ -249,7 +281,7 @@ def scan_and_tube_form(
         at_objective = f"\u00b1{math.degrees(math.atan(slope)):.2f}\u00b0 at the {place}"
         shows = f"\u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror, "
         if onto_mirror(values):
-            goal = {"next": f"made {ratio:.3g}\u00d7 as wide"}
+            goal = {"next": enlarged_words(values)}
         else:
             goal = {
                 "back": f"made {ratio:.3g}\u00d7 wider, to fill it{too_wide_words(values)}",
@@ -385,6 +417,7 @@ def scan_and_tube_form(
         sketch=sketch,
         asked=asked_in_words,
         outlook=lambda values: [
+            *([width_outlook(values)] if onto_mirror(values) else []),
             (
                 "The two are chosen as one",
                 "What one lens does wrong the other may put right. The best pair chosen one by "
