@@ -86,6 +86,7 @@ from raycrafter.core.tolerances import (
     with_tolerances,
 )
 from raycrafter.core.tolerancing import BuildResult, FieldGrid, evaluate_build, field_grid
+from raycrafter.core.work_sharing import between_cores, in_order
 from raycrafter.core.zmx_export_fields import is_round_about_axis
 
 # How much better the worst of the focal-length builds must get for a gap to be shimmed.
@@ -472,6 +473,7 @@ def _source_notes(state: OpticalState, given: ElementErrors) -> list[str]:
     return [STOP_FILLED_DECENTRE_NOTE] if state.fields_fill_stop and decentred else []
 
 
+@between_cores()
 def run_tolerance_analysis(
     state: OpticalState,
     progress: Progress | None = None,
@@ -533,7 +535,7 @@ def run_tolerance_analysis(
         + 1,
     )
 
-    refocus_only = [_both_signs(state, grid, term, [], work) for term in alone]
+    refocus_only = _both_signs(state, grid, alone, [], work)
     gaps, picked = chosen_gaps, False
     scores: dict[int, float] = {}
     if not gaps and settings.auto_pick_gap:
@@ -551,9 +553,7 @@ def run_tolerance_analysis(
     nominal_compensated = evaluate_build(state, grid, {}, gaps) if gaps else nominal
     compensated = refocus_only
     if gaps:
-        compensated = [
-            _both_signs(state, grid, term, gaps, work) for term in terms if not builds_only
-        ]
+        compensated = [] if builds_only else _both_signs(state, grid, terms, gaps, work)
     sensitivity, limits = [], []
     if not builds_only:
         sensitivity = [
@@ -685,14 +685,13 @@ class _Work:
 
     def __init__(self, report: Progress, total: int) -> None:
         self.report, self.total, self.done, self.text = report, max(total, 1), 0, ""
-        self.most = self.total  # ``done`` stops here until the next part of the work
 
     def say(self, text: str) -> None:
         self.text = text
         self.report(min(1.0, self.done / self.total), text)
 
     def count(self, builds: int = 1) -> None:
-        self.done = min(self.done + builds, self.most)
+        self.done = min(self.done + builds, self.total)
         self.report(min(1.0, self.done / self.total), self.text)
 
 
@@ -704,15 +703,32 @@ def _evaluate(state, grid, errors, gaps, with_tilted_plane=False) -> BuildResult
         return None
 
 
-def _both_signs(state, grid, term, gaps, work) -> tuple[BuildResult | None, BuildResult | None]:
-    """The builds with one error at + and - its tolerance."""
-    if not work.text.startswith("Sensitivity"):
-        work.say("Sensitivity: one error at a time")
-    pair = tuple(
-        _evaluate(state, grid, term.errors(sign * term.tolerance), gaps) for sign in (1, -1)
-    )
-    work.count(2)
-    return pair  # type: ignore[return-value]
+@dataclass(frozen=True)
+class _Evaluating:
+    """What builds worked on together have in common (``work_sharing.in_order``)."""
+
+    state: OpticalState
+    grid: FieldGrid
+
+
+def _evaluated(shared: _Evaluating, build: tuple) -> BuildResult | None:
+    """``_evaluate`` of a build: its errors, the gaps to shim, and perhaps ``with_tilted_plane``."""
+    return _evaluate(shared.state, shared.grid, *build)
+
+
+def _both_signs(
+    state, grid, terms, gaps, work
+) -> list[tuple[BuildResult | None, BuildResult | None]]:
+    """For each term, the builds with that one error at + and - its tolerance."""
+    if not terms:
+        return []
+    work.say("Sensitivity: one error at a time")
+    builds = [(term.errors(sign * term.tolerance), gaps) for term in terms for sign in (1, -1)]
+    found = []
+    for result in in_order(_evaluated, _Evaluating(state, grid), builds):
+        found.append(result)
+        work.count()
+    return list(zip(found[::2], found[1::2], strict=True))
 
 
 def _worst(result: BuildResult | None) -> float:
@@ -779,20 +795,23 @@ def _pick_gap(state, grid, terms, refocus_only, nominal) -> tuple[list[int], dic
         term for _strehl, term in sorted(focal, key=lambda item: item[0])[:FOCAL_TERMS_FOR_PICK]
     ]
     before = min(strehl for strehl, _term in focal)
-    scores = {}
+    could_be = []
     places = layout(state)
     for gap_index, gap in enumerate(air_gaps(state)[:-1]):
         if gap.in_assembly:
             continue  # a gap inside an assembly (or a cage cube) is fixed: it cannot be shimmed
         if places is not None and places.first_pass_gap(gap_index) != gap_index:
             continue  # a gap the light has passed before
-        scores[gap_index] = min(
-            _worst(_evaluate(state, grid, term.errors(sign * term.tolerance), [gap_index]))
-            for term in costliest
-            for sign in (1, -1)
-        )
-    if not scores:
-        return [], scores
+        could_be.append(gap_index)
+    if not could_be:
+        return [], {}
+    of_each = [term.errors(sign * term.tolerance) for term in costliest for sign in (1, -1)]
+    builds = [(errors, [gap_index]) for gap_index in could_be for errors in of_each]
+    worst = [_worst(each) for each in in_order(_evaluated, _Evaluating(state, grid), builds)]
+    scores = {
+        gap_index: min(worst[number * len(of_each) : (number + 1) * len(of_each)])
+        for number, gap_index in enumerate(could_be)
+    }
     best = max(scores, key=lambda gap_index: scores[gap_index])
     if scores[best] - min(before, nominal.worst_strehl) < AUTO_PICK_GAIN:
         return [], scores
@@ -806,34 +825,48 @@ def _holder_spec(state, grid, terms, sensitivity, gaps, nominal, work) -> list[H
     round_design = is_round(state, grid)
     found: dict[tuple[int, str], float | None] = {}
     limits = []
+    known = {(term.element_index, term.error) for term in terms}
+
+    def twin_of(term: ErrorTerm) -> tuple[int, str] | None:
+        """The same error in the other direction, if it was looked at and a round design needs no more."""
+        twin = (term.element_index, TWIN_OF.get(term.error, ""))
+        return twin if round_design and twin in known else None
+
+    wanted = [
+        (term, -row.strehl_change)
+        for term, row in zip(terms, sensitivity, strict=True)
+        if twin_of(term) is None
+    ]
+    shared = (_Evaluating(state, grid), gaps, nominal.worst_strehl, drop)
+    # Each error has its share of the bar, however many builds its limit takes
+    each_share = HOLDER_SPEC_BUILDS * len(terms) // max(len(wanted), 1)
     start = work.done
-    for number, (term, row) in enumerate(zip(terms, sensitivity, strict=True)):
-        # Each error has its share of the bar, however many builds its limit takes.
-        work.done = start + HOLDER_SPEC_BUILDS * number
-        work.most = work.done + HOLDER_SPEC_BUILDS
-        twin = TWIN_OF.get(term.error)
-        if round_design and twin is not None and (term.element_index, twin) in found:
-            limits.append(HolderLimit(term, found[(term.element_index, twin)], from_twin=True))
-            continue
-        limit = _limit(
-            state, grid, term, gaps, nominal.worst_strehl, -row.strehl_change, drop, work
-        )
+    for (term, _loss), limit in zip(wanted, in_order(_limit, shared, wanted), strict=True):
         found[(term.element_index, term.error)] = limit
-        limits.append(HolderLimit(term, limit))
-    work.done, work.most = start + HOLDER_SPEC_BUILDS * len(terms), work.total
+        work.count(each_share)
+    for term in terms:
+        twin = twin_of(term)
+        key = twin or (term.element_index, term.error)
+        limits.append(HolderLimit(term, found[key], from_twin=twin is not None))
+    work.done = start + HOLDER_SPEC_BUILDS * len(terms)
     return limits
 
 
-def _limit(state, grid, term, gaps, nominal_strehl, loss_at_tolerance, drop, work) -> float | None:
+def _limit(
+    shared: tuple[_Evaluating, list[int], float, float], error: tuple[ErrorTerm, float]
+) -> float | None:
     """The size of one error at which the worst Strehl ratio (the worse of + and -) has
-    dropped by ``drop``; None if not within MOST_LIMIT_FACTOR times the tolerance."""
+    dropped by ``drop``; None if not within MOST_LIMIT_FACTOR times the tolerance. ``shared``: the
+    design, the shimmed gaps, its Strehl ratio and ``drop``; ``error``: the term, and what it
+    loses at its tolerance."""
+    design, gaps, nominal_strehl, drop = shared
+    term, loss_at_tolerance = error
     tolerance = term.tolerance
     most = tolerance * MOST_LIMIT_FACTOR
     known = {tolerance: loss_at_tolerance}  # size -> loss of the worst Strehl ratio
 
     def measure(size: float) -> None:
-        builds = [_evaluate(state, grid, term.errors(sign * size), gaps) for sign in (1, -1)]
-        work.count(2)
+        builds = [_evaluated(design, (term.errors(sign * size), gaps)) for sign in (1, -1)]
         known[size] = nominal_strehl - min(_worst(result) for result in builds)
 
     def bracket() -> tuple[float, float | None]:
@@ -903,14 +936,21 @@ def _monte_carlo(
     gap_generator = np.random.default_rng([state.tolerances.seed, GAP_DRAWS_STREAM])
     results: list[BuildResult | None] = []
     refocus_only: list[BuildResult | None] = []
-    for number in range(builds):
-        work.say(f"Monte Carlo: build {number + 1} of {builds}")
+    drawn: list[tuple] = []
+    for _ in range(builds):
         errors = _drawn_errors(generator, terms)
-        results.append(_evaluate(state, grid, errors, gaps, with_tilted_plane=on_batch is not None))
+        drawn.append((errors, gaps, on_batch is not None))
         if with_refocus_only:
+            errors = dict(errors)
             for index, own in _drawn_errors(gap_generator, gap_terms).items():
                 errors[index] = errors.get(index, ElementErrors()).plus(own)
-            refocus_only.append(_evaluate(state, grid, errors, []))
+            drawn.append((errors, []))
+    found = in_order(_evaluated, _Evaluating(state, grid), drawn)
+    for number in range(builds):
+        work.say(f"Monte Carlo: build {number + 1} of {builds}")
+        results.append(next(found))
+        if with_refocus_only:
+            refocus_only.append(next(found))
         work.count(2)
         done = number + 1
         if on_batch is not None and done < builds and done % every == 0:

@@ -537,3 +537,9 @@ D: `trace_through` in place of `optic.surfaces.trace`: the same numbers and reco
 shared between up to 4 short-lived threads where there are many.
 W: 120 surfaces cost 20 ms of Python per trace, some 20 times per change. Fourteen benches compared before and after: identical to the last bit.
 X: fewer rays, or remembering more results: neither was needed. Kept threads: a process forked later would miss them.
+
+### 270101 Slow work is shared between processes, not threads or a GPU (#644, Rob)
+D: worker processes of our own (`c.work_sharing`), as many as the fast cores but one and the free memory allow, for the searches and the tolerance analysis. The results do not depend on their number.
+W: a relay search used one core of an M2: 691 s, now 347 s with three workers. Tracing blocks of rays: three processes 2.2 x, four 2.1 x, four threads 1.6 x. Adding up wavefronts, the part for a GPU, is 5 %.
+X: `multiprocessing` (runs the user's script again, and leaves workers behind when killed); splitting the moves of the gaps (`polish`) by rows: the last digits changed with the size of the batch.
+N: with little free memory all is done in one process, as before. Light searches have threads of their own.

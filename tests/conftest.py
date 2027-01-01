@@ -5,6 +5,7 @@ import pytest
 from raycrafter.control.link import ENDPOINT_FILE_VARIABLE
 from raycrafter.core import OpticalModel
 from raycrafter.core.saved_searches import SAVED_SEARCHES_VARIABLE
+from raycrafter.core.work_sharing import CORES_VARIABLE
 from tests.act508 import act508_model
 
 # On CI: the suite in parts, and a log of the memory
@@ -21,6 +22,15 @@ def hide_open_windows(tmp_path_factory):
     absent_endpoint_path = tmp_path_factory.mktemp("no_window") / "agent_link.json"
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(ENDPOINT_FILE_VARIABLE, str(absent_endpoint_path))
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def one_core_each():
+    """Share no work between cores: the tests themselves run several at once. Those of the sharing
+    ask for workers."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(CORES_VARIABLE, "1")
         yield
 
 

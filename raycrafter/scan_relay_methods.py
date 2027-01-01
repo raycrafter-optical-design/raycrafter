@@ -79,7 +79,7 @@ class ScanRelayMethods:
         What one lens does wrong the other can undo, so only the light that arrives at the
         objective is judged, and the result says what that gains at most over a scan lens and a
         tube lens found apart, each by a quicker search than ``find_scan_lens`` and
-        ``find_tube_lens``. It takes 20 to 40 minutes, up to 70 with ``any_coating``, nearly all of it
+        ``find_tube_lens``. It takes 6 to 40 minutes, up to 70 with ``any_coating``, nearly all of it
         the search: ``as_built=False`` saves a few. The bench is neither used nor changed.
 
         Parameters

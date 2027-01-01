@@ -32,6 +32,7 @@ from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.relay_task import Relays, RelayTask, polish
 from raycrafter.core.search_limits import reach_behind, reach_in_front
 from raycrafter.core.search_pupil import WEIGHTED_RAYS
+from raycrafter.core.work_sharing import in_order
 
 NUMBERS_KEPT = 14  # of the row that stands for a wavefront: more change nothing
 ROWS_AT_A_TIME = 60_000
@@ -438,6 +439,12 @@ def with_one_more(
 Pools = tuple[np.ndarray, np.ndarray]  # the lenses for the scan lens and for the tube lens
 
 
+def _exchanged_at(shared: tuple[RelayTask, Relays, Pools], place: int) -> Relays:
+    task, relays, pools = shared
+    pool = pools[0] if place < relays.scan_count else pools[1]
+    return with_one_exchanged(task, relays, place, pool, TRACED_PER_SWAP)
+
+
 def improved_by_swaps(
     task: RelayTask,
     relays: Relays,
@@ -463,12 +470,10 @@ def improved_by_swaps(
         now = now.take(np.array(rows))
         expanded.update(tuple(row) for row in now.combination)
         new: Relays | None = None
-        for place in range(relays.combination.shape[1]):
+        for part in in_order(_exchanged_at, (task, now, pools), range(relays.combination.shape[1])):
+            new = part if new is None else new.joined(part)
             if stop():
                 break
-            pool = pools[0] if place < relays.scan_count else pools[1]
-            part = with_one_exchanged(task, now, place, pool, TRACED_PER_SWAP)
-            new = part if new is None else new.joined(part)
         if new is None or not len(new):
             continue
         known = {tuple(row) for row in every.combination}

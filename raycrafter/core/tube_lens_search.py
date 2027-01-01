@@ -119,6 +119,7 @@ from raycrafter.core.tube_lens_result import (
     tolerance_sentence,
 )
 from raycrafter.core.wavelength_uses import Use, judged_wavelengths, uses_of
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -882,6 +883,7 @@ def shares_of(request: TubeLensRequest) -> StepShares:
     return step_shares(request, built=0.45, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.25)
 
 
+@between_cores()
 def find_tube_lenses(
     request: TubeLensRequest,
     catalog: LensCatalog | None = None,

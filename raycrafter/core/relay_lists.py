@@ -56,6 +56,7 @@ from raycrafter.core.scan_lens_combinations import (
     improved_by_swaps as scan_improved_by_swaps,
 )
 from raycrafter.core.scan_lens_task import ScanTask
+from raycrafter.core.work_sharing import in_order
 
 Progress = Callable[[float, str], None]
 Stop = Callable[[], bool]
@@ -204,6 +205,35 @@ def _best_judged(task: RelayTask, group: Group, is_tube: bool, shift_mm: float) 
     return each.take(np.argsort(each.alone(task.mounting_loss_weight), kind="stable")[:LIST_LENGTH])
 
 
+def _joined_with_mirror_at(
+    shared: tuple[RelayTask, list[Group], list[Group], float], share: float
+) -> tuple[list[Relays], dict[str, int]]:
+    """The best relays of each two lists with the mirror at one of ``MIRROR_SHIFTS``, and what was
+    looked at, by its name in ``RelayCoverage``."""
+    task, scans, tubes, focal_mm = shared
+    power = middle_power(task)
+    shift_mm = share * focal_mm
+    seen = [judged(task, group, False, shift_mm) for group in scans]
+    behind = [_best_judged(task, group, True, shift_mm) for group in tubes]
+    counted = {
+        "scan_lenses": sum(map(len, seen)),
+        "tube_lenses": sum(map(len, behind)),
+        "added": 0,
+        "traced": 0,
+    }
+    found = []
+    for scan in seen:
+        for tube in behind:
+            if not len(scan) or not len(tube):
+                continue
+            rows = joined_groups(task, scan, tube, shift_mm, RELAYS_TRACED)[:2]
+            relays = as_relays(task, scan, tube, rows, shift_mm, focal_mm)
+            counted["added"] += len(scan) * len(tube)
+            counted["traced"] += len(relays)
+            found.append(relays.varied(KEPT, power, KEPT_OF_EACH_KIND))
+    return found, counted
+
+
 def _joined_at(
     task: RelayTask,
     scans: list[Group],
@@ -216,27 +246,23 @@ def _joined_at(
     """The best relays of the lists at one focal length, by number of lenses."""
     found: dict[tuple[int, int], Relays] = {}
     power = middle_power(task)
-    for number, share in enumerate(MIRROR_SHIFTS):
+    results = in_order(_joined_with_mirror_at, (task, scans, tubes, focal_mm), MIRROR_SHIFTS)
+    for number in range(len(MIRROR_SHIFTS)):
         if stop():
             break
         tell(number / len(MIRROR_SHIFTS), "adding the errors of scan lenses and tube lenses")
-        shift_mm = share * focal_mm
-        seen = [judged(task, group, False, shift_mm) for group in scans]
-        behind = [_best_judged(task, group, True, shift_mm) for group in tubes]
-        coverage.scan_lenses += sum(map(len, seen))
-        coverage.tube_lenses += sum(map(len, behind))
-        for scan in seen:
-            for tube in behind:
-                if not len(scan) or not len(tube):
-                    continue
-                rows = joined_groups(task, scan, tube, shift_mm, RELAYS_TRACED)[:2]
-                relays = as_relays(task, scan, tube, rows, shift_mm, focal_mm)
-                coverage.added += len(scan) * len(tube)
-                coverage.traced += len(relays)
-                key = (relays.scan_count, relays.tube_count)
-                relays = relays.varied(KEPT, power, KEPT_OF_EACH_KIND)
-                found[key] = found[key].joined(relays) if key in found else relays
+        here, counted = next(results)
+        for name, count in counted.items():
+            setattr(coverage, name, getattr(coverage, name) + count)
+        for relays in here:
+            key = (relays.scan_count, relays.tube_count)
+            found[key] = found[key].joined(relays) if key in found else relays
     return {key: relays.varied(KEPT, power, KEPT_OF_EACH_KIND) for key, relays in found.items()}
+
+
+def _with_one_more_at(shared: tuple[RelayTask, Relays, np.ndarray], place: int) -> Relays:
+    task, relays, pool = shared
+    return with_one_more(task, relays, place, False, pool, GROWN_KEPT)
 
 
 def _with_more_in_tube(
@@ -245,11 +271,11 @@ def _with_more_in_tube(
     """The best relays with a lens more in the tube lens."""
     now = relays.take(np.arange(min(GROWN_FROM, len(relays))))
     grown: Relays | None = None
-    for place in range(now.scan_count, now.combination.shape[1] + 1):
+    places = range(now.scan_count, now.combination.shape[1] + 1)
+    for more in in_order(_with_one_more_at, (task, now, pool), places):
+        grown = more if grown is None else grown.joined(more)
         if stop():
             break
-        more = with_one_more(task, now, place, False, pool, GROWN_KEPT)
-        grown = more if grown is None else grown.joined(more)
     return None if grown is None else polish(task, grown.best(KEPT), SWAP_ROUNDS, stop)
 
 
@@ -271,6 +297,22 @@ class PartLists:
     groups: list[Group]
     alone: list[Group]
     triples: int = 0
+
+
+def _improved_alone(shared: tuple[Designs, np.ndarray], limits: ScanTask) -> Designs:
+    """Designs by themselves with their gaps moved and each lens exchanged for every other."""
+    designs, pool = shared
+    better = polished(limits, designs, 16, _never)
+    if not len(better):
+        return better
+    return scan_improved_by_swaps(
+        limits, better, pool, SWAP_BEAM, SWAP_SWEEPS, lambda *_: None, _never
+    )[0]
+
+
+def _never() -> bool:
+    """For work that is given up between its items only."""
+    return False
 
 
 def part_lists(
@@ -311,13 +353,9 @@ def part_lists(
             lists.triples = sums.allowed
             # Of tube lenses only so many are joined
             group = as_group(designs.best(LIST_LENGTH if is_tube else TRIPLES_TRACED))
-        for limits in (wide_limits, own_limits):
-            better = polished(limits, designs.best(ALONE_KEPT), 16, stop)
-            if not len(better) or stop():
-                continue
-            better, _ = scan_improved_by_swaps(
-                limits, better, pool, SWAP_BEAM, SWAP_SWEEPS, lambda *_: None, stop
-            )
+        by_limits = (wide_limits, own_limits)
+        improved = in_order(_improved_alone, (designs.best(ALONE_KEPT), pool), by_limits)
+        for limits, better in zip(by_limits, improved, strict=True):
             if not len(better):
                 continue
             group = group.joined(as_group(better.best(ALONE_KEPT)))
@@ -376,6 +414,10 @@ def _pairs_alone(task: RelayTask, limits: ScanTask, group: Group, is_tube: bool)
     return Designs(combination, gaps_mm, mirror, merit)
 
 
+def _with_gaps_moved(task: RelayTask, relays: Relays) -> Relays:
+    return polish(task, relays, POLISH_ROUNDS)
+
+
 def _gone_on_from(
     task: RelayTask,
     found: dict[tuple[int, int], Relays],
@@ -391,13 +433,13 @@ def _gone_on_from(
     brought up to date."""
     results: dict[tuple[int, int], Relays] = {}
     needed = sorted({*counts, *((scan, 2) for scan, tube in counts if tube == 3)})
+    with_any = [key for key in needed if key in found]
+    moved = in_order(_with_gaps_moved, task, [found[key] for key in with_any])
     for number, key in enumerate(needed):
         scan_count, tube_count = key
         words = f"{scan_count} + {tube_count} lenses"
         progress(number / len(needed), f"{words}: moving the gaps of the best")
-        relays = found.get(key)
-        if relays is not None:
-            relays = polish(task, relays, POLISH_ROUNDS, stop)
+        relays = next(moved) if key in with_any else None
         smaller = results.get((scan_count, 2))
         if tube_count == 3 and smaller is not None and len(smaller):
             grown = _with_more_in_tube(task, smaller, pools[1], stop)

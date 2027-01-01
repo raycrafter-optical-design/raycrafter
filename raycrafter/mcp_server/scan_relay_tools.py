@@ -70,7 +70,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         Optics), for a laser scanning microscope: scan mirror, scan lens, tube lens, objective.
         Use this rather than two separate searches when both are to be built: only the light at
         the objective is judged, and one lens may undo the other's errors. Runs in the background,
-        20 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
+        6 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
         job_id at once. It does not use or change the design on the bench.
 
         Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na; or, to

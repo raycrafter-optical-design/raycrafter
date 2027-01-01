@@ -57,6 +57,7 @@ from raycrafter.core.optic_builder import (
     optiland_asphere,
     use_raycrafter_geometry,
 )
+from raycrafter.core.work_sharing import is_worker
 
 PLANE, CONIC = 0, 1  # the kinds of surface ``_trace_plain`` traces
 NO_RIM_MM = np.inf
@@ -132,7 +133,8 @@ def _set_rays(rays: RealRays, state: np.ndarray) -> None:
 
 def _parts(rays: int, surfaces: int) -> list[tuple[int, int]]:
     """The rays shared out between threads: the first of each part and the one after its last."""
-    threads = min(MAX_THREADS, os.cpu_count() or 1, rays * surfaces // RAY_SURFACES_PER_THREAD)
+    most = 1 if is_worker() else min(MAX_THREADS, os.cpu_count() or 1)  # the others have work too
+    threads = min(most, rays * surfaces // RAY_SURFACES_PER_THREAD)
     ends = np.linspace(0, rays, max(threads, 1) + 1).astype(int).tolist()
     return list(itertools.pairwise(ends))
 

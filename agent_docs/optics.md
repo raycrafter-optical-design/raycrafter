@@ -1,7 +1,7 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
+`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.work_sharing` `c.sharing_worker` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
 `c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design` `c.diesel2p_design`
@@ -260,6 +260,14 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
   last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
   Job 32), at most 12 steps while dragged. Near the edge of what can reach the stop, which rays are found can still depend on the start.
+- `c.work_sharing` (#644): `in_order(function, context, items)` inside `between_cores()` shares items between worker
+  processes (`c.sharing_worker`), results in the items' order and the same as without. Used by every `find_...` search,
+  `own_design_adapter.judge` and `run_tolerance_analysis` (they are decorated); by `simulated_builds`, `expander_as_built`,
+  `all_triples`, the lists and swaps of `relay_lists`, `advise_designs` (with an `AdviceFor`), the errors, limits and builds of
+  `tolerance_analyses`. To share more: a function at the top of a module, `(context, item) -> result`, both picklable, that changes
+  nothing outside (what a build notes comes back with its result: `ScannerSetter.notes`), 50 ms an item or more. Never split a
+  batch of rays by the number of workers: the last digits change with the size of a batch. Workers: fast cores - 1, by free
+  memory (`MEMORY_EACH`), `RAYCRAFTER_CORES` overrides; tests have 1. Tests `test_work_sharing`.
 - `c.compiled_trace`: rays traced in numba. **Trace a design with `trace_through`, never `optic.surfaces.trace`** (0.15 ms+ of Python a
   surface): same rays and records on every surface, OPD too, seen-through rims included. `trace_in_turn`: a surface at a step, no records
   (`c.ray_losses`). Many rays are shared out between threads (`_parts`). Where only their ends are wanted: `CompiledTrace` (to the

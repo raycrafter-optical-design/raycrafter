@@ -24,6 +24,7 @@ from raycrafter.core import fast_trace
 from raycrafter.core.lens_search import NOT_ALLOWED, RIM_USE_BY_SUMS, Progress, Stop
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.scan_lens_task import ScanTask, polish
+from raycrafter.core.work_sharing import in_order
 
 ROWS_AT_A_TIME = 50_000  # combinations held at once, which bounds the memory
 FRONTS_AT_A_TIME = 500  # of a triple, each with every last lens behind it: the same
@@ -277,6 +278,12 @@ class BestSums:
         order = np.argsort(score, kind="stable")[:KEPT_PER_PART]
         self._parts.append((combination[order], gaps_mm[order], score[order]))
 
+    def join(self, other: BestSums) -> None:
+        """Take in what was gathered elsewhere, as if it had been added here."""
+        self.looked_at += other.looked_at
+        self.allowed += other.allowed
+        self._parts += other._parts
+
     def through_the_best(self, task: ScanTask, count: int, lens_count: int) -> Designs:
         """Real rays through the ``count`` best."""
         if not self._parts:
@@ -292,6 +299,14 @@ class BestSums:
         return traced_designs(task, combination[order], gaps_mm[order])
 
 
+def _triples_from(shared: tuple[ScanTask, np.ndarray], first: int) -> BestSums:
+    """The best triples with one lens in front."""
+    task, pool = shared
+    sums = BestSums()
+    sums.add(task, *pair_fronts(task, first, pool), pool)
+    return sums
+
+
 def all_triples(
     task: ScanTask, pool: np.ndarray, traced: int, progress: Progress, stop: Stop
 ) -> tuple[Designs, BestSums]:
@@ -300,12 +315,13 @@ def all_triples(
     first order, then real rays through the ``traced`` best."""
     task = with_gaps_to_move(task)
     sums = BestSums()
-    for number, first in enumerate(pool):
+    results = in_order(_triples_from, (task, pool), pool.tolist())
+    for number in range(len(pool)):
         if stop():
             break
         if number % 5 == 0:
             progress(number / len(pool), "third-order sums of every triple")
-        sums.add(task, *pair_fronts(task, int(first), pool), pool)
+        sums.join(next(results))
     return sums.through_the_best(task, traced, 3), sums
 
 
@@ -366,6 +382,15 @@ def in_one_place(
     return np.concatenate(chosen_combination), np.concatenate(chosen_gaps)
 
 
+def _with_one_exchanged(shared: tuple[ScanTask, Designs, np.ndarray], place: int) -> Designs:
+    """The designs with the lens in one place exchanged for each of a pool: the best, traced."""
+    task, designs, pool = shared
+    return traced_designs(
+        task,
+        *in_one_place(task, designs.combination, designs.gaps_mm, place, pool, TRACED_PER_SWAP),
+    )
+
+
 def improved_by_swaps(
     task: ScanTask,
     designs: Designs,
@@ -395,12 +420,9 @@ def improved_by_swaps(
         now = every.take(np.array(rows))
         expanded.update(tuple(row) for row in now.combination)
         new = no_designs(lens_count)
-        for place in range(lens_count):
-            chosen, gaps_mm = in_one_place(
-                to_move, now.combination, now.gaps_mm, place, pool, TRACED_PER_SWAP
-            )
+        for found in in_order(_with_one_exchanged, (to_move, now, pool), range(lens_count)):
             looked_at += len(now) * len(pool)
-            new = new.joined(traced_designs(to_move, chosen, gaps_mm))
+            new = new.joined(found)
         known = {tuple(row) for row in every.combination}
         fresh = [row for row in range(len(new)) if tuple(new.combination[row]) not in known]
         new = new.take(np.array(fresh, dtype=int)).best(2 * beam)

@@ -96,6 +96,7 @@ from raycrafter.core.scan_lens_result import poor_sentence
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
     TOGETHER_LISTED,
+    AdviceFor,
     BestSoFar,
     adjustments_share,
     advise_designs,
@@ -143,6 +144,7 @@ from raycrafter.core.tube_lens_search import (
     rms_error_waves,
     with_coated,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import (
     LensCatalog,
 )
@@ -749,6 +751,7 @@ def _listed(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesi
     return kept
 
 
+@between_cores()
 def find_scan_relays(
     request: RelayRequest,
     catalog: LensCatalog | None = None,
@@ -935,7 +938,7 @@ def find_scan_relays(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: _advice_for_relay(design, request, tell, stop),
+            AdviceFor(_advice_for_relay, request),
             (request.as_built, request.adjustments),
             covered,
             part(1.0 / scale - adjust_share, adjust_share),

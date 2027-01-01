@@ -33,6 +33,7 @@ import gc
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 
 import numpy as np
 
@@ -50,8 +51,10 @@ from raycrafter.core.tolerance_terms import error_terms
 from raycrafter.core.tolerancing import (
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
+    FieldGrid,
     field_grid,
 )
+from raycrafter.core.work_sharing import in_order
 
 GAP, CENTRING = "gap", "centring"  # the kinds of adjustment
 
@@ -391,7 +394,7 @@ def _advice(
     model: BuildModel,
     focus_what: str,
     focus_gap: int | None,
-    traced: Callable[[dict[int, ElementErrors]], float],
+    traced: Callable[[dict[int, ElementErrors]], float],  # one that a worker can be sent
     scale_of: Callable[[OpticalState], float],
     builds: int,
     progress: Progress,
@@ -460,12 +463,14 @@ def _advice(
         strehls = []
         for number, rows in enumerate(jobs):
             values = []
+            wanted = [errors_of(model.coordinates, row) for row in rows[:count]]
+            results = in_order(_strehl_by, traced, wanted)
             for build in range(count):
                 tell(
                     gone + 0.2 * (number + build / count) / len(jobs),
                     f"Tracing build {build + 1} of {count}",
                 )
-                values.append(traced(errors_of(model.coordinates, rows[build])))
+                values.append(next(results))
             strehls.append(np.array(values))
         return strehls
 
@@ -662,6 +667,24 @@ def _collected(work: Callable[[], AdjustmentAdvice]) -> AdjustmentAdvice:
         gc.collect()
 
 
+def _strehl_by(traced: Callable[[dict[int, ElementErrors]], float], errors: dict) -> float:
+    return traced(errors)
+
+
+def _traced_image(state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]) -> float:
+    return float(strehl_of_build(state, grid, errors).min())
+
+
+def _traced_beam(
+    state: OpticalState,
+    lights: Sequence[AnyField],
+    spacing: Spacing,
+    one_spacing: bool,
+    errors: dict[int, ElementErrors],
+) -> float:
+    return min(strehl_of_expander(state, errors, lights, spacing, one_spacing)[0])
+
+
 def imaging_advice(
     state: OpticalState,
     wavelengths_nm: Sequence[float],
@@ -700,8 +723,7 @@ def imaging_advice(
         grid = field_grid(state, [float(each) for each in wavelengths_nm])
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
-        def traced(errors: dict[int, ElementErrors]) -> float:
-            return float(strehl_of_build(state, grid, errors).min())
+        traced = partial(_traced_image, state, grid)
 
         def focal_length(design: OpticalState) -> float:
             seen = compute_design_summary(design)
@@ -748,8 +770,7 @@ def relay_advice(
         grid = field_grid(state, [float(each) for each in wavelengths_nm], along_y)
         model = imaging_model(state, grid, error_terms(state, []), _moves(state))
 
-        def traced(errors: dict[int, ElementErrors]) -> float:
-            return float(strehl_of_build(state, grid, errors).min())
+        traced = partial(_traced_image, state, grid)
 
         def magnification(design: OpticalState) -> float:
             return 1.0 / float(compute_design_summary(design).effective_focal_length_mm or math.nan)
@@ -790,8 +811,7 @@ def expander_advice(
         terms = error_terms(state, [spacing.gap])
         model = expander_model(state, list(lights), terms, _moves(state), spacing.gap, one_spacing)
 
-        def traced(errors: dict[int, ElementErrors]) -> float:
-            return min(strehl_of_expander(state, errors, lights, spacing, one_spacing)[0])
+        traced = partial(_traced_beam, state, lights, spacing, one_spacing)
 
         def ratio(design: OpticalState) -> float:
             seen = compute_collimation(design)

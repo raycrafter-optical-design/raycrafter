@@ -45,6 +45,7 @@ from raycrafter.core.lens_search import (
 from raycrafter.core.lens_shapes import LensShapeTable, lens_shape_table
 from raycrafter.core.oriented_lenses import OrientedLenses
 from raycrafter.core.search_finish import (
+    AdviceFor,
     BestSoFar,
     StepShares,
     advise_designs,
@@ -100,6 +101,7 @@ from raycrafter.core.tube_lens_search import (
     refuse_unknown_parts,
     with_coated,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -292,6 +294,7 @@ def _nothing_found(coverage: list[Coverage], request: ImagingRequest, stopped: b
     )
 
 
+@between_cores()
 def find_imaging_lenses(
     request: ImagingRequest,
     catalog: LensCatalog | None = None,
@@ -468,7 +471,7 @@ def find_imaging_lenses(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: advice_for_object(design, request, tell, stop),
+            AdviceFor(advice_for_object, request),
             (request.as_built, request.adjustments),
             covered,
             lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),

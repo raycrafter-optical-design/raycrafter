@@ -62,6 +62,7 @@ from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.core.windows import is_window
+from raycrafter.core.work_sharing import in_order
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 GAP_STEP_MM = 0.05  # the move that shows how much a gap changes the divergence
@@ -505,6 +506,11 @@ def strehl_of_build(
         return [0.0] * len(lights), float("nan")
 
 
+def _strehl_of_build(shared: tuple, errors: dict[int, ElementErrors]) -> tuple[list[float], float]:
+    state, lights, spacing, one_spacing = shared
+    return strehl_of_build(state, errors, lights, spacing, one_spacing)
+
+
 def expander_as_built(
     state: OpticalState,
     lights: Sequence[AnyField],
@@ -552,16 +558,19 @@ def expander_as_built(
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often
     try:
         design_strehl = min(strehl_of_build(state, {}, lights, spacing, one_spacing)[0])
+        drawn = []
+        for _ in range(builds):
+            values: dict[int, dict[str, float]] = {}
+            for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
+                values.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
+            drawn.append({index: ElementErrors(**each) for index, each in values.items()})
+        results = in_order(_strehl_of_build, (state, lights, spacing, one_spacing), drawn)
         for number in range(builds):
             if stop is not None and stop():
                 raise Stopped
             if progress is not None:
                 progress(number / builds, f"build {number + 1} of {builds}")
-            values: dict[int, dict[str, float]] = {}
-            for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
-                values.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
-            errors = {index: ElementErrors(**each) for index, each in values.items()}
-            strehl, change_mm = strehl_of_build(state, errors, lights, spacing, one_spacing)
+            strehl, change_mm = next(results)
             strehls.append(strehl)
             changes.append(abs(change_mm))
             if (number + 1) % TRIALS_BETWEEN_COLLECTIONS == 0:

@@ -108,6 +108,7 @@ from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.search_limits import ROUNDING_MM, compared_notes, limits_not_kept
 from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.work_sharing import between_cores
 
 SECOND_LOOK = 24  # lenses searched from more starting points, where several gaps are free
 MORE_DESCENTS = 2
@@ -177,6 +178,7 @@ class _HeldTrials(GapTrials):
         return None if trial is None else _HeldTrial(**vars(trial), free=free)
 
 
+@between_cores()
 def find_better_lenses(
     state: OpticalState,
     request: LensSwapRequest,

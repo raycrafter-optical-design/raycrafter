@@ -45,6 +45,7 @@ from raycrafter.core.tolerancing import (
     FieldGrid,
     evaluate_build,
 )
+from raycrafter.core.work_sharing import in_order
 
 BUILDS = 300  # compared with the fast model
 TRACED_BUILDS = 40  # of them, traced at each step
@@ -172,10 +173,12 @@ def plan_adjustments(
     errors = model.draw(BUILDS, generator)
 
     def traced(settled: np.ndarray) -> tuple[float, float]:
+        builds = [_as_errors(model, row) for row in settled[:traced_builds]]
         strehls = []
-        for row in settled[:traced_builds]:
+        progress("What to make adjustable")
+        for strehl in in_order(_traced_strehl, (state, grid), builds):
+            strehls.append(strehl)
             progress("What to make adjustable")
-            strehls.append(_traced_strehl(state, grid, _as_errors(model, row)))
         return _low_and_median(np.array(strehls))
 
     before = traced(errors)
@@ -268,7 +271,8 @@ def _as_errors(model: BuildModel, row: np.ndarray) -> dict[int, ElementErrors]:
     return {index: ElementErrors(**values) for index, values in of_part.items()}
 
 
-def _traced_strehl(state: OpticalState, grid: FieldGrid, errors: dict) -> float:
+def _traced_strehl(shared: tuple[OpticalState, FieldGrid], errors: dict) -> float:
+    state, grid = shared
     try:
         return evaluate_build(state, grid, errors).worst_strehl
     except ValueError:  # an impossible build, as the Monte Carlo scores it

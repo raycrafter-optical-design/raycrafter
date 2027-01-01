@@ -64,6 +64,7 @@ from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import Reporter
 from raycrafter.core.tube_lens_request import checked
 from raycrafter.core.tube_lens_result import FoundDesign
+from raycrafter.core.work_sharing import between_cores
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class OwnResult:
     versions: list[NamedDesign] = field(default_factory=list)
 
 
+@between_cores()
 def judge(
     search: str,
     values: Values,

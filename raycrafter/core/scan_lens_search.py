@@ -78,6 +78,7 @@ from raycrafter.core.scan_lens_task import ScanTask, polish
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
     TOGETHER_LISTED,
+    AdviceFor,
     BestSoFar,
     StepShares,
     advise_designs,
@@ -148,6 +149,7 @@ from raycrafter.core.tube_lens_search import (
     rms_error_waves,
     with_coated,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
@@ -863,6 +865,7 @@ def shares_of(request: ScanLensRequest) -> StepShares:
     return step_shares(request, built=0.3, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.12)
 
 
+@between_cores()
 def find_scan_lenses(
     request: ScanLensRequest,
     catalog: LensCatalog | None = None,
@@ -1065,7 +1068,7 @@ def find_scan_lenses(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            AdviceFor(advice_for_image, request),
             (request.as_built, request.adjustments),
             covered,
             lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),

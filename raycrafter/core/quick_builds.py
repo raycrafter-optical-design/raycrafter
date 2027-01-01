@@ -60,6 +60,7 @@ from raycrafter.core.tolerancing import (
     with_gap_changed,
 )
 from raycrafter.core.wavelength_uses import Use, lights_of
+from raycrafter.core.work_sharing import in_order
 
 Coordinates = Sequence[tuple[int, str]]  # as those of ``BuildModel``
 
@@ -70,6 +71,12 @@ class Setter(Protocol):
     def prepare(self, grid: FieldGrid) -> None: ...
 
     def __call__(self, errors: dict[int, ElementErrors]) -> dict[int, ElementErrors]: ...
+
+    def unused(self) -> Setter: ...
+
+    def notes(self) -> tuple[list[float], ...]: ...
+
+    def add(self, notes: tuple[list[float], ...]) -> None: ...
 
 
 @dataclass
@@ -115,6 +122,40 @@ class Builds:
     design_strehl: float
     adjusted_gap: int | None
     in_use: dict[Use, InUse] = field(default_factory=dict)
+
+
+@dataclass
+class _Judging:
+    """What the builds of one design have in common (``simulated_builds``)."""
+
+    state: OpticalState
+    grid: FieldGrid
+    coordinates: Coordinates
+    uses: Sequence[Use]
+    setter: Setter | None = None
+
+
+def _judged(
+    judging: _Judging, build: dict[int, ElementErrors]
+) -> tuple[np.ndarray, _InGroups | None]:
+    """The Strehl ratios of one build, and those in each use if there are any."""
+    grid, uses = judging.grid, judging.uses
+    if not uses:
+        return strehl_of_build(judging.state, grid, build), None
+    found = _strehl_in_uses(judging.state, grid, build, uses)
+    alone = [found.strehl[uses.index((each,))] for each in grid.wavelengths_nm]
+    return np.concatenate(alone), found
+
+
+def _judged_as_set(
+    judging: _Judging, row: np.ndarray
+) -> tuple[np.ndarray, _InGroups | None, tuple[list[float], ...]]:
+    """``_judged`` of the errors in ``row``, once the setter has been used, and the setter's notes."""
+    build = errors_of(judging.coordinates, row)
+    if judging.setter is None:
+        return *_judged(judging, build), ()
+    setter = judging.setter.unused()
+    return *_judged(judging, setter(build)), setter.notes()
 
 
 def simulated_builds(
@@ -173,23 +214,19 @@ def simulated_builds(
         except ValueError:  # an error keeps a field's light out: only the focus is set
             adjusted = None
 
-    def judged(build: dict[int, ElementErrors]) -> tuple[np.ndarray, _InGroups | None]:
-        if not uses:
-            return strehl_of_build(state, grid, build), None
-        found = _strehl_in_uses(state, grid, build, uses)
-        alone = [found.strehl[uses.index((each,))] for each in grid.wavelengths_nm]
-        return np.concatenate(alone), found
-
-    of_design, design = judged(errors_of(coordinates, nothing[0]))
+    judging = _Judging(state, grid, coordinates, uses, setter)
+    of_design, design = _judged(judging, errors_of(coordinates, nothing[0]))
     design_strehl = float(of_design.min())
     if setter is not None:
         setter.prepare(grid)
     strehl: list[np.ndarray] = []
     together: list[np.ndarray] = []  # by build, use and point
-    for number, row in enumerate(errors):
+    results = in_order(_judged_as_set, judging, errors)
+    for number in range(builds):
         tell(number / builds, f"build {number + 1} of {builds}")
-        build = errors_of(coordinates, row)
-        of_build, in_uses = judged(build if setter is None else setter(build))
+        of_build, in_uses, notes = next(results)
+        if setter is not None:
+            setter.add(notes)
         strehl.append(of_build)
         if in_uses is not None:
             together.append(in_uses.strehl)
@@ -235,9 +272,8 @@ def worst_strehls(
             coordinates = model.coordinates
         except ValueError:  # as there: only the focus is set
             pass
-    return np.array(
-        [strehl_of_build(state, grid, errors_of(coordinates, row)).min() for row in errors]
-    )
+    judging = _Judging(state, grid, coordinates, ())
+    return np.array([each[0].min() for each in in_order(_judged_as_set, judging, errors)])
 
 
 def errors_of(coordinates: Coordinates, row: np.ndarray) -> dict[int, ElementErrors]:
@@ -362,8 +398,8 @@ def _picked_gap(state: OpticalState, grid: FieldGrid, terms: Sequence[ErrorTerm]
         return None
 
     def lowest(rows: np.ndarray) -> list[float]:
-        builds = [errors_of(model.coordinates, row) for row in rows]
-        return [float(strehl_of_build(state, grid, errors).min()) for errors in builds]
+        judging = _Judging(state, grid, model.coordinates, ())
+        return [float(each[0].min()) for each in in_order(_judged_as_set, judging, rows)]
 
     alone = np.zeros((2 * len(focal), len(model.coordinates)))
     for number, term in enumerate(focal):

@@ -77,7 +77,7 @@ from raycrafter.core.search_scanners import (
 )
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
 
-RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
+RELAY_MINUTES = "6 to 40 minutes"  # six lenses: 6 for one wavelength with three workers, 39 for a range with none
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
 RELAYS = Family(
