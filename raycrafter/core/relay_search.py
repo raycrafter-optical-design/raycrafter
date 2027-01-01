@@ -331,14 +331,27 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
         if request.next_mirror is not None:
             part = None if request.next_mirror == PLAIN else request.next_mirror
             put_between_mirrors(
-                design, light, request.scanner, part, design.relay.lit_mm, design.scan_count
+                design,
+                light,
+                request.scanner,
+                part,
+                design.relay.lit_mm,
+                design.scan_count,
+                request.mirror_width_mm,
             )
             continue
         width_mm = max(request.back_aperture_mm, design.relay.lit_mm)
         design.objective = objective_for(
             width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
         )
-        put_on_bench(design, light, request.scanner, design.objective, design.scan_count)
+        put_on_bench(
+            design,
+            light,
+            request.scanner,
+            design.objective,
+            design.scan_count,
+            request.mirror_width_mm,
+        )
 
 
 def _put_on_bench_in_one_colour(design: RelayDesign, request: RelayRequest) -> None:

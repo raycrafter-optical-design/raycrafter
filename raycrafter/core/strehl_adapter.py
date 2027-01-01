@@ -149,7 +149,7 @@ def with_engine_check(
         except ValueError as refused:
             for limit in (FREE_SPACE, PULSE):
                 try:
-                    if values[limit]:
+                    if values.get(limit):  # not every form has both
                         check({**values, limit: False})
                         return limit, str(refused)
                 except ValueError:

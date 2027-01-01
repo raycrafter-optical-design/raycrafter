@@ -791,7 +791,7 @@ def put_scan_lens_on_bench(design: FoundDesign, request: ScanLensRequest) -> Non
     """``put_on_bench``. Where the focus is set for each wavelength, the bench that opens has the
     middle one, and its focus; the fixed beams beside it have them all, on one image plane."""
     light = _light(request)
-    put_on_bench(design, light, request.scanner)
+    put_on_bench(design, light, request.scanner, mirror_width_mm=request.mirror_width_mm)
     if not request.one_at_a_time or design.state is None:
         return
     judged, every_colour = design.state, design.on_bench
@@ -799,7 +799,7 @@ def put_scan_lens_on_bench(design: FoundDesign, request: ScanLensRequest) -> Non
     try:
         in_middle = _light(replace(request, wavelengths_nm=(middle_nm,)))
         refocus_evenly(design.state, in_middle)
-        put_on_bench(design, in_middle, request.scanner)
+        put_on_bench(design, in_middle, request.scanner, mirror_width_mm=request.mirror_width_mm)
     finally:
         design.state = judged
     if len(design.on_bench) > 1:  # else the scanner cannot be shown, and all are in one focus

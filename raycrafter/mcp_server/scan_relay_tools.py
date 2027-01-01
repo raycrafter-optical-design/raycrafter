@@ -33,6 +33,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective_angle_deg: float | None = None,
         next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
         magnification: float | None = None,
@@ -77,7 +78,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         next_mirror (a part number of list_scanners, or "plain") with back_aperture_mm the beam's
         width on it (free_space_mm is then 18, the room for that mirror, to ask for too). Check
         with the user: scanner (a part number of list_scanners, for its largest scan angle; null:
-        give field_deg, half the optical scan angle peak to peak); beam_diameter_mm at the scan
+        give field_deg, half the optical scan angle peak to peak, and, if known, mirror_width_mm, the
+        width of its mirror as the beam sees it at 45 degrees); beam_diameter_mm at the scan
         mirror (4); magnification, the beam at the back aperture over that at the mirror (by
         default the beam fills the aperture): it fixes the ratio of the two focal lengths;
         wavelengths_nm (920, 980, 1040), one at a time, each in its own focus; the result says
@@ -115,6 +117,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             objective_angle_deg=objective_angle_deg,
             next_mirror=next_mirror,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,

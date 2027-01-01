@@ -18,6 +18,7 @@ from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
     WIDEST_LENS_MM,
     _scanner,
+    check_mirror_width,
     cut_by_scanner_mm,
     face_width_mm,
     mirror_reach_mm,
@@ -304,6 +305,7 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
         ("largest lens diameter", request.largest_diameter_mm),
     ):
         _positive(name, value)
+    check_mirror_width(request.mirror_width_mm)
     _positive("margin for the preferred supplier", request.preference_margin_percent, True)
     if field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The scan angle must be at most {LARGEST_FIELD_DEG:g} degrees")

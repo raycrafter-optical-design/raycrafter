@@ -41,6 +41,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.placement import make_ideal_objective
 from raycrafter.core.scan_lens_measures import refocus_evenly
+from raycrafter.core.scanners import GAUSSIAN_CUTOFF_RADII
 from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.lenscatalog.scanners import find_scanner
@@ -141,7 +142,9 @@ def _at_its_own_width(model: OpticalModel, light: Light) -> None:
     model.set_field_values(0, {"diameter_mm": light.beam_mm})
 
 
-def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> OpticalState:
+def with_scanner(
+    state: OpticalState, light: Light, scanner: str | None, mirror_width_mm: float | None = None
+) -> OpticalState:
     """A found design with a scan mirror where its source plane was, scanning as far as the light's
     field: the same design as a user has it on the bench. The light has one wavelength, the middle
     one. Of a pair of mirrors, the one nearest the lenses stands there.
@@ -154,6 +157,8 @@ def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> Opti
         At the mirror.
     scanner : str or None
         Its part number. None: a plain mirror, wide enough for the beam.
+    mirror_width_mm : float or None
+        Of a scanner that the catalogue does not have: how wide the light is that its mirror passes.
 
     Raises
     ------
@@ -171,6 +176,8 @@ def with_scanner(state: OpticalState, light: Light, scanner: str | None) -> Opti
     model.set_source_z(mirror_z - SOURCE_BEFORE_SCANNER_MM)
     if scanner is None:
         size_mm = plain_mirror_mm(2.0 * light.semi_diameter_mm, light.field_deg)
+        if mirror_width_mm is not None and mirror_width_mm < GAUSSIAN_CUTOFF_RADII * light.beam_mm:
+            size_mm = mirror_width_mm  # it cuts the beam, as the search took it to
         model.insert_element(make_mirror(mirror_z, diameter_mm=size_mm, label=PLAIN_MIRROR))
         number = 0
     else:
@@ -210,6 +217,7 @@ def put_on_bench(
     scanner: str | None,
     objective: BenchObjective | None = None,
     scan_count: int = 0,
+    mirror_width_mm: float | None = None,
 ) -> None:
     """Give a found design its versions for the bench (``FoundDesign.on_bench``; module docstring).
     Where the scanner cannot be shown, the design says why and has its fixed beams alone.
@@ -227,6 +235,8 @@ def put_on_bench(
         Of a relay: how many of its lenses are the scan lens. The gap behind them is what is set
         anew in each build, in the bench's tolerance analysis as in the report: behind a slow
         lens moving the image plane does the same, but not behind a fast one.
+    mirror_width_mm : float or None
+        As ``with_scanner``.
     """
     assert design.state is not None
     fixed = design.state
@@ -240,7 +250,7 @@ def put_on_bench(
     if colours > 1:  # the tolerance analysis judges every colour, also where the bench has one
         every = [float(each) for each in light.wavelengths_nm]
         fixed.tolerances = replace(fixed.tolerances, wavelengths_nm=every)
-    _add_versions(design, light, scanner, fixed)
+    _add_versions(design, light, scanner, fixed, mirror_width_mm)
 
 
 def in_one_colour(judged: OpticalState, light: Light) -> tuple[OpticalState, float]:
@@ -339,6 +349,7 @@ def put_between_mirrors(
     next_scanner: str | None,
     beam_mm: float,
     scan_count: int = 0,
+    mirror_width_mm: float | None = None,
 ) -> None:
     """``put_on_bench`` for a relay onto a next scanning mirror, which stands on the bench, at rest,
     in the place of the objective, with an ideal lens behind it (``with_lens_behind``).
@@ -356,6 +367,8 @@ def put_between_mirrors(
     scan_count : int
         How many of the lenses are the scan lens: the space behind them is set for parallel light
         (``parallel_on_the_whole``). 0: it stays as it is.
+    mirror_width_mm : float or None
+        As ``with_scanner``.
     """
     assert design.state is not None
     model = OpticalModel(load_catalog(), empty=True)
@@ -386,7 +399,7 @@ def put_between_mirrors(
     )
     with_lens_behind(model, mirror_z, beam_mm, leaves_deg)
     fixed = replace(model.state, selected_field_index=light.reference)
-    _add_versions(design, light, scanner, fixed)
+    _add_versions(design, light, scanner, fixed, mirror_width_mm)
     if next_scanner is None or len(design.on_bench) < 2:
         return
     # A scanner makes the fields from its scan, so beams at fixed angles have a plain mirror there
@@ -410,7 +423,11 @@ def put_between_mirrors(
 
 
 def _add_versions(
-    design: FoundDesign, light: Light, scanner: str | None, fixed: OpticalState
+    design: FoundDesign,
+    light: Light,
+    scanner: str | None,
+    fixed: OpticalState,
+    mirror_width_mm: float | None,
 ) -> None:
     """The design with its fixed beams and with the scanner in front, on ``design.on_bench``."""
     colours = len(light.wavelengths_nm)
@@ -419,7 +436,7 @@ def _add_versions(
         NamedDesign("Fixed beams" + (", every colour" if colours > 1 else ""), note, fixed)
     ]
     try:
-        scanning = with_scanner(fixed, light, scanner)
+        scanning = with_scanner(fixed, light, scanner, mirror_width_mm)
     except ValueError as reason:
         design.notes.append(f"The {scanner or 'scan mirror'} is not shown on the bench: {reason}")
         return

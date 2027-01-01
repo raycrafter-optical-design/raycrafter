@@ -274,3 +274,26 @@ def test_onto_a_next_mirror_the_bench_is_as_sharp_as_the_search_says():
     moved, found = worst_difference(1)
     assert left_alone > 0.1 and moved < 0.02
     assert "further apart" in found.notes[0] or "closer together" in found.notes[0]
+
+
+@pytest.mark.parametrize("width_mm", [3.0, 5.4])
+def test_a_scanner_that_is_not_listed_cuts_on_the_bench_what_the_search_cut(judged, width_mm):
+    """#643: the plain mirror in its place is as wide as was said, not wider."""
+    _state, light = judged
+    light = replace(light, semi_diameter_mm=width_mm / 2.0, fill_factor=4.0 / width_mm)
+    parts = [PlacedPart(thorlabs.VENDOR_NAME, name, turned) for name, turned in ACHROMATS]
+    state = build_relay(load_catalog(), parts, [247.7], 42.0, 200.0, light, 4.0 * width_mm, 4.0)
+    focus_relay(state, light)
+    found = FoundDesign.__new__(FoundDesign)
+    found.state, found.notes, found.on_bench = state, [], []
+    objective = objective_for(4.0 * width_mm, 12.5, 1.0)
+    put_on_bench(found, light, None, objective, 1, mirror_width_mm=width_mm)
+    scanning, _fixed = found.on_bench
+    assert scanning.state.elements[0].diameter_mm == width_mm
+    at_full_scan = strehl_ratios(scanning.state)[[0, -1]].mean()
+    at_edge = [
+        each.angle_deg == pytest.approx(4.0) and each.wavelength_nm == 980.0
+        for each in state.fields
+    ]
+    (judged_strehl,) = strehl_ratios(state)[at_edge]
+    assert at_full_scan == pytest.approx(judged_strehl, abs=0.03)

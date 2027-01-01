@@ -67,7 +67,12 @@ from raycrafter.core.search_report import (
     SearchReport,
     SearchResult,
 )
-from raycrafter.core.search_scanners import furthest_deg, mirror_width_of, scanner_hints
+from raycrafter.core.search_scanners import (
+    furthest_deg,
+    mirror_width_of,
+    scanner_hints,
+    scanner_problem,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -145,7 +150,8 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
                     f"Needs \u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror; this scanner "
                     f"turns the light at most {most_deg:g}\u00b0"
                 )
-        return form.problem(values)
+        row, why = scanner_problem(values, request_of(values))
+        return (row, why) if row else form.problem(values)
 
     return with_engine_check(
         replace(form, hints=hints, problem=problem),

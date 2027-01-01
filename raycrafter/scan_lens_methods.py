@@ -32,6 +32,7 @@ class ScanLensMethods:
         self,
         focal_length_mm: float,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float = 4.0,
         wavelengths_nm: Sequence[float] = (920.0, 980.0, 1040.0),
@@ -84,6 +85,9 @@ class ScanLensMethods:
         scanner : str, optional
             A scanner's part number (``list_scanners``), for its largest scan angle. None: give
             ``field_deg``.
+        mirror_width_mm : float, optional
+            With ``scanner=None``: the width of its mirror as the beam sees it, at 45 degrees. It cuts
+            the edge of a Gaussian beam. Left out, nothing is cut.
         field_deg : float, optional
             The largest angle of the beam to the axis: half the optical scan angle peak to peak.
             By default the scanner's largest (13 for the CRS 8 kHz).
@@ -204,6 +208,7 @@ class ScanLensMethods:
         request = ScanLensRequest(
             focal_length_mm=focal_length_mm,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,

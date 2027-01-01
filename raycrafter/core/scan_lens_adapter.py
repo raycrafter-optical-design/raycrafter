@@ -22,7 +22,12 @@ from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_o
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
-from raycrafter.core.search_scanners import furthest_deg, mirror_width_of, scanner_hints
+from raycrafter.core.search_scanners import (
+    furthest_deg,
+    mirror_width_of,
+    scanner_hints,
+    scanner_problem,
+)
 from raycrafter.core.strehl_adapter import (
     ADJUST,
     BUILD,
@@ -74,7 +79,8 @@ def joined_form() -> SearchForm:
             most_deg = furthest_deg(values["scanner"])
             if values["angle_deg"] > most_deg:
                 return "angle", f"This scanner turns the light at most {most_deg:g}\u00b0"
-        return form.problem(values)
+        row, why = scanner_problem(values, request_of(values))
+        return (row, why) if row else form.problem(values)
 
     return with_engine_check(
         replace(form, hints=hints, problem=problem),

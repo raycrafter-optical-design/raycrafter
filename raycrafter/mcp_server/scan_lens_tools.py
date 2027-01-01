@@ -28,6 +28,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
     def start_scan_lens_search(
         focal_length_mm: float,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float = 4.0,
         wavelengths_nm: list[float] | None = None,
@@ -69,7 +70,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
 
         Needed: only focal_length_mm. Check with the user the rest of the light, which starts at
         a two-photon microscope with an 8 kHz resonant scanner: scanner (a part number of
-        list_scanners, for its largest scan angle; null: give field_deg); field_deg, the largest
+        list_scanners, for its largest scan angle; null: give field_deg and, if known,
+        mirror_width_mm, the width of its mirror as the beam sees it at 45 degrees); field_deg, the largest
         angle of the beam to the axis, half the optical scan angle peak to peak (13 for the
         CRS 8 kHz); beam_diameter_mm, the collimated beam at the scan mirror (4);
         wavelengths_nm (920, 980, 1040), used one at a time, the focus set for each, unless
@@ -122,6 +124,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         request = ScanLensRequest(
             focal_length_mm=focal_length_mm,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,

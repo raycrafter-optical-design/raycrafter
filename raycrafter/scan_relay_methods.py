@@ -37,6 +37,7 @@ class ScanRelayMethods:
         objective_angle_deg: float | None = None,
         next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
         magnification: float | None = None,
@@ -96,6 +97,9 @@ class ScanRelayMethods:
             the room in front of its middle (18 mm if left out).
         scanner : str or None
             Of ``list_scanners()``, for its largest scan angle. None: give ``field_deg``.
+        mirror_width_mm : float, optional
+            With ``scanner=None``: the width of its mirror as the beam sees it, at 45 degrees. It cuts
+            the edge of a Gaussian beam. Left out, nothing is cut.
         field_deg : float, optional
             The largest angle of the beam to the axis at the mirror: half the optical angle peak
             to peak.
@@ -185,6 +189,7 @@ class ScanRelayMethods:
             objective_angle_deg=objective_angle_deg,
             next_mirror=next_mirror,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,
