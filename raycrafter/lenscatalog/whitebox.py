@@ -52,6 +52,7 @@ BUILD_INPUT_PATH = "black_boxes"  # a folder of surrogate files, within the full
 # Each packaged surrogate: who makes the real lens, its part number, and what kind of lens it
 # is. A surrogate file names its source archive, not the part, so the build needs this.
 KNOWN_BLACK_BOXES = {
+    "Avocado": ("Pacific Optica", MICROSCOPE_OBJECTIVES, "Microscope objective"),
     "Cousa": ("Pacific Optica", MICROSCOPE_OBJECTIVES, "Microscope objective"),
     "FTH100-1064": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
@@ -153,14 +154,20 @@ BOX_TRANSMISSION = {
 # The numerical aperture the maker states for a microscope objective, by part number (no vendor's
 # file and no fit has it). Kept here for the same reason.
 # - Cousa: NA 0.50 (pacificoptica.com/cousa, and Yu et al. 2024): 2 f NA is its 20 mm stop.
-BOX_NUMERICAL_APERTURE = {"Pacific Optica Cousa": 0.5}
+# - Avocado: NA 0.6, as its maker states; 2 f NA is the 20 mm beam of its file.
+BOX_NUMERICAL_APERTURE = {"Pacific Optica Cousa": 0.5, "Pacific Optica Avocado": 0.6}
 
 
 # The cover glass and the water behind it (mm) that a vendor's black box is corrected for, by part
 # number. The real objective has a correction collar; its black box has it fixed at one setting.
 # - Cousa: collar for 0 to 1 mm of glass (pacificoptica.com/cousa). Its file has 0.17 mm of BK7 and
 #   0.35 mm of sea water behind the box, one configuration.
-BOX_COLLAR_SETTING_MM = {"Pacific Optica Cousa": (0.17, 0.35)}
+# - Avocado: its file has 0.17 mm of BK7 and 0.30 mm of sea water. Whether the real one has a collar
+#   is not confirmed.
+BOX_COLLAR_SETTING_MM = {
+    "Pacific Optica Cousa": (0.17, 0.35),
+    "Pacific Optica Avocado": (0.17, 0.30),
+}
 
 
 # The stop (semi-diameter, mm) a vendor's black-box file has on the box's input plane, by part
@@ -176,6 +183,8 @@ BOX_COLLAR_SETTING_MM = {"Pacific Optica Cousa": (0.17, 0.35)}
 #   clear aperture on it, and the fit was made at a wider pupil.
 # - FTH100-1064, TL200-2P2: none, likewise. Their stops (6 and 10 mm in semi-diameter) are the
 #   file's beam, with no clear aperture on them.
+# - Avocado: none. Its stop is inside, between its two groups, and its maker's boxes stop the light
+#   there themselves, so the fit holds it.
 BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 
 
@@ -187,6 +196,7 @@ BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
 # - LSM54-850: 14.5 degrees too; the fit goes to 21.
 # - LSM04-BB: 10.6 degrees; the fit goes to 16.
 # - TL200-2P2: images up to 11 mm from the axis, 3.15 degrees; the fit goes to 5.
+# - Avocado: 4 degrees; the fit goes to 14.
 # Not recorded: the FTH100-1064, whose file turns the light with scan mirrors and has no field angles,
 # and the Cousa, whose file has fields to 3 degrees while the fit goes to 8.5.
 BOX_VENDOR_FIELD_DEG = {
@@ -195,6 +205,7 @@ BOX_VENDOR_FIELD_DEG = {
     "Thorlabs LSM54-850": 14.5,
     "Thorlabs LSM04-BB": 10.6,
     "Thorlabs TL200-2P2": 3.15,
+    "Pacific Optica Avocado": 4.0,
 }
 
 
@@ -206,6 +217,12 @@ SAME_OPTICS = ({"Thorlabs LSM54-850": 850.0, "Thorlabs LSM54-1050": 1050.0},)
 # What a user should know of a box that its numbers do not show, by part number: the lens
 # browser's tooltip and the agents' tools give it.
 BOX_NOTES = {
+    "Pacific Optica Avocado": (
+        "Its stop is inside, so a scanned beam stays centred if it turns about a point 9.9 mm behind "
+        "the front of the optics, not at the front. The model is fixed at one setting, for 0.17 mm of "
+        "cover glass. It follows its maker's Zemax file, which is made for up to 4 degrees; the fit "
+        "goes to 14. What the lens absorbs and reflects is not in this model."
+    ),
     "Thorlabs LSM54-1050": (
         "At the widest angles the real lens may pass less light than shown. This model follows "
         "Thorlabs' Zemax file, which lets light out through 43 mm at the wide end; their drawing "
@@ -223,6 +240,7 @@ BOX_NOTES = {
 # box lets through at its middle wavelength (tested). It stops no light. A box not named here is drawn as wide as its
 # fitted beam (``Surrogate.drawn_semi_aperture_mm``).
 BOX_DRAWN_SEMI_APERTURE_MM = {
+    "Pacific Optica Avocado": 23.648,  # the wider of its two groups, in its maker's file
     "Pacific Optica Cousa": 21.636,
     "Thorlabs LSM04-BB": 16.244,
     "Thorlabs LSM54-850": 22.647,

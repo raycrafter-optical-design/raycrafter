@@ -26,6 +26,7 @@ from raycrafter.lenscatalog import vendors, whitebox  # noqa: E402
 from raycrafter.report.ray_diagram_figures import draw_ray_diagram  # noqa: E402
 
 SHORT_NAMES = {
+    "Pacific Optica Avocado": "Avocado",
     "Pacific Optica Cousa": "Cousa",
     "Thorlabs LSM04-BB": "LSM04-BB",
     "Thorlabs LSM54-850": "LSM54-850",

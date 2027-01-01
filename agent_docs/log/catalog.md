@@ -460,3 +460,8 @@ W: the list gave the median only and the report led with 9 in 10, so one design 
 ### 261230 Rows of results say how many lenses, not which (Rob)
 D: number of lenses and length in place of the part numbers, which stand beside the list; drawings take the room. "Pre-built" for scan lenses bought whole: every lens is bought.
 W: with six lenses the part numbers could not be read, and the drawings were tiny.
+
+### 270101 The Avocado objective as a black box, its two groups fitted as one
+D: one surrogate for both of Pacific Optica's boxes and the stop between them, to 14 deg, a 13 mm beam radius and 405-1300 nm, order 11. No `BOX_INPUT_STOP_MM`.
+W: the maker's boxes stop light at that stop themselves (no ray passed beyond its 17.062 mm), so the fit holds it: 34 of 206,240 reference rays are on the wrong side of its edge, all within 0.006 mm.
+D: the housing ends at the box's output end. W: the focus is then 10.16 mm from the front face (10 mm stated) and the STEP file's first glass is within 0.3 mm of the box's input end.

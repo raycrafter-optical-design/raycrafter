@@ -26,6 +26,7 @@ from raycrafter.lenscatalog import vendors, whitebox
 
 COUSA = "Pacific Optica Cousa"
 OTHER_BOXES = (
+    "Pacific Optica Avocado",
     "Thorlabs FTH100-1064",
     "Thorlabs LSM04-BB",
     "Thorlabs LSM54-1050",

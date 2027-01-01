@@ -30,6 +30,18 @@ def test_the_cousa_housing_has_the_drawing_size_and_turns_round_with_the_box():
     assert box_shell(box).front_z == pytest.approx(box.z)
 
 
+def test_the_avocado_housing_ends_at_its_output_and_its_first_glass_is_where_the_box_begins():
+    """Its maker's STEP file: 112.63 mm long, 67 mm across, the first glass 13.0 mm from the thread's
+    end. That it is so near the box's input end is what says that the box ends at the front face."""
+    box = act508_model().make_lens("Pacific Optica Avocado", front_z=100.0)
+
+    shell = box_shell(box)
+    assert shell.radius_mm == 33.5
+    assert shell.back_z - shell.front_z == pytest.approx(112.63)
+    assert shell.back_z == pytest.approx(box.back_z)
+    assert shell.front_z + 13.0 == pytest.approx(box.z, abs=0.3)
+
+
 @pytest.mark.parametrize("name", ["LSM54-850", "LSM54-1050", "LSM04-BB", "SL50-2P2", "FTH100-1064"])
 def test_each_scan_lens_has_a_housing_ending_at_its_output(name):
     box = act508_model().make_lens(f"Thorlabs {name}", front_z=100.0)
