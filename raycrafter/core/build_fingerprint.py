@@ -85,12 +85,19 @@ def made_with_now() -> MadeWith:
 
 
 def _files_in(places: Iterable[str]) -> list[Path]:
-    """The files of these folders of the package, and those of them that are files."""
+    """The files of these folders of the package, and those of them that are files; not what Python and
+    numba keep in ``__pycache__``, which they write while a search runs."""
     found: list[Path] = []
     for place in places:
         path = PACKAGE / place
         found += [path] if path.is_file() else [each for each in path.rglob("*") if each.is_file()]
-    return [path for path in found if path.suffix != ".pyc" and not path.name.startswith(".")]
+    return [
+        path
+        for path in found
+        if "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+        and not path.name.startswith(".")
+    ]
 
 
 def fingerprint_of(folder: Path, files: Iterable[Path], words: Iterable[str] = ()) -> str:

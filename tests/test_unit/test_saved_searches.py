@@ -275,6 +275,16 @@ def test_the_code_and_the_catalogue_are_told_apart():
     assert {"thorlabs.json.gz", "edmund_optics.json.gz", "DFM1_M.json.gz"} <= names
 
 
+def test_what_numba_compiles_while_a_search_runs_is_no_change_of_the_code(monkeypatch, tmp_path):
+    monkeypatch.setattr(build_fingerprint, "PACKAGE", tmp_path)
+    compiled = tmp_path / "core" / "__pycache__"
+    compiled.mkdir(parents=True)
+    (tmp_path / "core" / "trace.py").write_text("")
+    (compiled / "trace.kernel-1.py312.1.nbc").write_text("")
+    (compiled / "trace.kernel-1.py312.nbi").write_text("")
+    assert [path.name for path in build_fingerprint._files_in(["core"])] == ["trace.py"]
+
+
 def test_all_that_a_search_imports_is_in_the_fingerprint():
     """If this fails, a search uses code that ``build_fingerprint.SEARCH_CODE`` does not have: add it,
     or a saved result may be shown for a search that would now find something else."""

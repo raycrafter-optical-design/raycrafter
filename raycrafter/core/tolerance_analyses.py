@@ -838,17 +838,18 @@ def _holder_spec(state, grid, terms, sensitivity, gaps, nominal, work) -> list[H
         if twin_of(term) is None
     ]
     shared = (_Evaluating(state, grid), gaps, nominal.worst_strehl, drop)
-    # Each error has its share of the bar, however many builds its limit takes
-    each_share = HOLDER_SPEC_BUILDS * len(terms) // max(len(wanted), 1)
-    start = work.done
-    for (term, _loss), limit in zip(wanted, in_order(_limit, shared, wanted), strict=True):
-        found[(term.element_index, term.error)] = limit
-        work.count(each_share)
+    worked_out = in_order(_limit, shared, wanted)
     for term in terms:
-        twin = twin_of(term)
-        key = twin or (term.element_index, term.error)
-        limits.append(HolderLimit(term, found[key], from_twin=twin is not None))
-    work.done = start + HOLDER_SPEC_BUILDS * len(terms)
+        twin = twin_of(term)  # comes before this one
+        if twin is None:
+            found[(term.element_index, term.error)] = next(worked_out)
+        limits.append(
+            HolderLimit(
+                term, found[twin or (term.element_index, term.error)], from_twin=twin is not None
+            )
+        )
+        # Each error has its share of the bar, however many builds its limit takes
+        work.count(HOLDER_SPEC_BUILDS)
     return limits
 
 
