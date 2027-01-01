@@ -247,6 +247,8 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         self.stopped_marks = pg.ScatterPlotItem(symbol="x", size=STOPPED_MARK_PX)
         self.stopped_marks.setZValue(1)
+        # A click on a cross is for the lens under it: the item would keep it
+        self.stopped_marks.mouseClickEvent = lambda event: event.ignore()
         side.addItem(self.stopped_marks)
         # "Colour by height" (#360, set by the main window): the one field's rays are
         # drawn with a curve per height in the pupil instead, in ``palette.HEIGHT_COLOURS``.
