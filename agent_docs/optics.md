@@ -264,10 +264,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   processes (`c.sharing_worker`), results in the items' order and the same as without. Used by every `find_...` search,
   `own_design_adapter.judge` and `run_tolerance_analysis` (they are decorated); by `simulated_builds`, `expander_as_built`,
   `all_triples`, the lists and swaps of `relay_lists`, `advise_designs` (with an `AdviceFor`), the errors, limits and builds of
-  `tolerance_analyses`. To share more: a function at the top of a module, `(context, item) -> result`, both picklable, that changes
+  `tolerance_analyses`, `adjustments`, `tolerance_adjustments`. To share more: a function at the top of a module, `(context, item) -> result`, both picklable, that changes
   nothing outside (what a build notes comes back with its result: `ScannerSetter.notes`), 50 ms an item or more. Never split a
   batch of rays by the number of workers: the last digits change with the size of a batch. Workers: fast cores - 1, by free
-  memory (`MEMORY_EACH`), `RAYCRAFTER_CORES` overrides; tests have 1. Tests `test_work_sharing`.
+  memory (`MEMORY_EACH`; a container's limits count), `RAYCRAFTER_CORES` overrides; tests have 1. They run only the code the
+  parent runs (`made_with_now`), at a low priority; `stop` ends a wait. Tests `test_work_sharing`.
 - `c.compiled_trace`: rays traced in numba. **Trace a design with `trace_through`, never `optic.surfaces.trace`** (0.15 ms+ of Python a
   surface): same rays and records on every surface, OPD too, seen-through rims included. `trace_in_turn`: a surface at a step, no records
   (`c.ray_losses`). Many rays are shared out between threads (`_parts`). Where only their ends are wanted: `CompiledTrace` (to the

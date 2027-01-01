@@ -50,6 +50,7 @@ from raycrafter.core.search_report import (
 )
 from raycrafter.core.source_forms import COLLIMATOR, IMAGING
 from raycrafter.core.state import state_from_dict, state_to_dict
+from raycrafter.core.work_sharing import workers_at_work
 from raycrafter.worker_process import answer_requests, progress_line, run_worker
 
 RUN: dict[str, Callable[..., SearchResult]] = {
@@ -84,7 +85,9 @@ def _answer(request: dict, replies: TextIO) -> dict:
         if progress.best is not sent[0]:  # once: a drawing is long
             told["best"] = progress_to_plain(progress)
             sent[0] = progress.best
-        replies.write(progress_line(progress.fraction, progress.doing, news=told))
+        cores = workers_at_work()
+        doing = f"{progress.doing} (on {cores} cores)" if cores else progress.doing
+        replies.write(progress_line(progress.fraction, doing, news=told))
         replies.flush()
 
     try:

@@ -26,7 +26,7 @@ from raycrafter.core.lens_counts import (
 )
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
-from raycrafter.core.work_sharing import in_order, is_sharing
+from raycrafter.core.work_sharing import in_order, workers_at_work
 
 ADJUSTMENTS_SHARE = 0.12  # of a search's time, taken from that of the builds
 NOT_ASKED_SENTENCE = "Compensators were not looked for (adjustments=False)."
@@ -221,8 +221,8 @@ def advise_designs(
         return False
     # Between workers, a design each; else with word of how far each has got
     shared = None
-    if isinstance(advise, AdviceFor) and is_sharing() and len(designs) > 1:
-        shared = in_order(_advised, advise, designs)
+    if isinstance(advise, AdviceFor) and workers_at_work() and len(designs) > 1:
+        shared = in_order(_advised, advise, designs, stop)
     for number, design in enumerate(designs):
 
         def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
@@ -238,7 +238,9 @@ def advise_designs(
                 advice = advise(design, tell, stop)
             else:
                 tell(0.0, "What each error does")
-                found = next(shared)
+                found = next(shared, None)
+                if found is None:
+                    raise Stopped
                 if isinstance(found, ValueError):
                     raise found
                 advice = found

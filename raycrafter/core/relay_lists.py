@@ -354,8 +354,9 @@ def part_lists(
             # Of tube lenses only so many are joined
             group = as_group(designs.best(LIST_LENGTH if is_tube else TRIPLES_TRACED))
         by_limits = (wide_limits, own_limits)
-        improved = in_order(_improved_alone, (designs.best(ALONE_KEPT), pool), by_limits)
-        for limits, better in zip(by_limits, improved, strict=True):
+        improved = in_order(_improved_alone, (designs.best(ALONE_KEPT), pool), by_limits, stop)
+        # Fewer once it is stopped
+        for limits, better in zip(by_limits, improved, strict=False):
             if not len(better):
                 continue
             group = group.joined(as_group(better.best(ALONE_KEPT)))
@@ -434,12 +435,12 @@ def _gone_on_from(
     results: dict[tuple[int, int], Relays] = {}
     needed = sorted({*counts, *((scan, 2) for scan, tube in counts if tube == 3)})
     with_any = [key for key in needed if key in found]
-    moved = in_order(_with_gaps_moved, task, [found[key] for key in with_any])
+    moved = in_order(_with_gaps_moved, task, [found[key] for key in with_any], stop)
     for number, key in enumerate(needed):
         scan_count, tube_count = key
         words = f"{scan_count} + {tube_count} lenses"
         progress(number / len(needed), f"{words}: moving the gaps of the best")
-        relays = next(moved) if key in with_any else None
+        relays = next(moved, None) if key in with_any else None
         smaller = results.get((scan_count, 2))
         if tube_count == 3 and smaller is not None and len(smaller):
             grown = _with_more_in_tube(task, smaller, pools[1], stop)

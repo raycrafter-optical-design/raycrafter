@@ -12,11 +12,14 @@ import psutil
 import pytest
 
 from raycrafter.core import work_sharing
+from raycrafter.core.expander_search import find_beam_expanders
 from raycrafter.core.relay_search import find_scan_relays
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import with_tolerances
 from raycrafter.core.work_sharing import between_cores, in_order, workers_wanted
+from tests.small_expander_table import small_expander_catalog
 from tests.small_relay_table import small_relay_catalog
+from tests.test_unit.test_beam_expander_search import ASKED as EXPANDER_ASKED
 from tests.test_unit.test_relay_search import ASKED
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
@@ -25,6 +28,11 @@ def times(factor, number):
     """An item that takes a while, the first ones longest, so that they are not done in order."""
     time.sleep(0.02 * (number % 3 == 0))
     return factor * number, os.getpid()
+
+
+def rest(_context, seconds):
+    time.sleep(seconds)
+    return seconds
 
 
 def refuse_three(_context, number):
@@ -74,6 +82,70 @@ def test_a_loop_may_be_left_early(two_workers):
 def test_when_a_worker_is_lost_the_rest_is_done_here(two_workers):
     assert list(in_order(die_in_a_worker, None, range(9))) == list(range(9))
     assert list(in_order(die_in_a_worker, None, range(5))) == list(range(5))
+
+
+def test_after_a_worker_is_lost_the_others_end(two_workers):
+    here = psutil.Process()
+    before = len(here.children())
+    assert list(in_order(die_in_a_worker, None, range(9))) == list(range(9))
+    assert work_sharing.workers_at_work() == 0 and len(here.children()) == before
+
+
+def test_workers_end_with_the_block(monkeypatch):
+    monkeypatch.setenv(work_sharing.CORES_VARIABLE, "2")
+    monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
+    here = psutil.Process()
+    before = len(here.children())
+    with between_cores():
+        results = in_order(times, 1, range(40))
+        assert [next(results)[0] for _ in range(3)] == [0, 1, 2]
+        assert len(here.children()) == before + 2
+    assert len(here.children()) == before
+    assert [value for value, _ in results] == list(range(3, 40))  # the rest is done here
+
+
+def test_a_stop_ends_the_wait_for_a_result(two_workers):
+    began = time.monotonic()
+    results = in_order(rest, None, [0.0, 0.0, 30.0, 30.0], lambda: time.monotonic() > began + 6.0)
+    assert list(results) == [0.0, 0.0]
+    assert time.monotonic() - began < 15.0
+
+
+def test_workers_with_other_code_are_not_used(two_workers, monkeypatch):
+    """The files were changed after this process had read them."""
+    now = work_sharing.made_with_now()
+    monkeypatch.setattr(work_sharing, "made_with_now", lambda: replace(now, code="older"))
+    found = list(in_order(times, 10, range(6)))
+    assert found == [(10 * number, os.getpid()) for number in range(6)]
+
+
+def test_free_memory_is_looked_at_again_later(monkeypatch):
+    monkeypatch.delenv(work_sharing.CORES_VARIABLE, raising=False)
+    monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
+    monkeypatch.setattr(work_sharing, "fast_cores", lambda: 3)
+    monkeypatch.setattr(work_sharing, "free_memory", lambda: 0.0)
+    with between_cores():
+        list(in_order(times, 1, range(3)))
+        monkeypatch.setattr(work_sharing, "free_memory", lambda: 8.0 * work_sharing.GIGABYTE)
+        list(in_order(times, 1, range(3)))
+        assert work_sharing.workers_at_work() == 0  # not every time: it takes a moment
+        monkeypatch.setattr(work_sharing, "LOOK_AGAIN_S", 0.0)
+        work_sharing._pool.get()._look_again = 0.0
+        list(in_order(times, 1, range(3)))
+        assert work_sharing.workers_at_work() == 2
+
+
+def test_the_limits_of_a_container_count(monkeypatch, tmp_path):
+    monkeypatch.setattr(work_sharing, "CONTROL_GROUP", tmp_path)
+    cores, free = work_sharing.fast_cores(), work_sharing.free_memory()
+    assert cores >= 1 and free > 0
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    (tmp_path / "memory.max").write_text("max\n")
+    (tmp_path / "memory.current").write_text("200\n")
+    assert work_sharing.fast_cores() == cores
+    (tmp_path / "cpu.max").write_text("100000 100000\n")
+    (tmp_path / "memory.max").write_text("1200\n")
+    assert work_sharing.fast_cores() == 1 and work_sharing.free_memory() == 1000
 
 
 def test_without_sharing_it_is_a_plain_loop():
@@ -167,6 +239,14 @@ def test_a_relay_search_finds_the_same_with_and_without_workers(monkeypatch):
     monkeypatch.setenv(work_sharing.CORES_VARIABLE, "3")
     monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
     assert _figures(find_scan_relays(asked, small_relay_catalog())) == alone
+
+
+def test_a_beam_expander_search_finds_the_same_with_and_without_workers(monkeypatch):
+    asked = replace(EXPANDER_ASKED, as_built=True, as_built_builds=10)
+    alone = _figures(find_beam_expanders(asked, small_expander_catalog()))
+    monkeypatch.setenv(work_sharing.CORES_VARIABLE, "3")
+    monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
+    assert _figures(find_beam_expanders(asked, small_expander_catalog())) == alone
 
 
 def test_a_tolerance_analysis_gives_the_same_with_and_without_workers(monkeypatch):
