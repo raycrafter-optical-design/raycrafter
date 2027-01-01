@@ -254,10 +254,14 @@ class ModelFiles:
         Adding, changing or removing a named design counts. Which field is selected is saved
         in a project file, but choosing another one does not count as a change. Nor does an
         image plane moved by less than ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus"
-        refocusing an unchanged bench does.
+        refocusing an unchanged bench does, nor putting another named design on the bench
+        (``named_designs.only_switched``).
         """
-        changed_designs = self.named_designs != self.saved_named_designs
-        return changed_designs or not same_design(self.state, self.saved_state)
+        if self.named_designs != self.saved_named_designs:
+            return True
+        return not same_design(self.state, self.saved_state) and not named_designs.only_switched(
+            self.named_designs, self.current_design(), self.state, self.saved_state
+        )
 
     def mark_saved(self) -> None:
         """Remember the current design as the saved one.

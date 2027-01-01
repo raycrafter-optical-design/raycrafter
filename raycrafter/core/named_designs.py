@@ -158,6 +158,19 @@ def keep_bench(designs: list[NamedDesign], name: str | None, bench: OpticalState
             design.state = kept_copy(bench)
 
 
+def only_switched(
+    designs: list[NamedDesign], name: str | None, bench: OpticalState, saved_bench: OpticalState
+) -> bool:
+    """True if all that was done since ``saved_bench`` was to put design ``name`` on the bench: it is
+    as it was kept, and so is the saved bench in one of ``designs``, so nothing would be lost."""
+    return (
+        bench.imported_from == saved_bench.imported_from
+        and name is not None
+        and matching_design(designs, bench, preferred=name) == name
+        and matching_design(designs, saved_bench) is not None
+    )
+
+
 def edit_design(designs: list[NamedDesign], name: str, new_name: str, note: str) -> None:
     """Rename a design and change its note.
 

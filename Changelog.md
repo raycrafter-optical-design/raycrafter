@@ -16,6 +16,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- Switching between the named designs of a saved file no longer says "(edited)": nothing had been changed.
 - A saved search could be marked as made with another version when nothing had changed: files that are compiled while RayCrafter runs counted as its code ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)).
 
 
