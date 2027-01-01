@@ -15,7 +15,6 @@ from raycrafter.core.scan_lens_request import (
     MOST_LENSES,
     ScanLensRequest,
     checked_scan,
-    widest_beam_mm,
 )
 from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
@@ -23,6 +22,7 @@ from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_o
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
+from raycrafter.core.search_scanners import furthest_deg, mirror_width_of, scanner_hints
 from raycrafter.core.strehl_adapter import (
     ADJUST,
     BUILD,
@@ -43,7 +43,6 @@ from raycrafter.core.strehl_adapter import (
     with_engine_check,
 )
 from raycrafter.core.tube_lens_result import FoundDesign
-from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
 # In seconds, measured in December 2026
@@ -68,20 +67,13 @@ def joined_form() -> SearchForm:
 
     def hints(values: Values) -> dict[str, str]:
         words = form.hints(values)
-        if values["scanner"]:
-            scanner = find_scanner(values["scanner"])
-            widest_mm = widest_beam_mm(scanner, values["angle_deg"])
-            words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
-            words["beam"] = fill_words(values) + too_wide
-        return words
+        return {**words, **scanner_hints(values, values["angle_deg"], fill_words(values))}
 
     def problem(values: Values) -> tuple[str, str]:
         if values["scanner"]:
-            mirrors = find_scanner(values["scanner"]).mirrors
-            furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
-            if values["angle_deg"] > furthest_deg:
-                return "angle", f"This scanner turns the light at most {furthest_deg:g}\u00b0"
+            most_deg = furthest_deg(values["scanner"])
+            if values["angle_deg"] > most_deg:
+                return "angle", f"This scanner turns the light at most {most_deg:g}\u00b0"
         return form.problem(values)
 
     return with_engine_check(
@@ -104,6 +96,7 @@ def request_of(values: Values) -> ScanLensRequest:
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
         scanner=values["scanner"] or None,
+        mirror_width_mm=mirror_width_of(values),
         least_mirror_room_mm=values["to_lens_mm"],
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),

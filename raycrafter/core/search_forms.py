@@ -67,6 +67,7 @@ from raycrafter.core.search_objective import (
     unconfirmed_words,
 )
 from raycrafter.core.search_pupil import EVEN, GAUSSIAN
+from raycrafter.core.search_scanners import angle_within_reach, scanner_row
 from raycrafter.core.search_sketch import (
     MIRROR,
     REAR_FOCAL_PLANE,
@@ -701,24 +702,6 @@ def tube_lens_form() -> SearchForm:
     )
 
 
-def scanner_row() -> Row:
-    """The scanning mirror."""
-    return Row(
-        "scanner",
-        "Scanner",
-        (
-            Box(
-                "scanner",
-                CHOICE,
-                "CRS 8 kHz",
-                choices=(("CRS 8 kHz", "CRS 8 kHz"), ("", "another")),
-                tip="The scanning mirror",
-            ),
-        ),
-        "its mirror sets the largest beam diameter",
-    )
-
-
 def scan_lens_form() -> SearchForm:
     """A scan lens behind a scanning mirror."""
 
@@ -767,7 +750,7 @@ def scan_lens_form() -> SearchForm:
         "Scan lens",
         "Turns the angles of a scanning mirror into places on a flat image.",
         rows=(
-            scanner_row(),
+            scanner_row(4.0),
             Row(
                 "beam",
                 BEAM_DIAMETER,
@@ -778,7 +761,12 @@ def scan_lens_form() -> SearchForm:
             Row(
                 "angle",
                 "Scan angle",
-                (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1, sign=EITHER_SIDE),),
+                (
+                    replace(
+                        number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1, sign=EITHER_SIDE),
+                        follows=angle_within_reach(13.0),
+                    ),
+                ),
                 held=UP_TO,
             ),
             Row(

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_SCANNER, limit_rows
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
@@ -51,7 +52,6 @@ from raycrafter.core.search_forms import (
     profile_box,
     profile_words,
     pulse_row,
-    scanner_row,
     shared_hints,
     shared_problem,
     time_words,
@@ -69,8 +69,12 @@ from raycrafter.core.search_objective import (
     objective_words,
     unconfirmed_words,
 )
+from raycrafter.core.search_scanners import (
+    angle_within_reach,
+    scanner_choices,
+    scanner_row,
+)
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
-from raycrafter.lenscatalog.scanners import load_scanners
 
 RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
@@ -117,7 +121,12 @@ def _angle_rows(to_mirror: bool) -> tuple[Row, ...]:
     typed = Row(
         ANGLE,
         "Scan angle",
-        (number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),),
+        (
+            replace(
+                number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),
+                follows=angle_within_reach(13.0),
+            ),
+        ),
         held=UP_TO,
     )
     return (typed,) if to_mirror else angle_rows(typed, magnifies=16.0, field_mm=1.1)
@@ -128,7 +137,6 @@ def _goal_row(to_mirror: bool) -> Row:
     if not to_mirror:
         boxes = back_aperture_boxes("back_mm", 20.0, (1.0, 60.0), na=0.8)
         return Row("back", BACK_APERTURE, boxes, held=EXACTLY)
-    scanners = tuple((name, name) for name, entry in load_scanners().items() if not entry.is_pair)
     return Row(
         "next",
         "Beam on the next mirror",
@@ -138,7 +146,7 @@ def _goal_row(to_mirror: bool) -> Row:
                 "next_mirror",
                 CHOICE,
                 PLAIN,
-                choices=((PLAIN, "another"), *scanners),
+                choices=(*scanner_choices(), (PLAIN, "plain mirror")),
                 text="on a",
                 tip="The next scanning mirror",
             ),
@@ -299,7 +307,7 @@ def scan_and_tube_form(
             else "Fills an objective's back aperture with a scanned laser that stays still there."
         ),
         rows=(
-            scanner_row(),
+            scanner_row(4.0),
             Row(
                 "beam",
                 BEAM_DIAMETER,

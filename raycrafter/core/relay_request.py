@@ -18,6 +18,7 @@ from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
     WIDEST_LENS_MM,
     _scanner,
+    cut_by_scanner_mm,
     face_width_mm,
     mirror_reach_mm,
     mirror_sentence,
@@ -73,6 +74,8 @@ class RelayRequest(SearchLimits):
         refused. None: not known, and the result says at what angle the light arrives.
     scanner : str or None
         As ``ScanLensRequest.scanner``. None: ``field_deg`` must be given.
+    mirror_width_mm : float or None
+        As ``ScanLensRequest.mirror_width_mm``.
     field_deg : float or None
         The largest angle of the beam to the axis at the mirror (half the optical angle peak to
         peak). None: the scanner's largest.
@@ -117,6 +120,7 @@ class RelayRequest(SearchLimits):
     next_mirror: str | None = None
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
+    mirror_width_mm: float | None = None
     field_deg: float | None = None
     beam_diameter_mm: float | None = None
     beam_profile: str = GAUSSIAN
@@ -176,7 +180,7 @@ class RelayRequest(SearchLimits):
         (``search_pupil.lit_width_mm``). What the back aperture or the next scanner cuts off
         reaches no focus, so it does not count either."""
         assert self.beam_diameter_mm is not None and self.magnification is not None
-        cuts = [None if self.scanner is None else face_width_mm(_scanner(self.scanner))]
+        cuts = [cut_by_scanner_mm(self.scanner, self.mirror_width_mm)]
         if self.next_mirror is None:
             assert self.back_aperture_mm is not None
             cuts.append(self.back_aperture_mm / self.magnification)

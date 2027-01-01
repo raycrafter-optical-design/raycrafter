@@ -555,6 +555,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `c.search_objective`: the largest angle from an objective's maker, magnification and field of view (`MAKERS`: each one's
   tube lens and where that is from; `largest_angle_deg`, `angle_rows`), and the back aperture from the NA. `Box.shown`,
   `Row.shown`: a box or row that only some values need. Tests `test_search_objective`.
+  `c.search_scanners`: the scanner row of the three scan forms: every single scanner of the catalogue (a pair cannot be chosen), or one "not in this list",
+  whose mirror's width is then asked for (`mirror_mm` -> request `mirror_width_mm`, which cuts a Gaussian beam as a listed face does); the scan
+  angle follows the scanner's limit (`angle_within_reach`). Tests `test_search_scanners`.
   `c.search_forms`: the forms (`tube_lens_form` ... `onto_detector_form`) and the rows all share (makers, coatings, a
   space to keep free, pulses: `c.search_limits`). `wavelengths_of`: five over the form's range; `Box.follows`: a limit that
   follows other values until it is typed. `Row.held`: how strictly a number is held to (`HELD`; a test asks it of every form). `c.search_sketch`: the drawing beside a form, ideal lenses with

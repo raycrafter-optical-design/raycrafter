@@ -67,6 +67,7 @@ from raycrafter.core.search_report import (
     SearchReport,
     SearchResult,
 )
+from raycrafter.core.search_scanners import furthest_deg, mirror_width_of, scanner_hints
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
     ADJUST,
@@ -129,11 +130,7 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
             simple_mm = usual_mm / LONGEST_SHARE
             goal = "next mirror" if onto_mirror(values) else "objective"
             words["longest"] = f"scanner to {goal}; two simple lenses take {simple_mm:.0f} mm"
-        if values["scanner"]:
-            widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
-            words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
-            words["beam"] = fill_words(values) + too_wide
+        words |= scanner_hints(values, angle_at_mirror_deg(values), fill_words(values))
         if onto_mirror(values) and values["next_mirror"] != PLAIN:
             widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
             words["next"] += f"; takes {widest_mm:.1f} mm"
@@ -141,13 +138,12 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
 
     def problem(values: Values) -> tuple[str, str]:
         if values["scanner"]:
-            mirrors = find_scanner(values["scanner"]).mirrors
-            furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
-            if angle_at_mirror_deg(values) > furthest_deg + 1e-6:
+            most_deg = furthest_deg(values["scanner"])
+            if angle_at_mirror_deg(values) > most_deg + 1e-6:
                 row = FIELD if by_objective(values) else ANGLE
                 return row, (
                     f"Needs \u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror; this scanner "
-                    f"turns the light at most {furthest_deg:g}\u00b0"
+                    f"turns the light at most {most_deg:g}\u00b0"
                 )
         return form.problem(values)
 
@@ -178,6 +174,7 @@ def request_of(values: Values) -> RelayRequest:
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,
         objective_focal_mm=objective_focal_mm(values) if by_objective(values) else None,
         scanner=values["scanner"] or None,
+        mirror_width_mm=mirror_width_of(values),
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
         beam_profile=profile_of(values),

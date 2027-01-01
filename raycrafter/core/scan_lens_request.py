@@ -73,6 +73,9 @@ class ScanLensRequest(TubeLensRequest):
         The part number of a scanner of the catalogue (``lenscatalog.scanners``), for its scan
         angle and to say how much of its mirror the beam covers. None: no scanner is meant,
         and ``field_deg`` must be given.
+    mirror_width_mm : float or None
+        For a scanner that the catalogue does not have (``scanner`` None): the widest beam its mirror
+        takes, which cuts a Gaussian beam. None: not known, and nothing is cut.
     least_mirror_room_mm : float
         The least distance along the axis from the middle of the scan mirror to the nearest
         glass of the first lens: the room for the mirror, the beam coming in and the mounts
@@ -104,6 +107,7 @@ class ScanLensRequest(TubeLensRequest):
     most_lenses: int = MOST_LENSES_AT_FIRST
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
+    mirror_width_mm: float | None = None
     least_mirror_room_mm: float = 18.0
     most_mirror_distance_mm: float | None = None
     telecentric_limit_deg: float = 1.0
@@ -118,8 +122,16 @@ class ScanLensRequest(TubeLensRequest):
     @property
     def lit_diameter_mm(self) -> float:
         """As ``TubeLensRequest``'s; the scanner's face cuts a Gaussian beam."""
-        cut_mm = None if self.scanner is None else face_width_mm(_scanner(self.scanner))
-        return lit_width_mm(self.beam_diameter_mm, self.beam_profile, [cut_mm])
+        return lit_width_mm(
+            self.beam_diameter_mm,
+            self.beam_profile,
+            [cut_by_scanner_mm(self.scanner, self.mirror_width_mm)],
+        )
+
+
+def cut_by_scanner_mm(scanner: str | None, mirror_width_mm: float | None) -> float | None:
+    """How wide the light is that a scanner's mirror lets on; None if nothing is known of it."""
+    return mirror_width_mm if scanner is None else face_width_mm(_scanner(scanner))
 
 
 def _scanner(part_number: str) -> ScannerEntry:
