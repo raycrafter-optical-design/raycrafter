@@ -34,7 +34,6 @@ from raycrafter.core.scan_map import (
     compute_scan_map,
     ink_on,
     is_marked,
-    legend_text,
     same_map_field_index,
     title_text,
     top_of_scale,
@@ -71,6 +70,8 @@ class ScanMapPanel(PicturePanel):
         self.choose(STREHL)
         self.view_buttons.idToggled.connect(self._on_view_toggled)
         self.grid_buttons.idToggled.connect(self._on_grid_toggled)
+        self.notes.hide()  # no line under the map, which has its room (Rob)
+        self.notes_text = ""  # what it would say: the tooltip beside the cells
         self.result: ScanMapResult | None = None
         self.texts: list[pg.TextItem] = []  # the cells' values, row by row from the lowest angle
         plot.getViewBox().sigResized.connect(lambda _box: self._fit_texts())
@@ -113,8 +114,7 @@ class ScanMapPanel(PicturePanel):
         if isinstance(result, Exception):  # nothing may bring the map before back
             self.result, self.texts = None, []
             self.own_focus.show_sheet(None)
-            self.notes.setToolTip("")
-            self.notes.show_notes([])
+            self.notes_text = ""
         super()._on_finished(result)
 
     def show_result(self, result: ScanMapResult) -> None:
@@ -132,8 +132,7 @@ class ScanMapPanel(PicturePanel):
         if result is None:
             return
         self.plot_widget.setToolTip("")
-        self.notes.setToolTip("")
-        self.notes.show_notes([])
+        self.notes_text = ""
         if result.unavailable_reason:
             self.set_title("No map (hover for why)")
             self.plot_widget.setToolTip(result.unavailable_reason)
@@ -155,8 +154,8 @@ class ScanMapPanel(PicturePanel):
             padding=0,
         )
         plane = [result.evaluation_plane] if result.evaluation_plane else []
-        self.notes.show_notes([*plane, *legend_text(result), *result.notes])
-        self.notes.setToolTip(notes_tooltip([*plane, *result.notes]))
+        self.notes_text = notes_tooltip([*plane, *result.notes])
+        self.plot_widget.setToolTip(self.notes_text)
         self._fit_texts()
 
     def _draw_cells(self, result: ScanMapResult, view: str) -> None:
@@ -233,7 +232,8 @@ class ScanMapPanel(PicturePanel):
             text.updateTextPos()
 
     def _show_cell_under_pointer(self, scene_point) -> None:
-        """Name the cell under the pointer in the plot's tooltip, with both its values."""
+        """Name the cell under the pointer in the plot's tooltip, with both its values; beside the
+        cells, the notes on the map."""
         result = self.result
         if result is None or result.unavailable_reason:
             return
@@ -242,7 +242,7 @@ class ScanMapPanel(PicturePanel):
         for angle, angles in ((point.x(), result.across_deg), (point.y(), result.up_deg)):
             number = round((angle - angles[0]) / (angles[1] - angles[0]))
             if not 0 <= number < angles.size:
-                self.plot_widget.setToolTip("")
+                self.plot_widget.setToolTip(self.notes_text)
                 return
             place.append(number)
         column, row = place

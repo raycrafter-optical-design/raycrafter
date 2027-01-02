@@ -11,7 +11,7 @@ turned to the cell's angles; any other scanner stays where that field has it. Th
 and ``wavefront_results.judge_waves`` turns their waves into the two numbers, as it does for the curves: a
 cell is what the curve shows at that angle.
 
-What a picture of the map says (``cell_text``, ``is_marked``, ``cell_colour``, ``ink_on``, ``legend_text``) is here
+What a picture of the map says (``cell_text``, ``is_marked``, ``cell_colour``, ``ink_on``) is here
 too, for the window and the report to share. It has no Qt code.
 """
 
@@ -383,12 +383,6 @@ def title_text(result: ScanMapResult, view: str) -> str:
     if result.collimated:
         parts.append("against a plane wave")
     return ", ".join(parts)
-
-
-def legend_text(result: ScanMapResult) -> list[str]:
-    """What the missing corners under the window's map mean, if there are any. The frames are not
-    explained there (Rob)."""
-    return [f"Corner missing: {CUT_TEXT}"] if result.vignetted.any() else []
 
 
 def axis_label(name: str) -> str:

@@ -90,7 +90,7 @@ def test_the_finer_grid(window):
 
 
 def test_the_values_buttons_are_where_and_as_those_of_the_quality_tab(window):
-    """Rob: the same order, at the right end of the row; the frames are not explained below."""
+    """Rob: the same order, at the right end of the row; and no line of notes under the map."""
     panel = window.scan_map_panel
     window.show_tab(panel)
     settle(window)
@@ -104,7 +104,9 @@ def test_the_values_buttons_are_where_and_as_those_of_the_quality_tab(window):
     ]
     assert left[0] < left[1]
     assert scan_map.is_marked(panel.result, STREHL).any()
-    assert not any("Framed" in line for line in scan_map.legend_text(panel.result))
+    assert not panel.notes.isVisible()
+    assert panel.plot_widget.geometry().bottom() == panel.rect().bottom()
+    assert "own best focus" in panel.plot_widget.toolTip()  # beside the cells
 
 
 def test_the_tab_is_there_only_for_a_scan_in_two_directions(window):
@@ -196,7 +198,7 @@ def test_the_map_is_of_the_evaluation_plane(application):
     curve = window.model.compute_wavefront_vs_field(points=3)
     assert panel.result.strehl[2, 2] == pytest.approx(curve.strehl[0, 0], rel=1e-6)
     assert texts(panel)[12] != focused
-    assert "at the evaluation plane" in panel.notes.full_text
+    assert "at the evaluation plane" in panel.notes_text
     window.model.mark_saved()
     window.close()
 
@@ -222,7 +224,7 @@ def test_an_old_map_never_looks_current(window, monkeypatch):
     for view in (RMS_WAVEFRONT, STREHL):
         panel.choose(view)
         assert title(panel) == "Failed (hover for why)" and panel.texts == []
-    assert panel.plot_widget.toolTip() == "no such map" and panel.notes.full_text == ""
+    assert panel.plot_widget.toolTip() == "no such map" and panel.notes_text == ""
 
 
 def test_choosing_another_position_of_the_scan_works_nothing_out(window):
