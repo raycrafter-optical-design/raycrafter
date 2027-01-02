@@ -14,8 +14,8 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 
 from raycrafter import palette
+from raycrafter.core.field_names import field_name, titled
 from raycrafter.core.light_sheet import SQRT_2, LightSheetResult
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.gui.style import style_plot
 
 BAND_ALPHA = 40  # of 255: the length's band, pale behind the curves
@@ -24,6 +24,10 @@ WORKING_OPACITY = 0.35  # of the last curves while a new sheet is worked out
 
 class LightSheetPlot(pg.PlotWidget):
     """FWHM and 1/e^2 width of a light sheet against the distance from the image plane."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -70,8 +74,10 @@ class LightSheetPlot(pg.PlotWidget):
         plot.setYRange(0.0, largest_um * 1.05, padding=0)
         length = f"{result.length_mm:.3g} mm long" if has_length else "longer than shown"
         plot.setTitle(
-            f"{field_name(result.field_index)}: sheet {result.waist_fwhm_um:.3g} µm thick "
-            f"(FWHM), {length}",
+            titled(
+                self.field_title(result.field_index),
+                f"sheet {result.waist_fwhm_um:.3g} µm thick (FWHM), {length}",
+            ),
             size="10pt",
         )
         self.setToolTip(

@@ -8,7 +8,6 @@ import pytest
 from raycrafter.core import OpticalModel, scanners
 from raycrafter.core.examples import parabolic_scan_engine
 from raycrafter.core.footprint_diagram import compute_footprint_diagram
-from raycrafter.core.section_view import X_SECTION
 from raycrafter.core.state import BeamField, ColourRule, OpticalState
 from raycrafter.report import build_report_html, scan_fields
 from raycrafter.report.figures import figure_to_inline_svg
@@ -121,7 +120,7 @@ def test_every_beam_of_the_footprint_card_can_be_picked_out(scan):
 
 def test_the_names_of_scanners_are_escaped(scan, monkeypatch):
     """Two scanners that scan the same way are called by their own names, which the user gives."""
-    monkeypatch.setattr(scan_fields, "scan_section", lambda state, number: X_SECTION)
+    monkeypatch.setattr(scanners, "scan_direction", lambda mirror: (1.0, 0.0))
     for mirror in scanners.scanning_mirrors(scan):
         mirror.label = "Fast <galvo>"
     model = OpticalModel(empty=True)

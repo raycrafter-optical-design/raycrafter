@@ -27,6 +27,7 @@ from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.far_field import far_field_text
+from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
@@ -257,14 +258,6 @@ def largest_magnitude(*arrays: np.ndarray, floor: float = 0.0) -> float:
         if finite.size:
             largest = max(largest, float(finite.max()))
     return largest
-
-
-def field_name(field_index: int) -> str:
-    """What a field is called, e.g. ``"Field 0"``.
-
-    Fields are numbered from 0, as the Python API and the agent tools number them.
-    """
-    return f"Field {field_index}"
 
 
 def detector_fraction_text(fraction: float) -> str:

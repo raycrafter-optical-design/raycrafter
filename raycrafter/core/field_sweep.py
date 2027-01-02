@@ -50,6 +50,7 @@ from raycrafter.core.beam_profile import (
     share,
     weighted_mean,
 )
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.image_surface import (
     image_shape,
@@ -192,6 +193,7 @@ class RmsVsFieldResult:
     unavailable_reason: str = ""
     airy_note: str = ""  # see ``beam_profile.airy_note``
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # The share of the launched rays that arrive: below 1 where ``vignetted``
     through: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
@@ -256,6 +258,8 @@ class BackApertureResult:
     launched_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The name of ``mirror_share``'s curve: off the mirror, or off two or more scanners.
     mirror_name: str = "off the mirror"
+    # Which line of a scan the sweep follows (``field_names.scan_line``)
+    scan_line: str = ""
 
     @property
     def share_of_launched(self) -> np.ndarray:
@@ -575,6 +579,7 @@ def compute_rms_vs_field(
         unavailable_reason=reason,
         airy_note=airy_note(state),
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
     )
     if reason:
         return result
@@ -789,6 +794,7 @@ def compute_back_aperture(
             mirror_share=mirror_share,
             launched_share=launched_share,
             mirror_name=mirror_name,
+            scan_line=scan_line(state, state.selected_field_index),
             element_index=None,
             element_name="",
             z_mm=float("nan"),
@@ -809,6 +815,7 @@ def compute_back_aperture(
         mirror_share=mirror_share,
         launched_share=launched_share,
         mirror_name=mirror_name,
+        scan_line=scan_line(state, state.selected_field_index),
         element_index=element_index,
         element_name=element.name,
         z_mm=element.z,

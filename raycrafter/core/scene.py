@@ -65,6 +65,7 @@ from raycrafter.core.cube_ways import aside_in_space, dashes, strength
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm, part_of
 from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_name
 from raycrafter.core.fold_mirrors import (
     face_axes,
     face_sag_mm,
@@ -84,7 +85,6 @@ from raycrafter.core.plate_tilt import rotation_xy
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     detector_outline,
-    field_name,
     source_caption,
 )
 from raycrafter.core.prescription import (

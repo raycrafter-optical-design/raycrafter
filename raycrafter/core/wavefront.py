@@ -149,6 +149,8 @@ from raycrafter.core.vane_shares import (
 )
 
 DIFFRACTION_LIMIT_STREHL = 0.8
+# The RMS wavefront error (waves) of a Strehl ratio of 0.8, for small errors (Marechal).
+DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) / (2.0 * np.pi))
 PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
 SWEEP_PUPIL_SAMPLES = 33  # ... and for the sweep over field angle ...
 FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep for those

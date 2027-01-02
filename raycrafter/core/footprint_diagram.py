@@ -36,9 +36,10 @@ from raycrafter.core.back_aperture import (
     clear_rectangle_half_sides_mm,
     inside_opening,
 )
+from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
 from raycrafter.core.light_guide import point_place
-from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
+from raycrafter.core.plot_geometry import detector_fraction_text, field_position_text
 from raycrafter.core.state import (
     AnyField,
     ElementRef,

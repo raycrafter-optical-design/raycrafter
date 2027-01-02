@@ -24,6 +24,7 @@ from raycrafter.core.cylinders import cylinder_reason
 from raycrafter.core.field_launch import (
     transmitted,
 )
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.fields import largest_field_angle_deg, swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
@@ -77,6 +78,7 @@ class FieldCurvatureResult:
     sagittal_shift: np.ndarray
     unavailable_reason: str = ""
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # What to say of a curve missing because its section comes to no focus at all (a
     # cylinder's section with no power, #401), e.g. "No sagittal focus"; "" for none.
     note: str = ""
@@ -253,5 +255,6 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
         tangential,
         sagittal,
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
         note=f"No {' or '.join(unfocused)} focus" if unfocused else "",
     )

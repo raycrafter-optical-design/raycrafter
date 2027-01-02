@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
+from raycrafter.core.field_names import field_name, titled
 from raycrafter.core.footprint_diagram import IMAGE_PLANE_LABEL, FootprintSurface
 from raycrafter.core.phantom_footprint import (
     PhantomOnSurface,
@@ -25,7 +26,6 @@ from raycrafter.core.plot_geometry import (
     detector_fraction_text,
     detector_outline,
     detector_view_half_width_mm,
-    field_name,
 )
 from raycrafter.core.state import Detector, OpticalState
 from raycrafter.gui.analysis_panels import TITLE_SIZE
@@ -56,6 +56,10 @@ class DetectorPanel(pg.PlotWidget):
     The title gives the share of the selected field's launched light that lands on the active
     area; with several fields, a list in the corner gives every field's.
     """
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -156,7 +160,7 @@ class DetectorPanel(pg.PlotWidget):
                 ]
         elif len(light) > 1:
             colour = colours[selected_index]
-            title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
+            title = f'<span style="color:{colour}">{titled(self.field_title(selected_index), title)}</span>'
             lines = [
                 f'<span style="color:{colour}">{field_name(index)}: '
                 f"{detector_fraction_text(each.fraction)}</span>"

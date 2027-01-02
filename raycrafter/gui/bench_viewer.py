@@ -44,9 +44,10 @@ from raycrafter.core.element_drawing import (
     normal_mirror_text,
 )
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_title
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_apertures import input_stop_diameter_mm
-from raycrafter.core.plot_geometry import field_name, field_position_text
+from raycrafter.core.plot_geometry import field_position_text
 from raycrafter.core.polarisation_plates import axis_text
 from raycrafter.core.state import (
     AnyElement,
@@ -221,7 +222,7 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
         details = f"{where}, {light.wavelength_nm:g} nm" + (
             ", selected" if index == state.selected_field_index else ""
         )
-        rows.append((FIELD, index, [str(index), field_name(index), "", details]))
+        rows.append((FIELD, index, [str(index), field_title(state, index), "", details]))
     return rows
 
 

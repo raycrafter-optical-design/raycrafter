@@ -31,6 +31,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, RayFanResult
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
+from raycrafter.core.field_names import field_name, titled
 from raycrafter.core.focus_curves import FieldCurvatureResult, ThroughFocusResult
 from raycrafter.core.height_colours import NO_CLASS, fan_points_by_class, spot_ray_classes
 from raycrafter.core.light_guide_image import CoreImage
@@ -39,7 +40,6 @@ from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
     field_curvature_axis,
-    field_name,
     largest_magnitude,
     ray_fan_limit_um,
     rms_radius_text,
@@ -340,6 +340,10 @@ class SpotPanel(pg.PlotWidget):
     The selected field's spot is drawn on top, so it is never hidden by the others.
     """
 
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
+
     def __init__(self) -> None:
         super().__init__()
         style_plot(self)
@@ -413,7 +417,7 @@ class SpotPanel(pg.PlotWidget):
             title = f"RMS radius {rms_radius_text(spot)}"
         if len(colours) > 1:
             colour = colours[selected_index]
-            title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
+            title = f'<span style="color:{colour}">{titled(self.field_title(selected_index), title)}</span>'
         plot.setTitle(title, size="10pt")
         self.setProperty("headingValue", f"RMS  {rms_radius_text(spot)}" if spot.has_light else "")
         if spot.has_light:
@@ -775,6 +779,8 @@ class FieldCurvaturePanel(pg.PlotWidget):
         )
         if not curvature.unavailable_reason and curvature.note:  # a section with no focus (#401)
             self.getPlotItem().setTitle(curvature.note, size=TITLE_SIZE)
+        elif not curvature.unavailable_reason and curvature.scan_line:
+            self.getPlotItem().setTitle(curvature.scan_line, size=TITLE_SIZE)
         self.current_angle_line.setVisible(not curvature.unavailable_reason)
         self.current_angle_line.setValue(abs(field_angle))
         self.result = curvature
@@ -871,6 +877,8 @@ class DistortionCurvePanel(pg.PlotWidget):
         plot = self.getPlotItem()
         reason = "" if result.has_grid else result.unavailable_reason
         _show_availability(self, reason, "No distortion (hover for why)")
+        if not reason and result.scan_line:
+            self.getPlotItem().setTitle(result.scan_line, size=TITLE_SIZE)
         plot.setLabel("left", result.curve_label)
         limit = distortion_limit_percent(result)
         plot.setXRange(-limit, limit, padding=0)

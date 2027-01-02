@@ -2,6 +2,8 @@
 
 ``compute_psf`` gives one field's point spread function, Strehl ratio and RMS wavefront error;
 ``compute_wavefront_vs_field`` the RMS wavefront error and Strehl ratio against field angle.
+``judge_waves`` is the step from traced waves to those two numbers, which the map over a scan
+(``scan_map``) shares.
 Split from ``wavefront``, which traces the rays and builds the ``PupilWave`` they are computed
 from (the physics is explained in its docstring). It has no Qt code.
 """
@@ -9,6 +11,7 @@ from (the physics is explained in its docstring). It has no Qt code.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -18,6 +21,7 @@ from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinder_wavefront import MIN_FRESNEL_NUMBER, NOT_FOCUSED_REASON
 from raycrafter.core.far_field import FOCUSED_REASON, FarField, fill_far_field
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
@@ -26,7 +30,7 @@ from raycrafter.core.light_guide import light_guide_reason
 # there (``test_pupil_quadrature``) still takes effect here.
 from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
 from raycrafter.core.rim_diffraction import rim_notes
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.strehl_bound import (
     bound_note,
     is_known,
@@ -112,6 +116,7 @@ class WavefrontVsFieldResult:
     unavailable_reason: str = ""
     collimated: bool = False
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # The most the Strehl ratio can be where it is too aberrated to work out, else NaN (as
     # ``PsfResult.strehl_bound``); the shape of ``strehl``.
     strehl_bound: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
@@ -264,6 +269,7 @@ def compute_wavefront_vs_field(
         vignetted=np.zeros(shape, dtype=bool),
         unavailable_reason=reason,
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
         strehl_bound=np.full(shape, np.nan),
     )
     if reason:
@@ -276,11 +282,9 @@ def compute_wavefront_vs_field(
     waves = trace_wavefronts(state, swept, SWEEP_PUPIL_SAMPLES)
     # Whether there is an image at all is judged on the axis; off it the field may curve far
     # from the plane, which is just what the curves are to show.
-    on_axis = [waves[row * angles.size] for row in range(len(wavelengths))]
-    lit = [wave for wave in on_axis if not wave.unavailable_reason]
-    has_image = any(wave.has_image for wave in lit)
-    collimated = not has_image and any(wave.is_collimated for wave in lit)
-    if not lit:
+    on_axis = [row * angles.size for row in range(len(wavelengths))]
+    quality = judge_waves(state, swept, waves, on_axis)
+    if quality.unavailable_reason:
         return replace(
             result,
             angles_deg=np.empty(0),
@@ -288,60 +292,151 @@ def compute_wavefront_vs_field(
             rms_waves=np.empty((0, 0)),
             strehl=np.empty((0, 0)),
             vignetted=np.empty((0, 0), dtype=bool),
-            unavailable_reason=on_axis[0].unavailable_reason,
+            unavailable_reason=quality.unavailable_reason,
             strehl_bound=np.empty((0, 0)),
         )
-    if not has_image and not collimated:  # far from focus: the RMS is that of this plane (#218)
-        result.notes.append(OUT_OF_FOCUS_NOTE)
+    result.rms_waves = quality.rms_waves.reshape(shape)
+    result.strehl = quality.strehl.reshape(shape)
+    result.strehl_bound = quality.strehl_bound.reshape(shape)
+    result.vignetted = quality.vignetted.reshape(shape)
+    result.collimated = quality.collimated
+    # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
+    # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
+    summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
+    result.notes += quality.notes(state, [swept[number] for number in summed])
+    return result
+
+
+@dataclass
+class WaveQuality:
+    """How good the light of several fields is (``judge_waves``), an entry for each.
+
+    Attributes
+    ----------
+    rms_waves : numpy.ndarray
+        The RMS wavefront error; NaN with no light.
+    strehl, strehl_bound : numpy.ndarray
+        The Strehl ratio, and the most it can be where the aberrations are too large to work it
+        out; as ``WavefrontVsFieldResult``'s. Both NaN where nothing can be said.
+    lit, vignetted : numpy.ndarray
+        Whether any light gets through, and whether some of it is cut off.
+    collimated : bool
+        True where the output is collimated: the wavefronts are compared with plane waves.
+    out_of_focus : bool
+        True if the plane is far from any focus.
+    unfocused, unresolved : bool
+        True if some field has neither a Strehl ratio nor a bound on it: as a cylinder does not
+        focus it, or for its aberrations.
+    unavailable_reason : str
+        Why none of it can be judged; "" if it can.
+    """
+
+    rms_waves: np.ndarray
+    strehl: np.ndarray
+    strehl_bound: np.ndarray
+    lit: np.ndarray
+    vignetted: np.ndarray
+    collimated: bool = False
+    out_of_focus: bool = False
+    unfocused: bool = False
+    unresolved: bool = False
+    unavailable_reason: str = ""
+
+    def notes(self, state: OpticalState, summed: Sequence[AnyField]) -> list[str]:
+        """What to bear in mind, in sentences. ``summed``: the fields with a Strehl ratio, whose
+        rims' own diffraction it leaves out (``rim_diffraction.rim_notes``, #581)."""
+        notes = []
+        if self.out_of_focus:  # far from focus: the RMS is that of this plane (#218)
+            notes.append(OUT_OF_FOCUS_NOTE)
+        if self.collimated:
+            notes.append(PLANE_WAVE_NOTE)
+        if len(summed):
+            notes += rim_notes(state, list(summed), "strehl")
+        if self.unfocused:
+            notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
+        note = bound_note(self.strehl_bound)
+        if note:
+            notes.append(note)
+        if self.unresolved:
+            notes.append(
+                "No Strehl ratio where the aberrations are too large for the calculation (far "
+                "below the diffraction limit)"
+            )
+        return notes
+
+
+def judge_waves(
+    state: OpticalState,
+    lights: list[AnyField],
+    waves: list[PupilWave],
+    central: Sequence[int],
+) -> WaveQuality:
+    """The RMS wavefront error and Strehl ratio of each of several fields, from their traced waves:
+    what the curve against angle (``compute_wavefront_vs_field``) and the map over a scan
+    (``scan_map``) both show.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    lights : list of AnyField
+        The fields.
+    waves : list of PupilWave
+        Each one's wave, as ``trace_wavefronts`` gives it with ``SWEEP_PUPIL_SAMPLES``. Those too
+        steep for that many rays are traced again here with more.
+    central : sequence of int
+        The fields (their numbers in ``lights``) that decide whether there is an image at all,
+        or a collimated output: those in the middle. With no light in any of them nothing is
+        judged.
+    """
+    count = len(lights)
+    quality = WaveQuality(
+        rms_waves=np.full(count, np.nan),
+        strehl=np.full(count, np.nan),
+        strehl_bound=np.full(count, np.nan),
+        lit=np.array([not wave.unavailable_reason for wave in waves], dtype=bool),
+        vignetted=np.zeros(count, dtype=bool),
+    )
+    deciding = [waves[number] for number in central if quality.lit[number]]
+    if not deciding:
+        quality.unavailable_reason = waves[central[0]].unavailable_reason
+        return quality
+    has_image = any(wave.has_image for wave in deciding)
+    collimated = not has_image and any(wave.is_collimated for wave in deciding)
+    quality.collimated = collimated
+    quality.out_of_focus = not has_image and not collimated
     if collimated:
         waves = [_against_plane_wave(wave) for wave in waves]
-        result.collimated = True
-        result.notes.append(PLANE_WAVE_NOTE)
+    waves = list(waves)
     too_steep = [
         number
         for number, wave in enumerate(waves)
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
+        finer = trace_wavefronts(state, [lights[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
             waves[number] = _against_plane_wave(wave) if collimated else wave
     # The RMS wavefront is integrated over its own points, not the grid's: a cut pupil's follow
     # the edge of the light, so that a sliver cut changes the RMS by a sliver (#298).
-    waves = wavefront.with_quadrature(state, swept, waves)
-    waves = with_cut_quadrature(state, swept, waves)
-    unresolved = unfocused = False  # with no Strehl ratio, nor a bound on it
+    waves = wavefront.with_quadrature(state, lights, waves)
+    waves = with_cut_quadrature(state, lights, waves)
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
+            quality.lit[number] = False
             continue
-        place = np.unravel_index(number, shape)
-        result.rms_waves[place] = wave.rms_waves
-        result.vignetted[place] = wave.light_is_cut
+        quality.rms_waves[number] = wave.rms_waves
+        quality.vignetted[number] = wave.light_is_cut
         if wave.fresnel_number < MIN_FRESNEL_NUMBER:  # a cylinder's (#400)
-            unfocused = True
+            quality.unfocused = True
         elif wave.is_resolved:
-            result.strehl[place] = wave.strehl(over_quadrature=True)[0]
+            quality.strehl[number] = wave.strehl(over_quadrature=True)[0]
         elif collimated:  # its geometric spot is not on this plane: no bound
-            unresolved = True
+            quality.unresolved = True
         else:  # too aberrated: only a bound (#551)
-            result.strehl_bound[place] = strehl_upper_bound(wave)
-            result.strehl[place] = reported_strehl(result.strehl_bound[place])
-    # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
-    # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
-    summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
-    if summed.size:
-        result.notes += rim_notes(state, [swept[number] for number in summed], "strehl")
-    if unfocused:
-        result.notes.append(f"No Strehl ratio where: {NOT_FOCUSED_REASON.split('. ')[0]}")
-    note = bound_note(result.strehl_bound)
-    if note:
-        result.notes.append(note)
-    if unresolved:
-        result.notes.append(
-            "No Strehl ratio where the aberrations are too large for the calculation (far "
-            "below the diffraction limit)"
-        )
-    return result
+            quality.strehl_bound[number] = strehl_upper_bound(wave)
+            quality.strehl[number] = reported_strehl(quality.strehl_bound[number])
+    return quality
 
 
 def _against_plane_wave(wave: PupilWave) -> PupilWave:

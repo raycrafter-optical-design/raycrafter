@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.field_names import with_scan_line
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.two_photon import (
     TwoPhotonScan,
@@ -482,7 +483,7 @@ class ScanView(QWidget):
         ):
             plot.setYRange(0.0, 1.45 * max(float(np.nanmax(each)) for each in values), padding=0)
             plot.setXRange(0.0, float(result.angles_deg[-1]), padding=0.02)
-        signal_plot.setLabel("bottom", result.angle_label)
+        signal_plot.setLabel("bottom", with_scan_line(result.angle_label, result.scan_line))
         _show_notice(self.missing, missing_text(result))
 
 

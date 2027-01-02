@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.far_field import picture_scale, refocused_text
+from raycrafter.core.field_names import field_name, titled, with_scan_line
 from raycrafter.core.light_sheet import (
     LightSheetPlan,
     LightSheetResult,
@@ -35,7 +36,6 @@ from raycrafter.core.light_sheet import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     circle_outline,
-    field_name,
     opd_fan_limit_waves,
     psf_levels,
     psf_text,
@@ -43,7 +43,7 @@ from raycrafter.core.plot_geometry import (
     without_rounding_waves,
 )
 from raycrafter.core.strehl_bound import is_known
-from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_RMS_WAVES, DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.core.zernike import ZernikeResult, zernike_terms, zernike_text
@@ -57,7 +57,6 @@ from raycrafter.gui.style import (
     style_plot,
 )
 from raycrafter.gui.sweep_panels import RmsVsFieldPanel
-from raycrafter.report.wavefront_figures import DIFFRACTION_LIMIT_RMS_WAVES
 
 # In the PSF's picture (#596): short, to stay clear of the x axis's name in a small window.
 FAR_FIELD_LINE = "Far field, as an angle"
@@ -116,6 +115,10 @@ class PsfPanel(_SwitchedPanel):
     At the line focus of a cylindrical lens it shows instead the light sheet's thickness along
     the light (``LightSheetPlot``, #439), the Linear and Log buttons greyed. That is worked out
     on a thread of its own (``_LightSheetWorker``), so the window stays responsive meanwhile."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__("x (µm)", "y (µm)", ("Linear", "Log"))
@@ -249,7 +252,7 @@ class PsfPanel(_SwitchedPanel):
         )
         strehl = f"Strehl {result.strehl:.3f}" if np.isfinite(result.strehl) else "Strehl -"
         strehl += refocused_text(result)
-        plot.setTitle(f"{field_name(result.field_index)}: {strehl}", size="10pt")
+        plot.setTitle(titled(self.field_title(result.field_index), strehl), size="10pt")
         self.setToolTip("\n".join([psf_text(result), notes_tooltip(result.notes)]).strip())
 
 
@@ -322,12 +325,9 @@ class WavefrontVsFieldPanel(pg.PlotWidget):
             plot.setYRange(0, 1.25 * top, padding=0)
         else:
             plot.setYRange(0, 1.35, padding=0)  # head room for the legend
-        against = " (against a plane wave)" if result.collimated else ""
-        plot.setTitle(
-            f"{field_name(result.field_index)} swung{against}" if against else None, size="10pt"
-        )
-        if not against:
-            plot.setLabel("bottom", f"{result.angle_label} · {field_name(result.field_index)}")
+        plot.setTitle("Against a plane wave" if result.collimated else None, size="10pt")
+        line = result.scan_line or field_name(result.field_index)
+        plot.setLabel("bottom", with_scan_line(result.angle_label, line))
         self.setToolTip(notes_tooltip(result.notes))
 
 
@@ -408,18 +408,18 @@ def _peak_to_valley(values: np.ndarray) -> float:
     return float(np.ptp(finite)) if finite.size else float("nan")
 
 
-def opd_fan_title(result: OpdFanResult) -> str:
-    """The OPD fan's title: the field, and the largest peak-to-valley of any one fan (either
+def opd_fan_title(result: OpdFanResult, name: str = "") -> str:
+    """The OPD fan's title: the field (``name``, or its number), and the largest peak-to-valley of any one fan (either
     direction, any wavelength), in waves of that wavelength."""
     spreads = [_peak_to_valley(row) for row in (*result.tangential_waves, *result.sagittal_waves)]
     finite = [spread for spread in spreads if np.isfinite(spread)]
-    name = field_name(result.field_index)
+    name = name or field_name(result.field_index)
     if not finite:
-        return f"{name}: no light"
+        return titled(name, "no light")
     largest = without_rounding_waves(max(finite))
     # 5460, not 5.46e+03, whose width would widen the window
     text = f"{largest:.3g}" if largest < 1000.0 else f"{largest:.0f}"
-    return f"{name}: P-V {text} λ"
+    return titled(name, f"P-V {text} λ")
 
 
 class OpdFanPanel(QWidget):
@@ -427,6 +427,10 @@ class OpdFanPanel(QWidget):
     of the selected field's pupil, a curve for each wavelength of the design, as Zemax's "OPD
     Fan" (#346). The title gives the largest peak-to-valley of a fan; the web report has the
     larger picture (``report.aberration_figures.draw_opd_fan``)."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -494,17 +498,18 @@ class OpdFanPanel(QWidget):
         largest = float(np.abs(every[np.isfinite(every)]).max(initial=0.0))
         limit = opd_fan_limit_waves(largest)
         self.tangential_plot.getPlotItem().setYRange(-limit, limit, padding=0)
-        self.title.setText(opd_fan_title(result))
+        self.title.setText(opd_fan_title(result, self.field_title(result.field_index)))
         self.setProperty("headingValue", self.title.text().split(": ")[-1])
         self.title.hide()
         self.setToolTip("Against a plane wave" if result.collimated else "")
 
 
-def wavefront_map_title(result: WavefrontMapResult) -> str:
-    """The wavefront map's title: the field, its RMS and peak-to-valley in waves."""
-    return (
-        f"{field_name(result.field_index)}: RMS {without_rounding_waves(result.rms_waves):.2g} λ, "
-        f"P-V {without_rounding_waves(result.peak_to_valley_waves):.2g} λ"
+def wavefront_map_title(result: WavefrontMapResult, name: str = "") -> str:
+    """The wavefront map's title: the field (``name``, or its number), its RMS and peak-to-valley in waves."""
+    return titled(
+        name or field_name(result.field_index),
+        f"RMS {without_rounding_waves(result.rms_waves):.2g} λ, "
+        f"P-V {without_rounding_waves(result.peak_to_valley_waves):.2g} λ",
     )
 
 
@@ -514,6 +519,10 @@ class WavefrontMapPanel(pg.PlotWidget):
     "Wavefront Map" (#346).
     The map is drawn as traced (nothing removed); the title gives its peak-to-valley and its
     RMS about the mean (piston removed, tilt kept); hover for the RMS without tilt too."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -553,7 +562,8 @@ class WavefrontMapPanel(pg.PlotWidget):
             QRectF(x[0] - step_x / 2, y[0] - step_y / 2, step_x * x.size, step_y * y.size)
         )
         self.colour_bar.setLevels((-largest, largest))
-        plot.setTitle(wavefront_map_title(result), size="10pt")
+        title = wavefront_map_title(result, self.field_title(result.field_index))
+        plot.setTitle(title, size="10pt")
         notes = [
             f"RMS without tilt {result.rms_without_tilt_waves:.2g} λ, {result.wavelength_nm:g} nm"
         ]
@@ -574,6 +584,10 @@ class ZernikePanel(QWidget):
     RMS about the mean; the line below, what the 21 terms leave out and the wavelength. Hover over a bar for its
     name and value. The web report has the triangle of the shapes too
     (``report.aberration_figures``)."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -647,7 +661,7 @@ class ZernikePanel(QWidget):
             self.bars.append(bars)
         largest = max(float(np.abs(values).max(initial=0.0)), 1e-3)
         plot.setYRange(-1.1 * largest, 1.1 * largest, padding=0)
-        self.title.setText(f"{field_name(result.field_index)}: {zernike_text(result)}")
+        self.title.setText(titled(self.field_title(result.field_index), zernike_text(result)))
         self.setProperty("headingValue", f"RMS {without_rounding_waves(result.rms_waves):.2g} λ")
         self.title.hide()
         notes = [f"residual {result.residual_rms_waves:.1g} λ", f"{result.wavelength_nm:g} nm"]

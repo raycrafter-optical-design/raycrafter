@@ -78,6 +78,7 @@ import numpy as np
 from raycrafter.core import scanners
 from raycrafter.core.beam_profile import has_gaussian_profile
 from raycrafter.core.correction_collar import collar_gap_mm, cover_glass_mm, has_collar
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
@@ -303,6 +304,8 @@ class TwoPhotonScan:
         The share of the light that is not cut off on the way.
     angle_label : str
         What the angles are, with the unit.
+    scan_line : str
+        Which line of a scan they follow (``field_names.scan_line``); "" without scanners.
     missing_reason : str
         Why there is no spot at some of the angles; "" if there is one at each.
     unavailable_reason : str
@@ -318,6 +321,7 @@ class TwoPhotonScan:
     peak_signal: np.ndarray = field(default_factory=lambda: np.empty(0))
     light_through: np.ndarray = field(default_factory=lambda: np.empty(0))
     angle_label: str = scanners.FIELD_ANGLE_LABEL
+    scan_line: str = ""
     missing_reason: str = ""
     unavailable_reason: str = ""
 
@@ -672,6 +676,7 @@ def prepare_two_photon_scan(
         ]
     result.angles_deg = angles
     result.angle_label = scanners.sweep_angle_label(state)
+    result.scan_line = scan_line(state, state.selected_field_index)
     reasons = [each for each in lights if isinstance(each, str)]
     if len(reasons) == len(lights):
         result.unavailable_reason = reasons[0]

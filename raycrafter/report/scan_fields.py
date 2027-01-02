@@ -17,11 +17,10 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import scanners
+from raycrafter.core import field_names, scanners
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.plot_geometry import detector_fraction_text, field_name, field_position_text
-from raycrafter.core.scan_view import scan_section
-from raycrafter.core.section_view import X_SECTION
+from raycrafter.core.field_names import field_name, swept_line_text
+from raycrafter.core.plot_geometry import detector_fraction_text, field_position_text
 from raycrafter.core.state import AnyField, ColourRule, OpticalState
 
 FIELD_NUMBER_PATTERN = re.compile(r"\bField (\d+)\b")
@@ -82,30 +81,21 @@ def with_labels(state: OpticalState, text: str) -> str:
 
 def axis_names(state: OpticalState) -> list[str]:
     """What each scanner does, in the order the light meets them: "X scan" or "Y scan", or the
-    scanners' own names where two scan the same way."""
-    mirrors = scanners.scanning_mirrors(state)
-    names = [
-        "X scan" if scan_section(state, number) == X_SECTION else "Y scan"
-        for number in range(len(mirrors))
+    scanners' own names where x and y do not tell them apart (``field_names.axis_names``)."""
+    return [
+        f"{name.upper()} scan" if name in ("x", "y") else name
+        for name in field_names.axis_names(state)
     ]
-    if len(set(names)) < len(names):
-        return [mirror.name for mirror in mirrors]
-    return names
 
 
 def swung_text(state: OpticalState, index: int) -> str:
     """What a sweep against angle turns: "Field 0 swung", or for a scan point the fast scanner,
-    with where the others stand, e.g. "X scan swung, Y scan at \u221210\u00b0"."""
+    with where the others stand, e.g. "X scan swung, Y scan at \u221210\u00b0": the window's
+    ``field_names.scan_line`` in the report's words."""
     if not is_scan(state):
         return f"{field_name(index)} swung"
     fast = scanners.fast_number(state)
-    names = axis_names(state)
-    others = [
-        f"{names[number]} at {angle_text(angle)}"
-        for number, angle in enumerate(state.fields[index].scan_angles_deg)
-        if number != fast
-    ]
-    return ", ".join([f"{names[fast]} swung", *others])
+    return swept_line_text(state.fields[index], [fast], axis_names(state), angle_text, verb="swung")
 
 
 def sweep_zero_name(state: OpticalState, index: int) -> str:

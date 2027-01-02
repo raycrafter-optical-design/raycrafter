@@ -99,7 +99,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import claude_connect, codex_connect, palette
-from raycrafter.core import phantom_settings
+from raycrafter.core import field_names, phantom_settings
 from raycrafter.core.analysis import DetectorLight, FastTrace
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours, wavelength_colours
@@ -1019,8 +1019,19 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         self.request_update()
 
     def field_position(self) -> str:
-        """Where the selected field is, for the plots' titles (e.g. "+2.5 deg")."""
-        return field_position_text(self.model.state.selected_field)
+        """Where the selected field is, for the plots' titles (e.g. "+2.5 deg", or for a scan
+        position "x=-10.00°, y=0.00°")."""
+        state = self.model.state
+        light = state.selected_field
+        return field_names.scan_position_text(state, light) or field_position_text(light)
+
+    def field_title(self, field_index: int) -> str:
+        """What a field is called in the plots' titles (``field_names.field_title``). Its number
+        alone where a result is of a field that has just gone."""
+        state = self.model.state
+        if field_index >= len(state.fields):
+            return field_names.field_name(field_index)
+        return field_names.field_title(state, field_index)
 
     def _toggle_source_editor(self, opened: bool) -> None:
         self.tools.choose_tool(Tool.ADD_FIELD if opened else Tool.MOVE)

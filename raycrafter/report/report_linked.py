@@ -15,7 +15,8 @@ from raycrafter.core.beam_splitter_cube import share_text, way_text
 from raycrafter.core.correction_collar import has_collar, setting_text
 from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
+from raycrafter.core.field_names import field_name
+from raycrafter.core.plot_geometry import field_position_text, focal_length_text
 from raycrafter.core.polarisation_plates import axis_text, is_wave_plate
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import (

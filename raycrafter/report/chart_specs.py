@@ -37,7 +37,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import TransmissionSpectrum
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_RMS_WAVES, DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_results import WavefrontVsFieldResult
 from raycrafter.report import figures
 from raycrafter.report.charts import (
@@ -51,10 +51,6 @@ from raycrafter.report.charts import (
     chart_html,
 )
 from raycrafter.report.scan_fields import sweep_zero_name
-
-# The RMS wavefront error (waves) of a Strehl ratio of 0.8, for small errors (Marechal).
-DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) / (2.0 * np.pi))
-
 
 # Charts of the design report are no higher than this, however wide their card, so that those
 # side by side match and none runs away with the page (``report.css`` does the same for figures).

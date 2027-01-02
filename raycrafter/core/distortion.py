@@ -60,6 +60,7 @@ from raycrafter.core import scanners
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.cylinders import cylinder_reason, has_cylinders
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.fields import (
     field_height_mm,
     largest_field_angle_deg,
@@ -125,6 +126,7 @@ class DistortionResult:
     output_angles: bool = False
     # The name of a beam curve's angle axis (``scanners.sweep_angle_label``).
     angle_label: str = scanners.FIELD_ANGLE_LABEL
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # With a cylindrical lens the x section has its own scale (#401), measured next to the axis
     # in x as ``magnification`` is in y, which the ideal grid takes along x (as Zemax's Grid
     # Distortion's predicted x); None: the same as ``magnification``.
@@ -405,6 +407,7 @@ def _beam_distortion(
         f_theta_percent=curves["f-theta"],
         output_angles=output_angles,
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
         # Along v is along x but for scanners, which have no cylinder's two scales
         magnification_x=scales_v[mapping] if has_cylinders(state) and scan_grid is None else None,
     )

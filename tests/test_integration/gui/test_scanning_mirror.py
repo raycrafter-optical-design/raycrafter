@@ -24,9 +24,8 @@ def test_the_scans_box_makes_the_mirror_scan_and_the_fields_follow(application):
     assert mirror_of(window).scan is not None
     assert len(window.model.state.fields) == 3 * beams
     names = [window.field_editor.field_list.item(i).text() for i in range(3 * beams)]
-    scanner_name = mirror_of(window).name
-    assert names[0].endswith(f"scan {scanner_name} -5°")
-    assert names[-1].endswith(f"scan {scanner_name} 5°")
+    assert names[0] == "Field 0: y=-5.00°"
+    assert names[-1] == f"Field {3 * beams - 1}: y=5.00°"
     assert settings.quick_scan.count_box.isEnabled()  # the boxes show that it scans
     assert scans_box.geometry() == box_geometry  # nothing moves
     assert not window.field_editor.add_button.isEnabled()
@@ -43,7 +42,7 @@ def test_the_scans_box_makes_the_mirror_scan_and_the_fields_follow(application):
 
 
 def axis_quantity(panel, side: str) -> str:
-    """The axis label without the " · Field N" the sweep plots add to name the field swung."""
+    """The axis label without the " · y swept" the sweep plots add to say which line they follow."""
     return panel.getPlotItem().getAxis(side).labelText.split(" · ")[0]
 
 

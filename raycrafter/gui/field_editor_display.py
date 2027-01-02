@@ -25,14 +25,13 @@ from raycrafter.core.field_colours import (
     field_colours,
     wavelength_colours,
 )
+from raycrafter.core.field_names import field_title
 from raycrafter.core.light_guide import cone_half_angle_deg
 from raycrafter.core.materials import material_label
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.state import (
     AnyField,
     BeamField,
     ObjectPoint,
-    OpticalState,
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.gui.field_controls import (
@@ -59,14 +58,6 @@ from raycrafter.gui.field_table import (
     TABLE_ATTRIBUTES,
 )
 
-
-def _list_name(state: OpticalState, index: int) -> str:
-    """A field's name in the list; with scanning mirrors part way along the path (#375) a
-    field is a scan position, and its angles follow the name."""
-    scan = scanners.scan_label(state, state.fields[index])
-    return f"{field_name(index)}  {scan}" if scan else field_name(index)
-
-
 # The attributes and methods this mixin uses are FieldEditor's: to the type checker its base is
 # ``Any``, so that it takes them on trust.
 _FieldEditorPart: Any = object
@@ -81,7 +72,7 @@ class FieldEditorDisplay(_FieldEditorPart):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for index in range(len(state.fields)):
-            self.field_list.add_row(_list_name(state, index))
+            self.field_list.add_row(field_title(state, index))
         self.field_list.setCurrentRow(state.selected_field_index)
         self.field_list.blockSignals(False)
 
@@ -281,7 +272,7 @@ class FieldEditorDisplay(_FieldEditorPart):
         """True if the list's names no longer show the fields' scan angles (#375)."""
         state = self.model.state
         return any(
-            self.field_list.item(index).text() != _list_name(state, index)
+            self.field_list.item(index).text() != field_title(state, index)
             for index in range(len(state.fields))
         )
 
