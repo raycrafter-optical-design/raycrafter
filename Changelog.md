@@ -14,6 +14,8 @@ Each release also has a release message on
 - **A beam that just fills a lens is drawn whole**: its outermost rays were drawn as stopped where the lens's edge was a few µm inside them. A ray that is stopped has a small cross at its end.
 - **Searches and tolerance analyses use several cores** ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)): on a laptop with four fast cores a relay search took half the time, and a tolerance analysis of two parabolas 9 minutes, not 27. RayCrafter leaves one core free, and uses fewer, or one, where little memory is free. The results are the same. Set `RAYCRAFTER_CORES` to choose the number yourself (1: as before).
 - **Light can be sent back through a custom ETL or a bought beam expander** ([#639](https://github.com/raycrafter-optical-design/raycrafter/issues/639)), through the whole part. Its *Power* or *Focus* then changes for both passes.
+- **The quality over a whole scan** ([#645](https://github.com/raycrafter-optical-design/raycrafter/issues/645)): with two scan mirrors a new plot, *Quality 2D*, maps the Strehl ratio or the RMS wavefront error over both scan angles, corners included, with the value written in each of 5 x 5 or 9 x 9 cells. Cells that are diffraction limited are framed. It is in the web report (hover over a cell for its numbers) and on the comparison page; for scripts and agents, `Bench.scan_map` and `get_scan_map`.
+- **Scan positions say where they are** ([#645](https://github.com/raycrafter-optical-design/raycrafter/issues/645)): fields are listed as *Field 1: x=-10.00°, y=0.00°*, not by number alone, and a curve against scan angle says which line of the scan it follows: *x swept, y at -10.00°*.
 
 **Results that change**
 

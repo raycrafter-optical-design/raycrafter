@@ -7,7 +7,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, scan_map_panel, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -211,7 +211,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   scripts may still set it, `Bench.set_mirror_scan`); limits are
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
   after the mirror: "+x", "+y", "-x", "-y" (`element_drawing.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
-  "Field n  scan <mirror name> a°, <name> b°" (`field_editor_display._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
+  "Field 1: x=-10.00°, y=0.00°" (`field_names.field_title`, as the context bar and the plot titles do); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
   tag names it; View > Folded side view draws it folded). The element menu
@@ -521,6 +521,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.show_present_tabs` on every redraw, which also leaves the Detector tab out without a detector or phantom; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
+- `scan_map_panel` (#645): `ScanMapPanel` ("Quality 2D", Field stage right pane, `SCAN_MAP_TAB`: there only for a scan in two directions): a `star_panels.PicturePanel` on paper (thread, never while dragging or
+  behind another tab; `MW.refresh_star_picture`). Strehl or RMS wavefront (the same map drawn again) and 5 or 9 cells each way; the pointer's cell in the tooltip. Frame = diffraction limited, missing corner = light cut off.
+- Names of scan positions (#645): panels with a fld in the title have `field_title` (default the number alone), which `window_layout` sets to `MW.field_title`. A new such panel goes in that list.
 - `eyepiece_view_panel` (#417): `EyepieceViewPanel` ("Eyepiece", Wavefront stage right pane, in
   `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
   Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
@@ -665,7 +668,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
   `make_tabs`, `grey_out_tabs`.
-- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the fld drop-down takes from it the width its longest name needs (`_share_room`, #645), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
   `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.
 - `field_editor_display`: `FieldEditorDisplay`, the field editor's mixin that fills its

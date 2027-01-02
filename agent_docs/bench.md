@@ -106,7 +106,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   Rules elsewhere: `scanners.check_part_limit` / `part_limit_deg` (the cap, in `make_scan` and
   `set_scan`; a tagged mirror's range is the part's), `scanners.fast_number` / `automatic_fast_number` / `set_fast_scanner` (the design's fast axis,
   below), `fold_mirrors._refuse_changes_to_a_scanner_part` (no curving,
-  resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine), `scan_label`.
+  resizing, reshaping or stopping a tagged mirror; values sent back unchanged are fine).
 - `c.obstructions`: opaque obstructions with spider vanes (`PlacedObstruction`, #374): a body
   (`ObstructionShape` round / ellipse / rectangle, optionally off centre) and N vanes (default 4 of
   1 mm at 45 degrees, `DEFAULT_VANE_*` in `c.state_elements`; 0 allowed) running outwards from the body's
@@ -813,7 +813,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   mirror of the first close-coupled pair, (c) a galvo whose face area is at most
   `MUCH_SMALLER_AREA_RATIO` (0.8) of the next smallest's, (d) the first scanning mirror. `slow_number` =
   the first scanner on the path that is not the fast one (the 2D grids' second axis). Scanners are
-  named by element name everywhere (`scan_label`, get_design `fast_scanner`).
+  x and y in fld names and plots where that tells them apart, else named by element name (`c.field_names`, optics.md); get_design's `fast_scanner` is an element name.
 - Instruments (#377, Rob 261215): their elements change only through their inputs. OM methods that
   can change elements carry `keeps_instruments` (`c.model_guards`): with an instrument on the bench they
   deep-copy OS (~0.3 ms), run, and put it back in place (the same OS object) with a `ValueError`

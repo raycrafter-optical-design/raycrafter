@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -537,7 +537,7 @@ choose, as Zemax's plot, else -1 to 1) and
   which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558; on a curved image both are along the
   axes of the image surface's tangent plane at P, `PupilWave.tangent`, #570: see the rule), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
-  live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
+  (with `judge_waves` -> `WaveQuality`: traced waves to Strehl ratio, bound, RMS and notes for any list of flds, shared with the map below) live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; its PSF is an angle, next entry; phases on a plane across the
@@ -949,6 +949,11 @@ add `airy_radius_name`.
    `g.footprint_diagram_panel` (a Field-stage tab, `g.analysis_modes`; drawn from `MW.plot_updates`),
    `figures.PLOT_KINDS` + `r.footprint_figures` + a card and an `EXPLANATIONS` entry in
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
+- `c.scan_map` (#645): `compute_scan_map(state, points=5)` -> `ScanMapResult`: Strehl ratio, bound, RMS, lit and cut over both scan angles, the selected fld's beam and
+  wavelength, its own even grid from one end of each scan to the other (not the design's flds). `map_scanners` (cheap): the fast scanner and the first that moves the beam in another direction, None if none:
+  then no map and no tab. All cells traced together (`scan_grid`), then `wavefront_results.judge_waves`, so a row is the curve's values; the lit cell nearest the middle decides image or collimated.
+  Also what every picture of it says: `cell_text`, `is_marked`, `cell_colour` (`palette.QUALITY_SCALE`, light = good; Strehl always 0 to 1), `ink_on` (4.5:1), `cell_value_lines`, `title_text`. Front ends: `Bench.scan_map`, `get_scan_map`,
+  `g.scan_map_panel`, `r.scan_map_report`. Tests: unit `test_scan_map`, gui `test_scan_map_panel`.
 
 ## Rules and pitfalls
 - **The PSF and MTF of a curved image are on its tangent plane at P, not the plane across the axis (#570).**

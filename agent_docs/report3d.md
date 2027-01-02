@@ -243,6 +243,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
 - `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
+- `r.scan_map_report` (#645): the map over a scan. Report: `scan_map_html`, the cells' numbers, colours and hover lines as JSON (`scan_map_dict`), drawn by `assets/scan_map.js` (a `views` list, so a switch can add
+  more, and `cells[].lines` for the hover: #647). `draw_scan_map`: the figure (plots, SVG, comparison row, where the RMS colours are shared). Card: `report_cards.scan_map_card`.
+  Every kind of `figures.SWEEP_PLOTS` has the scan line as a footnote (`draw_named_plot`).
 - `r.wavefront_figures`: `draw_psf` (against the angle for a collimated output, #596: that card is no longer left out), `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The

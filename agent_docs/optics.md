@@ -2,7 +2,7 @@
 
 ## Scope
 `c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.work_sharing` `c.sharing_worker` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
-`c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
+`c.fields` `c.field_names` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design` `c.diesel2p_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
@@ -145,7 +145,12 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
   `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100).
   Beams only (#487): `check_design_may_scan` also refuses object points / a phantom; `fields.set_finite_object(True)`, `set_light_guide` and `set_tissue_phantom` refuse with scanners (`check_light_may_change`, `BEAMS_ONLY_REASON`); `check_may_set` / `sets_value` refuse a nonzero beam angle or offset (`SCAN_SET_ATTRIBUTES`; 0 allowed) in `fields.set_field_value`, ZMX both ways in `c.zmx_scanner` (files.md),
-  `ray_angles_by_mirror`, `scan_label` ("scan QS7X-AG 2.5°, GVS011 -5°": element names; the fast axis `fast_number`, bench.md). `MirrorScan` also has `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
+  `ray_angles_by_mirror`; the fast axis `fast_number`, bench.md. What a scan position is called: `c.field_names`. `MirrorScan` also has `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
+- `c.field_names` (#645): the one place that names flds. `field_name` "Field 1" (the number alone: agents, core sentences, legends);
+  `field_title` "Field 1: x=-10.00°, y=0.00°" (the window's lists and titles; + the wavelength if several), `titled` joins it to what a plot says;
+  `scan_line` "x swept, y at -10.00°" (which line a sweep follows: `scan_line` of every sweep's result, set by its compute; `with_scan_line` puts it after an axis label).
+  `axis_names`: x and y are the directions the beam moves in, unfolded; the mirrors' names where two move it the same way or one is over `NEAR_AXIS_DEG` (30) from both.
+  The report's words (`r.scan_fields`: "X scan swung, Y scan at −10°") are made from the same functions.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,

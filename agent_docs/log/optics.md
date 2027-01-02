@@ -543,3 +543,8 @@ D: worker processes of our own (`c.work_sharing`), as many as the fast cores but
 W: a relay search used one core of an M2: 691 s, now 347 s with three workers. Tracing blocks of rays: three processes 2.2 x, four 2.1 x, four threads 1.6 x. Adding up wavefronts, the part for a GPU, is 5 %.
 X: `multiprocessing` (runs the user's script again, and leaves workers behind when killed); splitting the moves of the gaps (`polish`) by rows: the last digits changed with the size of the batch.
 N: with little free memory all is done in one process, as before. Light searches have threads of their own.
+
+### 270102 Scan positions are named x and y, the directions the beam moves in (#645, Rob)
+D: "Field 1: x=-10.00°, y=0.00°" in the window's lists and plot titles; the number stays. The mirrors' names where x and y do not tell them apart.
+W: "Field 1" said nothing of where it is, and element names ("Scanning mirror" twice) not which is which. Until now names avoided x and y on purpose, as "x" might be taken for a mirror's own axis.
+D: over 30 degrees from both axes counts as neither; the sign stays that of the scan angle as set. Chosen by the worker; Rob has not been asked.
