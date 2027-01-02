@@ -567,7 +567,7 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
     window.show_tab(psf)
     window.update_slow_plots()
     assert "Strehl 0.998" in psf.plot_widget.getPlotItem().titleLabel.text
-    assert "against a plane wave" in wavefront.getPlotItem().titleLabel.text
+    assert "Against a plane wave" in wavefront.getPlotItem().titleLabel.text
     window.close()
 
 
