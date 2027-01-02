@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -67,6 +66,7 @@ from raycrafter.core.tolerances import (
     source_tolerances,
 )
 from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
+from raycrafter.gui import style
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.light_tolerance_dialog import LightToleranceDialog
 from raycrafter.gui.scrolling_dialog import ScrollingDialog, form_between
@@ -329,7 +329,7 @@ class ToleranceDialog(ScrollingDialog):
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
         # How the design is judged everywhere (#646), not only here
-        self.own_focus = QCheckBox(IGNORE_CURVATURE)
+        self.own_focus = style.check_box(IGNORE_CURVATURE)
         self.own_focus.setChecked(ignores_field_curvature(state))
         self.own_focus.setToolTip(IGNORE_CURVATURE_TIP)
         intro = QLabel(

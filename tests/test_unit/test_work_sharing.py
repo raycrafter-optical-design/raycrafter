@@ -235,6 +235,23 @@ def _figures(result):
     return plain
 
 
+def _assert_same(found, expected, where="result"):
+    """The same but for rounding: a worker may add up a matrix product in another order than this
+    process does, with fewer threads, which changes the tenth digit on some machines."""
+    if isinstance(expected, dict):
+        assert found.keys() == expected.keys(), where
+        for key, value in expected.items():
+            _assert_same(found[key], value, f"{where}.{key}")
+    elif isinstance(expected, (list, tuple)):
+        assert len(found) == len(expected), where
+        for number, value in enumerate(expected):
+            _assert_same(found[number], value, f"{where}[{number}]")
+    elif isinstance(expected, float):
+        assert found == pytest.approx(expected, rel=1e-7, abs=1e-10, nan_ok=True), where
+    else:
+        assert found == expected, where
+
+
 def test_a_relay_search_finds_the_same_with_and_without_workers(monkeypatch):
     asked = replace(
         ASKED,
@@ -246,7 +263,7 @@ def test_a_relay_search_finds_the_same_with_and_without_workers(monkeypatch):
     alone = _figures(find_scan_relays(asked, small_relay_catalog()))
     monkeypatch.setenv(work_sharing.CORES_VARIABLE, "3")
     monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
-    assert _figures(find_scan_relays(asked, small_relay_catalog())) == alone
+    _assert_same(_figures(find_scan_relays(asked, small_relay_catalog())), alone)
 
 
 def test_a_beam_expander_search_finds_the_same_with_and_without_workers(monkeypatch):
@@ -254,7 +271,7 @@ def test_a_beam_expander_search_finds_the_same_with_and_without_workers(monkeypa
     alone = _figures(find_beam_expanders(asked, small_expander_catalog()))
     monkeypatch.setenv(work_sharing.CORES_VARIABLE, "3")
     monkeypatch.setattr(work_sharing, "WORTH_STARTING_S", -1.0)
-    assert _figures(find_beam_expanders(asked, small_expander_catalog())) == alone
+    _assert_same(_figures(find_beam_expanders(asked, small_expander_catalog())), alone)
 
 
 def test_a_tolerance_analysis_gives_the_same_with_and_without_workers(monkeypatch):

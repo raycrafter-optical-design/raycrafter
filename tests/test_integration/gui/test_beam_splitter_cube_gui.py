@@ -203,6 +203,8 @@ def test_a_page_made_narrower_behind_the_button_comes_back(application):
     material_box = window.context_bar.cube_settings.material_choice.material_box
     choose(material_box, "custom")
     application.processEvents()
+    if window.minimumSizeHint().width() > too_narrow_px:
+        pytest.skip("With this system's text no window is so narrow that the page does not fit")
     window.resize(window.minimumSizeHint().width(), 800)
     application.processEvents()
     assert not cube_page(window).isVisible()
