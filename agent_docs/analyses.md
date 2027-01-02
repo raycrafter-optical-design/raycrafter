@@ -983,7 +983,7 @@ add `airy_radius_name`.
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 - `c.scan_map` (#645): `compute_scan_map(state, points=5)` -> `ScanMapResult`: Strehl ratio, bound, RMS, lit and cut over both scan angles, the selected fld's beam and
   wavelength, its own even grid from one end of each scan to the other (not the design's flds). `map_scanners` (cheap): the fast scanner and the first that moves the beam in another direction, None if none:
-  then no map and no tab. All cells traced together (`scan_grid`), then `wavefront_results.judge_waves`, so a row is the curve's values; the lit cell nearest the middle decides image or collimated.
+  then no map. `one_way_reason` (#652): two or more that turn but all the same way; the tab is then there and says it. All cells traced together (`scan_grid`), then `wavefront_results.judge_waves`, so a row is the curve's values; the lit cell nearest the middle decides image or collimated.
   Takes the design itself or cut off: `evaluated_state` first, `evaluation_plane` says so (figures: `figures.add_evaluation_caption`). `same_map_field_index`: the first fld with the same map, so that the window
   does not work it out again for another position. `judge_waves` traces steep flds again `FINE_FIELDS_AT_ONCE` at a time and drops their waves once judged (`_judge_some`): memory does not grow with the grid.
   `compute_scan_map_both_ways` (#647; 9 x 9, as Rob finds 5 x 5 too coarse in a report; comparisons stay at 5 x 5): as the bench is judged and with curvature and tilt counted the other way (None if no focus), with `sources`; for the web report's tick box only (page JSON: `maps`, `box`).

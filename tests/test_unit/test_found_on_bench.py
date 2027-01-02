@@ -1,13 +1,14 @@
 """What a relay or a scan lens that a search found has on the bench (#593): the scan mirror and an
 objective of a real one's size, against the fixed beams and the slow lens that it was judged with."""
 
+import copy
 import math
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from raycrafter.core import project_file
+from raycrafter.core import field_names, project_file, scanners
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.fast_trace import Light
@@ -28,6 +29,7 @@ from raycrafter.core.placement import make_ideal_objective, make_paraxial_lens
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.relay_measures import build_relay, focus_relay
 from raycrafter.core.return_pass import element_problem
+from raycrafter.core.scan_map import compute_scan_map, one_way_reason
 from raycrafter.core.searched_design import PlacedPart, _each_field
 from raycrafter.core.state import BeamProfile, LensAberrations
 from raycrafter.core.tolerancing import evaluate_build, field_grid
@@ -251,6 +253,54 @@ def test_onto_a_next_mirror_an_ideal_lens_makes_an_image_of_the_light_that_leave
     # The next scanner does not bring its own beam: it stays the one asked for
     assert scanning.fields[0].diameter_mm == pytest.approx(2.0 * light.semi_diameter_mm)
     assert scanning.beam_profile == fixed.beam_profile
+
+
+@pytest.mark.parametrize(
+    "beam_mm, part, angle_deg, why",
+    [
+        (
+            4.1,
+            "GVS001",
+            8.0,
+            "as the first does",
+        ),  # a relay that is 1:1 within the lenses' tolerance
+        (8.0, "GVS001", 4.02, "when it arrives there"),
+        (2.0, "CRS 4 kHz", 12.0, "the most it can"),
+    ],
+)
+def test_the_next_scanner_scans_as_far_as_the_first_and_across_it(
+    judged, beam_mm, part, angle_deg, why
+):
+    """#652: both used to scan in y, the next one by 5 degrees whatever was asked for."""
+    state, light = judged
+    light = replace(light, field_deg=8.0)
+    assert 2.0 * light.semi_diameter_mm == pytest.approx(4.0)
+    found = FoundDesign.__new__(FoundDesign)
+    found.state, found.notes, found.on_bench = state, [], []
+    put_between_mirrors(found, light, "CRS 8 kHz", part, beam_mm)
+    opened = found.on_bench[0]
+    assert field_names.axis_names(opened.state) == ["y", "x"]
+    scans = [each.scan for each in scanners.scanning_mirrors(opened.state)]
+    assert scans[0].max_angle_deg == pytest.approx(8.0)
+    assert (
+        scans[1].max_angle_deg == pytest.approx(angle_deg, abs=0.01) and scans[1].angle_count == 1
+    )
+    assert part in opened.note and why in opened.note
+
+
+def test_a_relay_onto_a_next_scanner_opens_with_a_map_whose_corners_are_lit(judged):
+    state, light = judged
+    found = FoundDesign.__new__(FoundDesign)
+    found.state, found.notes, found.on_bench = state, [], []
+    put_between_mirrors(found, light, "CRS 8 kHz", "QS30X-AG", 16.0)
+    bench = found.on_bench[0].state
+    shown = compute_scan_map(bench, 3)
+    assert not shown.unavailable_reason and shown.lit.all() and not shown.vignetted.any()
+    # It stands still, so the five beams are as sharp as they were when it was turned the other way
+    alike = copy.deepcopy(bench)
+    alike.elements[-2].turn_deg = 90.0
+    assert one_way_reason(alike)
+    assert strehl_ratios(bench) == pytest.approx(strehl_ratios(alike), abs=1e-6)
 
 
 def test_onto_a_next_mirror_the_bench_is_as_sharp_as_the_search_says():

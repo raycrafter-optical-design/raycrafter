@@ -12,6 +12,7 @@ from raycrafter.core import scan_map, scanners
 from raycrafter.core.examples import (
     galvo_pair_scan_tube_catalogue,
     parabolic_scan_engine,
+    relay_4f_galvos_catalogue,
     two_photon_cousa,
 )
 from raycrafter.core.focal_bow import FocalSheet
@@ -109,7 +110,7 @@ def test_the_values_buttons_are_where_and_as_those_of_the_quality_tab(window):
     assert "own best focus" in panel.plot_widget.toolTip()  # beside the cells
 
 
-def test_the_tab_is_there_only_for_a_scan_in_two_directions(window):
+def test_the_tab_is_there_only_with_two_scanners(window):
     panel = window.scan_map_panel
 
     def is_there() -> bool:
@@ -119,9 +120,7 @@ def test_the_tab_is_there_only_for_a_scan_in_two_directions(window):
 
     assert is_there()
     mirror = scanners.scanning_mirrors(window.model.state)[1]
-    mirror.turn_deg = 180.0  # both move the beam in x
-    assert not is_there()
-    mirror.turn_deg = 270.0
+    mirror.turn_deg = 180.0  # both move the beam in x: it says so (#652)
     assert is_there()
     mirror.scan = None
     scanners.sync_fields(window.model.state)
@@ -293,5 +292,26 @@ def test_a_strong_paraxial_lens_is_warned_of_beside_the_tick_box(application):
         quality.choose(view)
         settle(window)
         assert (quality.own_focus.warning.text() == "Strehl reads high") is said
+    window.model.mark_saved()
+    window.close()
+
+
+def test_two_scanners_that_scan_the_same_way_say_so_in_the_tab(application):
+    """#652: the tab was hidden, and nothing said why."""
+    state = relay_4f_galvos_catalogue()
+    first, second = scanners.scanning_mirrors(state)
+    across = second.turn_deg
+    second.turn_deg = first.turn_deg
+    window = window_with(state)
+    panel = shown_map(window)
+    pane = window.tabs_holding(panel)
+    assert pane is not None and pane.isTabEnabled(pane.indexOf(panel))
+    said = panel.reason_text.toPlainText()
+    assert said == scan_map.one_way_reason(state) and "both scan in" in said
+    assert title(panel) == "No map" and not panel.texts
+    second.turn_deg = across  # and there is a map
+    settle(window)
+    wait_for(panel)
+    assert panel.reason_text is None and len(panel.texts) == 25
     window.model.mark_saved()
     window.close()

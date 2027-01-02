@@ -146,6 +146,26 @@ def _largest_angle_deg(mirror: PlacedMirror) -> float:
     return 0.0 if mirror.scan is None else mirror.scan.max_angle_deg
 
 
+def one_way_reason(state: OpticalState) -> str:
+    """Why two or more scanners give no map: they all move the beam the same way (#652). "" if they do not,
+    or fewer than two turn. Cheap: it traces nothing."""
+    mirrors = scanners.scanning_mirrors(state)
+    turning = [number for number, each in enumerate(mirrors) if _largest_angle_deg(each) > 0.0]
+    if len(turning) < 2 or map_scanners(state) is not None:
+        return ""
+    names = [field_names.axis_names(state)[number] for number in turning]
+    along_x, along_y = (abs(part) for part in scanners.scan_direction(mirrors[turning[0]]))
+    off_axis_deg = math.degrees(math.atan2(min(along_x, along_y), max(along_x, along_y)))
+    way = "in " + ("x" if along_x > along_y else "y")
+    if off_axis_deg > field_names.NEAR_AXIS_DEG:
+        way = "in the same direction"
+    both = "both" if len(names) == 2 else "all"
+    return (
+        f"{', '.join(names[:-1])} and {names[-1]} {both} scan {way}. "
+        "Turn one of them by 90\N{DEGREE SIGN} to scan an area."
+    )
+
+
 def scan_map_reason(state: OpticalState) -> str:
     """Why there is no map over the scan; "" if there is one."""
     reason = light_guide_reason(state, "scan_map")
@@ -154,7 +174,9 @@ def scan_map_reason(state: OpticalState) -> str:
     if map_scanners(state) is None or not scanners.is_scanned(state, state.selected_field):
         whole = state.whole_design if isinstance(state, EvaluatedState) else None
         cut_short = whole is not None and map_scanners(whole) is not None
-        return NO_MAP_REASON + (BEHIND_PLANE_TEXT if cut_short else "")
+        if cut_short:
+            return NO_MAP_REASON + BEHIND_PLANE_TEXT
+        return one_way_reason(state) or NO_MAP_REASON
     return "" if state.focusing_elements else "No lens on the bench"
 
 

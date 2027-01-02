@@ -1,8 +1,8 @@
 """The "Quality 2D" tab (#645): the Strehl ratio or the RMS wavefront error over both angles of a
 scan (``core.scan_map``), a coloured cell for each pair of angles with its value written in it.
 
-It is there only while two scanners move the beam in different directions
-(``AnalysisTabControl.show_present_tabs``). A map takes from under a second to several, so it is worked
+It is there only with two scanners that turn (``AnalysisTabControl.show_present_tabs``); if they all scan the same
+way it says so in place of the map (#652). A map takes from under a second to several, so it is worked
 out on a thread of its own on a copy of the design (``star_panels.PicturePanel``), only while its tab is in
 front and nothing is dragged. Changing between the two values draws the same map again.
 
@@ -49,6 +49,7 @@ GRID_NAMES = tuple(f"{size} × {size}" for size in GRID_SIZES)
 LARGEST_TEXT_PX, SMALLEST_TEXT_PX = 13, 7
 TEXT_SHARE = 0.86  # of a cell's width that its value may take
 CORNER_SHARE = 0.12  # of a cell's sides that a missing corner takes
+REASON_WIDTH_PX = 260
 FRAME_INSET = 0.07  # of a cell, between its edge and the frame of a diffraction-limited one
 
 
@@ -73,6 +74,7 @@ class ScanMapPanel(PicturePanel):
         self.notes.hide()  # no line under the map, which has its room (Rob)
         self.notes_text = ""  # what it would say: the tooltip beside the cells
         self.result: ScanMapResult | None = None
+        self.reason_text: pg.TextItem | None = None  # why there is no map, while there is none
         self.texts: list[pg.TextItem] = []  # the cells' values, row by row from the lowest angle
         plot.getViewBox().sigResized.connect(lambda _box: self._fit_texts())
         self.plot_widget.scene().sigMouseMoved.connect(self._show_cell_under_pointer)
@@ -128,14 +130,13 @@ class ScanMapPanel(PicturePanel):
         result, view = self.result, self.view
         plot = self.plot_widget.getPlotItem()
         plot.clear()
-        self.texts = []
+        self.texts, self.reason_text = [], None
         if result is None:
             return
         self.plot_widget.setToolTip("")
         self.notes_text = ""
         if result.unavailable_reason:
-            self.set_title("No map (hover for why)")
-            self.plot_widget.setToolTip(result.unavailable_reason)
+            self._say(result.unavailable_reason)
             return
         self.set_title(title_text(result, view))
         self._draw_cells(result, view)
@@ -157,6 +158,20 @@ class ScanMapPanel(PicturePanel):
         self.notes_text = notes_tooltip([*plane, *result.notes])
         self.plot_widget.setToolTip(self.notes_text)
         self._fit_texts()
+
+    def _say(self, reason: str) -> None:
+        """Why there is no map, in its place."""
+        plot = self.plot_widget.getPlotItem()
+        self.set_title("No map")
+        self.plot_widget.setToolTip(reason)
+        for side in ("bottom", "left"):
+            plot.setLabel(side, "")
+            plot.getAxis(side).setTicks([[], []])
+        plot.setRange(xRange=(-1.0, 1.0), yRange=(-1.0, 1.0), padding=0)
+        said = pg.TextItem(reason, color=palette.TEXT, anchor=(0.5, 0.5))
+        said.setTextWidth(REASON_WIDTH_PX)
+        plot.addItem(said)
+        self.reason_text = said
 
     def _draw_cells(self, result: ScanMapResult, view: str) -> None:
         """Draw every cell in its colour, with its value, its frame and its missing corner."""

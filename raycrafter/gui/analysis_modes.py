@@ -25,8 +25,8 @@ afterwards in the mode last used.
 
 The star pictures' two tabs and the eyepiece view (``TELESCOPE_TABS``) are there only while a telescope is on the
 bench (``AnalysisPanes.set_hidden``): without one they are left out of the panes, and nothing
-else moves. So is "Quality 2D" (``SCAN_MAP_TAB``) while no two scanners move the beam in different
-directions.
+else moves. So is "Quality 2D" (``SCAN_MAP_TAB``) with fewer than two scanners that turn; with two that scan
+the same way it is there, and says so.
 
 A mode whose every tab means nothing for the design (``core.availability``) has its button
 greyed, with the reason as its tooltip. If the mode in use becomes so, its panes simply show
@@ -89,7 +89,7 @@ PANES: dict[Mode, tuple[tuple[str, ...], ...]] = {
 # The tabs of the star pictures (#379) and the eyepiece view (#417), shown only with a telescope
 # on the bench.
 TELESCOPE_TABS = frozenset({"star_field", "star_test", "eyepiece_view"})
-SCAN_MAP_TAB = "scan_map"  # "Quality 2D", shown only for a scan in two directions (#645)
+SCAN_MAP_TAB = "scan_map"  # "Quality 2D", shown only with two scanners that turn (#645, #652)
 STAGE_OF = {key: stage for stage in STAGES for pane in STAGE_PANES[stage] for key in pane}
 
 # QSettings keys

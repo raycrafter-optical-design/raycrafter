@@ -130,10 +130,29 @@ def test_there_is_a_map_only_where_two_scanners_move_the_beam_in_different_direc
     pair = galvo_pair_scan_tube_catalogue
     assert scan_map.map_scanners(pair()) == (0, 1)
     assert scan_map.map_scanners(engine_turned(90.0, 135.0)) is not None  # an odd angle
-    for state in (without_second_scanner(pair()), engine_turned(0.0, 180.0)):
+    one, alike = without_second_scanner(pair()), engine_turned(0.0, 180.0)
+    for state in (one, alike):
         assert scan_map.map_scanners(state) is None
-        assert compute_scan_map(state).unavailable_reason == NO_MAP_REASON
         assert scan_map_card(model_of(state)) == ""
+    assert compute_scan_map(one).unavailable_reason == NO_MAP_REASON
+    assert scan_map.one_way_reason(one) == scan_map.one_way_reason(pair()) == ""
+
+
+@pytest.mark.parametrize(
+    ("turned", "way"),
+    [((0.0, 180.0), "in x"), ((90.0, 270.0), "in y"), ((45.0, 45.0), "in the same")],
+)
+def test_scanners_that_scan_the_same_way_are_named(turned, way):
+    state = engine_turned(*turned)
+    first, second = (each.name for each in scanners.scanning_mirrors(state))
+    reason = compute_scan_map(state).unavailable_reason
+    assert reason == scan_map.one_way_reason(state)
+    assert f"both scan {way}" in reason and "90\N{DEGREE SIGN}" in reason
+    assert first in reason and second in reason
+    # One that does not turn is no scanner for this
+    mirror = scanners.scanning_mirrors(state)[1]
+    mirror.scan = replace(mirror.scan, max_angle_deg=0.0)
+    assert scan_map.one_way_reason(state) == ""
 
 
 def test_the_scanner_that_moves_the_beam_in_x_is_across_whichever_comes_first():

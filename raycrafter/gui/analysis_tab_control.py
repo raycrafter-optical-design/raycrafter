@@ -26,7 +26,7 @@ from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.opening_view import OpeningView
 from raycrafter.core.plot_geometry import distortion_current_value
-from raycrafter.core.scan_map import map_scanners
+from raycrafter.core.scan_map import map_scanners, one_way_reason
 from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.spots import airy_ring
 from raycrafter.gui.analysis_modes import (
@@ -111,14 +111,15 @@ class AnalysisTabControl(_MainWindowPart):
     def show_present_tabs(self) -> None:
         """Show the star pictures' tabs only with a telescope on the bench, the Detector tab only
         with a detector or a tissue phantom (whose photons it draws), the Card tab only without a
-        tissue phantom, and "Quality 2D" only for a scan in two directions. Cheap: it only looks at
+        tissue phantom, and "Quality 2D" only with two scanners that turn: if both scan the
+        same way, it says so in place of the map (#652). Cheap: it only looks at
         what is there, on every redraw. Quiet: the slow path updates the plots in front
         (``update_shown_plots``)."""
         state = self.model.state
         hidden = set() if has_telescope(state) else set(TELESCOPE_TABS)
         if state.detector is None and state.tissue_phantom is None:
             hidden.add("detector")
-        if map_scanners(state) is None:
+        if map_scanners(state) is None and not one_way_reason(state):
             hidden.add(SCAN_MAP_TAB)
         if state.tissue_phantom is not None:
             # The card would show the emitters' rays, not the phantom's light (Rob 261221).
@@ -164,7 +165,8 @@ class AnalysisTabControl(_MainWindowPart):
             self.mtf_panel: why("mtf", ""),
             self.ray_fan_panel: why("ray_fan", ""),
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
-            self.scan_map_panel: why("scan_map", ""),
+            # It says itself that its scanners scan the same way (#652)
+            self.scan_map_panel: "" if one_way_reason(evaluated) else why("scan_map", ""),
             self.vignetting_panel: why("vignetting", ""),
             self.curvature_panel: why("field_curvature", ""),
             self.distortion_panel: why("distortion", ""),

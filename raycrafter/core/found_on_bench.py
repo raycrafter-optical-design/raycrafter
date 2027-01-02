@@ -19,7 +19,8 @@ again for the worst angle and colour. Checked on three relays: every Strehl rati
 of the search's.
 
 **Onto a next scanning mirror** instead (``put_between_mirrors``): that mirror stands where the
-objective would, at rest, and the light leaves it parallel. The search's focus for the whole scan is
+objective would, at rest, set to scan as far as the first and at right angles to it (#652), and the
+light leaves it parallel. The search's focus for the whole scan is
 then set with the space between scan lens and tube lens (``parallel_on_the_whole``), which moves by
 about 1 mm. An ideal lens one focal length behind the mirror (``with_lens_behind``, #610) makes an
 image of that light, so that the bench has a spot and a field curvature to show. The user takes it
@@ -41,8 +42,8 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.placement import make_ideal_objective
 from raycrafter.core.scan_lens_measures import refocus_evenly
-from raycrafter.core.scanners import GAUSSIAN_CUTOFF_RADII
-from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
+from raycrafter.core.scanners import GAUSSIAN_CUTOFF_RADII, part_limit_deg
+from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tube_lens_result import FoundDesign
 from raycrafter.lenscatalog.scanners import find_scanner
 from raycrafter.lenscatalog.vendors import load_catalog
@@ -54,6 +55,9 @@ SCAN_ANGLES = 5  # of a scanner on the bench: full, half and none
 PLAIN_MIRROR = "Scan mirror"
 PLAIN_NEXT_MIRROR = "Next scan mirror"
 AT_REST = 1  # how many angles a scanner that does not turn has
+# A single scanner turns the light up and scans in y (``scanner_parts``): the next one at right angles to it
+ACROSS_THE_FIRST_DEG = 0.0
+SAME_SCAN_SHARE = 0.05
 # The space between scan lens and tube lens that makes the light parallel: the first try, when it is
 # found, and what is too far to be it
 TRIED_APART_MM, SPACE_TOLERANCE_MM, MOST_APART_MM, MOST_SPACE_STEPS = 0.5, 0.01, 10.0, 6
@@ -336,9 +340,10 @@ def with_lens_behind(
     beam_mm : float
         How wide the beam is there.
     angle_deg : float
-        The largest angle to the axis at which it leaves.
+        The largest angle to the axis at which it leaves, either way: the lens takes the corner of a scan
+        both ways too.
     """
-    reach_mm = LENS_BEHIND_MIRROR_MM * math.tan(math.radians(angle_deg))
+    reach_mm = math.sqrt(2.0) * LENS_BEHIND_MIRROR_MM * math.tan(math.radians(angle_deg))
     lens = model.make_paraxial_lens(
         LENS_BEHIND_MIRROR_MM,
         mirror_z + LENS_BEHIND_MIRROR_MM,
@@ -425,8 +430,15 @@ def put_between_mirrors(
         # The mirror, behind the scanner that ``_add_versions`` put in front
         model.delete_element(mirror + len(model.state.elements) - len(fixed.elements))
         first_of_pair = 0 if find_scanner(next_scanner).is_pair else None
-        (number,) = model.insert_scanner(next_scanner, mirror_z, mirror_index=first_of_pair)
-        model.set_mirror_scan(number, angle_count=AT_REST)
+        (number,) = model.insert_scanner(
+            next_scanner, mirror_z, ACROSS_THE_FIRST_DEG, mirror_index=first_of_pair
+        )
+        turned = model.state.elements[number]
+        assert isinstance(turned, PlacedMirror) and turned.scan is not None
+        asked_deg = light.field_deg if _is_same(leaves_deg, light.field_deg) else leaves_deg
+        limit_deg = math.inf if turned.scan.part is None else part_limit_deg(turned.scan.part)
+        next_deg = min(round(asked_deg, 2), limit_deg)
+        model.set_mirror_scan(number, max_angle_deg=next_deg, angle_count=AT_REST)
         model.set_image_z(image_z)
         # A new scanner gets the Gaussian beam that fills it: back to the beam asked for
         model.state.beam_profile = BeamProfile(fixed.beam_profile)
@@ -435,7 +447,34 @@ def put_between_mirrors(
     except ValueError as reason:
         design.notes.append(f"The {next_scanner} is a plain mirror on the bench: {reason}")
         return
-    design.on_bench[0] = replace(design.on_bench[0], state=model.state)
+    opened = design.on_bench[0]
+    note = " ".join(
+        each
+        for each in (opened.note, _next_scan_words(next_scanner, next_deg, asked_deg, light))
+        if each
+    )
+    design.on_bench[0] = replace(opened, note=note, state=model.state)
+
+
+def _is_same(one_deg: float, other_deg: float) -> bool:
+    """Whether two scans are the same but for what a real relay's magnification is off by."""
+    return abs(one_deg / other_deg - 1.0) <= SAME_SCAN_SHARE
+
+
+def _next_scan_words(name: str, next_deg: float, asked_deg: float, light: Light) -> str:
+    """How far the next scanner scans, at right angles to the first (#652), and why that far."""
+    angle = f"\N{PLUS-MINUS SIGN}{next_deg:g}\N{DEGREE SIGN}"
+    if next_deg < round(asked_deg, 2):
+        why = (
+            f"the most it can, where the first one's scan arrives as {asked_deg:.3g}\N{DEGREE SIGN}"
+        )
+    elif asked_deg == light.field_deg:
+        why = "as the first does"
+    else:
+        why = "as far as the first one's scan is when it arrives there"
+    return (
+        f"The {name} scans {angle} at right angles to the first scanner, {why}. It opens at rest."
+    )
 
 
 def _add_versions(
