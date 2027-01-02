@@ -77,6 +77,7 @@ class ChiefRay:
     # and the phase of the chief ray on it.
     summed_radius_mm: float
     summed_phase_mm: float
+    radius_mm: float = float("inf")  # of the reference sphere (negative: a virtual exit pupil)
 
 
 class Nodes(NamedTuple):
@@ -498,7 +499,8 @@ class PupilWave:
 
     def refocused(self, shift_mm: float) -> PupilWave:
         """This wave at a plane ``shift_mm`` further along the axis, without tracing it again: t N is
-        added to each phase, as ``focus_parabola`` explains. P is carried along the axis, not
+        added to each phase, as ``focus_parabola`` explains. Near enough for small
+        moves; for large ones see ``reference_sphere.carried``. P is carried along the axis, not
         along the chief ray, so the image is off P by the tilt that leaves; ``strehl`` looks for
         its peak there."""
 

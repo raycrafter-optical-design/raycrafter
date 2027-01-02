@@ -227,24 +227,24 @@ def test_the_tick_box_is_one_setting_for_the_map_the_curves_and_the_design(windo
     """Ticked by itself as mirrors scan; a click is the user's choice, and can be undone (#646)."""
     shown_map(window)
     panel, quality = window.scan_map_panel, window.quality_panel
-    assert panel.own_focus.box.isChecked() and panel.result.sheet is not None
+    assert panel.own_focus.box.isChecked() and not panel.result.sheet.is_counted
     assert window.model.state.ignore_field_curvature is None
     own = panel.result.rms_waves
 
     panel.own_focus.box.click()
     settle(window)
     wait_for(panel)
-    assert panel.result.sheet is None
+    assert panel.result.sheet.is_counted
     assert window.model.state.ignore_field_curvature is False
     assert (own <= panel.result.rms_waves + 1e-4).all()
-    assert panel.own_focus.warning.text() == ""
+    assert panel.own_focus.warning.text() == "Bow 12 \u00b5m"  # large, so said unticked too
     quality.refresh(window.model)
-    assert not quality.own_focus.box.isChecked() and quality.shown_plot().result.sheet is None
+    assert not quality.own_focus.box.isChecked()
 
     window.undo()
     settle(window)
     wait_for(panel)
-    assert panel.result.sheet is not None
+    assert not panel.result.sheet.is_counted
     assert window.model.state.ignore_field_curvature is None and panel.own_focus.box.isChecked()
 
 

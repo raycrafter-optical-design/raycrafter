@@ -318,7 +318,8 @@ class SweepTools:
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs. Light that leaves parallel has no spot: note says so
         (get_wavefront_vs_field judges it). at_own_focus is not empty where each angle is judged at
-        its own best focus (set_ignore_field_curvature), and says how far those spread. With
+        its own best focus (set_ignore_field_curvature), and says how far those spread; large_bow
+        says so where a scan's spread is over 10 um at the sample, however it is judged. With
         scanners scan_line says which line of the scan
         it follows.
         """
@@ -343,7 +344,10 @@ class SweepTools:
                     result.airy_radius,
                 )
             ],
-            "at_own_focus": "" if result.sheet is None else result.sheet.text,
+            "at_own_focus": (
+                "" if result.sheet is None or result.sheet.is_counted else result.sheet.text
+            ),
+            "large_bow": result.sheet.text if result.sheet and result.sheet.is_large else "",
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means no light got through.",

@@ -91,7 +91,7 @@ def meets_sphere(
 ) -> bool:
     """True if every ray (positions and unit directions, n x 3, where they end) meets the
     reference sphere centred on ``point`` with ``radius_mm``: one that is finite and not 0, so
-    that the pupil can be laid out on it (``wavefront._directions_from_sphere``)."""
+    that the pupil can be laid out on it (``reference_sphere.directions_from_sphere``)."""
     if not np.isfinite(radius_mm) or radius_mm == 0.0:
         return False
     offset = point - positions

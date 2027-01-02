@@ -239,6 +239,14 @@ class WorkerJudge:
         return JudgedDesign(design_from_plain(told["design"]), told["bench"], told["versions"])
 
 
+def _judged_as_then(bench: dict) -> dict:
+    """A saved bench, which a search made before there was a choice (#646) judged on a flat plane; with
+    scan mirrors it would now be judged without its field curvature by itself."""
+    return (
+        bench if "ignore_field_curvature" in bench else {**bench, "ignore_field_curvature": False}
+    )
+
+
 class WorkerSearch:
     """One kind of search (``search_report.Search``)."""
 
@@ -336,7 +344,12 @@ class WorkerSearch:
         """
         found = copy.copy(self)
         found.bench_then = bench
-        found.take_designs(plain["benches"], values, plain["versions"])
+        benches = {key: _judged_as_then(bench) for key, bench in plain["benches"].items()}
+        versions = {
+            key: [{**each, "state": _judged_as_then(each["state"])} for each in kept]
+            for key, kept in plain["versions"].items()
+        }
+        found.take_designs(benches, values, versions)
         found.own_keys = list(plain.get("own", ()))  # none in what was saved before #609
         for key in found.benches:  # now, rather than when one is opened
             WorkerSearch.design(found, key)

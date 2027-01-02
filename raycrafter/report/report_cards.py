@@ -409,7 +409,7 @@ def field_sweep_cards(
     swung = swung_text(state, footprint.field_index)
     footprint_notes = [html.escape(f"{field_of_view_text(footprint)} ({swung})")]
     rms_notes = [html.escape(f"{swung}, on the image plane")]
-    if rms_vs_field.sheet is not None:
+    if rms_vs_field.sheet is not None and rms_vs_field.sheet.note:
         rms_notes = [html.escape(f"{swung}. {rms_vs_field.sheet.text}")]
     if rms_vs_field.vignetted.any():
         rms_notes.append("hollow markers: some light is cut off")

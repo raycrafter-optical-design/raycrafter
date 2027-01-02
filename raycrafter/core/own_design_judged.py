@@ -27,6 +27,7 @@ from raycrafter.core.expander_request import ExpanderRequest
 from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.focal_bow import over_the_bow_limit
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
 from raycrafter.core.found_on_bench import parallel_on_the_whole
 from raycrafter.core.imaging_request import ImagingRequest
@@ -138,7 +139,9 @@ def scan_lens_judged(
             f"{request.scan_error_limit_percent:g} % that the designs found keep to"
         )
     common = _common(own, state, measures, mirror_mm, [*notes, *_light_notes(measures)], request)
-    return ScanDesign(**common, scan=scan)
+    design = ScanDesign(**common, scan=scan)
+    design.notes += over_the_bow_limit(design.bow_um, request.largest_bow_um)
+    return design
 
 
 def expander_judged(
@@ -260,13 +263,16 @@ def relay_judged(
     common = _common(own, state, measures, mirror_mm, notes, request, without_objective(state))
     scan_parts = sum(group[0] < scan_count for group in own.groups)
     common["name"] = relay_name(own.parts, scan_parts)
-    return RelayDesign(
+    design = RelayDesign(
         **common,
         next_mirror=request.next_mirror,
         scan_count=scan_parts,
         objective_distance_mm=onward_mm,
         relay=relay,
     )
+    bow_um = design.bow_um_with(request.objective_focal_mm)
+    design.notes += over_the_bow_limit(bow_um, request.largest_bow_um)
+    return design
 
 
 def _check_two_lenses(own: OwnLenses) -> None:

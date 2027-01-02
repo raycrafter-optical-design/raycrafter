@@ -14,6 +14,7 @@ import math
 
 import numpy as np
 
+from raycrafter.core.focal_bow import OBJECTIVE_MM, is_large
 from raycrafter.core.mount_presets import MOUNT_PRESETS
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import OpticalState
@@ -471,6 +472,14 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
         )
     if math.isfinite(advice.other_way_median):
         also.append(_other_way_words(advice))
+    if math.isfinite(advice.bow_at_sample_90_um):
+        large = "LARGE: " if is_large(advice.bow_at_sample_90_um) else ""
+        also.append(
+            f"<b>Bow and tilt of the focal plane</b>: {large}up to about "
+            f"{advice.bow_at_sample_90_um:.1f} \u00b5m in the sample, from the nearest focus of the scan "
+            f"to the farthest (with an objective of {OBJECTIVE_MM:g} mm and the lenses in front of it "
+            "assumed, unless they are on the bench)."
+        )
     if math.isfinite(advice.axis_shift_90_um) and advice.axis_shift_90_um >= 1.0:
         also.append(
             f"<b>Shifted image</b>: up to {advice.axis_shift_90_um:.0f} µm sideways on the axis. "

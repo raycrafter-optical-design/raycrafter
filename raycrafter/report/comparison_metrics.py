@@ -245,7 +245,11 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated and not collects:
-        if ignores_field_curvature(state):  # each field at its own best focus (#646)
+        # Each field at its own best focus (#646), but not far from any, as the Strehl ratio is
+        sheet = (
+            at_image.compute_wavefront_vs_field().sheet if ignores_field_curvature(state) else None
+        )
+        if sheet is not None and not sheet.is_counted:
             radii = [float(smallest_common_spot([each])[1][0]) for each in spots if each.has_light]
             spot = replace(spot, rms_radius=max(radii))
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0

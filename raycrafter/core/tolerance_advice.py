@@ -132,6 +132,9 @@ class ToleranceAdvice:
     # As ``nine_in_ten_strehl`` and ``median_strehl``, judged the other way of those two
     other_way_nine_in_ten: float = float("nan")
     other_way_median: float = float("nan")
+    # How far the best foci of the scan spread in the sample in 9 builds in 10 (um), however it is
+    # judged; NaN where no mirror scans (``focal_bow``)
+    bow_at_sample_90_um: float = float("nan")
     focal_tilt_90_mrad: float = float("nan")
     edge_defocus_90_um: float = float("nan")  # what that tilt puts the edge of the field out
     focal_flatness_design_um: float = float("nan")
@@ -199,6 +202,8 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         advice.fine_median = _percentile(result.fine_alignment.worst_strehl, 50)
     advice.other_way_nine_in_ten = _percentile(monte_carlo.other_way_strehl, 10)
     advice.other_way_median = _percentile(monte_carlo.other_way_strehl, 50)
+    bow_mm = _percentile(monte_carlo.focal_pv_um, 90) / 1000.0
+    advice.bow_at_sample_90_um = bow_mm * result.sample_um_per_mm
     tilt = _largest_90(monte_carlo.focal_tilt_mrad)
     advice.focal_tilt_90_mrad = tilt
     advice.edge_defocus_90_um = tilt * design.half_field_mm  # mrad x mm = um

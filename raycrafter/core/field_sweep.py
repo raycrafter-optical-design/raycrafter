@@ -60,7 +60,7 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.own_focus import ignores_field_curvature
+from raycrafter.core.own_focus import OTHER_SIDE, asks_for_sheet, ignores_field_curvature
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -597,7 +597,7 @@ def compute_rms_vs_field(
         for wavelength in wavelengths
         for angle in angles
     ]
-    parallel = _leave_parallel(state, swept[:: angles.size])
+    parallel, has_image = _leave_parallel(state, swept[:: angles.size])
     if all(parallel):
         empty = np.empty((0, 0))
         return replace(
@@ -611,15 +611,33 @@ def compute_rms_vs_field(
         )
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
-    if ignores_field_curvature(state):
+    at_own_foci = ignores_field_curvature(state) and has_image
+    if has_image and asks_for_sheet(state):
         shifts_mm = np.full(angles.size, np.nan)
+        # One that leaves parallel has no focus to share
+        rows_with_focus = [row for row in range(len(wavelengths)) if not parallel[row]]
         for column in range(angles.size):  # its wavelengths share a focus
-            # One that leaves parallel has no focus to share
-            rows = [row for row in range(len(wavelengths)) if not parallel[row]]
+            rows = rows_with_focus
             those = [spots[row * angles.size + column] for row in rows]
             shifts_mm[column], radii = smallest_common_spot(those)
-            result.rms_radius[rows, column] = radii
-        result.sheet = focal_sheet(state, shifts_mm)
+            if at_own_foci:
+                result.rms_radius[rows, column] = radii
+        others = [  # a tilted focal plane is as far off on the other side, the other way
+            replace(
+                swung_to_angle(state, state.selected_field, share * max_angle),
+                wavelength_nm=wavelengths[row],
+            )
+            for share in OTHER_SIDE
+            for row in rows_with_focus
+        ]
+        other_spots, _points, _unaimable = _trace_spots(state, build_optic(state), others)
+        count = len(rows_with_focus)
+        more_mm = [
+            smallest_common_spot(other_spots[start : start + count])[0]
+            for start in range(0, len(others), count)
+        ]
+        shifts_mm = np.concatenate([shifts_mm, more_mm])
+        result.sheet = focal_sheet(state, shifts_mm, is_counted=not at_own_foci)
     result.through = np.reshape(
         [
             spot.pattern_rays_through / drawn_rays_launched(state, light)
@@ -657,13 +675,16 @@ def smallest_common_spot(spots: Sequence[SpotResult]) -> tuple[float, np.ndarray
     return shift, np.array([float(rms_through_focus(spot, [shift])[0]) for spot in spots])
 
 
-def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> list[bool]:
+def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> tuple[list[bool], bool]:
     """For each light, whether it leaves the design parallel and makes no image, as the PSF judges
-    it: its size on the image plane is then the beam's, and its cone gives no Airy radius."""
+    it: its size on the image plane is then the beam's, and its cone gives no Airy radius. And whether
+    any makes an image on the plane: far from any focus there is none to judge each spot at."""
     from raycrafter.core import wavefront  # it imports this module
 
     waves = wavefront.trace_wavefronts(state, lights, wavefront.SWEEP_PUPIL_SAMPLES)
-    return [wavefront.leaves_parallel(wave) for wave in waves]
+    return [wavefront.leaves_parallel(wave) for wave in waves], any(
+        wave.has_image for wave in waves if not wave.unavailable_reason
+    )
 
 
 def trace_to_surface(

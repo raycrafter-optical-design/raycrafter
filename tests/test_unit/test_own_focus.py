@@ -102,7 +102,7 @@ def test_it_never_makes_a_point_worse():
         (wave,) = waves_at(aberrations)
         point = own_focus.at_own_focus([wave])
         assert point.strehl[0] >= wave.strehl(over_quadrature=True)[0] - 1e-6
-        assert point.rms_waves[0] <= wave.rms_waves + 1e-9
+        assert point.rms_waves[0] <= wave.rms_waves + 1e-4  # the sphere moves with the plane
 
 
 def test_wavelengths_used_together_share_the_focus():

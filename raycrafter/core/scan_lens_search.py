@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
-from raycrafter.core.focal_bow import TOO_CURVED, at_sample_um, is_over
+from raycrafter.core.focal_bow import TOO_CURVED, at_sample_um, is_over, over_the_bow_limit
 from raycrafter.core.found_on_bench import in_one_colour, put_on_bench, with_own_focus
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
@@ -519,6 +519,8 @@ def _set_up_bought(
     )
     space = space_and_pulse(state, request)
     notes += compared_notes(space, request)
+    bow_um = None if measures.bow_mm is None else at_sample_um(measures.bow_mm)
+    notes += over_the_bow_limit(bow_um, request.largest_bow_um)
     return ScanDesign(
         kind=BOUGHT,
         name=entry.part_number,

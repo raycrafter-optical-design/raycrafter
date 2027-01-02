@@ -55,6 +55,7 @@ _CHANGE_WORDS = {
     "stop_fill_fraction": "the fields filling the stop",
     "evaluation_plane_separate": "the evaluation plane",
     "evaluation_z": "the evaluation plane",
+    "ignore_field_curvature": "whether field curvature and tilt are ignored",
     "tolerances": "the tolerance set (get_tolerances)",
 }
 # What besides changes how much light a detector collects (``report.bench_tolerance``)
@@ -218,6 +219,11 @@ def _comparable(design: dict) -> dict:
             _without(light, _FIELD_KEYS_THAT_CHANGE_NOTHING) for light in design.get("fields") or []
         ],
     }
+    # As it is judged: chosen, or where a mirror scans; a report made before #646 was on a flat plane
+    ignore = design.get("ignore_field_curvature", False)
+    if ignore is None:
+        ignore = any(element.get("scan") is not None for element in elements)
+    comparable["ignore_field_curvature"] = ignore
     tolerances = design.get("tolerances")
     if isinstance(tolerances, dict):
         own = tolerances.get("element_tolerances") or {}

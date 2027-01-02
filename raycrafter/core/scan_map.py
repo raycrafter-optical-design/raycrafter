@@ -220,7 +220,7 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
     result.collimated = quality.collimated
     result.sheet = quality.sheet(state)
     with_strehl = np.flatnonzero(np.isfinite(quality.strehl))
-    result.notes = quality.notes(state, [lights[number] for number in with_strehl])
+    result.notes = quality.notes(state, [lights[number] for number in with_strehl], result.sheet)
     return result
 
 

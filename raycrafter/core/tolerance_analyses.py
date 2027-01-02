@@ -57,7 +57,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from raycrafter.core.assembly_errors import bodies_toleranced, body_name
-from raycrafter.core.evaluation_plane import evaluation_z
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
+from raycrafter.core.focal_bow import sample_scale
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
 from raycrafter.core.return_pass import layout
@@ -336,6 +337,9 @@ class ToleranceResult:
     # None where that would change little, and until the first of them are done
     fine_alignment: MonteCarloResult | None = None
     is_complete: bool = True  # False: builds are still being simulated
+    # What 1 mm of focus at the image comes to in the sample (um, ``focal_bow.sample_scale``); NaN
+    # where no mirror scans
+    sample_um_per_mm: float = float("nan")
 
     @property
     def unchecked_optics(self) -> list[CheckedPart]:
@@ -513,6 +517,7 @@ def run_tolerance_analysis(
     report = progress or (lambda fraction, text: None)
     settings = state.tolerances
     grid = field_grid(state, settings.wavelengths_nm)
+    scale = sample_scale(evaluated_state(state))
     chosen_gaps = compensator_gap_indices(state)
     report(0.0, "The design as built")
     nominal = evaluate_build(state, grid, {})
@@ -617,6 +622,7 @@ def run_tolerance_analysis(
             body_names={index: body_name(state, index) for index in bodies_toleranced(state)},
             fine_alignment=fine,
             is_complete=is_complete,
+            sample_um_per_mm=float("nan") if scale is None else scale.um_per_mm,
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:

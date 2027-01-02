@@ -132,6 +132,7 @@ from raycrafter.core.ray_launch import (
     launch_fields_reporting,
     trace_rays,
 )
+from raycrafter.core.reference_sphere import directions_from_sphere, to_reference_sphere_mm
 from raycrafter.core.rim_quadrature import LitTriangles, lit_triangles
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 from raycrafter.core.summed_sphere import (
@@ -685,7 +686,7 @@ def _trace_lights(
             else (directions[0, 2] if chief_traced else directions[1:, 2][through].mean())
         )
         radius_mm = pupil_mm / abs(chief_cosine)  # the reference sphere's
-        to_sphere_mm = _to_reference_sphere_mm(point, positions, directions, radius_mm)
+        to_sphere_mm = to_reference_sphere_mm(point, positions, directions, radius_mm)
         phase = at_start + path[own] + index * to_sphere_mm
         reference = (
             chief.phase_mm if chief else (phase[0] if chief_traced else phase[1:][through].mean())
@@ -707,11 +708,11 @@ def _trace_lights(
                 first_lens_cuts(at_first_lens, np.arange(own.start + 1, own.stop)[through]),
             )
         )
-        wave_directions = _directions_from_sphere(point, positions, directions, summed_mm)
+        wave_directions = directions_from_sphere(point, positions, directions, summed_mm)
         summed_zero = chief.summed_phase_mm if chief else reference
         summed_phase = None
         if summed_mm != radius_mm:
-            to_summed_mm = _to_reference_sphere_mm(point, positions, directions, summed_mm)
+            to_summed_mm = to_reference_sphere_mm(point, positions, directions, summed_mm)
             summed_phase = at_start + path[own] + index * to_summed_mm
             if not chief:
                 summed_zero = summed_phase[0] if chief_traced else summed_phase[1:][through].mean()
@@ -722,7 +723,7 @@ def _trace_lights(
         # it, in the rays' own directions, all alike.
         laid_on_sphere = with_cylinder and meets_sphere(*landing, radius_mm)
         pupil_directions = (
-            _directions_from_sphere(point, positions, directions, radius_mm)
+            directions_from_sphere(point, positions, directions, radius_mm)
             if laid_on_sphere
             else directions
         )
@@ -798,6 +799,7 @@ def _trace_lights(
             plane_zero_mm,
             summed_mm,
             summed_zero,
+            radius_mm,
         )
 
         on_image = positions[1:, :2][through]
@@ -846,63 +848,6 @@ def _exit_pupil_to_image_mm(state: OpticalState) -> float:
     there is none (telecentric) or it cannot be found."""
     distance = exit_pupil_distance_mm(state)
     return float("inf") if distance is None else distance
-
-
-def _to_reference_sphere_mm(
-    point: np.ndarray, positions: np.ndarray, directions: np.ndarray, radius_mm: float
-) -> np.ndarray:
-    """How far (mm) each ray goes from where it meets the image plane to the reference sphere
-    of the exit pupil, so that its phase is the optical path difference Zemax gives (#199).
-
-    The sphere is centred on ``point``, the chief ray's image, and has ``radius_mm``: negative
-    for a virtual exit pupil, behind the image (the sphere is then crossed after the plane). A
-    ray ``s`` to the side of ``point`` meets a real pupil's sphere ``R - sqrt(R^2 - s^2)``
-    further back than it would a plane across the ray through ``point``, about ``s^2 / 2 R``:
-    a tenth of a wave for a 50 um spot with the pupil 40 mm away. The distance to that plane is
-    the first term, so an infinite radius gives the plane waves.
-
-    A ray whose line passes further than ``radius_mm`` from ``point`` never meets the sphere,
-    which happens where the exit pupil is nearer the image plane than the light is wide (a pupil
-    on the image plane, as for a relay that images its stop there, or a spot as big as the
-    distance to the pupil). Zemax then adds nothing: the phase is the path to the image plane
-    alone (#218; its OPD is that to 0.001 waves, ray by ray, on both of those designs, and
-    equals this sphere's near crossing to 0.001 waves where the rays do meet it).
-    """
-    offset = point - positions
-    along = np.sum(offset * directions, axis=1)
-    if not np.isfinite(radius_mm):
-        return along
-    sideways_squared = np.sum(offset**2, axis=1) - along**2
-    radius = abs(radius_mm)
-    inside = sideways_squared < radius**2
-    root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
-    return np.where(inside, along + np.sign(radius_mm) * (radius - root), 0.0)
-
-
-def _directions_from_sphere(
-    point: np.ndarray, positions: np.ndarray, directions: np.ndarray, radius_mm: float
-) -> np.ndarray:
-    """The unit vector along which each ray's wavelet travels to ``point`` from where the ray
-    crosses the reference sphere of ``_to_reference_sphere_mm`` (#198).
-
-    The wavelet (Huygens) from a point of the sphere reaches the image around ``point`` as a
-    plane wave along the line from that point to ``point``, whatever the direction the ray has
-    there: the two differ by the ray's transverse aberration over the pupil distance, 1.6 mrad
-    for a 60 um spot at 39 mm, 7 % of the beam's own half angle. The ray's own direction is
-    kept for an infinite radius (a plane), a pupil on the image plane itself (radius 0), and for a
-    ray that misses the sphere.
-    """
-    if not np.isfinite(radius_mm) or radius_mm == 0.0:
-        return directions
-    offset = point - positions
-    along = np.sum(offset * directions, axis=1)
-    sideways_squared = np.sum(offset**2, axis=1) - along**2
-    radius = abs(radius_mm)
-    inside = sideways_squared < radius**2
-    root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
-    crossing = positions + (along - np.sign(radius_mm) * root)[:, None] * directions
-    toward = np.sign(radius_mm) * (point - crossing) / radius
-    return np.where(inside[:, None], toward, directions)
 
 
 def _on_exit_pupil(point: np.ndarray, direction: np.ndarray, pupil_mm: float) -> np.ndarray:

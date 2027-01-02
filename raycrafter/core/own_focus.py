@@ -16,7 +16,8 @@ focal surface (``FocusedPoint.shift_mm``) are taken from the smallest RMS error,
 the line foci: the brightest place can jump from one line to the other between neighbouring points.
 
 Nothing is traced again: moving the plane adds a known phase to each ray
-(``PupilWave.refocused``). Light that leaves the design parallel is given as against a plane wave
+(``reference_sphere.carried``, and ``PupilWave.refocused`` for small moves from there). Light that
+leaves the design parallel is given as against a plane wave
 (``PupilWave.against_plane_wave``): the plane moved is then the perfect lens's, which takes out the
 light's divergence.
 
@@ -34,6 +35,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.pupil_wave import PEAK_SEARCH_AIRY_RADII, PupilWave
+from raycrafter.core.reference_sphere import carried
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import EvaluatedState, OpticalState
 
@@ -47,8 +49,12 @@ FOCUS_STEP_WAVES_RMS = 0.07  # a quarter of a wave of defocus at the rim
 FOCUS_CLOSER_LOOKS = 3
 EQUAL_FOCI_SHARE = 0.01  # peaks this near the brightest count as equal to it
 FOCUS_SEARCH_PIXELS = 33  # across ``PEAK_SEARCH_AIRY_RADII`` either side
+FOCUS_CORRECTIONS = 2  # of the smallest RMS error's place, from the phases at it
 # Places tried for the focus that is best for the worst of several waves.
 COMMON_FOCUS_TRIALS = 2001
+# A sweep goes to one side of the axis only: where on the other a focus is looked for too, for the
+# sheet they lie on (shares of the largest angle).
+OTHER_SIDE = (-1.0, -0.5)
 
 
 @dataclass(frozen=True)
@@ -111,12 +117,42 @@ def best_common_focus_mm(waves: Sequence[PupilWave]) -> float:
     return float(shifts[np.argmin(variance.max(axis=0))])
 
 
+def own_shift_mm(waves: Sequence[PupilWave]) -> float:
+    """``best_common_focus_mm`` by the phases at that focus: from far away, those on the plane the
+    waves were given at do not quite tell it (``reference_sphere``)."""
+    shift_mm = best_common_focus_mm(waves)
+    if math.isfinite(shift_mm):
+        lit = [wave for wave in waves if _has_light(wave)]
+        for _closer in range(FOCUS_CORRECTIONS):
+            shift_mm += best_common_focus_mm([carried(wave, shift_mm) for wave in lit])
+    return shift_mm
+
+
+def own_shifts_mm(waves: Sequence[PupilWave], groups: Sequence[Sequence[int]]) -> np.ndarray:
+    """``own_shift_mm`` of each group of waves (their numbers), for every wave in it; NaN for those
+    without light."""
+    shifts_mm = np.full(len(waves), np.nan)
+    for group in groups:
+        lit = [number for number in group if _has_light(waves[number])]
+        if lit:
+            shifts_mm[lit] = own_shift_mm([waves[number] for number in lit])
+    return shifts_mm
+
+
+def asks_for_sheet(state: OpticalState) -> bool:
+    """Whether the foci of the field are looked for: where each point is judged at its own, or a
+    mirror scans, whose bow is pointed out where it is large however it is judged
+    (``focal_bow``)."""
+    whole = state.whole_design if isinstance(state, EvaluatedState) else None
+    return ignores_field_curvature(state) or has_scanners(whole or state)
+
+
 def moved_with_rays(wave: PupilWave, shift_mm: float) -> PupilWave:
     """``PupilWave.refocused`` with the places the rays land at moved too, which the bound on a
     Strehl ratio is taken from (``strehl_bound.strehl_upper_bound``)."""
     cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
     slopes = np.column_stack([wave.cosine_l, wave.cosine_m]) / cosine_n[:, None]
-    return replace(wave.refocused(shift_mm), image_mm=wave.image_mm + shift_mm * slopes)
+    return replace(carried(wave, shift_mm), image_mm=wave.image_mm + shift_mm * slopes)
 
 
 def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:
@@ -137,13 +173,13 @@ def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:
     nothing = np.full(len(waves), np.nan)
     if not all(map(_has_light, waves)):
         return FocusedPoint(nothing, nothing, float("nan"))
-    shift_mm = best_common_focus_mm(waves)
+    shift_mm = own_shift_mm(waves)
     if not math.isfinite(shift_mm):
         return FocusedPoint(nothing, nothing, float("nan"))
-    focused = [_moved(wave, shift_mm) for wave in waves]
+    focused = [_without_spread(carried(wave, shift_mm)) for wave in waves]
     rms_waves = np.array([wave.rms_waves for wave in focused])
     strehl = _strehls(focused)
-    if not np.nanmin(strehl, initial=0.0) >= SMALL_ABERRATIONS_STREHL or np.isnan(strehl).any():
+    if not strehl.min() >= SMALL_ABERRATIONS_STREHL:  # or one is NaN
         further_mm = _brightest_shift_mm(focused, rms_waves, shift_mm)
         brightest = _strehls([_moved(wave, further_mm) for wave in focused])
         if np.nan_to_num(brightest).min() > np.nan_to_num(strehl).min():
@@ -204,9 +240,14 @@ def _has_light(wave: PupilWave) -> bool:
 
 
 def _moved(wave: PupilWave, shift_mm: float) -> PupilWave:
-    """``PupilWave.refocused``, without the spread of the rays, which is no longer known: the search
-    for the peak then looks ``PEAK_SEARCH_AIRY_RADII`` out."""
-    return replace(wave.refocused(shift_mm), spot_rms_mm=float("nan"))
+    """``PupilWave.refocused``, ``_without_spread``."""
+    return _without_spread(wave.refocused(shift_mm))
+
+
+def _without_spread(wave: PupilWave) -> PupilWave:
+    """The wave without the spread of its rays, which is no longer known once it is moved: the
+    search for the peak then looks ``PEAK_SEARCH_AIRY_RADII`` out."""
+    return replace(wave, spot_rms_mm=float("nan"))
 
 
 def _strehls(waves: Sequence[PupilWave]) -> np.ndarray:

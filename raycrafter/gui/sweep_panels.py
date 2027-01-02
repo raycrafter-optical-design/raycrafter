@@ -216,7 +216,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         plot.setTitle(None)
         line = result.scan_line or field_name(result.field_index)
         plot.setLabel("bottom", with_scan_line(result.angle_label, line))
-        notes = [] if result.sheet is None else [result.sheet.text]
+        notes = [result.sheet.note] if result.sheet and result.sheet.note else []
         unaimable = unaimable_sweep_text(result.unaimable_angles_deg)
         self.setToolTip(notes_tooltip([*notes, *([unaimable] if unaimable else [])]))
 

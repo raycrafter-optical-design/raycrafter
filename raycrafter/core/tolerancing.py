@@ -593,7 +593,7 @@ def _set_gap(
         )
         if gap_index == SOURCE_INDEX:
             return _mean_variance_here(waves)
-        return _mean_variance_at_best_focus(waves, each_point=grid.own_focus)
+        return _mean_variance_at_best_focus(waves, len(grid.points) if grid.own_focus else 1)
 
     best = best_change_mm(merit, lowest, highest, step_mm, near_mm)
     return best, min(best - lowest, highest - best) < near_mm
@@ -676,16 +676,18 @@ def _lit(waves: list[PupilWave]) -> list[PupilWave]:
     return [wave for wave in waves if not wave.unavailable_reason and wave.phase_mm.size > 3]
 
 
-def _mean_variance_at_best_focus(waves: list[PupilWave], each_point: bool = False) -> float:
+def _mean_variance_at_best_focus(waves: list[PupilWave], groups: int = 1) -> float:
     """The mean wavefront variance over the fields with the image plane where that mean is
-    smallest, or with ``each_point`` where each field's own is; infinite if a field has no light."""
+    smallest; infinite if a field has no light. ``groups``: how many planes there are, one for every
+    so many-th field: the number of points, where each has a focus that its wavelengths share."""
     if len(_lit(waves)) < len(waves):
         return float("inf")
-    if each_point:
-        each = [wave.focus_parabola() for wave in waves]
-        return float(np.mean([a - b * b / c if c > 0.0 else a for a, b, c in each]))
-    a, b, c = np.sum([wave.focus_parabola() for wave in waves], axis=0)
-    return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
+    parabolas = np.array([wave.focus_parabola() for wave in waves])
+    total = 0.0
+    for group in range(groups):
+        a, b, c = parabolas[group::groups].sum(axis=0)
+        total += a - b * b / c if c > 0.0 else a
+    return float(total / len(waves))
 
 
 def _mean_variance_here(waves: list[PupilWave]) -> float:
@@ -744,8 +746,13 @@ def _measured(
     other_way = strehl
     if grid.own_focus or with_other_way:
         own_strehl, own_rms = _at_own_foci(waves, len(grid.points))
-        # The search for a peak has its limits: a point is never worse in its own focus
-        own_strehl = np.fmax(own_strehl, strehl)
+        # The search for a peak has its limits: a point is never worse in its own focus, which its
+        # wavelengths share
+        points = len(grid.points)
+        for point in range(points):
+            here = slice(point, None, points)
+            if strehl[here].min() > own_strehl[here].min():
+                own_strehl[here] = strehl[here]
         other_way = own_strehl
         if grid.own_focus:
             strehl, rms, other_way = own_strehl, own_rms, strehl

@@ -27,15 +27,19 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focal_bow import FocalSheet, focal_sheet
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.own_focus import (
+    OTHER_SIDE,
+    asks_for_sheet,
     at_own_focus,
     best_common_focus_mm,
     ignores_field_curvature,
     moved_with_rays,
+    own_shifts_mm,
 )
 
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
 # there (``test_pupil_quadrature``) still takes effect here.
 from raycrafter.core.pupil_wave import PupilWave, widest_without_aliasing_mm
+from raycrafter.core.reference_sphere import carried
 from raycrafter.core.rim_diffraction import rim_notes
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.strehl_bound import (
@@ -321,11 +325,11 @@ def compute_wavefront_vs_field(
     result.strehl_bound = quality.strehl_bound.reshape(shape)
     result.vignetted = quality.vignetted.reshape(shape)
     result.collimated = quality.collimated
-    result.sheet = quality.sheet(state)
+    result.sheet = quality.sheet(state, _shifts_other_side(state, max_angle, wavelengths, quality))
     # A rim's own diffraction (#581), at the angles with a Strehl ratio: at the longest
     # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
     summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
-    result.notes += quality.notes(state, [swept[number] for number in summed])
+    result.notes += quality.notes(state, [swept[number] for number in summed], result.sheet)
     return result
 
 
@@ -352,8 +356,10 @@ class WaveQuality:
     unavailable_reason : str
         Why none of it can be judged; "" if it can.
     shift_mm : numpy.ndarray
-        Where each field was judged at its own best focus, how far that is behind the plane;
-        empty where all were judged on the plane.
+        How far behind the plane each field's own best focus is; empty where nobody asks (judged on
+        the plane, with no mirror that scans) or there is none.
+    at_own_foci : bool
+        True where each was judged there, False where all were on the plane.
     """
 
     rms_waves: np.ndarray
@@ -367,22 +373,30 @@ class WaveQuality:
     unresolved: bool = False
     unavailable_reason: str = ""
     shift_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
+    at_own_foci: bool = False
 
-    def sheet(self, state: OpticalState) -> FocalSheet | None:
-        """The sheet that the fields' own foci lie on; None where they were judged on the plane."""
+    def sheet(
+        self, state: OpticalState, more_shifts_mm: np.ndarray | None = None
+    ) -> FocalSheet | None:
+        """The sheet that the fields' own foci lie on, and those of fields that are not among them;
+        None where they are not known (``shift_mm``)."""
         if not self.shift_mm.size:
             return None
-        return focal_sheet(state, self.shift_mm, self.collimated)
+        more = np.empty(0) if more_shifts_mm is None else more_shifts_mm
+        shifts_mm = np.concatenate([self.shift_mm, more])
+        return focal_sheet(state, shifts_mm, self.collimated, not self.at_own_foci)
 
-    def notes(self, state: OpticalState, summed: Sequence[AnyField]) -> list[str]:
+    def notes(
+        self, state: OpticalState, summed: Sequence[AnyField], sheet: FocalSheet | None
+    ) -> list[str]:
         """What to bear in mind, in sentences. ``summed``: the fields with a Strehl ratio, whose
-        rims' own diffraction it leaves out (``rim_diffraction.rim_notes``, #581)."""
+        rims' own diffraction it leaves out (``rim_diffraction.rim_notes``, #581); ``sheet``:
+        ``sheet``'s."""
         notes = []
         if self.out_of_focus:  # far from focus: the RMS is that of this plane (#218)
             notes.append(OUT_OF_FOCUS_NOTE)
-        sheet = self.sheet(state)
-        if sheet is not None:
-            notes.append(sheet.text)
+        if sheet is not None and sheet.note:
+            notes.append(sheet.note)
         if self.collimated:
             notes.append(PLANE_WAVE_NOTE)
         if len(summed):
@@ -447,10 +461,15 @@ def judge_waves(
     if collimated:
         waves = [_against_plane_wave(wave) for wave in waves]
     # Far from any focus there is none to judge each at: the plane's numbers say so better.
-    if ignores_field_curvature(state) and not quality.out_of_focus:
-        quality.shift_mm = np.full(count, np.nan)
-        _judge_at_own_foci(state, lights, waves, together or [[n] for n in range(count)], quality)
-        return quality
+    groups = together or [[number] for number in range(count)]
+    if not quality.out_of_focus:
+        quality.at_own_foci = ignores_field_curvature(state)
+        if quality.at_own_foci:
+            quality.shift_mm = np.full(count, np.nan)
+            _judge_at_own_foci(state, lights, waves, groups, quality)
+            return quality
+        if asks_for_sheet(state):
+            quality.shift_mm = own_shifts_mm(waves, groups)
     too_steep = [
         number
         for number, wave in enumerate(waves)
@@ -468,6 +487,29 @@ def judge_waves(
         _judge_some(state, lights, batch, finer, quality)
         del finer  # before the next are traced
     return quality
+
+
+def _shifts_other_side(
+    state: OpticalState, max_angle_deg: float, wavelengths: list[float], quality: WaveQuality
+) -> np.ndarray | None:
+    """The own foci of a sweep's angles on the other side of the axis, at ``OTHER_SIDE`` of the
+    largest: a tilted focal plane is as far off there, the other way. None where nobody asks."""
+    if not quality.shift_mm.size:
+        return None
+    lights: list[AnyField] = [
+        replace(
+            swung_to_angle(state, state.selected_field, share * max_angle_deg),
+            wavelength_nm=wavelength,
+        )
+        for share in OTHER_SIDE
+        for wavelength in wavelengths
+    ]
+    waves = trace_wavefronts(state, lights, SWEEP_PUPIL_SAMPLES)
+    if quality.collimated:
+        waves = [_against_plane_wave(wave) for wave in waves]
+    count = len(wavelengths)
+    groups = [list(range(n, n + count)) for n in range(0, len(lights), count)]
+    return own_shifts_mm(waves, groups)
 
 
 def _judge_some(
@@ -524,7 +566,7 @@ def _judge_at_own_foci(
             continue
         shift_mm = best_common_focus_mm([waves[number] for number in lit])
         resolved = np.isfinite(shift_mm) and all(
-            waves[number].refocused(shift_mm).is_resolved for number in lit
+            carried(waves[number], shift_mm).is_resolved for number in lit
         )
         (groups if resolved else steep).append(lit)
     numbers = [number for group in groups for number in group]

@@ -13,7 +13,11 @@ from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.tolerance_advice import advise
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerance_terms import error_terms
-from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.core.tolerancing import (
+    _mean_variance_at_best_focus,
+    evaluate_build,
+    field_grid,
+)
 from raycrafter.report.tolerance_report import build_tolerance_report
 
 WAVELENGTH_NM = 632.8
@@ -130,3 +134,23 @@ def test_wavelengths_in_one_use_share_a_focus_at_each_point():
     assert found.strehl.min() > 0.99  # an ideal lens has no colour: only the curvature was to lose
     flat = quick_builds._strehl_in_uses(state, replace(grid, own_focus=False), {}, uses)
     assert flat.strehl.min() < 0.3
+
+
+def test_a_shim_is_set_for_the_focus_that_the_wavelengths_share():
+    """Two wavelengths of one point, in focus at different places: no plane has both sharp."""
+
+    class Wave:
+        unavailable_reason = ""
+        phase_mm = np.zeros(9)
+
+        def __init__(self, focus_mm):
+            self.focus_mm = focus_mm
+
+        def focus_parabola(self):
+            return self.focus_mm**2, -self.focus_mm, 1.0
+
+    # Two points, then the same two at the next wavelength
+    waves = [Wave(focus_mm) for focus_mm in (0.0, 5.0, 2.0, 7.0)]
+    assert _mean_variance_at_best_focus(waves, 2) == pytest.approx(1.0)
+    assert _mean_variance_at_best_focus(waves, 4) == pytest.approx(0.0)
+    assert _mean_variance_at_best_focus(waves) > 1.0

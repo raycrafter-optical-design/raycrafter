@@ -773,7 +773,7 @@ def tube_lens_form() -> SearchForm:
                     ),
                 ),
             ),
-            focal_plane_row(lambda values: values[USED_FOR] == FOR_SCANNING),
+            focal_plane_row(lambda values: values.get(USED_FOR) == FOR_SCANNING),
             lenses_row(3, 3),
         ),
         more=(
@@ -795,7 +795,7 @@ def tube_lens_form() -> SearchForm:
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, back aperture {values['beam_mm']:g} mm, "
             f"{asked_words(values)}, {in_words(values)}"
-            f"{flat_words(values) if values[USED_FOR] == FOR_SCANNING else ''}"
+            f"{flat_words(values) if values.get(USED_FOR) == FOR_SCANNING else ''}"
         ),
         outlook=lambda values: [
             (

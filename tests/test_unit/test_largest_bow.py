@@ -12,6 +12,7 @@ from raycrafter.core.focal_bow import (
     SCAN_LENS_MM,
     at_sample_um,
     is_over,
+    over_the_bow_limit,
     parallel_at_sample_um,
 )
 from raycrafter.core.scan_lens_request import ScanLensRequest, checked_scan
@@ -97,3 +98,10 @@ def test_the_tube_lens_form_can_start_on_scanning():
     values = form(for_scanning=True).starting_values()
     assert values[USED_FOR] == FOR_SCANNING
     assert not tube_lens_adapter.request_of(values).flat_field
+
+
+def test_a_design_shown_anyway_says_that_it_breaks_the_limit():
+    assert over_the_bow_limit(9.0, None) == [] and over_the_bow_limit(9.0, 10.0) == []
+    (note,) = over_the_bow_limit(25.0, 10.0)
+    assert "25.0 um" in note and "10 um" in note
+    assert "not known" in over_the_bow_limit(None, 10.0)[0]

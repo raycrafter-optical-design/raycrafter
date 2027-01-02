@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.reference_sphere` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -528,12 +528,12 @@ choose, as Zemax's plot, else -1 to 1) and
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave` (the class and what is summed over its rays: `c.pupil_wave`): each ray's phase about the exit pupil's
   reference sphere centred on the chief ray's point on the IP, as Zemax's OPD (start path + OL's
-  `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
+  `opd` + `to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
   IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
   removed by `PupilWave.without_tilt`, every ray counted by its amplitude, #244: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
-  point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
+  point on the reference sphere to P, `directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558; on a curved image both are along the
   axes of the image surface's tangent plane at P, `PupilWave.tangent`, #570: see the rule), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
@@ -586,16 +586,20 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.own_focus` (#646): a fld point judged at its own best focus, so field curvature and tilt are no blur; one shift for x and y
   (astigmatism counts) and for wavelengths used together. `at_own_focus(waves)` -> `FocusedPoint`: RMS at its smallest, Strehl at
   its highest (another place with strong astigmatism; `brightest_place`, shared with `c.far_field`), `shift_mm` from the RMS one (bow,
-  tilt). Nothing traced; 4 ms, some 16 with the search (Strehl < 0.8). `OS.ignore_field_curvature` (None: where a mirror scans) is
+  tilt). Nothing traced: `c.reference_sphere.carried` gives the wave that a trace to the moved plane would (1e-9 waves; `PupilWave.refocused` is
+  near enough for small moves only); 4 ms, some 16 with the search (Strehl < 0.8). `OS.ignore_field_curvature` (None: where a mirror scans) is
   read only through `ignores_field_curvature(state)` (an `EvaluatedState`: by its whole design). The compute functions read it, so
   sweep, scan map, RMS spot, report, tools and Bench follow; `wavefront_results.judge_waves` gives each point its own focus
-  (`WaveQuality.shift_mm`), and light far from any focus (`out_of_focus`) keeps the plane's numbers. PSF, MTF, Zernike and OPD stay on the
+  (`WaveQuality.shift_mm`, `at_own_foci`), and light far from any focus (`out_of_focus`) keeps the plane's numbers. PSF, MTF, Zernike and OPD stay on the
   plane. Comparisons: one way for all (`r.comparison_metrics.judged_alike`). Tests: `test_own_focus` `test_own_focus_curves` `test_tolerance_own_focus`.
 - In the searches (#646): `Light.flat_field` <- request `flat_field` (tube lens True; scan lens, relay False; form row `focal_plane_row`,
   searches saved before: flat). `fast_trace` and `even_focus` then share no plane between angles; `searched_design.judge_in_focus` ->
   `strehl` at own foci, `strehl_on_flat_plane`, `bow_mm`. `set_light` puts the choice on the state, so builds and bench judge alike.
   `c.focal_bow`: a bow in um at the sample (15 mm objective, 200 mm tube lens, water), large over `LARGE_BOW_UM`. `focal_sheet` -> `FocalSheet`:
-  the same for results on the bench (`.sheet`). Request `largest_bow_um` (scan lens, relay): `scan_lens_task.light_for_bow` traces with one plane, so that
+  the same for results on the bench (`.sheet`), by `sample_scale`: what is on the bench (objective, tube lens behind the evaluation plane by
+  n / NA^2, a next scan mirror), the rest assumed. Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
+  empty for a small one that counts. The sweep looks at `OTHER_SIDE` of the axis too (tilt). `ToleranceAdvice.bow_at_sample_90_um`. Not so
+  judged: `c.lens_swap`, `c.gap_trials` (one flat plane). Request `largest_bow_um` (scan lens, relay): `scan_lens_task.light_for_bow` traces with one plane, so that
   `over_bow_waves` sees each angle's focus before `even_focus`; the check drops what is over (`is_over`). Relay: in 1/mm of wavefront
   curvature (`RelayMeasures.bow_per_mm`, `parallel_at_sample_um`). Tests: `test_search_own_focus` `test_largest_bow`.
 - `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it

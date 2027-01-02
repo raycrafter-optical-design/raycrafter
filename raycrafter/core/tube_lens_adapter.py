@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_OBJECTIVE
+from raycrafter.core.focal_bow import at_sample_um, bow_words
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
@@ -171,10 +172,21 @@ def _facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
         Fact("Focal length", f"{measures.focal_length_mm:.1f} mm", "at the middle colour"),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to camera"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to camera"),
+        *_bow_facts(design, request),
         *_distance_facts(design, request),
         light_lost(design, request.wavelengths_nm),
         *spot_facts(design, len(request.wavelengths_nm) > 1),
     ]
+
+
+def _bow_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
+    """How far its focal plane bows, for a tube lens used for scanning; nothing for a camera's, whose
+    Strehl ratios count it."""
+    bow_mm = design.measures.bow_mm
+    if request.flat_field or bow_mm is None:
+        return []
+    words = bow_words(at_sample_um(bow_mm, design.measures.focal_length_mm))
+    return [Fact("Focal plane bows by", f"{bow_mm:.2f} mm", words)]
 
 
 def _distance_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
